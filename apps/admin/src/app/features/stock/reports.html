@@ -414,7 +414,7 @@
 				@for (row of unpaid.data()?.rows ?? []; track row.id) {
 				<tr [class.table-warning]="row.nearLimit">
 					<td>
-						<a [routerLink]="[paperPages[row.kind ?? 'purchaseEntry'], row.id]">{{ row.number }}</a>
+						<a [routerLink]="paperLink(row)">{{ row.number }}</a>
 					</td>
 					<td>{{ row.supplierName }}</td>
 					<td>{{ row.billNumber }}</td>

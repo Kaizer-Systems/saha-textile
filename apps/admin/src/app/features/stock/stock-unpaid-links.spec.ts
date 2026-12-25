@@ -24,7 +24,7 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 		fixture.detectChanges();
 	}
 };
-const unpaid = (id: string, kind?: 'purchaseEntry' | 'expenseBill' | 'selfInvoice') => ({
+const unpaid = (id: string, kind?: 'purchaseEntry' | 'expenseBill' | 'selfInvoice' | 'openingBill') => ({
 	...(kind ? { kind } : {}),
 	id,
 	number: `N-${id}`,
@@ -69,6 +69,7 @@ describe('unpaid bills open where each bill lives (EB2)', () => {
 									unpaid('pe_1', 'purchaseEntry'),
 									unpaid('pe_2'),
 									unpaid('si_1', 'selfInvoice'),
+									unpaid('open_1', 'openingBill'),
 								],
 							}),
 						),
@@ -95,7 +96,8 @@ describe('unpaid bills open where each bill lives (EB2)', () => {
 			['N-eb_1', '/expense-bills/eb_1'],
 			['N-pe_1', '/purchase-entries/pe_1'],
 			['N-pe_2', '/purchase-entries/pe_2'],
-			['N-si_1', '/self-invoices/si_1'],
+			['N-si_1', '/accounts/self-invoices/si_1'],
+			['N-open_1', '/suppliers/sup_1'],
 		]);
 	});
 });

@@ -41,6 +41,9 @@ const DOCUMENT_PAGES: Readonly<Record<string, { page: string; byId: boolean }>> 
 	advanceSetOff: { page: '/expense-bills', byId: true },
 	// A business's two accounts set off against each other: its page is named by the entry's own words.
 	businessSetOff: { page: '/businesses', byId: false },
+	// Both carry the business's own id, which is its supplier page's too.
+	partyOpening: { page: '/businesses', byId: true },
+	advanceUse: { page: '/suppliers', byId: true },
 	yearClose: { page: '/accounts/year-close', byId: false },
 	profitShare: { page: '/accounts/year-close', byId: false },
 	import: { page: '/accounts/import', byId: false },
@@ -80,6 +83,8 @@ const UNDO_NAMED: readonly string[] = [
 	'prepaidUse',
 	'businessSetOff',
 	'payrollAdvance',
+	'partyOpening',
+	'advanceUse',
 ];
 
 /**

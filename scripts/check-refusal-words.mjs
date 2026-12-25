@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Every refusal the accounts, banks, cash, GST, set-off and TDS services can send has words in the admin, in both languages.
+ * Every refusal the accounts, banks, cash, GST, opening balance, set-off and TDS services can send has words in the admin, in both languages.
  *
  * These services refuse a step with a code (`accountsRefusal('bank_account_off')`), never a sentence; the screen turns
  * the code into a word key (`bank_problem_bank_account_off`). A code with no words reaches the person raw, or as
@@ -40,7 +40,7 @@ const CONTRACTS = 'packages/contracts/src';
 const ADMIN = 'apps/admin/src/app';
 export const WORDS = ['apps/admin/public/assets/i18n/en.json', 'apps/admin/public/assets/i18n/bn.json'];
 /** The folders whose refusals are read. */
-export const FOLDERS = ['banks', 'business-set-off', 'cash', 'gst', 'ledger'];
+export const FOLDERS = ['banks', 'business-set-off', 'cash', 'gst', 'ledger', 'party-openings'];
 const MAKERS = new Set(['accountsRefusal', 'codedRefusal']);
 
 /**
@@ -73,6 +73,9 @@ export const SCREENS = [
 	// `setOffProblem` (features/business/business-setoff-words.ts): a set-off between a business's two accounts.
 	{ file: 'business-set-off/business-set-off.service.ts', by: ['refuseHeld'], prefix: 'undo_problem_' },
 	{ file: 'business-set-off/', prefix: 'biz_' },
+	// `openingProblem` (features/business/opening-words.ts): opening balances and money paid ahead.
+	{ file: 'party-openings/party-openings.service.ts', by: ['keepImport'], prefix: 'import_problem_' },
+	{ file: 'party-openings/', prefix: 'po_problem_' },
 	{ file: 'gst/gst-set-off.service.ts', by: ['undo'], prefix: 'undo_problem_' },
 	{
 		file: 'gst/',

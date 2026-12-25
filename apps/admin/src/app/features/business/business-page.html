@@ -197,6 +197,18 @@
 												<i class="ri-close-circle-line"></i>
 											</a>
 										</ng-container>
+										} @if (canTakeOff(row)) {
+										<a
+											*hasPermission="'business.settle'"
+											href="javascript:void(0)"
+											class="ms-2"
+											[id]="'biz_account_money_undo_' + row.documentId"
+											[title]="'undo_account_money_action' | transloco"
+											[attr.aria-label]="'undo_account_money_action' | transloco"
+											(click)="takeOffAccountMoney(row)"
+										>
+											<i class="ri-arrow-go-back-line"></i>
+										</a>
 										}
 									</td>
 									<td class="text-end">{{ row.amountINR > 0 ? money(row.amountINR) : '' }}</td>
@@ -354,6 +366,11 @@
 								<label>{{ 'biz_they_owe_us' | transloco }}:</label>
 								<h4>{{ owesUs() | rupees }} ({{ 'biz_side_customer' | transloco }})</h4>
 							</li>
+							} @if (unspent() > 0) {
+							<li>
+								<label>{{ 'ahead_on_account' | transloco }}:</label>
+								<h4 id="biz_account_money">{{ unspent() | rupees }}</h4>
+							</li>
 							} @if (b.roles.supplier) {
 							<li>
 								<label>{{ 'biz_we_owe_them' | transloco }}:</label>
@@ -391,6 +408,12 @@
 					</div>
 				</div>
 			</div>
+			} @if (b.roles.supplier && tab() === 'supplier') {
+			<app-party-openings-card
+				[businessId]="b.id"
+				[name]="b.legalName"
+				[side]="'payable'"
+			/>
 			} @if (b.roles.customer && tab() !== 'supplier') {
 			<div class="card">
 				<div class="card-body">
@@ -414,7 +437,17 @@
 							[disabled]="!receivable.data()"
 							[source]="statementSource"
 						/>
-						@if (b.roles.supplier) { @if (balances.data()?.setOffOpen) {
+						@if (unspent() > 0 && accountMoney.data()?.papers?.length) {
+						<button
+							type="button"
+							class="btn btn-outline"
+							id="biz_use_account_money"
+							(click)="useAccountMoney()"
+						>
+							<i class="ri-wallet-3-line me-1"></i>
+							{{ 'ahead_action_receivable' | transloco }}
+						</button>
+						} @if (b.roles.supplier) { @if (balances.data()?.setOffOpen) {
 						<button
 							*hasPermission="'business.settle'"
 							type="button"
@@ -444,6 +477,11 @@
 					</div>
 				</div>
 			</div>
+			<app-party-openings-card
+				[businessId]="b.id"
+				[name]="b.legalName"
+				[side]="'receivable'"
+			/>
 			}
 		</div>
 	</div>

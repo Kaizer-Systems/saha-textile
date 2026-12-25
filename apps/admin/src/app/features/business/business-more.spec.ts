@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { BusinessesGateway } from '@core/business/businesses.gateway';
+import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -32,6 +33,7 @@ const h = vi.hoisted(() => ({
 	zones: undefined as unknown,
 	switched: undefined as unknown,
 	summary: undefined as unknown,
+	accountMoney: undefined as unknown,
 	reads: [] as Array<() => unknown>,
 	reason: 'Paid late twice' as unknown,
 	askedDay: undefined as { min: string; max: string } | undefined,
@@ -69,6 +71,15 @@ vi.mock('@core/business/businesses.gateway', async (original) => {
 		injectSetOffSwitchQuery: (enabled: () => unknown) => make(() => h.switched, enabled),
 	};
 });
+// Whole, not over the original: that one reads the businesses gateway above, itself a stand-in still being made.
+vi.mock('@core/business/party-openings.gateway', () => ({
+	PartyOpeningsGateway: class {},
+	injectPartyOpeningsQuery: () => ({ data: () => undefined }),
+	injectAccountMoneyQuery: (id: () => unknown, enabled: () => unknown) => {
+		h.reads.push(() => [id(), enabled()]);
+		return { data: () => h.accountMoney };
+	},
+}));
 // Settings › Shop details: new businesses start in the company's home State (audit MC-05).
 vi.mock('@core/purchasing/stock.gateway', async (original) => ({
 	...(await original<typeof import('@core/purchasing/stock.gateway')>()),
@@ -184,6 +195,7 @@ function services(options: Setup = {}) {
 			}),
 		),
 	};
+	const openings = { undoAccountMoney: vi.fn((_id: string, _document: string, _reason: string) => of({})) };
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	const router = { navigate: vi.fn() };
 	const modals = { open: vi.fn(() => popupRef('modalResult' in options ? options.modalResult : true)) };
@@ -194,6 +206,7 @@ function services(options: Setup = {}) {
 	const providers = [
 		{ provide: BusinessesGateway, useValue: gateway },
 		{ provide: PurchasingGateway, useValue: purchasing },
+		{ provide: PartyOpeningsGateway, useValue: openings },
 		{ provide: LedgerGateway, useValue: ledgers },
 		{ provide: NotificationService, useValue: notifier },
 		{ provide: Router, useValue: router },
@@ -209,7 +222,7 @@ function services(options: Setup = {}) {
 		},
 		{ provide: ActivatedRoute, useValue: { snapshot: { paramMap: params }, paramMap: of(params) } },
 	];
-	return { gateway, purchasing, ledgers, notifier, router, modals, activeModal, queryClient, providers };
+	return { gateway, purchasing, openings, ledgers, notifier, router, modals, activeModal, queryClient, providers };
 }
 
 function make<T>(type: Type<T>, options: Setup = {}) {
@@ -756,6 +769,53 @@ describe('business page (bz03, bz04, so04)', () => {
 		for (const read of h.reads) read();
 	});
 
+	it('puts money on account on what is due, and takes it off again with a reason', async () => {
+		h.business = business();
+		h.accountMoney = undefined;
+		const { c, modals, notifier, openings } = make(BusinessPage);
+		await c.useAccountMoney();
+		expect([modals.open.mock.calls.length, c.unspent()]).toEqual([0, 0]);
+		h.accountMoney = {
+			unspentINR: 5_000,
+			papers: [{ orderId: 'o1', orderNumber: 'ST-7', dueINR: 1_500 }],
+		};
+		const { c: page, modals: opened, notifier: told, openings: gateway } = make(BusinessPage);
+		await page.useAccountMoney();
+		const popup = opened.open.mock.results[0]?.value as { componentInstance: { start: ReturnType<typeof vi.fn> } };
+		expect(popup.componentInstance.start).toHaveBeenCalledWith(
+			{ id: 'biz_1', name: 'Roy Textiles' },
+			'receivable',
+			5_000,
+			[{ kind: 'order', id: 'o1', number: 'ST-7', from: null, leftINR: 1_500 }],
+		);
+		expect(told.showSuccess).toHaveBeenCalledWith('ahead_done_receivable');
+		const used = ledgerRow({
+			id: 'use_row',
+			kind: 'accountMoneyUsed',
+			documentId: 'use_1',
+			used: {
+				orders: [{ orderId: 'o1', orderNumber: 'ST-7', amountINR: 500 }],
+				openings: [{ id: 'open_1', number: 'NT/118', amountINR: 250 }],
+			},
+		} as never);
+		expect([page.canTakeOff(used), page.canTakeOff(ledgerRow())]).toEqual([true, false]);
+		h.reason = 'Wrong order';
+		await page.takeOffAccountMoney(used);
+		expect(gateway.undoAccountMoney).toHaveBeenCalledWith('biz_1', 'use_1', 'Wrong order');
+		expect(told.showSuccess).toHaveBeenLastCalledWith('undo_done');
+		h.reason = null;
+		await page.takeOffAccountMoney(used);
+		await page.takeOffAccountMoney(ledgerRow());
+		expect(told.showSuccess).toHaveBeenCalledTimes(2);
+		// A legal name stands in for a missing trade name, and closing the pop-up changes nothing.
+		h.business = business({ tradeName: '' });
+		const closed = make(BusinessPage, { modalResult: new Error('closed') });
+		await closed.c.useAccountMoney();
+		expect(closed.notifier.showSuccess).not.toHaveBeenCalled();
+		expect([notifier.showSuccess.mock.calls.length, openings.undoAccountMoney.mock.calls.length]).toEqual([0, 0]);
+		h.accountMoney = undefined;
+	});
+
 	it('words each document, and prints receipts and journal vouchers', async () => {
 		h.business = business({
 			setOff: {
@@ -786,6 +846,19 @@ describe('business page (bz03, bz04, so04)', () => {
 			'biz_setoff_row_papers_tds(PE/1 ₹400, EB/2 ₹100|ST-7 ₹500|₹20)',
 		]);
 		expect([c.setOffPapers(ledgerRow({ kind: 'setOff' })), c.setOffPapers(ledgerRow())]).toEqual([null, null]);
+		// An opening bill settled with it, and money on account put on orders.
+		const openings = [{ id: 'open_1', number: 'NT/118', amountINR: 250 }];
+		expect(c.setOffPapers(ledgerRow({ kind: 'setOff', setOff: { ...PAPERS, openings, tdsINR: 0 } } as never))).toBe(
+			'biz_setoff_row_papers(PE/1 ₹400, EB/2 ₹100|ST-7 ₹500, NT/118 ₹250|₹0)',
+		);
+		expect(
+			c.setOffPapers(
+				ledgerRow({
+					kind: 'accountMoneyUsed',
+					used: { orders: [{ orderId: 'o1', orderNumber: 'ST-7', amountINR: 500 }], openings },
+				} as never),
+			),
+		).toBe('ST-7 ₹500, NT/118 ₹250');
 		expect(c.documentWords(ledgerRow({ documentNumber: null }))).toBe('biz_entry_orderOnAccount');
 		expect(c.printable(ledgerRow({ documentType: 'receipt' } as never))).toBe(true);
 		expect(c.printable(ledgerRow({ documentType: 'journal' } as never))).toBe(true);
@@ -849,7 +922,10 @@ describe('business page (bz03, bz04, so04)', () => {
 		await c.reverseSetOff(ledgerRow());
 		expect(gateway.reverseSetOff).toHaveBeenCalledTimes(2);
 		await c.recordSupplierPayment();
-		expect(h.payment).toHaveBeenCalledWith('biz_1', expect.objectContaining({ modals }));
+		expect(h.payment).toHaveBeenCalledWith('biz_1', expect.objectContaining({ modals, openings: null }));
+		// Someone who can pay a bill of an earlier year is offered those bills too.
+		await make(BusinessPage, { permissions: ['accounts.edit'] }).c.recordSupplierPayment();
+		expect(h.payment).toHaveBeenLastCalledWith('biz_1', expect.objectContaining({ openings: expect.anything() }));
 		h.summary = { rows: [] };
 		c.exportSupplierStatement();
 		expect(h.exportStatement).toHaveBeenCalled();

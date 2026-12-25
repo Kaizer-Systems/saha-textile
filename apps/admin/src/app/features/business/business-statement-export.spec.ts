@@ -8,6 +8,7 @@ import { NEVER, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BusinessesGateway } from '@core/business/businesses.gateway';
+import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -77,6 +78,10 @@ function mount(options: { business?: unknown; ledger?: unknown; summary?: unknow
 			{ provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ id: 'biz_1' })) } },
 			{ provide: BusinessesGateway, useValue: businesses },
 			{ provide: PurchasingGateway, useValue: purchasing },
+			{
+				provide: PartyOpeningsGateway,
+				useValue: { accountMoney: () => of({ unspentINR: 0, papers: [] }) },
+			},
 			{ provide: NgbModal, useValue: { open: vi.fn() } },
 			{ provide: AuthStore, useValue: { permissions: () => ['business.settle'] } },
 			{ provide: NotificationService, useValue: { showError: vi.fn(), showSuccess: vi.fn() } },

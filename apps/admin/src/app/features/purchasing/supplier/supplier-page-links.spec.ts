@@ -8,6 +8,7 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { StockGateway } from '@core/purchasing/stock.gateway';
@@ -19,26 +20,39 @@ import { SupplierPage, statementLink } from './supplier-page';
 const actions = vi.hoisted(() => ({
 	exportSupplierStatement: vi.fn(),
 	recordSupplierPayment: vi.fn(async () => undefined),
+	setAgainstAdvance: vi.fn(async (_supplier: unknown, _held: number, deps: { t: (key: string) => string }) => {
+		deps.t('ahead_no_bill');
+		return true;
+	}),
 }));
 vi.mock('../shared/supplier-actions', () => actions);
 
 /** The supplier page (s03), with self-invoices and their vouchers on the statement (accounts brief D). */
 
 const row = (kind: string) => ({ kind, documentId: 'doc_1' }) as never;
-const summary = (taxType: string) => ({
-	supplier: { id: 'sup_1', paymentTermsDays: taxType === 'none' ? 0 : 30, taxType },
+const summary = (taxType: string, shortName: string | null) => ({
+	supplier: {
+		id: 'sup_1',
+		legalName: 'Nila Traders',
+		shortName,
+		paymentTermsDays: taxType === 'none' ? 0 : 30,
+		taxType,
+	},
 	statement: [
 		{ kind: 'bill', documentId: 'pe_1' },
 		{ kind: 'payment', documentId: 'pe_1' },
 		{ kind: 'payment_reversed', documentId: 'pe_1' },
 		{ kind: 'self_invoice', documentId: 'si_1' },
+		{ kind: 'opening_bill', documentId: 'open_1' },
+		{ kind: 'opening_bill_payment', documentId: 'pv_1' },
+		{ kind: 'expense_bill_payment_cancelled', documentId: 'pv_2' },
 	],
 });
 
-function setup(options: { id?: string | null; taxType?: string; permissions?: string[] } = {}) {
+function setup(options: { id?: string | null; taxType?: string; permissions?: string[]; tradeName?: string } = {}) {
 	const router = { navigate: vi.fn() };
 	const gateway = {
-		supplierSummary: vi.fn(() => of(summary(options.taxType ?? 'intra_state'))),
+		supplierSummary: vi.fn(() => of(summary(options.taxType ?? 'intra_state', options.tradeName ?? null))),
 		entries: vi.fn(() => of({ items: [], total: 0 })),
 		returns: vi.fn(() => of({ items: [], total: 0 })),
 		supplierActivity: vi.fn(() => of([])),
@@ -51,6 +65,7 @@ function setup(options: { id?: string | null; taxType?: string; permissions?: st
 		),
 		undoUse: vi.fn((_supplier: string, _use: string, _write: unknown) => of({})),
 	};
+	const openings = { undoAdvanceUse: vi.fn((_supplier: string, _use: string, _reason: string) => of({})) };
 	const modals = { open: vi.fn((): unknown => undefined) };
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	TestBed.resetTestingModule();
@@ -65,6 +80,7 @@ function setup(options: { id?: string | null; taxType?: string; permissions?: st
 			{ provide: Router, useValue: router },
 			{ provide: PurchasingGateway, useValue: gateway },
 			{ provide: ExpenseBillsGateway, useValue: bills },
+			{ provide: PartyOpeningsGateway, useValue: openings },
 			{ provide: StockGateway, useValue: { settings: () => of({ unpaidAlertDays: 120 }) } },
 			{ provide: NgbModal, useValue: modals },
 			{ provide: NotificationService, useValue: notifier },
@@ -76,7 +92,7 @@ function setup(options: { id?: string | null; taxType?: string; permissions?: st
 	});
 	TestBed.overrideComponent(SupplierPage, { set: { template: '' } });
 	const fixture = TestBed.createComponent(SupplierPage);
-	return { fixture, page: fixture.componentInstance, router, gateway, bills, modals, notifier };
+	return { fixture, page: fixture.componentInstance, router, gateway, bills, openings, modals, notifier };
 }
 
 describe('the supplier page', () => {
@@ -88,6 +104,9 @@ describe('the supplier page', () => {
 			'/accounts/payment-vouchers',
 			'doc_1',
 		]);
+		for (const kind of ['opening_bill_payment', 'opening_bill_payment_cancelled'])
+			expect(statementLink(row(kind), 'sup_1')).toEqual(['/accounts/payment-vouchers', 'doc_1']);
+		expect(statementLink(row('opening_bill'), 'sup_1')).toBeNull();
 		for (const kind of ['bill', 'payment', 'payment_reversed'])
 			expect(statementLink(row(kind), 'sup_1')).toEqual(['/purchase-entries', 'doc_1']);
 		for (const kind of [
@@ -115,7 +134,12 @@ describe('the supplier page', () => {
 		await vi.waitFor(() => expect(page.alertDays()).toBe(120));
 		expect(page.terms()).toBeTruthy();
 		expect(page.taxKey()).toBe('tax_cgst_sgst');
-		expect(page.payments().map((r) => r.kind)).toEqual(['payment', 'payment_reversed']);
+		expect(page.payments().map((r) => r.kind)).toEqual([
+			'payment',
+			'payment_reversed',
+			'opening_bill_payment',
+			'expense_bill_payment_cancelled',
+		]);
 		// A set-off between the business's two accounts opens on the business's page, this supplier's own.
 		expect([page.link(row('business_set_off')), page.link(row('business_set_off_undone'))]).toEqual([
 			['/businesses', 'sup_1'],
@@ -187,5 +211,48 @@ describe('the supplier page', () => {
 		const clerk = setup();
 		clerk.fixture.detectChanges();
 		expect(clerk.bills.prepayments).not.toHaveBeenCalled();
+	});
+
+	it('sets an advance against a bill and undoes that with its reason, reading every figure again', async () => {
+		const { fixture, page, openings, modals, notifier } = setup({
+			permissions: ['accounts.index', 'accounts.edit'],
+		});
+		await page.useAdvance();
+		expect(actions.setAgainstAdvance).not.toHaveBeenCalled();
+		await page.recordPayment();
+		expect(actions.recordSupplierPayment).toHaveBeenLastCalledWith('sup_1', expect.objectContaining({ openings }));
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.prepayments.data()).toBeTruthy());
+		await vi.waitFor(() => expect(page.supplier()).toBeTruthy());
+		await page.useAdvance();
+		expect(actions.setAgainstAdvance).toHaveBeenCalledWith(
+			{ id: 'sup_1', name: 'Nila Traders' },
+			0,
+			expect.objectContaining({ openings }),
+		);
+		expect(notifier.showSuccess).toHaveBeenCalledTimes(1);
+		actions.setAgainstAdvance.mockResolvedValueOnce(false);
+		await page.useAdvance();
+		expect(notifier.showSuccess).toHaveBeenCalledTimes(1);
+		const popup = { start: vi.fn() };
+		modals.open.mockReturnValue({ componentInstance: popup, result: Promise.resolve('Typed twice') });
+		const use = { useId: 'use_1', number: 'PE/1', amountINR: 2_100 } as never;
+		await page.undoAdvanceUse(use);
+		const ask = popup.start.mock.calls[0]?.[0] as { act: (reason: string) => Promise<unknown> };
+		await ask.act('Typed twice');
+		expect(openings.undoAdvanceUse).toHaveBeenCalledWith('sup_1', 'use_1', 'Typed twice');
+		expect(notifier.showSuccess).toHaveBeenCalledTimes(2);
+		modals.open.mockReturnValue({ componentInstance: popup, result: Promise.reject(new Error('closed')) });
+		await page.undoAdvanceUse(use);
+		expect(notifier.showSuccess).toHaveBeenCalledTimes(2);
+	});
+
+	it('names a supplier with a trade name by it when an advance is used', async () => {
+		const { fixture, page } = setup({ tradeName: 'Nila' });
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.supplier()).toBeTruthy());
+		actions.setAgainstAdvance.mockClear();
+		await page.useAdvance();
+		expect(actions.setAgainstAdvance).toHaveBeenCalledWith({ id: 'sup_1', name: 'Nila' }, 0, expect.anything());
 	});
 });

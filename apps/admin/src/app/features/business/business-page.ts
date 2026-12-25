@@ -16,6 +16,7 @@ import {
 	injectBusinessQuery,
 	injectZoneChoicesQuery,
 } from '@core/business/businesses.gateway';
+import { injectAccountMoneyQuery, PartyOpeningsGateway } from '@core/business/party-openings.gateway';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { RupeesPipe, ShortDatePipe, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { PurchasingGateway, injectSupplierSummaryQuery } from '@core/purchasing/purchasing.gateway';
@@ -34,6 +35,9 @@ import { BusinessReceiptPopup } from './business-receipt-popup';
 import { BusinessSetOffPopup } from './business-setoff-popup';
 import { setOffProblem } from './business-setoff-words';
 import { BusinessStandingPopup } from './business-standing-popup';
+import { MoneyAheadPopup } from './money-ahead-popup';
+import { inWords } from './opening-words';
+import { PartyOpeningsCard } from './party-openings-card';
 import { CustomerMoneyHeld } from '../customer/customer-money-held/customer-money-held';
 import { CustomerWallet } from '../customer/customer-wallet/customer-wallet';
 
@@ -83,6 +87,7 @@ export function statementCsv(
 		ExportMenu,
 		CustomerWallet,
 		CustomerMoneyHeld,
+		PartyOpeningsCard,
 	],
 })
 export class BusinessPage {
@@ -119,6 +124,7 @@ export class BusinessPage {
 	readonly statementLink = statementLink;
 	private readonly purchasing = inject(PurchasingGateway);
 	private readonly expenseBills = inject(ExpenseBillsGateway);
+	private readonly openings = inject(PartyOpeningsGateway);
 	readonly zones = injectZoneChoicesQuery();
 	readonly zoneName = computed(() => {
 		const zoneId = this.business()?.roles.customer?.zoneId;
@@ -128,6 +134,12 @@ export class BusinessPage {
 	readonly customer = computed(() => this.business()?.roles.customer ?? null);
 	/** Where things stand (bz03, so04): what they owe us, and what we owe them (unpaid bills plus set-offs). */
 	readonly balances = injectBusinessBalancesQuery(() => this.id());
+	/** Money of theirs on no order yet: what a receipt left over, or paid ahead before the books started. */
+	readonly accountMoney = injectAccountMoneyQuery(
+		() => this.id(),
+		() => !!this.business()?.roles.customer && this.auth.permissions().includes('business.settle'),
+	);
+	readonly unspent = computed(() => this.accountMoney.data()?.unspentINR ?? 0);
 	readonly owesUs = computed(() =>
 		Math.max(0, this.balances.data()?.theyOweUsINR ?? this.receivable.data()?.closingINR ?? 0),
 	);
@@ -169,6 +181,7 @@ export class BusinessPage {
 		await recordSupplierPayment(id, {
 			gateway: this.purchasing,
 			expenseBills: this.expenseBills,
+			openings: this.auth.permissions().includes('accounts.edit') ? this.openings : null,
 			modals: this.modals,
 			notifier: this.notifier,
 			queryClient: this.queryClient,
@@ -239,15 +252,74 @@ export class BusinessPage {
 		return row.kind === 'setOff' ? this.documentWords(row) : (row.documentNumber ?? row.kind);
 	}
 
-	/** What a set-off settled, bill by bill and order by order, and the TDS deducted with it; null for any other row. */
+	/**
+	 * What a set-off settled, bill by bill and order by order, and the TDS deducted with it, or what money on account was
+	 * put on; null for any other row.
+	 */
 	setOffPapers(row: LedgerStatementRow): string | null {
+		const orders = [
+			...(row.setOff?.orders ?? row.used?.orders ?? []),
+			...(row.setOff?.openings ?? row.used?.openings ?? []).map(({ number, amountINR }) => ({
+				orderNumber: number,
+				amountINR,
+			})),
+		];
+		if (row.used) return orders.map((order) => `${order.orderNumber} ${rupees(order.amountINR)}`).join(', ');
 		if (row.kind !== 'setOff' || !row.setOff) return null;
-		const { bills, orders, tdsINR } = row.setOff;
+		const { bills, tdsINR } = row.setOff;
 		return this.transloco.translate(tdsINR ? 'biz_setoff_row_papers_tds' : 'biz_setoff_row_papers', {
 			bills: bills.map((bill) => `${bill.number} ${rupees(bill.amountINR)}`).join(', '),
 			orders: orders.map((order) => `${order.orderNumber} ${rupees(order.amountINR)}`).join(', '),
 			tds: rupees(tdsINR),
 		});
+	}
+
+	/** Account money put on orders that can still be taken back off them. */
+	canTakeOff(row: LedgerStatementRow): boolean {
+		return row.kind === 'accountMoneyUsed' && !this.reversedIds().has(row.id);
+	}
+
+	/** "Use money on account": their money on no order yet, put on the orders and opening bills that are due. */
+	async useAccountMoney(): Promise<void> {
+		const business = this.business();
+		const money = this.accountMoney.data();
+		if (!business || !money) return;
+		const popup = this.modals.open(MoneyAheadPopup, {
+			centered: true,
+			windowClass: 'theme-modal',
+			ariaLabelledBy: 'money_ahead_title',
+		});
+		(popup.componentInstance as MoneyAheadPopup).start(
+			{ id: business.id, name: business.tradeName || business.legalName },
+			'receivable',
+			money.unspentINR,
+			money.papers.map((paper) => ({
+				kind: 'order',
+				id: paper.orderId,
+				number: paper.orderNumber,
+				from: null,
+				leftINR: paper.dueINR,
+			})),
+		);
+		if (await popup.result.catch(() => null)) await this.refresh('ahead_done_receivable');
+	}
+
+	async takeOffAccountMoney(row: LedgerStatementRow): Promise<void> {
+		const id = this.id();
+		if (!id || !row.used) return;
+		const { orders, openings } = row.used;
+		const done = await askReason(this.modals, {
+			title: 'undo_account_money_title',
+			body: 'undo_account_money_body',
+			params: { amount: rupees([...orders, ...openings].reduce((sum, share) => sum + share.amountINR, 0)) },
+			label: 'undo_reason',
+			help: 'undo_account_money_help',
+			confirm: 'undo_confirm',
+			confirmClass: 'btn-danger',
+			act: (reason) =>
+				inWords(this.transloco, firstValueFrom(this.openings.undoAccountMoney(id, row.documentId, reason))),
+		});
+		if (done) await this.refresh('undo_done');
 	}
 
 	canReverse(row: LedgerStatementRow): boolean {

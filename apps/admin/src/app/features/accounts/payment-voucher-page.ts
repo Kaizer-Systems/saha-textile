@@ -95,10 +95,11 @@ export class PaymentVoucherPage {
 		}
 	}
 
-	/** The page of what it paid: the self-invoice, the expense bill, or the purchase entry. */
+	/** The page of what it paid: the self-invoice, the expense bill, the purchase entry, or the supplier's own page. */
 	againstLink(voucher: PaymentVoucher): string[] {
 		if (voucher.against.kind === 'selfInvoice') return ['/accounts/self-invoices', voucher.against.id];
 		if (voucher.against.kind === 'expenseBill') return ['/expense-bills', voucher.against.id];
+		if (voucher.against.kind === 'openingBill') return ['/suppliers', voucher.supplierId];
 		return ['/purchase-entries', voucher.against.id];
 	}
 

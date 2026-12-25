@@ -6,6 +6,8 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { BUSINESSES_KEY } from '@core/business/businesses.gateway';
+import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
 import { EXPENSE_BILL_KEYS, ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import {
 	PILLS,
@@ -20,6 +22,9 @@ import { injectInventorySettingsQuery } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askUndo } from '@features/accounts/document-undo';
+import { inWords } from '@features/business/opening-words';
+import { PartyOpeningsCard } from '@features/business/party-openings-card';
+import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { PluralPipe, translateCount } from '@shared/pipes/language.pipes';
@@ -28,9 +33,9 @@ import { ExportMenu, captured, type ExportSource } from '@shared/ui/export-menu/
 import { termsText } from './supplier-list';
 import { SupplierPrepayPopup, type PrepayStep } from './supplier-prepay-popup';
 import { returnNumberWords } from '../shared/purchasing-labels';
-import { exportSupplierStatement, recordSupplierPayment } from '../shared/supplier-actions';
+import { exportSupplierStatement, recordSupplierPayment, setAgainstAdvance } from '../shared/supplier-actions';
 
-import type { SupplierStatementRow } from '@saha-textile/contracts';
+import type { SupplierPrepayments, SupplierStatementRow } from '@saha-textile/contracts';
 
 export type SupplierTab = 'purchases' | 'payments' | 'returns' | 'statement' | 'activity';
 
@@ -48,6 +53,10 @@ export function statementLink(row: SupplierStatementRow, supplierId: string): st
 	// Brief 25 EB: the expense bill, or the payment voucher that paid it.
 	if (row.kind === 'expense_bill' || row.kind === 'expense_bill_cancelled') return ['/expense-bills', row.documentId];
 	if (row.kind === 'expense_bill_payment' || row.kind === 'expense_bill_payment_cancelled') {
+		return ['/accounts/payment-vouchers', row.documentId];
+	}
+	// A bill still unpaid when the books started has no page; the payment voucher that paid it does.
+	if (row.kind === 'opening_bill_payment' || row.kind === 'opening_bill_payment_cancelled') {
 		return ['/accounts/payment-vouchers', row.documentId];
 	}
 	if (row.kind === 'bill' || row.kind === 'payment' || row.kind === 'payment_reversed') {
@@ -72,6 +81,7 @@ export function statementLink(row: SupplierStatementRow, supplierId: string): st
 	imports: [
 		HasPermissionDirective,
 		PageWrapper,
+		PartyOpeningsCard,
 		PluralPipe,
 		RouterModule,
 		RupeesPipe,
@@ -86,6 +96,7 @@ export class SupplierPage {
 	private readonly router = inject(Router);
 	private readonly gateway = inject(PurchasingGateway);
 	private readonly expenseBills = inject(ExpenseBillsGateway);
+	private readonly openings = inject(PartyOpeningsGateway);
 	private readonly modals = inject(NgbModal);
 	private readonly notifier = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
@@ -123,10 +134,9 @@ export class SupplierPage {
 	}));
 
 	/** Payments are the statement's payment rows (one place for the numbers). */
+	/** Money paid to them on any of their bills, and what was taken back of it: goods, costs, reverse charge, earlier. */
 	readonly payments = computed(() =>
-		(this.summary.data()?.statement ?? []).filter(
-			(row) => row.kind === 'payment' || row.kind === 'payment_reversed',
-		),
+		(this.summary.data()?.statement ?? []).filter((row) => /(^|_)payment(_|$)/.test(row.kind)),
 	);
 
 	readonly terms = computed(() => {
@@ -191,6 +201,48 @@ export class SupplierPage {
 		this.notifier.showSuccess(this.transloco.translate('undo_done'));
 	}
 
+	/** An advance set against a purchase entry or an opening bill; an expense bill's own page has its set-off. */
+	async useAdvance(): Promise<void> {
+		const supplier = this.supplier();
+		if (!supplier) return;
+		const done = await setAgainstAdvance(
+			{ id: supplier.id, name: supplier.shortName || supplier.legalName },
+			this.prepayments.data()?.advanceHeldINR ?? 0,
+			{
+				gateway: this.gateway,
+				openings: this.openings,
+				modals: this.modals,
+				notifier: this.notifier,
+				t: (key) => this.transloco.translate(key),
+			},
+		);
+		if (done) await this.advanceChanged('ahead_done_payable');
+	}
+
+	async undoAdvanceUse(use: SupplierPrepayments['uses'][number]): Promise<void> {
+		const supplierId = this.id();
+		const done = await askReason(this.modals, {
+			title: 'undo_advance_use_title',
+			body: 'undo_advance_use_body',
+			params: { amount: rupees(use.amountINR), number: use.number },
+			label: 'undo_reason',
+			help: 'undo_reason_help',
+			confirm: 'undo_confirm',
+			confirmClass: 'btn-danger',
+			act: (reason) =>
+				inWords(this.transloco, firstValueFrom(this.openings.undoAdvanceUse(supplierId, use.useId, reason))),
+		});
+		if (done) await this.advanceChanged('undo_done');
+	}
+
+	private async advanceChanged(message: string): Promise<void> {
+		await this.queryClient.invalidateQueries({ queryKey: EXPENSE_BILL_KEYS.prepayments(this.id()) });
+		await this.queryClient.invalidateQueries({ queryKey: PURCHASING_KEYS.suppliers });
+		await this.queryClient.invalidateQueries({ queryKey: PURCHASING_KEYS.entries });
+		await this.queryClient.invalidateQueries({ queryKey: [...BUSINESSES_KEY] });
+		this.notifier.showSuccess(this.transloco.translate(message));
+	}
+
 	edit(): void {
 		void this.router.navigate(['/suppliers', this.id(), 'edit']);
 	}
@@ -216,6 +268,7 @@ export class SupplierPage {
 		await recordSupplierPayment(this.id(), {
 			gateway: this.gateway,
 			expenseBills: this.expenseBills,
+			openings: this.auth.permissions().includes('accounts.edit') ? this.openings : null,
 			modals: this.modals,
 			notifier: this.notifier,
 			queryClient: this.queryClient,

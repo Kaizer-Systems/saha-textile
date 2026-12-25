@@ -16,7 +16,12 @@ import {
 	downloadCsv,
 	shortDate,
 } from '@core/purchasing/purchasing-format';
-import { STOCK_KEYS, StockGateway, type ValuationResponse } from '@core/purchasing/stock.gateway';
+import {
+	STOCK_KEYS,
+	StockGateway,
+	type UnpaidBillsResponse,
+	type ValuationResponse,
+} from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -174,12 +179,16 @@ export class Reports {
 	}));
 
 	/* unpaid bills */
-	/** The page of each kind of paper a supplier is owed on. */
-	readonly paperPages = {
-		purchaseEntry: '/purchase-entries',
-		expenseBill: '/expense-bills',
-		selfInvoice: '/self-invoices',
-	};
+	/** The page of a paper a supplier is owed on; a bill from before the books started is on its supplier's page. */
+	paperLink(row: UnpaidBillsResponse['rows'][number]): string[] {
+		if (row.kind === 'openingBill') return ['/suppliers', row.supplierId];
+		const pages = {
+			purchaseEntry: '/purchase-entries',
+			expenseBill: '/expense-bills',
+			selfInvoice: '/accounts/self-invoices',
+		};
+		return [pages[row.kind ?? 'purchaseEntry'], row.id];
+	}
 	readonly unpaid = injectQuery(() => ({
 		queryKey: [...STOCK_KEYS.reports, 'unpaid'],
 		queryFn: () => firstValueFrom(this.gateway.unpaidBills()),

@@ -9,6 +9,7 @@ import { of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { BusinessesGateway } from '@core/business/businesses.gateway';
+import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -29,6 +30,7 @@ const h = vi.hoisted(() => ({
 	list: undefined as unknown,
 	zones: undefined as unknown,
 	summary: undefined as unknown,
+	accountMoney: undefined as unknown,
 	reads: [] as Array<() => unknown>,
 	reason: 'Paid late twice' as unknown,
 	confirm: true,
@@ -60,6 +62,15 @@ vi.mock('@core/business/businesses.gateway', async (original) => {
 		injectSetOffSwitchQuery: (enabled: () => unknown) => make(() => ({ on: false }), enabled),
 	};
 });
+// Whole, not over the original: that one reads the businesses gateway above, itself a stand-in still being made.
+vi.mock('@core/business/party-openings.gateway', () => ({
+	PartyOpeningsGateway: class {},
+	injectPartyOpeningsQuery: () => ({ data: () => undefined }),
+	injectAccountMoneyQuery: (id: () => unknown, enabled: () => unknown) => {
+		h.reads.push(() => [id(), enabled()]);
+		return { data: () => h.accountMoney };
+	},
+}));
 // Settings › Shop details: new businesses start in the company's home State (audit MC-05).
 vi.mock('@core/purchasing/stock.gateway', async (original) => ({
 	...(await original<typeof import('@core/purchasing/stock.gateway')>()),
@@ -155,6 +166,7 @@ function services(options: Setup = {}) {
 		checkGstin: vi.fn(() => of({ problem: null, stateCode: '19', pan: 'AABCR1234F', sameGstin: null })),
 		supplier: vi.fn(() => of({ kind: 'composition', paymentTermsDays: 45, usesItemCodes: true })),
 	};
+	const openings = { undoAccountMoney: vi.fn((_id: string, _document: string, _reason: string) => of({})) };
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	const router = { navigate: vi.fn() };
 	const modals = { open: vi.fn(() => popupRef('modalResult' in options ? options.modalResult : true)) };
@@ -165,6 +177,7 @@ function services(options: Setup = {}) {
 	const providers = [
 		{ provide: BusinessesGateway, useValue: gateway },
 		{ provide: PurchasingGateway, useValue: purchasing },
+		{ provide: PartyOpeningsGateway, useValue: openings },
 		{ provide: NotificationService, useValue: notifier },
 		{ provide: Router, useValue: router },
 		{ provide: NgbModal, useValue: modals },
@@ -179,7 +192,7 @@ function services(options: Setup = {}) {
 		},
 		{ provide: ActivatedRoute, useValue: { snapshot: { paramMap: params }, paramMap: of(params) } },
 	];
-	return { gateway, purchasing, notifier, router, modals, activeModal, queryClient, providers };
+	return { gateway, purchasing, openings, notifier, router, modals, activeModal, queryClient, providers };
 }
 
 function make<T>(type: Type<T>, options: Setup = {}) {

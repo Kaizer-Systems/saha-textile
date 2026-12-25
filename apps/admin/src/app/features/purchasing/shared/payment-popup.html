@@ -169,7 +169,7 @@
 			<p class="help-text">{{ 'payment_reference_help' | transloco }}</p>
 		</div>
 	</div>
-	@if (!isExpenseBill()) {
+	@if (takesProof()) {
 	<div class="row align-items-center g-2 mb-2">
 		<span class="form-label-title col-sm-3 mb-0">{{ 'payment_proof' | transloco }}</span>
 		<div class="col-sm-9">

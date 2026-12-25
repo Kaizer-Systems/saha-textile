@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
+import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 
 import { PaymentPopup, type PayableBill } from './payment-popup';
@@ -55,6 +56,7 @@ function setup(
 		chart?: ReturnType<typeof vi.fn>;
 		pay?: ReturnType<typeof vi.fn>;
 		payEntry?: ReturnType<typeof vi.fn>;
+		payOpening?: ReturnType<typeof vi.fn>;
 	} = {},
 ) {
 	const close = vi.fn();
@@ -64,6 +66,8 @@ function setup(
 		vi.fn(() => of({ bill: { id: 'eb_1', paidINR: 59_000 }, voucher: { number: 'PV/26-27/000012' } }));
 	const payPurchaseEntry =
 		options.payEntry ?? vi.fn(() => of({ entry: { id: 'pe_1' }, voucher: { number: 'PV/26-27/000013' } }));
+	const payOpening =
+		options.payOpening ?? vi.fn(() => of({ opening: { id: 'open_1' }, voucher: { number: 'PV/26-27/000014' } }));
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		imports: [
@@ -80,6 +84,7 @@ function setup(
 			{ provide: SelfInvoicesGateway, useValue: { payPurchaseEntry } },
 			{ provide: ExpenseBillsGateway, useValue: { pay } },
 			{ provide: LedgerGateway, useValue: { chart } },
+			{ provide: PartyOpeningsGateway, useValue: { pay: payOpening } },
 		],
 	});
 	const fixture = TestBed.createComponent(PaymentPopup);
@@ -90,7 +95,7 @@ function setup(
 		await flush();
 		fixture.detectChanges();
 	};
-	return { fixture, popup: fixture.componentInstance, close, chart, pay, payPurchaseEntry, redraw };
+	return { fixture, popup: fixture.componentInstance, close, chart, pay, payPurchaseEntry, payOpening, redraw };
 }
 
 const el = <T extends HTMLElement = HTMLElement>(fixture: { nativeElement: HTMLElement }, selector: string) =>
@@ -107,7 +112,7 @@ describe('paying an expense bill from the payment pop-up (EB2)', () => {
 		entries.popup.start([ENTRY]);
 		await entries.redraw();
 		expect(entries.chart).toHaveBeenCalledTimes(1);
-		expect([entries.popup.isExpenseBill(), entries.popup.choosesFrom()]).toEqual([false, true]);
+		expect([entries.popup.takesProof(), entries.popup.choosesFrom()]).toEqual([true, true]);
 		expect(entries.fixture.nativeElement.textContent).toContain('payment_proof');
 		// ₹48,400 can't be saved until the bank is named; it then goes with the payment, for a transfer, UPI or a cheque.
 		expect(entries.popup.canSave()).toBe(false);
@@ -124,7 +129,7 @@ describe('paying an expense bill from the payment pop-up (EB2)', () => {
 		popup.start([ENTRY, EXPENSE], 'eb_1');
 		await redraw();
 		expect(chart).toHaveBeenCalledTimes(1);
-		expect([popup.isExpenseBill(), popup.choosesFrom(), popup.amount()]).toEqual([true, true, '50000']);
+		expect([popup.takesProof(), popup.choosesFrom(), popup.amount()]).toEqual([false, true, '50000']);
 		expect(
 			[...(el<HTMLSelectElement>(fixture, '#payment_paid_from')?.options ?? [])].map((o) => o.value),
 		).toContain('sbi');
@@ -210,5 +215,53 @@ describe('paying an expense bill from the payment pop-up (EB2)', () => {
 		await popup.save();
 		expect(payPurchaseEntry).toHaveBeenLastCalledWith('pe_1', expect.objectContaining({ proofAssetId: 'asset_9' }));
 		expect(close).toHaveBeenCalledWith({ id: 'pe_1' });
+	});
+
+	it('pays a bill from before the books started through its own route, with no proof and no TDS', async () => {
+		const payOpening = vi
+			.fn()
+			.mockReturnValueOnce(
+				throwError(() => ({
+					error: {
+						error: {
+							issues: [{ code: 'overpayment', message: 'overpayment', path: [], params: { leftINR: 9 } }],
+						},
+					},
+				})),
+			)
+			.mockReturnValueOnce(of({ opening: { id: 'open_1' }, voucher: { number: 'PV/26-27/000014' } }));
+		const { fixture, popup, close, pay, payPurchaseEntry, redraw } = setup({ payOpening });
+		popup.start([
+			{
+				id: 'open_1',
+				number: 'NT/118',
+				billNumber: 'NT/118',
+				totalINR: 47_200,
+				paidINR: 0,
+				leftINR: 47_200,
+				opening: { businessId: 'biz_1', version: 3 },
+			},
+		]);
+		await redraw();
+		expect(popup.takesProof()).toBe(false);
+		expect(fixture.nativeElement.textContent).not.toContain('payment_proof');
+		await enter(redraw, el(fixture, '#payment_amount'), '20000');
+		await enter(redraw, el(fixture, '#payment_paid_on'), '2026-11-24');
+		await enter(redraw, el(fixture, '#payment_paid_from'), 'sbi');
+		await popup.save();
+		expect(popup.error()).toBe('purchasing_action_failed');
+		await popup.save();
+		expect(payOpening).toHaveBeenLastCalledWith('biz_1', 'open_1', {
+			amountINR: 20_000,
+			paidOn: '2026-11-24',
+			mode: 'bank_transfer',
+			reference: null,
+			paidFromLedgerId: 'sbi',
+			version: 3,
+			cashOverLimit: null,
+			bookOn: null,
+		});
+		expect(close).toHaveBeenCalledWith({ id: 'open_1' });
+		expect([pay.mock.calls.length, payPurchaseEntry.mock.calls.length]).toEqual([0, 0]);
 	});
 });

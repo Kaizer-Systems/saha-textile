@@ -105,6 +105,10 @@ describe('a payment voucher’s page', () => {
 			'/purchase-entries',
 			'pe_31',
 		]);
+		// A bill from before the books started has no page of its own: its supplier's page shows it.
+		expect(
+			page.againstLink({ against: { kind: 'openingBill', id: 'open_1' }, supplierId: 'sup_1' } as never),
+		).toEqual(['/suppliers', 'sup_1']);
 		expect([page.day('2026-11-21'), page.inr(60_000)]).toEqual(['21 Nov 2026', '₹60,000.00']);
 		await page.print();
 		expect(gateway.voucherPdf).toHaveBeenCalledWith('pv_1');

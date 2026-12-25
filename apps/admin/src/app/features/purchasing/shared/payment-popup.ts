@@ -9,12 +9,14 @@ import { firstValueFrom } from 'rxjs';
 import { booksRefusalKey } from '@core/accounts/books-refusal';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
+import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
 import { ExpenseBillsGateway, expenseBillProblemKey } from '@core/purchasing/expense-bills.gateway';
 import { RupeesPipe, apiIssueParams, apiProblem, rupees } from '@core/purchasing/purchasing-format';
 import { BookOnDeclined, sendOrBookOn } from '@features/accounts/book-on';
 import { bankLedgers, cashLedgers } from '@features/accounts/cash-bank-ledgers';
 import { askingOverLimit } from '@features/accounts/cash-over-limit';
 import { TdsDeduct, amountBeside, tdsWriteOf, type TdsPicked, type TdsWait } from '@features/accounts/tds-deduct';
+import { openingProblem } from '@features/business/opening-words';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
@@ -33,6 +35,11 @@ export interface PayableBill {
 	 * takes the bank it was paid from. A purchase entry leaves it out.
 	 */
 	expenseBillVersion?: number;
+	/**
+	 * Set on a bill still unpaid when the books started: it is paid through the business's own endpoint, with no TDS
+	 * (it was due when the bill was entered in the earlier books).
+	 */
+	opening?: { businessId: string; version: number };
 	/** Brief 26 B2: the payee, for TDS; without it the pop-up offers no TDS. */
 	supplierId?: string;
 	/** B2: the bill before GST, so TDS is offered on the share of it this payment settles. */
@@ -52,7 +59,8 @@ export function parseRupees(text: string): number | null {
  * Record a payment against a posted bill (p11), from the purchase entry or from the supplier
  * page (s03), where a bill picker is shown first. Part payments are fine; the entry reads Part
  * paid until the rest is in. No bank account numbers are asked for or kept. Every payment gets its own payment
- * voucher (accounts brief D4, decision D5). An expense bill is paid the way its own page pays it, with no proof file.
+ * voucher (accounts brief D4, decision D5). An expense bill is paid the way its own page pays it, with no proof file;
+ * so is a bill still unpaid when the books started.
  * "Paid from" is asked on both kinds whenever the money could have left more than one place: the banks for a transfer,
  * UPI or a cheque; a store's cash box or Cash for cash. Cash above the day's limit for one person asks which exception
  * applies, or that it is paid anyway (audit A-70).
@@ -67,6 +75,7 @@ export class PaymentPopup {
 	private readonly modals = inject(NgbModal);
 	private readonly vouchers = inject(SelfInvoicesGateway);
 	private readonly expenseBills = inject(ExpenseBillsGateway);
+	private readonly openings = inject(PartyOpeningsGateway);
 	private readonly ledgers = inject(LedgerGateway);
 	private readonly transloco = inject(TranslocoService);
 
@@ -88,7 +97,11 @@ export class PaymentPopup {
 	readonly modes = PAYMENT_MODES;
 	readonly today = istDay(new Date());
 
-	readonly isExpenseBill = computed(() => this.bill()?.expenseBillVersion !== undefined);
+	/** Only a purchase entry's payment keeps a proof file. */
+	readonly takesProof = computed(() => {
+		const bill = this.bill();
+		return !!bill && bill.expenseBillVersion === undefined && !bill.opening;
+	});
 	/** Where it can be paid from: the cash ledgers for cash, the banks for every other way. */
 	readonly payFrom = computed(() => (this.mode() === 'cash' ? this.cash() : this.banks()));
 	/** "Paid from" shows only when it could come from more than one of them. */
@@ -207,20 +220,32 @@ export class PaymentPopup {
 		if (!bill || amount === null || !this.canSave()) return;
 		this.saving.set(true);
 		this.error.set(null);
-		const write = {
+		const paid = {
 			amountINR: amount,
 			paidOn: this.paidOn(),
 			mode: this.mode(),
 			reference: this.reference().trim() || null,
-			tds: tdsWriteOf(this.tds()),
 			paidFromLedgerId: this.choosesFrom() ? this.from() : null,
 		};
+		const write = { ...paid, tds: tdsWriteOf(this.tds()) };
 		const version = bill.expenseBillVersion;
 		try {
 			// The late-document rule: a payment whose day lies in a shut month is offered the first open day ("Book it
 			// on <day>?", saying why); it keeps its own day, only its entry in the books takes the day accepted. Cash above
 			// the day's limit for one person is asked about first (audit A-70).
 			const send = askingOverLimit(this.modals, async (cashOverLimit, bookOn: string | null) => {
+				if (bill.opening) {
+					const { businessId, version: openingVersion } = bill.opening;
+					const { opening } = await firstValueFrom(
+						this.openings.pay(businessId, bill.id, {
+							...paid,
+							version: openingVersion,
+							cashOverLimit,
+							bookOn,
+						}),
+					);
+					return opening;
+				}
 				if (version === undefined) {
 					const { entry } = await firstValueFrom(
 						this.vouchers.payPurchaseEntry(bill.id, {
@@ -242,11 +267,14 @@ export class PaymentPopup {
 				);
 				return settled;
 			});
-			const paid = await sendOrBookOn(this.modals, send);
-			this.modal.close(paid);
+			this.modal.close(await sendOrBookOn(this.modals, send));
 		} catch (error) {
 			if (error instanceof BookOnDeclined) {
 				this.error.set(this.transloco.translate(error.message));
+				return;
+			}
+			if (bill.opening) {
+				this.error.set(openingProblem(this.transloco, error));
 				return;
 			}
 			const message = apiProblem(error, this.transloco.translate('purchasing_action_failed'));

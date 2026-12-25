@@ -260,15 +260,23 @@
 							</td>
 						</tr>
 						}
-						<!-- A set-off between the business's two accounts: undone on the business's page. -->
+						<!-- A set-off between the business's two accounts, undone on the business's page; or part of an advance
+							they hold, undone on the supplier's. -->
 						@for (setOff of current.businessSetOffs ?? []; track setOff.setOffId) {
 						<tr [class.text-muted]="!!setOff.undone">
 							<td>{{ setOff.date | shortDate }}</td>
-							<td>{{ 'biz_entry_setOff' | transloco }}</td>
+							<td>
+								{{ (setOff.from === 'advance' ? 'accounts_doc_advanceSetOff' : 'biz_entry_setOff') |
+								transloco }}
+							</td>
 							<td>—</td>
 							<td class="text-end text-nowrap">{{ setOff.amountINR | rupees }}</td>
 							<td class="text-nowrap">
-								<a [routerLink]="['/businesses', current.supplierId]">{{ setOff.number }}</a>
+								<a
+									[routerLink]="[setOff.from === 'advance' ? '/suppliers' : '/businesses', current.supplierId]"
+								>
+									{{ setOff.number }}
+								</a>
 							</td>
 							<td>
 								@if (setOff.undone) { {{ 'payment_reversed_on' | transloco: { reason:

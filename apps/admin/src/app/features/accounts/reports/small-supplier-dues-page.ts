@@ -106,14 +106,12 @@ export class SmallSupplierDuesPage {
 		}));
 		return {
 			// Columns sized to what they hold; below desktop width each bill is a small card.
-			fit: true,
-			cards: true,
 			columns: [
-				{ title: 'supplier', dataField: 'supplier' },
-				{ title: 'their_bill_no', dataField: 'bill' },
-				{ title: 'ssd_taken_on', dataField: 'taken' },
-				{ title: 'ssd_last_day', dataField: 'last' },
-				{ title: 'ssd_unpaid', dataField: 'owed', align: 'end' },
+				{ title: 'supplier', dataField: 'supplier', holds: 'name' },
+				{ title: 'their_bill_no', dataField: 'bill', holds: 'text' },
+				{ title: 'ssd_taken_on', dataField: 'taken', holds: 'date' },
+				{ title: 'ssd_last_day', dataField: 'last', holds: 'text' },
+				{ title: 'ssd_unpaid', dataField: 'owed', holds: 'money', align: 'end' },
 			],
 			data: rows,
 			total: rows.length,

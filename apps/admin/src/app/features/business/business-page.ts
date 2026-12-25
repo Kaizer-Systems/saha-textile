@@ -42,13 +42,19 @@ import type { LedgerStatementRow } from '@saha-textile/contracts';
 
 export type BusinessTab = 'details' | 'customer' | 'wallet' | 'supplier' | 'activity';
 
+const INDIA_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' });
+
 /** A statement as CSV for Export statement: date, document, debit, credit, balance, due. */
-export function statementCsv(rows: readonly LedgerStatementRow[], heads: readonly string[]): string {
+export function statementCsv(
+	rows: readonly LedgerStatementRow[],
+	heads: readonly string[],
+	document: (row: LedgerStatementRow) => string = (row) => row.documentNumber ?? row.kind,
+): string {
 	const cell = (value: string) => `"${value.replace(/"/g, '""')}"`;
 	const lines = rows.map((row) =>
 		[
-			row.at.slice(0, 10),
-			row.documentNumber ?? row.kind,
+			INDIA_DAY.format(new Date(row.at)),
+			document(row),
 			row.amountINR > 0 ? String(row.amountINR) : '',
 			row.amountINR < 0 ? String(-row.amountINR) : '',
 			String(row.balanceINR),
@@ -228,6 +234,11 @@ export class BusinessPage {
 		return row.documentNumber ? `${kind} · ${row.documentNumber}` : kind;
 	}
 
+	/** A line's document on the statement the business is given: a set-off in words, as its JV number alone says nothing. */
+	private paperDocument(row: LedgerStatementRow): string {
+		return row.kind === 'setOff' ? this.documentWords(row) : (row.documentNumber ?? row.kind);
+	}
+
 	/** What a set-off settled, bill by bill and order by order, and the TDS deducted with it; null for any other row. */
 	setOffPapers(row: LedgerStatementRow): string | null {
 		if (row.kind !== 'setOff' || !row.setOff) return null;
@@ -375,8 +386,8 @@ export class BusinessPage {
 				'biz_col_due',
 			].map((key) => this.transloco.translate(key)),
 			rows: statement.rows.map((row) => [
-				row.at.slice(0, 10),
-				row.documentNumber ?? row.kind,
+				INDIA_DAY.format(new Date(row.at)),
+				this.paperDocument(row),
 				row.amountINR > 0 ? row.amountINR : null,
 				row.amountINR < 0 ? -row.amountINR : null,
 				row.balanceINR,
@@ -399,7 +410,9 @@ export class BusinessPage {
 			'biz_col_balance',
 			'biz_col_due',
 		].map((key) => this.transloco.translate(key));
-		const blob = new Blob([statementCsv(statement.rows, heads)], { type: 'text/csv;charset=utf-8' });
+		const blob = new Blob([statementCsv(statement.rows, heads, (row) => this.paperDocument(row))], {
+			type: 'text/csv;charset=utf-8',
+		});
 		const link = document.createElement('a');
 		link.href = URL.createObjectURL(blob);
 		link.download = `${(business.tradeName || business.legalName).replace(/[^\w-]+/g, '-')}-statement.csv`;

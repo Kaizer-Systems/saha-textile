@@ -257,9 +257,12 @@ export function supplierStatement(input: {
 			});
 	}
 
-	// Brief 25 EB: a posted expense bill is owed to the supplier like a purchase bill; a cancelled one is taken back.
-	for (const bill of input.expenseBills ?? []) {
-		if (!bill.number) continue;
+	// Brief 25 EB: a posted expense bill is owed to the supplier like a purchase bill; a cancelled one is taken back. The
+	// list arrives newest first, and the bills of one day read in number order.
+	const expenseBills = (input.expenseBills ?? []).flatMap((bill) =>
+		bill.number ? [{ ...bill, number: bill.number }] : [],
+	);
+	for (const bill of expenseBills.sort((a, b) => a.number.localeCompare(b.number))) {
 		const row = { documentId: bill.id, documentNumber: bill.number, details: `Bill ${bill.billNumber}` };
 		push({
 			...row,

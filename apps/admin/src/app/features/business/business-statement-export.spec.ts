@@ -112,6 +112,34 @@ describe('a business’s statement as a customer, for the Export menu (EX1)', ()
 		});
 	});
 
+	it('names a set-off in words, and gives a line recorded after midnight its day in India', async () => {
+		const row = {
+			kind: 'setOff',
+			side: 'receivable',
+			documentNumber: 'JV/26-27/000070',
+			dueOn: null,
+			agreement: null,
+		};
+		const rows = [{ ...row, at: '2026-11-10T20:00:00.000Z', amountINR: -500, balanceINR: 1_500 }];
+		const { page } = mount({ ledger: { closingINR: 1_500, rows } });
+		await settle();
+		expect(page.statementSource()?.rows).toEqual([
+			['2026-11-11', 'biz_setoff_row_customer', null, 500, 1_500, null],
+		]);
+		const written: Blob[] = [];
+		vi.stubGlobal('URL', {
+			createObjectURL: (blob: Blob) => (written.push(blob), 'blob:1'),
+			revokeObjectURL: vi.fn(),
+		});
+		vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+		page.exportStatement();
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+		expect((await (written[0] as Blob).text()).split('\n')[1]).toBe(
+			'"2026-11-11","biz_setoff_row_customer","","500","1500",""',
+		);
+	});
+
 	it('uses the trade name when there is one, and has nothing to export before the business or its ledger is read', async () => {
 		const named = mount({ business: { ...BUSINESS, tradeName: 'Nadia Weaves' } });
 		await settle();

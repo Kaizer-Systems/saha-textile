@@ -356,3 +356,65 @@ describe('opening "Give back"', () => {
 		expect(open).toHaveBeenCalledWith(OrderGiveBack, expect.objectContaining({ ariaLabelledBy: 'gb_title' }));
 	});
 });
+
+describe('"Give back" after "changed meanwhile": what the order says when it is read again', () => {
+	const refusal = (code: string) => ({ error: { error: { issues: [{ code }] } } });
+
+	/** The pop-up on ₹2,100 held, a bank transfer typed for it, then the press the server refuses. */
+	async function pressed(code: string, read: () => unknown) {
+		const modal = { close: vi.fn(), dismiss: vi.fn() };
+		const notifier = { showError: vi.fn() };
+		const orders = { detail: vi.fn(read) };
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({
+			providers: [
+				provideTanStackQuery(new QueryClient()),
+				{ provide: HttpClient, useValue: { post: vi.fn(() => throwError(() => refusal(code))) } },
+				{ provide: NgbActiveModal, useValue: modal },
+				{ provide: LedgerGateway, useValue: { chart: vi.fn(() => of(chart)) } },
+				{ provide: AuthStore, useValue: { permissions: signal(['order.index', 'refund.action']) } },
+				{ provide: OrdersGateway, useValue: orders },
+				{ provide: NotificationService, useValue: notifier },
+				{ provide: TranslocoService, useValue: { translate: t } },
+			],
+		});
+		TestBed.overrideComponent(OrderGiveBack, { set: { imports: [], template: '' } });
+		const c = TestBed.createComponent(OrderGiveBack).componentInstance;
+		await c.start(detail(), 'bank_transfer');
+		const typed = {
+			p1: { ...(c.rowChoices()['p1'] as RefundRowChoice), ledgerId: 'l_bank', reference: 'UTR123456' },
+		};
+		c.rowChoices.set(typed);
+		await c.give();
+		return { c, modal, notifier, orders, typed };
+	}
+
+	it('a read that failed is said, and the pop-up stays with what was typed', async () => {
+		for (const code of ['order_changed', 'money_left_none']) {
+			const { c, modal, notifier, orders, typed } = await pressed(code, () =>
+				throwError(() => new Error('down')),
+			);
+			expect(c.error()).toBe('ord_changed_unread');
+			expect([modal.dismiss.mock.calls.length, notifier.showError.mock.calls.length]).toEqual([0, 0]);
+			expect(c.rowChoices()).toEqual(typed);
+			expect([c.detail()?.order.revision, c.saving(), c.ready()]).toEqual([7, false, true]);
+			// The connection is back: the next press reads the order and goes on from it.
+			orders.detail.mockReturnValue(of(detail({}, { revision: 8 })));
+			await c.give();
+			expect([c.error(), c.detail()?.order.revision]).toEqual(['ships_from_changed', 8]);
+		}
+	});
+
+	it('says nothing is held only when the order, read again, says so', async () => {
+		for (const order of [
+			{ moneyLeft: null },
+			{ moneyLeft: { amountINR: 2100, since: 'x', choice: 'hold', settledAt: '2026-12-22T01:00:00.000Z' } },
+			{ moneyLeft: { amountINR: 0, since: 'x', choice: 'hold', settledAt: null } },
+			{ status: 'cancelled' },
+		]) {
+			const { c, modal, notifier } = await pressed('order_changed', () => of(detail({}, order)));
+			expect(notifier.showError.mock.calls).toEqual([['gb_none']]);
+			expect([modal.dismiss.mock.calls.length, c.saving(), c.error()]).toEqual([1, false, null]);
+		}
+	});
+});

@@ -8570,6 +8570,7 @@
 	"sn_print_failed": "Couldn’t open the note to print. Try again.",
 	"ships_from_read_failed": "Couldn’t read where this order ships from.",
 	"ships_from_changed": "The order changed meanwhile, so it was read again. Check it and try again.",
+	"ord_changed_unread": "The order changed meanwhile, but it couldn’t be read again. Nothing was saved; try again.",
 	"sn_being_made": "Being made",
 	"sn_being_made_help": "Made to order. Mark it Good when it is ready; it goes on this note’s tax invoice.",
 	"sn_close_note": "Close the note: nothing can go",

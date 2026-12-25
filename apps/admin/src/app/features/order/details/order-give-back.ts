@@ -22,8 +22,6 @@ import { RefundWaysTable } from '../../accounts/refund-ways-table';
 
 import type { AdminOrderDetail, Ledger, MoneyLeftRefundWrite } from '@saha-textile/contracts';
 
-/** Refusals the pop-up words itself besides the refund table's own (`refundProblemKey`). */
-const GIVE_BACK_ERRORS: Record<string, string> = { money_left_none: 'gb_none', order_changed: 'ships_from_changed' };
 /** Refusals that mean the screen's copy of the order is old: it is read again before the person can press again. */
 const STALE: readonly string[] = ['order_changed', 'money_left_none'];
 
@@ -115,18 +113,19 @@ export class OrderGiveBack {
 	}
 
 	/**
-	 * The order changed meanwhile (OA-05): it is read again, and the pop-up goes on from what it now holds. False when
-	 * nothing is held on it any more.
+	 * The order changed meanwhile (OA-05): it is read again, and the pop-up goes on from what it now holds. `none` when
+	 * the order says nothing is held on it any more; `unread` when it could not be read, so nothing is known and the
+	 * pop-up keeps what was typed.
 	 */
-	private async readAgain(orderId: string): Promise<boolean> {
+	private async readAgain(orderId: string): Promise<'held' | 'none' | 'unread'> {
 		await this.queryClient.invalidateQueries({ queryKey: ORDERS_KEY });
 		const fresh = await firstValueFrom(this.orders.detail(orderId)).catch(() => null);
-		const left = fresh?.order.moneyLeft;
-		if (!fresh || !left || left.settledAt || left.amountINR <= 0 || fresh.order.status === 'cancelled')
-			return false;
+		if (!fresh) return 'unread';
+		const left = fresh.order.moneyLeft;
+		if (!left || left.settledAt || left.amountINR <= 0 || fresh.order.status === 'cancelled') return 'none';
 		this.detail.set(fresh);
 		this.seed();
-		return true;
+		return 'held';
 	}
 
 	async give(): Promise<void> {
@@ -163,16 +162,16 @@ export class OrderGiveBack {
 			const code = apiIssues(error)[0]?.code ?? '';
 			const words =
 				cashShortWords(error, (key, values) => this.t(key, values)) ??
-				this.t(refundProblemKey(code) ?? GIVE_BACK_ERRORS[code] ?? 'gb_failed');
-			if (STALE.includes(code) && !(await this.readAgain(detail.order.id))) {
+				this.t(refundProblemKey(code) ?? 'gb_failed');
+			const now = STALE.includes(code) ? await this.readAgain(detail.order.id) : null;
+			this.saving.set(false);
+			if (now === 'none') {
 				// Nothing is held any more: the page, already read again, shows the order as it is.
 				this.notifier.showError(this.t('gb_none'));
-				this.saving.set(false);
 				this.modal.dismiss();
 				return;
 			}
-			this.error.set(words);
-			this.saving.set(false);
+			this.error.set(now === null ? words : this.t(now === 'held' ? 'ships_from_changed' : 'ord_changed_unread'));
 		}
 	}
 }

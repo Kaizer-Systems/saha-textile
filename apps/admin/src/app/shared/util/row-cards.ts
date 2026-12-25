@@ -24,7 +24,8 @@ function label(table: HTMLTableElement): void {
 	const titles = headings.map((heading) => String(heading.textContent).replace(/\s+/g, ' ').trim());
 	const kinds = headings.map(kindOf);
 	const lead = kinds.findIndex((kind) => NAMES.includes(kind));
-	for (const row of [...table.tBodies, ...(table.tFoot ? [table.tFoot] : [])].flatMap((part) => [...part.rows])) {
+	// The headings' one row comes first in `rows`.
+	for (const row of [...table.rows].slice(1)) {
 		let place = 0;
 		for (const cell of row.cells) {
 			// A cell across several columns (a group's heading, a total, "nothing here") says what it is by itself.

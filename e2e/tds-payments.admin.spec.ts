@@ -4,6 +4,7 @@ import { AdminApi, ensureShopMakesTaxInvoices, giveHsn, gstinFor, indianToday, t
 import { withDatabase } from './database';
 import { pastTheScreen } from './phone-width';
 import { ADMIN } from './support';
+import { atRest } from './table-columns';
 import { wordKeysOn } from './word-keys';
 
 /**
@@ -363,6 +364,7 @@ test.describe('TDS on what suppliers are paid', () => {
 		// Each column is as wide as what it holds: no PAN, number or button runs into the next one, at any width.
 		for (const width of [1440, 820, 390]) {
 			await page.setViewportSize({ width, height: 1000 });
+			await atRest(page);
 			await expect(page.locator('#tds_26q')).toContainText(`0510308 ${run} 00021`);
 			expect(await pastTheirCells(page), `past their cells at ${width}`).toEqual([]);
 		}

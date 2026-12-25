@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { menu } from '../apps/admin/src/app/shared/data/menu';
 
-import { longData, tableFaults } from './table-columns';
+import { atRest, longData, tableFaults } from './table-columns';
 import { ADMIN, API_URL } from './support';
 
 /**
@@ -52,13 +52,7 @@ async function faultsOf(page: Page, whole = true): Promise<string[]> {
 		await page.setViewportSize({ width, height: 900 });
 		// A list turns from cards into its table, and the page settles, before anything is measured.
 		if (width === 1440) await expect(page.locator('#table_cards')).toHaveCount(0);
-		// The theme moves the page to its new width over a moment: measured where it comes to rest.
-		await page.evaluate(async () => {
-			const frames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-			await frames();
-			for (const move of document.getAnimations()) if (move instanceof CSSTransition) move.finish();
-			await frames();
-		});
+		await atRest(page);
 		const found = await tableFaults(page, { whole: whole || width < 1200 });
 		faults.push(...found.map((fault) => `${width}: ${fault}`));
 	}

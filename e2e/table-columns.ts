@@ -47,6 +47,19 @@ export function longData(language: keyof typeof LONG): (route: Route) => Promise
 }
 
 /**
+ * Waits until the page stands still after its width changed. The theme slides its side menu for half a second, and a
+ * phone's page has about a third of its width until then.
+ */
+export function atRest(page: Page): Promise<void> {
+	return page.evaluate(async () => {
+		const frames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+		await frames();
+		for (const move of document.getAnimations()) if (move instanceof CSSTransition) move.finish();
+		await frames();
+	});
+}
+
+/**
  * What is wrong with the columns of the tables on the screen, one line for each fault: nothing on a page whose columns
  * fit what they hold (`holds-*`, apps/admin/public/assets/scss/components/_table.scss).
  *

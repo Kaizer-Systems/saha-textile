@@ -4,7 +4,7 @@ wide: true
 description: How businesses that buy from or sell to Saha Textile are kept (details, credit, standing, receipts, set-offs, addresses) and how price zones set what each business pays.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - apps/admin/src/app/features/business
     - apps/admin/src/app/features/zone
@@ -33,23 +33,23 @@ source_of_truth:
 
 ### The list
 
-The search box takes a name, GSTIN or phone. Filter buttons: **All**, **Buy from us**, **Sell to us**, **Credit on hold** and **Blocked**. The columns are **Business** (trade name, with the legal name and State under it), **GSTIN**, **Roles**, **Zone**, **Credit used** (as `used of limit`), **They owe us**, **We owe them** and **Standing**. **Add business** needs `business.create`.
+The search box takes a name, GSTIN or phone. Filter buttons: **All**, **Buy from us**, **Sell to us**, **Credit on hold** and **Blocked**. The columns are **Business** (trade name, with the legal name and State under it), **GSTIN**, **Roles**, **Zone**, **Credit used** (as `used of limit`), **They owe us**, **We owe them** and **Standing**. A business that sells to the shop but was saved without its GST kind or payment terms shows **Supplier details missing** under **Roles**: purchase bills, expense bills and payments refuse it until its form is saved with them. **Add business** needs `business.create`.
 
 ### The business page
 
 `/businesses/:id` has tabs: **Details**, **As customer** and **Wallet** (only for a business that buys from us), **As supplier** (only for one that sells to us) and **Activity**. **Edit** needs `business.edit`.
 
 - **Details**: GSTIN, **Type of business**, billing address, each contact (the one marked **Accounts** receives payment links, statements and order messages), the zone and notes.
-- **As customer**: **Credit limit**, **Credit days**, a bar showing how much of the limit is used and how much is available, and the customer account statement (date, document, debit, credit, balance, due) with an Export menu. The account holds the whole of each order placed on account against the limit until its tax invoices charge it, and is lowered by every payment on that order, whoever records it and whenever: one typed in, one through our payment link, the wallet, held money, and one received before the order went on account. A payment taken back, a refund sent and a dispute lost come on the account again, each on its own row. The rule is `accountMoney` in `packages/core-domain/src/orders/account-hold.ts`; `AccountHoldService.moneyFollows` writes the difference in the same transaction as the change.
+- **As customer**: the credit **Limit**, **Credit days**, a bar showing how much of the limit is used and how much is available, and the customer account statement (date, document, debit, credit, balance, due) with an Export menu. The account holds the whole of each order placed on account against the limit until its tax invoices charge it, and is lowered by every payment on that order, whoever records it and whenever: one typed in, one through our payment link, the wallet, held money, and one received before the order went on account. A payment taken back, a refund sent and a dispute lost come on the account again, each on its own row. The rule is `accountMoney` in `packages/core-domain/src/orders/account-hold.ts`; `AccountHoldService.moneyFollows` writes the difference in the same transaction as the change.
 - **Wallet**: the business account's wallet, a statement for the financial year so far, read only. Its rules are in [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes).
 - **As supplier**: the supplier statement from Purchases › Suppliers, shown unchanged, with a link to open it. A **Supplier account** card carries the same actions as that page.
 - **Activity**: a list of entries on both accounts (**Date**, **Account**, **Document**, **Amount**) and **Where things stand**: what the business owes the shop and what the shop owes it, side by side for information.
 
-A **Customer account** card beside the tabs holds **Record a receipt** (`order.payment`), **Record a set-off** (`business.settle`) and **Change standing** (`business.hold`). A business's delivery addresses (**Add a delivery address**) and its set-off setting are edited on the business form.
+A **Customer account** card beside the tabs holds **Record a receipt** (`order.payment`), **Record a set-off** (`business.settle`, for a business that also sells to us) and **Change standing** (`business.hold`). A business's delivery addresses (**Add a delivery address**) and its set-off setting are edited on the business form.
 
 **Change standing** moves the business between **Active** (orders on account up to the credit limit), **Credit on hold** (new orders only when paid by link, UPI, bank transfer or cash; orders already placed carry on) and **Blocked** (no new orders, paid or not; existing orders carry on). It asks for a reason of at least three characters, kept with the person's name and the time, and shown on the account and on Create order. It needs `business.hold`.
 
-**Record a receipt** takes the payment method (**Bank transfer**, **UPI**, **Cheque** or **Cash**), a reference (the UTR or cheque number) and, where the customer deducted tax at source, the TDS. It shows a **Settles** table of the orders on account the receipt pays, filled oldest first (an order that is not on account is paid with **Record payment** on its own page), and the split can be changed when a specific order was paid. A receipt number (RC) is given when it is saved. When the month of **Received on** is shut for receipts, the pop-up says why and asks `Book it on <day>?` with the first open day: the receipt keeps its own day and only its entry in the books takes the day named; a person who says no stays on the filled-in pop-up ([Who accepts the first open day](../accounts/periods-and-locks.md#who-accepts-the-first-open-day)). The route is `POST /admin/businesses/:id/receipts` (`order.payment`); the open orders come from `GET /admin/businesses/:id/open-orders`.
+**Record a receipt** takes the payment method (**Bank transfer**, **UPI**, **Cheque**, **Cash** or **Card**, as [Payment methods](../accounts/payment-methods.md) offers them on receipts), a reference (the UTR or cheque number) and, where the customer deducted tax at source, the TDS. It shows a **Settles** table of the orders on account the receipt pays, filled oldest first (an order that is not on account is paid with **Record payment** on its own page), and the split can be changed when a specific order was paid. A receipt number (RC) is given when it is saved. When the month of **Received on** is shut for receipts, the pop-up says why and asks `Book it on <day>?` with the first open day: the receipt keeps its own day and only its entry in the books takes the day named; a person who says no stays on the filled-in pop-up ([Who accepts the first open day](../accounts/periods-and-locks.md#who-accepts-the-first-open-day)). The route is `POST /admin/businesses/:id/receipts` (`order.payment`); the open orders come from `GET /admin/businesses/:id/open-orders`.
 
 A receipt in cash counts toward the income-tax limit on cash from one person, on the day and on each order it settles, beside the business's other cash. One that would reach the limit is refused in words before anything is written ([Cash from one buyer](../accounts/cash.md#cash-from-one-buyer)).
 
@@ -58,7 +58,7 @@ The TDS the customer deducted settles their orders together with the money recei
 Two steps bring stored receipts to the same rule:
 
 - Data migrations `0026-receipt-tds-rows` and `0064-receipt-tds-rows-left-out` add the TDS row to the account of a receipt stored without one. The second leaves out a receipt taken back as entered wrongly, whose TDS is reversed with it, and gives the row its receipt's own id (`led_tds_<receipt id>`), so two runners add one row.
-- `BooksCatchUpService.releaseReceiptTdsLegs` runs at every API start. A posted receipt whose voucher holds only the money received gets its TDS leg as a separate journal on the receipt voucher's own day and location, with TDS receivable debited and Debtors credited. The journal is keyed `businessReceipt:<id>:tds`, so it posts once, and the receipt's voucher is never edited. A receipt whose day the books refuse (a locked period, a filed month, a day before the books start) is not posted; the API log lists it with the reason at every start until it is corrected in an open period.
+- `BooksCatchUpService.releaseReceiptTdsLegs` runs at every API start. A posted receipt whose voucher holds only the money received gets its TDS leg as a separate journal on the receipt voucher's own day and location, with TDS receivable debited and Debtors credited. When that month is shut, the journal goes on the first open day by itself and its narration keeps the true day. The journal is keyed `businessReceipt:<id>:tds`, so it posts once, and the receipt's voucher is never edited. A receipt the books still refuse (a day before the books start, or no open month to go to) is not posted; the API log lists it with the reason at every start until it is corrected in an open period.
 
 #### Taking a receipt back
 
@@ -73,7 +73,7 @@ In both, every order the receipt settled stops counting its share and shows as d
 
 **Cheque bounced** asks for **Returned on** (not after today, not before the receipt) and why. When that month is shut for receipts, the pop-up asks `Book it on <day>?` with the first open day. A person may also tick **Add the bank's charge, to recover it from the customer**, type the amount and pick the ledger it goes to: the customer's account is debited and that ledger credited, as an ordinary entry. No amount, rate or ledger for the charge is fixed anywhere.
 
-Refusals, shown in the pop-up in words: a refund was paid or is being paid from the money (`payment_refunded`); an accepted bank line is matched to a receipt said to be entered wrongly (`undo_bank_matched`); the receipt was already taken back the other way (`receipt_already_bounced`, `receipt_already_reversed`). A second press, or two people at once, record one: each reversal has a key of its own, each share is taken back by one guarded write, and each account row has an id made from the receipt.
+Refusals, shown in the pop-up in words: a refund was paid or is being paid from the money (`payment_refunded`); an accepted bank line is matched to a receipt said to be entered wrongly (`undo_bank_matched`), or the cash sheet of its day is closed (`undo_cash_sheet_closed`); the receipt was already taken back the other way (`receipt_already_bounced`, `receipt_already_reversed`). A second press, or two people at once, record one: each reversal has a key of its own, each share is taken back by one guarded write, and each account row has an id made from the receipt.
 
 Release step `0060-receipts-reversed-apart-from-their-orders` lists receipts and order payments whose entry was reversed on the voucher page before these actions existed while the order or account still counts the money. Using the action on such a receipt books nothing more and brings the order and the account into line.
 
@@ -81,46 +81,49 @@ Release step `0060-receipts-reversed-apart-from-their-orders` lists receipts and
 
 **Record a set-off** is closed, and `POST /admin/businesses/:id/set-offs` refuses every set-off with `setoff_not_in_books` (409) before a journal number is taken: the app has no entry in the books for one, so it would change the business's two accounts and leave the ledger, its bills and its orders as they were. The button is off and the line under it says to settle each side by payment. `GET /admin/businesses/:id/balances` answers `setOffOpen`, which is true only where something enters set-offs in the books (`SET_OFF_BOOKS` in the API's composition). A set-off already on an account can still be reversed. The rest of this section is how a set-off works where it is open.
 
-A set-off settles what a business owes the shop against what the shop owes it, as one journal entry shown in both accounts. It is off by default. On the business form, **Set-off between its accounts** (`business.settle`) sets a business to either **Off** (each account is settled by payment; a one-off set-off needs its own signed copy) or **Allowed under a written agreement** with an agreement **Reference**, **Signed on**, **Valid until** and the signed copy chosen from Media. A set-off is capped at the smaller of the two balances, read again as it is saved, one set-off of a business at a time; a JV number is given then. The form sends one key (`requestKey`) with every press, so a set-off sent twice is recorded once; the same key with another amount is refused with `setoff_already_recorded`. It is never edited or deleted: a mistake is undone by **Reverse this set-off**, a reversing entry with its own reason. Invoices and input credit are unchanged; a set-off only settles balances.
+A set-off settles what a business owes the shop against what the shop owes it, as one journal entry shown in both accounts. It is off by default. On the business form, **Set-off between its accounts** (`business.settle`, shown while both roles are on) sets a business to either **Off** (each account is settled by payment; a one-off set-off needs its own signed copy) or **Allowed under a written agreement** with an **Agreement reference**, **Signed on**, **Valid until** and the signed copy chosen from Media. A set-off is capped at the smaller of the two balances, read again as it is saved, one set-off of a business at a time; a JV number is given then. The form sends one key (`requestKey`) with every press, so a set-off sent twice is recorded once; the same key with another amount is refused with `setoff_already_recorded`. It is never edited or deleted: a mistake is undone by **Reverse this set-off**, a reversing entry with its own reason. Invoices and input credit are unchanged; a set-off only settles balances.
 
 ### The form
 
 **Add business** and **Edit business** (`/businesses/create`, `/businesses/:id/edit`) hold the fields below. The same form opens as a pop-up from **+ Add business** on Create order and at the counter (`BusinessFormPopup`). Save hands the business back to the order screen, which makes it the buyer (found through `GET /admin/businesses/buyers`); Cancel closes the pop-up. In the pop-up, the GSTIN check's **Open it** link opens in a new tab. A business saved there with **Buys from us** off can't be the buyer, and the screen says so.
 
-| Field                             | Rule                                                                                                                                                                                                                                       |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Legal name**                    | As registered for GST. Printed on invoices and purchase records; orders keep the name they were made under and are also found by a new one.                                                                                                |
-| **Trade name**                    | What staff see in lists and pickers.                                                                                                                                                                                                       |
-| **Type of business**              | Proprietorship, Partnership, LLP, Private limited company, Public limited company, HUF, Trust or society, Government or Other.                                                                                                             |
-| **GST registration**              | Regular, composition or unregistered. A registered business needs a GSTIN whose format and check digit are right; its first two digits must match the State. **PAN** is taken from the GSTIN.                                              |
-| **Billing address**, **Contacts** | A registered address (or the address abroad) and up to 20 contacts, at most one marked **Accounts**.                                                                                                                                       |
-| **Buys from us**                  | Shows the business in Create order › Business with its own customer account. Holds **Credit limit** (0 means every order is paid before it is placed), **Credit days** (the due date of each order on account), **Zone** and **Standing**. |
-| **Sells to us**                   | Shows the supplier fields (payment terms in days, and whether it **Uses its own item codes**).                                                                                                                                             |
-| **Notes**                         | Up to 1,000 characters.                                                                                                                                                                                                                    |
+| Field                             | Rule                                                                                                                                                                                                                                           |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Legal name**                    | As registered for GST. Printed on invoices and purchase records; orders keep the name they were made under and are also found by a new one.                                                                                                    |
+| **Trade name**                    | What staff see in lists and pickers.                                                                                                                                                                                                           |
+| **Type of business**              | Proprietorship, Partnership, LLP, Private limited company, Public limited company, HUF, Trust or society, Government or Other.                                                                                                                 |
+| **GST registration**              | Regular, composition or unregistered. A registered business needs a GSTIN whose format and check digit are right; its first two digits must match the State. **PAN** is taken from the GSTIN.                                                  |
+| **Billing address**, **Contacts** | A registered address (or the address abroad) and up to 20 contacts, at most one marked **Accounts**.                                                                                                                                           |
+| **Buys from us**                  | Shows the business in Create order › Business with its own customer account. Holds the credit **Limit** (0 means every order is paid before it is placed), **Credit days** (the due date of each order on account), **Zone** and **Standing**. |
+| **Sells to us**                   | Shows the supplier fields (payment terms in days, and whether it **Uses its own item codes**). A business with purchase documents keeps this on (`supplier_has_documents`).                                                                    |
+| **Note**                          | Up to 1,000 characters.                                                                                                                                                                                                                        |
 
-A business holds at least one of the two roles; a save with neither is refused (**A business must buy from us, sell to us, or both.**). Credit limit and days are read only without `business.credit`: a business created by someone without it starts at 0 and 0. The zone is read only without `business.assign`. A save names the revision it was edited from and is refused when someone else saved first.
+A business holds at least one of the two roles; a save with neither is refused (**A business must buy from us, sell to us, or both.**). The credit limit and days are saved only with `business.credit`: a business created by someone without it starts at 0 and 0, and an edit by them keeps the saved ones. The zone is read only without `business.assign`. A save names the revision it was edited from and is refused when someone else saved first.
+
+The country list of a delivery address leaves out the [countries we don't offer](./countries-not-offered.md), and the API refuses an address in one, a new one or an edited one. The country of a business abroad is picked on the supplier form and only kept by this one: a business there is saved as before, and a new one in a listed country is refused.
 
 ### API
 
-| Method and path                                                                    | Permission        |
-| ---------------------------------------------------------------------------------- | ----------------- |
-| `GET /admin/businesses`                                                            | `business.index`  |
-| `GET /admin/businesses/buyers`                                                     | `order.create`    |
-| `GET /admin/businesses/:id`                                                        | `business.index`  |
-| `POST /admin/businesses`                                                           | `business.create` |
-| `PUT /admin/businesses/:id`                                                        | `business.edit`   |
-| `POST /admin/businesses/:id/standing`                                              | `business.hold`   |
-| `POST /admin/businesses/:id/zone`                                                  | `business.assign` |
-| `GET /admin/businesses/:id/ledger`                                                 | `business.index`  |
-| `GET /admin/businesses/:id/balances`                                               | `business.index`  |
-| `GET /admin/businesses/:id/documents/:documentId/pdf`                              | `business.index`  |
-| `POST /admin/businesses/:id/set-off-setting`                                       | `business.settle` |
-| `POST /admin/businesses/:id/set-offs`                                              | `business.settle` |
-| `POST /admin/businesses/:id/set-offs/:documentId/reverse`                          | `business.settle` |
-| `POST`, `PUT`, `DELETE /admin/businesses/:id/addresses[/:addressId]`               | `business.edit`   |
-| `GET /admin/businesses/:id/open-orders`, `POST …/receipts`                         | `order.payment`   |
-| `POST …/receipts/:receiptId/bounced`, `POST …/receipts/:receiptId/entered-wrongly` | `order.payment`   |
-| `GET /admin/businesses/:id/wallet`, `GET …/owed`                                   | `business.index`  |
+| Method and path                                                                    | Permission                         |
+| ---------------------------------------------------------------------------------- | ---------------------------------- |
+| `GET /admin/businesses`                                                            | `business.index`                   |
+| `GET /admin/businesses/buyers`                                                     | `order.create`                     |
+| `GET /admin/businesses/:id`                                                        | `business.index`                   |
+| `POST /admin/businesses`                                                           | `business.create`                  |
+| `PUT /admin/businesses/:id`                                                        | `business.edit`                    |
+| `POST /admin/businesses/:id/standing`                                              | `business.hold`                    |
+| `POST /admin/businesses/:id/zone`                                                  | `business.assign`                  |
+| `GET /admin/businesses/:id/ledger`                                                 | `business.index`                   |
+| `GET /admin/businesses/:id/balances`                                               | `business.index`                   |
+| `GET /admin/businesses/:id/documents/:documentId/pdf`                              | `business.index`                   |
+| `POST /admin/businesses/:id/set-off-setting`                                       | `business.settle`                  |
+| `POST /admin/businesses/:id/set-offs`                                              | `business.settle`                  |
+| `POST /admin/businesses/:id/set-offs/:documentId/reverse`                          | `business.settle`                  |
+| `POST`, `PUT`, `DELETE /admin/businesses/:id/addresses[/:addressId]`               | `business.edit`                    |
+| `GET /admin/businesses/:id/open-orders`, `POST …/receipts`                         | `order.payment`                    |
+| `POST …/receipts/:receiptId/bounced`, `POST …/receipts/:receiptId/entered-wrongly` | `order.payment`                    |
+| `GET /admin/businesses/:id/wallet`, `GET …/owed`                                   | `business.index`                   |
+| `GET /admin/businesses/:id/money-held`                                             | `business.index` and `order.index` |
 
 The list accepts `q`, `role` (`all`, `customer`, `supplier`, `both`), `standing`, `zoneId`, `page` and `pageSize` (at most 100, default 15). The ledger has two sides, `receivable` and `payable`, built from append-only entries in `ledgerEntries`. Businesses are stored in the `suppliers` collection, with the customer role in `roles.customer`; a supplier with no customer role is stored the same way. Saves are audited (`business.create`, and the others under `business.*`).
 

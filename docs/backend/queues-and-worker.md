@@ -3,7 +3,7 @@ title: Queues and the worker
 description: The BullMQ queues, the one Redis connection builder, the worker's leased recurring jobs, the Redis safety net, start-up tasks, health answers and the drain on stop.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - packages/adapters-queue-bullmq/src/redis-connection.ts
     - packages/adapters-queue-bullmq/src/bullmq-media-queue.ts
@@ -26,11 +26,11 @@ Background work runs in the worker process (`node dist/worker.js`, the same imag
 
 ## The queues
 
-| Queue                     | Sent by                                                                                  | Worked by                       | Job key                                                                                                                                                            |
-| ------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `saha-textile-media`      | the API (photos, cuts, Replaces, .zip downloads, purges) and the worker's own schedulers | the worker                      | `process-<asset>`, `reprocess-<asset>-<reason>`, `replace-<asset>`, `cut-<asset>`, `zip-<zip>`, `page-warm-<page>-<moment>`; purges and file deletes are not keyed |
-| `saha-textile-documents`  | the API (PDFs)                                                                           | the worker (Chromium)           | none: the API waits up to 45 s for the PDF, the job is tried once and the person can press again                                                                   |
-| `saha-textile-gift-cards` | the API (cards sent at a moment)                                                         | the API's gift-card send worker | `send-<card>`                                                                                                                                                      |
+| Queue                     | Sent by                                                                                  | Worked by                       | Job key                                                                                                                                                                                                    |
+| ------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `saha-textile-media`      | the API (photos, cuts, Replaces, .zip downloads, purges) and the worker's own schedulers | the worker                      | `process-<asset>`, `reprocess-<asset>-<reason>`, `replace-<asset>`, `cut-<asset>`, `zip-<zip>`, `page-warm-<page>-<moment>`; the other jobs (purges, file deletes, dropped cuts, word spots) are not keyed |
+| `saha-textile-documents`  | the API (PDFs)                                                                           | the worker (Chromium)           | none: the API waits up to 45 s for the PDF, the job is tried once and the person can press again                                                                                                           |
+| `saha-textile-gift-cards` | the API (cards sent at a moment)                                                         | the API's gift-card send worker | `send-<card>`                                                                                                                                                                                              |
 
 A keyed job folds a second request into the one still waiting or running. A finished job keeps its key for a day of history, so a request a person can make again on the same record (Reprocess, Replace, a swatch cut) clears a finished or failed job first. A cut asked for while its earlier cut is running is queued after it under its own id, so it reads the new original.
 

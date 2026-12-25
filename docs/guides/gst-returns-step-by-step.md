@@ -3,7 +3,7 @@ title: GST returns step by step
 description: Prepare a month's GSTR-1, check input credit against GSTR-2B, prepare GSTR-3B, post the set-off and challan, and enter the ARN that locks the month - with what differs for quarterly, composition and annual returns.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: GST return GSTR-1 GSTR-3B GSTR-2B input credit check IMS accept pending reject prepare from the books accountant checked send for approval approve CA download JSON portal ARN mark filed lock set-off challan PMT-06 CPIN CIN QRMP IFF quarterly composition CMP-08 GSTR-4 GSTR-6 ISD GSTR-9 annual return figures changed prepare again
 source_of_truth:
     - apps/admin/src/app/features/accounts/gst
@@ -27,7 +27,7 @@ This guide is for the accountant and for the person who approves returns, usuall
 
 ## Who does this and what they need
 
-A return passes through four hands, and each step has its own permission. The **Accountant** role holds the first three rows; the last three are given separately, to the Administrator or as extra permissions.
+A return passes through four hands, and each step has its own permission. The **Accountant** role holds the first three rows. The last two are given separately, as extra permissions; the Administrator holds them all.
 
 | To do this                                                            | Permission on the Roles screen                     | Code                                  |
 | --------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------- |
@@ -104,7 +104,7 @@ GSTR-2B is the portal's statement of the credit your suppliers have reported. Ma
 
     A line that says **Amends** takes the place of an earlier bill or note: only the difference from what was taken before counts. A line that says **From GSTR-2B of** an earlier month was left with nothing recorded there: decide it here.
 
-4. In the column **On the portal (IMS)**, record what you did with each line on the portal: **Accepted**, **Pending**, **Rejected** or **Credit held**. A supplier's credit note shows the bill it is on and the credit claimed on that bill. When you accepted it on the portal for less than its whole tax, press the pencil beside **Takes back** and type the amount you stated there.
+4. In the column **On the portal (IMS)**, record what you did with each line on the portal: **Accepted**, **Pending**, **Rejected** or **Credit held**. A supplier's credit note shows the bill it is on and the credit claimed on that bill. When you accepted it on the portal for less than its whole tax, press the pencil beside **Takes back** and type the amount you stated there. A supplier's note that none of our own papers ties to a bill asks **Which bill is this note on?** Choose the bill. For a note on several bills or on none of them choose **None of these bills**, and type how much credit it takes back. Until you answer, the month's GSTR-3B cannot be approved.
 5. Read the line **Credit for GSTR-3B (4A):** under the table. That is the credit the month's GSTR-3B takes.
 
 Once the month's GSTR-3B is filed, its 2B cannot change, and the page says so.
@@ -114,7 +114,7 @@ Once the month's GSTR-3B is filed, its 2B cannot change, and the page says so.
 GSTR-3B takes its sales from the filed GSTR-1 and its credit from the accepted lines of GSTR-2B. The month's GSTR-1 must be marked filed first.
 
 1. On the calendar find the month's **GSTR-3B** row and press **Prepare from the books**. On a GSTIN's first GSTR-3B in the app, press **Record it** on the card **Credit it starts from** and copy the electronic credit ledger's balance after the last return filed outside the app from the portal; the return is prepared again from it.
-2. Read the tables. Each row says where its figure **Comes from** and whether it **Can change here**. The link **GSTR-2B accepted lines** on the credit row opens the input credit check. Two lists may follow. **Credit taken back or claimed again, by bill** names each bill that was not paid in time, was paid since, or was cancelled or changed after a return claimed it. **Credit this return does not claim** names the bills booked late that no GSTR-2B shows yet: ask the supplier, and a later return claims them.
+2. Read the tables. Each row says where its figure **Comes from** and whether it **Can change here**. The link **GSTR-2B accepted lines** on the credit row opens the input credit check. Two lists may follow. **Credit taken back or claimed again, by bill** names each bill that was not paid in time, was paid since, or was cancelled or changed after a return claimed it. **Credit this return does not claim** names the credit left out and why: a bill booked late that no GSTR-2B shows yet (ask the supplier, and a later return claims it), the GST in a gateway's, card machine's or courier's charges whose invoice has not come (add it on **Accounts › Settlements › Fee invoices** and press **Match**), and an entry that books input GST with no supplier's bill behind it.
 3. To change a figure that allows it, press **Change** on its row, type the amounts and the **Reason (kept with the return)**, and press **Save and prepare again**. Credit taken back (4B) and credit claimed again (4D(1)) also ask why it is or was taken back, which decides its row. The interest in 5.1 is a suggestion: its **Change** says how it was counted. Your changes are listed under **Changes made here** and can be removed while the return is open.
 4. Read the **Set-off (CGST Act s.49)** table: output tax, the credit used against it, the amount **To pay in cash**, reverse charge (always paid in cash) and the **Credit carried forward**.
 5. Press **Send for approval**. The status becomes **Waiting for the CA**.
@@ -138,7 +138,7 @@ A month with nothing to set off and nothing to pay has no set-off to post; the r
 | GSTR-6          | Purchases                        |
 | PMT-06, GSTR-4  | Nothing                          |
 
-A quarterly return locks all three months of its quarter. Nobody reopens these parts, the Administrator included: a correction goes into an open period. A document that arrives late for a filed month is handled by the software in one of two ways: its input tax waits in **GST input awaiting claim** and moves to the first month whose return is open, where a GSTR-3B claims it once a GSTR-2B shows the bill, or the whole entry posts on the first open day with its true date in the narration.
+A quarterly return locks all three months of its quarter. Nobody reopens these parts by hand, the Administrator included: a correction goes into an open period. Only **Take back the filing**, for a return marked filed by mistake, opens them again. A document that arrives late for a filed month is handled by the software in one of two ways: its input tax waits in **GST input awaiting claim** and moves to the first month whose return is open, where a GSTR-3B claims it once a GSTR-2B shows the bill, or the whole entry posts on the first open day with its true date in the narration.
 
 ## Other kinds of filer
 
@@ -185,6 +185,7 @@ The calendar lists exactly the returns each GSTIN files, from the terms on **Set
 | "That month's GSTR-3B is filed, so its 2B can't change."                                                | The month is closed for input credit.                                                                        | Take the change up in a later month.                                                          |
 | "This is the first GSTR-3B made here for this GSTIN. …" above the tables                                | Nobody recorded what the portal's credit ledger held before this return.                                     | **Record it** on the card **Credit it starts from**.                                          |
 | "The portal keeps a supplier's credit note pending for a limited time, and it is over…"                 | The note was kept pending in an earlier period already.                                                      | Accept or reject it, on the portal and here.                                                  |
+| "Suppliers' notes tied to no bill of ours: … On the GSTR-2B page, say which bill each one is on."       | A supplier's credit note could be on more than one bill, or on none the books know.                          | Answer **Which bill is this note on?** on the input credit check, then **Prepare again**.     |
 | "The CA must approve the return first."                                                                 | **Post the set-off** was pressed on a return that is not approved.                                           | Get the approval.                                                                             |
 | "The challan number is 6 to 20 letters and digits."                                                     | The CPIN or CIN typed has the wrong shape.                                                                   | Copy it from the challan.                                                                     |
 | "This GSTIN has no location in Settings › Locations to post at."                                        | No location is linked to the registration, so the entries have nowhere to post.                              | Link a location to the registration in **Settings › Locations**.                              |

@@ -3,7 +3,7 @@ title: Count and move stock
 description: Count what is on the shelves and post the differences, write off or add pieces with a reason, hold and release pieces, and move stock between locations with a request, a dispatch and a receipt.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: stock count blind count count sheet differences recount post count correction adjust stock write off add to stock held stock release approve write-offs approvals transfer request stock send stock dispatch seal number receive what arrived short damaged transfer back stock by location
 source_of_truth:
     - apps/admin/src/app/features/stock
@@ -51,7 +51,7 @@ A count compares what is on the shelf with what the software expects, and correc
 1. Open **Stock › Stock counts** and press **Start a stock count**.
 2. Under **What to count**, choose **Whole shop**, **Some categories**, **A list of SKUs** or **Items with differences last time**, and pick the categories or items when asked.
 3. Type a **Name** for the count.
-4. Under **Where**, choose the location. The expected figures are that location's stock, and the differences correct that location. **Every location** counts the whole stock as one.
+4. Under **Where**, choose the location. The expected figures are that location's stock, and the differences correct that location. **Every location** counts the whole stock as one, and only a person who works at every open location can act on it.
 5. Leave **Blind count** on. Counters then do not see what the software expects, so they count what is really there.
 6. Choose the **Counters**.
 7. Press **Start count**.
@@ -113,7 +113,7 @@ Open **Stock › Approvals**. Each request shows when it was asked and by whom, 
 **Stock › Held stock** lists every held piece with why and since when, and marks those held longer than the reminder set in Settings. On each row:
 
 - **Release** puts the piece back on sale;
-- **Return to supplier** starts a purchase return for it;
+- **Return to supplier** starts a purchase return for it, sent from the location where it is held;
 - **Write off** opens the adjustment pop-up for it.
 
 Held pieces stay in on-hand stock and in the stock value, but the shop cannot sell them.
@@ -179,7 +179,7 @@ When you chose to claim from the carrier, the transfer's page shows **Claim on t
 | "Needed by must be from today up to 30 days ahead."                                                  | The date is outside the range.                                                       | Choose a nearer date.                                                         |
 | "A transfer goes between two different locations."                                                   | From and to are the same.                                                            | Choose another location.                                                      |
 | "That item can't be transferred (a set moves as its pieces)."                                        | A set holds no stock of its own.                                                     | Transfer the pieces inside it.                                                |
-| "Not enough of … is free to sell at the sender."                                                     | The sender's free stock fell below the quantity asked.                               | Lower the quantity, or reject the request.                                    |
+| "… has … of … free now: … on hand, … held and … kept for orders and transfers. Nothing was changed." | The sender's free stock fell below the quantity asked.                               | Lower the quantity, or reject the request.                                    |
 | "This request has already been answered."                                                            | Someone else approved or rejected it.                                                | Open the transfer again.                                                      |
 | "Dispatch is still off: see the checks beside the checklist."                                        | A piece is unpacked, the seal number is missing, or a needed e-way bill is missing.  | Complete what **Why Dispatch is off** lists.                                  |
 | "… has pieces with no recorded cost, so it can't leave."                                             | The pieces were never given a cost.                                                  | Ask the accountant: the pieces need a recorded cost before they can move.     |

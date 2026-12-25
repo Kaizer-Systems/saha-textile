@@ -3,7 +3,7 @@ title: Add a person and set what they may do
 description: Invite someone to the admin, choose their role, give an extra permission, set the locations they work at and can only look at, make or change a role, switch a person off, and read what anyone changed.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: add user invite person staff ID role extra permission needs care locations works here can only look reach works at every location home switch off send the invite again withdraw accept invitation password PIN add role copy as a new role level staff admin administrator audit trail what a person can do
 source_of_truth:
     - apps/admin/src/app/features/user
@@ -41,7 +41,7 @@ It is for the Administrator and for anyone the Administrator has trusted with st
 | Make, change or delete a role             | Users and roles › Make roles, Change roles, Delete roles              | `role.create`, `role.update`, `role.destroy`  |
 | Read **Settings › Audit trail**           | Settings › Audit trail                                                | `audit.index`                                 |
 
-None of the starting roles except Administrator holds these. Staff access stays with the Administrator until the Administrator hands part of it on.
+None of the starting roles except Administrator holds these, save one: the Auditor reads the audit trail. Staff access stays with the Administrator until the Administrator hands part of it on.
 
 Five rules apply to every step in this guide, whoever takes it:
 
@@ -77,7 +77,7 @@ Some steps are kept out of every role on purpose, and are given as extra permiss
 3. Under **Role**, choose one role. The list holds only the roles you may give. Under it, **What this role gives** lists the role's permissions module by module.
 4. Under **Locations**, set where the person works (see [Set a person's locations](#set-a-persons-locations)).
 5. If the person needs something the role does not give, press **Add extra permissions** (see [Give an extra permission](#give-an-extra-permission)). Most people need none.
-6. Read the summary on the right, **What they can do**: the role and extras, the level, the locations and how they sign in.
+6. Read the summary on the right, **What they can do**: the role and extras, the level, the locations, the cash sheets they see and how they sign in.
 7. Press **Send invite**.
 
 The software emails the person a link to set their password, and the screen confirms with the staff ID it gave them. The account does not exist until the person accepts; the role, extras and locations apply the moment they do.
@@ -116,7 +116,7 @@ What the two marks mean in daily work:
 - **Works here**: the person may do everything their permissions allow at that location.
 - **Can only look**: the person sees that location's records, and every button that would change one is dimmed, with the reason on hover.
 
-Whole-company pages, such as GST returns, the month lock and the year close, open only for a person whose reach covers every location, and their steps need **Works at every location**. An accountant who prepares returns needs that reach. An outside auditor is given the Auditor role with **Looks at every location**.
+Whole-company pages, such as GST returns, the month lock and the year close, open only for a person whose reach covers every location; for anyone else they are left out of the menu. Their steps need **Works at every location**. An accountant who prepares returns needs that reach. An outside auditor is given the Auditor role with **Looks at every location**.
 
 The location pill in the header lets a person with several locations narrow the lists to one. It never changes what they are allowed to do.
 
@@ -138,6 +138,8 @@ Each extra shows who gave it and when. The cross beside one takes it away at onc
 1. Open **Users › All Users**. Filter by role, location or status, or search by name, email or staff ID.
 2. Press **Edit** on the person. The email and the staff ID cannot be changed.
 3. Change the names, the **Role**, the **Locations** or the **Status**, and press **Save changes**. Each part is saved in turn; if one is refused, the screen says why and the parts before it stay saved.
+
+For a reader who may change employees (**Prepare payroll**), Edit User also shows the **Employee** this login belongs to. A login linked to nobody can't open My attendance. The link is changed on the person's form in **Payroll › Employees**.
 
 A change reaches the person on their next click. They do not sign in again.
 

@@ -4,7 +4,7 @@ wide: true
 description: Item return, financial reversal, shipment consequences, and multi-channel communication boundaries.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - apps/storefront/src/app/shared/ui/modal/refund-modal
     - apps/admin/src/app/features/refund
@@ -35,7 +35,7 @@ source_of_truth:
 
 This page describes how returns, refunds and customer messages work together. Order changes send their messages as listed in [Customer messages](/business-flows/admin-ordering-and-zones#customer-messages). Where a refund goes, the PayPal mark-up rule and set-off are in [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes).
 
-Staff start returns and refunds from the order page. A customer cannot start a return in the shop. The shop makes two refunds by itself: a shop payment that arrives after its pieces sold, or that reaches an order already cancelled, is refunded in full through the gateway with the shop's own refund reference (`R` and the attempt id), so a repeated refund can't pay twice. The attempt keeps the refund's outcome, the payment is marked refunded once the gateway accepts it, and the customer gets `order_refunded_sold_out` or `refund_processed`.
+Staff start returns and refunds from the order page. A customer cannot start a return in the shop. The shop makes two refunds by itself: a shop payment that arrives after its pieces sold, or that reaches an order already cancelled, is refunded in full through the gateway with the shop's own refund reference (`R` and the attempt id), so a repeated refund can't pay twice. Money that came through PayPal goes to the customer's wallet instead. An order the shop itself cancelled as not paid is opened again when its pieces are still free, unless a wallet or gift card share of it already went back. The attempt keeps the refund's outcome, the payment is marked refunded once the gateway accepts it, and the customer gets `order_refunded_sold_out` or `refund_processed`.
 
 ## Separate lifecycles
 
@@ -105,7 +105,7 @@ A credit note quotes one tax invoice and takes its lines and tax from that invoi
 | `lost_in_transit`  | `POST /admin/orders/:id/parcels/:shipmentId/lost` (`order.ship`): a parcel the courier lost or damaged, marked `lost` unless it was delivered      |
 | `not_sent`         | A cancel of pieces already on a tax invoice that no parcel has taken: drafted and issued inside the cancel's own transaction, one note per invoice |
 
-Statuses are `draft`, `issued` and `cancelled`. Issuing (`POST /admin/accounts/credit-notes/:id/issue`, `accounts.post`, with the version last read) takes the number, puts the pieces back, posts to the books and moves the return, in one transaction. A credit note must go in a GST return by the last day CGST Act s.34(2) allows for its invoice; that day comes from the dated GST rule data, read by the original invoice's date (`creditNoteDeadline`), never from a date in code. Cancelling one (`POST …/cancel`, with a reason) is checked first (`GET …/cancel-checks`): whether the month is filed, the books are closed, the refund is paid and the person is a super admin. A cancelled note is undone by a debit note (`undoes_credit_note`); a debit note can also bill an extra charge on an earlier invoice (`extra_charge`). A courier's payment for a parcel it lost or damaged is recorded on the note (`POST …/courier-claim`, income outside GST) and never changes what the buyer gets back.
+Statuses are `draft`, `issued` and `cancelled`. Issuing (`POST /admin/accounts/credit-notes/:id/issue`, `accounts.post`, with the version last read) takes the number, puts the pieces back, posts to the books and moves the return, in one transaction. A credit note must go in a GST return by the last day CGST Act s.34(2) allows for its invoice; that day comes from the dated GST rule data, read by the original invoice's date (`creditNoteDeadline`), never from a date in code. Cancelling one (`POST …/cancel`, with a reason) is checked first (`GET …/cancel-checks`): whether the month is filed, the books are closed, money has gone back on the note, a refund of it is still being sent, and the person is a super admin. A cancelled note is undone by a debit note (`undoes_credit_note`); a debit note can also bill an extra charge on an earlier invoice (`extra_charge`). A courier's payment for a parcel it lost or damaged is recorded on the note (`POST …/courier-claim`, income outside GST) and never changes what the buyer gets back.
 
 ## Refund vouchers
 
@@ -117,11 +117,11 @@ The timed job `refund-reask-round` (`apps/api/src/disputes/refund-reask.ts`, one
 
 ## Refund now
 
-On an issued credit note, `POST /admin/accounts/credit-notes/:id/refund` (`refund.action`) sends the money back one of four ways: the gateway the order was paid with, the customer's wallet, by hand (bank transfer, UPI or cash, from a cash or bank ledger with its reference), or a set-off against a business's unpaid invoices. `GET …/refund-split` shows first how much goes to the wallet and how much to the rest, and whether the PayPal mark-up goes back. A paid refund that never went out, or that the buyer returned, is reversed with `POST …/refund-undo` (`refund.action`; `GET …/refund-undo` lists what it checks for a day), refused with `gift_card_spent` once a gift card share it gave back is spent. Refund forms offer the original method, the buyer's shop wallet when the buyer asked (with how they asked and their words), a bank transfer for money returned by hand, and, on price adjustments, a business buyer's own account (`REFUND_DESTINATIONS` in the admin's returns gateway).
+On an issued credit note, `POST /admin/accounts/credit-notes/:id/refund` (`refund.action`) sends the money back one of five ways: the gateway the order was paid with (`gateway`), the customer's wallet (`wallet`), by hand (`by_hand`: bank transfer, UPI or cash, from a cash or bank ledger with its reference), payment by payment, each payment's share its own way (`each`), or a set-off against a business's unpaid invoices (`set_off`). A credit note first lowers what the buyer owes on the order, so only money received above what the order is still worth goes back; with none, the refund is refused with `credit_note_refund_nothing_received` ([How much can go back](../accounts/returns-and-credit-notes.md#posting)). `GET …/refund-split` shows first how much goes to the wallet and how much to the rest, and whether the PayPal mark-up goes back. A paid refund that never went out, or that the buyer returned, is reversed with `POST …/refund-undo` (`refund.action`; `GET …/refund-undo` lists what it checks for a day), refused with `gift_card_spent` once a gift card share it gave back is spent. Refund forms offer the original method, the buyer's shop wallet when the buyer asked (with how they asked and their words), a bank transfer for money returned by hand, and, on price adjustments, a business buyer's own account (`REFUND_DESTINATIONS` in the admin's returns gateway).
 
 ## Refund currency
 
-Money goes back in the currency and amount the buyer paid, through the gateway that took it:
+Money goes back in the currency and amount the buyer paid, through the gateway that took it. A payment taken through PayPal is the exception: its refund goes to the customer's wallet, in rupees ([What goes to the wallet](/business-flows/wallet-and-disputes)). Through a gateway:
 
 | Refund path                                                          | Amount sent to the gateway                                                                                                                           |
 | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -137,19 +137,21 @@ paid by hand. A refund through the gateway in a foreign currency is not posted w
 
 Customer messages go through `NotificationPort`.
 
-| Setting                                | Adapter                      | Behaviour                                                                               |
-| -------------------------------------- | ---------------------------- | --------------------------------------------------------------------------------------- |
-| `NOTIFICATION_PROVIDER=msg91`, key set | `Msg91NotificationAdapter`   | Sends email, SMS and WhatsApp through MSG91                                             |
-| `console`, or `msg91` without a key    | `ConsoleNotificationAdapter` | Logs that a message would be sent, with the destination hashed and the content withheld |
+| Setting                                                          | Adapter                          | Behaviour                                                                               |
+| ---------------------------------------------------------------- | -------------------------------- | --------------------------------------------------------------------------------------- |
+| `NOTIFICATION_PROVIDER=msg91`, key set                           | `Msg91NotificationAdapter`       | Sends email, SMS and WhatsApp through MSG91                                             |
+| `msg91` on a deployed server whose key was left blank on purpose | `UnavailableNotificationAdapter` | Refuses every message and records it as `failed`                                        |
+| `console`, or `msg91` without a key on a developer's machine     | `ConsoleNotificationAdapter`     | Logs that a message would be sent, with the destination hashed and the content withheld |
+| Sandbox mode, whatever the provider                              | `SandboxNotificationOutbox`      | Sends nothing; lists each message under "Would have sent"                               |
 
-The MSG91 adapter applies channel kill-switches, plan limits and marketing consent, and records each message in the outbox. A repeated idempotency key returns the first result. Email uses the stored MSG91 email template ID (`emailTemplateId`, named `saha_textile_email_<key>` such as `saha_textile_email_otp_login`; a row without one fails and nothing is sent), SMS uses the MSG91 SMS template ID (`msg91SmsTemplateId`; the DLT template ID in `dltTemplateId` is kept, never sent) and WhatsApp uses the approved template name (`whatsappTemplateId`). These values are stored in `notificationTemplates`, one row per message and channel, so one message can go by SMS and by email, each from its own row. Settings › Notifications edits every ID; data migrations `0030-email-template-ids` and `0031-message-templates-per-channel` and first-run setup fill them; see [Email templates › One row per message and channel](/business-flows/email-templates#one-row-per-message-and-channel). An email may carry files (`attachments` on the message: the file itself, up to 10 files and 10 MB, never on SMS or WhatsApp); see [Email templates › Sending](/business-flows/email-templates#sending). MSG91's `data.unique_id` is kept as the message's provider id, and an answer that reports an error is a failure even with HTTP 200. The MSG91 key stays in the API environment.
+The MSG91 adapter applies the channel kill-switches, the switches of Settings › Communications, the countries we don't offer, plan limits, marketing consent and the offer SMS hours, and records each message in the outbox; [What a send checks, in order](../backend/notifications.md#what-a-send-checks-in-order) has the order. A repeated idempotency key returns the first result, and a message that failed is tried again. Email uses the stored MSG91 email template ID (`emailTemplateId`, named `saha_textile_email_<key>` such as `saha_textile_email_otp_login`; a row without one fails and nothing is sent), SMS uses the MSG91 SMS template ID (`msg91SmsTemplateId`; the DLT template ID in `dltTemplateId` is kept, never sent) and WhatsApp uses the approved template name (`whatsappTemplateId`). These values are stored in `notificationTemplates`, one row per message and channel, so one message can go by SMS and by email, each from its own row. Settings › Notifications edits every ID; data migrations `0030-email-template-ids` and `0031-message-templates-per-channel` and first-run setup fill them; see [Email templates › One row per message and channel](/business-flows/email-templates#one-row-per-message-and-channel). An email may carry files (`attachments` on the message: the file itself, up to 10 files and 10 MB, never on SMS or WhatsApp); see [Email templates › Sending](/business-flows/email-templates#sending). MSG91's `data.unique_id` is kept as the message's provider id, and an answer that reports an error is a failure even with HTTP 200. The MSG91 key stays in the API environment.
 
 | Category      | Examples                                      | Rule                                                                                 |
 | ------------- | --------------------------------------------- | ------------------------------------------------------------------------------------ |
 | Transactional | OTP, order status, shipment, refund, security | Sent subject to legal and provider rules                                             |
 | Marketing     | Sale and launch messages, the newsletter      | Needs the person's own consent for that channel, with its own caps and kill-switches |
 
-A launch or sale event's message is a marketing message. Publishing the event sends it by email and by SMS to the people whose own offer switch for that channel is on in their consent record; an SMS goes only inside the promotional hours and is held until they open otherwise. See [Launch and sale events](./events.md#customer-message) and [Marketing consent](./marketing-consent.md). Contact Us messages do not use `NotificationPort`: they go to the shop's connected Gmail mailbox.
+A launch or sale event's message is a marketing message. Publishing the event sends it by email and by SMS to the people whose own offer switch for that channel is on in their consent record; an SMS goes only inside the [offer SMS hours](../admin/offer-sms-hours.md) of the number's country and is held until they open otherwise. See [Launch and sale events](./events.md#customer-message) and [Marketing consent](./marketing-consent.md). Contact Us messages do not use `NotificationPort`: they go to the shop's connected Gmail mailbox.
 
 ## Channel settings
 
@@ -160,7 +162,7 @@ Every attempt writes an outbox row with a hashed destination. A suppressed send 
 ## Delivery rules
 
 - A business state change does not roll back because a provider is unavailable.
-- Outbox records distinguish queued, sent, delivered, failed and suppressed outcomes.
+- Outbox records distinguish queued, sent, delivered, undelivered, failed and suppressed outcomes.
 - Provider retries are idempotent.
 - Disabled channel and category combinations stop before any provider call.
 - No sensitive data appears in a message beyond the approved template.

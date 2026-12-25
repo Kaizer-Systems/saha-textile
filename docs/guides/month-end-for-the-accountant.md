@@ -3,7 +3,7 @@ title: Month end for the accountant
 description: Bring a month of the books to a close in order - expense bills, cash sheets, bank reconciliation, gateway and courier payouts, depreciation and drafts - then close the month for staff and lock it.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: month end close the month accountant bank reconciliation import statement match accept confirm draft entry bank reconciliation statement BRS cash sheet difference settle petty expense refill expense claim expense bill post record payment settlement payout gateway courier COD card machine fee invoice depreciation recurring entry draft voucher periods and locks lock a month closed for staff locked reopen GSTR-3B mark filed
 source_of_truth:
     - apps/admin/src/app/features/accounts/periods.html
@@ -72,7 +72,7 @@ An expense bill is a supplier's bill for something that is not stock: rent, soft
 3. On each line choose the **Expense** ledger, say **What** it is, type the SAC, the taxable value and the **GST** rate, and set **Credit** to **Claim** or **Blocked**. Press **Add a line** for another line. Once the SAC and the value are typed the form fills the GST rate in force on the bill's date; a SAC it does not know leaves the rate for you to pick.
 4. Press **Save draft**. A draft is not in the books and has no number.
 5. Press **Post**. The bill takes its number, each expense is debited, the claimable input tax is debited at the billed location and the supplier is credited the total. The screen confirms "Posted as" with the number.
-6. When the bill is paid, open it and press **Record payment**. Type the amount, **Paid on**, **How** and the **Reference**, choose **Paid from**, and press **Pay and issue the voucher**. The payment and its voucher go into the books together.
+6. When the bill is paid, open it and press **Record payment**. Type the amount, **Paid on**, **How** and the **Reference**, choose **Paid from**, and press **Pay and issue the voucher**. The payment and its voucher go into the books together. A payment that takes one person's cash of the day above the income-tax limit asks **What is this payment?** first ([Cash paid to one person](../accounts/cash.md#cash-paid-to-one-person)).
 
 A supplier without a GSTIN cannot charge GST. On a few services, such as shop rent from such a landlord, goods transport or an advocate's fees, the business pays the GST itself (reverse charge). When a line may be one of these, the form asks **Reverse charge?**: pick the rule it falls under, or choose **Not under reverse charge** and say why. For a supplier with a GSTIN, enter the bill as it is, with the GST rate at 0%, and the form asks the same. Posting then books the GST and makes the self-invoice.
 
@@ -85,7 +85,7 @@ Every cash box has a sheet for each day. A sheet that the cashier closed with a 
 1. Open **Cash › Cash sheets** and look for sheets of the month whose status is **Open** or **Difference**.
 2. Ask the cashier, or a manager at that location, to close each open sheet with **Close the day**.
 3. Open **Cash › Differences to resolve**. Open each sheet listed. Under **How it is settled** choose **What happened** (a counting mistake, a missed payment, cash banked and not recorded, a write-off and so on), fill in what that answer asks for, such as the **Ledger it went to or came from**, and press **Resolve**. The software posts the entry that the answer calls for and marks the sheet **Settled**.
-4. Open **Cash › Expense claims**. Open each claim that waits, choose **How** under **Pay it back** and press **Approve**, or press **Reject** and say why.
+4. Open **Cash › Expense claims**. Open each claim that waits, choose **How** under **Pay it back** (a petty cash box, their next salary or a bank transfer) and press **Approve**, or press **Reject** and say why. Nobody but an Administrator decides their own claim. A claim approved to go with a salary waits for that person's next payroll; for someone who leaves before it, open the claim, choose another way and press **Pay back now**.
 5. Open **Cash › Petty expenses** to see the month's petty spending. A petty cash box of the kind **Fixed float, refilled** has a **Refill** button there: it shows what was spent since the last refill, and choosing **Refill from** a bank brings the box back to its float.
 
 What each of the ways of settling posts is in [Cash](../accounts/cash.md#settling-a-difference).
@@ -129,14 +129,16 @@ Money taken through a payment gateway, a card machine or a courier's cash on del
 1. Open **Accounts › Settlements** and press **Import payout file**.
 2. Choose **Payout from**: **Gateway payouts**, **Courier COD** or **Card machine**. Choose **Which** provider, the **Store** where one is asked for, and check **Paid into**, which comes from the provider's settings.
 3. Choose the **File** (a CSV from the provider's dashboard) and the **Date format**, match the file's columns to the fields, and press **Next**.
-4. On the check step read each payout: what **Reached the bank**, what **We expected**, and how many payments are **Matched**. A payout the books already hold reads "Imported already: skipped".
+4. On the check step read each payout: what **Reached the bank**, what **We expected**, and how many payments are **Matched**. A payout the books already hold reads "Imported already: skipped". A payment that was already paid out says so, with what is left of it: tick **Import this payout all the same** only when the money did reach the bank, otherwise that payout is left out.
 5. Press **Import**. Each payout posts the bank, the provider's charges and the GST on them against the account the payments waited in.
+
+A payout imported by mistake is taken back from its row: press **View**, then **Undo**. Its entry is turned round, its payments wait for a payout again and the file can be imported again. A match of its month's fee invoice is undone first.
 
 Then look at three things on the Settlements page:
 
 - **Differences** lists payouts where the provider charged more or less than its agreement says. Nothing is blocked; the list is for you to take up with the provider.
-- The line "Paid through the gateway but in no payout after 7 days" counts payments that no payout has brought. Ask the gateway about each.
-- **Fee invoices** holds each provider's monthly invoice. Press **Add a fee invoice**, type the lines from the provider's invoice and say how each was paid, then press **Match**. Matching attaches the invoice to what the payouts booked and posts any difference.
+- The line "Paid through the gateway, but not paid out or only in part after 7 days" counts payments that no payout has brought in full. Ask the gateway about each.
+- **Fee invoices** holds each provider's monthly invoice. Press **Add a fee invoice**, type the lines from the provider's invoice and say how each was paid, then press **Match**. Matching attaches the invoice to what the payouts booked and posts any difference. The bank's own GST invoice for its charges is added here too: choose the bank account as the **Provider** and the supplier the invoice comes from. Accept the month's bank charges on the statement first; **Match** then moves no money, and the GST return can claim the GST.
 
 **Accounts › Shipping: charged and paid** sets the delivery charged to customers beside what delivery partners billed for the month. It reads the books and posts nothing.
 
@@ -144,7 +146,7 @@ Then look at three things on the Settlements page:
 
 1. **Depreciation.** Open **Accounts › Fixed assets**, press **Depreciation**, check the month's figures and press **Post**. One journal posts per month, and months go in order. An asset sold or scrapped in the month is charged by its own disposal up to its day, so post the months before that day first. A month posted wrongly is taken back with **Undo this month**, the latest month first, and posted again.
 2. **Drafts.** Open **Accounts › Vouchers** and choose **Drafts**. Open each draft dated in the month, complete it and post it, or delete it with **Delete draft**. A draft is not in the books.
-3. **Documents saved before the books took them.** On **Accounts › Periods and locks**, the card **Saved before the books took them** lists receipts and purchases that were saved while their posting failed. Press **Post them**. Each posts on its own date, once; one that cannot post is listed with the reason.
+3. **Documents saved before the books took them.** On **Accounts › Periods and locks**, the card **Saved before the books took them** lists receipts and purchases that were saved while their posting failed. Only an Administrator sees and posts them: press **Post them**. Each posts on its own date, once; one that cannot post is listed with the reason.
 
 ## Step 6: make sure payroll is posted
 
@@ -221,7 +223,8 @@ Two rules follow from the purpose of a lock:
 | "This line's entry is a draft: check its lines, then Confirm it."                                                                | **Accept** was pressed on a draft entry.                                                 | Press **Confirm**.                                                                                          |
 | "This line's entry is already in the books (…). Link the line to it instead."                                                    | The draft for this line was posted before.                                               | Use **Link** and pick that entry.                                                                           |
 | "One of the locations isn't one you work at."                                                                                    | The entry has a line at a location you can only look at.                                 | Ask a person who works there, or the Administrator.                                                         |
-| "A refund in the file matches no refund made through this gateway or machine."                                                   | The payout takes back a refund the books do not hold.                                    | Make the refund here first (its refund voucher or credit note), then import again.                          |
+| "Refund (the reference) in payout (its number) matches no refund made through this gateway or machine. …"                        | The payout takes back a refund the books do not hold.                                    | Make the refund here first (its refund voucher or credit note), then import again.                          |
+| "The payment of order (its number) went straight into a bank or cash ledger, so payout (its number) can't bring it in again. …"  | The file names a payment the books already hold as money received.                       | Check the file, or take that row out of it.                                                                 |
 | "Set the bank account's location, or a warehouse, before posting."                                                               | The payout has no location to post at.                                                   | Set the bank account's location in **Accounts › Bank accounts**.                                            |
 | "Something is paid on this bill. Cancel its payment vouchers first."                                                             | An expense bill with payments cannot be cancelled.                                       | Cancel the payment vouchers, then the bill.                                                                 |
 | "Someone else saved this bill first. Reload to see their change."                                                                | Two people edited the same draft.                                                        | Reload and make your change again.                                                                          |

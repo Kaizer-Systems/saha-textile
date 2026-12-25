@@ -3,7 +3,7 @@ title: Reports and the report builder
 description: The reports library on Accounts › Reports, the report builder with its sources, fields, conditions, groups, totals and pivot, saved reports and who may open them, and the reports for outstanding, the audit trail, stock verification, cash flow, ratios and the trial balance.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: reports library report builder custom report dataset source ledger lines invoice lines invoices credit notes margin payments audit trail columns filters conditions all any none group by totals sort sum count average distinct date groups pivot columns shelf save as template saved report folder share roles moving period preview export trial balance cash flow ratios outstanding ageing debtors creditors audit report chips stock verification CARO customer money we hold cash paid above the limit not deductible 40A(3)
 source_of_truth:
     - packages/contracts/src/reports.ts
@@ -212,7 +212,7 @@ The figures are the year's: income and expense ledgers show the year so far, and
 
 ## Cash flow
 
-Accounts › Reports › **Cash flow** gives the change in cash and bank over a period by the indirect method (`cashFlow` in `packages/core-domain/src/reports/cash-flow.ts`). Every ledger is placed by the nearest group above it that the report knows:
+Accounts › Reports › **Cash flow** gives the change in cash and bank over a period by the indirect method (`cashFlowStatement` in `packages/core-domain/src/reports/cash-flow.ts`). Every ledger is placed by the nearest group above it that the report knows:
 
 | Section                   | Lines                                                                                                                                                                          |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -257,15 +257,15 @@ Accounts › Reports › **Audit report** lists every change across the books in
 
 The chips narrow the list, each with its count:
 
-| Chip        | A change falls under it when                          |
-| ----------- | ----------------------------------------------------- |
-| All         | Always                                                |
-| Edits       | Its action ends in update, edit or save               |
-| Backdated   | It is dated before the day it was made                |
-| Cancelled   | Its action cancels, voids or reverses                 |
-| Unlocks     | It makes a month's lock looser, or unlocks a document |
-| Take-overs  | Someone took a document over from another person      |
-| Super admin | A person who holds the Administrator role made it     |
+| Chip        | A change falls under it when                                                        |
+| ----------- | ----------------------------------------------------------------------------------- |
+| All         | Always                                                                              |
+| Edits       | Its action ends in update, edit or save                                             |
+| Backdated   | It is dated before the day it was made                                              |
+| Cancelled   | Its action cancels, voids or reverses                                               |
+| Unlocks     | It makes a month's lock looser, unlocks a document, or takes a return's filing back |
+| Take-overs  | Someone took a document over from another person                                    |
+| Super admin | A person who holds the Administrator role made it                                   |
 
 The search box matches the person, the action, the record and the change. **Export** saves every matching row. One report reads at most 10,000 audit records; narrow the period beyond that.
 
@@ -293,6 +293,7 @@ Accounts › Reports › **Form 3CD quantities (clause 35)** (`/accounts/reports
 
 Accounts › Reports › **Cash paid above the limit** (`/accounts/reports/cash-paid-over-limit`) lists, for a books year, every person paid more cash in a day than the income-tax limit in force that day, for the CA. Each row gives the day, the person with their PAN, the day's cash and that day's limit, and every payment of the day with a link to it, what it was (the exception chosen, or not deductible), and who answered and when. The line above the table adds up what is not deductible, what is under an exception and what has no answer.
 
+- Payments to suppliers, petty expenses and cash to staff (net pay, a bonus, a staff advance, an expense claim) are all listed. A salary opens its month’s payroll, a bonus opens the payroll of its year’s last month, and an advance opens the person’s advances.
 - A payment made within the limit before another passed it shows as **not answered**: the law looks at the whole day.
 - A payment on a bill that bought a fixed asset is marked: for income tax the amount is left out of the asset's cost.
 - The rows are read from the payments themselves (`cashDaysOver`), so a payment that is reversed or cancelled leaves the list.

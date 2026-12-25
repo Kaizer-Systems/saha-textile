@@ -3,7 +3,7 @@ title: E-invoice and e-way bill
 description: The five paths for e-invoices (IRN and signed QR) and e-way bills, the settings that choose them, and how the order page uses them.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: e-invoice IRN signed QR e-way bill EWB IRP IRIS NIC GSP Masters India by hand portal Part B update vehicle extend validity cancel
 source_of_truth:
     - packages/contracts/src/edocs.ts
@@ -58,6 +58,8 @@ Settings › E-invoice and e-way bill chooses a path per document for the busine
 | Provider | E-way bill | `MastersIndiaEWayBillGateway`.                                                                                                                                                                                                                                                                      | Paid |
 
 An automatic path can be chosen only after its keys pass **Test**. When it doesn't answer (`EDocUnavailableError`), Generate opens the by-hand popup and the activity log records why. A duplicate IRN (error 2150) is answered by fetching the existing IRN by document details.
+
+On an order, **Generate e-way bill** opens the by-hand popup in every path. Part B needs the transport details of a courier booking, and no booking sends them, so an automatic path is not called and the activity log records `part_b_needed`. The automatic e-way bill paths work for [Update vehicle, Extend and Cancel](#after-an-e-way-bill-is-made).
 
 ## Keys
 

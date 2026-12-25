@@ -3,7 +3,7 @@ title: Receive a purchase and pay the supplier
 description: Add a supplier, order goods, enter the supplier's bill, count what arrived, post it to stock, print labels, pay the bill with TDS where it applies, and send back what was damaged or short.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: supplier purchase order purchase entry supplier bill their bill no goods received check goods good damaged missing short supplied post to stock barcode labels record payment payment voucher tds deduct purchase return debit note settle credit note void
 source_of_truth:
     - apps/admin/src/app/features/purchasing/supplier
@@ -39,7 +39,7 @@ The steps are often shared between three roles. Permissions are shown as the Rol
 | Record how the supplier settled a return | Settle returns                                      | `purchase_return.settle`                         | No             | No                 | No         | Yes           |
 | Void a posted entry                      | Void a posted entry                                 | `purchase.void`                                  | No             | No                 | No         | No            |
 
-Voiding stays with the Administrator. The **Into stock at** and **Margin** columns of an entry are shown only to people who hold Stock › See cost and stock value (`stock.cost`).
+Voiding stays with the Administrator. When a GSTR-3B already claimed the bill's input tax, the void's confirmation names that return's month and the tax, which the next GSTR-3B gives back. The **Into stock at** and **Margin** columns of an entry are shown only to people who hold Stock › See cost and stock value (`stock.cost`).
 
 **Settings › Purchases and stock › Purchase entry steps** can keep a step to one role, or require that a step is done by a different person from the step before it. Only the Administrator changes that. A step kept to a role is refused for everyone else except the Administrator.
 
@@ -50,7 +50,7 @@ Each step is done at a location you work at. An entry's goods come in at the loc
 Skip this when the supplier is already on file.
 
 1. Open **Purchases › Suppliers** and press **Add supplier**.
-2. Choose whether the supplier is **In India** or **Outside India**.
+2. Choose whether the supplier is **In India** or **Outside India**, with the country. A country on **Settings › Countries we don't offer** is not in the list.
 3. Type the **GSTIN** as printed on their bill. The software checks its format and reads the State from it, which decides the tax on their bills. A GSTIN already saved for another supplier is named with a link to open it.
 4. Choose the registration type: **Regular (charges GST)**, **Composition (cannot charge GST, no input credit)** or **Unregistered (no GSTIN)**.
 5. Type the legal name as printed on their bills, the name staff see in lists, the address and the contact details.
@@ -142,7 +142,7 @@ On the posted entry, press **Print barcode labels**. The label sheet lists every
 5. Choose **How**: **Bank transfer (NEFT / RTGS / IMPS)**, **UPI**, **Cheque** or **Cash**.
 6. Choose the bank or cash ledger it is **Paid from**.
 7. Type the **Reference**: the UTR, the UPI reference or the cheque number. Never a bank account number.
-8. Add a screenshot or PDF as **Proof** if you have one.
+8. Add a screenshot or PDF as **Proof** if you have one. A cash payment that takes one person's cash of the day above the income-tax limit is saved only after you answer **What is this payment?** ([Cash paid to one person](../accounts/cash.md#cash-paid-to-one-person)).
 9. When tax must be deducted at source, tick **Deduct TDS** and choose the **Section**. The software works the TDS on the bill before GST and says why it applies: the payment crosses the section's yearly or monthly limit, or the supplier has no PAN. Under the limits it says that no TDS applies to this payment.
 10. Press **Save payment**. When **Paid on** lies in a month already shut in the books (locked, closed for staff, or its GST return filed), the software says why and asks **Book it on** the first open day. Yes books the payment's entry on that day; the payment keeps its own date. No leaves it unsaved, with the reason.
 
@@ -165,7 +165,7 @@ To return good pieces later, open the posted entry and press **Return to supplie
 2. When the supplier answers, open the return and press **Settle**.
 3. Choose **How they settled**, the **Date** and the **Amount**, attach their credit note under **Copy**, and press **Mark settled**. An amount below the open value leaves the gap open on the supplier's statement.
 
-A sent return can be withdrawn with **Cancel this return**, which puts its stock back and reverses its entry in the books.
+A sent return that is not settled can be withdrawn with **Cancel this return**. Say whether the goods never left or the supplier sent them back; their stock comes back and the return's entry in the books is reversed.
 
 A draft made for damaged, wrong or missing pieces can't be deleted, because the bill's cost of those pieces stands in the books until it ends. If the supplier refuses them, open it and press **The supplier will not take them back**: their cost is written off, the input tax on them is taken back, and the bill stays owed in full. **Undo the write-off** puts it back.
 

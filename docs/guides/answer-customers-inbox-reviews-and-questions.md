@@ -3,7 +3,7 @@ title: Answer customers in the Inbox, reviews and questions
 description: Read and answer customers' mail in the Inbox, including Contact Us messages, approve or reject product reviews with their photos, and answer the questions shoppers ask on a product page.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: customer support inbox mailbox reply reply all forward saved replies undo send contact us message attach bin archive label search reviews approve reject review photos moderation questions and answers answer reject question waiting for an answer
 source_of_truth:
     - apps/admin/src/app/features/inbox
@@ -24,7 +24,7 @@ Mail is answered from the shop's own mailboxes and stays in Gmail. A review and 
 
 ## Who does this and what they need
 
-The **Customer support** role holds everything below except deleting a question. The **Store manager** role holds all of it. The **Content and marketing** role holds the reviews and the questions, and not the Inbox. Permissions are shown as the Roles screen names them.
+The **Customer support** role holds everything below except deleting a question and setting up mailboxes. The **Store manager** role holds all of it except setting up mailboxes, which stays with the Administrator. The **Content and marketing** role holds the reviews and the questions, and not the Inbox. Permissions are shown as the Roles screen names them.
 
 | To do this                                     | Permission                    | Code                          |
 | ---------------------------------------------- | ----------------------------- | ----------------------------- |

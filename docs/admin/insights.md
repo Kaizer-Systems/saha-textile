@@ -4,7 +4,7 @@ wide: true
 description: How Admin › Insights summarises sales into daily rows, how every chart reads them, who may see which figures, and how the chart frame, boards, builder and pivot are put together.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - packages/contracts/src/insights.ts
     - packages/contracts/src/insights-customer-map.ts
@@ -62,7 +62,7 @@ flowchart LR
 - A piece a stock-out note leaves out of an order is not sold: a line's row holds only the pieces that go, with their share of the money, the coupon and the cost, and a line left out whole has no row.
 - When a customer's first order is cancelled, or an earlier one is paid, the refresh marks their other orders again, so exactly one order is a new customer's.
 - Stock figures (restock, ageing, cover, sell-through, stock-outs) read the stock ledger and cost layers directly; they are bounded by a range or the variants in question. Money in stock counts what is not on sale in the shop as well; what can run out or be ordered again is only what is on sale. A saree's daily balance starts at its first stock movement, so the days before it came in are never sold-out days.
-- A return counts when its goods are received, a supplier's return on the day the goods have gone back, and a running cost on its own day. A purchase order still a draft is not on order.
+- A return counts once its goods are received, on the day it was asked for; a supplier's return on the day the goods have gone back, and a running cost on its own day. A purchase order still a draft is not on order.
 - How an order was paid (`dims.payment`) is its largest received payment, with an online payment named by its gateway. A set-off payment (a refund set against a business account's unpaid invoice) is never counted, because no money came in: an order with no other payment reads On account when it was placed on account, otherwise Not paid.
 
 ### The number dictionary
@@ -200,7 +200,7 @@ The Overview tab carries a large card, "Where orders come from" (`app-ins-globe`
 
 - **Chart builder** (`/insights/builder`): pick what to count, what to group by and what to split by. `allowedTypes` greys out the types that would mislead and `recommendedType` marks the clearest (★). A second number is drawn as its own chart beside the first, never on a second scale. **Save as report** (for those who see Accounts) saves the chart as a report in Accounts › Reports on the order-lines source, its split as the Columns field, and opens it; a chart with filter-bar filters is not offered, because the report builder's conditions work on names, not the filter bar's ids.
 - **Chart builder sources**: "Look at" offers sales (order lines), orders, customers, returns, stock, purchases and running costs. Sales, orders and customers read the daily summaries through `breakdown`. Returns, stock, purchases and running costs are read through `source-breakdown`, which asks for the source:
-    - **Returns** are the `returns` summary rows: value and pieces returned, by month, day, kind, type, saree, State, country, market, channel, payment, new or returning, price band, fabric, colour, occasion, supplier and reason for the return. A return belongs to the day it came back. The reason is written into the row when the row is built; a row that holds none reads "Not known" until its order's rows are built again. The filter bar applies.
+    - **Returns** are the `returns` summary rows: value and pieces returned, by month, day, kind, type, saree, State, country, market, channel, payment, new or returning, price band, fabric, colour, occasion, supplier and reason for the return. A return belongs to the day it was asked for, and counts once its goods are received. The reason is written into the row when the row is built; a row that holds none reads "Not known" until its order's rows are built again. The filter bar applies.
     - **Stock** is what is on the shelf, one fact per cost layer with pieces left: pieces in stock, and stock value at cost (needs `stock.cost`), by kind, type, saree, supplier, where it is kept and time on the shelf (up to 30 days, 31–90, 91–180, over 6 months, counted from the day the layer arrived). Stock with no purchase record is not counted.
     - **Purchases** are the lines of posted purchase entries billed in the dates: spend at cost (needs `stock.cost`) and pieces bought, by month, day, supplier, kind, type and saree.
     - **Running costs** are the expense ledgers of the books by month, kind of cost and cost, without what the Money tab names on its own (goods sold, courier, gateway and bank charges). They need `accounts.index`, so the source is greyed without it.

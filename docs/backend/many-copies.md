@@ -3,7 +3,7 @@ title: Many copies of the API
 description: The cluster helpers that keep the API correct with any number of copies on any number of servers - leased timed jobs, start-up tasks, change signals, shared limits, shared GST e-document sign-ins, the MongoDB seed list and the drain on stop.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - packages/core-domain/src/ports/job-lease.port.ts
     - packages/core-domain/src/ports/change-signal.port.ts
@@ -165,14 +165,16 @@ A release is the version of the change topic `release`, which the release steps 
 `lease` task runs once after every deploy and every local refresh. A task that fails is logged with its name and never
 stops the start.
 
-| Task                      | `safeTwice` | What it does                                           |
-| ------------------------- | ----------- | ------------------------------------------------------ |
-| `ledger-receipt-tds-legs` | `keyed`     | Posts the TDS leg of a business receipt that lacks one |
-| `company-books-start`     | `versioned` | Proposes the books start for a company without one     |
-| `media-roles`             | `keyed`     | Puts the seeded image roles back to their fixed shape  |
-| `media-image-profiles`    | `keyed`     | Puts the built-in image profiles back                  |
-| `edocs-status`            | `read`      | Loads whether e-invoice and e-way bill are connected   |
-| `sale-price-book`         | `read`      | Loads the sale prices this copy prices from            |
+| Task                      | `safeTwice` | What it does                                                                               |
+| ------------------------- | ----------- | ------------------------------------------------------------------------------------------ |
+| `ledger-receipt-tds-legs` | `keyed`     | Posts the TDS leg of a business receipt that lacks one                                     |
+| `company-books-start`     | `versioned` | Proposes the books start for a company without one                                         |
+| `media-roles`             | `keyed`     | Puts the seeded image roles back to their fixed shape                                      |
+| `media-image-profiles`    | `keyed`     | Puts the built-in image profiles back                                                      |
+| `edocs-status`            | `read`      | Loads whether e-invoice and e-way bill are connected                                       |
+| `country-time-zones`      | `versioned` | Loads every country's time zones from this copy's tz data, where a row is missing or older |
+| `promotional-sms-hours`   | `keyed`     | Adds the starting offer SMS hours and public holidays to a country (or year) that has none |
+| `sale-price-book`         | `read`      | Loads the sale prices this copy prices from                                                |
 
 The worker registers two more after its queues are served, each under a `lease` of 5 minutes: `email-pictures-home`,
 which sends back to be made every photo whose making stopped at the `email/` folder, and `search-catch-up`, which

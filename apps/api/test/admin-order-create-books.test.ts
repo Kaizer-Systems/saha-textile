@@ -742,6 +742,25 @@ describe('placing the order', () => {
 			{ regularUnitINR: 10_000, mrpUnitINR: null, zoneRule: null, discounted: false },
 		]);
 	});
+	it('keeps the sale each line was priced in, and lets a coupon see it: never a sale read beside the price', async () => {
+		const sale = { eventId: 'evt_puja', regularINR: 25_000, saleINR: 20_000 };
+		const { svc } = harness({
+			cart: cart([cartLine({ zonePrice: null, sale }), { ...secondLine, zonePrice: null }]),
+			facts: [
+				{ categoryPaths: [], currentSaleINR: null },
+				// A sale that began after the second line was priced at its own ₹10,000.
+				{ categoryPaths: [], currentSaleINR: 9_500 },
+			],
+			shipping: shippingResult({ lines: [] }),
+		});
+		const order = await svc.create(input(keepOpen, { couponCodes: ['TEN'] }), actor, rights, NOW);
+		expect(order.lines.map((row) => row.pricing)).toMatchObject([
+			{ regularUnitINR: 25_000, saleUnitINR: 20_000, saleEventId: 'evt_puja' },
+			{ regularUnitINR: 10_000, saleUnitINR: null, saleEventId: null },
+		]);
+		// 10% off what is not on sale: the second line alone, ₹1,000.
+		expect(order.lines.map((row) => row.couponINR)).toEqual([0, 1_000]);
+	});
 	it('records a set as its own line with its pieces beneath, billed to an older saved address', async () => {
 		const { svc } = harness({
 			zone: null,

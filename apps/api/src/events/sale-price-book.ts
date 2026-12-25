@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import type { Category, Product, ProductVariant, SaleRule, ShopEvent } from '@saha-textile/contracts';
+import type { Category, PriceSale, Product, ProductVariant, SaleRule, ShopEvent } from '@saha-textile/contracts';
 import {
 	type CategoryRepository,
 	type ProductRepository,
@@ -19,6 +19,12 @@ export const SALE_PRICE_BOOK_TOPIC = 'sale-price-book';
 /** The longest a copy prices from an old book, even if every change signal were lost. */
 export const SALE_BOOK_MAX_AGE_MS = 60_000;
 const PAGE = 500;
+
+/**
+ * A product row as the shop prices it now. `sale` is there only while a running sale set its price: the event comes
+ * with the price, from the one answer of the book, and is never saved to a product.
+ */
+export type ShopPricedVariant = ProductVariant & { sale?: PriceSale };
 
 interface BookEntry {
 	eventId: string;
@@ -188,10 +194,13 @@ export class SalePriceBook {
 			.flatMap((entry) => entry.candidates.map((candidate) => candidate.rule));
 	}
 
-	/** The row as the shop sees it now: the sale price in `salePriceINR` while a sale lowers it. */
-	overlay(row: ProductVariant, now = new Date()): ProductVariant {
+	/** The row as the shop sees it now: while a sale lowers it, the sale price in `salePriceINR` and the sale itself. */
+	overlay(row: ProductVariant, now = new Date()): ShopPricedVariant {
 		const sale = this.priceFor(row, now);
-		return sale ? { ...row, salePriceINR: sale.saleINR } : row;
+		if (!sale) return row;
+		const { eventId, saleINR } = sale;
+		const regularINR = sellingPriceINR(row.priceINR, row.salePriceINR);
+		return { ...row, salePriceINR: saleINR, sale: { eventId, regularINR, saleINR } };
 	}
 
 	/**

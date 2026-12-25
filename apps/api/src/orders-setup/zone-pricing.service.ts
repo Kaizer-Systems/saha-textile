@@ -1,6 +1,7 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type {
 	Category,
+	PriceSale,
 	Product,
 	ProductVariant,
 	ZoneRule,
@@ -41,6 +42,8 @@ export interface ZoneItemFacts {
 	product: Product;
 	variant: ProductVariant;
 	facts: ZoneLineFacts;
+	/** The running sale `facts.currentSaleINR` comes from, with its event; left out when no sale runs. */
+	sale?: PriceSale;
 }
 
 /** The shop's price for a SKU now: the live sale price, else its regular selling price. */
@@ -83,21 +86,25 @@ export class ZonePricingService {
 		}
 		const lines = rows.map(({ product, variant, item, cost }) => {
 			const regularSellingINR = sellingPriceINR(variant.priceINR, variant.salePriceINR);
-			const sale = this.book.priceFor(variant, now);
+			const running = this.book.priceFor(variant, now);
+			const sale: PriceSale | null =
+				running && running.saleINR < regularSellingINR
+					? { eventId: running.eventId, regularINR: regularSellingINR, saleINR: running.saleINR }
+					: null;
 			const metre = product.soldBy === 'metre';
 			const facts: ZoneLineFacts = {
 				productId: product.id,
 				sku: variant.sku,
 				categoryPaths: product.categoryIds.map((id) => categoryPath(byId, id)),
 				regularSellingINR,
-				currentSaleINR: sale && sale.saleINR < regularSellingINR ? sale.saleINR : null,
+				currentSaleINR: sale?.saleINR ?? null,
 				mrpINR: variant.compareAtPriceINR ?? (variant.salePriceINR !== null ? variant.priceINR : null),
 				purchaseCostINR: cost,
 				quantity: item.quantity,
 				metres: metre ? item.quantity : null,
 				orderGoodsINR: 0,
 			};
-			return { product, variant, facts };
+			return { product, variant, facts, ...(sale ? { sale } : {}) };
 		});
 		const goods = lines.reduce((sum, line) => sum + retailUnitINR(line.facts) * line.facts.quantity, 0);
 		for (const line of lines) line.facts.orderGoodsINR = roundMoney(goods);

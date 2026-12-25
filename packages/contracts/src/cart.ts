@@ -5,6 +5,7 @@ import { FreePick } from './free-with';
 import { CartGiftCard, GiftCardChoice } from './gift-cards';
 import { ResolvedImage } from './media';
 import { BundleChoice } from './product-bundle';
+import { PriceSale } from './shop-event';
 
 /**
  * A shop line, not a wholesale order: pieces, or tenths of a metre for fabric by the metre
@@ -134,6 +135,8 @@ export const CartViewLine = z.object({
 	/** Units that can be bought now. Null means no limit. */
 	available: z.number().int().nonnegative().nullable(),
 	basePriceINR: money,
+	/** The running sale that set `basePriceINR`, before any add-on; left out when none did. */
+	sale: PriceSale.optional(),
 	unitPriceINR: money,
 	mrpINR: money.nullable(),
 	lineTotalINR: money,

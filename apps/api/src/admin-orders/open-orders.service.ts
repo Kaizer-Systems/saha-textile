@@ -42,6 +42,7 @@ import { AccountHoldService } from '../invoicing/account-hold.service';
 import { AdminOrdersService, historyEntry, linesSummary, type Actor } from './admin-orders.service';
 import { childLines, keepsStock, setLine } from '../orders/order-tree';
 import { ReturnableAtSale } from '../orders/returnable-at-sale';
+import { saleOnLine } from '../orders/sale-on-line';
 import { OrderStock } from './order-stock';
 
 const istDay = (at: Date): string => new Date(at.getTime() + 330 * 60_000).toISOString().slice(0, 10);
@@ -146,11 +147,11 @@ export class OpenOrdersService {
 				lineTotalINR: line.lineTotalINR,
 				lineTotalPaid: convert(line.lineTotalINR),
 				pricing: {
-					regularUnitINR:
+					...saleOnLine(
+						line.sale,
 						line.zonePrice?.kind === 'priced' ? line.zonePrice.retailUnitPriceINR : line.unitPriceINR,
+					),
 					mrpUnitINR: line.mrpINR !== null && line.mrpINR > line.unitPriceINR ? line.mrpINR : null,
-					saleUnitINR: null,
-					saleEventId: null,
 					zoneRule:
 						line.zonePrice?.kind === 'priced' && line.zonePrice.rule.tier !== 'retail'
 							? line.zonePrice.rule

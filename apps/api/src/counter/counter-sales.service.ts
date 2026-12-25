@@ -60,6 +60,7 @@ import { DocumentNumbersService, isOrderNumberClash } from '../orders-setup/docu
 import { PaymentMethodsService, type ResolvedPick } from '../payment-methods/payment-methods.service';
 import { childLines, setLine, type TreeLine } from '../orders/order-tree';
 import { ReturnableAtSale } from '../orders/returnable-at-sale';
+import { saleOnLine } from '../orders/sale-on-line';
 import { counterSaleKey, isSameSale } from './counter-repeat';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
@@ -121,10 +122,8 @@ export function counterLines(lines: readonly AdminCartLine[], at: string, actorI
 			lineTotalINR: line.lineTotalINR,
 			lineTotalPaid: line.lineTotalINR,
 			pricing: {
-				regularUnitINR: line.unitPriceINR,
+				...saleOnLine(line.sale, line.unitPriceINR),
 				mrpUnitINR: line.mrpINR !== null && line.mrpINR > line.unitPriceINR ? line.mrpINR : null,
-				saleUnitINR: null,
-				saleEventId: null,
 				zoneRule: null,
 				discounted: false,
 				addOnsZonePriced: line.addOnsZonePriced,

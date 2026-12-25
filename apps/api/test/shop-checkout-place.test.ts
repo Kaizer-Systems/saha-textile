@@ -1,5 +1,5 @@
 import { ConflictException, UnauthorizedException } from '@nestjs/common';
-import { OrderSettings, type CheckoutPlace, type Order } from '@saha-textile/contracts';
+import { OrderSettings, type CartViewLine, type CheckoutPlace, type Order } from '@saha-textile/contracts';
 import { DuplicateOrderKeyError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -43,6 +43,8 @@ const cartLine = {
 };
 
 interface Options {
+	/** What the bag says of its one line beside `cartLine`. */
+	line?: Partial<CartViewLine>;
 	currency?: string;
 	existing?: Partial<Order> | null;
 	create?: (order: Order) => Promise<Order>;
@@ -69,7 +71,7 @@ function harness(options: Options = {}) {
 	const updated: Order[] = [];
 	let lookups = 0;
 	const svc = new ShopCheckoutService(
-		{ current: async () => ({ lines: [cartLine] }) } as never,
+		{ current: async () => ({ lines: [{ ...cartLine, ...options.line }] }) } as never,
 		{
 			refuseNotOffered: async () => undefined,
 			check: async (input: { countryCode: string }) => ({ ...input, country: input.countryCode, state: '' }),
@@ -247,10 +249,39 @@ describe('shop checkout Pay: a new order', () => {
 			sku: 'p1',
 			attributes: { Blouse: 'Stitched', fall: 'Yes' },
 			imageUrl: 'https://cdn.example/card.webp',
-			pricing: { regularUnitINR: 10_000, mrpUnitINR: 12_000, saleUnitINR: 9_500, discounted: true },
+			// A sale that began after the bag was priced is read beside the line, but ₹10,000 is what is charged.
+			pricing: {
+				regularUnitINR: 10_000,
+				mrpUnitINR: 12_000,
+				saleUnitINR: null,
+				saleEventId: null,
+				discounted: true,
+			},
 			categoryIds: ['cat_silk', 'cat_saree'],
 		});
 		expect(order.lines[0]?.addons.map((addon) => addon.code)).toEqual(['blouse', 'bust']);
+	});
+
+	it('keeps the sale the bag was priced in on the order line: its regular price, its price and its event', async () => {
+		let made: Order | null = null;
+		const { svc } = harness({
+			line: {
+				basePriceINR: 8_000,
+				unitPriceINR: 8_500,
+				lineTotalINR: 17_000,
+				sale: { eventId: 'evt_puja', regularINR: 10_000, saleINR: 8_000 },
+			},
+			create: async (order) => {
+				made = order;
+				return order;
+			},
+		});
+		await payAsShown(svc, place(), principal, 'bn', NOW);
+		const order = made as unknown as Order;
+		expect(order.lines[0]).toMatchObject({
+			unitPriceINR: 8_500,
+			pricing: { regularUnitINR: 10_000, saleUnitINR: 8_000, saleEventId: 'evt_puja' },
+		});
 	});
 
 	it('pays in pounds through PayPal, converting with the markup', async () => {

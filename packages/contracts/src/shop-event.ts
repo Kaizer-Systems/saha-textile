@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime, ListIds, LocaleCode, LocalizedText } from './common';
+import { Id, IsoDateTime, ListIds, LocaleCode, LocalizedText, PriceINR } from './common';
 import { GoLiveGap } from './catalog-write';
 import { ResolvedImage } from './media';
 
@@ -41,6 +41,14 @@ export const SaleRule = z.object({
 	skuPrices: z.record(z.string(), Rupees).default({}),
 });
 export type SaleRule = z.infer<typeof SaleRule>;
+
+/**
+ * The running sale that set a price: its event, the price before the sale and the sale price, all from one answer of
+ * the sale price book, so a price can never be paired with the event of another moment. It stands beside the price it
+ * set and is for the same unit (a piece, a metre, one set); a price no sale set has none.
+ */
+export const PriceSale = z.object({ eventId: Id, regularINR: PriceINR, saleINR: PriceINR });
+export type PriceSale = z.infer<typeof PriceSale>;
 
 /** One product inside a category, or with a tag, that does not follow that line's rule. */
 export const SaleException = z.object({

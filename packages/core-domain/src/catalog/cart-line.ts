@@ -1,4 +1,4 @@
-import type { BundleChoice, CartAddonValue, CatalogProductPage, FreePick } from '@saha-textile/contracts';
+import type { BundleChoice, CartAddonValue, CatalogProductPage, FreePick, PriceSale } from '@saha-textile/contracts';
 
 import { hasPrice } from './card-price';
 import { priceBundleLine, productFreeChildren, type ChildRefusal, type PricedChild } from './cart-bundle';
@@ -28,6 +28,8 @@ export interface PricedCartLine {
 	galleryIndex: number | null;
 	/** The variant price, before add-ons. */
 	basePriceINR: number;
+	/** The running sale that set `basePriceINR`; left out when none did. */
+	sale?: PriceSale;
 	unitPriceINR: number;
 	mrpINR: number | null;
 	/** Units that can be bought now. Null means no limit, as for made to order. */
@@ -62,6 +64,7 @@ interface BaseRow {
 	variantLabel: string | null;
 	galleryIndex: number | null;
 	basePriceINR: number;
+	sale?: PriceSale;
 	mrpINR: number | null;
 	available: number | null;
 	buyable: boolean;
@@ -84,6 +87,7 @@ function baseRow(page: CatalogProductPage, variationId: string | null): BaseRow 
 			variantLabel: variantLabel(page, row.selections),
 			galleryIndex: row.galleryIndex,
 			basePriceINR: row.sellingINR,
+			...(row.sale ? { sale: row.sale } : {}),
 			mrpINR: row.mrpINR,
 			available: page.madeToOrder ? null : row.quantity,
 			buyable: row.buyable,
@@ -96,6 +100,7 @@ function baseRow(page: CatalogProductPage, variationId: string | null): BaseRow 
 		variantLabel: null,
 		galleryIndex: null,
 		basePriceINR: page.selected.sellingINR,
+		...(page.selected.sale ? { sale: page.selected.sale } : {}),
 		mrpINR: page.selected.mrpINR,
 		available: page.madeToOrder ? null : page.selected.quantity,
 		buyable: page.selected.buyable,

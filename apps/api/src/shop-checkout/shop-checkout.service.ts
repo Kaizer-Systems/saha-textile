@@ -90,6 +90,7 @@ import { WalletService } from '../wallet/wallet.service';
 import { DEFAULT_SHIPPING_SETTINGS, ShippingAdminService } from '../shipping/shipping-admin.service';
 import { childLines, keepsStock, parcelUnits, setLine } from '../orders/order-tree';
 import { ReturnableAtSale } from '../orders/returnable-at-sale';
+import { saleOnLine } from '../orders/sale-on-line';
 import { PaymentRoutingService } from '../fx/payment-routing.service';
 import { GiftCardCatalogueService } from '../gift-cards/gift-card-catalogue.service';
 import { type GiftCardPlan, GiftCardsService } from '../gift-cards/gift-cards.service';
@@ -794,10 +795,8 @@ export class ShopCheckoutService {
 				lineTotalINR: line.lineTotalINR,
 				lineTotalPaid: convert(line.lineTotalINR),
 				pricing: {
-					regularUnitINR: fact?.regularSellingINR ?? line.basePriceINR,
+					...saleOnLine(line.sale, line.basePriceINR),
 					mrpUnitINR: line.mrpINR !== null && line.mrpINR > line.unitPriceINR ? line.mrpINR : null,
-					saleUnitINR: fact?.currentSaleINR ?? null,
-					saleEventId: null,
 					zoneRule: null,
 					discounted: line.mrpINR !== null && line.basePriceINR < line.mrpINR,
 					// Shop orders take the shop price; zone pricing is for business orders made by staff.
@@ -950,7 +949,8 @@ export class ShopCheckoutService {
 			categoryIds: [...new Set(facts[index]?.facts.categoryPaths.flat() ?? [])],
 			tagIds: facts[index]?.product.tags ?? [],
 			amountINR: line.lineTotalINR,
-			onSale: line.setOnSale || facts[index]?.facts.currentSaleINR != null,
+			// On sale when a sale set the price in the bag, never by reading the sales a second time.
+			onSale: line.setOnSale || !!line.sale,
 			zonePriced: false,
 			isSet: Boolean(line.setHeading),
 		}));

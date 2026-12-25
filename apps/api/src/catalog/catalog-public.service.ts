@@ -313,6 +313,7 @@ export class CatalogPublicService {
 				? {
 						sku: selected.sku,
 						sellingINR: selected.sellingINR,
+						sale: selected.sale,
 						mrpINR: selected.mrpINR,
 						quantity: selected.quantity,
 						buyable: selected.buyable,
@@ -375,6 +376,7 @@ export class CatalogPublicService {
 									.map((selection) => [selection.attributeCode, selection.termCode]),
 							),
 							sellingINR: priced.sellingINR,
+							sale: priced.sale,
 							mrpINR: priced.mrpINR,
 							quantity: priced.quantity,
 							buyable: priced.buyable,

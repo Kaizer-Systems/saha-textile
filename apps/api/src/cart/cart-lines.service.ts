@@ -308,6 +308,7 @@ export class CartLinesService {
 			variantLabel,
 			available,
 			basePriceINR,
+			...(row.sale ? { sale: row.sale } : {}),
 			unitPriceINR,
 			mrpINR,
 			soldBy: row.soldBy,

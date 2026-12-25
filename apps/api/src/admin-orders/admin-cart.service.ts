@@ -272,6 +272,11 @@ export class AdminCartService {
 			}));
 			const addOns = options.reduce((sum, option) => sum + option.priceDeltaINR, 0);
 			const pieceINR = zonePrice?.kind === 'priced' ? zonePrice.unitPriceINR : row.basePriceINR;
+			// The sale is named by the reading that set the price: the page's, or, for a business that pays the shop's
+			// price, the zone's own. A zone rule's price is no sale price, whatever it was worked out from.
+			const zoneSale = fact?.sale;
+			const byShopPrice = zonePrice?.kind === 'priced' && zonePrice.rule.tier === 'retail';
+			const sale = zonePrice === null ? row.sale : byShopPrice ? zoneSale : undefined;
 			const effective: PricedCartLine = {
 				...row,
 				options,
@@ -290,6 +295,7 @@ export class AdminCartService {
 			return {
 				...base,
 				unitPriceINR: effective.unitPriceINR,
+				...(sale ? { sale } : {}),
 				unitPrice: this.convert(effective.unitPriceINR, rate),
 				lineTotal: this.convert(lineTotalINR, rate),
 				lineTotalINR,

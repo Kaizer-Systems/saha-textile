@@ -68,6 +68,27 @@ describe('priceCartLine', () => {
 		expect(line(made).available).toBeNull();
 	});
 
+	it('keeps the running sale that set the row’s price beside it, add-ons or not, and names none for another row', () => {
+		// A ₹2,000 saree at ₹1,600 in the Puja sale.
+		const sale = { eventId: 'evt_puja', regularINR: 2000, saleINR: 1600 };
+		const selected = { sku: 'BASE', sellingINR: 1600, sale, mrpINR: 2000, quantity: 3, buyable: true };
+		expect(line(priceCartLine(page({ selected }), { variationId: null, addons: [] }))).toMatchObject({
+			basePriceINR: 1600,
+			sale,
+		});
+		const optionGroups = [group('stitching', 'named_add_on', [term('blouse', { priceDeltaINR: 450 })])];
+		expect(line(priceCartLine(page({ selected, optionGroups }), { variationId: null, addons: [] }))).toMatchObject({
+			basePriceINR: 1600,
+			unitPriceINR: 2050,
+			sale,
+		});
+		// Two colours, one of them in the sale.
+		const variants = page({ variants: [variant('v_red', { sellingINR: 1600, sale }), variant('v_teal')] });
+		expect(line(priceCartLine(variants, { variationId: 'v_red', addons: [] })).sale).toEqual(sale);
+		expect(line(priceCartLine(variants, { variationId: 'v_teal', addons: [] }))).not.toHaveProperty('sale');
+		expect(line(priceCartLine(page(), { variationId: null, addons: [] }))).not.toHaveProperty('sale');
+	});
+
 	it('refuses a product with nothing to sell', () => {
 		expect(priceCartLine(page({ selected: null }), { variationId: null, addons: [] })).toEqual({
 			ok: false,

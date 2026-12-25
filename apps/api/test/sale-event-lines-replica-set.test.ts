@@ -1,0 +1,546 @@
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import {
+	CategoryModel,
+	CustomerModel,
+	DATA_MIGRATIONS,
+	LocationModel,
+	MongoAdminOrderRepository,
+	MongoCommissionRepository,
+	MongoInsightsRepository,
+	MongoProductRepository,
+	MongoProductVariantRepository,
+	MongoShippingRuleRepository,
+	MongoShopEventRepository,
+	OrderModel,
+	ShopEventModel,
+} from '@saha-textile/adapters-db-mongo';
+import {
+	AdminOrderCreate,
+	CashSettingsWrite,
+	CheckoutRequest,
+	CommissionRuleSetBody,
+	type CommissionNode,
+	CounterExchangeWrite,
+	CounterSaleWrite,
+	EmployeeWrite,
+	InsightBreakdownQuery,
+	MoneyLandingWrite,
+	OpenOrderAddLines,
+	type Order,
+	type OrderLine,
+	Product,
+	ProductVariant,
+	type SaleRule,
+	ShippingSettings,
+	ShopEvent,
+} from '@saha-textile/contracts';
+import { istDay } from '@saha-textile/core-domain';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { AdminCartService } from '../src/admin-orders/admin-cart.service';
+import { AdminOrderCreateService } from '../src/admin-orders/admin-order-create.service';
+import { OpenOrdersService } from '../src/admin-orders/open-orders.service';
+import { CartLinesService } from '../src/cart/cart-lines.service';
+import { CashService } from '../src/cash/cash.service';
+import { CommissionRulesService } from '../src/commission/commission-rules.service';
+import { CompanyService } from '../src/company/company.service';
+import { CounterExchangeService } from '../src/counter/counter-exchange.service';
+import { CounterSalesService } from '../src/counter/counter-sales.service';
+import type { SalePriceBook } from '../src/events/sale-price-book';
+import { SALE_PRICE_BOOK } from '../src/infra/tokens';
+import { InsightsSalesService } from '../src/insights/insights-sales.service';
+import { MoneyLandingService } from '../src/ledger/money-landing';
+import { PayrollService } from '../src/payroll/payroll.service';
+import { OpeningStockService } from '../src/purchasing/opening-stock.service';
+import { ShopCheckoutService } from '../src/shop-checkout/shop-checkout.service';
+import { WalletService } from '../src/wallet/wallet.service';
+import { bootOn, canRun, count, key, owner, OWNER_ID, service, shutDown } from './accuracy/boot';
+import { oneStore } from './accuracy/one-store';
+import { payAsShown } from './pay-as-shown';
+
+/**
+ * A line says which sale event it was sold in, on the whole API and a real replica set: from the shop's checkout, a
+ * staff order, a piece added to an open order, the counter and an exchange over it, to what reads it (the salesman's
+ * commission, Insights). A saree of ₹2,000 is sold at ₹1,600 in the Puja sale; a shawl of ₹1,500 is in no sale.
+ *
+ *   RUN_DB_IT=1 with a MONGODB_URI, then pnpm --filter @saha-textile/api exec vitest run test/sale-event-lines-replica-set.test.ts
+ */
+const DATABASE = 'saha_textile_sale_event_lines_test';
+const DAY_MS = 86_400_000;
+const RIGHTS = { belowCost: true, creditOverride: true, keepOpen: true };
+const ACTOR = { id: OWNER_ID, name: 'Owner' } as never;
+const PUJA = { regularUnitINR: 2_000, saleUnitINR: 1_600, saleEventId: 'evt_puja' };
+const NO_SALE = { saleUnitINR: null, saleEventId: null };
+const off = (value: number): SaleRule => ({ kind: 'percent', value, skuPrices: {} });
+
+describe.skipIf(!canRun())('the sale event on a sold line', { timeout: 120_000 }, () => {
+	let app: NestFastifyApplication;
+	let storeId = '';
+	let salesmanId = '';
+	const orders = new MongoAdminOrderRepository();
+	const events = new MongoShopEventRepository();
+	const order = async (id: string) => (await orders.findById(id)) as Order;
+	const book = () => app.get<SalePriceBook>(SALE_PRICE_BOOK, { strict: false });
+	const priced = (lines: readonly OrderLine[]) =>
+		Object.fromEntries(
+			lines.map(({ sku, pricing }) => [
+				sku,
+				pricing && {
+					regularUnitINR: pricing.regularUnitINR,
+					saleUnitINR: pricing.saleUnitINR,
+					saleEventId: pricing.saleEventId,
+				},
+			]),
+		);
+
+	/** A sale that runs from yesterday to tomorrow, in the book as its Publish puts it there. */
+	const runSale = async (
+		id: string,
+		products: Record<string, SaleRule>,
+		options: { includeSets?: boolean } = {},
+	): Promise<ShopEvent> => {
+		const event = await events.create(
+			ShopEvent.parse({
+				id,
+				type: 'sale',
+				name: id,
+				title: { en: id, bn: id },
+				status: 'live',
+				startsAt: new Date(Date.now() - DAY_MS).toISOString(),
+				endsAt: new Date(Date.now() + DAY_MS).toISOString(),
+				sale: {
+					categories: [],
+					tags: [],
+					products: Object.entries(products).map(([productId, rule]) => ({ productId, rule })),
+					includeSets: options.includeSets ?? false,
+				},
+			}),
+		);
+		await book().refresh();
+		return event;
+	};
+	const stopSales = async () => {
+		await ShopEventModel.deleteMany({});
+		await book().refresh();
+	};
+
+	beforeAll(async () => {
+		app = await bootOn(DATABASE);
+		for (const step of ['0008', '0013']) await DATA_MIGRATIONS.find((row) => row.id.startsWith(step))?.up();
+		const shop = await oneStore(app, '2026-04-01');
+		storeId = shop.storeId;
+		// It ships what the website sells, so the shop's bag finds its stock.
+		await LocationModel.updateOne({ _id: storeId }, { $set: { shipsOnline: true } });
+		await service(app, MoneyLandingService).save(
+			MoneyLandingWrite.parse({ receivedByBank: shop.bankId }),
+			OWNER_ID,
+		);
+		await service(app, CompanyService).saveFeatures({ tax_invoices: true }, OWNER_ID, true, null);
+		await CategoryModel.collection.insertOne({
+			_id: 'cat_s' as never,
+			name: { en: 'Sarees' },
+			slug: 'sarees',
+			parentId: null,
+			path: ['cat_s'],
+			ancestors: [],
+			depth: 0,
+			displayOrder: 0,
+			hsnCode: '520852',
+		});
+		const make = async (
+			id: string,
+			priceINR: number,
+			over: Partial<Product> = {},
+			mrpINR: number | null = null,
+		) => {
+			await new MongoProductRepository().save(
+				Product.parse({
+					id,
+					type: 'simple',
+					sku: `SKU-${id}`,
+					title: { en: id },
+					slug: id.replaceAll('_', '-'),
+					basePriceINR: priceINR,
+					categoryIds: ['cat_s'],
+					status: 'live',
+					hsnCode: '520852',
+					...over,
+				}),
+			);
+			await new MongoProductVariantRepository().save(
+				ProductVariant.parse({
+					id: `v_${id}`,
+					productId: id,
+					sku: `SKU-${id}`,
+					status: 'live',
+					optionSelections: [{ attributeCode: 'base', termCode: 'base' }],
+					optionSelectionHash: 'base',
+					isBaseVariant: true,
+					priceINR,
+					compareAtPriceINR: mrpINR,
+					stock: { tracked: true, quantity: 0, held: 0 },
+				}),
+			);
+		};
+		await make('p_saree', 2_000);
+		await make('p_shawl', 1_500);
+		await service(app, OpeningStockService).post(
+			['p_saree', 'p_shawl'].map((id, index) => ({
+				row: index + 1,
+				sku: `SKU-${id}`,
+				quantity: 500,
+				unitCostINR: 100,
+				receivedOn: null,
+				note: '',
+			})),
+			`opening-${key()}`,
+			OWNER_ID,
+		);
+		salesmanId = (
+			await service(app, PayrollService).createEmployee(
+				EmployeeWrite.parse({
+					name: 'Sohini Pal',
+					locationId: storeId,
+					joinedOn: '2026-04-01',
+					ptState: '19',
+					structure: { basic: 9_000, special: 9_000 },
+				}),
+			)
+		).id;
+		const cash = service(app, CashService);
+		const { settings } = await cash.settingsView();
+		await cash.saveSettings(
+			CashSettingsWrite.parse({
+				boxes: [
+					{
+						name: 'Counter',
+						locationId: storeId,
+						kind: 'day_sheet',
+						floatPaise: 0,
+						countedBy: 'cashier',
+						reviewedBy: 'location_manager',
+					},
+				],
+				denominations: settings.denominations,
+				rules: settings.rules,
+			}),
+			OWNER_ID,
+		);
+		const box = (await cash.settingsView()).boxes[0];
+		await cash.open({ boxId: box?.id ?? '', count: count(0), carryDifference: false }, owner);
+		// The shop's own pre-made delivery rule, so a staff order and the shop's checkout can be priced.
+		await new MongoShippingRuleRepository().saveSettings(
+			ShippingSettings.parse({
+				domestic: { kind: 'ruleSet', ruleSetId: 'premade-add-per-unit' },
+				international: { kind: 'ruleSet', ruleSetId: 'premade-add-per-unit' },
+				defaultCharges: { domestic: 0, internationalFirst: 2_000, internationalFurther: 900 },
+				revision: 1,
+			}),
+			0,
+		);
+		await CustomerModel.create({
+			_id: 'cus_1',
+			email: 'amelia@example.test',
+			displayName: 'Amelia Shaw',
+			status: 'active',
+		} as never);
+	}, 240_000);
+	afterAll(() => shutDown(app));
+	beforeEach(() => stopSales());
+
+	type Item = { productId: string; quantity: number };
+	/** A counter bill of these goods, paid by UPI, as the counter rings it up. */
+	const sell = async (items: Item[]): Promise<Order> => {
+		const view = await service(app, AdminCartService).price(
+			{
+				buyer: null,
+				currency: 'INR',
+				lines: items.map((item) => ({ ...item, variationId: null, addons: [] })),
+			} as never,
+			new Date(),
+			storeId,
+		);
+		const total = Math.round(view.subtotalINR);
+		const sold = await service(app, CounterSalesService).sell(
+			CounterSaleWrite.parse({
+				locationId: storeId,
+				lines: items,
+				buyer: { name: 'Shreya Ghosh', phone: '+91 98311 22334' },
+				payments: [{ method: 'upi', amountINR: total, reference: 'UPI 1' }],
+				cashHandedINR: 0,
+				expectedTotalINR: total,
+				salesmanEmployeeId: salesmanId,
+				requestKey: key(),
+			}),
+			owner,
+		);
+		return order(sold.orderId);
+	};
+	const address = {
+		fullName: 'Amelia Shaw',
+		line1: '10 Sample Street',
+		city: 'Kolkata',
+		state: 'West Bengal',
+		subdivisionCode: 'WB',
+		postalCode: '700016',
+		countryCode: 'IN',
+		mobile: { countryCallingCode: '91', number: '9830012345' },
+	};
+	const staffOrder = async (items: Item[]): Promise<Order> => {
+		const made = await service(app, AdminOrderCreateService).create(
+			AdminOrderCreate.parse({
+				cart: {
+					buyer: { kind: 'person', customerId: 'cus_1' },
+					currency: 'INR',
+					lines: items.map((item) => ({ ...item, variationId: null })),
+				},
+				delivery: { kind: 'new', address },
+				billing: { kind: 'new', address },
+				couponCodes: [],
+				payment: { method: 'keepOpen' },
+				idempotencyKey: key(),
+			}),
+			ACTOR,
+			RIGHTS,
+		);
+		return order(made.id);
+	};
+	const both = [
+		{ productId: 'p_saree', quantity: 2 },
+		{ productId: 'p_shawl', quantity: 1 },
+	];
+
+	it('is named by a counter bill, and by the bill of an exchange over the counter', async () => {
+		await runSale('evt_puja', { p_saree: off(20) });
+		const bill = await sell(both);
+		expect(bill.totalINR).toBe(4_700);
+		expect(priced(bill.lines)).toEqual({
+			'SKU-p_saree': PUJA,
+			'SKU-p_shawl': { regularUnitINR: 1_500, ...NO_SALE },
+		});
+		const shawl = bill.lines.find((row) => row.sku === 'SKU-p_shawl');
+		const swap = await service(app, CounterExchangeService).exchange(
+			bill.id,
+			CounterExchangeWrite.parse({
+				back: [{ lineId: shawl?.lineId, quantity: 1, goes: 'stock' }],
+				out: [{ productId: 'p_saree', quantity: 1 }],
+				settle: 'upi',
+				expectedBackINR: 1_500,
+				expectedOutINR: 1_600,
+				reference: 'UPI 2',
+				requestKey: key(),
+			}),
+			owner,
+		);
+		expect(priced((await order(swap.sale?.orderId as string)).lines)).toEqual({ 'SKU-p_saree': PUJA });
+	});
+
+	it('is named by a staff order and by a piece added to it later, and by neither once the sale is over', async () => {
+		await runSale('evt_puja', { p_saree: off(20) });
+		const made = await staffOrder(both);
+		expect(priced(made.lines)).toEqual({
+			'SKU-p_saree': PUJA,
+			'SKU-p_shawl': { regularUnitINR: 1_500, ...NO_SALE },
+		});
+		const add = async (id: string) =>
+			service(app, OpenOrdersService).addLines(
+				id,
+				OpenOrderAddLines.parse({
+					lines: [{ productId: 'p_saree', variationId: null, quantity: 1 }],
+					revision: (await order(id)).revision,
+				}),
+				ACTOR,
+				RIGHTS,
+			);
+		await add(made.id);
+		expect((await order(made.id)).lines.at(-1)?.pricing).toMatchObject(PUJA);
+		await stopSales();
+		await add(made.id);
+		expect((await order(made.id)).lines.at(-1)?.pricing).toMatchObject({ regularUnitINR: 2_000, ...NO_SALE });
+		// What was sold in the sale stays sold in it.
+		expect((await order(made.id)).lines[0]?.pricing).toMatchObject(PUJA);
+	});
+
+	it('is named by the shop’s checkout, from the bag to the order', async () => {
+		await runSale('evt_puja', { p_saree: off(20) });
+		const shopper = {
+			userId: 'cus_1',
+			sessionId: 's',
+			audience: 'storefront',
+			role: null,
+			permissions: [],
+		} as never;
+		const bag = service(app, CartLinesService);
+		for (const item of both)
+			await bag.add({ ...item, variationId: null, addons: [] } as never, { principal: shopper });
+		// The wallet pays the whole order, so no gateway is needed to place it.
+		await service(app, WalletService).move(
+			{
+				customerId: 'cus_1',
+				kind: 'refund',
+				amountINR: 50_000,
+				order: { id: 'ord_before', number: 'ST-0' },
+				document: { type: 'refundVoucher', id: 'rv_1', number: null },
+				by: null,
+			} as never,
+			new Date(),
+		);
+		const checkout = service(app, ShopCheckoutService);
+		const paid = await payAsShown(
+			checkout,
+			{
+				...CheckoutRequest.parse({
+					buyer: { kind: 'personal' },
+					delivery: { kind: 'new', address, saveAs: null },
+					billing: null,
+					currency: 'INR',
+					couponCodes: [],
+					useWallet: true,
+				}),
+				idempotencyKey: key(),
+			} as never,
+			shopper,
+			'en',
+		);
+		const made = (await OrderModel.findOne({ orderNumber: paid.orderNumber }).lean()) as unknown as Order;
+		expect(priced(made.lines)).toEqual({
+			'SKU-p_saree': PUJA,
+			'SKU-p_shawl': { regularUnitINR: 1_500, ...NO_SALE },
+		});
+	});
+
+	/* ---------------------------------------------------------------- the readers */
+
+	const pay = { after: 'saleMonth' } as const;
+	const onePercent: CommissionNode = { kind: 'result', id: 'one', result: { kind: 'percent', percent: 1, pay } };
+	const byName = (saleEventId: string): CommissionNode => ({
+		kind: 'if',
+		id: 'if-sale',
+		when: {
+			kind: 'group',
+			id: 'group',
+			join: 'all',
+			items: [{ kind: 'condition', id: 'condition', field: 'line.saleEvent', op: 'is', value: saleEventId }],
+		},
+		then: { kind: 'result', id: 'fifty', result: { kind: 'amount', amount: 50, per: 'piece', pay } },
+		otherwise: onePercent,
+	});
+	const body = (node: CommissionNode, saleEventPieces: boolean) =>
+		CommissionRuleSetBody.parse({
+			steps: [{ id: 'step', node }],
+			leavesOut: { saleEventPieces, discountAbovePercent: null },
+		});
+
+	/**
+	 * What the salesman earns on these goods, three ways: the real counter bill's entries, Try it on a sale, and a test
+	 * sale saved with the rule set, which is asked for its new amount when the set is made active.
+	 */
+	const commissionOn = async (rules: CommissionRuleSetBody, items: Item[]) => {
+		const rulesOf = service(app, CommissionRulesService);
+		const lines = items.map((item) => ({ ...item, variationId: null }));
+		const today = istDay(new Date());
+		const made = await rulesOf.create(
+			{ name: `Rules ${key().slice(0, 6)}`, description: '', use: 'counter', copyFromId: null },
+			OWNER_ID,
+		);
+		const { ruleSet } = await rulesOf.save(
+			made.ruleSet.id,
+			{
+				name: made.ruleSet.name,
+				description: '',
+				use: 'counter',
+				draft: rules,
+				testSales: [
+					{
+						id: 'test-1',
+						name: 'The same goods',
+						locationId: storeId,
+						saleDate: today,
+						employeeId: salesmanId,
+						lines,
+						expectedINR: null,
+					},
+				],
+				revision: made.ruleSet.revision,
+			},
+			OWNER_ID,
+		);
+		const asked = await rulesOf.activate(ruleSet.id, { revision: ruleSet.revision, acceptChanges: [] }, OWNER_ID);
+		if (asked.outcome !== 'testSalesChanged') throw new Error(asked.outcome);
+		const testSale = asked.changes[0]?.toINR as number;
+		await rulesOf.activate(
+			ruleSet.id,
+			{ revision: ruleSet.revision, acceptChanges: [{ testSaleId: 'test-1', toINR: testSale }] },
+			OWNER_ID,
+		);
+		const revision = async () => (await rulesOf.where()).settings.revision;
+		await rulesOf.setSwitch({ enabled: true, revision: await revision() }, OWNER_ID);
+		await rulesOf.saveShops(
+			{ shops: [{ locationId: storeId, enabled: true, ruleSetId: ruleSet.id }], revision: await revision() },
+			OWNER_ID,
+		);
+		const tried = await rulesOf.tryRuleSet({
+			body: rules,
+			locationId: storeId,
+			saleDate: today,
+			employeeId: salesmanId,
+			lines,
+			paidBy: ['upi'],
+			buyerHasGstin: false,
+		});
+		const bill = await sell(items);
+		const entries = await new MongoCommissionRepository().entriesForOrder(bill.id);
+		return {
+			bill: Math.round(entries.reduce((sum, entry) => sum + entry.amountINR * 100, 0)) / 100,
+			tryIt: tried.totalINR,
+			testSale,
+			leftOut: tried.lines.map((line) => line.leftOut),
+		};
+	};
+
+	it('leaves a sale event’s pieces out of commission when the rules say so: ₹14.29 on the bill, in Try it and in a test sale', async () => {
+		await runSale('evt_puja', { p_saree: off(20) });
+		// Two sarees at ₹1,600 earn nothing; a shawl of ₹1,500 has ₹1,428.57 before GST: 1% is ₹14.29.
+		expect(await commissionOn(body(onePercent, true), both)).toEqual({
+			bill: 14.29,
+			tryIt: 14.29,
+			testSale: 14.29,
+			leftOut: ['saleEvent', null],
+		});
+	});
+
+	it('gives a rule on a named sale its pieces and no other sale’s: ₹112.86, all three ways', async () => {
+		await runSale('evt_puja', { p_saree: off(20) });
+		await runSale('evt_diwali', { p_shawl: off(10) });
+		// ₹50 for each of the two sarees of the Puja sale; the shawl, ₹1,350 in the Diwali sale, is 1% of ₹1,285.71.
+		expect(await commissionOn(body(byName('evt_puja'), false), both)).toEqual({
+			bill: 112.86,
+			tryIt: 112.86,
+			testSale: 112.86,
+			leftOut: [null, null],
+		});
+	});
+
+	it('splits and filters Insights by the sale', async () => {
+		await OrderModel.deleteMany({});
+		await runSale('evt_puja', { p_saree: off(20) });
+		await sell(both);
+		await stopSales();
+		await sell(both);
+		const repo = new MongoInsightsRepository();
+		await repo.refresh({ mode: 'all', settings: await repo.settings(), now: new Date() });
+		const ask = async (over: object) =>
+			service(app, InsightsSalesService).breakdown(
+				{ ...owner, administrator: true },
+				InsightBreakdownQuery.parse({ preset: 'last_7_days', compare: 'none', measure: 'sales', ...over }),
+			);
+		const split = await ask({ dim: 'saleEvent' });
+		expect(split.rows.map(({ key: id, value }) => [id, value])).toEqual([
+			// 2 × 2,000 + 1,500 after the sale, and the shawl of the first bill.
+			['null', 7_000],
+			['evt_puja', 3_200],
+		]);
+		const inSale = await ask({ dim: 'saleEvent', saleEvent: 'evt_puja', measure: 'discounts' });
+		expect(inSale.total).toBe(800);
+	});
+});

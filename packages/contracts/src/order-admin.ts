@@ -22,6 +22,7 @@ import {
 } from './order-payment';
 import { ZoneLinePrice } from './price-zone';
 import { IsoDate } from './purchasing';
+import { PriceSale } from './shop-event';
 
 /**
  * Admin ordering (brief ol02–ol04, oc01–oc03, ck01–ck08, od05–od08, st01–st05, oo01–oo08; owner
@@ -228,6 +229,11 @@ export const AdminCartLine = z.object({
 	soldBy: z.enum(['piece', 'metre']).default('piece'),
 	imageUrl: z.string().nullable(),
 	unitPriceINR: PriceINR,
+	/**
+	 * The running sale that set the line's price, before any add-on; left out when none did, and when a business's
+	 * zone rule priced the line in its place.
+	 */
+	sale: PriceSale.optional(),
 	unitPrice: z.number().nonnegative(),
 	lineTotal: z.number().nonnegative(),
 	/**

@@ -6,7 +6,7 @@ import { Id, IsoDateTime, LocaleCode, Slug } from './common';
 import { FreeWithTake } from './free-with';
 import { ResolvedImage } from './media';
 import { BundleLevelPriceMode } from './product-bundle';
-import { SaleRule } from './shop-event';
+import { PriceSale, SaleRule } from './shop-event';
 import { ProductVideo } from './site-settings';
 
 const money = z.number().int().nonnegative();
@@ -253,6 +253,8 @@ export const CatalogPageVariant = z.object({
 	/** Variation-axis code to term code. */
 	selections: z.record(z.string(), z.string()),
 	sellingINR: money,
+	/** The running sale that set `sellingINR`; left out when none did. */
+	sale: PriceSale.optional(),
 	mrpINR: money.nullable(),
 	quantity: z.number().int().nonnegative(),
 	buyable: z.boolean(),
@@ -456,6 +458,8 @@ export const CatalogProductPage = z.object({
 		.object({
 			sku: z.string(),
 			sellingINR: money,
+			/** The running sale that set `sellingINR`; left out when none did. */
+			sale: PriceSale.optional(),
 			mrpINR: money.nullable(),
 			quantity: z.number().int().nonnegative(),
 			buyable: z.boolean(),

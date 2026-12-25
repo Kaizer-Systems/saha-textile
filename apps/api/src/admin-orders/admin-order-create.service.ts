@@ -104,6 +104,7 @@ import { refuseStale } from '../orders-setup/orders-audit';
 import { OrderNoticesService } from './order-notices.service';
 import { childLines, keepsStock, parcelUnits, setLine, type TreeLine } from '../orders/order-tree';
 import { ReturnableAtSale } from '../orders/returnable-at-sale';
+import { saleOnLine } from '../orders/sale-on-line';
 import { takeCouponUses } from './coupon-uses';
 import { OrderStock } from './order-stock';
 
@@ -300,7 +301,7 @@ export class AdminOrderCreateService {
 				categoryIds: [...new Set(fact.facts.categoryPaths.flat())],
 				tagIds: fact.product.tags,
 				amountINR: line.lineTotalINR,
-				onSale: line.setOnSale || fact.facts.currentSaleINR !== null,
+				onSale: line.setOnSale || !!line.sale,
 				zonePriced: false,
 				isSet: Boolean(line.setHeading),
 			};
@@ -1098,7 +1099,8 @@ export class AdminOrderCreateService {
 				categoryIds: [...new Set(fact.facts.categoryPaths.flat())],
 				tagIds: fact.product.tags,
 				amountINR: line.lineTotalINR,
-				onSale: !line.zonePrice && (line.setOnSale || fact.facts.currentSaleINR !== null),
+				// On sale when a sale set the line's price, never by reading the sales a second time.
+				onSale: !line.zonePrice && (line.setOnSale || !!line.sale),
 				zonePriced: line.zonePrice?.kind === 'priced' && line.zonePrice.rule.tier !== 'retail',
 				isSet: Boolean(line.setHeading),
 			};
@@ -1339,11 +1341,11 @@ export class AdminOrderCreateService {
 				lineTotalINR,
 				lineTotalPaid: convert(lineTotalINR),
 				pricing: {
-					regularUnitINR:
+					...saleOnLine(
+						line.sale,
 						line.zonePrice?.kind === 'priced' ? line.zonePrice.retailUnitPriceINR : line.unitPriceINR,
+					),
 					mrpUnitINR: line.mrpINR !== null && line.mrpINR > line.unitPriceINR ? line.mrpINR : null,
-					saleUnitINR: null,
-					saleEventId: null,
 					zoneRule,
 					// The shipping try prices the lines in cart order, so its pieces line up by position.
 					discounted: discountedOf(built, index),

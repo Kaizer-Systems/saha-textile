@@ -135,8 +135,7 @@ export class SupplierPage {
 		enabled: !!this.id() && this.tab() === 'activity',
 	}));
 
-	/** Payments are the statement's payment rows (one place for the numbers). */
-	/** Money paid to them on any of their bills, and what was taken back of it: goods, costs, reverse charge, earlier. */
+	/** The statement's payment rows: paid on any of their bills (goods, costs, reverse charge, earlier) or taken back. */
 	readonly payments = computed(() =>
 		(this.summary.data()?.statement ?? []).filter((row) => /(^|_)payment(_|$)/.test(row.kind)),
 	);

@@ -83,7 +83,7 @@ export class FiledOutsidePopup {
 	/** What was typed, by `<row>.<head>`. */
 	readonly figures = signal<Record<string, string>>({});
 	readonly busy = signal(false);
-	readonly form = computed(() => FORMS[this.about()?.returnType ?? 'GSTR-3B']);
+	readonly forms = FORMS;
 	/** Nothing but a GSTR-1's own totals goes below nil. */
 	readonly belowNil = computed(
 		() =>
@@ -98,15 +98,16 @@ export class FiledOutsidePopup {
 		const was = draft.filedOutside;
 		if (!was) return;
 		this.value.set(typed(was.returnType === 'CMP-08' ? was.turnover : was.taxable));
-		const by = (
+		const kept =
 			was.returnType === 'CMP-08'
 				? { tax: { cgst: was.cgst, sgst: was.sgst }, reverseCharge: was.reverseCharge }
-				: was
-		) as Partial<Record<string, Partial<GstTaxHeads>>>;
+				: was;
 		this.figures.set(
 			Object.fromEntries(
-				this.form().rows.flatMap(({ key, heads }) =>
-					heads.map((head) => [`${key}.${head}`, typed(by[key]?.[head] ?? 0)]),
+				Object.entries<string | number | Pick<GstTaxHeads, 'cgst' | 'sgst'>>(kept).flatMap(([key, tax]) =>
+					typeof tax === 'object'
+						? Object.entries(tax).map(([head, paise]) => [`${key}.${head}`, typed(paise)])
+						: [],
 				),
 			),
 		);

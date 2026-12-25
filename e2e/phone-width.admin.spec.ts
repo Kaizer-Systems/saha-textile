@@ -155,25 +155,26 @@ test.describe('The top bar on a phone', () => {
 	});
 });
 
-test('a list’s filters keep to their card on a phone, however long the names in them are', async ({ page }) => {
-	const long = ' on Barrackpore Trunk Road beside the old jute mill, second floor';
-	// Every name the server answers with is made long, so each dropdown has a long choice to give way to.
-	await page.route(`${API_URL}/admin/**`, async (route) => {
-		const response = await route.fetch();
-		if (!response.headers()['content-type']?.includes('json')) return route.fulfill({ response });
-		const body = (await response.text()).replace(/("(?:name|label)":"[^"\\]+)"/g, `$1${long}"`);
-		return route.fulfill({ response, body });
-	});
-	for (const path of ['/stock', '/stock/held', '/admin-user', '/cash/petty', '/cash/sheets', '/order']) {
+for (const path of ['/stock', '/stock/held', '/admin-user', '/cash/petty', '/cash/sheets', '/order'])
+	test(`the filters of ${path} keep to their card on a phone, however long the names in them are`, async ({
+		page,
+	}) => {
+		const long = ' on Barrackpore Trunk Road beside the old jute mill, second floor';
+		// Every name the server answers with is made long, so each dropdown has a long choice to give way to.
+		await page.route(`${API_URL}/admin/**`, async (route) => {
+			const response = await route.fetch();
+			if (!response.headers()['content-type']?.includes('json')) return route.fulfill({ response });
+			const body = (await response.text()).replace(/("(?:name|label)":"[^"\\]+)"/g, `$1${long}"`);
+			return route.fulfill({ response, body });
+		});
 		await openPage(page, path);
 		const card = page.locator('.card-body', { has: page.locator('select') }).first();
-		await expect(card, path).toBeVisible();
+		await expect(card).toBeVisible();
 		const past = await card.evaluate((box) => {
 			const edge = box.getBoundingClientRect().right + 1;
 			return [...box.querySelectorAll('select')]
 				.filter((one) => one.getBoundingClientRect().right > edge)
 				.map((one) => one.id || one.className);
 		});
-		expect(past, `${path}: filters past their card`).toEqual([]);
-	}
-});
+		expect(past, 'filters past their card').toEqual([]);
+	});

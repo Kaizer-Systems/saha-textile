@@ -7,6 +7,7 @@ import { GstModule } from '../gst/gst.module';
 import { BusinessDocuments } from './business-documents';
 import { OpeningBills } from '../party-openings/opening-bills';
 import { SupplierAdvances } from '../purchasing/supplier-advances';
+import { SmallSuppliersService } from '../purchasing/small-suppliers.service';
 import { SupplierDues } from '../purchasing/supplier-dues';
 import { BusinessesService } from './businesses.service';
 import { CouponsService } from './coupons.service';
@@ -41,6 +42,7 @@ import { ZonesService } from './zones.service';
 		BusinessesService,
 		BusinessDocuments,
 		SupplierDues,
+		SmallSuppliersService,
 		SupplierAdvances,
 		OpeningBills,
 	],
@@ -52,6 +54,7 @@ import { ZonesService } from './zones.service';
 		DocumentNumbersService,
 		BusinessesService,
 		SupplierDues,
+		SmallSuppliersService,
 		SupplierAdvances,
 		OpeningBills,
 	],

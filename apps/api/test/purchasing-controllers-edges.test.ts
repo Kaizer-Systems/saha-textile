@@ -38,7 +38,7 @@ describe('purchases and stock controllers, edges', () => {
 		} as never);
 		expect(returns.returnable).toHaveBeenCalledWith('pe_1', 'damaged', null, null, null);
 		const suppliers = { checkGstin: vi.fn() };
-		new SuppliersController(suppliers as never).checkGstin({ gstin: '19AAPFS4821K1ZM' } as never);
+		new SuppliersController(suppliers as never, {} as never).checkGstin({ gstin: '19AAPFS4821K1ZM' } as never);
 		expect(suppliers.checkGstin).toHaveBeenCalledWith('19AAPFS4821K1ZM', null);
 	});
 });

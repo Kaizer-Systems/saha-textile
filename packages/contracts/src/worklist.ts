@@ -58,6 +58,8 @@ export const WorklistKind = z.enum([
 	'hsn_no_rate',
 	// A live product whose measurement template was deleted: its made-to-measure options are off the shop.
 	'addon_template_gone',
+	// A bill of a micro or small supplier whose last day to be paid by law (MSMED Act 2006, s.15) is near or past.
+	'pay_by_law',
 ]);
 export type WorklistKind = z.infer<typeof WorklistKind>;
 

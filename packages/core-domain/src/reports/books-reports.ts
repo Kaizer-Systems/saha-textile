@@ -15,7 +15,7 @@ import type {
 import { voucherSettledINR } from '../ledger/expense-bills';
 import { openingDueOn } from '../ledger/party-openings';
 import { istDay } from '../purchasing/fiscal-year';
-import { isOpeningBillOwed } from '../purchasing/supplier-account';
+import { isOpeningBillOwed, type PayablePaper } from '../purchasing/supplier-account';
 
 export interface AgeingBuckets {
 	notDue: number;
@@ -60,13 +60,20 @@ export function ageingBuckets(rows: readonly { dueOn: string; duePaise: number }
 export function accountDues(
 	rows: readonly { dueOn: string; amountPaise: number }[],
 ): { dueOn: string; duePaise: number }[] {
+	return rowsStillDue(rows).map(({ row, duePaise }) => ({ dueOn: row.dueOn, duePaise }));
+}
+
+/** `accountDues` with the row each due came from. */
+export function rowsStillDue<T extends { dueOn: string; amountPaise: number }>(
+	rows: readonly T[],
+): { row: T; duePaise: number }[] {
 	let credit = rows.reduce((sum, row) => sum + Math.max(0, -row.amountPaise), 0);
-	const dues: { dueOn: string; duePaise: number }[] = [];
+	const dues: { row: T; duePaise: number }[] = [];
 	const debits = rows.filter((row) => row.amountPaise > 0).sort((a, b) => a.dueOn.localeCompare(b.dueOn));
 	for (const row of debits) {
 		const settled = Math.min(credit, row.amountPaise);
 		credit -= settled;
-		if (row.amountPaise > settled) dues.push({ dueOn: row.dueOn, duePaise: row.amountPaise - settled });
+		if (row.amountPaise > settled) dues.push({ row, duePaise: row.amountPaise - settled });
 	}
 	return dues;
 }
@@ -136,6 +143,13 @@ export interface SupplierBooks {
 	accountRows: readonly { at: string; amountINR: number }[];
 }
 
+/** One signed row of what a supplier was owed on a day, and the paper it is of; a row of the account has none. */
+export interface SupplierRowAsAt {
+	dueOn: string;
+	amountPaise: number;
+	paper?: Pick<PayablePaper, 'kind' | 'id' | 'number' | 'billNumber' | 'acceptedOn' | 'totalINR'>;
+}
+
 /**
  * V-12 (audit, 12 Dec 2026; review P5): what a supplier was owed at the end of `asAt`, as signed rows for
  * `accountDues` (owed is positive), so the creditors schedule holds every document the Suppliers ledger
@@ -154,8 +168,8 @@ export interface SupplierBooks {
  * Money paid before a bill (an advance) sits in Advances to suppliers until it is set against a bill, so it is not
  * taken off here. A bill paid beyond what it owed and an unallocated set-off settle the oldest dues first.
  */
-export function supplierRowsAsAt(books: SupplierBooks, asAt: string): { dueOn: string; amountPaise: number }[] {
-	const rows: { dueOn: string; amountPaise: number }[] = [];
+export function supplierRowsAsAt(books: SupplierBooks, asAt: string): SupplierRowAsAt[] {
+	const rows: SupplierRowAsAt[] = [];
 	const settled = (settlements: readonly (BooksSpan & { amountPaise: number })[]) =>
 		settlements.filter((s) => standsAsAt(s, asAt)).reduce((sum, s) => sum + s.amountPaise, 0);
 	const paidBy = (kind: 'expenseBill' | 'selfInvoice' | 'openingBill', id: string) =>
@@ -171,6 +185,14 @@ export function supplierRowsAsAt(books: SupplierBooks, asAt: string): { dueOn: s
 		const undoneOn = entry.status === 'void' ? (dayOf(entry.voidedAt) ?? entry.goodsReceivedOn) : null;
 		if (!standsAsAt({ on: entry.goodsReceivedOn, undoneOn }, asAt)) continue;
 		rows.push({
+			paper: {
+				kind: 'purchaseEntry',
+				id: entry.id,
+				number: entry.number,
+				billNumber: entry.billNumber,
+				acceptedOn: entry.goodsReceivedOn,
+				totalINR: entry.totals.totalINR,
+			},
 			dueOn: entry.dueOn,
 			amountPaise: billOwedAsAt(
 				{ totalPaise: toPaise(entry.totals.totalINR) },
@@ -211,6 +233,14 @@ export function supplierRowsAsAt(books: SupplierBooks, asAt: string): { dueOn: s
 		if (!bill.number) continue;
 		if (!standsAsAt({ on: bill.billDate, undoneOn: dayOf(bill.cancelledAt) }, asAt)) continue;
 		rows.push({
+			paper: {
+				kind: 'expenseBill',
+				id: bill.id,
+				number: bill.number,
+				billNumber: bill.billNumber,
+				acceptedOn: bill.billDate,
+				totalINR: bill.totalINR,
+			},
 			dueOn: bill.dueOn ?? bill.billDate,
 			amountPaise:
 				toPaise(bill.totalINR) -
@@ -234,6 +264,14 @@ export function supplierRowsAsAt(books: SupplierBooks, asAt: string): { dueOn: s
 		if (!invoice.number || !invoice.date || invoice.expenseBillId) continue;
 		if (!standsAsAt({ on: invoice.date, undoneOn: dayOf(invoice.cancelledAt) }, asAt)) continue;
 		rows.push({
+			paper: {
+				kind: 'selfInvoice',
+				id: invoice.id,
+				number: invoice.number,
+				billNumber: invoice.supplierBillNumber ?? '',
+				acceptedOn: invoice.date,
+				totalINR: invoice.taxableINR,
+			},
 			dueOn: invoice.date,
 			amountPaise:
 				toPaise(invoice.taxableINR) -
@@ -243,6 +281,14 @@ export function supplierRowsAsAt(books: SupplierBooks, asAt: string): { dueOn: s
 	for (const opening of books.openings) {
 		if (!isOpeningBillOwed(opening) || opening.bookedOn > asAt) continue;
 		rows.push({
+			paper: {
+				kind: 'openingBill',
+				id: opening.id,
+				number: opening.number,
+				billNumber: opening.number,
+				acceptedOn: opening.date,
+				totalINR: opening.amountINR,
+			},
 			dueOn: openingDueOn(opening),
 			amountPaise:
 				toPaise(opening.amountINR) -

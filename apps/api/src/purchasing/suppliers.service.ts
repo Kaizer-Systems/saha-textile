@@ -8,6 +8,7 @@ import {
 	type SupplierGstinCheck,
 	type SupplierListQuery,
 	type SupplierListResponse,
+	type SupplierMsme,
 	type SupplierSummary,
 	type SupplierWrite,
 	gstStateName,
@@ -67,6 +68,13 @@ export function placeName(stateCode: string, abroad: SupplierAbroad | null, unkn
 	if (!abroad) return gstStateName(stateCode) ?? unknown;
 	const country = String(new Intl.DisplayNames(['en'], { type: 'region' }).of(abroad.countryCode));
 	return `Outside India · ${country}`;
+}
+
+/** A supplier's Udyam registration for its activity: what decides how many days there are to pay it. */
+function registrationWords(msme: SupplierMsme | null | undefined): string {
+	if (!msme) return msme === null ? 'none' : 'not asked';
+	const agreed = msme.agreedDays === null ? 'no days agreed in writing' : `${msme.agreedDays} days agreed in writing`;
+	return `${msme.udyam} (${msme.size} ${msme.activity}, ${agreed})`;
 }
 
 @Injectable()
@@ -253,6 +261,8 @@ export class SuppliersService {
 		// supplier's State and PAN come from the GSTIN (locked on the form), the tax type from the kind and the States.
 		const side = supplierSide(body, homeState);
 		const abroad = body.abroad ?? null;
+		// Left out, the answer they gave stays; a supplier abroad has no Udyam registration to be asked about.
+		const msme = abroad ? null : body.msme === undefined ? previous?.msme : body.msme;
 		return {
 			id,
 			legalName: body.legalName,
@@ -274,6 +284,7 @@ export class SuppliersService {
 			paymentTermsDays: side.paymentTermsDays,
 			usesItemCodes: side.usesItemCodes,
 			deliversParcels: body.deliversParcels ?? previous?.deliversParcels ?? false,
+			...(msme === undefined ? {} : { msme }),
 			notes: body.notes,
 			active: body.active,
 			taxType: side.taxType,
@@ -311,6 +322,9 @@ export class SuppliersService {
 		const changed = (['legalName', 'kind', 'gstin', 'stateCode', 'paymentTermsDays', 'active'] as const)
 			.filter((key) => previous[key] !== next[key])
 			.map((key) => `${key} ${String(previous[key])} → ${String(next[key])}`);
+		// It moves the last day the law gives to pay each of their bills.
+		if (next.msme !== undefined && registrationWords(previous.msme) !== registrationWords(next.msme))
+			changed.push(`Udyam registration ${registrationWords(previous.msme)} → ${registrationWords(next.msme)}`);
 		await this.support.record({
 			actor,
 			action: 'purchase.supplier.update',

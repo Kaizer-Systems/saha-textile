@@ -73,7 +73,7 @@ function setup(options: { hasDocuments?: boolean; home?: string | null } = {}) {
 	const repo = {
 		list: vi.fn(async () => ({ items: [supplier('sup_a'), supplier('sup_b'), supplier('sup_c')], total: 3 })),
 		countActive: async () => ({ all: 2, inactive: 0 }),
-		findById: async (id: string) =>
+		findById: vi.fn(async (id: string) =>
 			id === 'sup_none'
 				? null
 				: id === 'sup_courier'
@@ -85,6 +85,7 @@ function setup(options: { hasDocuments?: boolean; home?: string | null } = {}) {
 								],
 							})
 						: supplier(id),
+		),
 		findByGstin: async (value: string) => (value === BOSE ? supplier('sup_bose', { gstin: BOSE }) : null),
 		findByPan: async () => [
 			supplier('sup_bose', { gstin: BOSE }),
@@ -381,6 +382,56 @@ describe('suppliers', () => {
 		expect(support.activity).toHaveBeenCalledWith('supplier', ['sup_a']);
 		await service.rememberCode('sup_a', 'NW-12', 'var_1');
 		expect(itemCodes.remember).toHaveBeenCalledWith('sup_a', 'NW-12', 'var_1');
+	});
+});
+
+describe('a supplier’s Udyam (MSME) registration', () => {
+	const MSME = { udyam: 'UDYAM-WB-10-0012345', size: 'micro', activity: 'manufacturer', agreedDays: null };
+
+	it('keeps their answer, and a form that does not ask leaves it as it was', async () => {
+		const { service, repo, records } = setup();
+		const [micro, none, unasked] = [
+			supplier('sup_bose', { gstin: BOSE, msme: MSME }),
+			supplier('sup_bose', { gstin: BOSE, msme: null }),
+			supplier('sup_bose', { gstin: BOSE }),
+		];
+		const was = (previous: object) => void repo.findById.mockResolvedValueOnce(previous as never);
+		// Nobody has asked: the record says nothing, and the activity names no change.
+		was(unasked);
+		expect(await service.update('sup_bose', write(), 'u1')).not.toHaveProperty('msme');
+		expect(records.at(-1)?.text).not.toContain('Udyam');
+		was(unasked);
+		expect(await service.update('sup_bose', write({ msme: MSME }), 'u1')).toMatchObject({ msme: MSME });
+		expect(records.at(-1)?.text).toContain(
+			'Udyam registration not asked → UDYAM-WB-10-0012345 (micro manufacturer, no days agreed in writing)',
+		);
+		was(micro);
+		expect(await service.update('sup_bose', write(), 'u1')).toMatchObject({ msme: MSME });
+		expect(records.at(-1)?.text).not.toContain('Udyam');
+		was(micro);
+		await service.update('sup_bose', write({ msme: { ...MSME, agreedDays: 30 } }), 'u1');
+		expect(records.at(-1)?.text).toContain('(micro manufacturer, 30 days agreed in writing)');
+		was(none);
+		expect(await service.update('sup_bose', write(), 'u1')).toMatchObject({ msme: null });
+		was(micro);
+		await service.update('sup_bose', write({ msme: null }), 'u1');
+		expect(records.at(-1)?.text).toContain('no days agreed in writing) → none');
+	});
+
+	it('is never kept for a supplier outside India', async () => {
+		const { service } = setup();
+		const abroad = await service.create(
+			write({
+				kind: 'unregistered',
+				gstin: null,
+				stateCode: '96',
+				address: { line: '101 Avenue of the Americas', city: 'New York', pin: 'NY 10013' },
+				abroad: { countryCode: 'US', currency: 'USD' },
+				msme: MSME,
+			}),
+			null,
+		);
+		expect(abroad.msme).toBeNull();
 	});
 });
 

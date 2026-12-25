@@ -44,6 +44,7 @@ import {
 import { PARTNER_PAY, PARTNER_PAY_SET } from './partner-rules';
 import { BLOCKED_CREDIT, BLOCKED_CREDIT_SET } from './blocked-credit';
 import { CASH_EXCEPTIONS, CASH_EXCEPTIONS_SET } from './cash-exceptions';
+import { SMALL_SUPPLIER_RULES, SMALL_SUPPLIER_SET } from './small-supplier-rules';
 import { CASH_LEDGERS, PETTY_GROUP } from '../cash/cash-rules';
 import { BANK_LEDGERS } from '../bank/bank-rules';
 import { DISPUTE_LEDGERS } from '../disputes/dispute-rules';
@@ -709,6 +710,15 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				),
 			],
 		),
+		// The time to pay a micro or small supplier, whom it covers, and the income-tax rule on what is paid late.
+		template(SMALL_SUPPLIER_SET, 'taxRules', 'Paying small suppliers in time', { all: true, kinds: [] }, [
+			version(
+				1,
+				SMALL_SUPPLIER_RULES,
+				'MSMED Act 2006 s.2 and 15, the Ministry of MSME on traders, and Income-tax Act 1961 s.43B(h) with its successor in the 2025 Act; to be confirmed by the CA.',
+				'2026-12-25',
+			),
+		]),
 		template('RS-YEARS', 'taxRules', 'Law years and dates', { all: true, kinds: [] }, [
 			version(
 				1,

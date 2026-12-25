@@ -18,6 +18,7 @@ import { CustomerMoneyController } from './customer-money.controller';
 import { CustomerMoneyService } from './customer-money.service';
 import { TaxAuditQuantitiesController, TaxAuditQuantitiesService } from './tax-audit-quantities';
 import { BooksReportsService } from './books-reports.service';
+import { SmallSupplierDuesController, SmallSupplierDuesService } from './small-supplier-dues';
 import { StatementFilesService } from './statement-files.service';
 import { StatementsController } from './statements.controller';
 import { StatementsService } from './statements.service';
@@ -41,6 +42,7 @@ import { StatementsService } from './statements.service';
 		CaroStockController,
 		TaxAuditQuantitiesController,
 		CashPaidOverLimitController,
+		SmallSupplierDuesController,
 		CustomerMoneyController,
 	],
 	providers: [
@@ -54,6 +56,7 @@ import { StatementsService } from './statements.service';
 		CaroStockService,
 		TaxAuditQuantitiesService,
 		CashPaidOverLimitService,
+		SmallSupplierDuesService,
 		CustomerMoneyService,
 	],
 })

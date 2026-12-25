@@ -311,6 +311,7 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 				'RS-ITC-BLOCKED',
 				'RS-LABOUR',
 				'RS-LIMITS',
+				'RS-MSME',
 				'RS-RCM',
 				'RS-STOCK',
 				'RS-TDS',

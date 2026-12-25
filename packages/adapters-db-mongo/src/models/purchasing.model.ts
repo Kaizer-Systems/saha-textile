@@ -49,6 +49,8 @@ const SupplierSchema = new Schema<AggregateDoc>(
 		paymentTermsDays: { type: Number },
 		usesItemCodes: { type: Boolean },
 		taxType: { type: String },
+		/** Their Udyam registration: null for none; absent while nobody has asked them. */
+		msme: { type: Schema.Types.Mixed },
 	},
 	{ ...loose, collection: COLLECTION_NAMES.Supplier },
 );

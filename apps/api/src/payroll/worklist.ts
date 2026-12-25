@@ -66,6 +66,7 @@ import { AttendanceDaysService } from './attendance-days';
 import { PayrollRulesService } from './payroll-rules.service';
 import { SetupChecksService } from './setup-checks';
 import { LedgerService } from '../ledger/ledger.service';
+import { SmallSuppliersService } from '../purchasing/small-suppliers.service';
 import { HsnRateCheck } from '../catalog/hsn-rate-check.service';
 import { listReach } from '../locations/location-reach.guard';
 import { LocationsService } from '../locations/locations.service';
@@ -198,6 +199,9 @@ export class WorklistService {
 		/** Live products whose measurement template is gone. Not optional where the app wires it. */
 		@Inject(PRODUCT_REPOSITORY)
 		private readonly products: Pick<ProductRepository, 'listLiveWithoutAddonTemplate'> | null = null,
+		/** Small suppliers' bills to pay by their last legal day. Not optional where the app wires it. */
+		@Inject(SmallSuppliersService)
+		private readonly smallSuppliers: Pick<SmallSuppliersService, 'toPaySoon'> | null = null,
 	) {}
 
 	/**
@@ -323,6 +327,40 @@ export class WorklistService {
 			askedBy: null,
 			since: product.lifecycle.liveAt ?? now.toISOString(),
 			open: { path: ['/product/edit', product.id], query: { tab: 'inventory' } },
+			answerable: false,
+		}));
+	}
+
+	/**
+	 * Bills of micro and small suppliers whose last day to be paid by law is near or past, at the locations the person
+	 * works at, for whoever may pay a supplier. A bill leaves once it is paid.
+	 */
+	private async payByLawRows(principal: AuthenticatedPrincipal | undefined, now: Date): Promise<WorklistRow[]> {
+		if (!this.smallSuppliers) return [];
+		const places = this.reach ? listReach(await this.reach.scope(principal)) : null;
+		const bills = await this.smallSuppliers.toPaySoon(places, WorklistService.SHORT_ROWS, now);
+		const page: Record<(typeof bills)[number]['kind'], string> = {
+			purchaseEntry: '/purchase-entries',
+			expenseBill: '/expense-bills',
+			selfInvoice: '/accounts/self-invoices',
+			// A bill from before the books started is on its supplier's page.
+			openingBill: '/suppliers',
+		};
+		return bills.map((bill) => ({
+			id: `pay_by_law:${bill.kind}:${bill.id}`,
+			kind: 'pay_by_law',
+			needs: 'fix',
+			area: 'purchases',
+			params: {
+				name: bill.supplierName,
+				number: bill.billNumber || (bill.number ?? ''),
+				amount: bill.leftINR,
+				day: bill.on,
+				late: bill.daysLate,
+			},
+			askedBy: null,
+			since: bill.acceptedOn,
+			open: { path: [page[bill.kind], bill.kind === 'openingBill' ? bill.supplierId : bill.id], query: {} },
 			answerable: false,
 		}));
 	}
@@ -528,6 +566,13 @@ export class WorklistService {
 			out.push(
 				...(await this.reversalRows(principal, today).catch((error: unknown) => {
 					this.logger.warn(`Reversal rows left out of the worklist: ${String(error)}`);
+					return [];
+				})),
+			);
+		if (may('purchase.payment'))
+			out.push(
+				...(await this.payByLawRows(principal, now).catch((error: unknown) => {
+					this.logger.warn(`Small suppliers' rows left out of the worklist: ${String(error)}`);
 					return [];
 				})),
 			);

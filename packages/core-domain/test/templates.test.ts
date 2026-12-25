@@ -85,6 +85,7 @@ describe('accounts templates (T2)', () => {
 			'RS-PARTNERS',
 			'RS-ITC-BLOCKED',
 			'RS-CASH-EXCEPTIONS',
+			'RS-MSME',
 			'RS-YEARS',
 			'RS-LABOUR',
 			'RS-DOC-FIELDS',
@@ -189,6 +190,7 @@ describe('accounts templates (T2)', () => {
 			'RS-PARTNERS',
 			'RS-ITC-BLOCKED',
 			'RS-CASH-EXCEPTIONS',
+			'RS-MSME',
 			'RS-YEARS',
 			'RS-LABOUR',
 			'RS-DOC-FIELDS',
@@ -271,6 +273,8 @@ describe('what a kind opens (AT1)', () => {
 				version: 1,
 				entries: 7,
 			},
+			// The two days, two sizes, traders left out, and the 2025 Act's section: the 1961 Act's ended on 31 March.
+			{ code: 'RS-MSME', name: 'Paying small suppliers in time', version: 1, entries: 6 },
 			{ code: 'RS-YEARS', name: 'Law years and dates', version: 2, entries: 3 },
 			// The Code on Wages' values begin on 21 Nov 2025: on 24 Nov 2026 all five labour values are in force.
 			{ code: 'RS-LABOUR', name: 'Labour law values', version: 1, entries: 5 },

@@ -21,6 +21,7 @@ import {
 	istDay,
 	isBooksAudit,
 	supplierRowsAsAt,
+	type SupplierRowAsAt,
 	type AdminUserRepository,
 	type AdminUserRoleAssignmentRepository,
 	type AuditLogRepository,
@@ -166,6 +167,11 @@ export class BooksReportsService {
 	 * dues first.
 	 */
 	private async supplierDues(asAt: string): Promise<AgeingParty[]> {
+		return (await this.suppliersAsAt(asAt)).map(({ rows, ...party }) => ({ ...party, rows: accountDues(rows) }));
+	}
+
+	/** What each supplier was owed at the end of `asAt`, paper by paper (core `supplierRowsAsAt`). */
+	async suppliersAsAt(asAt: string): Promise<{ partyId: string; name: string; rows: SupplierRowAsAt[] }[]> {
 		const [posted, voided, bills, invoices, openingBills] = await Promise.all([
 			this.entries.postedBetween(BOOKS_BEGIN, BOOKS_END),
 			this.voidedEntries(asAt),
@@ -196,7 +202,7 @@ export class BooksReportsService {
 		for (const b of bills) held(b.supplierId, b.supplierName).expenseBills.push(b);
 		for (const i of invoices) held(i.supplierId, i.supplierName).selfInvoices.push(i);
 		for (const o of openingBills) held(o.businessId, o.partyName).openings.push(o);
-		const parties: AgeingParty[] = [];
+		const parties: { partyId: string; name: string; rows: SupplierRowAsAt[] }[] = [];
 		for (const [supplierId, documents] of bySupplier) {
 			const [payments, returns, vouchers, accountRows] = await Promise.all([
 				this.payments.forSupplier(supplierId),
@@ -204,9 +210,7 @@ export class BooksReportsService {
 				this.vouchers.forSupplier(supplierId),
 				this.accountRows(supplierId, 'payable', asAt),
 			]);
-			const rows = accountDues(
-				supplierRowsAsAt({ ...documents, payments, returns, vouchers, accountRows }, asAt),
-			);
+			const rows = supplierRowsAsAt({ ...documents, payments, returns, vouchers, accountRows }, asAt);
 			parties.push({ partyId: supplierId, name: documents.name, rows });
 		}
 		return parties;

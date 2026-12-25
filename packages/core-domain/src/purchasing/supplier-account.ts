@@ -83,6 +83,8 @@ export interface PayablePaper {
 	/** The supplier's own number; empty on a self-invoice that names none. */
 	billNumber: string;
 	billDate: string;
+	/** The day the goods or the service were taken, which the law's time to pay is counted from (`payByLaw`). */
+	acceptedOn: string;
 	dueOn: string;
 	locationId: string | null;
 	totalINR: number;
@@ -113,6 +115,7 @@ export function payablePapers(books: {
 				supplierName: entry.supplierName,
 				billNumber: entry.billNumber,
 				billDate: entry.billDate,
+				acceptedOn: entry.goodsReceivedOn,
 				dueOn: entry.dueOn,
 				locationId: entry.locationId,
 				totalINR: entry.totals.totalINR,
@@ -128,6 +131,8 @@ export function payablePapers(books: {
 				supplierName: bill.supplierName,
 				billNumber: bill.billNumber,
 				billDate: bill.billDate,
+				// An expense bill keeps no day of its own for the service, so its bill's day stands for it.
+				acceptedOn: bill.billDate,
 				// A bill saved before due days falls due on its own day.
 				dueOn: bill.dueOn ?? bill.billDate,
 				locationId: bill.locationId,
@@ -145,6 +150,7 @@ export function payablePapers(books: {
 				billNumber: invoice.supplierBillNumber ?? '',
 				// An issued self-invoice has its day; it falls due on it.
 				billDate: String(invoice.date),
+				acceptedOn: String(invoice.date),
 				dueOn: String(invoice.date),
 				locationId: invoice.locationId,
 				totalINR: invoice.taxableINR,
@@ -158,6 +164,7 @@ export function payablePapers(books: {
 			supplierName: opening.partyName,
 			billNumber: opening.number,
 			billDate: opening.date,
+			acceptedOn: opening.date,
 			dueOn: openingDueOn(opening),
 			locationId: opening.locationId,
 			totalINR: opening.amountINR,

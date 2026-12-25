@@ -149,6 +149,25 @@ describe.skipIf(!hasMongoEnv())('suppliers, their credit notes and document numb
 			expect(await suppliers.countActive()).toEqual({ all: 1, inactive: 0 });
 		});
 
+		it('gives who is a small supplier, tells none from not asked, and asks nothing of one abroad', async () => {
+			const msme = {
+				udyam: 'UDYAM-WB-10-1234567',
+				size: 'micro' as const,
+				activity: 'manufacturer' as const,
+				agreedDays: 30,
+			};
+			await suppliers.save(supplier('s1', { msme }));
+			await suppliers.save(supplier('s2', { msme: null }));
+			await suppliers.save(supplier('s3'));
+			await suppliers.save(supplier('s4', { abroad: { countryCode: 'US', currency: 'USD' } }));
+			expect((await suppliers.findById('s1'))?.msme).toEqual(msme);
+			expect([...(await suppliers.registrations(['s1', 's2', 's3', 's4', 'gone']))].sort()).toEqual([
+				['s1', msme],
+				['s2', null],
+				['s4', null],
+			]);
+		});
+
 		it('never fills in a supplier term nobody saved', async () => {
 			for (const field of ['kind', 'paymentTermsDays', 'usesItemCodes', 'taxType'] as const) {
 				const { id: _id, ...rest } = supplier(`without_${field}`);

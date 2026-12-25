@@ -11,7 +11,7 @@ import {
 	PriceINR,
 	UNIT_PRICE_INR_MAX,
 } from './common';
-import { Gstin, GstStateCode, HsnCode, OUTSIDE_INDIA_STATE, Pan } from './gst';
+import { Gstin, GstStateCode, HsnCode, OUTSIDE_INDIA_STATE, Pan, UdyamNumber } from './gst';
 import { ShopOnDocument } from './shop-details';
 
 /**
@@ -109,6 +109,19 @@ export function supplierPlaceIssues(value: {
 	return /^\d{6}$/.test(value.address.pin) ? [] : [{ path: ['address', 'pin'], message: 'pin_shape' }];
 }
 
+/**
+ * A supplier's Udyam (MSME) registration, as its certificate says it. The law gives a buyer a limited time to pay some
+ * of these enterprises: which ones, and how many days, is dated rule data (RS-MSME), never decided here.
+ */
+export const SupplierMsme = z.object({
+	udyam: UdyamNumber,
+	size: z.enum(['micro', 'small', 'medium']),
+	activity: z.enum(['manufacturer', 'service', 'trader']),
+	/** The days to pay in that were agreed with them in writing; null: nothing is agreed in writing. */
+	agreedDays: z.number().int().min(1).max(365).nullable().default(null),
+});
+export type SupplierMsme = z.infer<typeof SupplierMsme>;
+
 export const Supplier = z.object({
 	id: Id,
 	legalName: z.string(),
@@ -145,6 +158,8 @@ export const Supplier = z.object({
 	usesItemCodes: z.boolean(),
 	/** Split-charge brief DB3: a delivery partner: its bills can be matched to parcels and it shows on month-end shipping. */
 	deliversParcels: z.boolean().default(false),
+	/** Its Udyam registration; null: it has none; absent: nobody has asked it yet. */
+	msme: SupplierMsme.nullable().optional(),
 	notes: z.string().nullable(),
 	active: z.boolean(),
 	taxType: PurchaseTaxType,
@@ -181,6 +196,8 @@ export const SupplierWrite = z
 		usesItemCodes: z.boolean().default(false),
 		/** Split-charge brief DB3. Left out, the stored value stays (a writer that doesn't know it never resets it). */
 		deliversParcels: z.boolean().optional(),
+		/** Its Udyam registration, or null when it has none. Left out, the stored answer stays. */
+		msme: SupplierMsme.nullable().optional(),
 		notes: OptionalText(1000),
 		active: z.boolean().default(true),
 	})

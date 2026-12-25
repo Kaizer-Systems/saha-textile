@@ -73,6 +73,7 @@ const NOT_TEXT: Readonly<Record<string, string>> = {
 	'Order.giftCards':
 		'gift cards bought on the order: the design name in each language and the message, frozen as written',
 	'Supplier.address': 'a supplier’s registered address, printed as written',
+	'Supplier.msme': 'a registration number, two choices and a number of days',
 	'Supplier.roles': 'flags, a zone id, credit amounts and standing',
 	'Supplier.contacts': 'names, phone numbers and emails',
 	'Supplier.setOff': 'an agreement reference, dates and a photo id',

@@ -318,7 +318,7 @@ const KNOWN_FREE_FORM: Readonly<Record<string, readonly string[]>> = {
 	ShippingRuleSetVersion: ['acceptedChanges', 'body'],
 	ShopEvent: ['launch', 'launchReport', 'sale', 'saleRecord'],
 	StoreLocation: ['geo'],
-	Supplier: ['address'],
+	Supplier: ['address', 'msme'],
 	TaxInvoice: ['credit', 'reminders'],
 	TdsDeduction: ['source'],
 };

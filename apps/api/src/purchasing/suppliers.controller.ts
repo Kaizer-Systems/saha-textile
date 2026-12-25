@@ -10,6 +10,7 @@ import {
 	SupplierGstinCheck,
 	Supplier,
 	SupplierSummary,
+	SupplierPayByLaw,
 } from '@saha-textile/contracts';
 
 import { Principal } from '../auth/ownership';
@@ -18,6 +19,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
 import { actorOf } from './purchasing-support';
+import { SmallSuppliersService } from './small-suppliers.service';
 import { SuppliersService } from './suppliers.service';
 import { NotPlaceBound } from '../locations/place.decorator';
 
@@ -29,7 +31,10 @@ import { NotPlaceBound } from '../locations/place.decorator';
 )
 @Controller('admin/suppliers')
 export class SuppliersController {
-	constructor(private readonly suppliers: SuppliersService) {}
+	constructor(
+		private readonly suppliers: SuppliersService,
+		private readonly small: SmallSuppliersService,
+	) {}
 
 	@Get()
 	@Header('Cache-Control', 'no-store')
@@ -41,6 +46,19 @@ export class SuppliersController {
 	})
 	list(@Query(new ZodValidationPipe(SupplierListQuery)) query: SupplierListQuery) {
 		return this.suppliers.list(query);
+	}
+
+	/** Read beside a bill and in the payment pop-up too, so by whoever may read either. */
+	@Get(':id/pay-by-law')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions(['supplier.index', 'purchase.index', 'accounts.index'])
+	@Returns(SupplierPayByLaw)
+	@ApiOperation({
+		operationId: 'supplierPayByLaw',
+		summary: 'The last day the law gives to pay each unpaid bill of a micro or small supplier',
+	})
+	payByLaw(@Param('id') id: string) {
+		return this.small.ofSupplier(id);
 	}
 
 	@Get('states')

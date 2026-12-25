@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
-import { Gstin, GstStateCode, Pan } from './gst';
+import { Gstin, GstStateCode, Pan, UdyamNumber } from './gst';
 import { IsoDate } from './purchasing';
 
 /**
@@ -22,11 +22,6 @@ export const Din = z
 	.string()
 	.trim()
 	.regex(/^\d{8}$/, { message: 'din_shape' });
-/** Udyam registration number, e.g. UDYAM-WB-10-0000000. */
-export const UdyamNumber = z
-	.string()
-	.trim()
-	.regex(/^UDYAM-[A-Z]{2}-\d{2}-\d{7}$/, { message: 'udyam_shape' });
 /** Company Identification Number (21 characters). */
 export const Cin = z
 	.string()

@@ -11,6 +11,7 @@ export * from './law-values';
 export * from './partner-rules';
 export * from './blocked-credit';
 export * from './cash-exceptions';
+export * from './small-supplier-rules';
 export * from './reverse-charge-rules';
 export * from './law-packs';
 export * from './install-plan';

@@ -15,6 +15,7 @@ import {
 	type PurchaseReturn,
 	type StockCount,
 	Supplier,
+	SupplierMsme,
 	type SupplierPayment,
 } from '@saha-textile/contracts';
 import {
@@ -292,6 +293,18 @@ export class MongoSupplierRepository implements SupplierRepository {
 	async findByPan(pan: string): Promise<PartyIdentity[]> {
 		const docs = await SupplierModel.find({ pan, deletedAt: null }).lean<AggregateDoc[]>().exec();
 		return docs.map(toIdentity);
+	}
+
+	async registrations(ids: readonly string[]): Promise<Map<string, SupplierMsme | null>> {
+		const docs = await SupplierModel.find({ _id: { $in: [...ids] } }, { msme: 1, abroad: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		// The Act is for enterprises registered in India, so a supplier abroad has nothing to be asked.
+		return new Map(
+			docs
+				.filter((doc) => doc.abroad || doc.msme !== undefined)
+				.map((doc) => [doc._id, doc.abroad ? null : SupplierMsme.nullable().parse(doc.msme)]),
+		);
 	}
 
 	async listIncomplete(): Promise<Array<PartyIdentity & { missing: string[] }>> {

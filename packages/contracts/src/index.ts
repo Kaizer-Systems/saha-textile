@@ -104,6 +104,7 @@ export * from './money-held';
 export * from './refund-ways';
 export * from './self-invoices';
 export * from './party-openings';
+export * from './small-suppliers';
 export * from './gov-corrections';
 export * from './cash';
 export * from './counter';

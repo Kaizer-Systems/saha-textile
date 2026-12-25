@@ -3,18 +3,19 @@ import type {
 	HoldReason,
 	InventorySettings,
 	IssuedNumber,
+	LocationStock,
 	NumberHolder,
 	NumberSeries,
 	NumberSeriesKey,
 	OpeningNumber,
-	ShopDetails,
 	PurchaseEntry,
 	PurchaseOrder,
 	PurchaseReturn,
+	ShopDetails,
 	StockCount,
 	Supplier,
+	SupplierMsme,
 	SupplierPayment,
-	LocationStock,
 } from '@saha-textile/contracts';
 
 import type { SameBillByYear } from '../purchasing/purchase-rules';
@@ -112,6 +113,11 @@ export interface SupplierRepository {
 	findByPan(pan: string): Promise<PartyIdentity[]>;
 	/** Parties that sell to us and whose supplier side is complete. */
 	list(filter: SupplierListFilter, owedBySupplier: ReadonlyMap<string, number>): Promise<ListPage<Supplier>>;
+	/**
+	 * The Udyam registration each of these suppliers answered with, by their id: null for one that has none, or is
+	 * outside India; one nobody has asked yet is left out.
+	 */
+	registrations(ids: readonly string[]): Promise<Map<string, SupplierMsme | null>>;
 	/** Parties marked as selling to us whose supplier side was never saved: listed for staff to complete. */
 	listIncomplete(): Promise<Array<PartyIdentity & { missing: string[] }>>;
 	/**

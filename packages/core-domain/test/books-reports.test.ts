@@ -18,8 +18,13 @@ import {
 	auditCategories,
 	billOwedAsAt,
 	isBooksAudit,
-	supplierRowsAsAt,
+	rowsStillDue,
+	supplierRowsAsAt as supplierRowsWithPapers,
 } from '../src/reports/books-reports';
+
+/** Each row's day and amount; the paper it is of is asserted on its own below. */
+const supplierRowsAsAt = (...args: Parameters<typeof supplierRowsWithPapers>) =>
+	supplierRowsWithPapers(...args).map(({ dueOn, amountPaise }) => ({ dueOn, amountPaise }));
 
 /** Outstanding with ageing (accounts brief U5) and the audit report's chips (U8). */
 
@@ -293,6 +298,79 @@ describe('what a supplier was owed as at a day, every document the Suppliers led
 			{ dueOn: '2026-02-10', amountPaise: 3_000 },
 		]);
 		expect(supplierRowsAsAt(held, '2026-04-20')[0]).toEqual({ dueOn: '2026-02-25', amountPaise: 17_200 });
+	});
+
+	it('says which paper each row is of, and the day its goods or service were taken; a set-off on the account is none', () => {
+		const held = books({
+			entries: [entry({ number: 'PE/1', billNumber: 'NW/1' })],
+			expenseBills: [bill({ billNumber: 'EL/9' })],
+			selfInvoices: [selfInvoice({ supplierBillNumber: 'RENT/3' }), selfInvoice({ id: 'si_2' })],
+			openings: [
+				{
+					id: 'open_1',
+					side: 'payable',
+					kind: 'bill',
+					status: 'standing',
+					number: 'OLD/7',
+					date: '2026-02-10',
+					dueOn: '2026-02-25',
+					bookedOn: '2026-03-31',
+					amountINR: 500,
+				} as SupplierBooks['openings'][number],
+			],
+			accountRows: [{ at: '2026-03-01T06:30:00.000Z', amountINR: -1_600 }],
+		});
+		const rows = supplierRowsWithPapers(held, '2026-03-31');
+		expect(rows.map(({ paper }) => paper)).toEqual([
+			{
+				kind: 'purchaseEntry',
+				id: 'pe_1',
+				number: 'PE/1',
+				billNumber: 'NW/1',
+				acceptedOn: '2026-03-10',
+				totalINR: 1_050,
+			},
+			{
+				kind: 'expenseBill',
+				id: 'eb_1',
+				number: 'EB/25-26/000001',
+				billNumber: 'EL/9',
+				acceptedOn: '2026-03-05',
+				totalINR: 11_800,
+			},
+			{
+				kind: 'selfInvoice',
+				id: 'si_1',
+				number: 'SI/25-26/000001',
+				billNumber: 'RENT/3',
+				acceptedOn: '2026-03-15',
+				totalINR: 2_000,
+			},
+			{
+				kind: 'selfInvoice',
+				id: 'si_2',
+				number: 'SI/25-26/000001',
+				billNumber: '',
+				acceptedOn: '2026-03-15',
+				totalINR: 2_000,
+			},
+			{
+				kind: 'openingBill',
+				id: 'open_1',
+				number: 'OLD/7',
+				billNumber: 'OLD/7',
+				acceptedOn: '2026-02-10',
+				totalINR: 500,
+			},
+			undefined,
+		]);
+		// ₹1,600 set off on the account clears the oldest, ₹500 from before, and ₹1,100 of the self-invoices of 15 March.
+		expect(rowsStillDue(rows).map(({ row, duePaise }) => [row.paper?.id, duePaise])).toEqual([
+			['si_1', 90_000],
+			['si_2', 200_000],
+			['eb_1', 1_180_000],
+			['pe_1', 105_000],
+		]);
 	});
 
 	it('takes the business account’s set-offs and their reversals by their day, and they settle the oldest dues first', () => {

@@ -265,6 +265,7 @@ describe('accounts templates library (T2)', () => {
 				{ code: 'RS-ITC-BLOCKED', name: 'Input tax credit usually blocked', entries: 2 },
 				{ code: 'RS-LABOUR', name: 'Labour law values', entries: 5 },
 				{ code: 'RS-LIMITS', name: 'Limits', entries: 18 },
+				{ code: 'RS-MSME', name: 'Paying small suppliers in time', entries: 6 },
 				{ code: 'RS-RCM', name: 'Reverse-charge list', entries: 8 },
 				{ code: 'RS-STOCK', name: 'Stock count defaults', entries: 2 },
 				// A company deducts under every section's company entry (MC-01).
@@ -290,6 +291,7 @@ describe('accounts templates library (T2)', () => {
 				'RS-ITC-BLOCKED',
 				'RS-LABOUR',
 				'RS-LIMITS',
+				'RS-MSME',
 				'RS-RCM',
 				'RS-STOCK',
 				'RS-TDS',

@@ -44,6 +44,7 @@ export function suppliersRefusingIncomplete(store: SupplierRepository): Supplier
 		findByPan: (pan) => store.findByPan(pan),
 		list: (filter, owed) => store.list(filter, owed),
 		listIncomplete: () => store.listIncomplete(),
+		registrations: (ids) => store.registrations(ids),
 		hasDocuments: (id) => store.hasDocuments(id),
 		save: (supplier, context) => store.save(supplier, context),
 		claimPrepayments: (id, context) => store.claimPrepayments(id, context),

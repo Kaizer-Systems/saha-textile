@@ -70,6 +70,13 @@ import { DEFAULT_STOCK_LOCATION_TOPIC } from '../infra/location-stock-movement';
 // Cost and value go only to people who hold See stock cost, here as on the stock screens (P8).
 import { canSeeCost } from '../purchasing/purchasing-support';
 
+/** Another person saved the same short code a moment before: answered in the same words as the check before the save. */
+function codeTaken(error: unknown): never {
+	if (error instanceof Error && error.message === 'short_code_taken')
+		throw new BadRequestException('location_problem:short_code_taken');
+	throw error;
+}
+
 export interface LocationRow extends Location {
 	/** How many admin users work there (K1). */
 	people: number;
@@ -153,7 +160,7 @@ export class LocationsService {
 	 */
 	private async keep(before: Location, after: Location, expectedUpdatedAt: string): Promise<void> {
 		const recount = stockShowsOnWebsite(before) !== stockShowsOnWebsite(after);
-		await this.repo.save(after, expectedUpdatedAt, { recountWebsiteStock: recount });
+		await this.repo.save(after, expectedUpdatedAt, { recountWebsiteStock: recount }).catch(codeTaken);
 		await this.saved();
 		if (!recount || !this.stockSplit) return;
 		try {
@@ -447,13 +454,7 @@ export class LocationsService {
 			updatedAt: now,
 			updatedBy: by,
 		});
-		try {
-			await this.repo.save(location, null);
-		} catch (error) {
-			if (error instanceof Error && error.message === 'short_code_taken')
-				throw new BadRequestException('location_problem:short_code_taken');
-			throw error;
-		}
+		await this.repo.save(location, null).catch(codeTaken);
 		await this.saved();
 		return location;
 	}

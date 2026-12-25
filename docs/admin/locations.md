@@ -3,7 +3,7 @@ title: Locations
 description: Warehouses, stores and offices as the software keeps them, the Settings › Locations screens, the default stock location, Works here and Can only look, the header pill, the place mark every admin route carries with its guard and test, and how the admin greys what a person can only look at.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: location warehouse store office short code ships online courier pickup stores page GST registration default stock location works here can only look header pill place mark place guard AtPlace PlaceNamed WithinReach EveryPlaceOnly NotPlaceBound location_out_of_scope location_needed appActsAt appRecordAt look only reach
 source_of_truth:
     - packages/contracts/src/locations.ts
@@ -103,7 +103,7 @@ The server normalises the kinds first (Store switches Warehouse on; Warehouse or
 | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `kind_needed`                    | None of Warehouse, Store or Office is ticked.                                                                                           |
 | `office_holds_no_stock`          | Office together with Warehouse or Store.                                                                                                |
-| `short_code_taken`               | Another location uses the short code.                                                                                                   |
+| `short_code_taken`               | Another location uses the short code, or took it in the same moment.                                                                    |
 | `gstin_other_state`              | The GST registration picked is in another State.                                                                                        |
 | `gst_registration_unknown`       | The GST registration picked does not exist.                                                                                             |
 | `stores_page_needs_store`        | Show on the shop's Stores page without Store.                                                                                           |

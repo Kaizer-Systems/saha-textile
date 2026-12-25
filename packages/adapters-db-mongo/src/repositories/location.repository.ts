@@ -59,10 +59,7 @@ export class MongoLocationRepository implements LocationRepository, WebsiteStock
 			}
 		} catch (error) {
 			if ((error as { code?: number }).code !== 11000) throw error;
-			if (
-				expectedUpdatedAt === null &&
-				(error as { keyPattern?: Record<string, unknown> }).keyPattern?.['shortCode']
-			)
+			if ((error as { keyPattern?: Record<string, unknown> }).keyPattern?.['shortCode'])
 				throw new Error('short_code_taken', { cause: error });
 		}
 		const now = await this.get(id);

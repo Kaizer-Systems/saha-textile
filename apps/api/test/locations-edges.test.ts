@@ -169,6 +169,18 @@ describe('locations: the remaining cases', () => {
 		await expect(svc.setActive('loc_none', true, null)).rejects.toBeInstanceOf(NotFoundException);
 	});
 
+	it('names a short code another place took while a change was saved, and passes any other failure on', async () => {
+		const repo = new MemoryLocations();
+		const svc = service(repo);
+		const made = await svc.create(write(), 'adm');
+		repo.saveError = new Error('short_code_taken');
+		await expect(svc.update(made.id, write({ shortCode: 'XYZ' }), 'adm')).rejects.toEqual(
+			new BadRequestException('location_problem:short_code_taken'),
+		);
+		repo.saveError = new Error('database down');
+		await expect(svc.update(made.id, write({ shortCode: 'XYZ' }), 'adm')).rejects.toThrow('database down');
+	});
+
 	it('refuses an unknown registration, and lets a save failure other than a taken code through', async () => {
 		const repo = new MemoryLocations();
 		const svc = service(repo);

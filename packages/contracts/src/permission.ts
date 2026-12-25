@@ -298,7 +298,7 @@ export const SERVER_ONLY_PERMISSION_CODES: Readonly<Partial<Record<PermissionCod
 	'business.hold':
 		'Change standing on the business page (bz05): Active, Credit on hold, Blocked, with a reason; POST /admin/businesses/:id/standing.',
 	'business.settle':
-		"Record a set-off between a business's two accounts under a written agreement, and its reversal (so02–so04); POST /admin/businesses/:id/set-offs. Off for Saha Textile.",
+		"Record a set-off between a business's two accounts under a written agreement, and its reversal (so02–so04); POST /admin/businesses/:id/set-offs. Needs the company's set-off switch in Settings › Features, off to start with.",
 	'order.address':
 		'Add the invoice address on an order with "Invoice address needed" (od04); POST /admin/orders/:id/invoice-address.',
 	'order.open':

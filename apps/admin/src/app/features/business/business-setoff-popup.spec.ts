@@ -269,8 +269,10 @@ describe('the day and the TDS of a set-off', () => {
 		c.pickTds(null);
 		expect([c.amount(), c.tdsBase()]).toEqual(['', 0]);
 		c.setAmount('1000');
-		c.tdsAsking.set(true);
-		expect(c.canSave()).toBe(false);
+		for (const waits of ['pick', 'answer'] as const) {
+			c.tdsAsking.set(waits);
+			expect(c.canSave()).toBe(false);
+		}
 	});
 });
 

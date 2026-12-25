@@ -103,7 +103,10 @@ export class SetOffBills {
 				foreign: !!bill.currency && bill.currency !== 'INR',
 			})),
 			...invoices.map((invoice) => ({ paper: this.ofSelfInvoice(invoice), foreign: false })),
-		].sort((a, b) => a.paper.date.localeCompare(b.paper.date));
+		].sort(
+			// Bills of one day in the order they were entered, as their numbers run.
+			(a, b) => a.paper.date.localeCompare(b.paper.date) || a.paper.number.localeCompare(b.paper.number),
+		);
 		const unpaid = papers.filter(({ paper }) => paper.leftINR > 0);
 		return {
 			bills: unpaid.filter(({ paper, foreign }) => !foreign && paper.date <= on).map(({ paper }) => paper),

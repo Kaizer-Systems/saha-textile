@@ -136,11 +136,11 @@
 					</div>
 					@if (receivable.data(); as statement) {
 					<div class="table-responsive datatable-wrapper border-table">
-						<table class="all-package theme-table no-footer table">
+						<table class="all-package theme-table table-fit no-footer table">
 							<thead>
 								<tr>
 									<th>{{ 'biz_col_date' | transloco }}</th>
-									<th>{{ 'biz_col_document' | transloco }}</th>
+									<th style="min-width: 230px">{{ 'biz_col_document' | transloco }}</th>
 									<th class="text-end">{{ 'biz_col_debit' | transloco }}</th>
 									<th class="text-end">{{ 'biz_col_credit' | transloco }}</th>
 									<th class="text-end">{{ 'biz_col_balance' | transloco }}</th>
@@ -158,7 +158,7 @@
 								</tr>
 								@for (row of statement.rows; track row.id) {
 								<tr>
-									<td>{{ day(row.at) }}</td>
+									<td class="text-nowrap">{{ day(row.at) }}</td>
 									<td>
 										@if (row.kind === 'setOff') {
 										<b>{{ documentWords(row) }}</b>
@@ -202,7 +202,7 @@
 									<td class="text-end">{{ row.amountINR > 0 ? money(row.amountINR) : '' }}</td>
 									<td class="text-end">{{ row.amountINR < 0 ? money(-row.amountINR) : '' }}</td>
 									<td class="fw-bold text-end">{{ row.balanceINR | rupees }}</td>
-									<td>{{ row.dueOn ? day(row.dueOn) : '' }}</td>
+									<td class="text-nowrap">{{ row.dueOn ? day(row.dueOn) : '' }}</td>
 								</tr>
 								}
 							</tbody>
@@ -227,12 +227,12 @@
 					} } } } @case ('supplier') {
 					<p class="small text-muted">{{ 'biz_supplier_statement_note' | transloco }}</p>
 					<div class="table-responsive datatable-wrapper border-table">
-						<table class="all-package theme-table no-footer table">
+						<table class="all-package theme-table table-fit no-footer table">
 							<thead>
 								<tr>
 									<th>{{ 'date' | transloco }}</th>
 									<th>{{ 'document' | transloco }}</th>
-									<th>{{ 'details' | transloco }}</th>
+									<th style="min-width: 190px">{{ 'details' | transloco }}</th>
 									<th class="text-end">{{ 'bill_amount' | transloco }}</th>
 									<th class="text-end">{{ 'paid_or_credited' | transloco }}</th>
 									<th class="text-end">{{ 'balance' | transloco }}</th>
@@ -276,7 +276,7 @@
 					@if (supplierEntries().length) {
 					<p class="small text-muted mt-3 mb-2">{{ 'biz_setoff_same_entry_supplier' | transloco }}</p>
 					<div class="table-responsive datatable-wrapper border-table">
-						<table class="all-package theme-table no-footer table">
+						<table class="all-package theme-table table-fit no-footer table">
 							<thead>
 								<tr>
 									<th>{{ 'biz_col_date' | transloco }}</th>
@@ -299,7 +299,7 @@
 					</div>
 					} } @case ('activity') {
 					<div class="table-responsive datatable-wrapper border-table">
-						<table class="all-package theme-table no-footer table">
+						<table class="all-package theme-table table-fit no-footer table">
 							<thead>
 								<tr>
 									<th>{{ 'biz_col_date' | transloco }}</th>

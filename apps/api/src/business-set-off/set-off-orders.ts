@@ -57,7 +57,7 @@ export class SetOffOrders {
 			const { money } = await this.orders.moneyOf(order);
 			const issued = (await this.invoices.listForOrder(order.id))
 				.filter((invoice) => invoice.status === 'issued')
-				.sort((a, b) => a.date.localeCompare(b.date));
+				.sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number));
 			const dues = invoiceDues({ dueINR: money.dueINR, worthINR: money.worthINR, invoices: issued });
 			const owing = issued.filter((invoice) => (dues.get(invoice.id) as number) > 0);
 			const dueOf = (list: typeof owing) =>
@@ -84,7 +84,11 @@ export class SetOffOrders {
 				leftINR: dueOf(inTime),
 			});
 		}
-		side.orders.sort((a, b) => a.date.localeCompare(b.date));
+		side.orders.sort(
+			(a, b) =>
+				a.date.localeCompare(b.date) ||
+				(a.invoiceNumbers[0] as string).localeCompare(b.invoiceNumbers[0] as string),
+		);
 		return { ...side, notInvoicedINR: roundMoney(notInvoiced) };
 	}
 

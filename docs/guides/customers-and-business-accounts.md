@@ -175,7 +175,7 @@ The company's switch **Set-off with a business that also sells to us** (Settings
 1. On the business's page, press **Record a set-off** on the **Customer account** card.
 2. Pick the **Date**. The pop-up shows what they owe us (invoiced and unpaid) and what we owe them (billed and unpaid) for that day. Type the **Amount**, at most the smaller of the two.
 3. Look at the two **Settles** lists. They fill the oldest bills and orders first; change an amount if both sides agreed on particular papers. Each list must add up to the amount.
-4. Tick **Deduct TDS** if tax has to be deducted on the bills, as on a payment.
+4. Tick **Deduct TDS** if tax has to be deducted on the bills, and pick the **Section**. The set-off can't be recorded while the box is ticked and no section is picked.
 5. Check the **Agreement**. A business whose form has **Set-off between its accounts** on **Allowed under a written agreement** shows its agreement and its last valid day. For any other business, fill **Written agreement for this entry**: this one entry needs its own signed copy and the day it was signed.
 6. Add a **Note** saying what is settled against what, and press **Record set-off**. The entry gets its journal number when it is saved. The bills and orders show it among their payments.
 

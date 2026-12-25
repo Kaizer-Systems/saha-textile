@@ -13,6 +13,9 @@ const RACES = /\.race\.spec\.ts$/;
 const TAX_INVOICES =
 	/[\\/](orders|parcel-ends|split-shipments|stock|tax-invoice-email|tax-invoices-off)\.admin\.spec\.ts$/;
 
+/** The specs that date the books from last month. */
+const MONEY_SCREENS = /[\\/](business-set-off|money-screens)\.admin\.spec\.ts$/;
+
 /**
  * Pays at the test gateway in every case, so it is listed only when the gateway simulator runs: in the gateway round of
  * `pnpm e2e:stack`, which names it in E2E_GATEWAY_SIMULATOR_URL.
@@ -65,7 +68,7 @@ export default defineConfig({
 			testIgnore: [
 				/dark-mode\.admin\.spec\.ts/,
 				/shop-details\.admin\.spec\.ts/,
-				/money-screens\.admin\.spec\.ts/,
+				MONEY_SCREENS,
 				TAX_INVOICES,
 				...NEEDS_GATEWAY,
 			],
@@ -105,11 +108,11 @@ export default defineConfig({
 				storageState: 'node_modules/.cache/playwright/admin-state.json',
 			},
 		},
-		// The screens of the books, stock and payroll date the books from last month and switch payroll on, which every
-		// other spec sells without: they run once those are done.
+		// The set-off spec and the screens of the books, stock and payroll date the books from last month, and those
+		// screens switch payroll on, which every other spec sells without: they run once those are done.
 		{
 			name: 'admin-money-screens',
-			testMatch: /money-screens\.admin\.spec\.ts/,
+			testMatch: MONEY_SCREENS,
 			dependencies: ['admin-tax-invoices'],
 			workers: 1,
 			use: {

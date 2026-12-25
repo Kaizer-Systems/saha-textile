@@ -6,7 +6,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { BusinessesGateway } from '@core/business/businesses.gateway';
 import { RupeesPipe, requestKey, rupees, shortDate } from '@core/purchasing/purchasing-format';
-import { TdsDeduct, tdsWriteOf, type TdsPicked } from '@features/accounts/tds-deduct';
+import { TdsDeduct, tdsWriteOf, type TdsPicked, type TdsWait } from '@features/accounts/tds-deduct';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { indiaToday } from '@features/order/details/order-status-popup';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
@@ -332,13 +332,16 @@ export function oldestFirst(rows: readonly SetOffShareRow[], totalINR: number): 
 				}
 			}
 			@if (loaded()) {
-				<p class="small text-muted mb-0">{{ 'biz_setoff_settles_help' | transloco }}</p>
+				<p class="small text-muted mt-2 mb-0">{{ 'biz_setoff_settles_help' | transloco }}</p>
 			}
 			@for (line of leftOutLines(); track line) {
 				<p class="small text-muted mb-0">{{ line }}</p>
 			}
 			@if (splitProblem(); as words) {
 				<p class="small text-danger mb-0">{{ words }}</p>
+			}
+			@if (tdsAsking() === 'pick') {
+				<p class="small text-danger mb-0">{{ 'biz_setoff_tds_pick' | transloco }}</p>
 			}
 			<ul class="list-unstyled small mt-3 mb-0">
 				<li class="mb-1">
@@ -408,7 +411,7 @@ export class BusinessSetOffPopup {
 	readonly note = signal('');
 	readonly signedCopy = signal<{ assetId: string; name: string } | null>(null);
 	readonly tds = signal<TdsPicked | null>(null);
-	readonly tdsAsking = signal(false);
+	readonly tdsAsking = signal<TdsWait | null>(null);
 	readonly shares = signal<Record<SetOffSideKey, SetOffShareRow[]>>({ bills: [], orders: [] });
 	/** The sides whose split was changed by hand: a new amount no longer refills those. */
 	readonly edited = signal<Record<SetOffSideKey, boolean>>({ bills: false, orders: false });

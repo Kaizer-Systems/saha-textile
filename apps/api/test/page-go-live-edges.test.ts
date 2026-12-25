@@ -261,6 +261,15 @@ describe('Go Live checks: the remaining cases', () => {
 });
 
 describe('Go Live: the remaining cases', () => {
+	it('refuses an end that has passed already, at the end’s own field', async () => {
+		const h = harness();
+		await h.filledSettings();
+		const made = await h.layout('Home', [letter]);
+		await expect(
+			h.goLive.goLive('adm_1', made.id, request(made.draft, { until: later(-60).toISOString() }), OWNER, T0),
+		).rejects.toMatchObject({ response: { issues: [{ code: 'ends_before_start', path: 'until' }] } });
+	});
+
 	it('refuses a draft that is gone', async () => {
 		const h = harness();
 		rawLayout(h, 'lay_x', { draftRevisionId: 'rev_gone' });

@@ -245,6 +245,17 @@ describe('a registered transporter’s bill, on which we pay the GST (NB-09)', (
 		expect(s.bills.get(draft.id)?.status).toBe('posted');
 	});
 
+	it('is not cancelled once it was paid first and its tax counted in that month’s filed return', async () => {
+		const s = build();
+		const draft = await s.service.create(write(), NOW);
+		await s.service.post(draft.id, ca, NOW);
+		Object.assign(s.service, { billTaxDay: { ...(STILL_TAX_DAY as object), inFiledReturn: async () => true } });
+		await expect(s.service.cancel(draft.id, 'Billed twice', ca, NOW)).rejects.toMatchObject(
+			refusal('expense_bill_self_invoice_filed'),
+		);
+		expect(s.ledger.reverseByKey).not.toHaveBeenCalled();
+	});
+
 	it('is not posted without the self-invoices, or when its supplier or its place is no longer there', async () => {
 		const draft = async (s: ReturnType<typeof build>) => (await s.service.create(write(), NOW)).id;
 		const none = without('selfInvoices');
@@ -261,6 +272,69 @@ describe('a registered transporter’s bill, on which we pay the GST (NB-09)', (
 			await expect(s.service.post(id, ca, NOW)).rejects.toMatchObject(refusal('supplier_unknown'));
 			expect([s.invoices, s.bills.get(id)?.status]).toEqual([[], 'draft']);
 		}
+	});
+});
+
+describe('an unregistered transporter of the shop’s own State', () => {
+	const LOCAL = { ...SUPPLIER, id: 'sup_local', shortName: 'Barasat Lorry', gstin: null, stateCode: '19' };
+	const local = () => build({ parts: { suppliers: { findById: async () => LOCAL } } });
+
+	it('is taxed by us as CGST and SGST, and its self-invoice is cancelled with the bill under its number', async () => {
+		const s = local();
+		const draft = await s.service.create(write({ supplierId: 'sup_local' }), NOW);
+		expect(draft).toMatchObject({ interState: false, cgstINR: 250, sgstINR: 250, igstINR: 0, totalINR: 10_000 });
+		await s.service.post(draft.id, ca, NOW);
+		expect(s.invoices[0]).toMatchObject({
+			placeOfSupply: '19',
+			interState: false,
+			cgstINR: 250,
+			sgstINR: 250,
+			igstINR: 0,
+			taxINR: 500,
+			totalINR: 10_500,
+		});
+		expect(s.invoices[0]).not.toHaveProperty('supplierGstin');
+		await s.service.cancel(draft.id, 'Billed twice', ca, NOW);
+		expect(s.ledger.reverseByKey).toHaveBeenLastCalledWith(
+			`selfInvoice:${s.invoices[0]?.id}`,
+			expect.objectContaining({ reason: 'Cancelled self-invoice SI/26-27/000003: Billed twice' }),
+			TX,
+			'adm_ca',
+		);
+	});
+
+	it('waits as a draft until the line is answered for, and is posted only then', async () => {
+		const s = local();
+		const draft = await s.service.create(write({ supplierId: 'sup_local' }, { reverseCharge: null }), NOW);
+		await expect(s.service.post(draft.id, ca, NOW)).rejects.toMatchObject({
+			response: {
+				message: 'expense_bill_reverse_charge_ask',
+				issues: [expect.objectContaining({ params: { what: 'Lorry from Patna' } })],
+			},
+		});
+		expect([s.ledger.post.mock.calls, s.bills.get(draft.id)?.status]).toEqual([[], 'draft']);
+		// A ledger no rule of the list books to asks nothing.
+		const courier = build({
+			parts: { suppliers: { findById: async () => LOCAL } },
+			law: (entry) => ({ ...entry, expenseRole: 'legal_fees', alsoRoles: [] }),
+		});
+		const plain = await courier.service.create(write({ supplierId: 'sup_local' }, { reverseCharge: null }), NOW);
+		expect(await courier.service.post(plain.id, ca, NOW)).toMatchObject({ status: 'posted', reverseCharge: false });
+		expect(courier.invoices).toEqual([]);
+	});
+});
+
+describe('a bill settled against what its supplier owes us', () => {
+	const share = { setOffId: 'bso_1', number: 'SO/26-27/000002', date: '2026-11-22', amountINR: 500 };
+
+	it('is cancelled only after that set-off is undone, said in its own words', async () => {
+		const held = build({ bill: stored({ paidINR: 500, businessSetOffs: [share] } as never) });
+		await expect(held.service.cancel('eb_1', 'Billed twice', ca, NOW)).rejects.toMatchObject(
+			refusal('expense_bill_set_off'),
+		);
+		const undone = { on: '2026-11-23', reason: 'Wrong bill', at: NOW.toISOString(), by: null, number: null };
+		const free = build({ bill: stored({ businessSetOffs: [{ ...share, undone }] } as never) });
+		expect(await free.service.cancel('eb_1', 'Billed twice', ca, NOW)).toMatchObject({ status: 'cancelled' });
 	});
 });
 

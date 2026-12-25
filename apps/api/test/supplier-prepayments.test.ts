@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ExpenseBillsController, SupplierPrepaymentsController } from '../src/expense-bills/expense-bills';
 import { prepaidPut, SupplierPrepaymentsService } from '../src/expense-bills/supplier-prepayments';
+import { SupplierAdvances } from '../src/purchasing/supplier-advances';
 import { payingCash } from './cash-memory';
 import { paidAheadOf } from './no-openings';
 import { dayChecks, dayRefusal } from './day-checks';
@@ -186,6 +187,76 @@ describe('the supplier page’s money paid before their bills', () => {
 		});
 		expect(await prepaid.service.view('sup_msg')).toMatchObject({ prepaidLedgerId: null, prepaidINR: -1_000 });
 		await expect(setup().service.view('sup_gone')).rejects.toThrow('supplier_unknown');
+	});
+
+	it('counts an advance from before the books, lists set-offs by their day, and names each other use of the money', async () => {
+		const { service } = setup({
+			vouchers: [advance('a1', 20_000)],
+			bills: [
+				bill({
+					setOffs: [
+						{ date: '2026-11-28', amountINR: 300, journalVoucherId: 'jv_2' },
+						{ date: '2026-11-26', amountINR: 200, journalVoucherId: 'jv_1' },
+					],
+				}),
+			],
+		});
+		const share = (setOffId: string, amountINR: number, over = {}) => ({
+			setOffId,
+			number: `SO/${setOffId}`,
+			date: '2026-11-27',
+			amountINR,
+			from: 'advance',
+			...over,
+		});
+		const entries = [
+			{ id: 'pe_1', number: 'PE/26-27/000004', businessSetOffs: [share('so_1', 4_000)] },
+			{ id: 'pe_2', number: 'PE/26-27/000005' },
+		];
+		const paidBefore = { side: 'payable', kind: 'advance', status: 'standing', amountINR: 1_500.1 };
+		const openings = [
+			{ ...paidBefore, id: 'po_1', number: 'ADV-1' },
+			{ ...paidBefore, id: 'po_2', number: 'ADV-2', amountINR: 900.2 },
+			{ ...paidBefore, id: 'po_3', number: 'ADV-3', status: 'undone' },
+			{
+				...paidBefore,
+				id: 'po_4',
+				number: 'SR/OLD/7',
+				kind: 'bill',
+				businessSetOffs: [
+					share('so_2', 700),
+					share('so_3', 100, { undone: { on: '2026-11-28' } }),
+					share('so_4', 50, { from: undefined }),
+				],
+			},
+		];
+		Object.assign(service, {
+			paidAhead: new SupplierAdvances(
+				{ forSupplier: async () => [advance('a1', 20_000)] } as never,
+				(service as unknown as { bills: never }).bills,
+				{ forSupplier: async () => entries } as never,
+				{ forBusiness: async () => openings } as never,
+			),
+		});
+		const page = await service.view('sup_ship');
+		expect(page.openingINR).toBe(2_400.3);
+		// 20,000 + 2,400.30 paid ahead, less 500 on the bill, 4,000 on the entry and 700 on the opening bill.
+		expect(page.advanceHeldINR).toBe(17_200.3);
+		expect(page.setOffs.map(({ date, amountINR }) => [date, amountINR])).toEqual([
+			['2026-11-26', 200],
+			['2026-11-28', 300],
+		]);
+		expect(page.uses).toEqual([
+			{
+				useId: 'so_1',
+				kind: 'purchaseEntry',
+				id: 'pe_1',
+				number: 'PE/26-27/000004',
+				date: '2026-11-27',
+				amountINR: 4_000,
+			},
+			{ useId: 'so_2', kind: 'openingBill', id: 'po_4', number: 'SR/OLD/7', date: '2026-11-27', amountINR: 700 },
+		]);
 	});
 
 	it('puts a recharge billed at once into Prepaid expenses, with any tax kept in its cost', () => {

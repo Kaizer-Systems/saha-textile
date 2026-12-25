@@ -194,8 +194,9 @@ describe.skipIf(!canRun())('an open order keeps its own currency', { timeout: 60
 		fullName: 'Amelia Shaw',
 		line1: '1 High Street',
 		city: 'London',
-		state: 'Westminster',
-		subdivisionCode: 'WSM',
+		// In CI's small set of country files as well as in the full one.
+		state: 'London',
+		subdivisionCode: 'LND',
 		postalCode: 'SW1A 1AA',
 		countryCode: 'GB',
 		mobile: { countryCallingCode: '44', number: '7400123456' },

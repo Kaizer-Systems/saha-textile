@@ -107,7 +107,8 @@ export class BusinessForm {
 	/** MC-05: the company's home State (the shop GSTIN's) a new business starts in; none until that is saved. */
 	private readonly shop = injectShopDetailsQuery(() => this.auth.permissions().includes('setting.index'));
 	readonly mayAssignZone = computed(() => this.auth.permissions().includes('business.assign'));
-	readonly maySetCredit = computed(() => this.auth.permissions().includes('business.approve'));
+	/** As the API saves them: with `business.credit` (`business.approve` lets one order over the limit, nothing more). */
+	readonly maySetCredit = computed(() => this.auth.permissions().includes('business.credit'));
 	readonly zones = injectZoneChoicesQuery(() => this.mayAssignZone());
 	readonly zoneRows = computed(() =>
 		[...(this.zones.data() ?? [])].sort((a, b) => (a.system ? -1 : b.system ? 1 : a.name.localeCompare(b.name))),

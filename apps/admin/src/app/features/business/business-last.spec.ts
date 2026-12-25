@@ -173,7 +173,7 @@ function services(options: Setup = {}) {
 		{
 			provide: AuthStore,
 			useValue: {
-				permissions: () => options.permissions ?? ['business.assign', 'business.approve', 'business.settle'],
+				permissions: () => options.permissions ?? ['business.assign', 'business.credit', 'business.settle'],
 			},
 		},
 		{ provide: ActivatedRoute, useValue: { snapshot: { paramMap: params }, paramMap: of(params) } },
@@ -210,8 +210,14 @@ afterEach(() => {
 });
 
 describe('business screens: the last cases', () => {
+	it('form: the permission to let one order over the limit does not open the credit limit and days', () => {
+		const { c } = make(BusinessForm, { id: null, permissions: ['business.approve'] });
+		expect(c.maySetCredit()).toBe(false);
+	});
+
 	it('form: reads the credit permission, lets a short GSTIN rest, and keeps a closed address popup quiet', async () => {
 		const { c, purchasing, gateway } = make(BusinessForm, { id: null, modalResult: new Error('closed') });
+		// The API saves the limit and the days with this permission alone (POST and PUT /admin/businesses).
 		expect(c.maySetCredit()).toBe(true);
 		c.onGstinInput('19AAB');
 		await vi.advanceTimersByTimeAsync(350);

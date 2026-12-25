@@ -180,7 +180,7 @@ function services(options: Setup = {}) {
 		{
 			provide: AuthStore,
 			useValue: {
-				permissions: () => options.permissions ?? ['business.assign', 'business.approve', 'business.settle'],
+				permissions: () => options.permissions ?? ['business.assign', 'business.credit', 'business.settle'],
 			},
 		},
 		{ provide: ActivatedRoute, useValue: { snapshot: { paramMap: params }, paramMap: of(params) } },
@@ -557,7 +557,7 @@ describe('business form: saving (bz02, bz05, so01)', () => {
 	});
 
 	it('leaves the set-off alone when unchanged or not allowed, and saves a new business’s typed addresses', async () => {
-		const plain = await ready({ permissions: ['business.assign', 'business.approve'] });
+		const plain = await ready({ permissions: ['business.assign', 'business.credit'] });
 		plain.c.setOffMode.set('agreement');
 		plain.c.setOffReference.set('STS/1');
 		plain.c.setOffSignedOn.set('2026-04-01');

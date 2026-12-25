@@ -113,7 +113,7 @@ describe('businesses list (bz01)', () => {
 });
 
 describe('business form (bz02)', () => {
-	function form(permissions: string[] = ['business.assign', 'business.approve']) {
+	function form(permissions: string[] = ['business.assign', 'business.credit']) {
 		const gateway = {
 			save: vi.fn((_id: string | null, body: unknown) => of({ id: 'biz_9', ...(body as object) })),
 			setStanding: vi.fn(),

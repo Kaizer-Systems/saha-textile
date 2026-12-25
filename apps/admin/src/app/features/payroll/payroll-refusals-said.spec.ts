@@ -70,7 +70,7 @@ describe('a payroll step the books refuse', () => {
 			]);
 		const { page: increments, showError } = page(IncrementsPage, { saveIncrementPlan: refused, acceptIncrements });
 		await increments.savePlan();
-		vi.spyOn(increments as never, 'arrearsChoice').mockResolvedValue(null as never);
+		vi.spyOn(increments as unknown as { arrearsChoice(): Promise<null> }, 'arrearsChoice').mockResolvedValue(null);
 		vi.spyOn(increments, 'name').mockReturnValue('Meera');
 		await increments.accept();
 		expect(showError.mock.calls).toEqual([

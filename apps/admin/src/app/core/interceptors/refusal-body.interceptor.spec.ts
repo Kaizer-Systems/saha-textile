@@ -18,9 +18,9 @@ import { ErrorService } from '@data-access/services/error.service';
 import { LoggingService } from '@data-access/services/logging.service';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { appConfig } from '../../app.config';
 import { GlobalErrorHandlerInterceptor } from './global-error-handler.interceptor';
 import { RefusalBodyInterceptor } from './refusal-body.interceptor';
+import { appConfig } from '../../app.config';
 
 /** What the API answers when Form 16 can't be made yet. */
 const NOT_READY = JSON.stringify({

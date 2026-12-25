@@ -5,7 +5,7 @@ import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
-import { of, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocationsGateway } from '@core/locations/locations.gateway';
@@ -1077,13 +1077,10 @@ describe('Stock per location (brief "Locations, refunds and money from abroad" Â
 		expect(gateway.list).toHaveBeenLastCalledWith({ locationId: 'loc_hp', q: 'ST-1', page: 1, pageSize: 100 });
 		expect([asked.c.where(), asked.c.row()?.onHand]).toEqual(['loc_hp', 2]);
 		expect(gateway.holdsOf).toHaveBeenLastCalledWith('v1', 'loc_hp');
-		// Nothing of it there, or the list can't be read: nought.
+		// Nothing of it there: nought.
 		gateway.list.mockReturnValueOnce(of({ items: [], total: 0 }) as never);
 		await asked.c.setWhere('loc_mad');
 		expect(asked.c.row()).toMatchObject({ onHand: 0, held: 0, inOrders: 0, freeToSell: 0 });
-		gateway.list.mockReturnValueOnce(throwError(() => new Error('down')));
-		await asked.c.setWhere('loc_hp');
-		expect(asked.c.row()?.onHand).toBe(0);
 		// Back to no location: the company's figures, and it asks again.
 		await asked.c.setWhere(null);
 		expect([asked.c.where(), asked.c.row()?.onHand, asked.c.problem()]).toEqual([null, 9, 'adjust_pick_location']);
@@ -1092,5 +1089,49 @@ describe('Stock per location (brief "Locations, refunds and money from abroad" Â
 		const one = make(AdjustPopup, { permissions: ['stock.adjust'] });
 		await one.c.start(stockRow(), { ask: PLACES.slice(1, 2) });
 		expect(one.c.where()).toBe('loc_mad');
+	});
+});
+
+describe('Adjust stock when a read it stands on fails', () => {
+	const reach = [
+		{ id: 'loc_mad', name: 'Madhyamgram', inReach: true },
+		{ id: 'loc_hp', name: 'Howrah', inReach: true },
+	];
+	const down = () => throwError(() => new Error('down'));
+
+	it('never says that the person works nowhere because the locations could not be read', async () => {
+		const { c } = make(AdjustPopup, { permissions: ['stock.adjust'] });
+		gateway.places.mockReturnValueOnce(down());
+		await c.start(stockRow());
+		expect([c.noPlace(), c.choices(), c.problem()]).toEqual([false, [], 'adjust_pick_location']);
+		// Read, and none is theirs: that is said.
+		const nowhere = make(AdjustPopup, { permissions: ['stock.adjust'] });
+		gateway.places.mockReturnValueOnce(of([{ ...reach[0], inReach: false }]) as never);
+		await nowhere.c.start(stockRow());
+		expect(nowhere.c.noPlace()).toBe(true);
+	});
+
+	it('asks for the location again when its figures could not be read, never showing them as nought', async () => {
+		const { c } = make(AdjustPopup, { permissions: ['stock.adjust'] });
+		await c.start(stockRow({ onHand: 9 }), { ask: reach as never });
+		gateway.list.mockReturnValueOnce(down());
+		await c.setWhere('loc_hp');
+		expect([c.where(), c.row()?.onHand, c.problem()]).toEqual([null, 9, 'adjust_pick_location']);
+		gateway.list.mockReturnValueOnce(of({ items: [stockRow({ onHand: 2 })], total: 1 }) as never);
+		await c.setWhere('loc_hp');
+		expect([c.where(), c.row()?.onHand]).toEqual(['loc_hp', 2]);
+	});
+
+	it('lets a slow answer for the location picked before change nothing', async () => {
+		const { c } = make(AdjustPopup, { permissions: ['stock.adjust'] });
+		await c.start(stockRow({ onHand: 9 }), { ask: reach as never });
+		const slow = new Subject<never>();
+		gateway.list.mockReturnValueOnce(slow as never);
+		const first = c.setWhere('loc_mad');
+		gateway.list.mockReturnValueOnce(of({ items: [stockRow({ onHand: 2 })], total: 1 }) as never);
+		await c.setWhere('loc_hp');
+		slow.error(new Error('down'));
+		await first;
+		expect([c.where(), c.row()?.onHand]).toEqual(['loc_hp', 2]);
 	});
 });

@@ -372,6 +372,35 @@ describe('money left over from pieces that could not go', () => {
 	});
 });
 
+describe('an e-way bill the portal refuses', () => {
+	it('is answered with its words and the tax invoice it will be typed against, and nothing is kept on the order', async () => {
+		const answer = async (invoice: { id: string; number: string | null } | null) => {
+			const made = harness({
+				order: makeOrder({ status: 'packed' }),
+				with: {
+					eWayBill: {
+						connected: true,
+						raise: async () => ({ kind: 'refused', message: '312: Vehicle number is not valid' }),
+					},
+					invoicesSvc: { issueBeforeDispatch: async () => null, currentFor: async () => invoice },
+				},
+			});
+			const said = await made.service.raise('ord_1', 'eWayBill', STAFF);
+			expect(made.stored()).toMatchObject({ revision: 0, history: [] });
+			expect(made.stored().eWayBill ?? null).toBeNull();
+			return said;
+		};
+		const refused = { outcome: 'refused', message: '312: Vehicle number is not valid' };
+		expect(await answer({ id: 'ti_1', number: 'KRM/26-27/000007' })).toEqual({
+			...refused,
+			invoice: { id: 'ti_1', number: 'KRM/26-27/000007' },
+		});
+		// An invoice without its number yet, or none at all: there is nothing to name.
+		expect(await answer({ id: 'ti_1', number: null })).toEqual({ ...refused, invoice: null });
+		expect(await answer(null)).toEqual({ ...refused, invoice: null });
+	});
+});
+
 describe('an order a payment dispute holds (A-46)', () => {
 	it('says so while a piece is still here: before it ships, and after with pieces waiting', async () => {
 		const page = async (order: Order, shipments: Shipment[] = []) =>

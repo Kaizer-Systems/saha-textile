@@ -4,6 +4,7 @@
  * paise; a percent is a number like 34.5.
  */
 
+import { istDay } from '../purchasing/fiscal-year';
 import {
 	bucketOf,
 	type InsightReportDataset,
@@ -495,7 +496,7 @@ export function runReport(
 	spec: ReportSpecLike,
 	limit: number,
 	/** N9: the day the report is run (`YYYY-MM-DD`), for "in the last N days", this month and last month. */
-	today = new Date().toISOString().slice(0, 10),
+	today = istDay(new Date()),
 	/**
 	 * Owner lock (12 Dec 2026): the month the company's financial year starts (Settings › Company), for quarter and
 	 * financial-year groups; a spec with such a group is refused without it, never grouped by a month written here.

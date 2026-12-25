@@ -12,6 +12,7 @@ import {
 	type Order as PayPalOrder,
 } from '@paypal/paypal-server-sdk';
 import {
+	istDay,
 	KeptSignIns,
 	PaymentGatewayError,
 	type CreatedPaymentRequest,
@@ -432,7 +433,7 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 		// date, so our expiry job cancels it at the exact end.
 		const due = input.validUntil
 			? new Date(Date.parse(input.validUntil) + 5.5 * 3_600_000).toISOString().slice(0, 10)
-			: new Date(Date.now() + input.validDays * 86_400_000).toISOString().slice(0, 10);
+			: istDay(new Date(Date.now() + input.validDays * 86_400_000));
 		const invoice = (invoiceNumber: string) => ({
 			detail: {
 				invoice_number: invoiceNumber,

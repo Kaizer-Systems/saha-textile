@@ -1,5 +1,5 @@
 import { roundMoney } from '../pricing/money';
-import { daysBetween } from './fiscal-year';
+import { daysBetween, istDay } from './fiscal-year';
 import { formatQuantity, formatRupees, roundUnitCost, toPaise, type SoldBy } from './money';
 
 /**
@@ -165,7 +165,7 @@ export function oldestPieceDays(layers: readonly CostLayerFact[], today: string)
 	if (open.length === 0) return null;
 	// At least one layer is open here, so the dates reduce without a starting value.
 	const oldest = open.map((layer) => layer.receivedAt).reduce((first, at) => (at < first ? at : first));
-	return Math.max(0, daysBetween(oldest.slice(0, 10), today));
+	return Math.max(0, daysBetween(istDay(oldest), today));
 }
 
 export type StockStatus = 'in_stock' | 'low' | 'out' | 'made_to_order';
@@ -178,7 +178,7 @@ export function stockStatus(input: { free: number; lowLevel: number | null; made
 
 /** Whether a hold has sat longer than the reminder setting (i06). */
 export function holdOverdue(since: string, today: string, reminderDays: number): boolean {
-	return daysBetween(since.slice(0, 10), today) > reminderDays;
+	return daysBetween(istDay(since), today) > reminderDays;
 }
 
 /* ------------------------------------------------------------------ counts */

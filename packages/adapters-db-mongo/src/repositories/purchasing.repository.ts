@@ -2315,7 +2315,7 @@ export class MongoStockReadRepository implements StockReadRepository {
 			{ $match: { variantId: { $in: [...variantIds] }, source: 'order_placed' } },
 			{ $group: { _id: '$variantId', at: { $max: '$createdAt' } } },
 		]).exec();
-		return new Map(rows.map((row) => [row._id, new Date(row.at).toISOString().slice(0, 10)]));
+		return new Map(rows.map((row) => [row._id, istDay(row.at)]));
 	}
 
 	async variantsWithLayersBefore(before: string, pageNumber: number, pageSize: number) {

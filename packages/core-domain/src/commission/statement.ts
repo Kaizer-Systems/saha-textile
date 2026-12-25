@@ -2,6 +2,7 @@ import type { CommissionEntry, CommissionEntryStatus } from '@saha-textile/contr
 
 import { financialYearOf } from '../payroll/income-tax';
 import { roundMoney } from '../pricing/money';
+import { istDay } from '../purchasing/fiscal-year';
 import { lastDayOf, payrollMonthOf } from './pay';
 import { takeBackLeftINR } from './run';
 
@@ -68,7 +69,7 @@ export function commissionFigures(
 		const { standing } = commissionStanding(entry, month, approvedMonths);
 		if (entry.kind === 'earned') {
 			if (inYear(entry.saleDate)) figures.earnedThisYearINR += entry.earnedINR;
-			for (const cut of entry.cuts) if (inYear(cut.at.slice(0, 10))) figures.takenBackINR += cut.amountINR;
+			for (const cut of entry.cuts) if (inYear(istDay(cut.at))) figures.takenBackINR += cut.amountINR;
 			if (entry.status !== 'open') continue;
 			if (standing === 'onHold') figures.onHoldINR += entry.amountINR;
 			else if (standing === 'due') figures.dueINR += entry.amountINR;

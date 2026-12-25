@@ -1,5 +1,5 @@
 import type { SupplierOnPaper } from '@saha-textile/contracts';
-import { supplierOnPaper } from '@saha-textile/core-domain';
+import { istDay, supplierOnPaper } from '@saha-textile/core-domain';
 
 import {
 	type AggregateDoc,
@@ -122,7 +122,7 @@ export async function keepSuppliersOnPapers(): Promise<string> {
 		const changed = text(supplier.updatedAt);
 		if (changed && changed > paper.issuedAt)
 			compare.push(
-				`${paper.kind} ${paper.number} (issued ${paper.issuedAt.slice(0, 10)}; ${text(supplier.legalName) || text(supplier.name)} changed ${changed.slice(0, 10)})`,
+				`${paper.kind} ${paper.number} (issued ${istDay(paper.issuedAt)}; ${text(supplier.legalName) || text(supplier.name)} changed ${istDay(changed)})`,
 			);
 	}
 	const parts = [`${kept} purchase ${kept === 1 ? 'paper keeps' : 'papers keep'} its supplier as on today`];

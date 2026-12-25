@@ -1,3 +1,5 @@
+import type { PaymentRoutingSettings } from '@saha-textile/contracts';
+
 import { firstCurrencyFor } from './payment-policies';
 
 /**
@@ -71,6 +73,8 @@ export interface PaymentPopupInput {
 	homeCountry: string;
 	/** Currencies on sale in the shop. */
 	enabled: readonly string[];
+	/** Which of the two popups are switched on (Settings › Payment method). */
+	popups: PaymentRoutingSettings['popups'];
 }
 
 export interface PaymentPopup {
@@ -86,16 +90,22 @@ export interface PaymentPopup {
  *   billed abroad: "Switch to your region's currency", their country's currency first (shop05).
  *   Only while another currency is on sale: with rupees alone (PayPal's keys missing) there is nothing
  *   to switch to, so the normal retry message shows instead (owner, 6 Dec 2026: "Both cases");
- * - anything else: no popup, the normal retry message.
+ * - anything else, and a popup that is switched off in Settings › Payment method: no popup, the normal retry message.
  */
 export function paymentPopup(input: PaymentPopupInput): PaymentPopup {
 	const billedHome = input.billingCountry.toUpperCase() === input.homeCountry.toUpperCase();
 	if (input.gateway === 'paypal') {
+		if (!input.popups.paypalChooseCurrency) return { popup: null, firstCurrency: null };
 		const first =
 			billedHome && input.enabled.includes('INR') ? 'INR' : firstCurrencyFor(input.billingCountry, input.enabled);
 		return { popup: 'chooseCurrency', firstCurrency: first };
 	}
-	if (input.state === 'failed' && !billedHome && refusedAsForeignCard(input.failureReason)) {
+	if (
+		input.popups.inrCardRefused &&
+		input.state === 'failed' &&
+		!billedHome &&
+		refusedAsForeignCard(input.failureReason)
+	) {
 		const first = firstCurrencyFor(input.billingCountry, input.enabled);
 		if (first) return { popup: 'switchToRegionCurrency', firstCurrency: first };
 	}

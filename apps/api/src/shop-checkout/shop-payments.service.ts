@@ -279,11 +279,16 @@ export async function gatewayForNewPayment(
 	currency: string,
 	routing: Pick<PaymentRoutingService, 'current'> | null,
 ): Promise<PaymentGateway | null> {
-	const settings = routing ? await routing.current() : PaymentRoutingSettings.parse({});
+	const settings = await routingNow(routing);
 	const route = routePaymentGateway(currency, gatewayRoutingOf(settings));
 	if ('problem' in route) return null;
 	const built = PaymentGateway.safeParse(route.gateway);
 	return built.success ? built.data : null;
+}
+
+/** Settings › Payment method as saved now. */
+async function routingNow(routing: Pick<PaymentRoutingService, 'current'> | null): Promise<PaymentRoutingSettings> {
+	return routing ? routing.current() : PaymentRoutingSettings.parse({});
 }
 
 @Injectable()
@@ -1630,6 +1635,7 @@ export class ShopPaymentsService {
 				homeCountry: settings.homeCountry,
 				// What the shop sells: with rupees alone (PayPal's keys missing) a refused card abroad gets the retry message.
 				enabled: (await this.currency.listForShop()).map((row) => row.code),
+				popups: (await routingNow(this.routing)).popups,
 			});
 			popup = chosen.popup;
 			firstCurrency = chosen.firstCurrency;

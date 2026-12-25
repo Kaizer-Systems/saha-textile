@@ -2,7 +2,7 @@ import { argon2Sync, randomBytes, timingSafeEqual } from 'node:crypto';
 
 import { z } from 'zod';
 
-/** Who a login is: the developer (the whole portal), or the business owner or the chartered accountant (their questions). */
+/** Who a login is, as the histories name them. Every role opens the whole portal; only a developer downloads or imports answers. */
 export const ROLES = ['developer', 'owner', 'ca'] as const;
 export type Role = (typeof ROLES)[number];
 

@@ -62,18 +62,16 @@ describe('pnpm portal:logins', () => {
 		expect(pinMatches(PIN, `${login?.pin}`)).toBe(true);
 		expect(here()).toEqual([login]);
 		expect(first.said).toEqual([
-			'Saved. superadmin can sign in on this Mac now (the whole portal).',
+			'Saved. superadmin can sign in on this Mac now, as the developer.',
 			'The server gets the change when you start the portal there (Deploy tools).',
 		]);
 		expect(JSON.stringify(first.said)).not.toMatch(/argon2|204816/);
 	});
 
-	it('adds an owner or a CA for the questions page', async () => {
+	it('adds an owner or a CA', async () => {
 		const added = mac(['New CA', 'new@example.test', 'new@example.test', 'CA', PIN, PIN]);
 		expect(await added.run('add')).toBe(0);
-		expect(added.said[0]).toBe(
-			'Saved. new@example.test can sign in on this Mac now (the questions page, as the CA).',
-		);
+		expect(added.said[0]).toBe('Saved. new@example.test can sign in on this Mac now, as the CA.');
 		expect(here()).toHaveLength(4);
 	});
 
@@ -110,9 +108,7 @@ describe('pnpm portal:logins', () => {
 	it('lists who can sign in, never a PIN or its hash', async () => {
 		const listed = mac();
 		expect(await listed.run('list')).toBe(0);
-		expect(listed.said[1]).toBe(
-			'owner@example.test  ·  Owner Person  ·  owner@example.test  ·  the questions page, as the owner',
-		);
+		expect(listed.said[1]).toBe('owner@example.test  ·  Owner Person  ·  owner@example.test  ·  the owner');
 		expect(listed.said.join()).not.toMatch(/argon2/);
 		const empty = mac();
 		empty.vault.saved = undefined;

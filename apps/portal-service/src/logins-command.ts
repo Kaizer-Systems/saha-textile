@@ -9,7 +9,6 @@ import {
 	type Login,
 	PIN,
 	ROLES,
-	type Role,
 	ROLE_LABELS,
 	hashPin,
 	loginsSchema,
@@ -73,8 +72,6 @@ async function askLogin(ask: Ask): Promise<Login> {
 	return { id, email, name, role, pin: await askPin(ask) };
 }
 
-const who = (role: Role) => (role === 'developer' ? 'the whole portal' : `the questions page, as ${ROLE_LABELS[role]}`);
-
 /** Runs one command; answers the exit code. */
 export async function loginsMain(args: string[], deps: LoginsDeps): Promise<number> {
 	const [command, typed] = args;
@@ -87,7 +84,8 @@ export async function loginsMain(args: string[], deps: LoginsDeps): Promise<numb
 		const line = deps.read();
 		const list = line === undefined ? [] : unpackLogins(line);
 		if (command === 'list') {
-			for (const { id, name, email, role } of list) deps.log(`${id}  ·  ${name}  ·  ${email}  ·  ${who(role)}`);
+			for (const { id, name, email, role } of list)
+				deps.log(`${id}  ·  ${name}  ·  ${email}  ·  ${ROLE_LABELS[role]}`);
 			if (list.length === 0) deps.log('Nobody can sign in yet. Add the first login: pnpm portal:logins add');
 			return 0;
 		}
@@ -108,7 +106,7 @@ export async function loginsMain(args: string[], deps: LoginsDeps): Promise<numb
 		deps.log(
 			command === 'remove'
 				? `Removed. ${login.id} can no longer sign in on this Mac.`
-				: `Saved. ${login.id} can sign in on this Mac now (${who(login.role)}).`,
+				: `Saved. ${login.id} can sign in on this Mac now, as ${ROLE_LABELS[login.role]}.`,
 		);
 		deps.log('The server gets the change when you start the portal there (Deploy tools).');
 		return 0;

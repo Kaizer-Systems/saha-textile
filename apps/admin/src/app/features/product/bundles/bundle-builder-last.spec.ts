@@ -213,4 +213,14 @@ describe('the bundle builder: the last cases', () => {
 		expect(draft?.extras[1]).toMatchObject({ priceInSetINR: 20, quantity: 3 });
 		expect(page.quantityText(item('silk', { quantity: 2 }))).toBe('2');
 	});
+
+	it('Add Product opens the search for that level with the cursor in it', async () => {
+		vi.useRealTimers();
+		document.body.innerHTML = '<div id="bundle_add_search"><input id="search" /></div>';
+		const { page } = setup();
+		page.startAdding('l1');
+		expect(page.addingTo()).toBe('l1');
+		await vi.waitFor(() => expect(document.activeElement?.id).toBe('search'));
+		document.body.innerHTML = '';
+	});
 });

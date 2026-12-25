@@ -3,7 +3,7 @@ title: Sales commission
 description: Every counter bill names its salesman. While Sales commission is on for the business and the shop, the bill earns that salesman commission by a rule set, held until its pay date, paid by payroll once, taken back on a return, and booked on the sale day.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: salesman sold by sales commission commission rule set rule builder where commission rules apply switch shop exception designation on hold pay date return window take back credit note payroll payslip statement my commission full and final settlement written off commission payable on hold try it on a sale test sale
 source_of_truth:
     - packages/contracts/src/commission.ts
@@ -131,7 +131,7 @@ Every counter bill names its salesman, so sales can be read by salesman whether 
 | POST   | `/admin/commission/exceptions`                               | `payroll.post`                                    | Add an exception                                |
 | PUT    | `/admin/commission/exceptions/:id`                           | `payroll.post`                                    | Change an exception                             |
 | DELETE | `/admin/commission/exceptions/:id`                           | `payroll.post`                                    | Remove an exception                             |
-| GET    | `/admin/counter/salesmen?locationId=&q=`                     | `cash.count`                                      | The Sold by list for a shop                     |
+| GET    | `/admin/counter/salesmen?locationId=&q=`                     | `cash.count` or `order.edit`                      | The Sold by list for a shop                     |
 | GET    | `/admin/counter/commission?locationId=`                      | `cash.count`                                      | On or off at this shop, and the rule set's name |
 | PATCH  | `/admin/orders/:orderId/salesman`                            | `order.edit`                                      | Change a counter bill's salesman, with a reason |
 | GET    | `/admin/payroll/commission?month=`                           | `payroll.index`                                   | Everyone's commission for a payroll month       |

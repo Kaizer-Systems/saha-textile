@@ -3,7 +3,7 @@ title: Generated surfaces and persistent portal runtime
 description: How Storybook, TypeDoc, Scalar, the database catalogue and the route inventory are built and served.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 source_of_truth:
     - apps/developer-portal
     - apps/developer-portal-storybook
@@ -171,7 +171,7 @@ Test Request needs the API running at the server named in the document, and it f
 
 ## Persistent build behaviour
 
-`portal:persistent` and the portal image (`docker/developer-portal/Dockerfile`) run the same composite build, `scripts/portal/build-site.mjs`, so the hosted portal is what this server shows. `portal:persistent`:
+`portal:persistent`, the portal image (`docker/developer-portal/Dockerfile`) and the pull request job **Developer portal** (`.github/workflows/ci.yml`) run the same composite build, `scripts/portal/build-site.mjs`, so the hosted portal is what this server shows. `portal:persistent`:
 
 1. Refuses to start without both local credentials, and refuses non-loopback addresses.
 2. Keeps credentials in the server process and creates an in-memory session.

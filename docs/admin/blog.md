@@ -4,7 +4,7 @@ wide: true
 description: The Blog screens of the admin, with the post list and its actions, the post form field by field, blog categories and tags, the permissions each screen asks for and the routes behind them.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-25'
 search_keywords: blog posts all blogs add blog cover image summary article publish date sticky featured author go live take off shop blog categories blog tags
 source_of_truth:
     - apps/admin/src/app/features/blog
@@ -35,8 +35,9 @@ The **Blog** group of the admin menu holds three screens: **All Blogs**, **Categ
 | Delete                     | `blog.destroy` | Deletes the post. A post that was ever published leaves its address answering `410`. |
 | **Go Live** (ticked)       | `blog.edit`    | Runs the check on every ticked post                                                  |
 | **Take off shop** (ticked) | `blog.edit`    | Turns ticked live posts back into drafts                                             |
+| **Delete** (ticked)        | `blog.destroy` | Deletes every ticked post                                                            |
 
-Both actions on ticked posts ask for confirmation first. Ticks stay through search and paging, as on every list; see [Product list bulk actions and drafts](./product-bulk-actions-and-drafts.md#ticks-that-stay-every-list).
+Every action on ticked posts asks for confirmation first. Ticks stay through search and paging, as on every list; see [Product list bulk actions and drafts](./product-bulk-actions-and-drafts.md#ticks-that-stay-every-list).
 
 ## The post form
 
@@ -68,7 +69,7 @@ Both actions on ticked posts ask for confirmation first. Ticks stay through sear
 
 A blog category or tag goes live from its status switch, and only with a name in every language the shop shows. A post needs at least one live category, and every category and tag it uses must be live, before it can go live. Deleting a category or a tag takes it off every post.
 
-Blog categories and tags are separate records from product categories and product tags; they share only their screens and their permission codes.
+Blog categories and tags are separate records from product categories and product tags. Blog categories use the product categories' screen, blog tags have a list and a form of their own, and both share the permission codes of the product ones.
 
 ## Permissions
 

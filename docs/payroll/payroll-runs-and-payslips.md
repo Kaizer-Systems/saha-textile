@@ -3,7 +3,7 @@ title: Payroll runs and payslips
 description: A month's payroll run from the locked attendance to the paid payslip - how each person's pay is worked out, editing payslips and their checks, Approve, Post, Mark paid, what posts to the books, Sales commission in a run, and the payslip documents.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 search_keywords: payroll run prepare draft approve publish post mark paid payslip edit payslip checks blocking gross net pf esi professional tax tds advance recovery arrears extra day pay journal salary payable payroll voucher payslip number PS series sales commission take back keep figures payroll-drafts
 source_of_truth:
     - packages/contracts/src/payroll.ts
@@ -37,12 +37,12 @@ The screen is Payroll › Payroll runs. Reading asks `payroll.index`; preparing 
 
 There is one run per month (`payrollRuns`, unique on `month`).
 
-| Status     | Meaning                                                               | What can still change                                  |
-| ---------- | --------------------------------------------------------------------- | ------------------------------------------------------ |
-| `draft`    | Worked out from the locked attendance by the rules                    | Prepare again, edit payslips, put the attendance right |
-| `approved` | The figures are fixed and the month's Sales commission is claimed     | Nothing                                                |
-| `posted`   | The payroll journal is in the books (`voucherId`)                     | Nothing                                                |
-| `paid`     | The net pay left a bank (`payVoucherId`, `paidOn`); payslips numbered | Nothing                                                |
+| Status     | Meaning                                                               | What can still change                                                   |
+| ---------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `draft`    | Worked out from the locked attendance by the rules                    | Prepare again, edit payslips, put the attendance right                  |
+| `approved` | The figures are fixed and the month's Sales commission is claimed     | Nothing                                                                 |
+| `posted`   | The payroll journal is in the books (`voucherId`)                     | Nothing; [Undo posting](#undoing-a-posting) takes it back to `approved` |
+| `paid`     | The net pay left a bank (`payVoucherId`, `paidOn`); payslips numbered | Nothing                                                                 |
 
 The run keeps the first day of the rules it used (`rulesFrom`, `schemesFrom`), the employer's EPF administration charges and EDLI for the month (`pfAdminPaise`, `edliPaise`), who approved it and when, and three lists that the run page turns into warnings:
 
@@ -181,11 +181,11 @@ A payslip with a blocking check holds the run: Approve and Publish are off on th
 
 The run page shows the four statuses as one path. Its buttons follow the status.
 
-| Step                  | Button (who sees it)                                           | Refused when                                                                                                                                                                                                                 |
-| --------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `draft` → `approved`  | **Approve** (`payroll.approve`)                                | Not a draft, the person lacks `payroll.approve` (`payroll_approver_only`), a State set is missing, someone is paid beyond their employment, a payslip has a blocking check, the draft is out of date, the commission changed |
-| `approved` → `posted` | **Post** (`payroll.post`)                                      | Not approved; the books lack a ledger the journal needs (`books_not_set_up`)                                                                                                                                                 |
-| `posted` → `paid`     | **Mark paid**, with **Paid from** and the day (`payroll.post`) | Not posted; no ledger or day sent (`payroll_bank_needed`)                                                                                                                                                                    |
+| Step                  | Button (who sees it)                                           | Refused when                                                                                                                                                                                                                                                           |
+| --------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `draft` → `approved`  | **Approve** (`payroll.approve`)                                | Not a draft, the person lacks `payroll.approve` (`payroll_approver_only`), a State set is missing, someone is paid beyond their employment, a payslip has a blocking check, the draft is out of date, the commission changed, an advance recovery is above what is due |
+| `approved` → `posted` | **Post** (`payroll.post`)                                      | Not approved; the books lack a ledger the journal needs (`books_not_set_up`)                                                                                                                                                                                           |
+| `posted` → `paid`     | **Mark paid**, with **Paid from** and the day (`payroll.post`) | Not posted; no ledger or day sent (`payroll_bank_needed`)                                                                                                                                                                                                              |
 
 Every step is `POST /admin/payroll/runs/:month/step` with `to` and the run's `version`. A step out of order is refused with `payroll_wrong_step`; a run saved by someone else since it was read with `payroll_run_changed` (409).
 
@@ -322,6 +322,7 @@ Every route is under `/admin/payroll`, admin audience, not tied to a location.
 | GET    | `/runs/:month`                        | `payroll.index`                                                  | A month's run and whether a draft is out of date    |
 | POST   | `/runs/:month`                        | `payroll.edit`                                                   | Prepare the month                                   |
 | POST   | `/runs/:month/step`                   | `payroll.approve` or `payroll.post`; each step then asks its own | Approve, post or mark paid (`PayrollStep`)          |
+| POST   | `/runs/:month/posting/undo`           | `payroll.post`                                                   | Undo a posted run's posting (`PayrollPostingUndo`)  |
 | PUT    | `/runs/:month/rows/:employeeId/edits` | `payroll.edit`                                                   | Edit a payslip on a draft                           |
 | POST   | `/runs/:month/keep-figures`           | `payroll.edit`                                                   | Keep a published run's edited figures as the salary |
 | GET    | `/runs/:month/payslips/:employeeId`   | `payroll.index`                                                  | One person's payslip                                |
@@ -329,28 +330,28 @@ Every route is under `/admin/payroll`, admin audience, not tied to a location.
 
 ## Refusals
 
-| Code                               | Meaning                                                                                                |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `payroll_attendance_not_locked`    | Lock the month's attendance first                                                                      |
-| `payroll_run_approved`             | The run has left `draft`: it cannot be prepared again or edited                                        |
-| `payroll_run_not_found` (404)      | The month has no run                                                                                   |
-| `payroll_run_changed` (409)        | Someone changed the run since it was read                                                              |
-| `payroll_wrong_step`               | That step cannot come next                                                                             |
-| `payroll_approver_only`            | Approving needs the Approve payroll permission                                                         |
-| `payroll_payer_only`               | Posting and marking paid need the Pay payroll permission                                               |
-| `payroll_state_rules_missing`      | Someone works in a State the rules do not cover. Add its set, then prepare again                       |
-| `payroll_paid_beyond_employment`   | Someone is paid for days before joining or after leaving. Put the attendance right, then prepare again |
-| `payroll_payslip_checks_blocking`  | An edited payslip has a blocking check                                                                 |
-| `payroll_advance_over`             | The run takes more of someone's advance than is still due and not taken by another approved run        |
-| `payroll_prepare_again` (409)      | Something the draft was worked out from has changed since. Prepare it again                            |
-| `payroll_commission_changed` (409) | Sales commission changed after the run was prepared. Prepare again                                     |
-| `payroll_bank_needed`              | Mark paid needs the ledger and the day                                                                 |
-| `pay_from_cash_or_bank`            | The ledger paid from is neither a bank or overdraft account nor cash in hand                           |
-| `paid_in_future`                   | The day paid is after today                                                                            |
-| `books_not_set_up`                 | The chart lacks a group or role the posting needs                                                      |
-| `payroll_row_not_found` (404)      | That person is not on the run                                                                          |
-| `payroll_run_not_published`        | Figures are kept only from a run that is approved or further                                           |
-| `payslip_not_found` (404)          | No payslip for this person this month                                                                  |
+| Code                               | Meaning                                                                                                                                        |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `payroll_attendance_not_locked`    | Lock the month's attendance first                                                                                                              |
+| `payroll_run_approved`             | The run has left `draft`: it cannot be prepared again or edited                                                                                |
+| `payroll_run_not_found` (404)      | The month has no run                                                                                                                           |
+| `payroll_run_changed` (409)        | Someone changed the run since it was read                                                                                                      |
+| `payroll_wrong_step`               | That step cannot come next                                                                                                                     |
+| `payroll_approver_only`            | Approving needs the Approve payroll permission                                                                                                 |
+| `payroll_payer_only`               | Posting and marking paid need the Pay payroll permission                                                                                       |
+| `payroll_state_rules_missing`      | Someone works in a State the rules do not cover. Add its set, then prepare again                                                               |
+| `payroll_paid_beyond_employment`   | Someone is paid for days before joining or after leaving. Put the attendance right, then prepare again                                         |
+| `payroll_payslip_checks_blocking`  | An edited payslip has a blocking check                                                                                                         |
+| `payroll_advance_over`             | The run takes more of someone's advance than is still due and not taken by another approved run; the message names the person and both amounts |
+| `payroll_prepare_again` (409)      | Something the draft was worked out from has changed since. Prepare it again                                                                    |
+| `payroll_commission_changed` (409) | Sales commission changed after the run was prepared. Prepare again                                                                             |
+| `payroll_bank_needed`              | Mark paid needs the ledger and the day                                                                                                         |
+| `pay_from_cash_or_bank`            | The ledger paid from is neither a bank or overdraft account nor cash in hand                                                                   |
+| `paid_in_future`                   | The day paid is after today                                                                                                                    |
+| `books_not_set_up`                 | The chart lacks a group or role the posting needs                                                                                              |
+| `payroll_row_not_found` (404)      | That person is not on the run                                                                                                                  |
+| `payroll_run_not_published`        | Figures are kept only from a run that is approved or further                                                                                   |
+| `payslip_not_found` (404)          | No payslip for this person this month                                                                                                          |
 
 ## A second press is harmless
 
@@ -370,7 +371,7 @@ Every route is under `/admin/payroll`, admin audience, not tied to a location.
 ## Limitations
 
 - A run covers the whole company for the month. There is no run for one location, no second run in a month and no final-settlement run.
-- A run that has left `draft` is never reversed or worked out again. A mistake found later is put right in a later month, as arrears, as an advance, or as money paid over.
+- A run that has left `draft` is never worked out again: undoing a posting takes it back to `approved`, not to `draft`. A mistake found later is put right in a later month, as arrears, as an advance, or as money paid over.
 - An added **Exempt allowance** is salary for the year's tax like any other earning, and a **Deduction before tax** does not lower it: the two kinds decide only where the line is listed and which ledger it posts to.
 
 ## Related pages

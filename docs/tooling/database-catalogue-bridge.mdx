@@ -4,7 +4,7 @@ slug: /tools/database-catalogue
 description: Entry page for the generated MongoDB catalogue.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-24'
+last_verified: '2026-12-25'
 wide: true
 hide_table_of_contents: true
 source_of_truth:
@@ -88,7 +88,7 @@ Generation fails, names what is missing and writes nothing when:
 - a model's collection has no line in `collection-notes.ts`, or a line is left for a collection no model writes to;
 - a collection has no cluster: add its star to `docs/_data/instruments/schema-nebula.json`, or place it in `RUNTIME_CLUSTERS`;
 - the sample documents file was exported from a database whose name does not end in `_sandbox`;
-- a field named `…Id` or `…Ids` cannot be placed. A field named after a collection (`orderId`, `parentCategoryId`) is placed automatically. Others go in `FIELD_LINKS` in `references.ts`, as a list of collections, as `outside` with what the id belongs to, or as `dependsOn` with the field that says which collection;
+- a field named `…Id` or `…Ids` cannot be placed. A field named after a collection (`orderId`, `parentCategoryId`) is placed automatically. Others go in `FIELD_LINKS` in `references.ts`, as a list of collections, as `outside` with what the id belongs to, or as `dependsOn` with the field that says which collection. A field that holds ids under another name, such as `products.tags`, shows its target only when it is listed there;
 - an entry in `FIELD_LINKS` names a field or collection that does not exist;
 - the API reference is configured with its own link pattern (see below);
 - the checkout lacks the commit the changes are counted from, such as a shallow clone: fetch the history and the release tags (`git fetch --tags --unshallow`);

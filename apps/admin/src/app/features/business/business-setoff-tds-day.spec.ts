@@ -158,4 +158,24 @@ describe('a set-off with TDS, and then another day', () => {
 		await c.save();
 		expect(recordSetOff.mock.calls[0]?.[1]).toMatchObject({ on: '2026-04-02', amountINR: 11_800, tds: null });
 	});
+
+	it('shows a dash for the accounts until the day is read, then their figures', async () => {
+		const { c, page, settle } = await open();
+		const figures = () =>
+			[...page.querySelectorAll('.modal-body li')].map((line) => line.textContent ?? '').join(' ');
+		expect(figures()).toContain('₹11,800');
+		c.choices.set(null);
+		await settle();
+		expect([figures().includes('₹'), figures().includes('—')]).toEqual([false, true]);
+	});
+
+	it('names the supplier’s own number on a phone’s card only when the paper has one', async () => {
+		const { c, page, settle } = await open();
+		const card = () => (page.querySelector('.d-md-none small')?.textContent ?? '').replace(/\s+/g, ' ').trim();
+		expect(card()).toMatch(/^RT\/1 · \S/);
+		c.shares.update((all) => ({ ...all, bills: all.bills.map((row) => ({ ...row, sub: '' })) }));
+		await settle();
+		expect(card()).toMatch(/^[^·\s]/);
+		expect(card()).not.toContain('·');
+	});
 });

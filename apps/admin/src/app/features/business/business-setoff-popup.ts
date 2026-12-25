@@ -111,11 +111,11 @@ export function oldestFirst(rows: readonly SetOffShareRow[], totalINR: number): 
 					<ul class="list-unstyled small mb-0">
 						<li class="d-flex justify-content-between border-bottom py-1">
 							<span class="text-muted">{{ 'biz_setoff_they_owe' | transloco }}</span>
-							<span>{{ owesUs() | rupees }}</span>
+							<span>{{ readINR(owesUs()) }}</span>
 						</li>
 						<li class="d-flex justify-content-between py-1">
 							<span class="text-muted">{{ 'biz_setoff_we_owe' | transloco }}</span>
-							<span>{{ weOwe() | rupees }}</span>
+							<span>{{ readINR(weOwe()) }}</span>
 						</li>
 						@if (choices()?.advanceINR; as advance) {
 							<li class="text-muted">
@@ -130,7 +130,7 @@ export function oldestFirst(rows: readonly SetOffShareRow[], totalINR: number): 
 						role="status"
 					>
 						<i class="ri-scales-3-line mt-1"></i>
-						<div>{{ 'biz_setoff_at_most' | transloco: { amount: (limit() | rupees) } }}</div>
+						<div>{{ 'biz_setoff_at_most' | transloco: { amount: readINR(limit()) } }}</div>
 					</div>
 				</div>
 			</div>
@@ -308,8 +308,8 @@ export function oldestFirst(rows: readonly SetOffShareRow[], totalINR: number): 
 								<div class="mb-2">
 									<h6 class="mb-0">{{ row.number }}</h6>
 									<small class="text-muted">
-										{{ row.sub }} ·
-										{{
+										{{ row.sub ? row.sub + ' · ' : ''
+										}}{{
 											'biz_setoff_card_open'
 												| transloco: { amount: (row.leftINR | rupees), day: day(row.dueOn) }
 										}}
@@ -345,9 +345,7 @@ export function oldestFirst(rows: readonly SetOffShareRow[], totalINR: number): 
 				</li>
 				<li class="mb-1">
 					<span class="text-muted">{{ 'biz_setoff_result' | transloco }}:</span>
-					{{
-						'biz_setoff_result_line' | transloco: { us: (afterUs() | rupees), them: (afterThem() | rupees) }
-					}}
+					{{ 'biz_setoff_result_line' | transloco: { us: readINR(afterUs()), them: readINR(afterThem()) } }}
 				</li>
 				<li class="mb-1">
 					<span class="text-muted">GST:</span>
@@ -547,6 +545,11 @@ export class BusinessSetOffPopup {
 			...all,
 			[key]: all[key].map((row, at) => (at === index ? { ...row, amount: value } : row)),
 		}));
+	}
+
+	/** A figure of the two accounts; a dash until they are read, never a nought that isn't so. */
+	readINR(value: number): string {
+		return this.loaded() ? rupees(value) : '—';
 	}
 
 	shareLabel(row: SetOffShareRow): string {

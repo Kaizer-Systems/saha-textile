@@ -242,8 +242,8 @@
 								@for (row of supplierSummary.data()?.statement ?? []; track row.documentId + row.kind +
 								$index; let last = $last) {
 								<tr>
-									<td>{{ row.date | shortDate }}</td>
-									<td>
+									<td class="text-nowrap">{{ row.date | shortDate }}</td>
+									<td class="text-nowrap">
 										@if (statementLink(row, b.id); as target) {
 										<a [routerLink]="target">{{ row.documentNumber }}</a>
 										} @else { {{ row.documentNumber }} }
@@ -287,7 +287,7 @@
 							<tbody>
 								@for (row of supplierEntries(); track row.id) {
 								<tr>
-									<td>{{ day(row.at) }}</td>
+									<td class="text-nowrap">{{ day(row.at) }}</td>
 									<td>
 										<b>{{ documentWords(row) }}</b>
 									</td>
@@ -311,7 +311,7 @@
 							<tbody>
 								@for (row of activity(); track row.id) {
 								<tr>
-									<td>{{ day(row.at) }}</td>
+									<td class="text-nowrap">{{ day(row.at) }}</td>
 									<td>{{ row.sideKey | transloco }}</td>
 									<td>{{ documentWords(row) }}</td>
 									<td class="text-end">{{ row.amountINR | rupees }}</td>

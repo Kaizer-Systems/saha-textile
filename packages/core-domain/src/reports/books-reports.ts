@@ -245,6 +245,8 @@ export const BOOKS_AUDIT_PREFIXES: readonly string[] = [
 	'accounts.',
 	'accounts_template.',
 	'bank.',
+	// A set-off between a business's two accounts, its undo and the agreement it is made under.
+	'business.setoff',
 	'cash.',
 	'counter.',
 	'creditNote.',

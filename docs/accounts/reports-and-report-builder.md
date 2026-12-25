@@ -253,7 +253,7 @@ The day can be any day up to today, so a year-end schedule can be printed after 
 
 ## The audit report
 
-Accounts › Reports › **Audit report** lists every change across the books in a period, newest first, with who made it. It needs `accounts.lock`. A change is the books' when its action starts with one of the prefixes in `BOOKS_AUDIT_PREFIXES`: accounts, accounts templates, banks, cash, the counter, credit and debit notes, document locks, e-documents, GST, payment vouchers, purchases, refund vouchers, returns, self-invoices, settlements, stock and transfers.
+Accounts › Reports › **Audit report** lists every change across the books in a period, newest first, with who made it. It needs `accounts.lock`. A change is the books' when its action starts with one of the prefixes in `BOOKS_AUDIT_PREFIXES`: accounts, accounts templates, banks, set-offs between a business's two accounts, cash, the counter, credit and debit notes, document locks, e-documents, GST, payment vouchers, purchases, refund vouchers, returns, self-invoices, settlements, stock and transfers.
 
 The chips narrow the list, each with its count:
 

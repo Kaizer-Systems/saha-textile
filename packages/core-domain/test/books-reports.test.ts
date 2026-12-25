@@ -332,6 +332,7 @@ describe('which changes are the books’', () => {
 			'accounts.',
 			'accounts_template.',
 			'bank.',
+			'business.setoff',
 			'cash.',
 			'counter.',
 			'creditNote.',
@@ -353,7 +354,8 @@ describe('which changes are the books’', () => {
 	it('takes an action by the start of its name, never an area that only begins the same', () => {
 		expect(isBooksAudit({ action: 'purchase.entry.void' })).toBe(true);
 		expect(isBooksAudit({ action: 'document.lock.unlock' })).toBe(true);
-		expect(isBooksAudit({ action: 'business.setoff_reversed' })).toBe(false);
+		expect(isBooksAudit({ action: 'business.setoff_reversed' })).toBe(true);
+		expect(isBooksAudit({ action: 'business.standing' })).toBe(false);
 		expect(isBooksAudit({ action: 'purchases.export' })).toBe(false);
 		expect(isBooksAudit({ action: 'accounts' })).toBe(false);
 		expect(isBooksAudit({ action: 'document.print' })).toBe(false);

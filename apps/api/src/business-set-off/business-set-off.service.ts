@@ -358,6 +358,7 @@ export class BusinessSetOffService {
 				amountINR: input.amountINR,
 				tdsINR,
 				number: (rows as [LedgerEntry])[0].documentNumber,
+				date: on,
 			});
 		return rows;
 	}
@@ -418,7 +419,7 @@ export class BusinessSetOffService {
 			documentId,
 			number: (entries as [LedgerEntry])[0].documentNumber,
 			reason: write.reason,
-			on,
+			date: on,
 		});
 		return entries;
 	}

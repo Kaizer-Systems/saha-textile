@@ -134,6 +134,9 @@ describe.runIf(hasMongoEnv())('orders build persistence (rs0)', () => {
 
 	beforeAll(async () => {
 		await connectMongo();
+		// The unique keys these tests rely on are there whichever suite ran first.
+		for (const model of [OrderModel, PaymentRequestModel, PriceZoneModel, CouponModel, CouponUseModel])
+			await model.createIndexes();
 	});
 
 	afterAll(async () => {
@@ -297,7 +300,8 @@ describe.runIf(hasMongoEnv())('orders build persistence (rs0)', () => {
 			PaymentRequest.parse({
 				id: `${P}qq${n}`,
 				orderId: `${P}a`,
-				number: `ST-1/Q${n}`,
+				// Request 1 of this order is another test's: an order's request numbers are given once.
+				number: `ST-1/Q${n + 1}`,
 				gateway: 'paypal',
 				currency: 'GBP',
 				amount: 10,

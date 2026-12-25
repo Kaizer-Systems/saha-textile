@@ -2106,7 +2106,10 @@ export class MongoStockReadRepository implements StockReadRepository {
 			items,
 			total: n(result?.total),
 			counts: { low: n(result?.low), out: n(result?.out), held: n(result?.held), older180: n(result?.older) },
-			sold: (result?.sold ?? []).map((row) => ({ variantId: row._id, metre: row.metre })),
+			sold: (result as { sold: Array<{ _id: string; metre: boolean }> }).sold.map((row) => ({
+				variantId: row._id,
+				metre: row.metre,
+			})),
 		};
 	}
 

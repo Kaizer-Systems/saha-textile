@@ -104,11 +104,15 @@ export function meanwhile(
 	else spy.mockImplementationOnce(queryBesideAnother);
 }
 
-/** The server refuses the next query a model runs with one of its methods, with this error code. */
+/** The server refuses the next query or insert a model runs with one of its methods, with this error code. */
 export function refuseNext(model: unknown, method: string, code: number, message = 'refused by the server'): void {
 	const target = model as Record<string, (...args: unknown[]) => unknown>;
-	const query: Record<string, () => unknown> = {
-		exec: () => Promise.reject(Object.assign(new Error(message), { code })),
+	const refusal = () => Promise.reject<unknown>(Object.assign(new Error(message), { code }));
+	// Awaited as it is (`create`), or built up and run (`find … exec`).
+	const query: Record<string, unknown> = {
+		exec: refusal,
+		then: (done: never, failed: never) => refusal().then(done, failed),
+		catch: (failed: never) => refusal().catch(failed),
 	};
 	for (const step of ['select', 'sort', 'limit', 'session', 'lean']) query[step] = () => query;
 	vi.spyOn(target, method).mockImplementationOnce(() => query);

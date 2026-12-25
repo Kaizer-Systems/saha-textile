@@ -84,6 +84,11 @@ async function open(answer: SmallSupplierDues | 'fails') {
 }
 
 describe('Unpaid to small suppliers', () => {
+	it('lists nothing while the report can’t be read', async () => {
+		const { page } = await open('fails');
+		expect(page.table().data).toEqual([]);
+	});
+
 	it('totals what is past its day apart from what is not, with the income-tax section', async () => {
 		const { text, page, smallSupplierDues } = await open(report({ totals: { lateINR: 20_000, withinINR: 500 } }));
 		expect(smallSupplierDues).toHaveBeenCalledWith(page.year());

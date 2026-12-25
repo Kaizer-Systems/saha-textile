@@ -16,6 +16,8 @@ describe('a books refusal in words (AP2)', () => {
 		});
 		expect(booksRefusalKey('voucher_problem:role_ambiguous:cash')?.key).toBe('books_role_ambiguous');
 		expect(booksRefusalKey('voucher_problem:period_locked')?.key).toBe('accounts_problem_period_locked');
+		for (const code of ['payment_choose_bank_ledger', 'payment_needs_a_bank_ledger', 'payment_needs_a_cash_ledger'])
+			expect(booksRefusalKey(code)).toEqual({ key: `books_${code}`, params: {} });
 		expect(booksRefusalKey('money_lands_not_set:elsewhere')).toBeNull();
 		// Revisions 9 and 11: Settings › Payment methods' own words.
 		expect(booksRefusalKey('payment_place_not_yours')).toEqual({

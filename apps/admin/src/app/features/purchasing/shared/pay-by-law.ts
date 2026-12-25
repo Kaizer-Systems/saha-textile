@@ -91,12 +91,15 @@ export class PayByLawNotice {
 	readonly owed = input(false);
 	readonly looks = LOOKS;
 
-	readonly query = injectQuery(() => ({
-		queryKey: [...PURCHASING_KEYS.suppliers, 'pay-by-law', this.supplierId()],
-		queryFn: () => firstValueFrom(this.gateway.payByLaw(this.supplierId() ?? '')),
-		enabled: !!this.supplierId(),
-		retry: false,
-	}));
+	readonly query = injectQuery(() => {
+		const id = this.supplierId();
+		return {
+			queryKey: [...PURCHASING_KEYS.suppliers, 'pay-by-law', id],
+			queryFn: () => firstValueFrom(this.gateway.payByLaw(String(id))),
+			enabled: !!id,
+			retry: false,
+		};
+	});
 	private readonly papers = computed(() => this.query.data()?.papers ?? []);
 	readonly late = computed(() => this.papers().filter((paper) => paper.state === 'late'));
 	/** The bill asked about, or the supplier's first due: the API sends them in the order of their last days. */

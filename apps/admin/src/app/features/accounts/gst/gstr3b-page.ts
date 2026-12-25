@@ -226,11 +226,14 @@ export class Gstr3bPage {
 	readonly changeReason = signal('');
 	/** Audit C-16: why credit is taken back (4B), or was (4D1): it decides the row of 4B. */
 	readonly changeGround = signal('');
-	readonly grounds = injectQuery(() => ({
-		queryKey: GST_KEYS.grounds(this.draft.data()?.month ?? ''),
-		queryFn: () => firstValueFrom(this.gateway.grounds(this.draft.data()?.month ?? '')),
-		enabled: this.open() && !!this.draft.data(),
-	}));
+	readonly grounds = injectQuery(() => {
+		const month = this.draft.data()?.month ?? '';
+		return {
+			queryKey: GST_KEYS.grounds(month),
+			queryFn: () => firstValueFrom(this.gateway.grounds(month)),
+			enabled: this.open() && !!this.draft.data(),
+		};
+	});
 	readonly needsGround = computed(() => this.changeTable() === '4B' || this.changeTable() === '4D1');
 	/** The grounds to choose from; only credit taken back in 4B(2) can be claimed again. */
 	readonly groundOptions = computed<Select2Data>(() =>

@@ -8,7 +8,7 @@ import type {
 	AuditLog,
 	SignInRefusal,
 } from '@saha-textile/contracts';
-import { AUTH_RATE_LIMIT_POLICY, type AuditLogRepository } from '@saha-textile/core-domain';
+import type { AuditLogRepository } from '@saha-textile/core-domain';
 
 import { AUDIT_LOG_REPOSITORY } from '../infra/tokens';
 import { AuthService } from './auth.service';
@@ -16,7 +16,7 @@ import { labelFromUserAgent } from './device-label';
 import { passwordBudget, type PasswordTry } from './known-device';
 import { assertPasswordAcceptable } from './password-policy';
 import { assertPinAcceptable } from './pin-policy';
-import { tooManyRequests } from './rate-limit-response';
+import { triesSpent } from './rate-limit-response';
 import { SessionService } from './session.service';
 
 /**
@@ -188,11 +188,7 @@ export class AdminSecurityService {
 		if (!(await this.auth.reserveRateLimitAttempt(budget.action, budget.identifier))) {
 			if (await this.auth.firstRefusalOf(`password:${budget.identifier}`))
 				await this.recordRefusal(userId, 'too_many_attempts', by);
-			throw tooManyRequests({
-				allowed: false,
-				scope: 'identifier',
-				retryAfterSeconds: AUTH_RATE_LIMIT_POLICY[budget.action].identifier?.windowSeconds ?? 0,
-			});
+			throw triesSpent();
 		}
 		const user = await this.auth.adminAuthRepository.findAuthStateById(userId);
 		if (!user || !(await this.auth.verifyPassword(user, currentPassword))) {

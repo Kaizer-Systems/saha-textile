@@ -60,7 +60,7 @@ import {
 } from '../infra/tokens';
 import { domainRefusal } from './domain-refusal';
 import { assertPasswordAcceptable } from './password-policy';
-import { tooManyRequests } from './rate-limit-response';
+import { triesSpent } from './rate-limit-response';
 
 /**
  * How long an account link's row is kept after it stops working (consent brief, 23 Dec 2026): long enough for a late tap
@@ -741,10 +741,8 @@ export class AuthService {
 		// The link proves the mailbox it was sent to. Once the account's email is another one, whoever reads the
 		// old mailbox may not set its password.
 		if (consumed.sentTo) {
-			const holder =
-				consumed.audience === 'admin'
-					? await this.adminAuth.findAuthStateById(consumed.userId)
-					: await this.customerAuth.findAuthStateById(consumed.userId);
+			const accounts = consumed.audience === 'admin' ? this.adminAuth : this.customerAuth;
+			const holder = await accounts.findAuthStateById(consumed.userId);
 			if (!holder?.email || this.normalizeEmail(holder.email) !== consumed.sentTo) return null;
 		}
 
@@ -991,11 +989,7 @@ export class AuthService {
 		if (!(await this.reserveRateLimitAttempt('step_up', customerId))) {
 			if (await this.firstRefusalOf(`step-up:${customerId}`))
 				await this.recordStepUpRefusal(customerId, 'too_many_attempts');
-			throw tooManyRequests({
-				allowed: false,
-				scope: 'identifier',
-				retryAfterSeconds: AUTH_RATE_LIMIT_POLICY.step_up.identifier?.windowSeconds ?? 0,
-			});
+			throw triesSpent();
 		}
 		const proved = usesPassword
 			? await this.verifyPassword(state, proof.password as string)

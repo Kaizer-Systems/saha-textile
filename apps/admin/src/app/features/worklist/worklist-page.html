@@ -62,17 +62,17 @@
 	<!-- Payfix (REQUEST-24): columns sized to what they hold; the row's actions as three icons in one row. -->
 	<div class="table-responsive datatable-wrapper border-table">
 		<table
-			class="all-package theme-table no-footer table-fit table"
+			class="all-package theme-table no-footer table"
 			id="wl_table"
 		>
 			<thead>
 				<tr>
-					<th>{{ 'wl_col_needs' | transloco }}</th>
-					<th>{{ 'wl_col_from' | transloco }}</th>
-					<th>{{ 'wl_col_what' | transloco }}</th>
-					<th>{{ 'wl_col_asked_by' | transloco }}</th>
-					<th>{{ 'wl_col_since' | transloco }}</th>
-					<th>{{ 'actions' | transloco }}</th>
+					<th class="holds-text">{{ 'wl_col_needs' | transloco }}</th>
+					<th class="holds-text">{{ 'wl_col_from' | transloco }}</th>
+					<th class="holds-text">{{ 'wl_col_what' | transloco }}</th>
+					<th class="holds-person">{{ 'wl_col_asked_by' | transloco }}</th>
+					<th class="holds-moment">{{ 'wl_col_since' | transloco }}</th>
+					<th class="holds-actions">{{ 'actions' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -90,7 +90,14 @@
 					theme makes every span a box of its own, which drops the space at its end. -->
 					<!-- prettier-ignore -->
 					<td class="text-wrap">@for (part of unbroken(what(r)); track $index) {<span class="d-inline" [class.text-nowrap]="part.whole">{{ part.text }}</span>}</td>
-					<td class="text-nowrap">{{ askedBy(r) }}</td>
+					<td class="text-nowrap">
+						<span
+							class="name-lines"
+							[title]="askedBy(r)"
+						>
+							{{ askedBy(r) }}
+						</span>
+					</td>
 					<td class="text-nowrap">{{ when(r.since) }}</td>
 					<td>
 						<ul>

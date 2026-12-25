@@ -374,16 +374,23 @@
 									<table class="all-package theme-table no-footer table">
 										<thead>
 											<tr>
-												<th>{{ 'product' | transloco }}</th>
-												<th>{{ 'event_came_from' | transloco }}</th>
-												<th>{{ 'event_readiness' | transloco }}</th>
-												<th>{{ 'event_goes_live' | transloco }}</th>
+												<th class="holds-name">{{ 'product' | transloco }}</th>
+												<th class="holds-label">{{ 'event_came_from' | transloco }}</th>
+												<th class="holds-pill">{{ 'event_readiness' | transloco }}</th>
+												<th class="holds-text">{{ 'event_goes_live' | transloco }}</th>
 											</tr>
 										</thead>
 										<tbody>
 											@for (item of data.items; track item.productId) {
 											<tr>
-												<td class="text-start">{{ item.title }} · {{ item.sku }}</td>
+												<td class="text-start">
+													<span
+														class="name-lines"
+														[title]="item.title + ' · ' + item.sku"
+													>
+														{{ item.title }} · {{ item.sku }}
+													</span>
+												</td>
 												<td>
 													@if (item.tagId) { {{ tagName(item.tagId) }}
 													<small class="text-muted d-block">{{ 'tag' | transloco }}</small>
@@ -525,11 +532,31 @@
 									>
 										<thead>
 											<tr>
-												<th class="text-start">{{ 'event_applies_to' | transloco }}</th>
-												<th [style.width.px]="190">{{ 'event_rule' | transloco }}</th>
-												<th [style.width.px]="190">{{ 'event_value' | transloco }}</th>
-												<th [style.width.px]="170">{{ 'event_exceptions' | transloco }}</th>
-												<th [style.width.px]="64"></th>
+												<th class="holds-label text-start">
+													{{ 'event_applies_to' | transloco }}
+												</th>
+												<th
+													class="holds-choice"
+													[style.width.px]="190"
+												>
+													{{ 'event_rule' | transloco }}
+												</th>
+												<th
+													class="holds-entry"
+													[style.width.px]="190"
+												>
+													{{ 'event_value' | transloco }}
+												</th>
+												<th
+													class="holds-text"
+													[style.width.px]="170"
+												>
+													{{ 'event_exceptions' | transloco }}
+												</th>
+												<th
+													class="holds-actions"
+													[style.width.px]="64"
+												></th>
 											</tr>
 										</thead>
 										<tbody>
@@ -761,17 +788,24 @@
 									<table class="all-package theme-table no-footer table">
 										<thead>
 											<tr>
-												<th class="text-start">{{ 'product' | transloco }}</th>
-												<th>SKU</th>
-												<th>{{ 'event_normal_price' | transloco }}</th>
-												<th>{{ 'event_sale_price' | transloco }}</th>
-												<th>{{ 'event_rule_from' | transloco }}</th>
+												<th class="holds-name text-start">{{ 'product' | transloco }}</th>
+												<th class="holds-number">SKU</th>
+												<th class="holds-money">{{ 'event_normal_price' | transloco }}</th>
+												<th class="holds-money">{{ 'event_sale_price' | transloco }}</th>
+												<th class="holds-label">{{ 'event_rule_from' | transloco }}</th>
 											</tr>
 										</thead>
 										<tbody>
 											@for (row of data.prices; track row.sku) {
 											<tr>
-												<td class="text-start">{{ row.productTitle }}</td>
+												<td class="text-start">
+													<span
+														class="name-lines"
+														[title]="row.productTitle"
+													>
+														{{ row.productTitle }}
+													</span>
+												</td>
 												<td>{{ row.sku }}</td>
 												<td>₹ {{ row.normalINR }}</td>
 												<td>
@@ -851,20 +885,25 @@
 									<table class="all-package theme-table no-footer table">
 										<thead>
 											<tr>
-												<th class="text-start">{{ 'product' | transloco }}</th>
-												<th>SKU</th>
-												<th>{{ 'event_normal_price' | transloco }}</th>
-												<th>{{ 'event_sale_price' | transloco }}</th>
-												<th>{{ 'event_units_sold' | transloco }}</th>
-												<th>{{ 'event_revenue' | transloco }}</th>
-												<th>{{ 'event_discount_given' | transloco }}</th>
+												<th class="holds-name text-start">{{ 'product' | transloco }}</th>
+												<th class="holds-number">SKU</th>
+												<th class="holds-money">{{ 'event_normal_price' | transloco }}</th>
+												<th class="holds-money">{{ 'event_sale_price' | transloco }}</th>
+												<th class="holds-count">{{ 'event_units_sold' | transloco }}</th>
+												<th class="holds-money">{{ 'event_revenue' | transloco }}</th>
+												<th class="holds-money">{{ 'event_discount_given' | transloco }}</th>
 											</tr>
 										</thead>
 										<tbody>
 											@for (row of record.rows; track row.productId + row.sku) {
 											<tr>
 												<td class="text-start">
-													{{ row.productTitle || productName(row.productId) }}
+													<span
+														class="name-lines"
+														[title]="row.productTitle || productName(row.productId)"
+													>
+														{{ row.productTitle || productName(row.productId) }}
+													</span>
 												</td>
 												<td>{{ row.sku }}</td>
 												<td>₹ {{ row.normalINR }}</td>
@@ -977,17 +1016,24 @@
 			<table class="all-package theme-table no-footer table">
 				<thead>
 					<tr>
-						<th class="text-start">{{ 'product' | transloco }}</th>
-						<th>{{ 'event_in_sale' | transloco }}</th>
-						<th>{{ 'event_rule' | transloco }}</th>
-						<th>{{ 'event_value' | transloco }}</th>
+						<th class="holds-name text-start">{{ 'product' | transloco }}</th>
+						<th class="holds-text">{{ 'event_in_sale' | transloco }}</th>
+						<th class="holds-text">{{ 'event_rule' | transloco }}</th>
+						<th class="holds-choice">{{ 'event_value' | transloco }}</th>
 					</tr>
 				</thead>
 				<tbody>
 					@for (product of state.products.products; track product.productId) { @let row =
 					exception(product.productId);
 					<tr>
-						<td class="text-start">{{ product.title }} · {{ product.sku }}</td>
+						<td class="text-start">
+							<span
+								class="name-lines"
+								[title]="product.title + ' · ' + product.sku"
+							>
+								{{ product.title }} · {{ product.sku }}
+							</span>
+						</td>
 						<td>
 							<div class="form-check form-switch ps-0">
 								<label class="switch">

@@ -19,12 +19,27 @@
 		>
 			<thead>
 				<tr>
-					<th>{{ 'pb_col_page' | transloco }}</th>
-					<th>{{ 'pb_col_address' | transloco }}</th>
-					<th style="min-width: 190px">{{ 'pb_col_showing' | transloco }}</th>
-					<th style="min-width: 210px">{{ 'pb_col_arrange' | transloco }}</th>
-					<th style="min-width: 210px">{{ 'pb_col_status' | transloco }}</th>
-					<th>{{ 'pb_col_action' | transloco }}</th>
+					<th class="holds-name">{{ 'pb_col_page' | transloco }}</th>
+					<th class="holds-text">{{ 'pb_col_address' | transloco }}</th>
+					<th
+						class="holds-pill"
+						style="min-width: 190px"
+					>
+						{{ 'pb_col_showing' | transloco }}
+					</th>
+					<th
+						class="holds-text"
+						style="min-width: 210px"
+					>
+						{{ 'pb_col_arrange' | transloco }}
+					</th>
+					<th
+						class="holds-pill"
+						style="min-width: 210px"
+					>
+						{{ 'pb_col_status' | transloco }}
+					</th>
+					<th class="holds-actions">{{ 'pb_col_action' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -107,11 +122,11 @@
 		>
 			<thead>
 				<tr>
-					<th>{{ 'pb_col_from' | transloco }}</th>
-					<th>{{ 'pb_col_until' | transloco }}</th>
-					<th>{{ 'pb_col_page' | transloco }}</th>
-					<th>{{ 'pb_col_layout' | transloco }}</th>
-					<th>{{ 'pb_col_status' | transloco }}</th>
+					<th class="holds-moment">{{ 'pb_col_from' | transloco }}</th>
+					<th class="holds-moment">{{ 'pb_col_until' | transloco }}</th>
+					<th class="holds-name">{{ 'pb_col_page' | transloco }}</th>
+					<th class="holds-name">{{ 'pb_col_layout' | transloco }}</th>
+					<th class="holds-pill">{{ 'pb_col_status' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -124,7 +139,14 @@
 							{{ 'pb_page_' + row.pageType | transloco }}
 						</a>
 					</td>
-					<td><strong>{{ row.layoutName }}</strong></td>
+					<td>
+						<strong
+							class="name-lines"
+							[title]="row.layoutName"
+						>
+							{{ row.layoutName }}
+						</strong>
+					</td>
 					<td>
 						@if (row.state === 'showing') {
 						<span class="badge bg-success">{{ 'pb_status_live' | transloco }}</span>

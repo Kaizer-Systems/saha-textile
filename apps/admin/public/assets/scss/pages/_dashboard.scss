@@ -211,15 +211,42 @@ app-dashboard .progress {
 	background-color: var(--ins-grid);
 }
 
-// da-scroll (19 Dec 2026): from 1200 px the home page's tables share half a row, so their columns take only the room
-// they need (the lists elsewhere keep 170 px a column); no side scroll under Recent orders or Top selling. A narrower
-// screen gives each table the whole row and keeps the usual columns.
+// da-scroll: from 1200 px the home page's tables share half a row, so their columns stand closer and their words are a
+// size smaller; no side scroll under Recent orders or Top selling. A narrower screen gives each table the whole row.
 @media (min-width: 1200px) {
-	app-dashboard .all-package thead tr th {
-		min-width: 0;
-		width: auto;
-		padding-left: 10px !important;
-		padding-right: 10px !important;
+	app-dashboard .all-package.theme-table {
+		thead tr th,
+		tbody tr td {
+			padding-left: 3px !important;
+			padding-right: 3px !important;
+			font-size: 13px;
+			letter-spacing: 0;
+		}
+
+		tbody tr td [class*='status-'] span {
+			letter-spacing: 0;
+		}
+
+		.holds-date,
+		.holds-person,
+		.holds-actions {
+			min-width: 48px;
+		}
+	}
+
+	app-dashboard .top-selling-table {
+		td {
+			padding: 10px 5px;
+		}
+
+		h5,
+		h6 {
+			letter-spacing: 0;
+		}
+
+		h5 {
+			font-size: 14px;
+		}
 	}
 }
 
@@ -244,8 +271,8 @@ app-dashboard .progress {
 		display: flex;
 		align-items: center;
 		gap: 10px;
-		// da-scroll (19 Dec 2026): half the row is enough for the name beside Avg. price, Pieces, Stock and Amount.
-		min-width: 160px;
+		// da-scroll: half the row is enough for the name beside Avg. price, Pieces, Stock and Amount.
+		min-width: 170px;
 		img {
 			width: 60px;
 			height: 60px;

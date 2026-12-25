@@ -206,7 +206,7 @@ A payment on an order is posted by Record payment and Mark received on the order
 Tax deducted at source has its own page, [TDS](./tds.md). In the ledger it shows as two ledgers:
 
 - **TDS payable** (role `tds_payable`) is credited when a payment to a supplier, a self-invoice's payment or a payroll run deducts tax, and debited when a challan pays it. Accounts › TDS payable lists it by month and section with its due day.
-- **TDS receivable** (role `tds_receivable`, made at first use under Loans and advances) is debited when a business customer deducts tax from what it pays. The receipt settles the customer's orders by the money and the tax together.
+- **TDS receivable** (role `tds_receivable`, made at first use under Loans and advances) is debited when a business customer deducts tax from what it pays. The receipt, or the set-off, settles the customer's orders by the money and the tax together.
 
 The sections, rates, limits and due days are dated rule data ([Tax rule sets](./tax-rule-sets.md)), read by the day of the payment. What the TDS screens leave out is listed under [Limitations](./tds.md#limitations) on that page.
 

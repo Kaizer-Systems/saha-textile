@@ -322,9 +322,21 @@ The receipt then settles the customer's orders by the money received and the TDS
 
 TDS receivable (role `tds_receivable`, under Loans and advances) is made at first use. The deduction is saved in `tdsReceivables` in the receipt's transaction, with the customer, the section, the amount and the receipt.
 
+### In a set-off
+
+**Record a set-off** has the same box. The customer's orders are settled by the set-off and the TDS together, in the set-off's one journal voucher. For ₹50,000 set off with ₹900 kept back:
+
+| Ledger         | Debit   | Credit  |
+| -------------- | ------- | ------- |
+| Suppliers      | ₹50,000 |         |
+| TDS receivable | ₹900    |         |
+| Customers      |         | ₹50,900 |
+
+The row in `tdsReceivables` carries the set-off's JV number and day. Undoing the set-off marks it undone and gives the ₹50,900 back to the orders. TDS that we deduct from the same business can go in the same set-off ([Set-off](../admin/businesses-and-zones.md#set-off)).
+
 ### Deducted from us
 
-The third table on Accounts › **TDS payable**, **Deducted from us**, lists the chosen quarter's deductions by customers: date, customer, section, tax, the receipt, and a tick box **In 26AS** that reads "Shows in 26AS" or `Not yet`. A deduction the statement does not show is one to chase with the customer.
+The third table on Accounts › **TDS payable**, **Deducted from us**, lists the chosen quarter's deductions by customers: date, customer, section, tax, the receipt or set-off, and a tick box **In 26AS** that reads "Shows in 26AS" or `Not yet`. A deduction the statement does not show is one to chase with the customer.
 
 A deduction is ticked in two ways:
 

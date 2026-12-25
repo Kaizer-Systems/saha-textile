@@ -266,12 +266,18 @@ export class BusinessPage {
 		];
 		if (row.used) return orders.map((order) => `${order.orderNumber} ${rupees(order.amountINR)}`).join(', ');
 		if (row.kind !== 'setOff' || !row.setOff) return null;
-		const { bills, tdsINR } = row.setOff;
-		return this.transloco.translate(tdsINR ? 'biz_setoff_row_papers_tds' : 'biz_setoff_row_papers', {
+		const { bills, tdsINR, tdsDeducted } = row.setOff;
+		const settled = this.transloco.translate(tdsINR ? 'biz_setoff_row_papers_tds' : 'biz_setoff_row_papers', {
 			bills: bills.map((bill) => `${bill.number} ${rupees(bill.amountINR)}`).join(', '),
 			orders: orders.map((order) => `${order.orderNumber} ${rupees(order.amountINR)}`).join(', '),
 			tds: rupees(tdsINR),
 		});
+		if (!tdsDeducted) return settled;
+		const theirs = this.transloco.translate('biz_setoff_row_their_tds', {
+			amount: rupees(tdsDeducted.amountINR),
+			section: tdsDeducted.section,
+		});
+		return `${settled} · ${theirs}`;
 	}
 
 	/** Account money put on orders that can still be taken back off them. */

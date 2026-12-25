@@ -178,4 +178,25 @@ describe('a set-off with TDS, and then another day', () => {
 		expect(card()).toMatch(/^[^·\s]/);
 		expect(card()).not.toContain('·');
 	});
+
+	it('asks the TDS they deducted beside ours, with its section, and says what their orders are settled by', async () => {
+		const { c, page, settle, pick, recordSetOff } = await open();
+		await pick('both');
+		const typed = page.querySelector('#setoff_their_tds') as HTMLInputElement;
+		expect(page.textContent).not.toContain('biz_setoff_their_tds_help');
+		typed.value = '100';
+		typed.dispatchEvent(new Event('input'));
+		await settle();
+		expect(page.textContent).toContain('biz_setoff_their_tds_help');
+		const section = page.querySelector('#setoff_their_tds_section') as HTMLSelectElement;
+		expect([...section.options].map((option) => option.value)).toEqual(c.theirSections);
+		section.value = '194J';
+		section.dispatchEvent(new Event('change'));
+		await settle();
+		await c.save();
+		expect(recordSetOff.mock.calls[0]?.[1]).toMatchObject({
+			tds: { key: 'both' },
+			tdsDeducted: { amountINR: 100, section: '194J' },
+		});
+	});
 });

@@ -846,6 +846,10 @@ describe('business page (bz03, bz04, so04)', () => {
 			'biz_setoff_row_papers_tds(PE/1 ₹400, EB/2 ₹100|ST-7 ₹500|₹20)',
 		]);
 		expect([c.setOffPapers(ledgerRow({ kind: 'setOff' })), c.setOffPapers(ledgerRow())]).toEqual([null, null]);
+		const tdsDeducted = { amountINR: 9, section: '194Q' };
+		expect(
+			c.setOffPapers(ledgerRow({ kind: 'setOff', setOff: { ...PAPERS, tdsINR: 0, tdsDeducted } } as never)),
+		).toBe('biz_setoff_row_papers(PE/1 ₹400, EB/2 ₹100|ST-7 ₹500|₹0) · biz_setoff_row_their_tds(₹9|194Q)');
 		// An opening bill settled with it, and money on account put on orders.
 		const openings = [{ id: 'open_1', number: 'NT/118', amountINR: 250 }];
 		expect(c.setOffPapers(ledgerRow({ kind: 'setOff', setOff: { ...PAPERS, openings, tdsINR: 0 } } as never))).toBe(

@@ -130,6 +130,7 @@ describe('what a set-off settles', () => {
 			bills: [],
 			orders: [],
 			tds: null,
+			tdsDeducted: null,
 		});
 		expect(modal.close).toHaveBeenCalledWith(true);
 	});
@@ -336,5 +337,38 @@ describe('a set-off that is refused', () => {
 		};
 		expect(say('undo_in_future')).toBe('undo_problem_undo_in_future!');
 		expect(setOffProblem(transloco, new Error('down'))).toBe('ord_action_failed');
+	});
+
+	it('settles their orders by the TDS they deducted too: the most, both splits, what is left and what is sent', async () => {
+		const { c, gateway } = popup(() => of(choices({ bills: [bill('1', 9_000)], weOweINR: 9_000 })));
+		await c.start(business());
+		c.note.set('Agreed on call');
+		// They owe 7,000 and kept 140 back as TDS: 6,860 is the most to set off, and settles all 7,000.
+		c.setTheirTds('140');
+		expect([c.limit(), c.amount(), c.afterUs(), c.afterThem()]).toEqual([6_860, '6860', 0, 2_140]);
+		expect([amounts(c, 'orders'), amounts(c, 'bills')]).toEqual([['3000', '4000'], ['6860']]);
+		c.theirSection.set('194C');
+		await c.save();
+		expect(gateway.recordSetOff.mock.calls[0]?.[1]).toMatchObject({
+			amountINR: 6_860,
+			tds: null,
+			tdsDeducted: { amountINR: 140, section: '194C' },
+		});
+		// A typed amount that still fits stays; both sides' TDS settle beside it.
+		c.setAmount('1000');
+		c.setTheirTds('20');
+		c.pickTds({ key: 'x', baseINR: 1_000, amountINR: 10 } as never);
+		expect([c.amount(), amounts(c, 'orders'), amounts(c, 'bills')]).toEqual(['1000', ['1020', ''], ['1010']]);
+		c.setShare('orders', 0, '1000');
+		expect(c.splitProblem()).toBe('biz_setoff_split_orders_tds(₹1,000|₹1,020)');
+		c.setShare('orders', 0, '1020');
+		expect(c.canSave()).toBe(true);
+		c.setTheirTds('20.');
+		expect([c.theirTdsValue(), c.canSave()]).toEqual([0, false]);
+		c.setTheirTds('');
+		c.setShare('orders', 0, '1000');
+		expect(c.canSave()).toBe(true);
+		await c.save();
+		expect(gateway.recordSetOff.mock.calls[1]?.[1]).toMatchObject({ amountINR: 1_000, tdsDeducted: null });
 	});
 });

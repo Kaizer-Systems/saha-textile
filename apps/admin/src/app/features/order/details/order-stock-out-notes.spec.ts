@@ -532,12 +532,13 @@ describe('the "Make the tax invoice" pop-up (picture 2)', () => {
 		await gone.c.make();
 		expect(gone.notifier.showError).toHaveBeenCalledWith('sn_changed');
 		expect(gone.modal.dismiss).toHaveBeenCalled();
-		// It can't be read again: nothing is invoiced on a guess.
+		// It can't be read again: the pop-up stays and says so, and nothing is invoiced on a guess.
 		const down = popup(stale);
 		down.http.get.mockReturnValue(throwError(() => new Error('down')) as never);
 		down.c.start(detail(), checked);
 		await down.c.make();
-		expect([down.http.post.mock.calls.length, down.modal.dismiss.mock.calls.length]).toEqual([1, 1]);
+		expect([down.http.post.mock.calls.length, down.modal.dismiss.mock.calls.length]).toEqual([1, 0]);
+		expect(down.c.error()?.message).toBe('ord_changed_unread');
 	});
 
 	it('goes back to "Hold it" when the order read again no longer offers the way chosen', async () => {

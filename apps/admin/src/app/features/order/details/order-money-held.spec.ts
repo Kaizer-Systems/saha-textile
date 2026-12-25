@@ -268,7 +268,7 @@ describe('the "Give back" pop-up', () => {
 		expect([c.walletAskable(), c.rowChoices(), c.ready()]).toEqual([false, {}, false]);
 	});
 
-	it('closes when the order can’t be read again after it changed: nothing is given back on a guess', async () => {
+	it('stays open and says so when the order can’t be read again after it changed: nothing is given back on a guess', async () => {
 		const { c, http, modal } = popup(
 			() => throwError(() => ({ error: { error: { issues: [{ code: 'order_changed' }] } } })),
 			undefined,
@@ -276,7 +276,8 @@ describe('the "Give back" pop-up', () => {
 		);
 		await c.start(detail({ payments: [pay('w1', 'wallet', 6300)] }), 'own');
 		await c.give();
-		expect([http.post.mock.calls.length, modal.dismiss.mock.calls.length, c.saving()]).toEqual([1, 1, false]);
+		expect([http.post.mock.calls.length, modal.dismiss.mock.calls.length, c.saving()]).toEqual([1, 0, false]);
+		expect(c.error()).toBe('ord_changed_unread');
 	});
 
 	it('gives the money back, one instruction per payment', async () => {

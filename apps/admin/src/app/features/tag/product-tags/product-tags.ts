@@ -88,7 +88,7 @@ export class ProductTags {
 		columns: [
 			{ title: 'No.', dataField: 'no', type: 'no' },
 			{ title: 'name', dataField: 'name', sortable: true, sort_direction: 'desc' },
-			{ title: 'products', dataField: 'productsText', action: 'products' },
+			{ title: 'products', dataField: 'productsText', action: 'products', width: 130 },
 			{ title: 'tag_used_in', dataField: 'usedIn' },
 			{
 				title: 'created_at',

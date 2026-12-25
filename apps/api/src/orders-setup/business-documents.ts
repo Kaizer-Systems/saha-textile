@@ -1,5 +1,5 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import type { BusinessRepository, LedgerRepository } from '@saha-textile/core-domain';
+import { type BusinessRepository, type LedgerRepository, payableSetOffRows } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
 import { DocumentFormatsService } from '../documents/document-formats.service';
@@ -25,7 +25,9 @@ export class BusinessDocuments {
 				this.ledger.list(businessId, side, { page: 1, pageSize: PAGE }).then((page) => page.rows),
 			),
 		);
-		const entries = sides.flat().filter((row) => row.documentId === documentId);
+		// A set-off entered in the books keeps one row, on the customer account: its other side is read from it.
+		const setOffs = await this.ledger.setOffsOf([businessId]);
+		const entries = [...sides.flat(), ...payableSetOffRows(setOffs)].filter((row) => row.documentId === documentId);
 		// F-15: a receipt's TDS row shares its document; the receipt prints from the money received.
 		const first = entries.find((row) => row.kind !== 'tdsDeducted');
 		if (!first) throw new NotFoundException(codedRefusal('document_missing', 'No such document', 'documentId'));
@@ -47,7 +49,8 @@ export class BusinessDocuments {
 				id: first.documentId,
 				locationId: null,
 			});
-			const data = journalData(business, entries, seller);
+			const record = setOffs.find((row) => row.id === (first.reversalOf ?? first.id))?.setOff;
+			const data = journalData(business, entries, seller, record);
 			return { fileName: `journal-${number}.pdf`, data: await this.formats.renderActive('journal', data) };
 		}
 		throw new ConflictException(

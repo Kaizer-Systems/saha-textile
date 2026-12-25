@@ -25,6 +25,7 @@ source_of_truth:
     - apps/api/src/auth
     - apps/api/src/banks
     - apps/api/src/blog
+    - apps/api/src/business-set-off
     - apps/api/src/cart
     - apps/api/src/cash
     - apps/api/src/catalog
@@ -86,7 +87,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1360 routes in 56 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1361 routes in 56 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -968,6 +969,9 @@ Coupons, price zones, order settings and business accounts.
 | `GET`    | `/admin/businesses/:id/money-held`                          | `business.index`, `order.index` | A business account’s orders holding money for them                                                                                                    |
 | `POST`   | `/admin/businesses/:id/receipts/:receiptId/bounced`         | `order.payment`                 | Cheque bounced: a receipt on account whose money came and failed is turned round on the return day                                                    |
 | `POST`   | `/admin/businesses/:id/receipts/:receiptId/entered-wrongly` | `order.payment`                 | Receipt entered wrongly: a receipt on account that never happened is taken back whole                                                                 |
+| `GET`    | `/admin/businesses/:id/set-off-choices`                     | `business.settle`               | What a set-off on one day could settle: unpaid bills, invoiced orders, and the most it can come to                                                    |
+| `POST`   | `/admin/businesses/:id/set-offs`                            | `business.settle`               | Record a set-off (JV number): its entry, both accounts, and the bills and orders it settles                                                           |
+| `POST`   | `/admin/businesses/:id/set-offs/:documentId/reverse`        | `business.settle`               | Undo a set-off on a day, with its reason: a reversing entry, and every bill and order as before                                                       |
 | `GET`    | `/admin/coupons`                                            | `coupon.index`                  | Coupons, searched and filtered                                                                                                                        |
 | `GET`    | `/admin/coupons/:id`                                        | `coupon.index`                  | One coupon                                                                                                                                            |
 | `POST`   | `/admin/coupons`                                            | `coupon.create`                 | Save a new coupon from the builder                                                                                                                    |
@@ -999,9 +1003,7 @@ Coupons, price zones, order settings and business accounts.
 | `GET`    | `/admin/businesses/:id/ledger`                              | `business.index`                | One account (receivable or payable) with a running balance                                                                                            |
 | `GET`    | `/admin/businesses/:id/documents/:documentId/pdf`           | `business.index`                | A receipt (RC) or journal voucher (JV) of the account, on its document format                                                                         |
 | `POST`   | `/admin/businesses/:id/set-off-setting`                     | `business.settle`               | Set-off: never, or under a standing written agreement                                                                                                 |
-| `POST`   | `/admin/businesses/:id/set-offs`                            | `business.settle`               | Record a set-off (JV number) in both accounts                                                                                                         |
-| `POST`   | `/admin/businesses/:id/set-offs/:documentId/reverse`        | `business.settle`               | Reverse a set-off with its own reason (a reversing journal entry in both accounts)                                                                    |
-| `GET`    | `/admin/businesses/:id/balances`                            | `business.index`                | What they owe us, what we owe them (bills plus set-offs), and whether a set-off can be recorded                                                       |
+| `GET`    | `/admin/businesses/:id/balances`                            | `business.index`                | What they owe us, what we owe them on their bills, and whether set-off is switched on                                                                 |
 
 ## Admin returns and refund routes
 

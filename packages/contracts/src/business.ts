@@ -431,6 +431,10 @@ export type SetOffReverseWrite = z.infer<typeof SetOffReverseWrite>;
 export const SetOffLeftOut = z.enum(['currency', 'after_day']);
 export type SetOffLeftOut = z.infer<typeof SetOffLeftOut>;
 
+/** The day a set-off would be dated; today when left out. */
+export const SetOffChoicesQuery = z.object({ on: IsoDate.optional() });
+export type SetOffChoicesQuery = z.infer<typeof SetOffChoicesQuery>;
+
 /** What a set-off on one day could settle, both sides, oldest first (the pop-up's own reading). */
 export const SetOffChoices = z.object({
 	on: IsoDate,
@@ -460,7 +464,7 @@ export const SetOffChoices = z.object({
 		}),
 	),
 	/** Papers still unpaid that can't be set off, and why. */
-	leftOut: z.array(z.object({ number: z.string(), why: SetOffLeftOut })),
+	leftOut: z.array(z.object({ id: Id, number: z.string(), why: SetOffLeftOut })),
 	/** What the business's tax invoices still owe us, what we owe it on bills, and the advance it holds of ours. */
 	owesUsINR: z.number().nonnegative(),
 	weOweINR: z.number().nonnegative(),

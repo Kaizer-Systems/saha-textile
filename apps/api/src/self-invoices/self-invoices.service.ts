@@ -51,6 +51,8 @@ import {
 	selfInvoicePosting,
 	selfInvoiceProblems,
 	type SelfInvoiceRepository,
+	setOffStanding,
+	standingSetOffs,
 	selfInvoiceTax,
 	type SupplierRepository,
 	supplierPaymentPosting,
@@ -197,11 +199,12 @@ export class SelfInvoicesService {
 		return taxDayOf({ templates: this.templates, filings: this.filings }, invoice, paidOn);
 	}
 
-	/** The days a self-invoice's standing payments were made on, one left out when it is being cancelled. */
-	private async paidDays(id: string, without: string | null = null): Promise<string[]> {
-		return (await this.vouchers.forDocument('selfInvoice', id))
-			.filter((v) => v.status === 'paid' && v.id !== without)
-			.map((v) => v.date);
+	/** The days a self-invoice's standing payments and set-offs settled it on, one payment left out when it is being cancelled. */
+	private async paidDays(invoice: SelfInvoice, without: string | null = null): Promise<string[]> {
+		const paid = (await this.vouchers.forDocument('selfInvoice', invoice.id)).filter(
+			(v) => v.status === 'paid' && v.id !== without,
+		);
+		return [...paid.map((v) => v.date), ...standingSetOffs(invoice.businessSetOffs).map(({ on }) => on)];
 	}
 
 	/**
@@ -619,7 +622,7 @@ export class SelfInvoicesService {
 			const paidINR = roundMoney(invoice.paidINR + write.amountINR + tdsINR);
 			// Copied value: the day follows the payments in this same transaction, until the return holding it is filed.
 			const taxOn = await this.taxDay({ ...invoice, date: issuedOn, taxOn: invoice.taxOn ?? issuedOn }, [
-				...(await this.paidDays(invoice.id)),
+				...(await this.paidDays(invoice)),
 				write.paidOn,
 			]);
 			const saved = await this.saveOrConflict(
@@ -661,6 +664,7 @@ export class SelfInvoicesService {
 		);
 		return [
 			...(invoice.expenseBillId ? ['self_invoice_from_bill'] : []),
+			...(setOffStanding(invoice.businessSetOffs) ? ['self_invoice_set_off'] : []),
 			...selfInvoiceCancelProblems(invoice, { superAdmin, monthFiled }),
 		];
 	}
@@ -884,7 +888,7 @@ export class SelfInvoicesService {
 													date: invoice.date,
 													taxOn: invoice.taxOn ?? invoice.date,
 												},
-												await this.paidDays(invoice.id, id),
+												await this.paidDays(invoice, id),
 											),
 										}
 									: {}),

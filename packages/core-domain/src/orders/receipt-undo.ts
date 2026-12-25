@@ -29,17 +29,21 @@ type Undoable = Pick<OrderPayment, 'state' | 'method' | 'refundedINR' | 'refundC
  * - On the order page, only a payment a person typed in (UPI, bank transfer, cash on delivery, a card machine). A
  *   gateway's, a wallet's, a gift card's or a set-off's money never bounces this way, and a receipt's share of an
  *   order on account (`onAccount`) is taken back with its receipt, on the business's account.
+ * - A set-off's payment only with the set-off itself, on the business's page.
  */
 export function paymentUndoRefusal(
 	payment: Undoable,
-	from: 'order' | 'receipt',
+	from: 'order' | 'receipt' | 'setOff',
 ): 'payment_not_received' | 'payment_refunded' | 'payment_not_by_hand' | null {
 	if (payment.state === 'refunded' || payment.state === 'partRefunded') return 'payment_refunded';
 	if (payment.state !== 'received') return 'payment_not_received';
 	if (paise(payment.refundedINR ?? 0) > 0 || paise(payment.refundClaimedINR ?? 0) > 0) return 'payment_refunded';
-	const byHand = Object.hasOwn(TYPED_BY_HAND, payment.method);
-	if (from === 'order' ? !byHand : payment.method !== 'onAccount') return 'payment_not_by_hand';
-	return null;
+	const own = {
+		order: Object.hasOwn(TYPED_BY_HAND, payment.method),
+		receipt: payment.method === 'onAccount',
+		setOff: payment.method === 'setOff',
+	};
+	return own[from] ? null : 'payment_not_by_hand';
 }
 
 /** Why a bounce can't carry a day, or null: the bank's return day is never after today and never before the receipt. */

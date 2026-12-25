@@ -67,7 +67,7 @@ import { AtPlace, NotPlaceBound, PlaceNamed, WithinReach } from '../locations/pl
  * Who acts, and where they may act: the service checks each location's own part against it (the pieces a parcel
  * takes, a cancel of every location's part), which the route's place mark cannot know from the path alone.
  */
-const actorOf = (principal: AuthenticatedPrincipal | undefined): Actor => ({
+export const actorOf = (principal: AuthenticatedPrincipal | undefined): Actor => ({
 	id: principal?.userId ?? null,
 	name: null,
 	...(principal?.reach ? { act: principal.reach.act } : {}),

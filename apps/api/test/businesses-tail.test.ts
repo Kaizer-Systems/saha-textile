@@ -80,7 +80,10 @@ function setup(options: Setup = {}) {
 			list: async () => zones,
 		} as never,
 		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({ outer: false }) } as never,
-		{ issue: async (kind: string) => (kind === 'receipt' ? 'RC/26-27/000002' : 'JV/26-27/000003') } as never,
+		{
+			issue: async (paper: { money?: string }) =>
+				paper.money === 'businessAccount' ? 'RC/26-27/000002' : 'JV/26-27/000003',
+		} as never,
 	);
 	return { service, appended, current: () => stored };
 }
@@ -179,66 +182,5 @@ describe('businesses: the last cases', () => {
 			{ outer: true } as never,
 		);
 		expect(entry).toMatchObject({ amountINR: -100, by: 'system', documentNumber: 'RC/26-27/000002' });
-	});
-
-	it('reverses a set-off found on either side, booked by "system", and refuses one that does not exist', async () => {
-		const setOff = (id: string, side: string) => ({
-			id,
-			businessId: 'biz_1',
-			side,
-			kind: 'setOff',
-			amountINR: -500,
-			documentType: 'journal',
-			documentId: 'jv_1',
-			documentNumber: 'JV/26-27/000001',
-			note: null,
-			reversalOf: null,
-			agreement: null,
-			at: '2026-11-20T10:00:00.000Z',
-			by: 'adm',
-		});
-		const { service, appended } = setup({
-			stored: { id: 'biz_1' },
-			rows: { receivable: [setOff('led_r', 'receivable')], payable: [setOff('led_p', 'payable')] },
-		});
-		await expect(service.reverseSetOff('biz_1', 'jv_none', 'wrong', null)).rejects.toMatchObject({
-			response: { issues: [{ code: 'setoff_missing' }] },
-		});
-		await service.reverseSetOff('biz_1', 'jv_1', 'entered twice', null);
-		expect(appended.map((entry) => [entry['side'], entry['amountINR'], entry['by']])).toEqual([
-			['receivable', 500, 'system'],
-			['payable', 500, 'system'],
-		]);
-	});
-
-	it('records a one-off agreed set-off on the day it was agreed, booked by "system" without a name', async () => {
-		const { service, appended } = setup({ stored: { id: 'biz_1', setOff: { mode: 'never' } } });
-		Object.assign(service, {
-			setOffBooks: { enter: async () => undefined },
-			ledger: {
-				balance: async () => 1_000,
-				forDocument: async () => [],
-				append: async (entry: Record<string, unknown>) => {
-					appended.push(entry);
-					return entry;
-				},
-			},
-		});
-		await service.recordSetOff(
-			'biz_1',
-			{
-				requestKey: 'setoff-0000-0007',
-				amountINR: 400,
-				on: '2026-11-20',
-				note: 'Agreed by letter',
-				basis: { kind: 'oneOff', reference: 'Letter 7', signedOn: '2026-11-19', mediaId: 'med_7' },
-			} as never,
-			null,
-		);
-		expect(appended[0]).toMatchObject({
-			agreement: { reference: 'Letter 7', signedOn: '2026-11-19', mediaId: 'med_7' },
-			at: '2026-11-20T18:29:59.999Z',
-			by: 'system',
-		});
 	});
 });

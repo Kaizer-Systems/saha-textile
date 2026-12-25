@@ -125,7 +125,7 @@ describe('the entry in the books', () => {
 			),
 		).toEqual([
 			{ ledger: { role: 'creditors_control' }, locationId: 'loc_a', debitPaise: 10_006 },
-			{ ledger: { role: 'debtors' }, locationId: 'loc_a', creditPaise: 10_006 },
+			{ ledger: { role: 'debtors_control' }, locationId: 'loc_a', creditPaise: 10_006 },
 		]);
 	});
 
@@ -156,7 +156,7 @@ describe('the entry in the books', () => {
 		);
 		expect(small.filter((row) => row.locationId === 'loc_a').map((row) => row.ledger.role)).toEqual([
 			'creditors_control',
-			'debtors',
+			'debtors_control',
 		]);
 		const all = businessSetOffPosting([{ locationId: 'loc_a', amountINR: 5 }], 5);
 		expect(all.map((row) => row.ledger.role)).toEqual(['creditors_control', 'tds_payable']);

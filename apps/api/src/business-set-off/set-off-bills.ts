@@ -1,0 +1,250 @@
+import { ConflictException, Inject, Injectable } from '@nestjs/common';
+import type {
+	BusinessSetOffShare,
+	ExpenseBill,
+	PurchaseEntry,
+	SelfInvoice,
+	SetOffBillKind,
+	SetOffChoices,
+} from '@saha-textile/contracts';
+import {
+	advanceHeld,
+	beforeGst,
+	billLeft,
+	entryOutstanding,
+	entryPaymentStatus,
+	roundMoney,
+	type ExpenseBillRepository,
+	type GstReturnRepository,
+	type PaymentVoucherRepository,
+	type PurchaseEntryRepository,
+	type SelfInvoiceRepository,
+	type TransactionContext,
+	withoutSetOff,
+	withSetOff,
+} from '@saha-textile/core-domain';
+
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
+import {
+	EXPENSE_BILL_REPOSITORY,
+	GST_RETURN_REPOSITORY,
+	PAYMENT_VOUCHER_REPOSITORY,
+	PURCHASE_ENTRY_REPOSITORY,
+	SELF_INVOICE_REPOSITORY,
+} from '../infra/tokens';
+import { codedRefusal } from '../common/coded-refusal';
+import { BillTaxDay, taxDayOf } from '../self-invoices/reverse-charge-tax-day';
+
+/** Whoever settles or undoes, and when. */
+export interface SetOffBy {
+	by: string | null;
+	at: string;
+}
+
+/** One bill of a business still to be paid, as a set-off sees it. */
+export type OpenBill = SetOffChoices['bills'][number] & { locationId: string | null };
+
+/** What we owe a business, bill by bill, on the day a set-off is dated. */
+export interface SupplierSide {
+	bills: OpenBill[];
+	leftOut: SetOffChoices['leftOut'];
+	/** Every paper netted, one we overpaid included as a minus. */
+	netINR: number;
+	/** Money of ours the supplier holds that is not set against a bill yet. */
+	advanceINR: number;
+}
+
+/** The later of two days. */
+const later = (a: string, b: string): string => (a > b ? a : b);
+
+/**
+ * The supplier side of a set-off: the purchase entries, expense bills and self-invoices a business is still owed on, and
+ * the set-off kept on each as one more payment. Every read here joins the caller's transaction (the store's reads do),
+ * and every paper is saved against the version read in it, so a payment, an edit or a cancel at the same moment never
+ * settles a paper twice: one of the two starts again and reads what the other left.
+ */
+@Injectable()
+export class SetOffBills {
+	constructor(
+		@Inject(PURCHASE_ENTRY_REPOSITORY)
+		private readonly entries: Pick<PurchaseEntryRepository, 'findById' | 'forSupplier' | 'save'>,
+		@Inject(EXPENSE_BILL_REPOSITORY)
+		private readonly expenses: Pick<ExpenseBillRepository, 'get' | 'list' | 'save'>,
+		@Inject(SELF_INVOICE_REPOSITORY)
+		private readonly selfInvoices: Pick<SelfInvoiceRepository, 'get' | 'forSupplier' | 'save'>,
+		@Inject(PAYMENT_VOUCHER_REPOSITORY)
+		private readonly vouchers: Pick<PaymentVoucherRepository, 'forSupplier' | 'forDocument'>,
+		@Inject(BillTaxDay) private readonly taxDays: Pick<BillTaxDay, 'follow'>,
+		@Inject(GST_RETURN_REPOSITORY) private readonly filings: Pick<GstReturnRepository, 'list'>,
+		@Inject(AccountsTemplatesService) private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
+	) {}
+
+	/**
+	 * What we owe the business, its papers in the order they entered the books. A paper dated after `on` is left out (the
+	 * books held nothing to settle yet), and so is a bill in another currency, which is settled at its own rate by its
+	 * payment.
+	 */
+	async open(businessId: string, on: string): Promise<SupplierSide> {
+		// One read after the other: they join the caller's transaction, which takes one operation at a time.
+		const entries = (await this.entries.forSupplier(businessId)).filter((entry) => entry.status === 'posted');
+		const expenses = await this.expenses.list({ supplierId: businessId, status: 'posted' });
+		// A self-invoice made for a bill is that bill's tax document: the bill is what the supplier is owed.
+		const invoices = (await this.selfInvoices.forSupplier(businessId)).filter(
+			(invoice) => invoice.status === 'issued' && !invoice.expenseBillId,
+		);
+		const advances = (await this.vouchers.forSupplier(businessId)).filter(
+			(voucher) => voucher.against.kind === 'supplierAdvance',
+		);
+		const papers = [
+			...entries.map((entry) => ({ paper: this.ofEntry(entry), foreign: false })),
+			...expenses.map((bill) => ({
+				paper: this.ofExpense(bill),
+				foreign: !!bill.currency && bill.currency !== 'INR',
+			})),
+			...invoices.map((invoice) => ({ paper: this.ofSelfInvoice(invoice), foreign: false })),
+		].sort((a, b) => a.paper.date.localeCompare(b.paper.date));
+		const unpaid = papers.filter(({ paper }) => paper.leftINR > 0);
+		return {
+			bills: unpaid.filter(({ paper, foreign }) => !foreign && paper.date <= on).map(({ paper }) => paper),
+			leftOut: unpaid.flatMap(({ paper, foreign }) =>
+				foreign || paper.date > on
+					? [
+							{
+								id: paper.id,
+								number: paper.number,
+								why: foreign ? ('currency' as const) : ('after_day' as const),
+							},
+						]
+					: [],
+			),
+			netINR: roundMoney(papers.reduce((sum, { paper }) => sum + paper.leftINR, 0)),
+			advanceINR: advanceHeld(
+				advances,
+				expenses.flatMap((bill) => bill.setOffs ?? []),
+			),
+		};
+	}
+
+	/** Dated the day it entered the books: a set-off before the goods came in would settle what was not owed yet. */
+	private ofEntry(entry: PurchaseEntry): OpenBill {
+		const leftINR = entryOutstanding(entry);
+		return {
+			kind: 'purchaseEntry',
+			id: entry.id,
+			// A posted entry always has its number.
+			number: String(entry.number),
+			billNumber: entry.billNumber,
+			date: later(entry.billDate, entry.goodsReceivedOn),
+			dueOn: entry.dueOn,
+			leftINR,
+			leftBeforeGstINR: beforeGst(leftINR, entry.totals),
+			locationId: entry.locationId,
+		};
+	}
+
+	private ofExpense(bill: ExpenseBill): OpenBill {
+		const leftINR = billLeft(bill);
+		return {
+			kind: 'expenseBill',
+			id: bill.id,
+			number: String(bill.number),
+			billNumber: bill.billNumber,
+			date: bill.billDate,
+			dueOn: bill.dueOn ?? bill.billDate,
+			leftINR,
+			leftBeforeGstINR: beforeGst(leftINR, bill),
+			locationId: bill.locationId,
+		};
+	}
+
+	/** Owed at its taxable value: the tax on it is ours to pay to the Government. */
+	private ofSelfInvoice(invoice: SelfInvoice): OpenBill {
+		const leftINR = roundMoney(invoice.taxableINR - invoice.paidINR);
+		const date = String(invoice.date);
+		return {
+			kind: 'selfInvoice',
+			id: invoice.id,
+			number: String(invoice.number),
+			billNumber: invoice.supplierBillNumber ?? '',
+			date,
+			dueOn: date,
+			leftINR,
+			leftBeforeGstINR: leftINR,
+			locationId: invoice.locationId,
+		};
+	}
+
+	/** Keeps a set-off on one paper: its row, what is paid on it, and the day its reverse-charge tax counts on. */
+	async settle(
+		kind: SetOffBillKind,
+		id: string,
+		share: BusinessSetOffShare,
+		who: SetOffBy,
+		context: TransactionContext,
+	): Promise<void> {
+		await this.change(kind, id, who, context, (paper) => withSetOff(paper, share));
+	}
+
+	/** Takes it off again, the row marked undone; a paper that holds none of it any more is refused, never skipped. */
+	async undo(
+		kind: SetOffBillKind,
+		id: string,
+		setOffId: string,
+		undone: NonNullable<BusinessSetOffShare['undone']>,
+		who: SetOffBy,
+		context: TransactionContext,
+	): Promise<void> {
+		await this.change(kind, id, who, context, (paper) => {
+			const next = withoutSetOff(paper, setOffId, undone);
+			if (!next)
+				throw new ConflictException(
+					codedRefusal('setoff_paper_changed', 'A bill this set-off settled has changed', 'documentId'),
+				);
+			return next;
+		});
+	}
+
+	private async change(
+		kind: SetOffBillKind,
+		id: string,
+		who: SetOffBy,
+		context: TransactionContext,
+		to: <T extends PurchaseEntry | ExpenseBill | SelfInvoice>(paper: T) => T,
+	): Promise<void> {
+		const gone = () =>
+			new ConflictException(codedRefusal('setoff_paper_changed', 'A bill of this set-off has changed', 'bills'));
+		if (kind === 'purchaseEntry') {
+			const entry = await this.entries.findById(id, context);
+			if (!entry) throw gone();
+			const next = { ...to(entry), updatedAt: who.at, updatedBy: who.by };
+			await this.entries.save({ ...next, paymentStatus: entryPaymentStatus(next) }, entry.version, context);
+			return;
+		}
+		if (kind === 'expenseBill') {
+			const bill = await this.expenses.get(id);
+			if (!bill) throw gone();
+			const saved = await this.expenses.save({ ...to(bill), updatedAt: who.at }, bill.version, context);
+			// Reverse charge: the tax on it falls due by the day it is paid, and a set-off pays it.
+			await this.taxDays.follow(saved, {}, who, context);
+			return;
+		}
+		const invoice = await this.selfInvoices.get(id, context);
+		if (!invoice?.date) throw gone();
+		const next = to(invoice);
+		const paid = (await this.vouchers.forDocument('selfInvoice', id))
+			.filter((voucher) => voucher.status === 'paid')
+			.map((voucher) => voucher.date);
+		const setOff = (next.businessSetOffs ?? []).filter((row) => !row.undone).map((row) => row.date);
+		// Copied value: the day follows the payments in this same transaction, until the return holding it is filed.
+		const taxOn = await taxDayOf(
+			{ templates: this.templates, filings: this.filings },
+			{ gstRegistrationId: invoice.gstRegistrationId, date: invoice.date, taxOn: invoice.taxOn ?? invoice.date },
+			[...paid, ...setOff],
+		);
+		await this.selfInvoices.save(
+			{ ...next, taxOn, updatedAt: who.at, updatedBy: who.by },
+			invoice.version,
+			context,
+		);
+	}
+}

@@ -750,11 +750,13 @@ export class AdminOrdersService implements OnModuleInit {
 	 * bz06: a business receipt's share of one order on account, recorded on the order as a payment with
 	 * the receipt's number and settled (the order moves on when nothing is left due). Wallet brief W24: a refund set off
 	 * against the order is recorded the same way with method `setOff` and no receipt number, so receipts, payment reports
-	 * and Insights never count it as money in.
+	 * and Insights never count it as money in. A set-off between a business's two accounts names the payment's `id`, which
+	 * it keeps with itself, so its undo takes back exactly that payment.
 	 */
 	async settleFromReceipt(
 		orderId: string,
 		share: {
+			id?: string;
 			amountINR: number;
 			receiptNumber: string | null;
 			reference: string;
@@ -770,7 +772,7 @@ export class AdminOrdersService implements OnModuleInit {
 		const method = share.method ?? 'onAccount';
 		await this.payments.save(
 			{
-				id: `pay_${randomUUID()}`,
+				id: share.id ?? `pay_${randomUUID()}`,
 				orderId,
 				method,
 				state: 'received',

@@ -64,10 +64,12 @@ import {
 	beforeGst,
 	earlierUntaxed,
 	type ExpenseBillRepository,
+	type LedgerRepository,
 	type LocationRepository,
 	type PaymentVoucherRepository,
 	type PayrollRunRepository,
 	type PurchaseEntryRepository,
+	standingSetOffRows,
 	type SupplierRepository,
 	type TdsRepository,
 	type TransactionContext,
@@ -81,6 +83,7 @@ import { isBank } from '../cash/cash-books';
 import {
 	COMPANY_REPOSITORY,
 	EXPENSE_BILL_REPOSITORY,
+	LEDGER_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PAYMENT_VOUCHER_REPOSITORY,
 	PAYROLL_RUN_REPOSITORY,
@@ -174,6 +177,8 @@ export class TdsService {
 		@Inject(EXPENSE_BILL_REPOSITORY) private readonly bills: Pick<ExpenseBillRepository, 'get'> | null = null,
 		@Inject(PURCHASE_ENTRY_REPOSITORY)
 		private readonly entriesBought: Pick<PurchaseEntryRepository, 'findById'> | null = null,
+		/** The set-offs of the payees' two accounts: each paid their bills on its own day. */
+		@Inject(LEDGER_REPOSITORY) private readonly accounts: Pick<LedgerRepository, 'setOffsOf'> | null = null,
 	) {
 		// The TDS sections' documents are reported to the rule-use registry once, as this copy is built: what a newer
 		// version of RS-TDS would change is then listed from the deductions themselves (the release step registers the
@@ -293,10 +298,11 @@ export class TdsService {
 		return [...new Set([supplierId, ...same.map((party) => party.id)])];
 	}
 
-	/** The value before GST of what a payment voucher paid (TDS included): its share of its paper's taxable value. */
-	private async paidBeforeGst(voucher: PaymentVoucher): Promise<number> {
-		const paidINR = roundMoney(voucher.amountINR + voucher.tdsINR);
-		const { kind, id } = voucher.against;
+	/**
+	 * The value before GST of what was paid on a paper (TDS included), by a payment voucher or by a set-off: its share of
+	 * the paper's taxable value. A self-invoice, an advance: the whole.
+	 */
+	private async paidBeforeGst(paidINR: number, { kind, id }: { kind: string; id: string }): Promise<number> {
 		if (kind === 'expenseBill') return beforeGst(paidINR, (await this.bills?.get(id)) ?? null);
 		if (kind !== 'purchaseEntry') return paidINR;
 		const entry = await this.entriesBought?.findById(id);
@@ -318,13 +324,23 @@ export class TdsService {
 	): Promise<{ year: number; month: number; taxed: number }> {
 		const month = day.slice(0, 7);
 		const so = { year: 0, month: 0, taxed: 0 };
+		const count = (on: string, value: number) => {
+			so.year = roundMoney(so.year + value);
+			if (on.startsWith(month)) so.month = roundMoney(so.month + value);
+		};
 		for (const payee of payees)
 			for (const voucher of await this.vouchers.forSupplier(payee)) {
 				if (voucher.status !== 'paid' || voucher.date < from || voucher.date > day) continue;
-				const value = await this.paidBeforeGst(voucher);
-				so.year = roundMoney(so.year + value);
-				if (voucher.date.startsWith(month)) so.month = roundMoney(so.month + value);
+				count(
+					voucher.date,
+					await this.paidBeforeGst(roundMoney(voucher.amountINR + voucher.tdsINR), voucher.against),
+				);
 			}
+		// A bill settled by a set-off is paid on the set-off's day, as if money had moved: it counts to the section's limits.
+		for (const { setOff } of standingSetOffRows((await this.accounts?.setOffsOf(payees)) ?? [])) {
+			if (!setOff || setOff.on < from || setOff.on > day) continue;
+			for (const bill of setOff.bills) count(setOff.on, await this.paidBeforeGst(bill.amountINR, bill));
+		}
 		for (const deduction of await this.store.deductions(from, day))
 			if (
 				!deduction.reversed &&

@@ -95,6 +95,7 @@ import {
 	type TransactionManagerPort,
 	rateNotInForce,
 	rateNotInForceWords,
+	setOffStanding,
 } from '@saha-textile/core-domain';
 import { z } from 'zod';
 
@@ -665,6 +666,8 @@ export class ExpenseBillsService {
 	async cancel(id: string, reason: string, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
 		const bill = await this.get(id);
 		if (bill.status === 'cancelled') throw refuse('expense_bill_cancelled');
+		// A set-off is undone on the business's page, never by a payment voucher: said in its own words.
+		if (setOffStanding(bill.businessSetOffs)) throw refuse('expense_bill_set_off');
 		if (bill.paidINR > 0.005) throw refuse('expense_bill_paid');
 		// H4: a bill a credit note was recorded on keeps it; it can't be cancelled under it.
 		if (bill.creditNotes?.length) throw refuse('expense_bill_has_credit_notes');

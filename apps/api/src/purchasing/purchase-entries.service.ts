@@ -57,6 +57,7 @@ import {
 	rateNotInForce,
 	rateNotInForceWords,
 	type TransactionContext,
+	setOffStanding,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -904,6 +905,14 @@ export class PurchaseEntriesService {
 		const settings = await this.support.settings();
 		const closed = booksClosedProblem([entry.billDate], settings.booksClosedUpTo);
 		if (closed) throw refuse(closed.code, `${closed.detail} Voiding would change closed books.`);
+		const setOff = setOffStanding(entry.businessSetOffs);
+		if (setOff)
+			throw refuse(
+				'void_set_off',
+				`Set-off ${setOff} settles part of this entry. Undo the set-off on the business’s page first.`,
+				null,
+				{ number: setOff },
+			);
 		const [layerRows, returns, payments, home] = await Promise.all([
 			this.stock.layersForEntry(id),
 			this.returns.forEntry(id),

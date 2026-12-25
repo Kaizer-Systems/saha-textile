@@ -21,25 +21,26 @@ import {
 	type LedgerQuery,
 	type LedgerStatement,
 	type SetOffSetting,
-	type SetOffWrite,
 } from '@saha-textile/contracts';
 import {
 	GstinTakenError,
-	accountTurn,
-	checkSetOff,
+	billLeft,
 	entryOutstanding,
 	istDay,
 	partyGst,
+	payableSetOffRows,
 	supplierSide,
 	type AdminOrderRepository,
 	type AuditLogRepository,
 	type BusinessRepository,
-	type CashRepository,
+	type CompanyRepository,
+	type ExpenseBillRepository,
 	type InventorySettingsRepository,
 	type LedgerRepository,
 	type PriceZoneRepository,
 	type PurchaseEntryRepository,
 	roundMoney,
+	type SelfInvoiceRepository,
 	type ShopDetailsRepository,
 	type SupplierRepository,
 	type TransactionContext,
@@ -52,12 +53,13 @@ import {
 	ADMIN_ORDER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
 	BUSINESS_REPOSITORY,
-	CASH_REPOSITORY,
+	COMPANY_REPOSITORY,
+	EXPENSE_BILL_REPOSITORY,
 	INVENTORY_SETTINGS_REPOSITORY,
 	LEDGER_REPOSITORY,
 	PRICE_ZONE_REPOSITORY,
 	PURCHASE_ENTRY_REPOSITORY,
-	SET_OFF_BOOKS,
+	SELF_INVOICE_REPOSITORY,
 	SHOP_DETAILS_REPOSITORY,
 	SUPPLIER_REPOSITORY,
 	TRANSACTION_MANAGER,
@@ -114,16 +116,6 @@ export function tdsDeductedEntry(
 	});
 }
 
-/**
- * Enters a set-off in the books (Debtors against Creditors) in the set-off's own transaction (audit A-34). A set-off
- * that changed only the business's two accounts would leave the books, its bills and its orders as they were, so one is
- * recorded only where this is provided. How bills, orders and TDS follow a set-off waits for the CA: nothing provides
- * it yet.
- */
-export interface SetOffBooks {
-	enter(rows: readonly LedgerEntry[], context: TransactionContext): Promise<void>;
-}
-
 @Injectable()
 export class BusinessesService {
 	constructor(
@@ -154,20 +146,24 @@ export class BusinessesService {
 		@Optional()
 		@Inject(INVENTORY_SETTINGS_REPOSITORY)
 		private readonly inventorySettings: Pick<InventorySettingsRepository, 'get'> | null = null,
-		/** The account's turn (core `accountTurn`): two set-offs at once are checked one after the other. */
+		/** The company's switches: `business_set_off` says whether a set-off can be recorded. */
 		@Optional()
-		@Inject(CASH_REPOSITORY)
-		private readonly turns: Pick<CashRepository, 'takeTurns'> | null = null,
+		@Inject(COMPANY_REPOSITORY)
+		private readonly company: Pick<CompanyRepository, 'getFeatures'> | null = null,
+		/** What we owe a business besides purchase entries: its expense bills and the self-invoices made for it. */
 		@Optional()
-		@Inject(SET_OFF_BOOKS)
-		private readonly setOffBooks: SetOffBooks | null = null,
+		@Inject(EXPENSE_BILL_REPOSITORY)
+		private readonly expenseBills: Pick<ExpenseBillRepository, 'list'> | null = null,
+		@Optional()
+		@Inject(SELF_INVOICE_REPOSITORY)
+		private readonly selfInvoices: Pick<SelfInvoiceRepository, 'forSupplier'> | null = null,
 		/** Settings › Countries we don't offer: a business in one listed later keeps it. */
 		@Optional() @Inject(CountryOffer) private readonly countries: CountryOffer | null = null,
 	) {}
 
-	/** Whether a set-off can be recorded at all (A-34): only together with its entry in the books. */
-	get setOffOpen(): boolean {
-		return this.setOffBooks !== null;
+	/** Settings › Features: whether a set-off can be recorded at all. Off until an Administrator turns it on. */
+	async setOffOpen(): Promise<boolean> {
+		return (await this.company?.getFeatures())?.on.business_set_off === true;
 	}
 
 	/**
@@ -206,21 +202,29 @@ export class BusinessesService {
 		}
 	}
 
-	/**
-	 * What we owe a business that sells to us: its posted purchase bills still unpaid (Purchases ›
-	 * Suppliers) plus our own payable entries (set-offs and their reversals). One figure for the list,
-	 * the business page and the set-off check (so02).
-	 */
+	/** What a business owes us: its orders on account, invoices and charges, less what it paid. */
 	async receivableINR(id: string): Promise<number> {
 		return round2(await this.ledger.balance(id, 'receivable'));
 	}
 
+	/**
+	 * What we owe a business that sells to us, one figure for the list, the business page and its account (so02): its
+	 * posted purchase entries, expense bills and self-invoices, each less what was paid or set off on it (one overpaid
+	 * counts as a minus), plus the set-offs recorded before they settled bills, which only the account holds. A
+	 * self-invoice made for a bill is that bill's tax document: the bill is what is owed.
+	 */
 	async payableINR(id: string): Promise<number> {
-		const bills = this.purchases ? await this.purchases.forSupplier(id) : [];
-		const owed = bills
-			.filter((entry) => entry.status === 'posted')
-			.reduce((sum, entry) => sum + entryOutstanding(entry), 0);
-		return round2(owed + (await this.ledger.balance(id, 'payable')));
+		const entries = (await this.purchases?.forSupplier(id)) ?? [];
+		const bills = (await this.expenseBills?.list({ supplierId: id, status: 'posted' })) ?? [];
+		const invoices = (await this.selfInvoices?.forSupplier(id)) ?? [];
+		const owed = [
+			...entries.filter((entry) => entry.status === 'posted').map(entryOutstanding),
+			...bills.map(billLeft),
+			...invoices
+				.filter((invoice) => invoice.status === 'issued' && !invoice.expenseBillId)
+				.map((invoice) => invoice.taxableINR - invoice.paidINR),
+		];
+		return round2(owed.reduce((sum, left) => sum + left, 0) + (await this.ledger.balance(id, 'payable')));
 	}
 
 	async list(query: BusinessListQuery): Promise<BusinessListResponse> {
@@ -505,23 +509,41 @@ export class BusinessesService {
 
 	async statement(id: string, query: LedgerQuery): Promise<LedgerStatement> {
 		await this.get(id);
-		const page = await this.ledger.list(id, query.side, {
-			from: query.from,
-			to: query.to,
-			page: query.page,
-			pageSize: query.pageSize,
-		});
-		// The payable side starts from the unpaid purchase bills; our own entries are set-offs against them.
-		const openingINR =
-			query.side === 'payable'
-				? round2(page.openingINR + (await this.payableINR(id)) - (await this.ledger.balance(id, 'payable')))
-				: page.openingINR;
-		let running = openingINR;
+		const page = query.side === 'payable' ? await this.payablePage(id, query) : await this.ledgerPage(id, query);
+		let running = page.openingINR;
 		const rows = page.rows.map((row) => {
 			running = round2(running + row.amountINR);
 			return { ...row, balanceINR: running };
 		});
-		return { side: query.side, openingINR, rows, closingINR: running, total: page.total };
+		return { side: query.side, openingINR: page.openingINR, rows, closingINR: running, total: page.total };
+	}
+
+	private ledgerPage(id: string, query: LedgerQuery) {
+		const { side, from, to, page, pageSize } = query;
+		return this.ledger.list(id, side, { from, to, page, pageSize });
+	}
+
+	/**
+	 * The supplier account shows the set-offs only: its bills are on Purchases › Suppliers, so it opens on what we owe
+	 * with those set-offs put back and closes on what we owe now. The rows are the ones recorded on this account before
+	 * set-offs settled bills, and the other side of each set-off entered in the books since (core `payableSetOffRows`).
+	 */
+	private async payablePage(id: string, query: LedgerQuery) {
+		const own = await this.ledger.list(id, 'payable', { page: 1, pageSize: Number.MAX_SAFE_INTEGER });
+		const rows = [...own.rows, ...payableSetOffRows(await this.ledger.setOffsOf([id]))].sort((a, b) =>
+			a.at.localeCompare(b.at),
+		);
+		const dayOf = (row: LedgerEntry) => istDay(new Date(row.at));
+		const before = rows.filter((row) => query.from && dayOf(row) < query.from);
+		const shown = rows.filter((row) => !before.includes(row) && (!query.to || dayOf(row) <= query.to));
+		const start = (query.page - 1) * query.pageSize;
+		const earlier = [...before, ...shown.slice(0, start)];
+		const sum = (list: LedgerEntry[]) => list.reduce((all, row) => all + row.amountINR, 0);
+		return {
+			openingINR: round2((await this.payableINR(id)) - sum(rows) + sum(earlier)),
+			rows: shown.slice(start, start + query.pageSize),
+			total: shown.length,
+		};
 	}
 
 	/**
@@ -588,68 +610,15 @@ export class BusinessesService {
 	}
 
 	/**
-	 * Undoes a set-off (so04): never edited or deleted; a reversing journal entry with its own reason,
-	 * in both accounts. A set-off can be reversed once.
+	 * Set-off for one business (so01): never, or under its written agreement. An agreement can be recorded only while the
+	 * company's switch is on; "never" always can, so an agreement withdrawn is always taken off.
 	 */
-	async reverseSetOff(id: string, documentId: string, reason: string, actor: string | null): Promise<LedgerEntry[]> {
-		await this.get(id);
-		// R1-27: read and written in the account's turn, so two presses can never both find it standing; each reversing
-		// row's id is made from the row it turns, and the database refuses a second one.
-		const entries = await this.transactions.withTransaction(async (context) => {
-			await this.turns?.takeTurns([accountTurn(id)], null, context);
-			const originals = (await this.ledger.forDocument(documentId, context)).filter(
-				(row) => row.businessId === id && row.kind === 'setOff',
-			);
-			if (!originals.length)
-				throw new NotFoundException(
-					codedRefusal('setoff_missing', 'That set-off does not exist', 'documentId'),
-				);
-			for (const original of originals)
-				if (await this.ledger.findReversalOf(id, original.id, context))
-					throw new ConflictException(
-						codedRefusal('setoff_already_reversed', 'That set-off was already reversed', 'documentId'),
-					);
-			const reversalId = `jv_${randomUUID()}`;
-			const number = await this.numbers.issue(
-				'journal',
-				{ date: new Date(), holder: { kind: 'businessJournal', id: reversalId }, by: actor },
-				context,
-			);
-			const at = new Date().toISOString();
-			// One write after the other: a transaction's session takes one operation at a time (as A-07).
-			const written: LedgerEntry[] = [];
-			for (const original of originals)
-				written.push(
-					await this.ledger.append(
-						LedgerEntry.parse({
-							id: `${original.id}_reversed`,
-							businessId: id,
-							side: original.side,
-							kind: 'reversal',
-							amountINR: -original.amountINR,
-							documentType: 'journal',
-							documentId: reversalId,
-							documentNumber: number,
-							note: reason,
-							reversalOf: original.id,
-							agreement: null,
-							at,
-							by: actor ?? 'system',
-						}),
-						context,
-					),
-				);
-			return written;
-		});
-		await auditOrdersChange(this.audit, actor, 'business.setoff_reversed', 'business', id, {
-			documentId,
-			number: entries[0]?.documentNumber,
-		});
-		return entries;
-	}
-
 	async setSetOff(id: string, input: SetOffSetting, actor: string | null): Promise<Business> {
 		const current = await this.get(id);
+		if (input.mode === 'agreement' && !(await this.setOffOpen()))
+			throw new ConflictException(
+				codedRefusal('setoff_switched_off', 'Set-off is switched off. Settle each side by a payment.', 'mode'),
+			);
 		const saved = await refuseStale(
 			() =>
 				this.businesses.save(
@@ -660,119 +629,6 @@ export class BusinessesService {
 		);
 		await auditOrdersChange(this.audit, actor, 'business.setoff_setting', 'business', id, { mode: input.mode });
 		return saved;
-	}
-
-	/** One journal entry (JV) shown in both accounts, at most the smaller balance (so02, so03). */
-	async recordSetOff(id: string, input: SetOffWrite, actor: string | null): Promise<LedgerEntry[]> {
-		const business = await this.get(id);
-		// A-34: refused before a journal number is taken, whatever the business's agreement says.
-		const books = this.setOffBooks;
-		if (!books)
-			throw new ConflictException(
-				codedRefusal(
-					'setoff_not_in_books',
-					'A set-off can’t be recorded yet: the app does not enter it in the books. Settle each side by payment.',
-					'amountINR',
-				),
-			);
-		// N7: the day typed dates the journal and decides the year of its number, so it is never after today in India.
-		if (input.on && input.on > istDay(new Date()))
-			throw new BadRequestException(
-				codedRefusal('setoff_on_after_today', 'A set-off cannot be dated after today', 'on'),
-			);
-		const agreement =
-			input.basis.kind === 'oneOff'
-				? { reference: input.basis.reference, signedOn: input.basis.signedOn, mediaId: input.basis.mediaId }
-				: null;
-		const documentId = `jv_setoff_${input.requestKey}`;
-		const { entries, already } = await this.transactions.withTransaction(async (context) => {
-			// R1-27: the form's key makes the entry's id and the two balances are read in the account's turn, so the same
-			// press sent again answers the entry it made, and two set-offs at once never both use one balance.
-			await this.turns?.takeTurns([accountTurn(id)], null, context);
-			const made = await this.ledger.forDocument(documentId, context);
-			if (made.length) {
-				if (made.some((row) => row.businessId !== id || row.amountINR !== -input.amountINR))
-					throw new ConflictException(
-						codedRefusal(
-							'setoff_already_recorded',
-							'This set-off was already recorded with another amount',
-							'amountINR',
-							{ amountINR: Math.abs(made[0]?.amountINR ?? 0) },
-						),
-					);
-				return { entries: made, already: true };
-			}
-			const receivableINR = await this.ledger.balance(id, 'receivable');
-			const payableINR = await this.payableINR(id);
-			const refusal = checkSetOff({
-				setting:
-					business.setOff.mode === 'agreement'
-						? {
-								mode: 'agreement',
-								signedOn: business.setOff.signedOn,
-								validUntil: business.setOff.validUntil,
-							}
-						: { mode: 'never' },
-				basis: input.basis.kind,
-				receivableINR,
-				payableINR,
-				amountINR: input.amountINR,
-				today: istDay(new Date()),
-			});
-			if (refusal)
-				throw new ConflictException(
-					codedRefusal(`setoff_${refusal}`, 'This set-off can’t be recorded', 'amountINR', {
-						receivableINR,
-						payableINR,
-					}),
-				);
-			// N7: a journal is dated and numbered by its own date (core `PAPER_KINDS`): the day of the entry when one
-			// was typed (so02), today otherwise.
-			const number = await this.numbers.issue(
-				'journal',
-				{ date: input.on ?? new Date(), holder: { kind: 'businessJournal', id: documentId }, by: actor },
-				context,
-			);
-			const at = input.on ? entryMoment(input.on) : new Date().toISOString();
-			const base = {
-				businessId: id,
-				kind: 'setOff' as const,
-				documentType: 'journal',
-				documentId,
-				documentNumber: number,
-				note: input.note,
-				agreement,
-				at,
-				by: actor ?? 'system',
-			};
-			// One write after the other: a transaction's session takes one operation at a time (as A-07).
-			const receivable = await this.ledger.append(
-				LedgerEntry.parse({
-					...base,
-					id: `led_${documentId}_receivable`,
-					side: 'receivable',
-					amountINR: -input.amountINR,
-				}),
-				context,
-			);
-			const payable = await this.ledger.append(
-				LedgerEntry.parse({
-					...base,
-					id: `led_${documentId}_payable`,
-					side: 'payable',
-					amountINR: -input.amountINR,
-				}),
-				context,
-			);
-			await books.enter([receivable, payable], context);
-			return { entries: [receivable, payable], already: false };
-		});
-		if (already) return entries;
-		await auditOrdersChange(this.audit, actor, 'business.setoff', 'business', id, {
-			amountINR: input.amountINR,
-			number: entries[0]?.documentNumber,
-		});
-		return entries;
 	}
 
 	private async zoneFor(zoneId: string, mayAssign: boolean): Promise<string> {

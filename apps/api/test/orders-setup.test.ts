@@ -6,7 +6,7 @@ import {
 	type DocumentNumberingSettings,
 } from '@saha-textile/contracts';
 import { LAW_YEARS } from '@saha-textile/core-domain';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { BusinessesService, entryMoment } from '../src/orders-setup/businesses.service';
 import { CouponsService } from '../src/orders-setup/coupons.service';
@@ -422,56 +422,30 @@ describe('businesses (bz02, bz05, so02; DEC-B2B-ZONES)', () => {
 		]);
 	});
 
-	it('refuses a set-off while the setting is never, and records one in both accounts under an agreement', async () => {
-		const { service } = await setup({ receivable: 50000, payable: 20000 });
-		await service.create(write, 'adm', true, true);
-		const input = {
-			requestKey: 'setoff-0000-0001',
-			amountINR: 20000,
-			basis: { kind: 'standingAgreement' as const },
-			note: 'agreed in writing',
-			on: null,
+	it('takes a set-off agreement only while the company’s switch is on, and "never" always', async () => {
+		const agreement = {
+			mode: 'agreement' as const,
+			reference: 'SO-1',
+			signedOn: '2026-04-01',
+			validUntil: null,
+			mediaId: 'med_1',
 		};
-		const refused = (code: string) => ({ response: { issues: [{ code }] } });
-		const enter = vi.fn(async () => undefined);
-		Object.assign(service, { setOffBooks: { enter } });
-		await expect(service.recordSetOff('x', input, 'adm')).rejects.toMatchObject(refused('setoff_notAllowed'));
-		const withAgreement = await setup({ receivable: 50000, payable: 20000 });
-		const business = await withAgreement.service.create(write, 'adm', true, true);
-		withAgreement.saved.push({
-			...business,
-			setOff: {
-				mode: 'agreement',
-				reference: 'SO-1',
-				signedOn: '2026-04-01',
-				validUntil: null,
-				mediaId: 'med_1',
-			},
+		const { service } = await setup();
+		await service.create(write, 'adm', true, true);
+		expect(await service.setOffOpen()).toBe(false);
+		await expect(service.setSetOff('x', agreement, 'adm')).rejects.toMatchObject({
+			response: { issues: [{ code: 'setoff_switched_off' }] },
 		});
-		// A-34: with nothing that enters it in the books, the agreement does not open it and nothing is written.
-		expect(withAgreement.service.setOffOpen).toBe(false);
-		await expect(withAgreement.service.recordSetOff('x', input, 'adm')).rejects.toMatchObject(
-			refused('setoff_not_in_books'),
-		);
-		expect(withAgreement.entries).toEqual([]);
-		Object.assign(withAgreement.service, { setOffBooks: { enter } });
-		expect(withAgreement.service.setOffOpen).toBe(true);
-		const entries = await withAgreement.service.recordSetOff('x', input, 'adm');
-		expect(enter.mock.calls).toEqual([[entries, {}]]);
-		expect(entries.map((entry) => [entry.side, entry.amountINR, entry.documentNumber])).toEqual([
-			['receivable', -20000, 'JV/26-27/000001'],
-			['payable', -20000, 'JV/26-27/000001'],
-		]);
-		// R1-27: the same press sent again answers the entry it made; another amount under its key is refused.
-		expect(await withAgreement.service.recordSetOff('x', input, 'adm')).toEqual(entries);
-		expect(enter).toHaveBeenCalledTimes(1);
-		await expect(
-			withAgreement.service.recordSetOff('x', { ...input, amountINR: 100 }, 'adm'),
-		).rejects.toMatchObject({ response: { issues: [{ code: 'setoff_already_recorded' }] } });
+		expect((await service.setSetOff('x', { mode: 'never' }, 'adm')).setOff).toEqual({ mode: 'never' });
+		let on: boolean | undefined = true;
+		Object.assign(service, { company: { getFeatures: async () => ({ on: { business_set_off: on } }) } });
+		expect((await service.setSetOff('x', agreement, 'adm')).setOff).toEqual(agreement);
+		on = undefined;
+		expect(await service.setOffOpen()).toBe(false);
 	});
 });
 
-describe('what we owe a business, and reversing a set-off (bz01, so02, so04)', () => {
+describe('what we owe a business (bz01, so02)', () => {
 	const ledgerRows: Array<Record<string, unknown>> = [];
 	const service = new BusinessesService(
 		{ findById: async () => ({ id: 'biz_1', roles: { customer: null, supplier: true } }) } as never,
@@ -507,17 +481,5 @@ describe('what we owe a business, and reversing a set-off (bz01, so02, so04)', (
 		ledgerRows.push({ ...setOff, id: 'led_1', side: 'payable' });
 		ledgerRows.push({ ...setOff, id: 'led_2', side: 'receivable' });
 		expect(await service.payableINR('biz_1')).toBe(106_100);
-	});
-
-	it('reverses a set-off once, in both accounts', async () => {
-		const reversed = await service.reverseSetOff('biz_1', 'jv_1', 'Typed against the wrong business', 'adm');
-		expect(reversed.map((row) => [row.side, row.amountINR, row.reversalOf])).toEqual([
-			['payable', 18_400, 'led_1'],
-			['receivable', 18_400, 'led_2'],
-		]);
-		expect(await service.payableINR('biz_1')).toBe(124_500);
-		await expect(service.reverseSetOff('biz_1', 'jv_1', 'Again', 'adm')).rejects.toMatchObject({
-			response: { issues: [{ code: 'setoff_already_reversed' }] },
-		});
 	});
 });

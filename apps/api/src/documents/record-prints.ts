@@ -204,12 +204,14 @@ const SIDE_ACCOUNT: Readonly<Record<LedgerEntry['side'], string>> = {
 
 /**
  * A journal voucher (JV series): one set-off or its reversal, both of its entries. A negative entry lowers the
- * account it sits in: a receivable is credited, a payable debited.
+ * account it sits in: a receivable is credited, a payable debited. `setOff`: what it settled, for one entered in the
+ * books: the TDS deducted with it has a line of its own, and the narration names its bills and orders.
  */
 export function journalData(
 	business: Business,
 	entries: readonly LedgerEntry[],
 	seller: DocumentData['seller'],
+	setOff?: LedgerEntry['setOff'],
 ): DocumentData {
 	const first = entries[0];
 	const number = first?.documentNumber ?? '';
@@ -224,6 +226,18 @@ export function journalData(
 			cells: { account, debit: debit ? amount : '', credit: debit ? '' : amount },
 		};
 	});
+	const reversed = first?.kind === 'reversal';
+	if (setOff && setOff.tdsINR > 0) {
+		const amount = money(setOff.tdsINR);
+		rows.push({
+			kind: 'line',
+			depth: 0,
+			cells: { account: 'TDS payable', debit: reversed ? amount : '', credit: reversed ? '' : amount },
+		});
+	}
+	const papers = setOff
+		? `${setOff.bills.map((bill) => bill.number).join(', ')} against ${setOff.orders.map((order) => order.orderNumber).join(', ')}`
+		: '';
 	return {
 		doc: 'journal',
 		title: 'Journal voucher',
@@ -233,9 +247,7 @@ export function journalData(
 		values: {
 			voucherNo: number,
 			date: first ? longDate(dayOf(first.at)) : '',
-			narration: [first?.kind === 'reversal' ? 'Set-off reversed' : 'Set-off', first?.note]
-				.filter(Boolean)
-				.join(': '),
+			narration: [reversed ? 'Set-off reversed' : 'Set-off', papers, first?.note].filter(Boolean).join(': '),
 		},
 		parties: {},
 		rows,

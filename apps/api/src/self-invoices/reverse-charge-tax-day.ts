@@ -8,6 +8,7 @@ import {
 	type PaymentVoucherRepository,
 	reverseChargeTaxDay,
 	type SelfInvoiceRepository,
+	standingSetOffs,
 	type TransactionContext,
 } from '@saha-textile/core-domain';
 
@@ -94,6 +95,8 @@ export async function followBillPayments(
 		.filter((voucher) => voucher.status === 'paid' && voucher.id !== change.without)
 		.map((voucher) => voucher.date);
 	if (change.paidOn) paidOn.push(change.paidOn);
+	// A set-off between the supplier's two accounts pays the bill on its own day, until it is undone.
+	paidOn.push(...standingSetOffs(bill.businessSetOffs).map(({ on }) => on));
 	if (bill.setOffs?.length && from.bills.list) {
 		const advances = (await from.vouchers.forSupplier(bill.supplierId)).filter(
 			(voucher) => voucher.against.kind === 'supplierAdvance' && voucher.status === 'paid',

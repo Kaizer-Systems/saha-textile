@@ -111,6 +111,8 @@ function build(
 		/** Each supplier record's payment vouchers, and the records under the payee's PAN. */
 		paid?: Record<string, unknown[]>;
 		samePan?: string[];
+		/** What set-offs paid of their bills, and the undos. */
+		setOffs?: unknown[];
 	} = {},
 ) {
 	const inserted: unknown[] = [];
@@ -224,6 +226,8 @@ function build(
 		} as never,
 		null,
 		{ get: async () => ({ taxableINR: 28_000, totalINR: 33_040 }) as never },
+		null,
+		{ setOffsOf: async () => (options.setOffs ?? []) as never },
 	);
 	return { service, store, templates, ledger, log };
 }
@@ -271,6 +275,30 @@ describe('what a payee was paid this year (audit A-69)', () => {
 		const split = { sup_landlord: paid(['06']), sup_twin: paid(['07', '08']) };
 		expect((await ask({ paid: split })).applies).toBe(false);
 		expect(await ask({ paid: split, samePan: ['sup_landlord', 'sup_twin'] })).toMatchObject(crossing);
+	});
+
+	it('counts what a set-off paid of their bills on its own day, while it stands', async () => {
+		const setOff = (id: string, on: string, over: Record<string, unknown> = {}) => ({
+			id,
+			kind: 'setOff',
+			setOff: { on, bills: [{ kind: 'expenseBill', id: 'eb_1', amountINR: 33_040 }] },
+			...over,
+		});
+		const undone = { id: 'led_back', kind: 'reversal', reversalOf: 'led_undone' };
+		const quote = await ask({
+			paid: { sup_landlord: paid(['06']) },
+			setOffs: [
+				setOff('led_1', '2026-11-02'),
+				// Last income-tax year, after the payment's day, or undone since: none counts.
+				setOff('led_2', '2026-03-30'),
+				setOff('led_3', '2026-11-21'),
+				setOff('led_undone', '2026-11-03'),
+				undone,
+				// Recorded before a set-off settled bills: it says nothing of what it paid.
+				{ id: 'led_old', kind: 'setOff' },
+			],
+		});
+		expect([quote.paidThisYearINR, quote.paidThisMonthINR]).toEqual([56_000, 28_000]);
 	});
 
 	it('leaves out what already carried TDS under the section, and what a reversed deduction no longer covers', async () => {

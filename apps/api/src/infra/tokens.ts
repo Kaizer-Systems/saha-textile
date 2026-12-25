@@ -252,8 +252,6 @@ export const PAYMENT_ATTEMPT_REPOSITORY = Symbol('PaymentAttemptRepository');
 export const SHIPMENT_REPOSITORY = Symbol('ShipmentRepository');
 export const BUSINESS_REPOSITORY = Symbol('BusinessRepository');
 export const LEDGER_REPOSITORY = Symbol('LedgerRepository');
-/** Enters a business's set-off in the books (audit A-34); while nothing provides it, every set-off is refused. */
-export const SET_OFF_BOOKS = Symbol('SetOffBooks');
 export const PRICE_ZONE_REPOSITORY = Symbol('PriceZoneRepository');
 export const COUPON_REPOSITORY = Symbol('CouponRepository');
 export const DOCUMENT_NUMBERING_REPOSITORY = Symbol('DocumentNumberingRepository');

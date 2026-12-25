@@ -1,6 +1,7 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 
+import type { DocumentData } from '../src/documents/document-data';
 import { BusinessDocuments } from '../src/orders-setup/business-documents';
 
 const business = {
@@ -30,18 +31,24 @@ const entry = (over: Record<string, unknown>) => ({
 
 function documents(rows: Record<string, unknown>[], found = true) {
 	const rendered: string[] = [];
+	const printed: DocumentData[] = [];
 	const service = new BusinessDocuments(
 		{ findById: async () => (found ? business : null) } as never,
-		{ list: async (_id: string, side: string) => ({ rows: rows.filter((row) => row['side'] === side) }) } as never,
+		{
+			list: async (_id: string, side: string) => ({ rows: rows.filter((row) => row['side'] === side) }),
+			setOffsOf: async () => rows.filter((row) => row['kind'] === 'setOff' || row['kind'] === 'reversal'),
+		} as never,
 		{
 			sellerOf: async () => null,
-			renderActive: async (doc: string) => {
+			issuedReceipt: async () => null,
+			renderActive: async (doc: string, data: DocumentData) => {
 				rendered.push(doc);
+				printed.push(data);
 				return new Uint8Array([1]);
 			},
 		} as never,
 	);
-	return { service, rendered };
+	return { service, rendered, printed };
 }
 
 describe('a business account’s documents as PDF', () => {
@@ -79,6 +86,48 @@ describe('a business account’s documents as PDF', () => {
 		]);
 		expect((await service.pdf('biz_1', 'jv_1')).fileName).toBe('journal-jv-1.pdf');
 		expect(rendered).toEqual(['journal']);
+	});
+
+	it('prints a set-off entered in the books with both sides, its TDS and its papers, and its undo turned round', async () => {
+		const setOff = {
+			voucherId: 'jv_a',
+			on: '2026-11-20',
+			tdsINR: 20,
+			bills: [
+				{ kind: 'expenseBill', id: 'eb_1', number: 'EB/1', amountINR: 400 },
+				{ kind: 'purchaseEntry', id: 'pe_1', number: 'PE/2', amountINR: 120 },
+			],
+			orders: [{ orderId: 'ord_1', orderNumber: 'ST-1', paymentId: 'pay_1', amountINR: 500 }],
+		};
+		const journal = { documentType: 'journal', documentNumber: 'JV/26-27/000009' };
+		const { service, printed } = documents([
+			entry({ ...journal, kind: 'setOff', documentId: 'jv_setoff_1', note: 'By phone', setOff }),
+			entry({
+				...journal,
+				id: 'led_back',
+				kind: 'reversal',
+				documentId: 'jv_undo',
+				amountINR: 500,
+				note: 'Wrong bill',
+				reversalOf: 'led_1',
+			}),
+		]);
+		const lines = (data?: DocumentData) =>
+			data?.rows?.map((row) => [row.cells['account'], row.cells['debit'], row.cells['credit']]);
+		await service.pdf('biz_1', 'jv_setoff_1');
+		expect(printed[0]?.values['narration']).toBe('Set-off: EB/1, PE/2 against ST-1: By phone');
+		expect(lines(printed[0])).toEqual([
+			['Receivable from Boutique Ltd', '', '₹500.00'],
+			['Payable to Boutique Ltd', '₹520.00', ''],
+			['TDS payable', '', '₹20.00'],
+		]);
+		await service.pdf('biz_1', 'jv_undo');
+		expect(printed[1]?.values['narration']).toBe('Set-off reversed: EB/1, PE/2 against ST-1: Wrong bill');
+		expect(lines(printed[1])).toEqual([
+			['Receivable from Boutique Ltd', '₹500.00', ''],
+			['Payable to Boutique Ltd', '', '₹520.00'],
+			['TDS payable', '₹20.00', ''],
+		]);
 	});
 
 	it('refuses an unknown business, an unknown document, and an entry that prints with its order', async () => {

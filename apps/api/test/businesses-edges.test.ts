@@ -20,7 +20,14 @@ const write = {
 	active: true,
 };
 
-async function setup(options: { purchases?: boolean; balances?: { receivable: number; payable: number } } = {}) {
+interface Options {
+	purchases?: boolean;
+	balances?: { receivable: number; payable: number };
+	payableRows?: unknown[];
+	setOffs?: unknown[];
+}
+
+async function setup(options: Options = {}) {
 	const saved: Array<Record<string, unknown>> = [];
 	const balances = options.balances ?? { receivable: 500, payable: 200 };
 	const zones = new Map([
@@ -68,14 +75,18 @@ async function setup(options: { purchases?: boolean; balances?: { receivable: nu
 		} as never,
 		{
 			balance: async (_id: string, side: 'receivable' | 'payable') => balances[side],
-			list: async () => ({
-				rows: [
-					{ id: 'l1', amountINR: 300 },
-					{ id: 'l2', amountINR: -100 },
-				],
+			list: async (_id: string, side: 'receivable' | 'payable') => ({
+				rows:
+					side === 'payable'
+						? (options.payableRows ?? [])
+						: [
+								{ id: 'l1', amountINR: 300 },
+								{ id: 'l2', amountINR: -100 },
+							],
 				total: 2,
 				openingINR: 50,
 			}),
+			setOffsOf: async () => options.setOffs ?? [],
 		} as never,
 		{ findById: async (id: string) => zones.get(id) ?? null, list: async () => [...zones.values()] } as never,
 		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({}) } as never,
@@ -210,9 +221,87 @@ describe('businesses: changes', () => {
 			closingINR: 250,
 			rows: [{ balanceINR: 350 }, { balanceINR: 250 }],
 		});
-		expect(
-			(await service.statement(created.id, { side: 'payable', page: 1, pageSize: 10 } as never)).openingINR,
-		).toBe(650);
+		// ₹600 left on its bills and ₹200 of our own: with no set-off, the account opens and closes on it.
+		expect(await service.statement(created.id, { side: 'payable', page: 1, pageSize: 10 } as never)).toEqual({
+			side: 'payable',
+			openingINR: 800,
+			rows: [],
+			closingINR: 800,
+			total: 0,
+		});
+	});
+
+	it('shows each set-off and its undo on the supplier account, opening on what we owed before them', async () => {
+		const row = (id: string, at: string, over: Record<string, unknown>) => ({
+			id,
+			side: 'receivable',
+			kind: 'setOff',
+			at: `${at}T18:29:59.999Z`,
+			...over,
+		});
+		const settled = (amountINR: number) => ({ bills: [{ amountINR: amountINR - 10 }, { amountINR: 10 }] });
+		const { service, created } = await setup({
+			purchases: true,
+			// One recorded before set-offs settled bills: its row is on this account, and lowers what we owe by itself.
+			balances: { receivable: 0, payable: -50 },
+			payableRows: [row('led_old', '2026-11-02', { side: 'payable', amountINR: -50 })],
+			setOffs: [
+				row('led_a', '2026-11-05', { amountINR: -100, setOff: settled(110) }),
+				row('led_b', '2026-11-10', { amountINR: -90, setOff: settled(90) }),
+				row('led_old_other', '2026-11-02', { amountINR: -50 }),
+				row('led_a_reversed', '2026-11-12', { kind: 'reversal', amountINR: 100, reversalOf: 'led_a' }),
+			],
+		});
+		const page = (over: Record<string, unknown> = {}) =>
+			service.statement(created.id, { side: 'payable', page: 1, pageSize: 10, ...over } as never);
+		const said = (statement: Awaited<ReturnType<typeof page>>) => [
+			statement.openingINR,
+			statement.rows.map((one) => [one.id, one.amountINR, one.balanceINR]),
+			statement.closingINR,
+			statement.total,
+		];
+		// ₹600 left on its bills, less the old ₹50; before them all: 550 + 50 + 90 (the ₹110 came back).
+		expect(said(await page())).toEqual([
+			690,
+			[
+				['led_old', -50, 640],
+				['led_a_payable', -110, 530],
+				['led_b_payable', -90, 440],
+				['led_a_reversed_payable', 110, 550],
+			],
+			550,
+			4,
+		]);
+		expect(said(await page({ from: '2026-11-05', to: '2026-11-10' }))).toEqual([
+			640,
+			[
+				['led_a_payable', -110, 530],
+				['led_b_payable', -90, 440],
+			],
+			440,
+			2,
+		]);
+		expect(said(await page({ page: 2, pageSize: 3 }))).toEqual([
+			440,
+			[['led_a_reversed_payable', 110, 550]],
+			550,
+			4,
+		]);
+	});
+
+	it('owes a business its bills of every kind, less what is overpaid', async () => {
+		const { service } = await setup({ purchases: true, balances: { receivable: 0, payable: 0 } });
+		Object.assign(service, {
+			expenseBills: { list: async () => [{ totalINR: 500, paidINR: 520, creditedINR: 30 }] },
+			selfInvoices: {
+				forSupplier: async () => [
+					{ status: 'issued', taxableINR: 300, paidINR: 100 },
+					{ status: 'issued', taxableINR: 900, paidINR: 0, expenseBillId: 'eb_1' },
+					{ status: 'draft', taxableINR: 700, paidINR: 0 },
+				],
+			},
+		});
+		expect(await service.payableINR('biz_1')).toBe(600 - 50 + 200);
 	});
 
 	it('saves the set-off setting', async () => {

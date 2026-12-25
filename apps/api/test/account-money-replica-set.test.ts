@@ -1,10 +1,8 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
 	DATA_MIGRATIONS,
-	IssuedNumberModel,
 	LedgerEntryModel,
 	MongoAdminOrderRepository,
-	MongoBusinessRepository,
 	MongoLedgerRepository,
 	MongoOrderPaymentRepository,
 	MongoTransactionManager,
@@ -12,14 +10,12 @@ import {
 } from '@saha-textile/adapters-db-mongo';
 import {
 	BusinessWrite,
-	LedgerEntry,
 	ManualPaymentWrite,
 	MoneyLandingWrite,
 	OpenOrderClose,
 	Order,
 	OrderPayment,
 	ReceiptBounced,
-	SetOffWrite,
 	type OrderPayment as Payment,
 } from '@saha-textile/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -253,86 +249,6 @@ describe.skipIf(!canRun())('a business’s account and its orders’ money', { t
 		await close('charged');
 		expect((await orders.listOpenOnAccount(biz)).map((row) => row.orderId)).toEqual(['charged']);
 	});
-
-	it('records a set-off once however often it is sent, and never more than the account holds', async () => {
-		const biz = await business();
-		const saved = (await new MongoBusinessRepository().findById(biz)) as NonNullable<
-			Awaited<ReturnType<MongoBusinessRepository['findById']>>
-		>;
-		await new MongoBusinessRepository().save(
-			{
-				...saved,
-				setOff: {
-					mode: 'agreement',
-					reference: 'Letter 1',
-					signedOn: '2026-04-01',
-					validUntil: null,
-					mediaId: 'med_1',
-				},
-			},
-			saved.revision,
-		);
-		const row = (side: 'receivable' | 'payable') =>
-			LedgerEntry.parse({
-				id: `led_${side}`,
-				businessId: biz,
-				side,
-				kind: 'openingBalance',
-				amountINR: 1_000,
-				documentType: 'opening',
-				documentId: `opening_${side}`,
-				at: `${DAY}T05:00:00.000Z`,
-				by: OWNER_ID,
-			});
-		await ledger.append(row('receivable'));
-		await ledger.append(row('payable'));
-		const businesses = service(app, BusinessesService);
-		const setOff = (requestKey: string, amountINR: number) =>
-			businesses.recordSetOff(
-				biz,
-				SetOffWrite.parse({
-					requestKey,
-					amountINR,
-					basis: { kind: 'standingAgreement' },
-					note: 'Agreed set-off',
-				}),
-				OWNER_ID,
-			);
-		// A-34: the app enters no set-off in the books, so it refuses one, agreement or not: neither account moves and no
-		// journal number is taken.
-		const numbers = await IssuedNumberModel.countDocuments({});
-		const refused = await raceAtOnce(2, () => setOff(key(), 400));
-		for (const result of refused)
-			expect(result).toMatchObject({
-				ok: false,
-				error: { response: { issues: [{ code: 'setoff_not_in_books' }] } },
-			});
-		expect([await account(biz), await ledger.balance(biz, 'payable')]).toEqual([1_000, 1_000]);
-		expect(await IssuedNumberModel.countDocuments({})).toBe(numbers);
-
-		Object.assign(businesses, { setOffBooks: { enter: async () => undefined } });
-		const one = key();
-		const same = await raceAtOnce(2, () => setOff(one, 400));
-		expect(same.every((result: { ok: boolean }) => result.ok)).toBe(true);
-		expect(await account(biz)).toBe(600);
-		await expect(setOff(one, 500)).rejects.toMatchObject({
-			response: { issues: [{ code: 'setoff_already_recorded' }] },
-		});
-		// Two forms, each with room on its own: one is recorded, the other is told what is left.
-		const both = await raceAtOnce(2, () => setOff(key(), 600));
-		expect(both.filter((result: { ok: boolean }) => result.ok)).toHaveLength(1);
-		expect([await account(biz), await ledger.balance(biz, 'payable')]).toEqual([0, 0]);
-
-		const documentId = (await setOffDocument(biz, -400)) as string;
-		const undone = await raceAtOnce(2, () =>
-			businesses.reverseSetOff(biz, documentId, 'Entered on the wrong business', OWNER_ID),
-		);
-		expect(undone.filter((result: { ok: boolean }) => result.ok)).toHaveLength(1);
-		expect([await account(biz), await ledger.balance(biz, 'payable')]).toEqual([400, 400]);
-	});
-	const setOffDocument = async (businessId: string, amountINR: number) =>
-		(await LedgerEntryModel.findOne({ businessId, kind: 'setOff', side: 'receivable', amountINR }).lean())
-			?.documentId;
 
 	it('release step 0117 brings an account the old rules wrote to its orders’ money, once', async () => {
 		const biz = await business();

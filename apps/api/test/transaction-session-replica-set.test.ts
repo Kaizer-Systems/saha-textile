@@ -1,9 +1,6 @@
 import {
 	CustomerWalletModel,
 	LedgerEntryModel,
-	MongoDocumentNumberingRepository,
-	MongoLedgerRepository,
-	MongoNumberAllocator,
 	MongoTransactionManager,
 	MongoWalletRepository,
 	SequenceModel,
@@ -15,12 +12,9 @@ import {
 	disconnectMongo,
 	getMongoose,
 } from '@saha-textile/adapters-db-mongo';
-import { LedgerEntry } from '@saha-textile/contracts';
-import { LAW_YEARS, type TransactionContext } from '@saha-textile/core-domain';
+import type { TransactionContext } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { BusinessesService } from '../src/orders-setup/businesses.service';
-import { DocumentNumbersService } from '../src/orders-setup/document-numbers.service';
 import { WalletService } from '../src/wallet/wallet.service';
 
 /**
@@ -102,79 +96,6 @@ describe.skipIf(!hasMongoEnv())('one operation at a time on a transaction sessio
 		await getMongoose().connection.db?.dropDatabase();
 		await disconnectMongo();
 	}, 180_000);
-
-	it('records two set-offs at the same moment and reverses one, each row written alone on its session', async () => {
-		const ledger = new MongoLedgerRepository();
-		const business = {
-			id: 'biz_1',
-			legalName: 'Nila Traders',
-			roles: { customer: { zoneId: 'zone_retail' }, supplier: true },
-			setOff: {
-				mode: 'agreement',
-				reference: 'Letter 1',
-				signedOn: '2026-01-01',
-				validUntil: null,
-				mediaId: 'med_1',
-			},
-		};
-		const service = new BusinessesService(
-			{ findById: async () => business } as never,
-			ledger,
-			{} as never,
-			tx,
-			new DocumentNumbersService(
-				new MongoDocumentNumberingRepository(),
-				new MongoNumberAllocator(),
-				{ ruleSetEntries: async () => LAW_YEARS.entries },
-				{ getProfile: async () => null },
-				// A company with no GST registration; no order has a tax invoice.
-				{ registrationIdAt: async () => null, home: async () => null },
-				{ listForOrder: async () => [] },
-			),
-		);
-		Object.assign(service, { setOffBooks: { enter: async () => undefined } });
-		const row = (id: string, side: 'receivable' | 'payable', kind: string, amountINR: number) =>
-			LedgerEntry.parse({
-				id,
-				businessId: 'biz_1',
-				side,
-				kind,
-				amountINR,
-				documentType: kind,
-				documentId: `doc_${id}`,
-				at: '2026-11-01T06:00:00.000Z',
-				by: 'adm',
-			});
-		await ledger.append(row('led_inv', 'receivable', 'invoice', 1_000));
-		await ledger.append(row('led_bill', 'payable', 'purchaseEntry', 800));
-		const calls: Call[] = [];
-		watch(ledger, 'append', calls, 1);
-
-		const setOff = (amountINR: number) =>
-			service.recordSetOff(
-				'biz_1',
-				{
-					requestKey: `setoff-${amountINR}-0001`,
-					amountINR,
-					basis: { kind: 'standingAgreement' },
-					note: 'Agreed set-off',
-					on: null,
-				},
-				'adm',
-			);
-		const [first, second] = await Promise.all([setOff(100), setOff(150)]);
-		const reversed = await service.reverseSetOff('biz_1', first[0]?.documentId as string, 'Entered twice', 'adm');
-
-		expect(overlapsOnASession(calls)).toEqual([]);
-		expect(calls.every((call) => call.session !== null)).toBe(true);
-		for (const entries of [first, second, reversed])
-			expect(entries.map((entry) => entry.side).sort()).toEqual(['payable', 'receivable']);
-		expect(new Set(reversed.map((entry) => entry.reversalOf))).toEqual(new Set(first.map((entry) => entry.id)));
-		const saved = await LedgerEntryModel.find({ businessId: 'biz_1' }).lean<LedgerEntry[]>().exec();
-		expect(saved.filter((entry) => entry.kind === 'setOff')).toHaveLength(4);
-		expect(await ledger.balance('biz_1', 'receivable')).toBe(850);
-		expect(await ledger.balance('biz_1', 'payable')).toBe(650);
-	}, 120_000);
 
 	it('holds wallet money inside a transaction, reading the balance and then what is held', async () => {
 		await CustomerWalletModel.create({ _id: 'cus_1', balancePaise: 50_000, heldPaise: 10_000 });

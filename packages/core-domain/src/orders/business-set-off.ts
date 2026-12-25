@@ -106,7 +106,7 @@ export function businessSetOffPosting(
 		given += share;
 		return [
 			{ ledger: { role: 'creditors_control' }, locationId, debitPaise: paise },
-			...(paise > share ? [{ ledger: { role: 'debtors' }, locationId, creditPaise: paise - share }] : []),
+			...(paise > share ? [{ ledger: { role: 'debtors_control' }, locationId, creditPaise: paise - share }] : []),
 			...(share > 0 ? [{ ledger: { role: 'tds_payable' }, locationId, creditPaise: share }] : []),
 		];
 	});
@@ -153,4 +153,23 @@ export const setOffStanding = (rows: readonly BusinessSetOffShare[] | undefined)
 export function standingSetOffRows(rows: readonly LedgerEntry[]): LedgerEntry[] {
 	const reversed = new Set(rows.flatMap((row) => (row.reversalOf ? [row.reversalOf] : [])));
 	return rows.filter((row) => row.kind === 'setOff' && !!row.setOff && !reversed.has(row.id));
+}
+
+/**
+ * The supplier account's side of the set-offs entered in the books, for its statement: the customer account holds the
+ * one row, and what the set-off (TDS included) took off our bills, or its undo put back on them, is read from it. Never
+ * stored, so the two accounts cannot part.
+ */
+export function payableSetOffRows(rows: readonly LedgerEntry[]): LedgerEntry[] {
+	const settled = new Map(
+		rows.flatMap((row) =>
+			row.setOff ? [[row.id, row.setOff.bills.reduce((sum, bill) => sum + toPaise(bill.amountINR), 0)]] : [],
+		),
+	);
+	return rows.flatMap((row) => {
+		const paise = settled.get(row.reversalOf ?? row.id);
+		if (paise === undefined) return [];
+		const amountINR = fromPaise(row.reversalOf ? paise : -paise);
+		return [{ ...row, id: `${row.id}_payable`, side: 'payable' as const, amountINR }];
+	});
 }

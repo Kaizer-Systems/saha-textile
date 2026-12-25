@@ -26,7 +26,12 @@ const order = (over: Partial<Order> = {}): Order =>
 
 function harness(
 	first = order(),
-	over: { recordUse?: () => Promise<boolean>; cancel?: () => Promise<void>; gatewayDown?: boolean } = {},
+	over: {
+		recordUse?: () => Promise<boolean>;
+		cancel?: () => Promise<void>;
+		gatewayDown?: boolean;
+		requests?: Array<{ id: string; status: string }>;
+	} = {},
 ) {
 	const away = async () => {
 		throw new Error('The gateway does not answer');
@@ -51,7 +56,9 @@ function harness(
 			},
 		} as never,
 		{ listByOrder: async () => [] } as Pick<OrderPaymentRepository, 'listByOrder'>,
-		{ listByOrder: async () => (over.gatewayDown ? [{ id: 'req_1', status: 'active' }] : []) } as never,
+		{
+			listByOrder: async () => over.requests ?? (over.gatewayDown ? [{ id: 'req_1', status: 'active' }] : []),
+		} as never,
 		{ recordUse: over.recordUse ?? (async () => true), releaseUse: async () => true },
 		{ orderNumber: async () => 'ST-2612-000002', skipOrderNumber: async () => undefined },
 		{ reserve: async () => undefined, keepAgain: async (made: Order) => made } as never,
@@ -94,6 +101,17 @@ describe('Switch to ₹ on an unpaid order', () => {
 		expect(saved).toHaveLength(1);
 		expect(links.check).toHaveBeenCalledOnce();
 		expect(links.stopAtGateway).toHaveBeenCalledOnce();
+	});
+
+	it('asks the gateway about a link still being made, and not about one that is over', async () => {
+		const requests = [
+			{ id: 'req_over', status: 'cancelled' },
+			{ id: 'req_making', status: 'making' },
+		];
+		const { service, saved, links } = harness(order(), { requests });
+		await service.switch('ord_1', { revision: 0 }, { id: 'adm_1', name: null });
+		expect(links.check.mock.calls.map((asked: unknown[]) => asked[1])).toEqual(['req_making']);
+		expect(saved).toHaveLength(1);
 	});
 
 	it('passes on what stopped the cancel', async () => {

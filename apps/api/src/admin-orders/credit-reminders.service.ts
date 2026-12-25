@@ -90,7 +90,7 @@ const isStop = (status: string): status is NotificationStop => Object.hasOwn(STO
  * picture 18).
  *
  * Both go through the notification port with the invoice's PDF attached, each under its own row in Settings ›
- * Communications (`tax_invoice`, and `payment_reminder`, off until its template is registered). Right with two copies,
+ * Communications (`tax_invoice` and `payment_reminder`, both on from the start: owner, 25 Dec 2026). Right with two copies,
  * a double press and a retry: the message is first claimed on the invoice by one guarded write (`claimReminder`: one
  * message per key and one a day for an invoice), and only the caller that got the claim sends; the send itself carries
  * the same key and day (`idempotencyKey`), so the outbox keeps one message. A message that did not go gives the claim
@@ -144,7 +144,8 @@ export class CreditRemindersService {
 		const issued = invoices.filter((invoice) => invoice.status === 'issued');
 		const dues = invoiceDues({ dueINR: money.dueINR, worthINR: money.worthINR, invoices: issued });
 		const onCredit = issued.flatMap((invoice) =>
-			invoice.credit ? [{ invoice, dueOn: invoice.credit.dueOn, dueINR: dues.get(invoice.id) ?? 0 }] : [],
+			// `invoiceDues` answers for every invoice it is given.
+			invoice.credit ? [{ invoice, dueOn: invoice.credit.dueOn, dueINR: dues.get(invoice.id) as number }] : [],
 		);
 		if (!onCredit.length) return {};
 		const rows = onCredit.map(({ invoice, dueOn, dueINR }) => ({ invoiceId: invoice.id, dueOn, dueINR }));
@@ -325,7 +326,8 @@ export class CreditRemindersService {
 		const today = istDay(now);
 		const again = firstSentOn(invoice) !== null;
 		const credit = invoice.credit ?? null;
-		const unpaid = !!credit && (dueINR ?? 0) > 0;
+		const owed = dueINR ?? 0;
+		const unpaid = !!credit && owed > 0;
 		return this.sendClaimed(
 			INVOICE_KIND,
 			order,
@@ -354,7 +356,7 @@ export class CreditRemindersService {
 					: '',
 				several_invoices: several,
 				is_unpaid: unpaid,
-				amount: unpaid ? noticeMoney(dueINR ?? 0, 'INR') : '',
+				amount: unpaid ? noticeMoney(owed, 'INR') : '',
 				credit_days: unpaid ? credit.days : '',
 				due_date: unpaid ? dayWords(credit.dueOn) : '',
 				pay_url: unpaid ? await this.payUrl(order.id, now) : '',

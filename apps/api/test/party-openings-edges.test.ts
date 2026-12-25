@@ -165,11 +165,20 @@ describe('a customer’s account money', () => {
 			openings: [],
 		},
 	};
-	const made = (payment: unknown, voidPayment: () => Promise<unknown> = async () => payment) => {
+	const made = (
+		payment: unknown,
+		voidPayment: () => Promise<unknown> = async () => payment,
+		rows: unknown[] = [used],
+	) => {
 		const append = vi.fn(async (row: unknown) => row);
+		const settle = vi.fn(async () => undefined);
 		const service = new AccountMoneyService(
 			{ get: async () => ({}) } as never,
-			{ afterPaymentsVoided: async () => undefined, settleFromReceipt: async () => undefined } as never,
+			{
+				get: async (id: string) => ({ id, revision: 7 }),
+				settle,
+				settleFromReceipt: async () => undefined,
+			} as never,
 			{ unpaid: async () => [], unsettle: async () => undefined } as never,
 			{
 				listOpenOnAccount: async () => [
@@ -189,13 +198,13 @@ describe('a customer’s account money', () => {
 				balance: async () => 0,
 				forDocument: async (id: string) => (id === 'use_1' ? [used] : []),
 				findReversalOf: async () => null,
-				list: async () => ({ rows: [used] }),
+				list: async () => ({ rows }),
 			} as never,
 			{ takeTurns: async () => undefined } as never,
 			transactions as never,
 			{ append: async () => undefined, record: async () => undefined } as never,
 		);
-		return { service, append };
+		return { service, append, settle };
 	};
 
 	it('put on by no one signed in is the system’s', async () => {
@@ -207,6 +216,30 @@ describe('a customer’s account money', () => {
 	it('says which use holds money back, and nothing when none does', async () => {
 		expect(await made(null).service.usedOf('biz_1', 100)).toBe(40);
 		expect(await made(null).service.usedOf('biz_1', 0)).toBeNull();
+	});
+
+	it('holds no money back for a use that was taken back since', async () => {
+		const undone = { id: 'led_use_1_undone', kind: 'reversal', reversalOf: 'led_use_1' };
+		expect(await made(null, undefined, [used, undone]).service.usedOf('biz_1', 100)).toBeNull();
+	});
+
+	it('taken back by no one signed in is the system’s', async () => {
+		const standing = { id: 'pay_1', orderId: 'ord_1', state: 'received', method: 'setOff', amountINR: 40 };
+		const { service, append, settle } = made(standing);
+		await service.undo('biz_1', 'use_1', 'Wrong order', { id: null } as never, NOW);
+		expect(append).toHaveBeenCalledWith(
+			expect.objectContaining({ kind: 'reversal', amountINR: 0, reversalOf: 'led_use_1', by: 'system' }),
+			CONTEXT,
+		);
+		// The order asks for its 40 again.
+		expect(settle).toHaveBeenCalledWith(
+			{ id: 'ord_1', revision: 7 },
+			7,
+			{ id: null },
+			NOW.toISOString(),
+			CONTEXT,
+			expect.objectContaining({ detail: expect.objectContaining({ amountINR: -40 }) }),
+		);
 	});
 
 	it('stays on an order whose payment is gone', async () => {
@@ -358,6 +391,16 @@ describe('entering, undoing and paying an opening balance', () => {
 			createdBy: null,
 			payeeAddress: '1 Loom Lane, Kolkata',
 		});
+	});
+
+	it('is booked on the first open day the person agreed to, when its own day is shut', async () => {
+		const { service, kept } = made({ get: vi.fn(async () => opening()) });
+		await service.pay('biz_1', 'open_1', { ...pay, bookOn: '2026-11-21' } as never, undefined, NOW);
+		expect(kept.post).toHaveBeenCalledWith(
+			expect.objectContaining({ date: '2026-11-20', late: { bookOn: '2026-11-21' } }),
+			CONTEXT,
+			null,
+		);
 	});
 });
 

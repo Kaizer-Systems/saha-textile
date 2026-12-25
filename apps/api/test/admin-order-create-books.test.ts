@@ -1166,3 +1166,201 @@ describe('Use it for another item (Order to Invoice brief, picture 4)', () => {
 		]);
 	});
 });
+
+describe('where a cart would go from (Order to Invoice brief, picture 11)', () => {
+	const asked = { buyer: toPerson, currency: 'INR', lines: [] } as never;
+	const planned = (plan: unknown, names: Record<string, string> = {}, view = cart([cartLine(), secondLine])) => {
+		const h = harness({ cart: view });
+		const planNow = vi.fn(async (_order: Pick<Order, 'lines'>) => ({
+			plan,
+			names: new Map(Object.entries(names)),
+		}));
+		Object.assign(h.svc, { stock: { planNow } });
+		return { ...h, planNow };
+	};
+
+	it('names the place of each line and the places together, a place without a name by its id', async () => {
+		const h = planned(
+			{ places: ['loc_1', 'loc_2'], lines: { line_1: 'loc_1', line_2: 'loc_2' } },
+			{ loc_1: 'Kolkata shop' },
+		);
+		expect(await h.svc.cartPlaces(asked, NOW)).toEqual({
+			lines: [
+				{ lineId: 'line_1', locationId: 'loc_1', locationName: 'Kolkata shop' },
+				{ lineId: 'line_2', locationId: 'loc_2', locationName: null },
+			],
+			places: [
+				{ id: 'loc_1', name: 'Kolkata shop' },
+				{ id: 'loc_2', name: 'loc_2' },
+			],
+		});
+		// Planned from the lines Place order would save; nothing is saved.
+		expect(h.planNow.mock.calls[0]?.[0].lines).toMatchObject([
+			{ lineId: 'line_1', productId: 'p1', quantity: 2, addedAt: NOW.toISOString() },
+			{ lineId: 'line_2', productId: 'p2', quantity: 1 },
+		]);
+		expect([h.created, h.payments]).toEqual([[], []]);
+	});
+
+	it('gives every line the one place that holds it all, and no place at all without a plan', async () => {
+		const one = await planned({ places: ['loc_1'], lines: {} }, { loc_1: 'Kolkata shop' }).svc.cartPlaces(asked);
+		expect(one.lines.map((line) => line.locationName)).toEqual(['Kolkata shop', 'Kolkata shop']);
+		expect(one.places).toEqual([{ id: 'loc_1', name: 'Kolkata shop' }]);
+		expect(await planned(null).svc.cartPlaces(asked)).toEqual({
+			lines: [
+				{ lineId: 'line_1', locationId: null, locationName: null },
+				{ lineId: 'line_2', locationId: null, locationName: null },
+			],
+			places: [],
+		});
+	});
+});
+
+describe('what is asked again while the order is placed', () => {
+	const heldBy = (rule: () => number) => ({
+		orderMoney: { moneyOf: async () => ({ money: { heldINR: rule() } }), summary: async () => null },
+	});
+	const first = {
+		id: 'ord_a',
+		orderNumber: 'ST-2612-257560',
+		revision: 4,
+		currency: 'INR',
+		buyer: { kind: 'person', customerId: 'cus_1', businessId: null },
+		history: [],
+		lines: [{ lineId: 'line_a', quantity: 1 }],
+		addresses: { delivery: checkedOf(kolkata), invoice: { needed: false } },
+		// The order's own copy of what is held is older than its payments.
+		moneyLeft: { amountINR: 9_000, since: '2026-12-22T00:44:00.000Z', choice: 'hold', settledAt: null },
+	} as unknown as Order;
+	const fromHeld = (expected: AdminOrderCreate['expected']) =>
+		input(link, { buyer: toPerson, heldFrom: { orderId: 'ord_a', sameParcel: true }, expected } as never);
+
+	it('takes held money by the order money rule, and refuses it when less is held by the time it is saved', async () => {
+		const h = harness({ held: first });
+		Object.assign(
+			h.svc,
+			heldBy(() => 2_100),
+		);
+		const expected = { total: 40_000, walletTakes: 0, heldTakes: 2_100 };
+		expect((await h.svc.quote(fromHeld(null), rights)).held).toMatchObject({
+			availableINR: 2_100,
+			takesINR: 2_100,
+		});
+		await h.svc.create(fromHeld(expected), actor, rights, NOW);
+		expect(h.updates[0]?.moneyLeft).toMatchObject({ amountINR: 0, settledAt: NOW.toISOString() });
+		// ₹2,100 when it was priced, ₹900 inside the transaction: a refund went out in between.
+		const late = harness({ held: first });
+		const left = [2_100, 900];
+		Object.assign(
+			late.svc,
+			heldBy(() => left.shift() as number),
+		);
+		await expect(late.svc.create(fromHeld(expected), actor, rights, NOW)).rejects.toMatchObject({
+			status: 409,
+			response: { issues: [{ code: 'held_money_none', path: 'heldFrom' }] },
+		});
+		expect(late.updates).toEqual([]);
+	});
+
+	it('refuses an order on account when the account’s limit was used by another order meanwhile (R1-28)', async () => {
+		const onAccount = (reason: string | null) => input({ method: 'onAccount', creditOverrideReason: reason });
+		const usedUp = () => {
+			const h = harness();
+			const asked: unknown[][] = [];
+			Object.assign(h.svc, {
+				accountHold: {
+					creditInTurn: async (...turn: unknown[]) => (asked.push(turn), { refusal: 'overLimit' }),
+					goesOnAccount: async () => undefined,
+					moneyFollows: async () => undefined,
+				},
+			});
+			return { ...h, asked };
+		};
+		const h = usedUp();
+		await expect(h.svc.create(onAccount(null), actor, rights, NOW)).rejects.toMatchObject({
+			status: 409,
+			response: { issues: [{ code: 'method_off', path: 'payment', params: { reason: 'overLimit' } }] },
+		});
+		expect(h.created).toEqual([]);
+		expect(h.asked).toEqual([['biz_1', 40_200, expect.any(Boolean), { tx: 1 }]]);
+		// Someone who may approve it once gave the reason: it goes through.
+		const approved = await usedUp().svc.create(
+			onAccount('Agreed on the phone'),
+			actor,
+			{ ...rights, creditOverride: true },
+			NOW,
+		);
+		expect(approved.status).toBe('placed');
+	});
+
+	it('counts cash our staff hold toward the limit on cash from one person, and a courier’s not yet (A-65)', async () => {
+		const cash = (over: Record<string, unknown>) =>
+			input(
+				{
+					method: 'manual',
+					payment: { ...(typed(true) as { payment: object }).payment, method: 'cashOnDelivery', ...over },
+				} as never,
+				{ buyer: toPerson },
+			);
+		const place = async (over: Record<string, unknown>, refuseOver = vi.fn(async () => undefined)) => {
+			const h = harness();
+			Object.assign(h.svc, { cashReceipts: { refuseOver } });
+			await h.svc.create(cash(over), actor, rights, NOW);
+			const [payment] = h.payments;
+			return {
+				asked: refuseOver.mock.calls,
+				kept: [payment?.collector, payment?.collectedBy, payment?.receivedOn],
+			};
+		};
+		const byStaff = await place({ collectedBy: 'Counter desk' });
+		expect(byStaff.kept).toEqual(['staff', 'Counter desk', '2026-11-20']);
+		expect(byStaff.asked).toEqual([
+			[
+				expect.objectContaining({
+					day: '2026-11-20',
+					cashINR: 40_200,
+					buyer: expect.objectContaining({ customerId: 'cus_1' }),
+					orders: [{ orderId: expect.stringMatching(/^ord_/), cashINR: 40_200 }],
+				}),
+				{ tx: 1 },
+			],
+		]);
+		expect(await place({ collector: 'courier' })).toEqual({ asked: [], kept: ['courier', null, '2026-11-20'] });
+		expect(await place({ received: false })).toEqual({ asked: [], kept: ['staff', null, null] });
+		const over = vi.fn(async () => {
+			throw new ConflictException('cash_limit');
+		});
+		await expect(place({}, over as never)).rejects.toThrow('cash_limit');
+	});
+
+	it('numbers the wallet’s and the held money’s papers without a place while the order has none to go from', async () => {
+		const asked: Array<{ locationId: unknown }> = [];
+		const h = harness({ held: first, walletBalance: 1_000 });
+		Object.assign(h.svc, {
+			...heldBy(() => 2_100),
+			stock: { route: async (order: Order) => order, reserve: async () => undefined },
+			numbers: {
+				orderNumber: async () => 'ST-2611-482190',
+				issue: async (_paper: unknown, on: { locationId: unknown }) => (asked.push(on), `RV/${asked.length}`),
+			},
+		});
+		await h.svc.create({ ...fromHeld(null), useWallet: true }, actor, rights, NOW);
+		expect(h.payments.map((payment) => [payment.method, payment.amountINR, payment.receiptNumber])).toEqual([
+			['wallet', 1_000, 'RV/1'],
+			['heldMoney', 2_100, 'RV/2'],
+		]);
+		expect(asked.map((on) => on.locationId)).toEqual([null, null]);
+	});
+
+	it('rounds the total to a whole rupee and shows the paise as the round off', async () => {
+		const odd = cartLine({
+			unitPriceINR: 20_000.3,
+			unitPrice: 20_000.3,
+			lineTotal: 40_000.6,
+			lineTotalINR: 40_000.6,
+		});
+		const quote = await harness({ cart: cart([odd]) }).svc.quote(input(link), rights);
+		expect(quote.totals).toMatchObject({ goodsINR: 40_000.6, totalINR: 40_201, total: 40_201, roundOffINR: 0.4 });
+		expect((await harness().svc.quote(input(link), rights)).totals).not.toHaveProperty('roundOffINR');
+	});
+});

@@ -3,7 +3,7 @@ title: The console on its own server
 description: Running the Release Console on the tools server behind Cloudflare Access; its settings, what stays on the Mac, the two-step confirmation of cloud changes, moving the console between the server and the Mac, Deploy tools, the tools server's agent and the daily volume snapshot.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: release console server mode tools server cloudflare access CONSOLE_MODE on the mac only cloud change confirm token 5 seconds console:move console:tunnel deploy tools volume snapshot fleet reader service token
 source_of_truth:
     - apps/release-console-api/src/server-mode

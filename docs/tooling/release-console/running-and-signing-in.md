@@ -3,7 +3,7 @@ title: Run the Release Console and sign in
 description: Start and stop the Release Console on the Mac, sign in with an email or login ID and a PIN, manage accounts and profiles, give a forgotten PIN again, and understand sessions, the device check, the reload banner and the installed app.
 status: implemented
 audience: [operator, frontend, backend]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: release console start stop console:up console:down console:logs console:env email login id account profile picture photo pin password forgotten pin console:reset-pin joining code lock screen session x-console-session lock-out device check reload banner installed app pwa service worker manifest mac helper runner
 source_of_truth:
     - scripts/release-console/up.mjs
@@ -60,6 +60,8 @@ pnpm console:up
 | `pnpm console`           | Runs the app (Vite, port 4400) and the API (port 4410) without Docker, for work on the console itself      |
 
 Under `pnpm console` the app finds its API at its own port plus 10.
+
+Every day and hour the console shows, counts by or asks for is India's, whatever time zone the Mac, the phone or the server is set to; its helpers are in `packages/release-console-contracts/src/india-time.ts`. What a file, a snapshot or a release folder is named keeps UTC, and so do the stored moments.
 
 ### What runs on the Mac
 

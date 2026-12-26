@@ -3,7 +3,7 @@ title: The server agent
 description: The small read-only agent each server runs for the Release Console; what it reads and sends, how frames are signed and accepted, what it keeps while no console answers, how an agent is linked, re-keyed and revoked, its Access token, its settings and how deploys start it.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-24'
+last_verified: '2026-12-26'
 search_keywords: release console server agent frames ed25519 websocket backlog link agent re-key revoke pin this agent's key fingerprint access service token AGENT_KEY slow queries clock scaler request figures edge log processes fleet_samples
 source_of_truth:
     - apps/release-console-agent/src

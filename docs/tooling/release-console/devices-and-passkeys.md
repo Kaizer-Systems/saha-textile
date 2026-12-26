@@ -3,7 +3,7 @@ title: Devices, passkeys and the device check
 description: How each device proves whose it is, how a passkey is added, how another device joins by QR code, how the device check approves a change, and the routes behind them.
 status: implemented
 audience: [operator, backend, frontend]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: release console devices passkey webauthn face id touch id windows hello pin device join qr code device check one-time code remove device zero trust cloudflare passkey phone passkey bluetooth
 source_of_truth:
     - apps/release-console-api/src/devices

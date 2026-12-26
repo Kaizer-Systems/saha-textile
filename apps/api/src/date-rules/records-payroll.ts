@@ -118,6 +118,7 @@ export class PayrollDateRecords {
 			),
 			'payrollRules.from': { ...rules, read: async () => rulesFromFacts(await runs.list()) },
 			'payrollRules.wagesFrom': { ...rules, read: async () => ({}) },
+			'payrollRules.noticeDated': { ...rules, read: async () => ({}) },
 			// The version's own first day stands in the same form.
 			'payrollRules.holiday': { ...rules, read: async () => ({}) },
 			'payrollRules.triedJoiningOn': { ...rules, read: async () => ({}) },

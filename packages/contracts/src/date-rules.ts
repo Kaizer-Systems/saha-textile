@@ -346,6 +346,7 @@ export const PAY_CHANGE_DATE_FIELDS = ['payChange.from', 'payChange.joinedBefore
 export const PAYROLL_RULES_DATE_FIELDS = [
 	'payrollRules.from',
 	'payrollRules.wagesFrom',
+	'payrollRules.noticeDated',
 	'payrollRules.holiday',
 	'payrollRules.triedJoiningOn',
 ] as const;

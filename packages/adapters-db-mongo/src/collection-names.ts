@@ -281,6 +281,8 @@ export const COLLECTION_NAMES = {
 	PayrollRun: 'payrollRuns',
 	/** Dated payroll rule versions (S1), salary structure templates (S4), returns marked filed (S7), advances (S9). */
 	PayrollRules: 'payrollRules',
+	/** A State's minimum-wage notice, `wn_<State>_<starting day>`; it may start in a month already paid. */
+	WageNotice: 'wageNotices',
 	SalaryTemplate: 'salaryTemplates',
 	/** Brief 26 SR3: increment plans saved by name. */
 	IncrementPlan: 'incrementPlans',

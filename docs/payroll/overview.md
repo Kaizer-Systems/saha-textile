@@ -40,18 +40,18 @@ This section is for the people who run attendance and payroll and for developers
 
 Access is by permission code. A role holds a set of codes; a person can hold extra ones ([Users, roles and the audit trail](../admin/users-roles-and-audit.md)).
 
-| Code                 | Name on the Roles screen              | What it opens                                                                                                                                                   |
-| -------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `attendance.use`     | Mark their own days and ask for leave | Payroll › My attendance: mark in and out, My calendar, Ask for leave, ask for a change to a past day                                                            |
-| `attendance.index`   | See the attendance of their locations | Payroll › Attendance for the locations in the person's charge; ask for a change to someone's day, apply leave for someone, ask for a penalty correction         |
-| `attendance.edit`    | Change days and lock the month        | A change applies at once instead of waiting; mark closures and extra working days, mark everyone, upload the biometric report, lock the month                   |
-| `attendance.approve` | Approve changes and leave             | Approve or turn down a waiting change, leave request or penalty correction, on the worklist or on the day. Nobody decides their own request                     |
-| `attendance.export`  | Read and export for payroll           | Payroll › Attendance read only: the month, its calendar, its penalties and the Export menu                                                                      |
-| `payroll.index`      | See payroll                           | Employees, salary structures, runs, payslips, advances, statutory returns, Form 16, Settings › Payroll rules                                                    |
-| `payroll.edit`       | Prepare payroll                       | Add and change employees and structures, revise pay, run increment cycles, prepare a run, edit payslips, save the month's payroll sheet                         |
-| `payroll.approve`    | Approve payroll                       | The Approve step of a run, asked alone: a person may approve a run without being able to post or pay it                                                         |
-| `payroll.post`       | Pay payroll                           | A run's Post and Mark paid steps, undoing a posting, advances, the year's bonus, marking a return filed or paid, recording money paid over                      |
-| `accounts.lock`      | Close and lock months                 | Save a payroll rules version; see Aadhaar and bank account numbers whole; change pay from before the books start once an approved run has counted it in its tax |
+| Code                 | Name on the Roles screen              | What it opens                                                                                                                                                  |
+| -------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `attendance.use`     | Mark their own days and ask for leave | Payroll › My attendance: mark in and out, My calendar, Ask for leave, ask for a change to a past day                                                           |
+| `attendance.index`   | See the attendance of their locations | Payroll › Attendance for the locations in the person's charge; ask for a change to someone's day, apply leave for someone, ask for a penalty correction        |
+| `attendance.edit`    | Change days and lock the month        | A change applies at once instead of waiting; mark closures and extra working days, mark everyone, upload the biometric report, lock the month                  |
+| `attendance.approve` | Approve changes and leave             | Approve or turn down a waiting change, leave request or penalty correction, on the worklist or on the day. Nobody decides their own request                    |
+| `attendance.export`  | Read and export for payroll           | Payroll › Attendance read only: the month, its calendar, its penalties and the Export menu                                                                     |
+| `payroll.index`      | See payroll                           | Employees, salary structures, runs, payslips, advances, statutory returns, Form 16, Settings › Payroll rules                                                   |
+| `payroll.edit`       | Prepare payroll                       | Add and change employees and structures, revise pay, run increment cycles, prepare a run, edit payslips, save the month's payroll sheet                        |
+| `payroll.approve`    | Approve payroll                       | The Approve step of a run, asked alone: a person may approve a run without being able to post or pay it                                                        |
+| `payroll.post`       | Pay payroll                           | A run's Post and Mark paid steps, undoing a posting, advances, the year's bonus, marking a return filed or paid, recording money paid over                     |
+| `accounts.lock`      | Close and lock months                 | Save rules and wage notices; see Aadhaar and bank account numbers whole; change pay from before the books start once an approved run has counted it in its tax |
 
 The roles the system seeds hold these codes:
 
@@ -152,6 +152,7 @@ The admin's screens work figures out the same way as the server by importing the
 | `payrollAttendance`   | month (the locked rows)                    | the month, `YYYY-MM`             |
 | `payrollRuns`         | month (unique on `month`)                  | `pay_…`                          |
 | `payrollRules`        | rules version                              | `prs_<first day>`                |
+| `wageNotices`         | State's minimum-wage notice                | `wn_<State>_<first day>`         |
 | `salaryTemplates`     | salary structure                           | `sst_…`                          |
 | `incrementPlans`      | increment plan, by its name                | `inc_<hash of the name>`         |
 | `payrollAdvances`     | advance given, or money paid over recorded | `adv_…`, `adv_over_<month>_<id>` |

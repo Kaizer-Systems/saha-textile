@@ -24,8 +24,8 @@ const VALID_SCHEMA_COLLECTION_STATES = new Set(['existing', 'planned']);
 const VALID_SCHEMA_TARGET_ACTIONS = new Set(['refactor', 'add']);
 const VALID_COMMAND_TARGET_SOURCES = new Set(['journey-pages', 'decision-gates', 'document-status']);
 const SCHEMA_NEBULA_ROUTE = '/database/schema-nebula';
-const SCHEMA_NEBULA_NODE_COUNT = 237;
-const SCHEMA_NEBULA_EXISTING_MODEL_COUNT = 221;
+const SCHEMA_NEBULA_NODE_COUNT = 238;
+const SCHEMA_NEBULA_EXISTING_MODEL_COUNT = 222;
 const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['govCorrections', 'gov-corrections.model.ts'],
 	['categoryPlacements', 'catalog-structure.model.ts'],
@@ -218,6 +218,7 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['attendanceCalendar', 'bank.model.ts'],
 	['payrollRuns', 'bank.model.ts'],
 	['payrollRules', 'bank.model.ts'],
+	['wageNotices', 'bank.model.ts'],
 	['salaryTemplates', 'bank.model.ts'],
 	['incrementPlans', 'bank.model.ts'],
 	['statutoryFilings', 'bank.model.ts'],

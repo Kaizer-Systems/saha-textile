@@ -89,7 +89,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1387 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1390 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1636,6 +1636,9 @@ Payroll runs, employees, pay revisions, attendance and the worklist.
 | `POST`   | `/admin/payroll/statutory/:kind/:period/paid`                          | `payroll.post`                            | Pay a PF, ESI, professional tax or welfare fund return                                                     |
 | `POST`   | `/admin/payroll/statutory/:kind/:period/paid/undo`                     | `payroll.post`                            | Undo a statutory payment recorded wrongly: its entry is turned round and it can be recorded again          |
 | `GET`    | `/admin/accounts/statutory-dues`                                       | `accounts.index`                          | GST, TDS and payroll payments and returns due, overdue or soon, and a missing TAN                          |
+| `POST`   | `/admin/payroll/wage-notices/preview`                                  | `accounts.lock`, `payroll.index`          | Who is below a State’s new minimum wages                                                                   |
+| `POST`   | `/admin/payroll/wage-notices`                                          | `accounts.lock`, `payroll.index`          | Save a State’s minimum-wage notice                                                                         |
+| `GET`    | `/admin/payroll/wage-notices/:id`                                      | `payroll.index`                           | A saved minimum-wage notice and who is still below it                                                      |
 | `GET`    | `/admin/worklist`                                                      | Admin session (permission-aware)          | Everything waiting on me                                                                                   |
 | `GET`    | `/admin/worklist/count`                                                | Admin session (permission-aware)          | How many items wait on me, for the bell                                                                    |
 | `POST`   | `/admin/worklist/:id/approve`                                          | Admin session (permission-aware)          | Answer a yes-or-no row with ✓                                                                              |

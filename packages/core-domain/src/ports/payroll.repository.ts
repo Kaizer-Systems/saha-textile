@@ -10,6 +10,7 @@ import type {
 	SalaryTemplate,
 	StatutoryKind,
 	PenaltyMonth,
+	WageNotice,
 } from '@saha-textile/contracts';
 
 import type { TransactionContext } from './transaction-manager.port';
@@ -89,6 +90,14 @@ export interface PayrollRulesRepository {
 	list(): Promise<PayrollRulesVersion[]>;
 	/** Refused with `payroll_rules_from_taken` when a version already starts that day. */
 	insert(version: PayrollRulesVersion): Promise<void>;
+}
+
+/** The States' minimum-wage notices: one a State and starting day, saved again over itself. */
+export interface WageNoticeRepository {
+	/** Every notice, by the day it starts. */
+	list(): Promise<WageNotice[]>;
+	get(id: string): Promise<WageNotice | null>;
+	save(notice: WageNotice): Promise<void>;
 }
 
 /** Brief 26 SR3: increment plans, saved by name and reused (one per id). */

@@ -793,6 +793,13 @@ export class PayrollRulesPage {
 		this.modal = this.modals.open(template, { centered: true, size: 'xl', scrollable: true });
 	}
 
+	/** A State's minimum-wage notice: unlike a version, it may start in a month already paid. */
+	async addWageNotice(): Promise<void> {
+		const { WageNoticePopup } = await import('./wage-notice-popup');
+		const popup = this.modals.open(WageNoticePopup, { centered: true, size: 'xl', scrollable: true });
+		(popup.componentInstance as InstanceType<typeof WageNoticePopup>).start(this.versions.data() ?? []);
+	}
+
 	patch(fields: Partial<RulesForm>): void {
 		this.form.update((f) => (f ? { ...f, ...fields } : f));
 	}

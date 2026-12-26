@@ -1,6 +1,6 @@
 import { CUSTOM_ELEMENTS_SCHEMA, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -9,6 +9,7 @@ import { NEVER, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -20,7 +21,13 @@ import { IncrementsPage, STARTING_BANDS, nextCycleStart } from './increments-pag
 import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 import { RevisePayPopup } from './revise-pay-popup';
 
-import type { EmployeeView, IncrementRowPreview, IncrementRowsInputValue } from '@saha-textile/contracts';
+import type {
+	EmployeeView,
+	IncrementRowPreview,
+	IncrementRowsInputValue,
+	WageNoticePerson,
+	WageNoticeView,
+} from '@saha-textile/contracts';
 
 /**
  * Payroll › Increments (brief 26 SR3): a cycle for many people at once: who, the plan (by rating, the same %, the
@@ -87,6 +94,9 @@ interface Options {
 	permissions?: string[];
 	waiting?: boolean;
 	gateway?: Record<string, unknown>;
+	/** Opened from this minimum-wage notice, with the words the admin ships for it. */
+	notice?: string;
+	today?: string;
 }
 
 async function increments(options: Options = {}) {
@@ -107,7 +117,11 @@ async function increments(options: Options = {}) {
 		imports: [
 			IncrementsPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: PAYROLL_REFUSALS },
+				langs: {
+					en: options.notice
+						? { ...PAYROLL_REFUSALS, ...shippedWords('en', /^(inc_|wn_starts)/) }
+						: PAYROLL_REFUSALS,
+				},
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -115,7 +129,13 @@ async function increments(options: Options = {}) {
 		providers: [
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
-			dayLimits('2026-11-26', { last: { on: '2027-11-26', why: 'beyond_horizon' } }).provider,
+			{
+				provide: ActivatedRoute,
+				useValue: {
+					snapshot: { queryParamMap: convertToParamMap(options.notice ? { notice: options.notice } : {}) },
+				},
+			},
+			dayLimits(options.today ?? '2026-11-26', { last: { on: '2027-11-26', why: 'beyond_horizon' } }).provider,
 			{ provide: PayrollGateway, useValue: gateway },
 			{
 				provide: LocationsGateway,
@@ -570,6 +590,153 @@ describe('Payroll › Increments (SR3)', () => {
 			page.setPct('e1', cleared);
 			expect(page.pctOf(asha)).toBe(5);
 		}
+	});
+});
+
+describe('opened from a minimum-wage notice', () => {
+	const heads = (basic: number) => ({ basic, da: 0, hra: 0, special: 0, conveyance: 0, other: 0 });
+	const below = (
+		employeeId: string,
+		raise: Partial<NonNullable<WageNoticePerson['raise']>> | null,
+		over: Partial<WageNoticePerson> = {},
+	): WageNoticePerson => ({
+		employeeId,
+		name: STAFF.find(({ id }) => id === employeeId)?.name ?? employeeId,
+		place: 'Barasat',
+		skillLevel: 'unskilled',
+		nowINR: 10_000,
+		leastINR: 10_400,
+		raise: raise && {
+			from: '2027-01-01',
+			structure: heads(10_400),
+			pct: 4,
+			moreINR: 400,
+			months: ['2027-01'],
+			owedINR: 400,
+			...raise,
+		},
+		byHand: null,
+		...over,
+	});
+	const viewed = (over: Partial<WageNoticeView> = {}): WageNoticeView => ({
+		id: 'wn_19_2027-01-01',
+		stateCode: '19',
+		dated: '2027-02-20',
+		number: '12/MW/2W-1/2027',
+		from: '2027-01-01',
+		paidIn: '2027-02',
+		months: ['2027-01'],
+		owedINR: 400,
+		byHandINR: 0,
+		people: [below('e1', {})],
+		unrated: [],
+		replaces: null,
+		...over,
+	});
+	const opened = (view: WageNoticeView, more: Record<string, unknown> = {}) => {
+		const wageNotice = vi.fn(() => of(view));
+		return increments({
+			notice: view.id,
+			today: '2027-02-22',
+			gateway: { wageNotice, ...more },
+		}).then((page) => ({ ...page, wageNotice }));
+	};
+
+	it('holds only who is below it, each raised to the least pay from its day, with the reason and what is owed', async () => {
+		const { page, find, lastInput, wageNotice, gateway, settle } = await opened(viewed());
+		expect(wageNotice).toHaveBeenCalledWith('wn_19_2027-01-01');
+		expect(text(find('#inc_notice'))).toBe(
+			"From the minimum-wage notice of 20 Feb 2027. People below it: 1. Jan 2027 is already paid, so ₹400 goes with Feb 2027's pay.",
+		);
+		expect([page.from(), page.reason(), page.kind(), page.pct()]).toEqual([
+			'2027-01-01',
+			'Minimum-wage notice of 20 Feb 2027',
+			'percent',
+			4,
+		]);
+		expect(find<HTMLInputElement>('#inc_pct_e1')?.value).toBe('4');
+		const row = { employeeId: 'e1', way: { kind: 'heads', structure: heads(10_400) }, rating: 'A' };
+		expect(lastInput()).toEqual({
+			from: '2027-01-01',
+			reason: 'Minimum-wage notice of 20 Feb 2027',
+			rows: [row],
+		});
+		// Accepted, the notice is read again: whoever was raised is no longer in it, and what is typed stays.
+		page.reason.set('West Bengal notice');
+		wageNotice.mockReturnValue(of(viewed({ people: [], months: [], paidIn: null, owedINR: 0 })));
+		await page.accept();
+		expect(gateway.acceptIncrements).toHaveBeenCalledWith(
+			expect.objectContaining({ reason: 'West Bengal notice', rows: [row] }),
+		);
+		await settle();
+		expect([page.people(), page.reason()]).toEqual([[], 'West Bengal notice']);
+		expect(text(find('#inc_notice'))).toBe('From the minimum-wage notice of 20 Feb 2027. People below it: 0.');
+	});
+
+	it('starts a person’s own raise on their own day, takes who is leaving, and names what is paid by hand', async () => {
+		const { page, find, lastInput, start } = await opened(
+			viewed({
+				months: ['2027-01', '2027-02'],
+				paidIn: '2027-03',
+				owedINR: 1_200.5,
+				byHandINR: 400,
+				people: [
+					below('e4', { months: ['2027-01', '2027-02'], owedINR: 800 }),
+					below('e2', { from: '2027-01-16', pct: 3, owedINR: 400.5 }),
+					below('e3', null, { byHand: { why: 'changed', on: '2027-02-01', months: ['2027-01'], inr: 400 } }),
+				],
+			}),
+		);
+		expect(page.people().map(({ id }) => id)).toEqual(['e2', 'e4']);
+		expect(text(find('#inc_notice'))).toBe(
+			"From the minimum-wage notice of 20 Feb 2027. People below it: 2. Jan 2027 and Feb 2027 are already paid, so ₹1,200.5 goes with Mar 2027's pay. To be paid by hand: Mitali Sen (₹400).",
+		);
+		expect(text(find('tbody tr td:nth-child(2)'))).toBe('Rafiq Ali from 16 Jan 2027');
+		const days = () => lastInput().rows.map((row) => [row.employeeId, row.from]);
+		expect(days()).toEqual([
+			['e2', '2027-01-16'],
+			['e4', undefined],
+		]);
+		// The whole cycle moved past that day: one day for everybody again.
+		await start('#inc_from', '2027-03-01');
+		expect(days()).toEqual([
+			['e2', undefined],
+			['e4', undefined],
+		]);
+	});
+
+	it('has nobody to raise where the only one below it is paid by hand', async () => {
+		const byHand = { why: 'changed' as const, on: '2027-02-01', months: ['2027-01'], inr: 400 };
+		const people = [below('e3', null, { byHand })];
+		const { page, find } = await opened(viewed({ people, paidIn: null, months: [], owedINR: 0, byHandINR: 400 }));
+		expect([page.people(), page.kind(), page.pct(), page.from()]).toEqual([[], 'percent', 0, '2027-01-01']);
+		expect(text(find('#inc_notice'))).toBe(
+			'From the minimum-wage notice of 20 Feb 2027. People below it: 0. To be paid by hand: Mitali Sen (₹400).',
+		);
+	});
+
+	it('gives way to a % typed for one person, and to another plan for everybody', async () => {
+		const two = viewed({ people: [below('e1', {}), below('e3', { pct: 6, structure: heads(10_600) })] });
+		const ways = (input: IncrementRowsInputValue) => input.rows.map((row) => row.way);
+		const least = (basic: number) => ({ kind: 'heads', structure: heads(basic) });
+		const first = await opened(two);
+		await first.enter(first.find('#inc_pct_e1'), '7');
+		expect(ways(first.lastInput())).toEqual([{ kind: 'percent', pct: 7 }, least(10_600)]);
+		await first.enter(first.find('#inc_pct_e1'), '');
+		expect(ways(first.lastInput())).toEqual([least(10_400), least(10_600)]);
+		await first.enter(first.find('#inc_pct'), '9');
+		expect(ways(first.lastInput())).toEqual([
+			{ kind: 'percent', pct: 9 },
+			{ kind: 'percent', pct: 9 },
+		]);
+		await first.enter(first.find('#inc_pct'), '');
+		expect(first.page.pct()).toBe(0);
+		const second = await opened(two);
+		await second.enter(second.find('#inc_kind'), 'amount');
+		expect(ways(second.lastInput())[0]).toEqual({ kind: 'amount', monthINR: 1_000 });
+		const third = await opened(two);
+		await third.enter(third.find('#inc_plan_pick'), 'p1');
+		expect(ways(third.lastInput())[0]).toEqual({ kind: 'percent', pct: 6 });
 	});
 });
 

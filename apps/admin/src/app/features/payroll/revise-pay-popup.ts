@@ -8,6 +8,7 @@ import { QueryClient, injectQuery, keepPreviousData } from '@tanstack/angular-qu
 import { firstValueFrom } from 'rxjs';
 
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
@@ -16,7 +17,13 @@ import { ExtraDayArrearsPopup } from './extra-day-arrears-popup';
 import { injectPayFrom } from './pay-from';
 import { monthShortLabel, payrollRefusal } from './payroll-format';
 
-import type { ArrearsOn, EmployeeView, SalaryHead, SalaryRevisionInputValue } from '@saha-textile/contracts';
+import type {
+	ArrearsOn,
+	EmployeeView,
+	SalaryHead,
+	SalaryRevisionInputValue,
+	SalaryRevisionPreview,
+} from '@saha-textile/contracts';
 
 type Structure = EmployeeView['structure'];
 export type RevisionKind = 'percent' | 'amount' | 'ctc' | 'heads';
@@ -105,6 +112,42 @@ export class RevisePayPopup {
 	}));
 
 	readonly blocking = computed(() => (this.preview.data()?.checks ?? []).some((c) => c.blocking));
+
+	/** Each check with its words; a day inside a month says what the month is paid, and the days to pick instead. */
+	readonly checks = computed(() => {
+		const inside = this.preview.data()?.insideMonth;
+		return (this.preview.data()?.checks ?? []).map((c) => ({
+			...c,
+			...((c.code === 'cut_inside_month' || c.code === 'rise_inside_month') && inside
+				? this.insideWords(c.code, inside)
+				: { key: `rev_check_${c.code}`, words: { amount: c.inr.toLocaleString('en-IN') } }),
+		}));
+	});
+
+	/** With no 1st left to start on (the person leaves before the next one) the check is said shortly. */
+	private insideWords(
+		code: 'cut_inside_month' | 'rise_inside_month',
+		inside: NonNullable<SalaryRevisionPreview['insideMonth']>,
+	) {
+		const cut = code === 'cut_inside_month';
+		const rupees = (n: number) => n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+		const lang = this.transloco.getActiveLang();
+		// A cut may start on either 1st; a rise that leaves the days before it alone starts on the next one.
+		const starts = inside.starts.filter((day) => cut || day > inside.from).map((day) => shortDate(day));
+		const long = cut && inside.daysBefore === 1 ? 'rev_cut_inside_month_one' : `rev_${code}`;
+		return {
+			key: starts.length ? long : `rev_check_${code}`,
+			words: {
+				amount: rupees(Math.abs(inside.fullINR - inside.byDaysINR)),
+				month: this.monthWords(inside.from.slice(0, 7)),
+				from: shortDate(inside.from),
+				full: rupees(inside.fullINR),
+				byDays: rupees(inside.byDaysINR),
+				before: String(inside.daysBefore),
+				start: new Intl.ListFormat(lang, { type: 'disjunction' }).format(starts),
+			},
+		};
+	}
 
 	setKind(kind: RevisionKind): void {
 		this.kind.set(kind);

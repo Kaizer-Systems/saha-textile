@@ -128,6 +128,35 @@ describe('the pay typed in the employee’s form', () => {
 		expect((await payroll.updateEmployee(id, script, NOW, HEAD)).ctcYearINR).toBeNull();
 	});
 
+	it('is not made a cut where the change starts inside a month; it may stay a rise, and a cut from the 1st is free', async () => {
+		const middle = { ...RISE, from: '2026-10-16' };
+		const { type, now } = desk({ ...REVISED, salaryHistory: [FIRST, middle] });
+		const before = await now();
+		// ₹19,000 where the pay before the change was ₹20,000: October's first 15 days would be cut as well.
+		await expect(type({ structure: heads(11_000, 8_000) })).rejects.toMatchObject({
+			response: { message: 'employee_cut_inside_month', issues: [{ params: { month: '2026-10' } }] },
+		});
+		expect(await now()).toEqual(before);
+		await type({ structure: heads(13_000, 8_000) });
+		expect(await now()).toMatchObject({
+			salaryHistory: [FIRST, { from: '2026-10-16', structure: heads(13_000, 8_000) }],
+		});
+		const first = desk(REVISED);
+		await first.type({ structure: heads(11_000, 8_000) });
+		expect(await first.now()).toMatchObject({ structure: heads(11_000, 8_000) });
+	});
+
+	it('takes a cut saved inside a month before the rule for what it is: raised or split another way, never lowered', async () => {
+		const later = change('2026-11-10', heads(12_500, 8_800));
+		const { type, now } = desk({ structure: later.structure, salaryHistory: [FIRST, RISE, later] });
+		await expect(type({ structure: heads(12_000, 8_800) })).rejects.toMatchObject({
+			response: { message: 'employee_cut_inside_month', issues: [{ params: { month: '2026-11' } }] },
+		});
+		await type({ structure: heads(12_800, 8_500) });
+		await type({ structure: heads(12_900, 8_800) });
+		expect(await now()).toMatchObject({ structure: heads(12_900, 8_800) });
+	});
+
 	it.each([
 		['no change on file', undefined],
 		['only the first salary on file', [FIRST]],

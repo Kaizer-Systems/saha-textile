@@ -9,6 +9,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { TIMED_JOB_WORDS } from './timed-job-words';
+import { codedRefusal } from '../common/coded-refusal';
 import { ScheduledJobs, copyOf } from '../infra/cluster';
 import { maskPersonalData } from '../infra/log-masking';
 import { QUEUE_STATS } from '../infra/tokens';
@@ -197,7 +198,10 @@ export class TimedJobsService {
 	/** One job and its kept runs; 404 for a name no process runs. */
 	async one(name: string): Promise<OpsTimedJobRuns> {
 		const known = this.known().find(({ job }) => job === name);
-		if (!known) throw new NotFoundException({ code: 'timed_job_not_found' });
+		if (!known)
+			throw new NotFoundException(
+				codedRefusal('timed_job_not_found', 'No server here runs a timed job of that name.'),
+			);
 		const {
 			at: now,
 			states: [state],

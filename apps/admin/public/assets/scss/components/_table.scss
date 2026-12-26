@@ -242,13 +242,21 @@ table .name-lines,
 			text-wrap: balance;
 		}
 
+		// The most width is said once, on the table's body, and its cells read it there: one rule for a cell to be matched
+		// against instead of one for each kind, and a list of thousands of rows is styled in half the time. A table inside
+		// a cell starts without it.
+		> tbody {
+			--column-#{$place}-most: none;
+		}
+
 		@each $kind, $most in $column-most {
-			> thead:has(> tr > th:nth-child(#{$place}).holds-#{$kind})
-				~ tbody
-				> tr:not(:has(> [colspan]))
-				> :nth-child(#{$place}) {
-				max-width: $most;
+			> thead:has(> tr > th:nth-child(#{$place}).holds-#{$kind}) ~ tbody {
+				--column-#{$place}-most: #{$most};
 			}
+		}
+
+		> thead ~ tbody > tr:not(:has(> [colspan])) > :nth-child(#{$place}) {
+			max-width: var(--column-#{$place}-most);
 		}
 	}
 

@@ -45,6 +45,8 @@ function setup(
 		landingFor?: (methodId: unknown, instrumentId: unknown) => { id: string } | null;
 		/** Revision 9 (F7): books set up before Money on its way to the bank arrived. */
 		groupMissing?: boolean;
+		/** The day the books start. */
+		booksStartOn?: string;
 	} = {},
 ) {
 	const vouchers = new Map(Object.entries(options.vouchers ?? {}));
@@ -62,6 +64,7 @@ function setup(
 			if (options.groupMissing && group === 'money_on_its_way') throw new Error('books_not_set_up');
 			return `led_role_${role}`;
 		}),
+		beforeBooks: vi.fn(async (day: string) => day < (options.booksStartOn ?? '')),
 		chart: vi.fn(async () => ({
 			groups: [{ id: 'g_bank', systemKey: 'bank_accounts', parentId: null }],
 			ledgers: options.advancesLedgers ?? [{ id: 'led_adv', systemKey: 'customer_advances', active: true }],
@@ -583,6 +586,56 @@ describe('receipts in the books', () => {
 			[{ id: 'led_role_tds_receivable' }, 5_000, 0],
 			[{ role: 'debtors_control' }, 0, 5_000],
 		]);
+	});
+
+	it('books what a bounced cheque leaves on the customer: the TDS that stands, and the bank’s charge passed on', async () => {
+		const { service, posted } = setup();
+		const receipt = { id: 'rcpt_4', number: 'RC/26-27/000014' };
+		// Beside the receipt's own entry, at its place, on the day settled for the return.
+		const onReturn = {
+			date: '2026-12-02',
+			late: 'never' as const,
+			mayPostWhenClosed: true,
+			locationId: 'loc_shop',
+		};
+		await service.bouncedTds(receipt, 100, onReturn, ctx, 'adm_1');
+		// Without one, where the receipt would have been posted.
+		const charge = { amountINR: 354.5, ledgerId: 'led_charges', returnedOn: '2026-11-30' };
+		await service.bounceCharge(receipt, charge, { date: '2026-12-01' }, ctx, null);
+		const source = { type: 'businessReceipt', ...receipt };
+		expect(posted()).toEqual([
+			{
+				kind: 'journal',
+				date: '2026-12-02',
+				late: 'never',
+				mayPostWhenClosed: true,
+				narration: 'TDS deducted on receipt RC/26-27/000014, kept after the cheque bounced',
+				source,
+				idempotencyKey: 'businessReceipt:rcpt_4:bounced:tds',
+				lines: [
+					{ ledger: { id: 'led_role_tds_receivable' }, debitPaise: 10_000, locationId: 'loc_shop' },
+					{ ledger: { role: 'debtors_control' }, creditPaise: 10_000, locationId: 'loc_shop' },
+				],
+			},
+			{
+				kind: 'journal',
+				date: '2026-12-01',
+				narration: "Bank's charge for the cheque returned on 2026-11-30, receipt RC/26-27/000014, to recover",
+				source,
+				idempotencyKey: 'businessReceipt:rcpt_4:bounced:charge',
+				lines: [
+					{ ledger: { role: 'debtors_control' }, debitPaise: 35_450, locationId: 'loc_wh' },
+					{ ledger: { id: 'led_charges' }, creditPaise: 35_450, locationId: 'loc_wh' },
+				],
+			},
+		]);
+	});
+
+	it('takes an entry of a day once the books are set up, unless the day is from before they start', async () => {
+		const { service } = setup({ booksStartOn: '2026-04-01' });
+		expect(await service.takesDay('2026-04-01')).toBe(true);
+		expect(await service.takesDay('2026-03-31')).toBe(false);
+		expect(await setup({ notSetUp: true }).service.takesDay('2026-04-01')).toBe(false);
 	});
 
 	it('works out the advance an order still holds from its receipts, invoices and refunds', async () => {

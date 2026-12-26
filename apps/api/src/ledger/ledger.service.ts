@@ -1593,6 +1593,12 @@ export class LedgerService {
 		return { postOn: later ? `${later}-01` : null, why };
 	}
 
+	/** Whether a day lies before the books start: what is of it belongs in the opening balances, never in an entry. */
+	async beforeBooks(day: string): Promise<boolean> {
+		const booksStartOn = (await this.company.getProfile())?.booksStartOn;
+		return !!booksStartOn && day < booksStartOn;
+	}
+
 	/** D5: the step beneath a voucher when something reverses it: why, on what day, and by which reversal. */
 	private reversedStep(
 		by: string | null,

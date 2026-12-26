@@ -17,6 +17,9 @@ function setup(
 		/** Orders whose advance a payment taken back left short, and what owing it again posts (or its refusal). */
 		left?: Record<string, { payment: Row; on: string }[]>;
 		owedAgain?: (paymentId: string) => unknown[];
+		/** More rows of the first business's account, and those a document has once a posting takes the account's turn. */
+		rows?: Row[];
+		since?: Record<string, Row[]>;
 	} = {},
 ) {
 	const posted = new Set(options.posted ?? []);
@@ -38,6 +41,8 @@ function setup(
 			async (doc: Row, settlement: Row) => void calls.push(`refund:${String(settlement['id'])}`),
 		),
 		businessReceipt: vi.fn(record('business')),
+		bouncedTds: vi.fn(record('tds')),
+		bounceCharge: vi.fn(record('charge')),
 		leftOnAdvances: vi.fn(async (orderId: string) => {
 			calls.push(`left:${orderId}`);
 			return options.left?.[orderId] ?? [];
@@ -144,9 +149,11 @@ function setup(
 				amountINR: -50,
 				at,
 			},
+			...(options.rows ?? []),
 		],
 		biz_2: [],
 	};
+	const takeTurns = vi.fn(async (turns: string[]) => void calls.push(...turns));
 	const service = new BooksCatchUpService(
 		{
 			isSuperAdmin: async () => options.superAdmin ?? true,
@@ -184,11 +191,15 @@ function setup(
 				total: (accountRows[id] ?? []).length,
 				openingINR: 0,
 			}),
+			forDocument: async (id: string) =>
+				options.since?.[id] ??
+				Object.values(accountRows).flatMap((rows) => rows.filter((row) => row['documentId'] === id)),
 		} as never,
 		{ withTransaction: <T>(work: (context: object) => Promise<T>) => work({}) } as never,
 		{ booksSetUp: async () => !options.notSetUp } as never,
+		{ takeTurns } as never,
 	);
-	return { service, books, calls };
+	return { service, books, calls, posted, takeTurns };
 }
 
 const owner = { userId: 'adm_owner' } as never;
@@ -216,6 +227,7 @@ describe('documents saved before the books took them', () => {
 				returnRefunds: 1,
 				businessReceipts: 2,
 				takenBackReceipts: 0,
+				bouncedReceipts: 0,
 			},
 		});
 	});
@@ -231,6 +243,7 @@ describe('documents saved before the books took them', () => {
 			returnRefunds: 1,
 			businessReceipts: 1,
 			takenBackReceipts: 0,
+			bouncedReceipts: 0,
 		});
 		expect(result.skipped).toEqual([
 			{ kind: 'receipts', number: 'RC/1', date: '2026-11-03', reason: 'voucher_problem:period_locked' },
@@ -296,6 +309,93 @@ describe('documents saved before the books took them', () => {
 		expect(calls.slice(-3)).toEqual(['left:ord_1', 'left:ord_2', 'left:ord_3']);
 	});
 
+	describe('a business’s receipt taken back before the books took it', () => {
+		const receipt = (id: string, over: Row = {}): Row => ({
+			kind: 'receipt',
+			documentType: 'receipt',
+			businessId: 'biz_1',
+			documentId: id,
+			documentNumber: `RC/${id}`,
+			note: 'cheque · 001122',
+			amountINR: -10_000,
+			at,
+			...over,
+		});
+		const tds = (id: string) => receipt(id, { kind: 'tdsDeducted', note: '194Q', amountINR: -100 });
+		const bounced = (id: string) => receipt(id, { kind: 'receiptBounced', note: 'Returned', amountINR: 10_000 });
+		const charge = (id: string, over: Row = {}) =>
+			receipt(id, {
+				kind: 'bounceCharge',
+				note: null,
+				amountINR: 500,
+				at: '2026-11-15T05:00:00.000Z',
+				charge: { ledgerId: 'led_charges', returnedOn: '2026-11-14', postOn: '2026-11-15' },
+				...over,
+			});
+		const wrongly = (id: string) =>
+			receipt(id, { kind: 'receiptReversed', note: 'Typed twice', amountINR: 10_000 });
+
+		it('entered wrongly: neither counted nor posted; bounced: only its TDS and its charge are', async () => {
+			const { service, books, calls } = setup({
+				posted: ['businessReceipt:rcpt_1', 'businessReceipt:rcpt_2'],
+				rows: [receipt('w'), tds('w'), wrongly('w'), receipt('b'), tds('b'), bounced('b'), charge('b')],
+			});
+			expect((await service.summary(owner)).waiting).toMatchObject({ businessReceipts: 0, bouncedReceipts: 2 });
+			const { posted } = await service.run(owner);
+			expect(posted).toMatchObject({ businessReceipts: 0, bouncedReceipts: 2 });
+			expect(books.businessReceipt).not.toHaveBeenCalled();
+			const ref = { id: 'b', number: 'RC/b' };
+			expect(books.bouncedTds).toHaveBeenCalledExactlyOnceWith(ref, 100, { date: '2026-11-10' }, {}, 'adm_owner');
+			expect(books.bounceCharge).toHaveBeenCalledExactlyOnceWith(
+				ref,
+				expect.objectContaining({ amountINR: 500, ledgerId: 'led_charges', returnedOn: '2026-11-14' }),
+				{ date: '2026-11-15' },
+				{},
+				'adm_owner',
+			);
+			// Each in its account's turn.
+			expect(calls.filter((call) => call.startsWith('account:'))).toEqual(['account:biz_1', 'account:biz_1']);
+		});
+
+		it('bounced with no TDS and no charge, or once in the books: nothing waits', async () => {
+			const { service } = setup({
+				posted: ['businessReceipt:rcpt_1', 'businessReceipt:rcpt_2', 'businessReceipt:in'],
+				rows: [receipt('plain'), bounced('plain'), receipt('in'), tds('in'), bounced('in')],
+			});
+			expect((await service.summary(owner)).waiting).toMatchObject({ businessReceipts: 0, bouncedReceipts: 0 });
+		});
+
+		it('a charge whose ledger was not kept is listed with why, on the day it was recorded', async () => {
+			const { service, books } = setup({
+				rows: [receipt('old'), bounced('old'), charge('old', { charge: undefined })],
+			});
+			expect((await service.run(owner)).skipped).toContainEqual({
+				kind: 'bouncedReceipts',
+				number: 'RC/old',
+				date: '2026-11-15',
+				reason: 'bounce_charge_ledger_unknown',
+			});
+			expect(books.bounceCharge).not.toHaveBeenCalled();
+		});
+
+		it('taken back, or posted by another press, since it was counted: nothing is posted or counted', async () => {
+			const { service, books, posted, takeTurns } = setup({
+				rows: [receipt('gone'), receipt('done')],
+				since: { gone: [receipt('gone'), wrongly('gone')] },
+			});
+			expect((await service.summary(owner)).waiting.businessReceipts).toBe(4);
+			takeTurns.mockImplementation(async () => void posted.add('businessReceipt:done'));
+			expect((await service.run(owner)).posted.businessReceipts).toBe(1);
+			expect(books.businessReceipt).toHaveBeenCalledTimes(1);
+			expect(books.businessReceipt).toHaveBeenCalledWith(
+				expect.objectContaining({ id: 'rcpt_1' }),
+				expect.anything(),
+				{},
+				'adm_owner',
+			);
+		});
+	});
+
 	it('posts with no one named when the books let an unnamed caller through', async () => {
 		const { service, books } = setup();
 		await service.run(undefined);
@@ -322,6 +422,9 @@ describe('the F-15 release step: receipts "Post them" posted without the TDS leg
 			noTdsLedger?: boolean;
 			vouchers?: Record<string, unknown>;
 			refuse?: Record<string, string>;
+			rows?: Row[];
+			/** The rows a receipt has once its posting takes the account's turn. */
+			since?: Row[];
 		} = {},
 	) {
 		const vouchers: Record<string, unknown> = options.vouchers ?? {
@@ -357,6 +460,7 @@ describe('the F-15 release step: receipts "Post them" posted without the TDS leg
 				{ kind: 'tdsDeducted', documentId: 'rcpt_done', documentNumber: 'RC/9', amountINR: -1, at },
 				// Not posted yet: "Post them" posts it with its leg.
 				{ kind: 'tdsDeducted', documentId: 'rcpt_waiting', documentNumber: 'RC/10', amountINR: -2, at },
+				...(options.rows ?? []),
 			],
 			biz_2: [{ kind: 'tdsDeducted', documentId: 'rcpt_locked', documentNumber: 'RC/11', amountINR: -3, at }],
 		};
@@ -397,9 +501,11 @@ describe('the F-15 release step: receipts "Post them" posted without the TDS leg
 			} as never,
 			{
 				list: async (id: string) => ({ rows: rows[id] ?? [], total: (rows[id] ?? []).length, openingINR: 0 }),
+				forDocument: async () => options.since ?? [],
 			} as never,
 			{ withTransaction: <T>(work: (context: object) => Promise<T>) => work({ session: 'tx' }) } as never,
 			{ booksSetUp: async () => !options.notSetUp } as never,
+			{ takeTurns: async () => undefined } as never,
 		);
 		return { service, post, ensureRoleLedger };
 	}
@@ -437,6 +543,24 @@ describe('the F-15 release step: receipts "Post them" posted without the TDS leg
 		const before = release({ notSetUp: true });
 		expect(await before.service.releaseReceiptTdsLegs()).toEqual({ posted: [], held: [] });
 		expect(before.post).not.toHaveBeenCalled();
+	});
+
+	it('gives none to a receipt entered wrongly, whenever it was taken back; one that bounced keeps its own', async () => {
+		const back = (kind: string, documentId: string) => ({
+			kind,
+			documentId,
+			documentNumber: 'RC/7',
+			amountINR: 990,
+			at,
+		});
+		const refuse = { 'businessReceipt:rcpt_locked:tds': 'voucher_problem:period_locked' };
+		const wrong = release({ refuse, rows: [back('receiptReversed', 'rcpt_old')] });
+		expect((await wrong.service.releaseReceiptTdsLegs()).posted).toEqual([]);
+		const since = release({ refuse, since: [back('receiptReversed', 'rcpt_old')] });
+		expect(await since.service.releaseReceiptTdsLegs()).toEqual({ posted: [], held: [] });
+		const bounced = [back('receiptBounced', 'rcpt_old')];
+		const returned = release({ refuse, rows: bounced, since: bounced });
+		expect((await returned.service.releaseReceiptTdsLegs()).posted).toEqual(['RC/7']);
 	});
 
 	it('runs at every start and logs what it posted and what waits, never stopping the start', async () => {

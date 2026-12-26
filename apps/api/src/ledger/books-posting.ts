@@ -116,6 +116,23 @@ export const keptOutWriteOffKeys = (returnId: string, writeOffId: string): [stri
 	return [key, `${key}:itc`];
 };
 
+/** The key of a business receipt's own entry, and of the two a bounce leaves beside it, whoever books them. */
+export const businessReceiptKey = (receiptId: string): string => `businessReceipt:${receiptId}`;
+export const bouncedTdsKey = (receiptId: string): string => `${businessReceiptKey(receiptId)}:bounced:tds`;
+export const bounceChargeKey = (receiptId: string): string => `${businessReceiptKey(receiptId)}:bounced:charge`;
+
+/** The business receipt an entry is of. */
+interface ReceiptRef {
+	id: string;
+	number: string | null;
+}
+
+/** The day an entry a bounce leaves is dated, and how it is let into its month. */
+type BounceDay = Pick<PostingRequest, 'date' | 'late' | 'mayPostWhenClosed'> & {
+	/** Where the receipt's own entry stood; left out, where the receipt would have been posted. */
+	locationId?: string;
+};
+
 /**
  * Receipts and purchases in the books, inline (Postings and Convert brief P1–P3, approved 24 Nov). Each step that saves
  * a payment, a purchase entry or a purchase return calls one of these inside its own transaction, so the document and
@@ -799,11 +816,93 @@ export class BooksPostingService {
 				date: input.receivedOn,
 				narration: `Receipt ${receipt.number} · ${receipt.businessName}`,
 				source: { type: 'businessReceipt', id: receipt.id, number: receipt.number },
-				key: `businessReceipt:${receipt.id}`,
+				key: businessReceiptKey(receipt.id),
 				mayPostWhenClosed: !!how.mayPostWhenClosed,
 				bookOn: how.bookOn ?? null,
 			},
 			await this.stockLocation(),
+			context,
+			by,
+		);
+	}
+
+	/**
+	 * Whether the books take an entry of this day: they are set up, and the day is not from before they start (its
+	 * figures are in the opening balances). What they don't take is left for "Post them", which says why.
+	 */
+	async takesDay(day: string): Promise<boolean> {
+		return (await this.templates.booksSetUp()) && !(await this.ledger.beforeBooks(day));
+	}
+
+	/** An entry a bounced business receipt leaves on the customer, at the receipt's own place. */
+	private async leftByBounce(
+		receipt: ReceiptRef,
+		entry: { key: string; narration: string; rows: readonly MoneyRow[] },
+		{ locationId, ...at }: BounceDay,
+		context: TransactionContext,
+		by: string | null,
+	) {
+		const place = locationId ?? (await this.stockLocation());
+		return this.ledger.post(
+			{
+				kind: 'journal',
+				narration: entry.narration,
+				source: { type: 'businessReceipt', id: receipt.id, number: receipt.number },
+				idempotencyKey: entry.key,
+				lines: entry.rows.map((row) => ({ ...row, locationId: place })),
+				...at,
+			},
+			context,
+			by,
+		);
+	}
+
+	/**
+	 * The TDS a customer deducted from a receipt whose cheque bounced: it stands, so TDS receivable takes it against
+	 * them. Booked with the bounce, or by "Post them" when the books took neither the receipt nor its bounce.
+	 */
+	async bouncedTds(
+		receipt: ReceiptRef,
+		tdsINR: number,
+		at: BounceDay,
+		context: TransactionContext,
+		by: string | null,
+	) {
+		return this.leftByBounce(
+			receipt,
+			{
+				key: bouncedTdsKey(receipt.id),
+				narration: `TDS deducted on receipt ${receipt.number}, kept after the cheque bounced`,
+				rows: tdsDeductedPosting(
+					tdsINR,
+					await this.ledger.ensureRoleLedger('tds_receivable', 'TDS receivable', 'loans_and_advances', by),
+				),
+			},
+			at,
+			context,
+			by,
+		);
+	}
+
+	/** The bank's charge for a returned cheque, passed on to the customer: Customers against the ledger picked for it. */
+	bounceCharge(
+		receipt: ReceiptRef,
+		charge: { amountINR: number; ledgerId: string; returnedOn: string },
+		at: BounceDay,
+		context: TransactionContext,
+		by: string | null,
+	) {
+		return this.leftByBounce(
+			receipt,
+			{
+				key: bounceChargeKey(receipt.id),
+				narration: `Bank's charge for the cheque returned on ${charge.returnedOn}, receipt ${receipt.number}, to recover`,
+				rows: [
+					{ ledger: { role: 'debtors_control' }, debitPaise: toPaise(charge.amountINR) },
+					{ ledger: { id: charge.ledgerId }, creditPaise: toPaise(charge.amountINR) },
+				],
+			},
+			at,
 			context,
 			by,
 		);

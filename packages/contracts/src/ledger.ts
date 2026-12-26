@@ -703,6 +703,8 @@ export const CatchUpKind = z.enum([
 	'businessReceipts',
 	/** A payment taken back after the invoice whose debt still sits on Customer advances (older bounces). */
 	'takenBackReceipts',
+	/** What a business's receipt that bounced before the books took it leaves to book: its TDS, and the bank's charge. */
+	'bouncedReceipts',
 ]);
 export type CatchUpKind = z.infer<typeof CatchUpKind>;
 
@@ -715,6 +717,7 @@ const CatchUpCounts = z.object({
 	returnRefunds: Count,
 	businessReceipts: Count,
 	takenBackReceipts: Count,
+	bouncedReceipts: Count,
 });
 
 export const BooksCatchUp = z.object({ waiting: CatchUpCounts });

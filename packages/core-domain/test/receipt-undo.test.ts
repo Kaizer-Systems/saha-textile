@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { orderMoney, type OrderMoneyInput } from '../src/orders/order-money';
-import { bounceDayRefusal, paymentUndoRefusal, tdsKeptShares } from '../src/orders/receipt-undo';
+import { bounceDayRefusal, paymentUndoRefusal, receiptTakenBack, tdsKeptShares } from '../src/orders/receipt-undo';
 
 /**
  * "Cheque bounced" and "Receipt entered wrongly" (audit A-31): the money truth table. What an order is due once a
@@ -141,5 +141,15 @@ describe('the day a bounce may carry: the bank’s return day', () => {
 		['the day before the receipt', '2026-12-09', 'bounce_before_receipt'],
 	] as const)('%s', (_name, returnedOn, refusal) => {
 		expect(bounceDayRefusal(returnedOn, '2026-12-10', '2026-12-24')).toBe(refusal);
+	});
+});
+
+describe('how a business’s receipt was taken back, by its rows on the account', () => {
+	it.each([
+		['one that stands, with the TDS deducted', ['receipt', 'tdsDeducted'], null],
+		['a bounced one, with its charge', ['receipt', 'tdsDeducted', 'receiptBounced', 'bounceCharge'], 'bounced'],
+		['one entered wrongly', ['receipt', 'tdsDeducted', 'receiptReversed', 'reversal'], 'entered_wrongly'],
+	] as const)('%s', (_name, kinds, way) => {
+		expect(receiptTakenBack(kinds.map((kind) => ({ kind })))).toBe(way);
 	});
 });

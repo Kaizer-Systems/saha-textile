@@ -136,6 +136,21 @@ describe('posting and the books’ start (V-14, DT-03)', () => {
 	});
 });
 
+describe('whether a day is from before the books', () => {
+	it.each([
+		['2025-03-31', '2025-04-01', true],
+		['2025-04-01', '2025-04-01', false],
+		// No start set: every day is inside the books.
+		['2021-10-31', null, false],
+	])('%s, the books starting on %s: %s', async (day, booksStartOn, before) => {
+		expect(await build({ booksStartOn }).service.beforeBooks(day)).toBe(before);
+	});
+
+	it('before Settings › Company is saved: no', async () => {
+		expect(await build(null).service.beforeBooks('2021-10-31')).toBe(false);
+	});
+});
+
 describe('an entry older than the books reversed on its own page (V-14)', () => {
 	const START = { booksStartOn: '2025-04-01', financialYearStartMonth: 4 };
 	const older = (over: Record<string, unknown> = {}) => ({

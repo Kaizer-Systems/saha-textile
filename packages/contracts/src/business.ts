@@ -290,6 +290,12 @@ export const LedgerEntry = z.object({
 	documentNumber: z.string().nullable().default(null),
 	/** A receipt: how the money came (the limit on cash from one person counts those in cash). */
 	method: z.enum(['upi', 'bankTransfer', 'cash', 'cheque', 'card']).optional(),
+	/**
+	 * A returned cheque's charge: the ledger picked for it, the bank's return day and the day its entry takes, for books
+	 * that take it later. Copied values, kept as recorded on purpose: the ledger is the one picked that day, whatever is
+	 * done to it since, and the days are the bounce's own. Absent on a charge recorded before they were kept.
+	 */
+	charge: z.object({ ledgerId: Id, returnedOn: IsoDate, postOn: IsoDate }).optional(),
 	/** When it falls due (orders on account: the order date plus credit days). */
 	dueOn: IsoDate.nullable().default(null),
 	note: z.string().max(500).nullable().default(null),

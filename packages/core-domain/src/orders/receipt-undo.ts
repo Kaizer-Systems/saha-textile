@@ -1,4 +1,4 @@
-import type { ManualPaymentMethod, OrderPayment } from '@saha-textile/contracts';
+import type { LedgerEntry, ManualPaymentMethod, OrderPayment, ReceiptUndoWay } from '@saha-textile/contracts';
 
 /**
  * "Cheque bounced" and "Receipt entered wrongly" (audit A-31, C-03; owner, 23 Dec 2026). Pure rules: which payments
@@ -54,6 +54,12 @@ export function bounceDayRefusal(
 ): 'bounce_in_future' | 'bounce_before_receipt' | null {
 	if (returnedOn > today) return 'bounce_in_future';
 	return returnedOn < receivedOn ? 'bounce_before_receipt' : null;
+}
+
+/** How a business's receipt was taken back, by its own rows on the account; null while it stands. */
+export function receiptTakenBack(rows: readonly Pick<LedgerEntry, 'kind'>[]): ReceiptUndoWay | null {
+	if (rows.some((row) => row.kind === 'receiptBounced')) return 'bounced';
+	return rows.some((row) => row.kind === 'receiptReversed') ? 'entered_wrongly' : null;
 }
 
 /**

@@ -11,7 +11,7 @@ import {
 	bounceDayRefusal,
 	istDay,
 	paymentUndoRefusal,
-	rolesOf,
+	receiptTakenBack,
 	roundMoney,
 	tdsKeptShares,
 	type LedgerRepository,
@@ -31,7 +31,7 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
-import { BooksPostingService } from '../ledger/books-posting';
+import { BooksPostingService, businessReceiptKey } from '../ledger/books-posting';
 import { LedgerService } from '../ledger/ledger.service';
 import { BusinessesService } from '../orders-setup/businesses.service';
 import { OpeningBills } from '../party-openings/opening-bills';
@@ -60,8 +60,7 @@ interface ReceiptSettled {
 /** Why a receipt already taken back is not taken back in the other way. */
 const TAKEN_BACK = { bounced: 'receipt_already_bounced', entered_wrongly: 'receipt_already_reversed' } as const;
 
-/** The key of the entry a business receipt posted, and of the entry an order payment posted (books-posting). */
-const receiptKey = (receiptId: string): string => `businessReceipt:${receiptId}`;
+/** The key of the entry an order payment posted (books-posting). */
 const paymentKey = (paymentId: string): string => `receipt:${paymentId}`;
 
 /**
@@ -76,6 +75,10 @@ const paymentKey = (paymentId: string): string => `receipt:${paymentId}`;
  *   never before the receipt); when that month is shut the person is offered the first open day (`bookOn`). TDS the
  *   customer deducted stands: it is booked again against the customer and keeps settling the same orders, oldest
  *   first. A bank's charge passed on is an ordinary entry, only when the person adds it with its amount and ledger.
+ *
+ * A receipt the books never took (recorded before they were set up, or not posted late yet) has nothing to turn round,
+ * and once taken back it is never posted. A bounce books its TDS and the bank's charge all the same, so the customer's
+ * account and Customers agree; while the books are not set up, "Post them" books both afterwards, under the same keys.
  *
  * Both are linked reversals through `LedgerService.reverseByKey`, each under its own key (`<key>:undo`,
  * `<key>:bounced`: one journal voucher per idempotency key, `once-per.ts`), and each payment is taken back by one
@@ -99,10 +102,11 @@ export class ReceiptUndoService {
 		@Inject(LedgerService)
 		private readonly books: Pick<
 			LedgerService,
-			'voucherByKey' | 'chart' | 'post' | 'undoHold' | 'reverseByKey' | 'lateDayFor'
+			'voucherByKey' | 'chart' | 'undoHold' | 'reverseByKey' | 'lateDayFor'
 		>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
-		@Inject(BooksPostingService) private readonly posting: Pick<BooksPostingService, 'owedAgain'>,
+		@Inject(BooksPostingService)
+		private readonly posting: Pick<BooksPostingService, 'owedAgain' | 'takesDay' | 'bouncedTds' | 'bounceCharge'>,
 		@Inject(OpeningBills) private readonly openings: Pick<OpeningBills, 'settledBy' | 'settle' | 'unsettle'>,
 		@Inject(AccountMoneyService) private readonly accountMoney: Pick<AccountMoneyService, 'takeTurn' | 'usedOf'>,
 	) {}
@@ -186,11 +190,7 @@ export class ReceiptUndoService {
 		const receipt = rows.find((row) => row.kind === 'receipt' && row.documentType === 'receipt');
 		if (!receipt) throw new NotFoundException(accountsRefusal('receipt_not_found'));
 		const tdsRow = rows.find((row) => row.kind === 'tdsDeducted') ?? null;
-		const standing: ReceiptUndoWay | null = rows.some((row) => row.kind === 'receiptBounced')
-			? 'bounced'
-			: rows.some((row) => row.kind === 'receiptReversed')
-				? 'entered_wrongly'
-				: null;
+		const standing = receiptTakenBack(rows);
 		return { receipt, tdsRow, standing, amountINR: -receipt.amountINR, tdsINR: tdsRow ? -tdsRow.amountINR : 0 };
 	}
 
@@ -306,7 +306,7 @@ export class ReceiptUndoService {
 		const found = await this.receiptOf(businessId, receiptId);
 		const today = istDay(now);
 		const on = write.on ?? today;
-		const key = receiptKey(receiptId);
+		const key = businessReceiptKey(receiptId);
 		if (found.standing === 'bounced') throw refuse(TAKEN_BACK.bounced);
 		if (found.standing === 'entered_wrongly') return this.done('entered_wrongly', on, key, []);
 		// The TDS leg of a receipt recorded before it was booked with the receipt has its own entry (books-catch-up).
@@ -398,98 +398,59 @@ export class ReceiptUndoService {
 	): Promise<ReceiptUndone> {
 		const found = await this.receiptOf(businessId, receiptId);
 		const today = istDay(now);
-		const key = receiptKey(receiptId);
+		const key = businessReceiptKey(receiptId);
 		if (found.standing === 'entered_wrongly') throw refuse(TAKEN_BACK.entered_wrongly);
 		if (found.standing === 'bounced') return this.done('bounced', write.returnedOn, key, []);
-		const original = await this.books.voucherByKey(key);
-		const receivedOn = original?.date ?? istDay(new Date(found.receipt.at));
+		const ownDay = istDay(new Date(found.receipt.at));
+		const receivedOn = (await this.books.voucherByKey(key))?.date ?? ownDay;
 		const mayPost = !!principal?.permissions.includes('accounts.lock');
 		const asked = await this.bounceDay(write, receivedOn, 'businessReceipt', mayPost, today);
-		// A receipt booked late sits after its own day: its reversal is never dated before it.
-		const postOn = original && original.date > asked ? original.date : asked;
 		const totalINR = roundMoney(found.amountINR + found.tdsINR);
-		const chart = await this.books.chart();
 		const charge = write.charge;
 		if (charge) {
-			const ledger = chart.ledgers.find((l) => l.id === charge.ledgerId);
+			const ledger = (await this.books.chart()).ledgers.find((l) => l.id === charge.ledgerId);
 			if (!ledger || ledger.active === false || !ledger.handPosting) throw refuse('bounce_charge_ledger');
 		}
-		// The TDS the receipt's own entry booked (a leg booked apart, `<key>:tds`, is not touched by a bounce).
-		const tdsLedgers = new Set(chart.ledgers.filter((l) => rolesOf(l).includes('tds_receivable')).map((l) => l.id));
-		const tdsLines = (original?.lines ?? []).filter((line) => tdsLedgers.has(line.ledgerId) && line.debitPaise > 0);
-		const debtors = original?.lines.find((line) => line.creditPaise > 0) ?? null;
-		const number = found.receipt.documentNumber ?? '';
-		const source = { type: 'businessReceipt' as const, id: receiptId, number: found.receipt.documentNumber };
+		const receipt = { id: receiptId, number: found.receipt.documentNumber };
 		const standing = async () => (await this.receiptOf(businessId, receiptId)).standing;
 		const result = await this.once('bounced', write.returnedOn, key, standing, async (context) => {
 			const settled = await this.inTurn(found.receipt, 'bounced', totalINR, found.tdsINR, context);
 			if (!settled) return this.done('bounced', write.returnedOn, key, []);
+			// Read in the account's turn: "Post them" may have posted the receipt while this one waited.
+			const original = await this.books.voucherByKey(key, context);
+			// A receipt booked late sits after its own day: its reversal is never dated before it.
+			const postOn = original && original.date > asked ? original.date : asked;
 			const reversal = await this.books.reverseByKey(
 				key,
 				{
 					date: postOn,
-					reason: `Cheque bounced on ${write.returnedOn}, receipt ${number}: ${write.reason}`,
+					reason: `Cheque bounced on ${write.returnedOn}, receipt ${receipt.number ?? ''}: ${write.reason}`,
 					idempotencyKey: `${key}:bounced`,
 				},
 				context,
 				actor.id,
 				mayPost,
 			);
-			// The whole entry went back, as a linked reversal; the TDS the customer deducted stands, so it is booked
-			// again against them on the same day: TDS receivable and Debtors end where the bounce leaves them.
-			if (reversal && debtors && tdsLines.length)
-				await this.books.post(
-					{
-						kind: 'journal',
-						date: postOn,
-						narration: `TDS deducted on receipt ${number}, kept after the cheque bounced`,
-						source,
-						idempotencyKey: `${key}:bounced:tds`,
-						lines: [
-							...tdsLines.map((line) => ({
-								ledger: { id: line.ledgerId },
-								locationId: line.locationId,
-								debitPaise: line.debitPaise,
-							})),
-							{
-								ledger: { id: debtors.ledgerId },
-								locationId: debtors.locationId,
-								creditPaise: tdsLines.reduce((sum, line) => sum + line.debitPaise, 0),
-							},
-						],
-						mayPostWhenClosed: mayPost,
-						// The day was settled above (the return day, or the first open day the person accepted).
-						late: 'never',
-					},
+			const at = { locationId: original?.lines[0]?.locationId, mayPostWhenClosed: mayPost };
+			// The day was settled above (the return day, or the first open day the person accepted).
+			const onReturn = { ...at, date: postOn, late: 'never' as const };
+			// The TDS the customer deducted stands. Held by the receipt's own entry, it went back with the rest and is booked
+			// again against them on the same day; booked apart (`<key>:tds`), it was not touched. A receipt the books never
+			// took has it booked alone, on the receipt's own day as if its money had come and gone, or by itself on the
+			// first open day after it when that month is shut.
+			if (original && original.totalPaise > paise(found.amountINR))
+				await this.posting.bouncedTds(receipt, found.tdsINR, onReturn, context, actor.id);
+			else if (!original && found.tdsINR && (await this.posting.takesDay(ownDay)))
+				await this.posting.bouncedTds(
+					receipt,
+					found.tdsINR,
+					{ ...at, date: ownDay, late: 'automatic' },
 					context,
 					actor.id,
 				);
-			if (charge && debtors)
-				await this.books.post(
-					{
-						kind: 'journal',
-						date: postOn,
-						narration: `Bank's charge for the cheque returned on ${write.returnedOn}, receipt ${number}, to recover`,
-						source,
-						idempotencyKey: `${key}:bounced:charge`,
-						lines: [
-							{
-								ledger: { id: debtors.ledgerId },
-								locationId: debtors.locationId,
-								debitPaise: paise(charge.amountINR),
-							},
-							{
-								ledger: { id: charge.ledgerId },
-								locationId: debtors.locationId,
-								creditPaise: paise(charge.amountINR),
-							},
-						],
-						mayPostWhenClosed: mayPost,
-						late: 'never',
-					},
-					context,
-					actor.id,
-				);
+			const passedOn = charge && { ...charge, returnedOn: write.returnedOn };
+			if (passedOn && (await this.posting.takesDay(postOn)))
+				await this.posting.bounceCharge(receipt, passedOn, onReturn, context, actor.id);
 			const voided = {
 				why: 'bounced' as const,
 				on: write.returnedOn,
@@ -524,16 +485,21 @@ export class ReceiptUndoService {
 			);
 			if (charge)
 				await this.accounts.append(
-					this.accountRow(
-						found.receipt,
-						'bounce_charge',
-						'bounceCharge',
-						charge.amountINR,
-						`Bank's charge, cheque returned on ${write.returnedOn}`,
-						null,
-						actor,
-						now,
-					),
+					{
+						...this.accountRow(
+							found.receipt,
+							'bounce_charge',
+							'bounceCharge',
+							charge.amountINR,
+							`Bank's charge, cheque returned on ${write.returnedOn}`,
+							null,
+							actor,
+							now,
+						),
+						// Copied values, kept as recorded on purpose: "Post them" books the charge by them when the books
+						// were not set up yet.
+						charge: { ledgerId: charge.ledgerId, returnedOn: write.returnedOn, postOn },
+					},
 					context,
 				);
 			return {

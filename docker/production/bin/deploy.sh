@@ -4,10 +4,10 @@
 #   settings, secret files, required names, the payment host, addresses that must agree); nothing
 #   starts. The local pipeline runs it on a folder made from the dev project (plan step 6).
 #
-#   check inputs → the data services' own secrets (same as before, the first copy, or a rotation
-#   asked for) → back up (production) → pull by digest → data services → rotation → database and search
-#   keys → release steps (roles, indexes, migrations, search; all before the switch) → the
-#   release's certificates → apps → health and config checks → live → the server agent
+#   check inputs → the server's size and clock → the data services' own secrets (same as before, the
+#   first copy, or a rotation asked for) → back up (production) → pull by digest → data services →
+#   rotation → database and search keys → release steps (roles, indexes, migrations, search; all before
+#   the switch) → the release's certificates → apps → health and config checks → live → the server agent
 #
 # Any failure after the apps change puts the previous release back, with the server's own
 # certificates if the release replaced them, and exits 1.
@@ -491,6 +491,8 @@ fi
 check_inputs
 # The machine is as large as the layout planned it (lib.sh): checked on the server, so not by --check-only.
 check_server_size "$RELEASE"
+# Its clock is kept and right (lib.sh), before the backup's stamp, the database and the apps read it.
+check_clock "$RELEASE"
 # Each secret and settings file its reader's alone before any container starts: the release arrives root's
 # (receive-release.sh unpacks it as root).
 own_secrets "$SECRETS" "$RELEASE/env"

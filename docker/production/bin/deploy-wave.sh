@@ -7,7 +7,8 @@
 # puts the finished servers back in reverse order. Each wave does only what this server runs (layout/server.env);
 # a release without that file is the one-server arrangement, which bin/deploy.sh runs as before.
 #
-#   stage   the checks on this server's release and the image pulls; nothing changes
+#   stage   the checks on this server's release, its size and its clock (what keeps the clock is put in place where
+#           it is missing), and the image pulls; nothing else changes
 #   data    the data services' own secrets, a production backup, the link, the data services, rotation,
 #           the database login and the API's search key
 #   steps   the release steps, once, from the API's server
@@ -138,6 +139,8 @@ wave_stage() {
 	check_layout_release
 	# The machine is as large as the layout planned it (lib.sh), before this server pulls or starts anything.
 	check_server_size "$RELEASE"
+	# Its clock is kept and right (lib.sh), on every server before any server's data services start.
+	check_clock "$RELEASE"
 	# Each secret and settings file its reader's alone before any wave starts a container: the release arrives root's
 	# (receive-release.sh unpacks it as root).
 	own_secrets "$SECRETS" "$RELEASE/env"

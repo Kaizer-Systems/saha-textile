@@ -72,7 +72,13 @@ function server() {
 		`#!/bin/sh\necho "docker $*" >>"${join(dir, 'docker.log')}"\ncase "$1 $*" in\n*"service=mongo"*) echo c0ffee ;;\nexec*) echo exec-ok ;;\nesac\nexit 0\n`,
 	);
 	for (const name of ['id', 'docker']) chmodSync(join(bin, name), 0o755);
-	const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, SAHA_TEXTILE_ROOT: root };
+	const env = {
+		...process.env,
+		PATH: `${bin}:${process.env.PATH}`,
+		SAHA_TEXTILE_ROOT: root,
+		// Not a machine systemd runs, so the clock of the one these tests run on is never looked at.
+		SYSTEMD_RUN: join(dir, 'no-systemd'),
+	};
 	const run = (script, args = [], input = '') =>
 		spawnSync('bash', [script, ...args], { encoding: 'utf8', input, env });
 	const log = () => (existsSync(join(dir, 'docker.log')) ? readFileSync(join(dir, 'docker.log'), 'utf8') : '');

@@ -82,6 +82,207 @@ check_server_size() {
 	die "This server has $have MB of memory and its layout plans it at $size ($planned MB), so its parts' memory would not fit. Resize the server to $size before deploying (pnpm server:plan -- $(release_value "$release" DEPLOY_ENV) lists the step), or give the environment a layout that names this server's real size."
 }
 
+# ---- The server's clock --------------------------------------------------------------------------------------
+# The same lines in docker/production/bin/lib.sh and docker/release-console/bin/receive-console.sh, which runs from
+# outside a release (a test keeps them in step). A container has no clock of its own: it reads its server's. chrony
+# keeps that clock, and a timer writes what chrony says to <folder>/status/clock.json every minute, which the server's
+# agent sends to the Release Console. The first-boot files set both up; a server made before them, or without one, gets
+# here what it lacks.
+SYSTEMD_RUN="${SYSTEMD_RUN:-/run/systemd/system}"
+CLOCK_CONF="${CLOCK_CONF:-/etc/chrony/conf.d/saha-textile.conf}"
+CLOCK_SCRIPT="${CLOCK_SCRIPT:-/usr/local/sbin/saha-textile-clock-status}"
+CLOCK_UNITS="${CLOCK_UNITS:-/etc/systemd/system}"
+# Further off than this is said, here and by the console's alert (CLOCK_ALERT_MS).
+CLOCK_WARN_MS=500
+
+clock_conf() { printf 'makestep 1 3\n'; }
+
+clock_script() {
+	cat <<'SCRIPT'
+#!/bin/sh
+# The clock's offset from chrony (its System time in milliseconds, signed as `chronyc -c tracking` gives it), its
+# stratum and leap status, and when it was read. Nulls when chrony does not answer.
+dir="${SAHA_TEXTILE_ROOT:-/opt/saha-textile}/status"
+mkdir -p "$dir"
+at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+chronyc -c tracking 2>/dev/null | awk -F, -v at="$at" '
+  NF >= 14 && !done { printf "{\"offsetMs\":%.3f,\"stratum\":%d,\"leap\":\"%s\",\"at\":\"%s\"}\n", $5 * 1000, $3, $14, at; done = 1 }
+  END { if (!done) printf "{\"offsetMs\":null,\"stratum\":null,\"leap\":null,\"at\":\"%s\"}\n", at }' >"$dir/clock.json.new"
+mv "$dir/clock.json.new" "$dir/clock.json"
+SCRIPT
+}
+
+# The first-boot file of <folder>'s server writes the same unit.
+clock_service() {
+	cat <<'UNIT'
+[Unit]
+Description=Write the clock's offset for the Release Console's agent
+After=chrony.service
+[Service]
+Type=oneshot
+UNIT
+	[[ "$1" == /opt/saha-textile ]] || printf 'Environment=SAHA_TEXTILE_ROOT=%s\n' "$1"
+	printf 'ExecStart=/usr/local/sbin/saha-textile-clock-status\n'
+}
+
+clock_timer() {
+	cat <<'UNIT'
+[Unit]
+Description=The clock's offset, every minute
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+[Install]
+WantedBy=timers.target
+UNIT
+}
+
+# Writes what <command…> prints to <file> as <mode>, whole, only when the file says something else.
+put_text() {
+	local mode="$1" file="$2"
+	shift 2
+	cmp -s <("$@") "$file" && return 0
+	[[ -d "$(dirname "$file")" ]] || install -d -m 0755 "$(dirname "$file")" || return 1
+	"$@" >"$file.new" && chmod "$mode" "$file.new" && mv "$file.new" "$file"
+}
+
+# Makes a chrony that starts from now on only slew (-R: its makestep is ignored). Starting, it would otherwise set a clock
+# that is over a second off in one jump, and under a running shop that puts orders and expiries out of order. It lives in
+# /run, so after the server's next start chrony steps again as usual, before anything runs.
+clock_without_steps() {
+	local dir="$SYSTEMD_RUN/chrony.service.d"
+	mkdir -p "$dir" && printf 'DAEMON_OPTS="-F 1 -R"\n' >"$dir/no-step.env" &&
+		printf '[Service]\nEnvironmentFile=%s\n' "$dir/no-step.env" >"$dir/no-step.conf" &&
+		systemctl daemon-reload >/dev/null 2>&1
+}
+
+# From Ubuntu's own packages; its time servers are asked with NTS, which needs the certificates. Nothing else is
+# restarted for it (NEEDRESTART_SUSPEND), and it waits for an upgrade that is running.
+install_chrony() {
+	export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
+	apt-get -qq -o DPkg::Lock::Timeout=120 -o Acquire::http::Timeout=20 update </dev/null >/dev/null 2>&1 || true
+	apt-get -qq -y -o DPkg::Lock::Timeout=120 -o Acquire::http::Timeout=20 -o Acquire::Retries=2 \
+		--no-install-recommends install ca-certificates chrony </dev/null >/dev/null 2>&1
+}
+
+# Gives this server what its clock lacks and touches nothing else: a chrony that runs is never restarted. <folder> holds
+# the server's status/. <busy> 1: something runs here already, so a chrony that starts now never steps the clock. Never
+# fails: a problem is one WARNING line.
+put_clock() {
+	local folder="$1" busy="$2" timer=saha-textile-clock-status.timer zone
+	# Not a machine systemd runs (a container, a computer that is no server): its clock is its host's.
+	[[ -d "$SYSTEMD_RUN" ]] || return 0
+	if ! command -v chronyd >/dev/null 2>&1; then
+		say "Installing chrony, which keeps this server's clock"
+		[[ "$busy" == 0 ]] || say 'chrony corrects the clock a little at a time, never in one jump: something runs here'
+		{ [[ "$busy" == 0 ]] || clock_without_steps; } && install_chrony ||
+			warn "chrony could not be installed, so nothing keeps this server's clock: run apt-get install chrony over SSH."
+	fi
+	if command -v chronyd >/dev/null 2>&1; then
+		# A running chrony reads it at its next start.
+		put_text 0644 "$CLOCK_CONF" clock_conf || warn "chrony's settings could not be written: $CLOCK_CONF."
+		if ! systemctl is-active --quiet chrony 2>/dev/null; then
+			say 'Starting chrony, which was not running'
+			{ [[ "$busy" == 0 ]] || clock_without_steps; } && systemctl enable --now chrony >/dev/null 2>&1 ||
+				warn 'chrony does not start: read systemctl status chrony over SSH.'
+		elif ! systemctl is-enabled --quiet chrony 2>/dev/null; then
+			systemctl enable chrony >/dev/null 2>&1 || warn 'chrony would not start with the server: run systemctl enable chrony over SSH.'
+		fi
+	fi
+	if ! cmp -s <(clock_script) "$CLOCK_SCRIPT" ||
+		! cmp -s <(clock_service "$folder") "$CLOCK_UNITS/saha-textile-clock-status.service" ||
+		! cmp -s <(clock_timer) "$CLOCK_UNITS/$timer" ||
+		! systemctl is-enabled --quiet "$timer" 2>/dev/null || ! systemctl is-active --quiet "$timer" 2>/dev/null; then
+		{ put_text 0755 "$CLOCK_SCRIPT" clock_script &&
+			put_text 0644 "$CLOCK_UNITS/saha-textile-clock-status.service" clock_service "$folder" &&
+			put_text 0644 "$CLOCK_UNITS/$timer" clock_timer &&
+			systemctl daemon-reload >/dev/null 2>&1 && systemctl enable "$timer" >/dev/null 2>&1 &&
+			systemctl restart "$timer" >/dev/null 2>&1 && say "The clock's report for the Release Console brought up to date"; } ||
+			warn "The clock's report for the Release Console could not be installed: read systemctl status $timer over SSH."
+	fi
+	zone="$(timedatectl show --property=Timezone --value 2>/dev/null)" || zone=''
+	case "$zone" in
+	'' | UTC | Etc/UTC) ;;
+	*) warn "This server's time zone is not UTC: run timedatectl set-timezone Etc/UTC over SSH. The apps do not read it; the server's own logs do." ;;
+	esac
+	return 0
+}
+
+# What chrony says now: `silent` (it does not answer), `unsynced` (no time server has answered it; its offset then reads
+# 0 and says nothing), or the offset in whole milliseconds, signed as chrony signs it (positive when the clock is slow).
+clock_reading() {
+	{ chronyc -c tracking 2>/dev/null || true; } | awk -F, '
+		NF >= 14 {
+			said = 1
+			if ($14 == "Not synchronised" || $3 < 1 || $3 > 15) print "unsynced"
+			else printf "%.0f\n", $5 * 1000
+		}
+		END { if (!said) print "silent" }'
+}
+
+# What chrony says once its clock is within <limit> milliseconds, or whatever it says after <seconds>.
+clock_within() {
+	local limit="$1" deadline=$((SECONDS + $2)) reading=silent
+	while command -v chronyc >/dev/null 2>&1; do
+		reading="$(clock_reading)"
+		case "$reading" in
+		silent | unsynced) ;;
+		*) if ((${reading#-} <= limit)); then break; fi ;;
+		esac
+		((SECONDS < deadline)) || break
+		sleep 2
+	done
+	printf '%s' "$reading"
+}
+
+# What is wrong with a <reading>, in words; nothing when the clock is right.
+clock_trouble() {
+	local way=slow
+	case "$1" in
+	silent) printf '%s' "chrony does not answer, so nothing is known to keep this server's clock: read systemctl status chrony over SSH" ;;
+	unsynced) printf '%s' "chrony has no answer from its time servers, so nothing corrects this server's clock: read chronyc sources over SSH (it needs UDP 123 and TCP 4460 outwards)" ;;
+	*)
+		[[ "$1" != -* ]] || way=fast
+		((${1#-} <= CLOCK_WARN_MS)) ||
+			printf "this server's clock is %s ms %s; chrony corrects it a little at a time, at most 5 seconds each minute" "${1#-}" "$way"
+		;;
+	esac
+}
+# ---- end of the server's clock --------------------------------------------------------------------------------
+
+# The clock before a release starts anything here (deploy.sh, and the stage wave of a layout): what the server lacks is
+# put in place, a new server waits for its first time from a time server, and a clock too far off stops the release.
+# Too far is 5 seconds, the most our own servers allow each other: past it one no longer takes another's word (the
+# scaler's state, the health watchers' reports; SCALER_CLOCK_AHEAD_MS, which a test keeps in step).
+CLOCK_STOP_MS=5000
+# How long, in seconds, for that first time: on a new server, where nobody waits for the shop yet, and on a running one,
+# where chrony may only just have been started.
+CLOCK_FIRST_WAIT="${CLOCK_FIRST_WAIT:-180}"
+CLOCK_WAIT="${CLOCK_WAIT:-30}"
+check_clock() {
+	local release="$1" busy=0 reading trouble
+	[[ "$(release_value "$release" DEPLOY_ENV)" != local && -d "$SYSTEMD_RUN" ]] || return 0
+	say "Checking this server's clock"
+	if [[ -L "$SAHA_TEXTILE_ROOT/current" ]] ||
+		[[ -n "$(docker ps --quiet --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" 2>/dev/null)" ]]; then
+		busy=1
+	fi
+	put_clock "$SAHA_TEXTILE_ROOT" "$busy"
+	reading="$(clock_within "$CLOCK_STOP_MS" "$((busy == 1 ? CLOCK_WAIT : CLOCK_FIRST_WAIT))")"
+	trouble="$(clock_trouble "$reading")"
+	case "$reading" in
+	silent | unsynced)
+		[[ "$busy" == 1 ]] ||
+			die "This server's clock was never set: $trouble. Nothing was started: the database's first start waits for a right clock. Deploy again once chronyc tracking shows a stratum of 1 to 15."
+		;;
+	*)
+		((${reading#-} <= CLOCK_STOP_MS)) ||
+			die "The release was not started, because $trouble. Past $((CLOCK_STOP_MS / 1000)) seconds the servers stop taking each other's word, and orders would carry wrong times. Deploy again once chronyc tracking shows less. When that takes too long, stop the apps, run chronyc makestep over SSH, and deploy again."
+		;;
+	esac
+	if [[ -n "$trouble" ]]; then warn "The release goes ahead, but $trouble."; else say 'The clock is right'; fi
+}
+
 # Runs a command in one running copy of a service. Compose's own `exec` picks copy number 1, which
 # a side-by-side swap has usually replaced.
 exec_one() {

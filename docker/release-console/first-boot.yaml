@@ -7,7 +7,8 @@
 # the console's: that one moves with the console between this server and the Mac); Docker with the `local` log driver
 # and live-restore; the DigitalOcean volume that holds the console's database, mounted (formatted only when empty;
 # Docker does not start without it);
-# 2 GiB swap (the $6 size, brief Q5); UFW as a second layer; automatic security patches with the 7-day reboot rule;
+# 2 GiB swap (the $6 size, brief Q5); UFW as a second layer; UTC kept by chrony, its offset written every minute for
+# this server's agent; automatic security patches with the 7-day reboot rule;
 # and /opt/saha-textile-release-console with the deploy user's one command. The console itself, its settings file and
 # the console tunnel's token come with the first tools deploy (.github/workflows/deploy-tools.yml, action start).
 
@@ -16,6 +17,8 @@ package_update: true
 package_upgrade: true
 packages:
   - ca-certificates
+  # Keeps the clock: sign-ins, one-time codes and the agents' frames are judged by it.
+  - chrony
   - curl
   - gnupg
   - ufw
@@ -70,6 +73,46 @@ write_files:
       // Security patches install by themselves; the owner decides when to reboot.
       Unattended-Upgrade::Allowed-Origins { "${distro_id}:${distro_codename}-security"; };
       Unattended-Upgrade::Automatic-Reboot "false";
+  # The clock, as every server of the shop keeps it (docker/production/first-boot.yaml): chrony sets one that is more
+  # than a second off in its first three updates, then corrects it a little at a time; every minute what chrony says is
+  # written to this server's own status/clock.json, which its agent sends to the console.
+  - path: /etc/chrony/conf.d/saha-textile.conf
+    permissions: '0644'
+    content: |
+      makestep 1 3
+  - path: /usr/local/sbin/saha-textile-clock-status
+    permissions: '0755'
+    content: |
+      #!/bin/sh
+      # The clock's offset from chrony (its System time in milliseconds, signed as `chronyc -c tracking` gives it), its
+      # stratum and leap status, and when it was read. Nulls when chrony does not answer.
+      dir="${SAHA_TEXTILE_ROOT:-/opt/saha-textile}/status"
+      mkdir -p "$dir"
+      at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+      chronyc -c tracking 2>/dev/null | awk -F, -v at="$at" '
+        NF >= 14 && !done { printf "{\"offsetMs\":%.3f,\"stratum\":%d,\"leap\":\"%s\",\"at\":\"%s\"}\n", $5 * 1000, $3, $14, at; done = 1 }
+        END { if (!done) printf "{\"offsetMs\":null,\"stratum\":null,\"leap\":null,\"at\":\"%s\"}\n", at }' >"$dir/clock.json.new"
+      mv "$dir/clock.json.new" "$dir/clock.json"
+  - path: /etc/systemd/system/saha-textile-clock-status.service
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Write the clock's offset for the Release Console's agent
+      After=chrony.service
+      [Service]
+      Type=oneshot
+      Environment=SAHA_TEXTILE_ROOT=/opt/saha-textile-release-console
+      ExecStart=/usr/local/sbin/saha-textile-clock-status
+  - path: /etc/systemd/system/saha-textile-clock-status.timer
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=The clock's offset, every minute
+      [Timer]
+      OnBootSec=1min
+      OnUnitActiveSec=1min
+      [Install]
+      WantedBy=timers.target
   - path: /usr/local/sbin/saha-textile-reboot-check
     permissions: '0755'
     content: |
@@ -133,6 +176,9 @@ write_files:
     content: '@@TUNNEL_TOKEN@@'
 
 runcmd:
+  # The clock first: everything below checks certificates and signs with it.
+  - [systemctl, enable, --now, chrony]
+  - [systemctl, restart, chrony]
   # 2 GiB swap.
   - [
       sh,
@@ -192,6 +238,7 @@ runcmd:
   - [systemctl, enable, --now, unattended-upgrades]
   - [systemctl, daemon-reload]
   - [systemctl, enable, --now, saha-textile-reboot-check.timer]
+  - [systemctl, enable, --now, saha-textile-clock-status.timer]
   # WARP private access: SSH also answers on the private VPC address, reached only through the SSH tunnel's private
   # route; the Cloud Firewall and UFW keep 22 closed to everything else.
   - [

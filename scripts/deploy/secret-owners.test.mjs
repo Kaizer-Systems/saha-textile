@@ -117,17 +117,17 @@ test('secret_owner: the API’s and the scaler’s settings to node, the databas
 
 test('the deploy owns the release’s files before anything reads them, and data-secrets after each copy', () => {
 	const deploy = readFileSync(join(BIN, 'deploy.sh'), 'utf8');
-	// One server: right after the checks (the release folder's, then the machine's size, which reads no secret),
+	// One server: right after the checks (the release folder's, then the machine's size and clock, which read no secret),
 	// before the data services' copies are made and before any container starts.
 	assert.match(
 		deploy,
-		/\ncheck_inputs\n(?:#.*\n)*check_server_size "\$RELEASE"\n(?:#.*\n)*own_secrets "\$SECRETS" "\$RELEASE\/env"\nsync_data_secrets\n/,
+		/\ncheck_inputs\n(?:#.*\n)*check_server_size "\$RELEASE"\n(?:#.*\n)*check_clock "\$RELEASE"\n(?:#.*\n)*own_secrets "\$SECRETS" "\$RELEASE\/env"\nsync_data_secrets\n/,
 	);
 	assert.match(deploy, /\tdone\n\town_secrets "\$DATA_SECRETS"\n\}\n/);
 	// A layout: every server's stage wave, after its checks and before any wave starts a container.
 	assert.match(
 		readFileSync(join(BIN, 'deploy-wave.sh'), 'utf8'),
-		/\nwave_stage\(\) \{\n\tcheck_layout_release\n(?:\t#.*\n)*\tcheck_server_size "\$RELEASE"\n(?:\t#.*\n)*\town_secrets "\$SECRETS" "\$RELEASE\/env"\n/,
+		/\nwave_stage\(\) \{\n\tcheck_layout_release\n(?:\t#.*\n)*\tcheck_server_size "\$RELEASE"\n(?:\t#.*\n)*\tcheck_clock "\$RELEASE"\n(?:\t#.*\n)*\town_secrets "\$SECRETS" "\$RELEASE\/env"\n/,
 	);
 });
 

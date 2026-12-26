@@ -246,6 +246,13 @@ describe('Create droplet › the console’s own server (tools brief)', () => {
 		});
 		expect(calls.assigned).toEqual([['do:droplet:51', 'do:volume:vol-new']]);
 		expect(calls.firewalls[0]).toMatchObject({ name: 'saha-textile-tools', inbound_rules: [], droplet_ids: [51] });
+		// Out to anywhere, so also to its time servers: UDP 123, and TCP 4460 for their keys.
+		for (const protocol of ['tcp', 'udp'])
+			expect(calls.firewalls[0]?.['outbound_rules']).toContainEqual({
+				protocol,
+				ports: 'all',
+				destinations: { addresses: ['0.0.0.0/0', '::/0'] },
+			});
 		expect(detail(job, 'tunnel-up')).toBe('cloudflared connected · 1 link · Server ready');
 		expect(detail(job, 'ssh-host')).toBe('ssh-tools.example.com → ssh://localhost:22 in the tunnel · DNS added');
 		expect(detail(job, 'access')).toBe(

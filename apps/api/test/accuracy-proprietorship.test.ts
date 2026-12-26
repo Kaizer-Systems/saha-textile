@@ -132,6 +132,7 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 					},
 				},
 				owner,
+				at,
 			);
 		let draft = await returns.prepare(
 			{ gstRegistrationId: 'gst_kr', returnType, month, adjustments: [], pmt06Method: 'self_assessment' },

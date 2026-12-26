@@ -3,7 +3,7 @@ import type { EDocDocumentType, EWayBillPartB, TaxRuleEntry } from '@saha-textil
 import { OUTSIDE_INDIA_STATE } from '../company/gst-identity';
 import { turnoverChecks } from '../company/registration-limits';
 import { roundMoney } from '../pricing/money';
-import { entriesInForce, entryInForce } from '../templates/rule-lookup';
+import { entriesInForce, entryInForce, entryTestedOn } from '../templates/rule-lookup';
 import { gstYearOf } from '../templates/law-values';
 
 import { addDays, daysBetween, firstMomentAfter, istDay } from '../days/days';
@@ -460,17 +460,27 @@ export function eInvoiceProblems(
 	return [...new Set(problems)];
 }
 
-/** Before an e-way bill is made by any path. */
+/**
+ * Before an e-way bill is made by any path. A document older than RS-GST's `ewaybill_generate_days` in force on its own
+ * day is refused (`law`): the day after it is the first day counted. With no such entry in force, no age refuses it.
+ */
 export function eWayBillProblems(
 	sale: EDocSale,
 	partB: EWayBillPartB | null,
-	context: { thresholdINR: number; todayIst: string; eInvoiceEnabled: boolean; viaIrn: boolean },
+	context: {
+		thresholdINR: number;
+		todayIst: string;
+		eInvoiceEnabled: boolean;
+		viaIrn: boolean;
+		law: readonly TaxRuleEntry[];
+	},
 ): EDocProblem[] {
 	const problems: EDocProblem[] = [];
 	if (sale.totals.totalINR < context.thresholdINR && sale.documentType !== 'deliveryChallan')
 		problems.push('ewb_below_threshold');
 	if (!sale.lines.some((l) => !l.isService)) problems.push('ewb_goods_needed');
-	if (daysBetween(sale.date, context.todayIst) > 180) problems.push('ewb_too_late');
+	const madeWithin = entryTestedOn(context.law, 'ewaybill_generate_days', { date: 'document_date', day: sale.date });
+	if (madeWithin?.days && daysBetween(sale.date, context.todayIst) > madeWithin.days) problems.push('ewb_too_late');
 	if (sale.lines.length > 250) problems.push('ewb_too_many_items');
 	if (!DOC_NUMBER.test(sale.number)) problems.push('doc_number_shape');
 	if (partB) {

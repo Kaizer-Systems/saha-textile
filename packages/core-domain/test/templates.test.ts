@@ -262,7 +262,7 @@ describe('what a kind opens (AT1)', () => {
 			{ code: 'RS-LIMITS', name: 'Limits', version: 3, entries: 18 },
 			{ code: 'RS-TDS-DUE', name: 'TDS and TAN due dates', version: 2, entries: 6 },
 			{ code: 'RS-DUE', name: 'GST return due dates', version: 2, entries: 11 },
-			{ code: 'RS-GST', name: 'GST law values', version: 1, entries: 37 },
+			{ code: 'RS-GST', name: 'GST law values', version: 2, entries: 38 },
 			{ code: 'RS-HSN-RATES', name: 'GST rates by HSN', version: 1, entries: 19 },
 			{ code: 'RS-STOCK', name: 'Stock count defaults', version: 1, entries: 2 },
 			// A proprietor's books year is its own: the company row is not for it.

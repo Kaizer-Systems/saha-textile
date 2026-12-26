@@ -258,7 +258,7 @@ describe('accounts templates library (T2)', () => {
 				{ code: 'RS-CASH-EXCEPTIONS', name: 'Cash payments above the limit that stay deductible', entries: 7 },
 				{ code: 'RS-DOC-FIELDS', name: 'Document lines', entries: 5 },
 				{ code: 'RS-DUE', name: 'GST return due dates', entries: 11 },
-				{ code: 'RS-GST', name: 'GST law values', entries: 37 },
+				{ code: 'RS-GST', name: 'GST law values', entries: 38 },
 				{ code: 'RS-GST-RETURNS', name: 'GST return rules', entries: 10 },
 				{ code: 'RS-GSTR1-DOCS', name: 'GSTR-1 documents issued: the row of each paper', entries: 9 },
 				{ code: 'RS-HSN-RATES', name: 'GST rates by HSN', entries: 19 },

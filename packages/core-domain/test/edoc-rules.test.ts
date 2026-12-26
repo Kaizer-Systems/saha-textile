@@ -16,7 +16,7 @@ import {
 	withinGovTolerance,
 	type EDocSale,
 } from '../src/edocs/edoc-rules';
-import { GST_LAW, LAW_YEARS, LIMITS_V3 } from '../src/templates/law-packs';
+import { GST_LAW, GST_LAW_V2, LAW_YEARS, LIMITS_V3 } from '../src/templates/law-packs';
 
 const sale = (): EDocSale => ({
 	documentType: 'taxInvoice',
@@ -242,7 +242,13 @@ describe('checks before sending', () => {
 		).toContain('item_value_mismatch');
 	});
 	it('sends an enabled GSTIN’s business invoice through the IRN path for its e-way bill', () => {
-		const ctx = { thresholdINR: 50_000, todayIst: '2026-11-23', eInvoiceEnabled: true, viaIrn: false };
+		const ctx = {
+			thresholdINR: 50_000,
+			todayIst: '2026-11-23',
+			eInvoiceEnabled: true,
+			viaIrn: false,
+			law: GST_LAW_V2.entries,
+		};
 		expect(eWayBillProblems(sale(), road, ctx)).toEqual(
 			expect.arrayContaining(['ewb_below_threshold', 'ewb_use_einvoice_path']),
 		);

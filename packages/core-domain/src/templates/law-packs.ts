@@ -962,6 +962,26 @@ export const GST_LAW: TaxRuleSetContent = {
 	],
 };
 
+/**
+ * RS-GST v2: how old a document an e-way bill is made for may be, from the day the portal checks it. The entry comes
+ * last, so an entry a document kept by its place in version 1 stays the same one.
+ */
+export const GST_LAW_V2: TaxRuleSetContent = {
+	kind: 'taxRules',
+	list: 'lawValues',
+	entries: [
+		...GST_LAW.entries,
+		entry({
+			key: 'ewaybill_generate_days',
+			testedOn: 'document_date',
+			name: 'E-way bill: made within these days of its document’s date',
+			days: 180,
+			from: '2025-01-01',
+			source: `GSTN advisory of 17 December 2024, “Advisory on Updates to E-Way Bill and E-Invoice Systems”: “restricted to documents dated within 180 days from the date of generation”, from 1 January 2025 (https://www.gst.gov.in/newsandupdates/read/561); ${CA}`,
+		}),
+	],
+};
+
 /* ---------------------------------------------------------------------------------------------- */
 /* RS-HSN-RATES v1: the GST rate by HSN and price band (today's `gstRateFor`, exactly)              */
 /* ---------------------------------------------------------------------------------------------- */

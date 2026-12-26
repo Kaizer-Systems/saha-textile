@@ -27,6 +27,7 @@ import {
 	CARO_LIMITS,
 	DOCUMENT_FIELDS,
 	GST_LAW,
+	GST_LAW_V2,
 	GST_RETURN_RULES,
 	GSTR1_DOCUMENT_ROWS,
 	HSN_RATES,
@@ -650,6 +651,12 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				GST_LAW,
 				'CGST Act and Rules 2017 and the notifications named on each entry; to be confirmed by the CA.',
 				PUBLISHED_ON,
+			),
+			version(
+				2,
+				GST_LAW_V2,
+				'Adds how old a document may be when its e-way bill is made: 180 days, from 1 January 2025 (GSTN advisory of 17 December 2024); to be confirmed by the CA.',
+				'2026-12-26',
 			),
 		]),
 		template('RS-HSN-RATES', 'taxRules', 'GST rates by HSN', { all: true, kinds: [] }, [

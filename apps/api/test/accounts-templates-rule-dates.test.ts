@@ -89,7 +89,7 @@ describe('the installed rule set, entries by their own law dates (F-01)', () => 
 		const { service } = serviceFor();
 		const hits = await service.rulesOn('RS-GST', '2025-06-01');
 		const rate = hits.find((hit) => hit.entry.key === 'gst_rate' && hit.entry.code === '18');
-		expect(rate?.ref).toMatchObject({ setCode: 'RS-GST', version: 1, key: 'gst_rate', code: '18' });
+		expect(rate?.ref).toMatchObject({ setCode: 'RS-GST', version: 2, key: 'gst_rate', code: '18' });
 		const special = await service.ruleOn('RS-LIMITS', 'composition_turnover_lower', '2025-06-01', { state: '16' });
 		expect(special?.entry.limitINR).toBe(7_500_000);
 		expect(

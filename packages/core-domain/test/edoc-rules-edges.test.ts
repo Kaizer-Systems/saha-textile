@@ -18,6 +18,7 @@ import {
 	type EDocParty,
 	type EDocSale,
 } from '../src/edocs/edoc-rules';
+import { GST_LAW_V2 } from '../src/templates/law-packs';
 
 const seller: EDocParty = {
 	gstin: '19DBYPS6736R1ZZ',
@@ -241,7 +242,13 @@ describe('what the IRP and the e-way bill system would refuse', () => {
 	});
 
 	it('lists every e-way bill problem once', () => {
-		const ctx = { thresholdINR: 50000, todayIst: '2026-11-23', eInvoiceEnabled: true, viaIrn: false };
+		const ctx = {
+			thresholdINR: 50000,
+			todayIst: '2026-11-23',
+			eInvoiceEnabled: true,
+			viaIrn: false,
+			law: GST_LAW_V2.entries,
+		};
 		expect(
 			eWayBillProblems(
 				sale({
@@ -278,6 +285,38 @@ describe('what the IRP and the e-way bill system would refuse', () => {
 				ctx,
 			),
 		).toEqual(['ewb_use_einvoice_path']);
+	});
+
+	it.each([
+		// Counted by hand on a calendar, the day after the document's being the first.
+		['2025-01-01', '2025-06-30', '2025-07-01'],
+		['2026-09-30', '2027-03-29', '2027-03-30'],
+		['2027-10-01', '2028-03-29', '2028-03-30'],
+		['2027-12-31', '2028-06-28', '2028-06-29'],
+	])('makes an e-way bill for a document of %s until its 180th day, %s, and not on %s', (date, last, after) => {
+		const check = (todayIst: string, law = GST_LAW_V2.entries) =>
+			eWayBillProblems(sale({ date }), road, {
+				thresholdINR: 1,
+				todayIst,
+				eInvoiceEnabled: false,
+				viaIrn: false,
+				law,
+			});
+		expect(check(last)).toEqual([]);
+		expect(check(after)).toEqual(['ewb_too_late']);
+		expect(check(after, [])).toEqual([]);
+	});
+
+	it('reads the days by the document’s own day: a document from before the rule is not refused for its age', () => {
+		const context = {
+			thresholdINR: 1,
+			todayIst: '2026-11-23',
+			eInvoiceEnabled: false,
+			viaIrn: false,
+			law: GST_LAW_V2.entries,
+		};
+		expect(eWayBillProblems(sale({ date: '2024-12-31' }), road, context)).toEqual([]);
+		expect(eWayBillProblems(sale({ date: '2025-01-01' }), road, context)).toEqual(['ewb_too_late']);
 	});
 
 	it('knows when each document is needed at all', () => {

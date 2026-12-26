@@ -1,5 +1,6 @@
 import {
 	EXPORT_BODY_MAX_BYTES,
+	EXPORT_PDF_CELLS_MAX,
 	EXPORT_PDF_ROWS_MAX_BYTES,
 	EXPORT_ROWS_MAX,
 	ExportRequest,
@@ -17,9 +18,11 @@ import {
 	exportCsv,
 	exportHtml,
 	exportXlsx,
+	pdfRowsMax,
 	shownCell,
 } from '../src/exports/exports.service';
 import { BooksExportService } from '../src/reports/books-export';
+import { exportPages } from './export-pages';
 
 /**
  * Exports at their edges (brief 25 EX1, EX2): no filters and no totals, a date that isn't one, a title Excel can't take
@@ -83,7 +86,11 @@ describe('a list as long as one file takes', () => {
 		];
 		return Object.fromEntries(cells.map((cell, c) => [`c${c}`, cell]));
 	};
-	const columns = Array.from({ length: 12 }, (_, i) => ({ key: `c${i}`, label: `Heading ${i}` }));
+	const columns = Array.from({ length: 12 }, (_, i) => ({
+		key: `c${i}`,
+		label: `Heading ${i}`,
+		kind: 'text' as const,
+	}));
 	const long = (rows: number, format: 'xlsx' | 'pdf' = 'xlsx') =>
 		request({ format, columns, rows: Array.from({ length: rows }, (_, i) => dayBook(i)) } as never);
 
@@ -112,24 +119,48 @@ describe('a list as long as one file takes', () => {
 		expect(sheet.getColumn(2).values.slice(5)).toEqual(Array.from({ length: 1_200 }, (_, i) => dayBook(i)['c1']));
 	});
 
-	it('is refused as a PDF, which is laid out whole; one that fits is drawn', async () => {
+	it('is refused as a PDF, which is laid out whole, with the rows one takes; one that fits is drawn', async () => {
 		const renderer = { renderPdf: vi.fn(async () => new Uint8Array([1])) };
 		const audit = { append: vi.fn(async () => undefined) };
 		const service = new ExportsService(
-			{ seller: async () => ({ name: 'K.R. Marketing', lines: [] }) } as never,
-			renderer as never,
+			exportPages(renderer) as never,
 			audit as never,
 			{ findById: async () => null } as never,
 		);
-		const over = Math.ceil(EXPORT_PDF_ROWS_MAX_BYTES / Buffer.byteLength(JSON.stringify(dayBook(1))));
-		await expect(service.file({ ...long(over, 'pdf'), area: 'accounts' }, undefined)).rejects.toMatchObject({
+		const takes = Math.floor(EXPORT_PDF_CELLS_MAX / columns.length);
+		await expect(service.file({ ...long(takes + 1, 'pdf'), area: 'accounts' }, undefined)).rejects.toMatchObject({
 			status: 413,
-			response: { issues: [expect.objectContaining({ code: 'export_too_large' })] },
+			response: {
+				issues: [
+					{
+						code: 'export_pdf_too_large',
+						path: 'rows',
+						params: { rows: takes },
+						message: expect.any(String),
+					},
+				],
+			},
 		});
 		expect(renderer.renderPdf).not.toHaveBeenCalled();
 		expect(audit.append).not.toHaveBeenCalled();
-		await service.file(long(over - 100, 'pdf'), undefined);
+		await service.file(long(takes, 'pdf'), undefined);
 		expect(renderer.renderPdf).toHaveBeenCalledOnce();
+	});
+
+	it('takes fewer rows in a PDF when they hold long texts, and always says a number that then goes through', () => {
+		const words = 'উল্টো এন্ট্রি হয়েছে '.repeat(40);
+		const texts = (rows: number) => ({
+			columns: columns.slice(0, 2),
+			rows: Array.from({ length: rows }, () => ({ c0: 'PV/26-27/000001', c1: words })),
+		});
+		const takes = pdfRowsMax(texts(1_000));
+		expect(takes).toBeLessThan(EXPORT_PDF_CELLS_MAX / 2);
+		expect(takes * Buffer.byteLength(JSON.stringify(texts(1).rows))).toBeLessThanOrEqual(
+			EXPORT_PDF_ROWS_MAX_BYTES * 1.01,
+		);
+		expect(pdfRowsMax(texts(takes))).toBeGreaterThanOrEqual(takes);
+		// Nothing in it yet: the columns alone say how many it would take.
+		expect(pdfRowsMax({ columns: columns.slice(0, 2), rows: [] })).toBe(EXPORT_PDF_CELLS_MAX / 2);
 	});
 });
 
@@ -206,12 +237,7 @@ describe('the exports service and its route', () => {
 	it('writes Excel, and logs an accounts export with no one signed in as no one', async () => {
 		const audit = { append: vi.fn(async () => undefined) };
 		const seller = vi.fn(async () => ({ name: 'K.R. Marketing', lines: [] }));
-		const service = new ExportsService(
-			{ seller } as never,
-			{ renderPdf: vi.fn() } as never,
-			audit as never,
-			{ findById: vi.fn() } as never,
-		);
+		const service = new ExportsService({ seller } as never, audit as never, { findById: vi.fn() } as never);
 		const file = await service.file(request({ area: 'accounts' }), undefined, new Date('2027-04-01T05:30:00Z'));
 		expect(seller).toHaveBeenCalledWith({ name: 'Saha Textile', lines: [] });
 		expect(file).toMatchObject({
@@ -282,8 +308,7 @@ describe('who printed an export PDF', () => {
 		for (const [user, name] of cases) {
 			const renderer = { renderPdf: vi.fn(async () => new Uint8Array([1])) };
 			const service = new ExportsService(
-				{ seller: async () => ({ name: 'K.R. Marketing', lines: [] }) } as never,
-				renderer as never,
+				exportPages(renderer) as never,
 				{ append: vi.fn() } as never,
 				{ findById: async () => user } as never,
 			);
@@ -297,8 +322,7 @@ describe('who printed an export PDF', () => {
 		const renderer = { renderPdf: vi.fn(async () => new Uint8Array([1])) };
 		const findById = vi.fn();
 		const service = new ExportsService(
-			{ seller: async () => ({ name: 'K.R. Marketing', lines: [] }) } as never,
-			renderer as never,
+			exportPages(renderer) as never,
 			{ append: vi.fn() } as never,
 			{ findById } as never,
 		);

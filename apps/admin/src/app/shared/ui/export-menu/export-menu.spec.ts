@@ -1,8 +1,8 @@
-import { provideHttpClient } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
-import { TranslocoTestingModule } from '@jsverse/transloco';
+import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { EXPORT_ROWS_MAX } from '@saha-textile/contracts/values';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -11,7 +11,7 @@ import { runtimeConfig } from '@core/config/runtime-config';
 import { saveBlob } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { ExportMenu, captured, exportColumns, exportRequest, type ExportSource } from './export-menu';
+import { ExportMenu, captured, exportColumns, exportRefusal, exportRequest, type ExportSource } from './export-menu';
 
 vi.mock('@core/purchasing/purchasing-format', async (original) => ({
 	...(await original<typeof import('@core/purchasing/purchasing-format')>()),
@@ -228,5 +228,32 @@ describe('the Export menu', () => {
 		await refused;
 		expect(notifier.showError).toHaveBeenLastCalledWith(tooLong);
 		expect(vi.mocked(saveBlob)).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		[
+			413,
+			{ code: 'export_pdf_too_large', params: { rows: 333 } },
+			'This list is too long for a PDF, which takes about 333 of its rows. CSV and Excel take them all.',
+		],
+		[
+			503,
+			{ code: 'document_too_large' },
+			"The PDF couldn't be made: it needs more memory than the server has. Download the list as CSV or Excel.",
+		],
+		[
+			503,
+			{ code: 'document_too_slow' },
+			'The PDF took too long to make. Try again, or download the list as CSV or Excel.',
+		],
+	])('says why there is no PDF, and that CSV and Excel take the list (%i %o)', (status, issue, words) => {
+		// The answer as the interceptor hands it on: the file's body read back into the refusal it was.
+		const body = {
+			error: { code: 'refused', message: 'Validation failed', issues: [{ message: 'In English', ...issue }] },
+		};
+		mount(() => SOURCE);
+		expect(exportRefusal(new HttpErrorResponse({ status, error: body }), TestBed.inject(TranslocoService))).toBe(
+			words,
+		);
 	});
 });

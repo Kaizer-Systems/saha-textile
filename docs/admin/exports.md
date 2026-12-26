@@ -42,18 +42,20 @@ A list that the server hands over a page at a time is read whole by `everyRow()`
 file. Any signed-in admin may call it, because the rows come from a screen that admin already sees. Nothing is read from the database, so an export can never show more than the screen did.
 An export the server refuses (a file name it can't use, a page that could not be read) shows "The export didn't go through. Try again." in the reader's language.
 A list of more rows than one file takes, a request over the server's size and an audit report over a period with more changes than it reads show "Too many entries for one file; choose a shorter period."
+A list too long for a PDF is refused with the number of rows a PDF takes and the words that CSV and Excel take them all (`export_pdf_too_large`).
 
 The rows travel in the request, so its size is limited too, and the limits are stated together in `packages/contracts/src/exports.ts`:
 
 - The route takes a request of 12 MB (`EXPORT_BODY_MAX_BYTES`): 20,000 rows of the widest lists come to about 8 MB. It names that limit with `@RouteConfig({ bodyLimit })`, and the edge has a location of its own for `/admin/exports` with the same one ([Request lifecycle](../backend/request-lifecycle.md)). Every other address keeps the ordinary limits.
-- A PDF takes 1 MB of rows (`EXPORT_PDF_ROWS_MAX_BYTES`), about 3,000 of a wide list. The browser that draws it lays out every row at once, and the page waits in Redis until it does. A longer list is refused with the same words; CSV and Excel hold it.
+- A PDF takes 4,000 cells (`EXPORT_PDF_CELLS_MAX`: 333 rows of twelve columns, 1,000 of four) and 512 KB of rows (`EXPORT_PDF_ROWS_MAX_BYTES`). The browser in the worker lays out every row at once, and its memory grows with the cells and the length of their text: a list at these limits takes about 400 MB of the worker's 1 GB, beside the worker's own 260 MB and the photos it makes. CSV and Excel hold any list one file takes.
+- A PDF the server still can't draw ends as a named failure, never as a wait without an end: [PDFs in the worker](../backend/queues-and-worker.md#pdfs-in-the-worker).
 - Excel is written row by row, never as a whole workbook in memory.
 
-| Format | Made with             | Holds                                                                                                                                                                                                                        |
-| ------ | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CSV    | the core CSV writer   | Plain numbers without ₹ or commas, ISO dates, UTF-8 with a byte-order mark so Bengali names open correctly in Excel.                                                                                                         |
-| Excel  | exceljs 4.4.0 (MIT)   | The company and title, the filters above the table, a frozen header, ₹ number format, dates as dates, a bold totals row, filters on the header. Each column is as wide as its heading or longest value, up to 40 characters. |
-| PDF    | the document renderer | A4, portrait up to six columns and landscape above, the company, title and filters at the top, page x of y at the foot, and who printed it (display name, else email, else username) with the time in IST.                   |
+| Format | Made with             | Holds                                                                                                                                                                                                                                                          |
+| ------ | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CSV    | the core CSV writer   | Plain numbers without ₹ or commas, ISO dates, UTF-8 with a byte-order mark so Bengali names open correctly in Excel.                                                                                                                                           |
+| Excel  | exceljs 4.4.0 (MIT)   | The company and title, the filters above the table, a frozen header, ₹ number format, dates as dates, a bold totals row, filters on the header. Each column is as wide as its heading or longest value, up to 40 characters.                                   |
+| PDF    | the document renderer | The documents' own fonts, Bengali and ₹ among them. A4, portrait up to six columns and landscape above, the company, title and filters at the top, page x of y at the foot, and who printed it (display name, else email, else username) with the time in IST. |
 
 Accounts exports (`area: 'accounts'`) are written to the audit log as `accounts.export`: who, the title, the format, the row count and the filters.
 Aadhaar and bank numbers leave masked, as the screens show them.

@@ -8,7 +8,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { refusalWords } from '@core/accounts/books-refusal';
 import { runtimeConfig } from '@core/config/runtime-config';
-import { saveBlob } from '@core/purchasing/purchasing-format';
+import { apiIssues, saveBlob } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { ExportRefusal } from './every-row';
@@ -46,10 +46,14 @@ export function captured(
 	return out;
 }
 
-/** A file asked for more rows than one file takes (413: the request itself is over the server's size). */
-const tooMany = (error: unknown): boolean => error instanceof HttpErrorResponse && error.status === 413;
+/** The request itself was over the server's size: a 413 that names no reason (a list too long for a PDF names its own). */
+const tooMany = (error: unknown): boolean =>
+	error instanceof HttpErrorResponse && error.status === 413 && !apiIssues(error).length;
 
-/** Why an export didn't go through, in the reader's words: too many rows for one file, or that it failed. */
+/**
+ * Why an export didn't go through, in the reader's words: too many rows for one file, or for a PDF (which says how many it
+ * takes), a PDF the server couldn't draw, or that it failed.
+ */
 export function exportRefusal(error: unknown, transloco: Pick<TranslocoService, 'translate'>): string {
 	const { key, params } = refusalWords(
 		tooMany(error) ? new ExportRefusal('export_too_large') : error,

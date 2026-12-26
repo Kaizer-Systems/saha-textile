@@ -157,6 +157,12 @@ body.dark-only {
 	}
 }
 
+// The ring of a button reached with the Tab key, in a coloured box: white like the box's words. In the theme's colour it
+// was lost on the red, the green and the purple (1.7 to 2.1 : 1).
+body.dark-only .alert .btn:focus-visible {
+	outline-color: #fff !important;
+}
+
 // A white badge stays white in dark mode, so a coloured letter on it keeps light mode's named colour: dark mode's
 // pale one was 1.9 : 1 there (a day not marked, on the attendance list).
 body.dark-only .badge.bg-light {

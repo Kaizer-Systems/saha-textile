@@ -57,6 +57,15 @@
 	&:focus {
 		box-shadow: none;
 	}
+
+	// Reached with the Tab key, a button wears the ring the charts wear (_insights.scss); the mouse never shows it.
+	// Forced, because the theme takes the outline of every <button> in the same way (base/_reset.scss).
+	&:focus-visible,
+	.btn-check:focus-visible + & {
+		outline: 2px solid var(--theme-ink) !important;
+		outline-offset: 2px;
+	}
+
 	&.disabled,
 	&:disabled {
 		color: $white !important;
@@ -104,6 +113,13 @@
 		padding: calc(7px + (12 - 7) * ((100vw - 320px) / (1920 - 320)))
 			calc(14px + (32 - 14) * ((100vw - 320px) / (1920 - 320))) !important;
 		border: 1px solid var(--theme-color);
+
+		// Keeps its fill and its words when reached with the Tab key; under the cursor it looks as it always does.
+		&:focus-visible:not(:hover) {
+			background-color: var(--theme-color);
+			color: $white;
+			border-color: var(--theme-color);
+		}
 
 		&:hover {
 			color: var(--theme-ink);
@@ -419,6 +435,11 @@
 	$btn-fill: if($btn-name == danger, var(--admin-alert), tc-fill($btn-color));
 	$btn-ink: if($btn-name == danger, var(--admin-alert), tc-ink($btn-color));
 	.btn-#{$btn-name} {
+		// Bootstrap draws a button reached with the Tab key in its `hover` colours. The theme gave it none, so the fill
+		// was gone and white words stood on a white card. The button keeps its own; `:hover` below still decides for the mouse.
+		--bs-btn-hover-color: #{$white};
+		--bs-btn-hover-bg: #{$btn-fill};
+		--bs-btn-hover-border-color: #{$btn-fill};
 		background-color: $btn-fill;
 		border: 1px solid $btn-fill;
 		color: $white;

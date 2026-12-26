@@ -186,6 +186,16 @@ export async function buyBoxReady(page: Page) {
 	return buyBox;
 }
 
+/** Leaves a button and comes back to it with the Tab key, as a person without a mouse does. */
+export async function reachWithTab(button: Locator): Promise<void> {
+	const { keyboard } = button.page();
+	await button.focus();
+	await keyboard.press('Shift+Tab');
+	await expect(button).not.toBeFocused();
+	await keyboard.press('Tab');
+	await expect(button).toBeFocused();
+}
+
 export async function openFilter(page: Page, title: string): Promise<void> {
 	const header = page.locator('.accordion-button', { hasText: title }).first();
 	if ((await header.getAttribute('class'))?.includes('collapsed')) await header.click();

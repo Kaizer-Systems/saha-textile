@@ -77,6 +77,12 @@ describe('a PayPal dispute is opened on the day in India', () => {
 		expect(paypalDisputeNotice(event('2027-03-31T21:00:00.000-04:00'), later)?.openedOn).toBe('2027-04-01');
 		expect(paypalDisputeNotice(event('soon'), later)?.openedOn).toBe('2027-05-10');
 	});
+
+	it('is never a day still to come, when PayPal’s clock runs ahead of ours', () => {
+		// 23:59 on 9 May in India; PayPal already has two minutes past midnight.
+		const now = new Date('2027-05-09T18:29:00.000Z');
+		expect(paypalDisputeNotice(event('2027-05-09T18:32:00.000Z'), now)?.openedOn).toBe('2027-05-09');
+	});
 });
 
 describe('a sale made from the product list is named by the day in India', () => {

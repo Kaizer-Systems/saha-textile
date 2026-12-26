@@ -1,4 +1,4 @@
-import type { DateBounds, DateFieldId, PeriodLock } from '@saha-textile/contracts';
+import { type DateBounds, type DateFieldId, MONEY_DATE_FIELDS, type PeriodLock } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -254,6 +254,33 @@ describe('the latest start and the earliest end win', () => {
 		const record = { follows: [{ event: 'order' as const, on: '2025-11-03' }] };
 		for (const id of ['order.shippedOn', 'order.deliveredOn'] as const)
 			expect(dateBounds(DATE_FIELDS[id], facts({ accountant: false }), record).first?.on).toBe('2025-11-03');
+	});
+
+	it('money is never dated after today or before what it follows, and a shut month takes it all the same', () => {
+		const record = { follows: [{ event: 'order' as const, on: '2026-04-20T05:00:00.000Z' }] };
+		const shut = facts({ locks: [lock('2026-04', 'locked', { part: 'money' })] });
+		for (const id of MONEY_DATE_FIELDS) {
+			const bounds = dateBounds(DATE_FIELDS[id], shut, record);
+			expect([id, bounds.first, bounds.last, bounds.shut]).toEqual([
+				id,
+				{ on: '2026-04-20', why: 'before_event', event: 'order' },
+				{ on: '2026-05-08', why: 'after_today' },
+				[],
+			]);
+			expect(dateProblem('2027-05-08', bounds)?.why).toBe('after_today');
+		}
+	});
+
+	it('only money that staff take from a buyer has the role’s limit: the rest is entered by who posts by hand', () => {
+		const limited = MONEY_DATE_FIELDS.filter(
+			(id) => dateBounds(DATE_FIELDS[id], facts({ accountant: false })).first?.why === 'past_role_limit',
+		);
+		expect(limited).toEqual(['payment.receivedOn', 'businessReceipt.receivedOn']);
+		// The bank's certificate is another party's paper: no older than papers are kept.
+		expect(dateBounds(DATE_FIELDS['payment.firaDate'], facts()).first).toEqual({
+			on: '2019-04-01',
+			why: 'before_records',
+		});
 	});
 
 	it('an order is dated into no shut month: a closed year, sales locked, or GSTR-1 filed for its registration', () => {

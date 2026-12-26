@@ -1,0 +1,663 @@
+import { resolve } from 'node:path';
+
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import {
+	CategoryModel,
+	CustomerModel,
+	JournalVoucherModel,
+	LocationStockModel,
+	MongoAdminOrderRepository,
+	MongoCreditNoteRepository,
+	MongoOrderPaymentRepository,
+	MongoProductRepository,
+	MongoProductVariantRepository,
+	MongoShipmentRepository,
+	MongoShippingRuleRepository,
+} from '@saha-textile/adapters-db-mongo';
+import {
+	AdminOrderCreate,
+	BusinessReceiptWrite,
+	ChargebackRecoveryWrite,
+	ChargebackWriteOffApprove,
+	CourierClaimWrite,
+	CreditNote,
+	ManualPaymentWrite,
+	MarkPaymentReceivedWrite,
+	Order,
+	OrderPayment,
+	type PaymentDispute,
+	PaymentDisputeCloseWrite,
+	PaymentDisputeConfirmWrite,
+	PaymentDisputeOpenWrite,
+	PaypalRefundWrite,
+	Product,
+	ProductVariant,
+	Shipment,
+} from '@saha-textile/contracts';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { AdminBusinessReceiptsController, AdminOrdersController } from '../src/admin-orders/admin-orders.controller';
+import type { AuthenticatedPrincipal } from '../src/auth/session.guard';
+import { PaymentDisputesController } from '../src/disputes/payment-disputes.controller';
+import { PaymentDisputesService } from '../src/disputes/payment-disputes.service';
+import { DEFAULT_SHIPPING_SETTINGS } from '../src/shipping/shipping-admin.service';
+import { PaypalRefundsController } from '../src/returns/paypal-refunds.controller';
+import { CreditNotesController } from '../src/returns/returns.controller';
+import { bootOn, canRun, key, owner, principal, service, shutDown } from './accuracy/boot';
+import { ONE_STORE_GSTIN } from './accuracy/one-store';
+import { TwoAccounts } from './accuracy/two-accounts';
+
+/**
+ * Every way an order's or a customer's money gets a day, sent straight to its route as a script would, on the whole API
+ * and a real database (date rules, Q7). It is 10 November 2026 in India. The order was made on 4 November and its parcel
+ * left on the 6th; the buyer abroad paid on the 5th, disputed it on the 8th. For each route: a day after today is
+ * refused, the same slip a whole year on ("2027" for "2026") too, and a day before what the money follows; nothing is
+ * then in the books or on the order. A day in between is taken and posted on that day.
+ *
+ *   RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/money-days-replica-set.test.ts
+ */
+const DATABASE = 'saha_textile_money_days_test';
+const TODAY = '2026-11-10';
+const TOMORROW = '2026-11-11';
+const YEAR_ON = '2027-11-09';
+const [ORDERED, PAID, SENT, DISPUTED] = ['2026-11-04', '2026-11-05', '2026-11-06', '2026-11-08'];
+
+const HOME = {
+	fullName: 'Priya Sharma',
+	line1: '10 Sample Street',
+	city: 'Kolkata',
+	state: 'West Bengal',
+	subdivisionCode: 'WB',
+	postalCode: '700016',
+	countryCode: 'IN',
+	mobile: { countryCallingCode: '91', number: '9830012345' },
+};
+/** …as an order keeps it. */
+const address = { ...HOME, stateCode: '19', country: 'IN' };
+
+/** What a route answered: the refusal's code and values, or the day of what it posted. */
+interface Answer {
+	code: string;
+	params: Record<string, string>;
+}
+
+describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { timeout: 90_000 }, () => {
+	let app: NestFastifyApplication;
+	let shop: TwoAccounts;
+	let business = '';
+	let made = 0;
+	let exporting = false;
+	const orders = new MongoAdminOrderRepository();
+	const payments = new MongoOrderPaymentRepository();
+
+	beforeAll(async () => {
+		// The browser tests' small country files: without them the API reads the bucket's.
+		process.env.GEO_DATA_DIR = resolve(__dirname, '../../../e2e/fixtures/geo');
+		app = await bootOn(DATABASE);
+		vi.useFakeTimers({ toFake: ['Date'] });
+		shop = new TwoAccounts(app);
+		await shop.setUp('2026-04-01', ORDERED);
+		business = await shop.business({}, null);
+		await onSale();
+		// Money from abroad is taken only while export is on.
+		vi.spyOn(MongoShippingRuleRepository.prototype, 'getSettings').mockImplementation(async () => ({
+			...DEFAULT_SHIPPING_SETTINGS,
+			...(exporting ? { abroadPolicy: 'standardExport' } : {}),
+		}));
+	}, 240_000);
+	afterEach(() => {
+		exporting = false;
+	});
+	afterAll(async () => {
+		vi.useRealTimers();
+		vi.restoreAllMocks();
+		await shutDown(app);
+	});
+
+	const at = <T>(controller: abstract new (...args: never[]) => T): T => service(app, controller);
+	const revision = async (id: string) => ((await orders.findById(id)) as Order).revision;
+
+	/** One saree at ₹2,100 that Create order can sell to a customer. */
+	const onSale = async () => {
+		await CategoryModel.collection.insertOne({
+			_id: 'cat_s' as never,
+			name: { en: 'Sarees' },
+			slug: 'sarees',
+			parentId: null,
+			path: ['cat_s'],
+			ancestors: [],
+			depth: 0,
+			displayOrder: 0,
+			hsnCode: '520852',
+		});
+		await new MongoProductRepository().save(
+			Product.parse({
+				id: 'p_1',
+				type: 'simple',
+				sku: 'ST-1',
+				title: { en: 'Tant Saree' },
+				slug: 'tant-saree',
+				basePriceINR: 2_100,
+				categoryIds: ['cat_s'],
+				status: 'live',
+				hsnCode: '520852',
+			}),
+		);
+		await new MongoProductVariantRepository().save(
+			ProductVariant.parse({
+				id: 'v_1',
+				productId: 'p_1',
+				sku: 'ST-1',
+				status: 'live',
+				optionSelections: [{ attributeCode: 'base', termCode: 'base' }],
+				optionSelectionHash: 'base',
+				isBaseVariant: true,
+				priceINR: 2_100,
+				stock: { tracked: true, quantity: 100, held: 0 },
+			}),
+		);
+		await LocationStockModel.create({
+			_id: `v_1:${shop.storeId}`,
+			variantId: 'v_1',
+			productId: 'p_1',
+			locationId: shop.storeId,
+			onHand: 100,
+			held: 0,
+			reserved: 0,
+			updatedAt: `${ORDERED}T06:00:00.000Z`,
+		} as never);
+		await CustomerModel.create({
+			_id: 'cus_1',
+			email: 'priya@example.test',
+			displayName: 'Priya Sharma',
+			status: 'active',
+		} as never);
+	};
+	/** An order of ₹2,100 made on 4 November, the day after which everything else happens. */
+	const placed = async (over: Record<string, unknown> = {}) => {
+		made += 1;
+		const id = `md_${made}`;
+		shop.today(ORDERED);
+		await orders.create(
+			Order.parse({
+				id,
+				orderNumber: `ST-${id}`,
+				currency: 'INR',
+				lines: [
+					{
+						lineId: `${id}_1`,
+						productId: 'p_1',
+						variationId: 'v_1',
+						title: { en: 'Tant Saree' },
+						sku: 'ST-1',
+						quantity: 1,
+						unitPriceINR: 2_100,
+						unitPricePaid: 2_100,
+						lineTotalINR: 2_100,
+						lineTotalPaid: 2_100,
+						held: true,
+						fromLocationId: shop.storeId,
+						tax: { hsn: '520852' },
+					},
+				],
+				subtotalINR: 2_100,
+				subtotalPaid: 2_100,
+				totalINR: 2_100,
+				totalPaid: 2_100,
+				status: 'packed',
+				paymentStatus: 'unpaid',
+				channel: 'admin',
+				shipsFromLocationId: shop.storeId,
+				buyer: { kind: 'person', customerId: 'cus_1', name: 'Priya Sharma' },
+				addresses: { billing: address, delivery: address },
+				createdAt: new Date().toISOString(),
+				...over,
+			}),
+			null,
+		);
+		shop.today(TODAY);
+		return id;
+	};
+	/** …paid through PayPal the day after. */
+	const paidInPaypal = async (over: Record<string, unknown> = {}) => {
+		const id = await placed(over);
+		await payments.save(
+			OrderPayment.parse({
+				id: `pay_${id}`,
+				orderId: id,
+				method: 'gateway',
+				state: 'received',
+				amountINR: 2_100,
+				currency: 'GBP',
+				amount: 20,
+				reference: `CAP${id}`,
+				gateway: { id: 'paypal', attemptId: `att_${id}`, reference: `CAP${id}`, requestId: null },
+				receivedOn: PAID,
+				receiptNumber: null,
+				recordedBy: null,
+				recordedAt: `${PAID}T06:00:00.000Z`,
+			}),
+		);
+		return id;
+	};
+	const pay = (id: string, over: Record<string, unknown>, who: AuthenticatedPrincipal = owner) =>
+		revision(id).then((now) =>
+			at(AdminOrdersController).recordPayment(
+				id,
+				ManualPaymentWrite.parse({
+					method: 'bankTransfer',
+					amountINR: 2_100,
+					reference: `UTR ${key().slice(0, 8)}`,
+					receivedOn: TODAY,
+					revision: now,
+					...over,
+				}),
+				who,
+			),
+		);
+	const disputed = (id: string, openedOn: string) =>
+		at(PaymentDisputesController).record(
+			id,
+			PaymentDisputeOpenWrite.parse({ caseId: `PP-${id}`, openedOn, amount: 20, heldINR: 2_100 }),
+			owner,
+		) as Promise<PaymentDispute>;
+	/** A dispute PayPal took the money for on 8 November. */
+	const open = async () => disputed(await paidInPaypal(), DISPUTED);
+	const close = (dispute: PaymentDispute, on: string, over: Record<string, unknown> = {}) =>
+		at(PaymentDisputesController).close(
+			dispute.id,
+			PaymentDisputeCloseWrite.parse({ outcome: 'lost', version: dispute.version, on, ...over }),
+			owner,
+		) as Promise<PaymentDispute>;
+	/** …lost on the 8th, so the buyer owes the ₹2,100 again. */
+	const lost = async () => {
+		const id = await paidInPaypal();
+		await shop.invoice(id);
+		return close(await disputed(id, DISPUTED), DISPUTED);
+	};
+
+	/**
+	 * Each route: what it works on, the day it follows, the event its refusal names, and the voucher source whose entry
+	 * carries the day.
+	 */
+	const ROUTES: {
+		name: string;
+		first: string | null;
+		event: string | null;
+		source: string;
+		ready: () => Promise<(day: string) => Promise<unknown>>;
+	}[] = [
+		{
+			name: 'a payment recorded on an order',
+			first: ORDERED,
+			event: 'order',
+			source: 'orderPayment',
+			ready: async () => {
+				const id = await placed();
+				return (receivedOn) => pay(id, { receivedOn });
+			},
+		},
+		{
+			// The order is made with its payment, so today is the day it follows.
+			name: 'a payment typed at Create order',
+			first: TODAY,
+			event: 'order',
+			source: 'orderPayment',
+			ready: async () => {
+				shop.today(TODAY);
+				const home = { kind: 'new', address: HOME };
+				return (receivedOn) =>
+					at(AdminOrdersController).create(
+						AdminOrderCreate.parse({
+							cart: {
+								buyer: { kind: 'person', customerId: 'cus_1' },
+								currency: 'INR',
+								lines: [{ productId: 'p_1', variationId: 'v_1', quantity: 1 }],
+							},
+							delivery: home,
+							billing: home,
+							couponCodes: [],
+							payment: {
+								method: 'manual',
+								payment: {
+									method: 'bankTransfer',
+									amountINR: 2_100,
+									reference: `UTR ${key().slice(0, 8)}`,
+									receivedOn,
+									revision: 0,
+								},
+							},
+							idempotencyKey: key(),
+						}),
+						owner,
+					);
+			},
+		},
+		{
+			name: 'a bank transfer marked received',
+			first: ORDERED,
+			event: 'order',
+			source: 'orderPayment',
+			ready: async () => {
+				const id = await placed();
+				await pay(id, { received: false });
+				const [waiting] = await payments.listByOrder(id);
+				return async (receivedOn) =>
+					at(AdminOrdersController).markReceived(
+						id,
+						(waiting as OrderPayment).id,
+						MarkPaymentReceivedWrite.parse({
+							reference: 'UTR 77',
+							receivedOn,
+							revision: await revision(id),
+						}),
+						owner,
+					);
+			},
+		},
+		{
+			name: 'the bank’s certificate for money from abroad',
+			first: PAID,
+			event: 'received',
+			source: 'orderPayment',
+			ready: async () => {
+				const id = await placed();
+				exporting = true;
+				return (firaDate) =>
+					pay(id, {
+						receivedOn: PAID,
+						abroad: { currency: 'GBP', amountSent: 20, bankRate: 105, firaNumber: 'FIRA 1', firaDate },
+					});
+			},
+		},
+		{
+			name: 'a receipt on a business’s account',
+			first: null,
+			event: null,
+			source: 'businessReceipt',
+			ready: async () => {
+				await shop.order(`biz_${key().slice(0, 6)}`, business, 2_100);
+				shop.today(TODAY);
+				return (receivedOn) =>
+					at(AdminBusinessReceiptsController).receipt(
+						business,
+						BusinessReceiptWrite.parse({
+							method: 'bankTransfer',
+							amountINR: 2_100,
+							reference: `UTR ${key().slice(0, 8)}`,
+							receivedOn,
+						}),
+						owner,
+					);
+			},
+		},
+		{
+			name: 'a refund made in PayPal',
+			first: PAID,
+			event: 'received',
+			source: 'paypalRefund',
+			ready: async () => {
+				const id = await paidInPaypal({ status: 'cancelled' });
+				return (date) =>
+					at(PaypalRefundsController).record(
+						id,
+						PaypalRefundWrite.parse({
+							transactionId: `TX${id}0000`,
+							date,
+							amount: 20,
+							rupeesDebitedINR: 2_100,
+							takenFrom: 'paypal_balance',
+							reason: 'Settled by phone',
+							against: { type: 'cancellation', id },
+						}),
+						owner,
+					);
+			},
+		},
+		{
+			name: 'a dispute opened',
+			first: PAID,
+			event: 'received',
+			source: 'paymentDispute',
+			ready: async () => {
+				const id = await paidInPaypal();
+				return (openedOn) => disputed(id, openedOn);
+			},
+		},
+		{
+			name: 'a dispute won',
+			first: DISPUTED,
+			event: 'dispute',
+			source: 'paymentDispute',
+			ready: async () => {
+				const dispute = await open();
+				return (on) => close(dispute, on, { outcome: 'won', backINR: 2_100 });
+			},
+		},
+		{
+			name: 'a dispute lost',
+			first: DISPUTED,
+			event: 'dispute',
+			source: 'paymentDispute',
+			ready: async () => {
+				const dispute = await open();
+				return (on) => close(dispute, on);
+			},
+		},
+		{
+			name: 'money paid back after a lost dispute',
+			first: DISPUTED,
+			event: 'dispute',
+			source: 'chargebackRecovery',
+			ready: async () => {
+				const dispute = await lost();
+				return (on) =>
+					at(PaymentDisputesController).recover(
+						dispute.id,
+						ChargebackRecoveryWrite.parse({
+							amountINR: 100,
+							on,
+							reference: 'UTR 88',
+							ledgerId: shop.bankId,
+							version: dispute.version,
+						}),
+						owner,
+					);
+			},
+		},
+		{
+			name: 'a debt written off after a lost dispute',
+			first: DISPUTED,
+			event: 'dispute',
+			source: 'chargebackWriteOff',
+			ready: async () => {
+				const dispute = await lost();
+				// Asked by somebody who may not approve it, so it waits.
+				const asked = (await at(PaymentDisputesController).writeOff(
+					dispute.id,
+					{ version: dispute.version, reason: 'The buyer left the country' },
+					principal('adm_clerk', ['accounts.post']),
+				)) as PaymentDispute;
+				return (on) =>
+					at(PaymentDisputesController).approve(
+						dispute.id,
+						ChargebackWriteOffApprove.parse({ version: asked.version, on }),
+						owner,
+					);
+			},
+		},
+		{
+			name: 'the courier’s money for a lost parcel',
+			first: SENT,
+			event: 'shipped',
+			source: 'courierClaim',
+			ready: async () => {
+				const id = await placed();
+				await new MongoShipmentRepository().save(
+					Shipment.parse({
+						id: `shp_${id}`,
+						orderId: id,
+						number: `ST-${id}/P1`,
+						lineIds: [`${id}_1`],
+						mode: 'manual',
+						courierName: 'Hand delivery',
+						trackingNumber: 'HD 1',
+						shippedOn: SENT,
+						createdAt: `${SENT}T06:00:00.000Z`,
+						createdBy: null,
+					}),
+				);
+				await new MongoCreditNoteRepository().insert(
+					CreditNote.parse({
+						id: `cn_${id}`,
+						number: `CN/${id}`,
+						kind: 'lost_in_transit',
+						status: 'issued',
+						date: TODAY,
+						orderId: id,
+						orderNumber: `ST-${id}`,
+						shipmentId: `shp_${id}`,
+						invoiceId: 'ti_1',
+						invoiceNumber: 'TI/1',
+						invoiceDate: SENT,
+						gstRegistrationId: 'gst_one',
+						locationId: shop.storeId,
+						gstin: ONE_STORE_GSTIN,
+						buyer: { name: 'Priya Sharma', address: '10 Sample Street', stateCode: '19' },
+						placeOfSupply: '19',
+						interState: false,
+						refundTo: 'original_payment',
+						deadline: '2027-11-30',
+						lines: [
+							{
+								lineId: `${id}_1`,
+								title: 'Tant Saree',
+								sku: 'ST-1',
+								hsn: '520852',
+								quantity: 1,
+								unitPriceINR: 2_100,
+								ratePercent: 5,
+								taxableINR: 2_000,
+								cgstINR: 50,
+								sgstINR: 50,
+								igstINR: 0,
+								totalINR: 2_100,
+							},
+						],
+						reason: 'Lost',
+						taxableINR: 2_000,
+						cgstINR: 50,
+						sgstINR: 50,
+						igstINR: 0,
+						roundOffINR: 0,
+						totalINR: 2_100,
+						createdAt: `${TODAY}T06:00:00.000Z`,
+					}),
+				);
+				return (receivedOn) =>
+					at(CreditNotesController).courierClaim(
+						`cn_${id}`,
+						CourierClaimWrite.parse({
+							amountINR: 900,
+							receivedOn,
+							ledgerId: shop.bankId,
+							reference: 'NEFT 12345',
+						}),
+						owner,
+					);
+			},
+		},
+	];
+
+	const refused = async (work: Promise<unknown>): Promise<Answer> => {
+		const error = (await work.then(
+			() => new Error('it was taken'),
+			(thrown: unknown) => thrown,
+		)) as { message: string; getResponse?: () => { issues?: Answer[] } };
+		return error.getResponse?.().issues?.[0] ?? { code: error.message, params: {} };
+	};
+	const vouchers = () => JournalVoucherModel.countDocuments({});
+
+	describe.each(ROUTES)('$name', ({ first, event, source, ready }) => {
+		it('is never after today, nor a year on by a slip', async () => {
+			const send = await ready();
+			const before = await vouchers();
+			for (const day of [TOMORROW, YEAR_ON])
+				expect(await refused(send(day))).toMatchObject({
+					code: 'date_after_today',
+					params: { sent: day, boundary: TODAY, last: TODAY, today: TODAY },
+				});
+			expect(await vouchers()).toBe(before);
+			await shop.trial(TODAY);
+		});
+
+		it('is never before what it follows', async () => {
+			const send = await ready();
+			const before = await vouchers();
+			const early = first ? new Date(Date.parse(first) - 86_400_000).toISOString().slice(0, 10) : '2026-03-31';
+			expect(await refused(send(early))).toMatchObject(
+				first
+					? { code: 'date_before_event', params: { event, boundary: first, first, last: TODAY } }
+					: { code: 'date_before_books', params: { boundary: '2026-04-01' } },
+			);
+			expect(await vouchers()).toBe(before);
+		});
+
+		it('is any day between, and the books take it on that day', async () => {
+			const send = await ready();
+			const day = first ?? '2026-11-02';
+			const before = await JournalVoucherModel.distinct('_id');
+			await send(day);
+			const posted = await JournalVoucherModel.find({ _id: { $nin: before }, 'source.type': source }).lean();
+			expect(posted.map(({ date }) => date)).toEqual([day]);
+			await shop.trial(TODAY);
+		});
+	});
+
+	it('is checked again when a dispute PayPal reported is confirmed with its figures', async () => {
+		const id = await paidInPaypal();
+		const reported = (openedOn: string, caseId: string) =>
+			at(PaymentDisputesService).draft({
+				gateway: 'paypal',
+				caseId,
+				paymentReference: `CAP${id}`,
+				amount: 20,
+				currency: 'GBP',
+				reason: 'Not received',
+				kind: 'dispute',
+				source: 'webhook',
+				openedOn,
+			}) as Promise<PaymentDispute>;
+		const confirm = ({ id: dispute, version }: PaymentDispute) =>
+			at(PaymentDisputesController).confirm(
+				dispute,
+				PaymentDisputeConfirmWrite.parse({ version, heldINR: 2_100 }),
+				owner,
+			);
+		expect(await refused(confirm(await reported(TOMORROW, 'PP-early')))).toMatchObject({
+			code: 'date_after_today',
+			params: { field: 'dispute.openedOn', sent: TOMORROW },
+		});
+		expect(await confirm(await reported(DISPUTED, 'PP-day'))).toMatchObject({ status: 'open', openedOn: DISPUTED });
+	});
+
+	it('is judged by India’s day, not by the server’s or the sender’s clock', async () => {
+		// 23:59 on the 10th in India, then two minutes later: the 11th has begun there, not yet in London.
+		const id = await placed();
+		vi.setSystemTime(new Date('2026-11-10T18:29:00.000Z'));
+		expect((await refused(pay(id, { receivedOn: TOMORROW }))).code).toBe('date_after_today');
+		vi.setSystemTime(new Date('2026-11-10T18:31:00.000Z'));
+		await pay(id, { receivedOn: TOMORROW });
+		expect((await payments.listByOrder(id))[0]).toMatchObject({ receivedOn: TOMORROW });
+	});
+
+	it('is dated back no further than the role’s limit by somebody who doesn’t post by hand', async () => {
+		const clerk = principal('adm_clerk', ['order.payment']);
+		const id = await placed({ createdAt: '2026-10-20T06:00:00.000Z' });
+		expect(await refused(pay(id, { receivedOn: '2026-11-02' }, clerk))).toMatchObject({
+			code: 'date_past_role_limit',
+			params: { sent: '2026-11-02', boundary: '2026-11-03', first: '2026-11-03' },
+		});
+		await pay(id, { receivedOn: '2026-11-03' }, clerk);
+	});
+});

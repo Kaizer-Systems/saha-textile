@@ -76,6 +76,8 @@ import { MarketingConsentService } from '../consent/marketing-consent.service';
 import { AddressBookService, type CheckedPostalAddress } from '../addresses/address-book.service';
 import { CashReceiptLimit } from '../cash/cash-receipt-limit';
 import { codedRefusal, namesInWords } from '../common/coded-refusal';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { paymentFacts } from '../date-rules/records-money';
 import { adminLineConfig } from './admin-line-snapshot';
 import { CurrencyService } from '../currency/currency.service';
 import {
@@ -211,6 +213,9 @@ export class AdminOrderCreateService {
 			AccountHoldService,
 			'goesOnAccount' | 'moneyFollows' | 'creditInTurn'
 		> | null = null,
+		/** The date rules (Part 9): which days money may be given. The app always wires them: a missing provider stops the start. */
+		@Inject(DateRulesService)
+		private readonly dates: Pick<DateRulesService, 'check'> | null = null,
 	) {}
 
 	/**
@@ -478,6 +483,14 @@ export class AdminOrderCreateService {
 				}),
 			);
 		}
+		// One still on its way has no day yet: "Mark received" gives it one.
+		if (typed?.received)
+			await this.dates?.check('payment.receivedOn', typed.receivedOn, {
+				person: actor.dates ?? null,
+				record: paymentFacts({ createdAt: now.toISOString() }),
+				now,
+				path: 'payment.payment.receivedOn',
+			});
 		// Wallet brief Q7: the figures the screen showed must still hold.
 		const walletTakes = quote.wallet?.takes ?? 0;
 		const heldTakes = quote.held?.takesINR ?? 0;

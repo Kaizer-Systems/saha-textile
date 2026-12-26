@@ -155,6 +155,7 @@ import { codedRefusal } from '../common/coded-refusal';
 import type { DatePerson } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { stamped } from '../date-rules/date-stamp';
+import { firaFacts, paymentFacts } from '../date-rules/records-money';
 import { deliveredOnFacts, shippedOnFacts } from '../date-rules/records-orders';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import {
@@ -1924,7 +1925,16 @@ export class AdminOrdersService implements OnModuleInit {
 		if (order.status === 'cancelled') {
 			throw new ConflictException(codedRefusal('order_cancelled', 'This order is cancelled', 'id'));
 		}
+		// One still on its way has no day yet: "Mark received" gives it one.
+		if (input.received) await this.checkReceivedOn(order, input.receivedOn, actor, now);
 		const abroad = input.abroad ? await this.abroadOf(order, input) : null;
+		if (abroad)
+			await this.dates?.check('payment.firaDate', abroad.firaDate, {
+				person: actor.dates ?? null,
+				record: firaFacts(input.receivedOn),
+				now,
+				path: 'abroad.firaDate',
+			});
 		// Brief 26 B9: split payments add up to the balance (worked out as settling does); more only as an advance.
 		// Payments recorded but not yet arrived count against it too, so two waiting transfers can't both take it all.
 		const recorded = await this.payments.listByOrder(id);
@@ -2071,6 +2081,15 @@ export class AdminOrdersService implements OnModuleInit {
 		);
 	}
 
+	/** The day an order's money came in: from the day the order was made to today in India, whoever sends it. */
+	private async checkReceivedOn(order: Order, receivedOn: string, actor: Actor, now: Date): Promise<void> {
+		await this.dates?.check('payment.receivedOn', receivedOn, {
+			person: actor.dates ?? null,
+			record: paymentFacts(order),
+			now,
+		});
+	}
+
 	/** A bank transfer recorded as not yet arrived, now in the bank. */
 	async markReceived(id: string, paymentId: string, input: MarkPaymentReceivedWrite, actor: Actor, now = new Date()) {
 		const order = await this.get(id);
@@ -2083,6 +2102,7 @@ export class AdminOrdersService implements OnModuleInit {
 				codedRefusal('payment_not_pending', 'That payment is not waiting', 'paymentId'),
 			);
 		}
+		await this.checkReceivedOn(order, input.receivedOn, actor, now);
 		const at = now.toISOString();
 		const receipt = order.status !== 'awaiting_payment' ? ['payment_receipt'] : [];
 		const { saved, received } = await this.transactions.withTransaction(async (context) => {

@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { AdminOrdersModule } from '../admin-orders/admin-orders.module';
 import { CashModule } from '../cash/cash.module';
+import { DateRulesModule } from '../date-rules/date-rules.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { LedgerModule } from '../ledger/ledger.module';
 import { LocationsModule } from '../locations/locations.module';
@@ -27,6 +28,8 @@ import { RefundReask } from './refund-reask';
 		LocationsModule,
 		// A-65: cash paid back after a lost dispute, against the limit on cash from one person.
 		CashModule,
+		// Part 9: the days of a dispute.
+		DateRulesModule,
 	],
 	controllers: [PaymentDisputesController],
 	// RefundReask (audit L-09): the timed re-ask of refunds still waiting for their gateway, and their Worklist rows.

@@ -48,6 +48,7 @@ export function paypalDisputeNotice(event: PayPalDisputeEvent, now: Date): Dispu
 		kind: reversal || resource.dispute_life_cycle_stage === 'CHARGEBACK' ? 'chargeback' : 'dispute',
 		source: 'webhook',
 		// PayPal writes its time in UTC; the draft's day is India's, as the entry it becomes is posted on it.
-		openedOn: istDay(Number.isNaN(created) ? now : new Date(created)),
+		// A clock at PayPal that runs ahead of ours never puts it on a day still to come.
+		openedOn: istDay(created < now.getTime() ? new Date(created) : now),
 	};
 }

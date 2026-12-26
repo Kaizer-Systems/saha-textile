@@ -91,8 +91,32 @@ const SALE_EVENT_FIELDS = {
 	'saleEvent.endsAt': { meaning: 'plan', grain: 'moment', ends: true },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
+/**
+ * Money of an order or a customer: the day it moved, so never one still to come, and never before what it is about. A
+ * shut month takes it all the same, on its first open day. Whoever records a dispute, a refund made in PayPal or the
+ * courier's money posts by hand already, so no role limit shortens those.
+ */
+const MONEY = { meaning: 'event', grain: 'day', late: 'money', part: 'money' } as const satisfies DateField;
+const BOOKS_MONEY = { ...MONEY, roleLimit: false } as const satisfies DateField;
+const MONEY_FIELDS = {
+	'payment.receivedOn': MONEY,
+	// The bank's certificate for money from abroad: another party's paper, which posts nothing.
+	'payment.firaDate': { meaning: 'theirdoc', grain: 'day', shut: null },
+	'businessReceipt.receivedOn': MONEY,
+	'paypalRefund.date': BOOKS_MONEY,
+	'dispute.openedOn': BOOKS_MONEY,
+	'dispute.closedOn': BOOKS_MONEY,
+	'dispute.paidBackOn': BOOKS_MONEY,
+	'dispute.writtenOffOn': BOOKS_MONEY,
+	'courierClaim.receivedOn': { ...BOOKS_MONEY, part: 'journal' },
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
 /** Every date field and its rule. A field id with no rule here does not compile. */
-export const DATE_FIELDS = { ...ORDER_FIELDS, ...SALE_EVENT_FIELDS } as const satisfies Record<DateFieldId, DateField>;
+export const DATE_FIELDS = {
+	...ORDER_FIELDS,
+	...SALE_EVENT_FIELDS,
+	...MONEY_FIELDS,
+} as const satisfies Record<DateFieldId, DateField>;
 
 /** What a box has to know of its field before it asks for the limits: its grain, and whether it ends a range. */
 export function dateFieldOf(id: DateFieldId): DateField {

@@ -18,6 +18,7 @@ import {
 
 import { CashReceiptLimit } from '../cash/cash-receipt-limit';
 import { codedRefusal } from '../common/coded-refusal';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import { TDS_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { BooksPostingService } from '../ledger/books-posting';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
@@ -54,6 +55,9 @@ export class BusinessReceiptsService {
 		/** A-65: the limit on cash from one person. The app always wires it: a missing provider stops the start. */
 		@Inject(CashReceiptLimit)
 		private readonly cashReceipts: Pick<CashReceiptLimit, 'refuseOver'> | null = null,
+		/** The date rules (Part 9): which days money may be given. The app always wires them: a missing provider stops the start. */
+		@Inject(DateRulesService)
+		private readonly dates: Pick<DateRulesService, 'check'> | null = null,
 	) {}
 
 	/** What the business still owes, oldest first: its opening bills and orders on account (the "Settles" table). */
@@ -100,6 +104,8 @@ export class BusinessReceiptsService {
 				codedRefusal('receipt_card_needs_machine', 'Choose the card machine it was taken on', 'method'),
 			);
 		const business = await this.businesses.get(businessId);
+		// Money that came before any bill is an advance on the account, so only the books' start and today limit its day.
+		await this.dates?.check('businessReceipt.receivedOn', input.receivedOn, { person: actor.dates ?? null });
 		// Each paper's part that was cash: the TDS they deducted settles it too, and is no cash.
 		const cashOf = (shareINR: number): number =>
 			input.method === 'cash'

@@ -9,7 +9,7 @@ import {
 	type PeriodLock,
 	type Shipment,
 } from '@saha-textile/contracts';
-import { DATE_FIELDS, type DateField, type DateProblem, type PlaceReach } from '@saha-textile/core-domain';
+import { DATE_FIELDS, type DateField, type DateProblem, EVERY_PLACE, type PlaceReach } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AuthenticatedPrincipal } from '../src/auth/session.guard';
@@ -20,6 +20,7 @@ import { dateRefused } from '../src/date-rules/date-refusal';
 import { DateRulesController } from '../src/date-rules/date-rules.controller';
 import { DateRulesService } from '../src/date-rules/date-rules.service';
 import { stamped } from '../src/date-rules/date-stamp';
+import { MoneyDateRecords } from '../src/date-rules/records-money';
 import { deliveredOnFacts, OrderDateRecords, orderedOnFacts, shippedOnFacts } from '../src/date-rules/records-orders';
 import { SaleEventDateRecords } from '../src/date-rules/records-sale-events';
 
@@ -30,9 +31,21 @@ const PARCELS = [
 	{ id: 'shp_1', shippedOn: '2026-05-05', status: 'delivered', deliveredOn: '2026-05-06' },
 	{ id: 'shp_2', shippedOn: '2026-05-07', status: 'shipped', deliveredOn: null },
 ];
+/** What was paid, and the papers that give it back. */
+const PAYMENTS = [
+	{ id: 'pay_1', method: 'bankTransfer', state: 'received', receivedOn: '2026-05-04' },
+	{ id: 'pay_2', method: 'gateway', gateway: { id: 'paypal' }, state: 'failed', receivedOn: '2026-05-04' },
+	{ id: 'pay_3', method: 'gateway', gateway: { id: 'paypal' }, state: 'received', receivedOn: '2026-05-05' },
+];
+const NOTES = [
+	{ id: 'cn_1', orderId: 'ord_1', date: '2026-05-07', shipmentId: 'shp_1' },
+	{ id: 'cn_2', orderId: 'ord_1', date: '2026-05-07', shipmentId: null },
+	{ id: 'cn_9', orderId: 'ord_9', date: '2026-05-07', shipmentId: null },
+];
+const VOUCHERS = [{ id: 'rf_1', orderId: 'ord_1', date: '2026-05-06' }];
 const person = (...permissions: string[]): AuthenticatedPrincipal =>
 	({ userId: 'usr_1', sessionId: 's', audience: 'admin', role: 'staff', permissions }) as AuthenticatedPrincipal;
-const everywhere: PlaceReach = { see: { every: true }, act: { every: true } };
+const everywhere: PlaceReach = { see: EVERY_PLACE, act: EVERY_PLACE };
 const at = (...ids: string[]): PlaceReach => ({ see: { every: false, ids }, act: { every: false, ids: [] } });
 
 const filed = (month: string): Partial<GstReturnFiling> => ({
@@ -74,6 +87,7 @@ function setup(
 		law?: Record<string, object[]>;
 		holders?: Record<string, string[]>;
 		names?: Record<string, string>;
+		payments?: object[];
 	} = {},
 ) {
 	const reads: string[] = [];
@@ -104,6 +118,15 @@ function setup(
 			{ registrationIdAt: async (id) => (id === 'loc_k' ? 'gst_1' : 'gst_2') },
 		),
 		new SaleEventDateRecords({ findById: async (id) => (id === 'evt_1' ? ({ id } as never) : null) }),
+		new MoneyDateRecords(
+			{ findById: async (id) => (id === ORDER.id ? (ORDER as unknown as Order) : null) },
+			{ listByOrder: async () => (over.payments ?? PAYMENTS) as never },
+			{ findById: async (id) => (id === 'biz_1' ? ({ id } as never) : null) },
+			{ get: async (id) => (NOTES.find((note) => note.id === id) ?? null) as never },
+			{ get: async (id) => (VOUCHERS.find((voucher) => voucher.id === id) ?? null) as never },
+			{ get: async (id) => (id === 'pdp_1' ? ({ id, openedOn: '2026-05-06' } as never) : null) },
+			{ listByOrder: async () => PARCELS as unknown as Shipment[] },
+		),
 	);
 	const locate = vi.fn(async (id: string) => (id === ORDER.id ? ['loc_k'] : undefined));
 	const holders = over.holders ?? {};
@@ -307,6 +330,81 @@ describe('the read a calendar makes when it opens', () => {
 	});
 });
 
+describe('the days of an order’s and a customer’s money', () => {
+	const books = person('accounts.post');
+	const first = async (field: DateFieldId, query: object, who = books, over = {}) =>
+		(await setup(over).service.bounds({ field, ...query }, who, everywhere, NOW)).first;
+
+	it('a payment follows its order; with an order being made, today', async () => {
+		const till = person('order.payment', 'accounts.post');
+		const order = { why: 'before_event', event: 'order' };
+		expect(await first('payment.receivedOn', { record: ORDER.id }, till)).toEqual({ on: '2026-05-04', ...order });
+		expect(await first('payment.receivedOn', {}, till)).toEqual({ on: '2026-05-08', ...order });
+		await expect(first('payment.receivedOn', { record: 'ord_9' }, till)).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('the bank’s certificate and a business’s receipt have no day of their own to follow', async () => {
+		const till = person('order.payment', 'accounts.post');
+		// The day the money came in is in the same form, which holds the two in order.
+		expect(await first('payment.firaDate', { record: ORDER.id }, till, { law: RECORDS_LAW })).toEqual({
+			on: '2019-04-01',
+			why: 'before_records',
+		});
+		expect(await first('payment.firaDate', {}, till, { law: RECORDS_LAW })).toMatchObject({ on: '2019-04-01' });
+		await expect(first('payment.firaDate', { record: 'ord_9' }, till)).rejects.toBeInstanceOf(NotFoundException);
+		// Money before any bill is an advance.
+		expect(await first('businessReceipt.receivedOn', { record: 'biz_1' }, till)).toEqual({
+			on: '2025-04-01',
+			why: 'before_books',
+		});
+		await expect(first('businessReceipt.receivedOn', { record: 'biz_9' }, till)).rejects.toBeInstanceOf(
+			NotFoundException,
+		);
+		await expect(first('businessReceipt.receivedOn', {}, till)).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('a refund made in PayPal follows the paper it pays and the payment it gives back, the later of the two', async () => {
+		const refund = (row?: string) => first('paypalRefund.date', { record: ORDER.id, ...(row ? { row } : {}) });
+		expect(await refund()).toEqual({ on: '2026-05-05', why: 'before_event', event: 'received' });
+		expect(await refund('cn_1')).toEqual({ on: '2026-05-07', why: 'before_event', event: 'credit_note' });
+		expect(await refund('rf_1')).toEqual({ on: '2026-05-06', why: 'before_event', event: 'refund_voucher' });
+		// Another order's paper says nothing here.
+		expect(await refund('cn_9')).toMatchObject({ event: 'received' });
+		await expect(first('paypalRefund.date', { record: 'ord_9' })).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('a dispute follows the payment made through PayPal, and its later days follow the dispute', async () => {
+		const opened = (over = {}) => first('dispute.openedOn', { record: ORDER.id }, books, over);
+		expect(await opened()).toEqual({ on: '2026-05-05', why: 'before_event', event: 'received' });
+		// A payment kept before its day was: the day it was recorded.
+		const old = { ...PAYMENTS[2], receivedOn: null, recordedAt: '2026-05-05T19:00:00.000Z' };
+		expect((await opened({ payments: [old] }))?.on).toBe('2026-05-06');
+		expect((await opened({ payments: [] }))?.why).toBe('before_books');
+		await expect(first('dispute.openedOn', { record: 'ord_9' })).rejects.toBeInstanceOf(NotFoundException);
+		for (const field of ['dispute.closedOn', 'dispute.paidBackOn', 'dispute.writtenOffOn'] as const) {
+			expect(await first(field, { record: 'pdp_1' })).toEqual({
+				on: '2026-05-06',
+				why: 'before_event',
+				event: 'dispute',
+			});
+			await expect(first(field, { record: 'pdp_9' })).rejects.toBeInstanceOf(NotFoundException);
+			await expect(first(field, {})).rejects.toBeInstanceOf(NotFoundException);
+		}
+	});
+
+	it('the courier’s money follows the parcel it is for', async () => {
+		expect(await first('courierClaim.receivedOn', { record: 'cn_1' })).toEqual({
+			on: '2026-05-05',
+			why: 'before_event',
+			event: 'shipped',
+		});
+		// A note of no parcel, or none at all.
+		expect((await first('courierClaim.receivedOn', { record: 'cn_2' }))?.why).toBe('before_books');
+		await expect(first('courierClaim.receivedOn', { record: 'cn_8' })).rejects.toBeInstanceOf(NotFoundException);
+		await expect(first('courierClaim.receivedOn', {})).rejects.toBeInstanceOf(NotFoundException);
+	});
+});
+
 describe('the check a write makes', () => {
 	const record = shippedOnFacts(ORDER);
 	const seller = datePersonOf(person('order.ship'));
@@ -445,7 +543,7 @@ describe('a day that is kept whatever it says', () => {
 });
 
 describe('a refusal of the role’s limit names who may enter it', () => {
-	/** A field with the limit; none of the fields built so far has one. */
+	/** A field of the tests' own order, given the limit for the time of the test. */
 	const limited = async (over: Parameters<typeof setup>[0]) => {
 		const field = DATE_FIELDS['order.orderedOn'] as { roleLimit: boolean };
 		const before = field.roleLimit;

@@ -32,7 +32,7 @@ import {
 	ProductVariant,
 	ShippingSettings,
 } from '@saha-textile/contracts';
-import { foreignAmountFromINR, roundMoney } from '@saha-textile/core-domain';
+import { foreignAmountFromINR, istDay, roundMoney } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
@@ -253,7 +253,8 @@ describe.skipIf(!canRun())('an open order keeps its own currency', { timeout: 60
 		method: 'bankTransfer' as const,
 		amountINR,
 		reference: `UTR${key()}`,
-		receivedOn: '2026-12-20',
+		// The day the order is made too: money never comes in before the order it is for.
+		receivedOn: istDay(new Date()),
 	});
 
 	/** Every figure of an order, in rupees and in its own currency, with nothing that only names or dates it. */

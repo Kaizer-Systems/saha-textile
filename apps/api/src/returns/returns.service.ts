@@ -157,6 +157,8 @@ import { refuseStale } from '../orders-setup/orders-audit';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { codedRefusal } from '../common/coded-refusal';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { courierClaimFacts } from '../date-rules/records-money';
 import { gstLaw } from '../gst/gst-law-entries';
 import {
 	ADMIN_ORDER_REPOSITORY,
@@ -376,6 +378,9 @@ export class ReturnsService {
 		/** The company's own country, for whether an order was delivered abroad; last. Not optional where the app wires it. */
 		@Inject(SHIPPING_RULE_REPOSITORY)
 		private readonly shippingRules: Pick<ShippingRuleRepository, 'getSettings'> | null = null,
+		/** The date rules (Part 9): which days money may be given. The app always wires them: a missing provider stops the start. */
+		@Inject(DateRulesService)
+		private readonly dates: Pick<DateRulesService, 'check'> | null = null,
 	) {}
 
 	/**
@@ -1172,6 +1177,12 @@ export class ReturnsService {
 		if (note.kind !== 'lost_in_transit' || note.status !== 'issued')
 			throw new ConflictException(accountsRefusal('credit_note_courier_claim_not_open'));
 		if (note.courierClaim) throw new ConflictException(accountsRefusal('credit_note_courier_claim_recorded'));
+		// Whoever records it posts by hand already, so nobody's rights change its day.
+		await this.dates?.check('courierClaim.receivedOn', write.receivedOn, {
+			person: null,
+			record: courierClaimFacts(note, await this.shipments.listByOrder(note.orderId)),
+			now,
+		});
 		const chart = await this.ledger.chart();
 		const into = chart.ledgers.find((l) => l.id === write.ledgerId);
 		// Cash, a bank, or the COD ledger when the courier nets it into a COD remittance (accounts chat, 29 Nov).

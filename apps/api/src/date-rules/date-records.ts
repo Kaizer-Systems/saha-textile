@@ -3,6 +3,7 @@ import type { DateBoundsQuery, DateFieldId, PermissionCode } from '@saha-textile
 import type { DateRecordFacts } from '@saha-textile/core-domain';
 
 import type { PlaceKind } from '../locations/place.decorator';
+import { MoneyDateRecords } from './records-money';
 import { OrderDateRecords } from './records-orders';
 import { SaleEventDateRecords } from './records-sale-events';
 
@@ -18,7 +19,7 @@ export interface DateReader {
 	/** The record's kind, for the place rule: a record elsewhere answers as if it didn't exist. Null: the whole company's. */
 	place: PlaceKind | null;
 	/** The record's own days; null when there is no such record. A new record (`record` left out) has few or none. */
-	read(asked: DateAsked): Promise<DateRecordFacts | null>;
+	read(asked: DateAsked, now: Date): Promise<DateRecordFacts | null>;
 }
 
 /**
@@ -33,8 +34,9 @@ export class DateRecords {
 	constructor(
 		@Inject(OrderDateRecords) orders: Pick<OrderDateRecords, 'readers'>,
 		@Inject(SaleEventDateRecords) saleEvents: Pick<SaleEventDateRecords, 'readers'>,
+		@Inject(MoneyDateRecords) money: Pick<MoneyDateRecords, 'readers'>,
 	) {
-		this.byField = { ...orders.readers, ...saleEvents.readers };
+		this.byField = { ...orders.readers, ...saleEvents.readers, ...money.readers };
 	}
 
 	of(id: DateFieldId): DateReader {

@@ -73,6 +73,8 @@ import {
 import { AdminOrdersService } from '../admin-orders/admin-orders.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CashReceiptLimit } from '../cash/cash-receipt-limit';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { disputeOpenedFacts, disputeStepFacts, paypalPaymentOf } from '../date-rules/records-money';
 import {
 	ADMIN_ORDER_REPOSITORY,
 	CREDIT_NOTE_REPOSITORY,
@@ -172,6 +174,9 @@ export class PaymentDisputesService {
 		/** A-65: the limit on cash from one person. The app always wires it: a missing provider stops the start. */
 		@Inject(CashReceiptLimit)
 		private readonly cashReceipts: Pick<CashReceiptLimit, 'refuseOver'> | null = null,
+		/** The date rules (Part 9): which days money may be given. The app always wires them: a missing provider stops the start. */
+		@Inject(DateRulesService)
+		private readonly dates: Pick<DateRulesService, 'check'> | null = null,
 	) {}
 
 	listForOrder(orderId: string): Promise<PaymentDispute[]> {
@@ -196,6 +201,7 @@ export class PaymentDisputesService {
 	async open(orderId: string, write: PaymentDisputeOpenWrite, actorId: string | null, now = new Date()) {
 		const order = await this.order(orderId);
 		const payment = await this.gatewayPayment(order);
+		await this.checkOpened(write.openedOn, payment, now);
 		const locationId = await this.locationOf(order);
 		const money = await this.moneyOf(write, 'paypal', actorId);
 		const id = `pdp_${randomUUID()}`;
@@ -282,6 +288,8 @@ export class PaymentDisputesService {
 		const record = await this.get(id);
 		if (record.status !== 'draft') throw refuse('payment_dispute_not_draft');
 		const order = await this.order(record.orderId);
+		const payment = (await this.payments.listByOrder(order.id)).find(({ id }) => id === record.paymentId);
+		await this.checkOpened(record.openedOn, payment, now);
 		const money = await this.moneyOf(write, record.gateway, actorId);
 		const at = now.toISOString();
 		return this.tx.withTransaction(async (context) => {
@@ -362,6 +370,7 @@ export class PaymentDisputesService {
 	async close(id: string, write: PaymentDisputeCloseWrite, actorId: string | null, now = new Date()) {
 		const record = await this.get(id);
 		if (record.status !== 'open' || record.heldINR === null) throw refuse('payment_dispute_not_open');
+		await this.checkStep('dispute.closedOn', write.on, record, now);
 		const order = await this.order(record.orderId);
 		const held = record.heldINR;
 		const money = await this.moneyOf(record, record.gateway, actorId);
@@ -518,6 +527,7 @@ export class PaymentDisputesService {
 	async recover(id: string, write: ChargebackRecoveryWrite, actorId: string | null, now = new Date()) {
 		const record = await this.get(id);
 		if (write.amountINR > this.owing(record)) throw refuse('payment_dispute_nothing_owed');
+		await this.checkStep('dispute.paidBackOn', write.on, record, now);
 		const landed = write.method
 			? await this.pickedLanding(write.method, write, actorId)
 			: await this.listedLanding(write.ledgerId as string);
@@ -754,6 +764,7 @@ export class PaymentDisputesService {
 			throw new ForbiddenException(accountsRefusal('payment_dispute_write_off_super_admin'));
 		const record = await this.get(id);
 		if (!record.writeOff || record.writeOff.approvedAt) throw refuse('payment_dispute_write_off_not_asked');
+		await this.checkStep('dispute.writtenOffOn', write.on, record, now);
 		return this.approved(record, write.version, write.on, by, now.toISOString());
 	}
 
@@ -1054,10 +1065,29 @@ export class PaymentDisputesService {
 		return net > 0 ? this.wallet.hold(customerId, net / 100, context) : 0;
 	}
 
+	/*
+	 * The days of a dispute, checked before anything of a step is written. Whoever records them posts by hand already, so
+	 * nobody's rights change them.
+	 */
+	private async checkOpened(openedOn: string, payment: OrderPayment | undefined, now: Date): Promise<void> {
+		await this.dates?.check('dispute.openedOn', openedOn, {
+			person: null,
+			record: disputeOpenedFacts(payment),
+			now,
+		});
+	}
+
+	private async checkStep(
+		field: 'dispute.closedOn' | 'dispute.paidBackOn' | 'dispute.writtenOffOn',
+		on: string,
+		record: PaymentDispute,
+		now: Date,
+	): Promise<void> {
+		await this.dates?.check(field, on, { person: null, record: disputeStepFacts(record), now, path: 'on' });
+	}
+
 	private async gatewayPayment(order: Order): Promise<OrderPayment> {
-		const payment = (await this.payments.listByOrder(order.id)).find(
-			(p) => p.method === 'gateway' && p.gateway?.id === 'paypal' && p.state !== 'failed' && p.state !== 'void',
-		);
+		const payment = paypalPaymentOf(await this.payments.listByOrder(order.id));
 		if (!payment) throw refuse('payment_dispute_no_gateway_payment');
 		return payment;
 	}

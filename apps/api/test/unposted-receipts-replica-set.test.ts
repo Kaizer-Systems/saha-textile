@@ -15,6 +15,7 @@ import { AccountsTemplatesService } from '../src/accounts-templates/accounts-tem
 import { BusinessReceiptsService } from '../src/admin-orders/business-receipts.service';
 import { ReceiptUndoService } from '../src/admin-orders/receipt-undo.service';
 import { BanksService } from '../src/banks/banks.service';
+import { DateRulesService } from '../src/date-rules/date-rules.service';
 import { BooksCatchUpService } from '../src/ledger/books-catch-up';
 import { BooksPostingService } from '../src/ledger/books-posting';
 import { LedgerService } from '../src/ledger/ledger.service';
@@ -41,6 +42,8 @@ import { ACTOR, TwoAccounts } from './accuracy/two-accounts';
  */
 const DATABASE = 'saha_textile_unposted_receipts_test';
 const FAR = '2099-12-31';
+/** The books start on 1 April 2026. */
+const BEFORE_THE_BOOKS = '2026-03-28';
 const BOUNCED = { customers: 10_500, bank: 0, tds: 100, charges: -500 };
 const WRONGLY = { customers: 10_100, bank: 0, tds: 0, charges: 0 };
 
@@ -64,6 +67,9 @@ describe.skipIf(!canRun())('a business’s receipt taken back', { timeout: 120_0
 		const businessId = await shop.business({}, null);
 		if (invoiced) await shop.order(name, businessId, 10_100);
 		shop.minute();
+		// One from before the books is on file since before their start was set: no new receipt is taken for such a day.
+		if (over['receivedOn'] === BEFORE_THE_BOOKS)
+			vi.spyOn(service(app, DateRulesService), 'check').mockResolvedValueOnce(null);
 		const row = await service(app, BusinessReceiptsService).record(
 			businessId,
 			BusinessReceiptWrite.parse({
@@ -180,7 +186,7 @@ describe.skipIf(!canRun())('a business’s receipt taken back', { timeout: 120_0
 	it('before the books are set up nothing is posted, and the charge keeps its ledger and its days', async () => {
 		for (const name of ['bouncedFirst', 'wronglyFirst', 'neverBounced', 'neverWrongly', 'stands']) await paid(name);
 		// A cheque of the year before the books, with nothing invoiced yet.
-		await paid('older', { receivedOn: '2026-03-28' }, false);
+		await paid('older', { receivedOn: BEFORE_THE_BOOKS }, false);
 		shop.today('2026-11-15');
 		await bounce('bouncedFirst');
 		await wrongly('wronglyFirst');
@@ -374,7 +380,7 @@ describe.skipIf(!canRun())('a business’s receipt taken back', { timeout: 120_0
 	 * of TDS receivable and ₹10,100 paid by the customer, with nothing invoiced yet. Returned on 5 April, with ₹500 of the
 	 * bank's charge passed on: Customers −10,100 + 10,000 + 500 = 400, and the bank gives the ₹10,000 back.
 	 */
-	const opening = { receivedOn: '2026-03-28' };
+	const opening = { receivedOn: BEFORE_THE_BOOKS };
 	const returned = { returnedOn: '2026-04-05' };
 	const openingStands = async (name: string, figures: typeof BOUNCED) => {
 		expect(await stands(name, FAR, -10_100)).toEqual(figures);

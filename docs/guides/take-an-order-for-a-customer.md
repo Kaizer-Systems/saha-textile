@@ -143,7 +143,7 @@ A request can be made on any order with money due. Press **Request online paymen
 2. Choose the **Method**.
 3. Check **Amount received**. It is filled with the amount due; change it to what came in.
 4. Type the reference: the UTR, the approval code, the receipt number or the courier's cash-on-delivery remittance number.
-5. Set **Received on**.
+5. Set **Received on**. It cannot be after today or before the day the order was made.
 6. For a bank transfer, choose "It's in our account", or `Not yet: wait for it` to record the transfer as waiting.
 7. Press **Record ₹…**.
 

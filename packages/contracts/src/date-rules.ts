@@ -75,13 +75,36 @@ export const DateWhy = z.enum([
 export type DateWhy = z.infer<typeof DateWhy>;
 
 /** The things a day follows or must come before. An area adds its own, with its words in the admin. */
-export const DateEvent = z.enum(['order', 'shipped', 'delivered']);
+export const DateEvent = z.enum([
+	'order',
+	'shipped',
+	'delivered',
+	/** The money came in: what a certificate, a refund in PayPal or a dispute is about. */
+	'received',
+	/** The credit note or the refund voucher a refund pays. */
+	'credit_note',
+	'refund_voucher',
+	/** The payment dispute was opened. */
+	'dispute',
+]);
 export type DateEvent = z.infer<typeof DateEvent>;
 
 /** The date fields of an area, one list each. Core gives every one a rule, the API a reader, the admin its words. */
 export const ORDER_DATE_FIELDS = ['order.orderedOn', 'order.shippedOn', 'order.deliveredOn'] as const;
 export const SALE_EVENT_DATE_FIELDS = ['saleEvent.startsAt', 'saleEvent.endsAt'] as const;
-export const DATE_FIELD_IDS = [...ORDER_DATE_FIELDS, ...SALE_EVENT_DATE_FIELDS] as const;
+/** Money of an order or a customer: when it came in, went back, or was fought over. */
+export const MONEY_DATE_FIELDS = [
+	'payment.receivedOn',
+	'payment.firaDate',
+	'businessReceipt.receivedOn',
+	'paypalRefund.date',
+	'dispute.openedOn',
+	'dispute.closedOn',
+	'dispute.paidBackOn',
+	'dispute.writtenOffOn',
+	'courierClaim.receivedOn',
+] as const;
+export const DATE_FIELD_IDS = [...ORDER_DATE_FIELDS, ...SALE_EVENT_DATE_FIELDS, ...MONEY_DATE_FIELDS] as const;
 export const DateFieldId = z.enum(DATE_FIELD_IDS);
 export type DateFieldId = z.infer<typeof DateFieldId>;
 

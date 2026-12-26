@@ -132,7 +132,7 @@ This needs **Ask for online payment** (`order.send`).
 1. On the business's page, press **Record a receipt** on the **Customer account** card.
 2. Choose the **Method**: **Bank transfer**, **UPI**, **Cheque** or **Cash**, and type the **Amount** and the reference (the UTR or the cheque number).
 3. When the business deducted tax at source from what it paid, fill **Customer deducted TDS** with the amount and its **Section**. The orders are settled by the money and the TDS together.
-4. Set **Received on**.
+4. Set **Received on**. It cannot be after today or before the books start.
 5. Check the **Settles** table. It lists the orders on account that are waiting for money and fills them oldest first. Change **This receipt** on a row when the business paid a particular order.
 6. Press **Record ₹…**. If the month of **Received on** is closed, the page says so and asks `Book it on <day>?` with the first open day. Say yes and the receipt keeps its own day; only its entry in the books is dated the day named. Say no and nothing is recorded.
 

@@ -42,6 +42,8 @@ import {
 	REFUND_VOUCHER_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { paypalPaymentOf, paypalRefundFacts } from '../date-rules/records-money';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
 import { EditLogService } from '../ledger/edit-log';
@@ -50,13 +52,12 @@ import { WalletService } from '../wallet/wallet.service';
 import { refuseWhileRefundIsSent, ReturnsService } from './returns.service';
 
 const refuse = (code: string) => new ConflictException(accountsRefusal(code));
-const isPaypal = (p: OrderPayment): boolean =>
-	p.method === 'gateway' && p.gateway?.id === 'paypal' && p.state !== 'failed' && p.state !== 'void';
-
 /** What the record settles: the rupees owed, the side of the books they sit on, and what changes once settled. */
 interface Owed {
 	owedINR: number;
 	number: string | null;
+	/** The paper it pays, whose day the refund never comes before; none for a cancelled order's own payment. */
+	pays: Parameters<typeof paypalRefundFacts>[1];
 	locationId: string;
 	/** The customer's wallet gives the money up (it went there first, and is now paid in PayPal instead). */
 	fromWallet: boolean;
@@ -90,6 +91,9 @@ export class PaypalRefundsService {
 		private readonly creditNotes: ReturnsService,
 		/** Brief 26 revision 8: PayPal's own clearing once it has a bank (the accounts side's helper). */
 		@Inject(BooksPostingService) private readonly books: Pick<BooksPostingService, 'gatewayClearing'>,
+		/** The date rules (Part 9): which days money may be given. The app always wires them: a missing provider stops the start. */
+		@Inject(DateRulesService)
+		private readonly dates: Pick<DateRulesService, 'check'> | null = null,
 	) {}
 
 	listForOrder(orderId: string): Promise<PaypalRefund[]> {
@@ -104,9 +108,15 @@ export class PaypalRefundsService {
 	): Promise<PaypalRefund> {
 		const order = await this.orders.findById(orderId);
 		if (!order) throw new NotFoundException('order_not_found');
-		const payment = (await this.payments.listByOrder(orderId)).find(isPaypal);
+		const payment = paypalPaymentOf(await this.payments.listByOrder(orderId));
 		if (!payment) throw refuse('paypal_refund_no_paypal_payment');
 		const owed = await this.owed(order, payment, write.against);
+		// Whoever records it posts by hand already, so nobody's rights change its day.
+		await this.dates?.check('paypalRefund.date', write.date, {
+			person: null,
+			record: paypalRefundFacts(payment, owed.pays),
+			now,
+		});
 		const owner = owed.fromWallet ? walletOwner(order.buyer) : null;
 		if (owed.fromWallet && !owner) throw refuse('refund_wallet_needs_customer');
 		const takenFrom = await this.takenFrom(write, actorId);
@@ -238,6 +248,7 @@ export class PaypalRefundsService {
 			return {
 				owedINR,
 				number: note.number,
+				pays: { note },
 				locationId: note.locationId,
 				fromWallet: !due,
 				owedFrom: due ? { role: 'debtors_control' } : 'wallet',
@@ -281,6 +292,7 @@ export class PaypalRefundsService {
 			return {
 				owedINR: voucher.amountINR,
 				number: voucher.number,
+				pays: { voucher },
 				locationId: voucher.locationId,
 				fromWallet: true,
 				owedFrom: 'wallet',
@@ -296,6 +308,7 @@ export class PaypalRefundsService {
 		return {
 			owedINR: left,
 			number: order.orderNumber,
+			pays: {},
 			locationId,
 			fromWallet: false,
 			owedFrom: { role: 'customer_advances' },

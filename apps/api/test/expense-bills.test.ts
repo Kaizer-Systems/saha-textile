@@ -431,6 +431,8 @@ describe('posting a bill (EB1)', () => {
 				narration: 'Expense bill EB/26-27/000003 (KR/1123)',
 				source: { type: 'expenseBill', id: 'eb_1', number: 'EB/26-27/000003' },
 				idempotencyKey: 'expenseBill:eb_1',
+				stamp: { date: '2026-11-20', keyedLate: 5, kind: 'supplierBills' },
+				about: { party: 'Kolkata Rentals' },
 				lines: expenseBillPosting(bill()),
 				mayPostWhenClosed: false,
 			},
@@ -446,6 +448,12 @@ describe('posting a bill (EB1)', () => {
 			updatedAt: at,
 		});
 		expect(bills.save.mock.calls[0]?.slice(1)).toEqual([2, { session: 'tx' }]);
+	});
+
+	it('hands the books no day of its own when the fee invoice it was made from is listed with that day', async () => {
+		const { service, ledger } = build();
+		await service.post('eb_1', ca, now, { bookOn: null, dayListed: true });
+		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({ date: '2026-11-20', stamp: null });
 	});
 
 	it('posts as no one when no one is signed in, and refuses a bill already posted', async () => {
@@ -567,6 +575,9 @@ describe('paying a bill (EB2)', () => {
 				],
 				source: { type: 'paymentVoucher', id: voucher.id, number: 'SP/26-27/000011' },
 				idempotencyKey: `paymentVoucher:${voucher.id}`,
+				// Paid the day before it was entered: the books' own line of the log says so.
+				stamp: { date: '2026-11-24', keyedLate: 1, kind: 'money' },
+				about: { party: 'Kolkata Rentals' },
 				mayPostWhenClosed: false,
 			},
 			{ session: 'tx' },
@@ -605,11 +616,6 @@ describe('paying a bill (EB2)', () => {
 		expect(log.append).toHaveBeenCalledWith('adm_ca', 'paymentVoucher.issue', 'paymentVoucher', voucher.id, [], {
 			number: 'SP/26-27/000011',
 			against: 'EB/26-27/000003',
-		});
-		// Paid the day before it was entered: the books' own line of the log says so.
-		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({
-			stamp: { date: '2026-11-24', keyedLate: 1, kind: 'money' },
-			about: { party: 'Kolkata Rentals' },
 		});
 	});
 

@@ -232,7 +232,7 @@ describe('the list', () => {
 		expect(words(first?.['whatHtml'])).toContain('PV/26-27/000041Reason: Bill lost <in> the post');
 		expect(words(first?.['byHtml'])).toBe('Anil DuttaStore manager');
 		expect(words(parcel?.['whatHtml'])).toBe(
-			'Parcel left ST-1/P1Left before its invoice: INV/7 of 3 Dec 2026; INV/8 of 4 Dec 2026, GST ₹47.62Seen by Meera Sharma, 21 Dec 2026',
+			'Parcel left ST-1/P1Left before its invoice: INV/7, 3 Dec 2026; INV/8, 4 Dec 2026, GST ₹47.62Seen by Meera Sharma, 21 Dec 2026',
 		);
 		expect([
 			parcel?.['amountText'],
@@ -310,7 +310,7 @@ describe('the list', () => {
 				'Anil Dutta',
 				'',
 				'Undone',
-				'Left before its invoice: INV/7 of 3 Dec 2026, GST ₹47.62',
+				'Left before its invoice: INV/7, 3 Dec 2026, GST ₹47.62',
 			],
 		]);
 	});

@@ -210,10 +210,11 @@ export class MongoKeyedLateRepository implements KeyedLateRepository {
 		context: TransactionContext,
 	): Promise<string[]> {
 		const session = sessionFrom(context);
-		const before = await KeyedLateMarkModel.distinct('_id', { _id: { $in: [...ids] } })
-			.session(session ?? null)
+		const before = await KeyedLateMarkModel.find({ _id: { $in: [...ids] } }, { _id: 1 }, { session })
+			.lean()
 			.exec();
-		const now = ids.filter((id) => !before.includes(id));
+		const marked = new Set(before.map(({ _id }) => _id));
+		const now = ids.filter((id) => !marked.has(id));
 		if (now.length)
 			await KeyedLateMarkModel.insertMany(
 				now.map((id) => ({ _id: id, ...seen })),

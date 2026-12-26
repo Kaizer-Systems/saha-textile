@@ -865,7 +865,7 @@ export class AdminOrderCreateService {
 							mayPostWhenClosed: actor.mayPostWhenClosed,
 							bookOn: own ? typed.bookOn : null,
 							stamp: own ? moneyStamp : null,
-							party: saved.buyer?.name ?? null,
+							party: saved.buyer?.name,
 						});
 					}
 					await takeCouponUses(this.couponRepo, saved, context);

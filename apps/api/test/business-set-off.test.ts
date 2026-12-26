@@ -622,6 +622,29 @@ describe('recording and undoing a set-off', () => {
 		);
 	});
 
+	it('gives each order its payment back with the reversing entry, on the day of the undo', async () => {
+		const setOff = {
+			voucherId: 'jv_1',
+			on: '2026-11-10',
+			tdsINR: 0,
+			bills: [],
+			orders: [ORDER_SHARE],
+			openings: [],
+		};
+		const { made, orders: kept } = service({
+			rows: [{ ...ROW, setOff }],
+			reversal: { id: 'jv_2', number: 'JV/2' },
+		});
+		await made.undo('biz_1', ROW.documentId, { reason: 'Wrong business', on: '2026-11-12' }, ACTOR, NOW);
+		expect(kept.undo).toHaveBeenCalledExactlyOnceWith(
+			ORDER_SHARE,
+			{ on: '2026-11-12', reason: 'Wrong business', voucherId: 'jv_2' },
+			ACTOR,
+			CONTEXT,
+			NOW,
+		);
+	});
+
 	it('takes back the TDS it deducted, saying when, by whom and why, for a quarter whose return was filed', async () => {
 		const setOff = { voucherId: 'jv_1', on: '2026-11-10', tdsINR: 500, bills: [], orders: [], openings: [] };
 		const { made, tds } = service({ rows: [{ ...ROW, setOff }], reversal: { id: 'jv_2', number: 'JV/2' } });

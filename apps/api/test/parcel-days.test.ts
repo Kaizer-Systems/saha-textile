@@ -64,8 +64,12 @@ const order = () =>
 	});
 
 /** The real check on its own facts; everything else of the step is the least it needs. */
-function build(invoices: Partial<TaxInvoice>[] = [], atDispatch: Partial<TaxInvoice> | null = null) {
-	let stored: Order = order();
+function build(
+	invoices: Partial<TaxInvoice>[] = [],
+	atDispatch: Partial<TaxInvoice> | null = null,
+	placed: Order = order(),
+) {
+	let stored = placed;
 	const parcels: Shipment[] = [];
 	const audit: AuditLog[] = [];
 	const facts = new DateFactsReader(
@@ -219,6 +223,13 @@ describe('the day a parcel left', () => {
 				lateKind: 'delivery',
 				late: late('shipped'),
 			},
+		]);
+		// An order from before buyers were kept names nobody.
+		const { buyer: _buyer, ...unnamed } = order();
+		const older = build([], null, unnamed);
+		await older.ship('2026-05-04');
+		expect(older.listed()).toMatchObject([
+			{ action: 'order.shipped_on', late: { ...late('shipped'), party: null } },
 		]);
 	});
 

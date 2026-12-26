@@ -2058,7 +2058,7 @@ export class AdminOrdersService implements OnModuleInit {
 				mayPostWhenClosed: actor.mayPostWhenClosed,
 				bookOn: input.bookOn,
 				stamp,
-				party: order.buyer?.name ?? null,
+				party: order.buyer?.name,
 			});
 			const saved = await this.settle(order, input.revision, actor, at, context, {
 				kind: 'payment',
@@ -2180,7 +2180,7 @@ export class AdminOrdersService implements OnModuleInit {
 				mayPostWhenClosed: actor.mayPostWhenClosed,
 				bookOn: input.bookOn,
 				stamp,
-				party: order.buyer?.name ?? null,
+				party: order.buyer?.name,
 			});
 			const saved = await this.settle(order, input.revision, actor, at, context, {
 				kind: 'payment',

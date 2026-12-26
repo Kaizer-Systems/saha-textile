@@ -822,7 +822,12 @@ describe('posting', () => {
 			{},
 			'adm_b',
 			// Nobody who may post into a month closed for staff, and no later day asked for.
-			{ mayPostWhenClosed: false, bookOn: undefined },
+			{
+				mayPostWhenClosed: false,
+				bookOn: undefined,
+				// The goods came on the 20th, keyed on the 24th.
+				stamp: { date: '2026-11-20', keyedLate: 4, kind: 'supplierBills' },
+			},
 		);
 		expect(audit[0]?.text).toContain('across 3 SKUs, cost ₹0, IGST ₹50.');
 		expect(audit[0]?.text).toContain('Accepted 3 warnings: SAR-1 Up 30%;  Up 9%; No HSN');
@@ -845,6 +850,20 @@ describe('posting', () => {
 			'loc_aga',
 			'loc_aga',
 		]);
+	});
+
+	it('says once for which day the goods were keyed: in the line of its entry, or in its own while the books take none', async () => {
+		const entry = checked({ lines: [lineOf({ accepted: 10 })], warnings: [] });
+		const press = { requestKey: 'post-key-0011', acceptWarningCodes: [] } as never;
+		const unbooked = setupEntries({ entries: [entry], built: () => entry });
+		await unbooked.service.post('pe_1', press, owner);
+		const facts = { number: 'PE/26-27/000007', units: '10 pieces', skus: 1 };
+		const day = { date: '2026-11-20', keyedLate: 4, lateKind: 'supplierBills' };
+		expect(unbooked.audit[0]).toMatchObject({ facts: { ...facts, ...day } });
+		const booked = setupEntries({ entries: [entry], built: () => entry });
+		booked.books.purchaseEntryPosted.mockResolvedValue({ id: 'jv_1' } as never);
+		await booked.service.post('pe_1', press, owner);
+		expect((booked.audit[0] as unknown as Row)['facts']).toEqual(facts);
 	});
 
 	it('hands a late bill’s good units to the stock counts, item by item, and keeps and tells what they gave up', async () => {
@@ -1346,10 +1365,27 @@ describe('paying a bill', () => {
 				expect.objectContaining({ id: 'pe_1' }),
 				{},
 				'adm_b',
-				{ bookOn: null, mayPostWhenClosed: false },
+				{
+					bookOn: null,
+					mayPostWhenClosed: false,
+					stamp: { date: '2026-11-24', keyedLate: 0, kind: 'money' },
+				},
 			);
 			expect(audit[0]?.text).toContain(`by ${words}${mode === 'cash' ? '.' : ', ref R1.'}`);
 		}
+	});
+
+	it('says once for which day the payment was keyed: in the line of its entry, or in its own while the books take none', async () => {
+		const said = async (voucher: object | null) => {
+			const { service, books, audit, paymentSaves } = setupEntries({ entries: [posted()] });
+			books.supplierPaid.mockResolvedValue(voucher as never);
+			await service.recordPayment('pe_1', write(), 'adm_b');
+			const { paymentId, ...facts } = (audit[0] as unknown as Row)['facts'] as Row;
+			expect(paymentId).toBe(paymentSaves[0]?.['id']);
+			return facts;
+		};
+		expect(await said(null)).toEqual({ date: '2026-11-24', keyedLate: 0, lateKind: 'money' });
+		expect(await said({ id: 'jv_1' })).toEqual({});
 	});
 
 	it('keeps the bank a payment left from, the box for cash, and saves nothing when the bank is refused', async () => {

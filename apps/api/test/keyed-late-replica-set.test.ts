@@ -60,7 +60,7 @@ describe.skipIf(!canRun())('entries keyed late', { timeout: 90_000 }, () => {
 		vi.useFakeTimers({ toFake: ['Date'] });
 		shop = new TwoAccounts(app);
 		await shop.setUp('2026-04-01', TODAY);
-		supplierId = await shop.business();
+		supplierId = await shop.business({}, null);
 	}, 240_000);
 	afterAll(async () => {
 		vi.useRealTimers();

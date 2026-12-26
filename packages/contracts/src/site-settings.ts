@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { HomeHeroLayout } from './content-block';
 import { IsoDateTime } from './common';
+import { DateRulesSettings } from './date-rules';
 import { DocumentNumberingSettings } from './document-numbering';
 import { FxSettings, PaymentRoutingSettings } from './fx';
 import { OrderRoutingSettings } from './order-routing';
@@ -467,6 +468,8 @@ export const SITE_SETTING_SCHEMAS = {
 	'orders.routing': OrderRoutingSettings,
 	/** The return window after delivery (accounts brief D4). */
 	'accounts.returns': ReturnSettings,
+	/** Settings › Date rules: the company's own limits on dates (Part 9). */
+	'company.dateRules': DateRulesSettings,
 	/** The "background jobs paused" notice during a Redis move (round-7 brief part F). */
 	'ops.jobsPaused': JobsPausedSetting,
 } as const;

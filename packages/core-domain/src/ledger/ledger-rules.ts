@@ -131,8 +131,10 @@ export function monthTakes(
 	month: string,
 	part: BookPart,
 	mayPostWhenClosed: boolean,
+	/** The day a reopened month is judged on; today in India when left out. */
+	today?: string,
 ): boolean {
-	const state = periodStateOf(locks, month, part);
+	const state = periodStateOf(locks, month, part, today);
 	return state === 'open' || (state === 'closed_for_staff' && mayPostWhenClosed);
 }
 
@@ -184,7 +186,7 @@ export function lateDocumentPlan(input: {
 	const { day, today, part, lines, ledgers, locks, filedGst, mayPostWhenClosed, sourceType } = input;
 	const month = monthOf(day);
 	const filedIn = (m: string, of: readonly GstLine[] = lines) => gstFiledFor(of, ledgers, m, filedGst, sourceType);
-	const takes = (m: string) => monthTakes(locks, m, part, mayPostWhenClosed);
+	const takes = (m: string) => monthTakes(locks, m, part, mayPostWhenClosed, today);
 	const lastMonth = monthOf(today);
 	if (takes(month)) {
 		if (!filedIn(month)) return { postOn: day, moved: false, claimMonth: null };

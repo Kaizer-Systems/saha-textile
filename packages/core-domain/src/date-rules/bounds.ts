@@ -1,0 +1,206 @@
+import type {
+	BookPart,
+	DateBounds,
+	DateLimit,
+	DatePosting,
+	DateRulesSettings,
+	DateStretch,
+	DateWhy,
+	PeriodLock,
+} from '@saha-textile/contracts';
+
+import { plusMonths } from '../gift-cards/gift-card-basics';
+import {
+	booksEve,
+	type FiledGstMonth,
+	lateDocumentPlan,
+	monthOf,
+	monthsBetween,
+	monthTakes,
+	periodStateOf,
+} from '../ledger/ledger-rules';
+import type { YearStanding } from '../ledger/year-close';
+import { addDays, financialYearOfDay, istDay } from '../purchasing/fiscal-year';
+import { earliest, latest, neighbourLimits, type DateNeighbours } from './check';
+import { atGrain, beside, lastDayOfThe } from './days';
+import { DATE_MEANING_RULES, type DateField, type DateMeaningRule } from './fields';
+
+/** What the limits of a date are worked out from, gathered by the server at the moment they are asked for. */
+export interface DateFacts {
+	/** The moment, as a UTC instant. India's day is worked out from it: nothing here reads a clock. */
+	now: string;
+	/** Null while the books have no start: no day is then too early for them. */
+	booksStartOn: string | null;
+	/** The month the company's financial year starts in (Settings › Company). */
+	yearStartMonth: number;
+	/** The financial years that were closed or finalised. */
+	years: readonly { from: string; to: string; standing: YearStanding }[];
+	locks: readonly PeriodLock[];
+	filedGst: readonly FiledGstMonth[];
+	settings: Pick<DateRulesSettings, 'horizonMonths' | 'claimBackDays' | 'staffBackDays'>;
+	/** Accountant or above, read from the person's permissions; also a job or a courier's own message. */
+	accountant: boolean;
+	/** May post into a month closed for staff (`accounts.lock`). */
+	mayPostWhenClosed: boolean;
+	/** How long books and records are kept, in months (law data); null when no entry is in force. */
+	recordsKeptMonths: number | null;
+}
+
+/** What the record itself says about one of its dates. */
+export interface DateRecordFacts extends DateNeighbours {
+	/** Limits of the area's own, each with its reason (the youngest age on the joining day). */
+	first?: readonly DateLimit[];
+	last?: readonly DateLimit[];
+	/** Days of the area's own that can't be chosen (a month whose payroll was run). */
+	shut?: readonly DateStretch[];
+	/** The part of the books it posts to, when the field alone doesn't say. */
+	part?: BookPart;
+	/** The GST registration and the sides of a return it falls under: a filed return shuts those months. */
+	gst?: { registrationId: string | null; sides: readonly BookPart[] };
+	/** The voucher it would post, for where the books take it when its month is shut. */
+	voucher?: Pick<Parameters<typeof lateDocumentPlan>[0], 'lines' | 'ledgers' | 'sourceType'>;
+	/** The oldest record a list shows, which may be older than the books. */
+	oldestOn?: string | null;
+}
+
+type Limits = Omit<DateLimit, 'on'> & { on: string | null };
+
+const given = (limits: readonly Limits[]): DateLimit[] =>
+	limits.flatMap(({ on, ...limit }) => (on === null ? [] : [{ on, ...limit }]));
+
+/** The months shut for the record, each with its strongest reason: the year, then the return, then the month's own lock. */
+function shutMonths(facts: DateFacts, today: string, record: DateRecordFacts, part: BookPart | undefined) {
+	const why = new Map<string, DateWhy>();
+	const mark = (month: string, reason: DateWhy) => {
+		if (!why.has(month)) why.set(month, reason);
+	};
+	for (const standing of ['finalised', 'closed'] as const)
+		for (const year of facts.years)
+			if (year.standing === standing)
+				for (const month of monthsBetween(monthOf(year.from), monthOf(year.to)))
+					mark(month, standing === 'finalised' ? 'year_finalised' : 'year_closed');
+	const { gst } = record;
+	if (gst)
+		for (const filed of facts.filedGst)
+			if (filed.gstRegistrationId === gst.registrationId && gst.sides.some((side) => filed.parts.includes(side)))
+				mark(filed.month, 'gst_filed');
+	if (part)
+		for (const { month } of facts.locks)
+			if (!monthTakes(facts.locks, month, part, facts.mayPostWhenClosed, today))
+				mark(
+					month,
+					periodStateOf(facts.locks, month, part, today) === 'locked' ? 'month_locked' : 'month_closed',
+				);
+	return [...why].sort(([a], [b]) => a.localeCompare(b)).map(([month, reason]) => ({ month, why: reason }));
+}
+
+/** Rows that follow each other for the same reason, as one. */
+function joined<T extends DateStretch>(rows: readonly T[], field: DateField, same: (a: T, b: T) => boolean): T[] {
+	const out: T[] = [];
+	for (const row of rows) {
+		const before = out.at(-1);
+		if (before && beside(before.to, field.grain, 1) === row.from && same(before, row))
+			out[out.length - 1] = { ...before, to: row.to };
+		else out.push(row);
+	}
+	return out;
+}
+
+/**
+ * What may be chosen for a field right now: the latest first day, the earliest last day and the shut days between, each
+ * with one reason. The calendar draws them and the API refuses by them (`dateProblem`), so the two can't differ.
+ */
+export function dateBounds(field: DateField, facts: DateFacts, record: DateRecordFacts = {}): DateBounds {
+	const { grain } = field;
+	const { settings, yearStartMonth } = facts;
+	// Only what a field says for itself replaces its meaning's rule; `null` says "none".
+	const rule: DateMeaningRule = { ...DATE_MEANING_RULES[field.meaning], ...field };
+	const today = istDay(facts.now);
+	const first = (day: string) => atGrain(day, grain, 'first', yearStartMonth);
+	const last = (day: string) => atGrain(day, grain, 'last', yearStartMonth);
+	const month = monthOf(today);
+	// The last day of the month or year that has ended by today; on its own last day it counts as over.
+	const ended = () => {
+		if (grain === 'year') {
+			const year = financialYearOfDay(today, yearStartMonth);
+			return year.to <= today ? today : addDays(year.from, -1);
+		}
+		return lastDayOfThe(month) <= today ? today : addDays(`${month}-01`, -1);
+	};
+	const eve = facts.booksStartOn && booksEve(facts.booksStartOn);
+	const floors: Record<NonNullable<DateMeaningRule['floor']>, () => Limits> = {
+		books: () => ({ on: facts.booksStartOn && first(facts.booksStartOn), why: 'before_books' }),
+		books_eve: () => ({
+			on: eve && first(record.oldestOn && record.oldestOn < eve ? record.oldestOn : eve),
+			why: 'before_books',
+		}),
+		now: () => ({ on: first(grain === 'moment' ? facts.now : today), why: 'before_now' }),
+		records: () => ({
+			on: facts.recordsKeptMonths === null ? null : first(plusMonths(today, -facts.recordsKeptMonths)),
+			why: 'before_records',
+		}),
+	};
+	const ceilings: Record<NonNullable<DateMeaningRule['ceiling']>, () => Limits> = {
+		now: () => ({ on: last(grain === 'moment' ? facts.now : today), why: 'after_today' }),
+		horizon: () => ({ on: last(plusMonths(today, settings.horizonMonths)), why: 'beyond_horizon' }),
+		ended: () => ({ on: last(ended()), why: 'not_ended' }),
+	};
+	const near = neighbourLimits(record, grain, yearStartMonth);
+	const back = (days: number) => first(addDays(today, -days));
+
+	const part = record.part ?? field.part;
+	const shutRows = rule.shut ? shutMonths(facts, today, record, part) : [];
+	const asRow = <T extends object>(m: string, rest: T) => ({
+		from: first(`${m}-01`),
+		to: last(lastDayOfThe(m)),
+		...rest,
+	});
+	const posts: DatePosting[] = [];
+	if (rule.shut === 'posts' && part)
+		for (const { month: m, why } of shutRows) {
+			const plan = lateDocumentPlan({
+				lines: [],
+				ledgers: new Map(),
+				...record.voucher,
+				day: `${m}-01`,
+				today,
+				part,
+				locks: facts.locks,
+				filedGst: facts.filedGst,
+				mayPostWhenClosed: facts.mayPostWhenClosed,
+			});
+			// A month that takes the entry after all (a filed return and an entry with no GST in it) needs no word.
+			if (!plan) posts.push(asRow(m, { why, how: 'nowhere', postOn: null, claimMonth: null }));
+			else if (plan.moved) posts.push(asRow(m, { why, how: 'moved', postOn: plan.postOn, claimMonth: null }));
+			else if (plan.claimMonth)
+				posts.push(asRow(m, { why, how: 'claimed', postOn: null, claimMonth: plan.claimMonth }));
+		}
+	const refused = rule.shut === 'refuses' ? shutRows.map(({ month: m, why }) => asRow(m, { why })) : [];
+
+	return {
+		meaning: field.meaning,
+		grain,
+		first: latest([
+			...near.first,
+			...(record.first ?? []),
+			...given([
+				...(field.claim ? [{ on: back(settings.claimBackDays), why: 'past_claim_limit' as const }] : []),
+				...(rule.roleLimit && !facts.accountant
+					? [{ on: back(settings.staffBackDays), why: 'past_role_limit' as const }]
+					: []),
+				...(rule.floor ? [floors[rule.floor]()] : []),
+			]),
+		]),
+		last: earliest([
+			...near.last,
+			...(record.last ?? []),
+			...given(rule.ceiling ? [ceilings[rule.ceiling]()] : []),
+		]),
+		shut: joined([...refused, ...(record.shut ?? [])], field, (a, b) => a.why === b.why),
+		posts: joined(
+			posts,
+			field,
+			(a, b) => a.why === b.why && a.how === b.how && a.postOn === b.postOn && a.claimMonth === b.claimMonth,
+		),
+	};
+}

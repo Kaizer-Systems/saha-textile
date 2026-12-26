@@ -1,0 +1,230 @@
+import { z } from 'zod';
+
+import { Id, IsoDateTime } from './common';
+import { IsoDate } from './purchasing';
+
+/**
+ * Date rules (Part 9; approved 26 Dec 2026): what a date means decides which days it may hold. Core's
+ * `date-rules` works the limits out; these are the shapes the calendar reads and Settings › Date rules saves.
+ */
+
+/** What a date records. Every date field has exactly one meaning, and its limits follow from it. */
+export const DateMeaning = z.enum([
+	/** Something that happened: a parcel left, money came in, goods were counted. */
+	'event',
+	/** A document of the company's own. */
+	'ourdoc',
+	/** Another party's document, as printed on it. */
+	'theirdoc',
+	/** Something meant to happen: a sale's start, a delivery expected. */
+	'plan',
+	/** A month, quarter or year being worked on. */
+	'period',
+	/** A fact about a person or the business: a birth, a joining, the books start. */
+	'identity',
+	/** How long something is good. */
+	'validity',
+	/** A range somebody looks at. */
+	'view',
+	/** The days a law was in force, in the dated rule data. */
+	'ruledata',
+]);
+export type DateMeaning = z.infer<typeof DateMeaning>;
+
+/** How finely a field keeps its time: a day, a moment, a month, or a financial year by its name (`2026-27`). */
+export const DateGrain = z.enum(['day', 'moment', 'month', 'year']);
+export type DateGrain = z.infer<typeof DateGrain>;
+
+/** Why a day can't be chosen: one reason for each boundary. */
+export const DateWhy = z.enum([
+	'not_a_day',
+	'after_today',
+	'before_books',
+	'year_finalised',
+	'year_closed',
+	'month_locked',
+	/** Closed for staff: somebody who may post there still can. */
+	'month_closed',
+	'gst_filed',
+	/** Before the thing it follows: shipped before the order. */
+	'before_event',
+	/** After the thing that must come later. */
+	'after_event',
+	/** The two ends of one range the wrong way round. */
+	'before_start',
+	'after_end',
+	/** A plan can't start in the past. */
+	'before_now',
+	'beyond_horizon',
+	'under_age',
+	/** Further back than the person's rights let them date an entry. */
+	'past_role_limit',
+	/** Older than the company's own policy for a claim. */
+	'past_claim_limit',
+	/** Older than books and records are kept: a slip in typing. */
+	'before_records',
+	/** The month or year isn't over yet. */
+	'not_ended',
+	/** A range longer than may be read at once. */
+	'too_long',
+]);
+export type DateWhy = z.infer<typeof DateWhy>;
+
+/** The things a day follows or must come before. An area adds its own, with its words in the admin. */
+export const DateEvent = z.enum(['order', 'shipped', 'delivered']);
+export type DateEvent = z.infer<typeof DateEvent>;
+
+/** The date fields of an area, one list each. Core gives every one a rule, the API a reader, the admin its words. */
+export const ORDER_DATE_FIELDS = ['order.shippedOn', 'order.deliveredOn'] as const;
+export const SALE_EVENT_DATE_FIELDS = ['saleEvent.startsAt', 'saleEvent.endsAt'] as const;
+export const DATE_FIELD_IDS = [...ORDER_DATE_FIELDS, ...SALE_EVENT_DATE_FIELDS] as const;
+export const DateFieldId = z.enum(DATE_FIELD_IDS);
+export type DateFieldId = z.infer<typeof DateFieldId>;
+
+/** A day, a moment, a month or a year, as the field's grain writes it. */
+const DateValue = z.string().min(1).max(40);
+
+/** The first or the last day that can be chosen, and the one reason it is. */
+export const DateLimit = z.object({
+	on: DateValue,
+	why: DateWhy,
+	/** Which thing's day it is, when the limit is another thing's day. */
+	event: DateEvent.optional(),
+});
+export type DateLimit = z.infer<typeof DateLimit>;
+
+/** Days in a row that can't be chosen, both ends included. */
+export const DateStretch = z.object({ from: DateValue, to: DateValue, why: DateWhy });
+export type DateStretch = z.infer<typeof DateStretch>;
+
+/**
+ * Days that can be chosen though their month is shut for the books: what happened keeps its own day, and this says
+ * what the books do with it.
+ */
+export const DatePosting = DateStretch.extend({
+	/**
+	 * `moved`: the entry is dated `postOn`, the first open day. `claimed`: the books keep the day, and the input tax goes
+	 * into `claimMonth`'s return. `nowhere`: no month up to today's takes it.
+	 */
+	how: z.enum(['moved', 'claimed', 'nowhere']),
+	postOn: IsoDate.nullable(),
+	claimMonth: z.string().nullable(),
+});
+export type DatePosting = z.infer<typeof DatePosting>;
+
+/** What may be chosen for a field right now, as the server works it out. */
+export const DateBounds = z.object({
+	meaning: DateMeaning,
+	grain: DateGrain,
+	/** Null: no first or no last day. */
+	first: DateLimit.nullable(),
+	last: DateLimit.nullable(),
+	shut: z.array(DateStretch),
+	posts: z.array(DatePosting),
+});
+export type DateBounds = z.infer<typeof DateBounds>;
+
+/** `GET /admin/date-rules/bounds`: asked when a calendar opens. */
+export const DateBoundsQuery = z.object({
+	field: DateFieldId,
+	/** The record the date belongs to; left out for a new one. */
+	record: Id.optional(),
+});
+export type DateBoundsQuery = z.infer<typeof DateBoundsQuery>;
+
+export const DateBoundsView = DateBounds.extend({
+	field: DateFieldId,
+	/** The moment the limits were worked out, and that day in India. */
+	asOf: IsoDateTime,
+	today: IsoDate,
+	/** The company's numbers the calendar's line names. */
+	horizonMonths: z.number().int(),
+	staffBackDays: z.number().int(),
+});
+export type DateBoundsView = z.infer<typeof DateBoundsView>;
+
+const Days = z.number().int().min(0).max(365);
+
+/** Settings › Date rules: the company's own numbers. The law's values are never kept here. */
+export const DateRulesSettings = z.object({
+	/** An entry keyed more than these days after the day it records is on the accountant's list. */
+	lateAfterDays: z
+		.object({
+			delivery: Days.default(2),
+			money: Days.default(7),
+			stock: Days.default(7),
+			supplierBills: Days.default(30),
+			journals: Days.default(7),
+		})
+		.prefault({}),
+	/** The furthest a plan may be, in months from today. */
+	horizonMonths: z.number().int().min(1).max(60).default(12),
+	/** How old a spend a person may still claim. */
+	claimBackDays: z.number().int().min(1).max(730).default(90),
+	/** How far back somebody below the accountant may date an entry. */
+	staffBackDays: Days.default(7),
+	/** How far back staff may ask for their attendance to be put right, and a manager may put it right. */
+	attendanceStaffBackDays: Days.default(7),
+	attendanceManagerBackDays: Days.default(30),
+	/** The youngest age on the joining day; null: the law's own (dated labour data). Never below the law's. */
+	youngestAge: z.number().int().min(1).max(99).nullable().default(null),
+	revision: z.number().int().nonnegative().default(0),
+	updatedAt: IsoDateTime.nullable().default(null),
+	updatedBy: Id.nullable().default(null),
+});
+export type DateRulesSettings = z.infer<typeof DateRulesSettings>;
+
+export const DateRulesWrite = DateRulesSettings.omit({ updatedAt: true, updatedBy: true })
+	.extend({
+		/** The settings read before the change: a save over a newer one is refused. */
+		revision: z.number().int().nonnegative(),
+		/**
+		 * How far a full stock count may be worked back or forward to the year's end; null: the law data's. Kept with the
+		 * year-end count settings (`InventorySettings.yearEndCount`), which the year's close reads.
+		 */
+		countRollDays: z.number().int().min(0).max(120).nullable(),
+	})
+	.strict();
+export type DateRulesWrite = z.infer<typeof DateRulesWrite>;
+
+/** The rows fixed by the law or by the books: read, never typed. */
+export const DateLawRowKey = z.enum([
+	'books_start',
+	'gst_filed',
+	'year_finalised',
+	'months_ended',
+	'not_future',
+	'credit_deadlines',
+	'einvoice_window',
+	'working_age',
+	'records_kept',
+]);
+export type DateLawRowKey = z.infer<typeof DateLawRowKey>;
+
+export const DateLawRow = z.object({
+	key: DateLawRowKey,
+	/** The day it is in force on, when it comes from dated rule data, and the law's own words for where it stands. */
+	inForceOn: IsoDate.nullable(),
+	source: z.string().nullable(),
+	/** The values its sentence names. */
+	values: z.record(z.string(), z.union([z.string(), z.number()])),
+});
+export type DateLawRow = z.infer<typeof DateLawRow>;
+
+export const DateRulesView = z.object({
+	settings: DateRulesSettings,
+	/** Null: the law data's distance is used. */
+	countRollDays: z.number().int().nullable(),
+	/** What the law data gives today, used wherever the company set nothing; null when no entry is in force. */
+	law: z.object({
+		youngestAge: z.number().int().nullable(),
+		adultAge: z.number().int().nullable(),
+		countRollDays: z.number().int().nullable(),
+	}),
+	/** The last day of the financial year a count is worked back or forward to. */
+	yearEnd: IsoDate,
+	rows: z.array(DateLawRow),
+	/** Who saved it last, by name. */
+	updatedByName: z.string().nullable(),
+});
+export type DateRulesView = z.infer<typeof DateRulesView>;

@@ -45,3 +45,4 @@ export * from './wallet/index';
 export * from './gift-cards/index';
 export * from './gov-corrections/index';
 export * from './sign-ins/index';
+export * from './date-rules/index';

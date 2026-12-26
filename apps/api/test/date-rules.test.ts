@@ -25,6 +25,7 @@ import { dateRefused } from '../src/date-rules/date-refusal';
 import { DateRulesController } from '../src/date-rules/date-rules.controller';
 import { DateRulesService } from '../src/date-rules/date-rules.service';
 import { stamped } from '../src/date-rules/date-stamp';
+import { AttendanceDateRecords } from '../src/date-rules/records-attendance';
 import { BooksDateRecords } from '../src/date-rules/records-books';
 import { BusinessDateRecords } from '../src/date-rules/records-business';
 import { GiftCardDateRecords } from '../src/date-rules/records-gift-cards';
@@ -32,8 +33,10 @@ import { MoneyDateRecords } from '../src/date-rules/records-money';
 import { OrderPaperDateRecords } from '../src/date-rules/records-order-papers';
 import { deliveredOnFacts, OrderDateRecords, shippedOnFacts } from '../src/date-rules/records-orders';
 import { PayrollDateRecords } from '../src/date-rules/records-payroll';
+import { PeopleDateRecords } from '../src/date-rules/records-people';
 import { SaleEventDateRecords } from '../src/date-rules/records-sale-events';
 import { TransferDateRecords } from '../src/date-rules/records-transfers';
+import { ShopPlanDateRecords } from '../src/date-rules/records-shop-plans';
 
 /** 10:25 in the morning of 8 May 2026 in India. */
 const NOW = new Date('2026-05-08T04:55:13.000Z');
@@ -213,6 +216,13 @@ function setup(
 		),
 		new TransferDateRecords({ get: async (id) => (TRANSFERS[id] ?? null) as never }),
 		new GiftCardDateRecords(),
+		new PeopleDateRecords(
+			{ get: async (id) => (PEOPLE.find((one) => one.id === id) as Employee) ?? null },
+			{ list: async (id) => ADVANCES.filter((one) => one.employeeId === id) as PayrollAdvance[] },
+			{ workingAges: async () => ({ youngest: [], adult: [], own: null }) },
+		),
+		new AttendanceDateRecords(),
+		new ShopPlanDateRecords(),
 	);
 	const locate = vi.fn(async (id: string) => (id === ORDER.id ? ['loc_k'] : undefined));
 	const holders = over.holders ?? {};
@@ -452,6 +462,23 @@ describe('the read a calendar makes when it opens', () => {
 		expect(reader.first).toEqual({ on: NOW.toISOString(), why: 'before_now' });
 		expect(reader.last?.why).toBe('beyond_horizon');
 		await expect(ask(moment)).rejects.toBeInstanceOf(ForbiddenException);
+	});
+
+	it('keeps an extra day worked inside the month whose sheet it stands in, and a month of attendance to this one', async () => {
+		const clerk = person('payroll.edit', 'attendance.index');
+		const sheet = await ask({ field: 'attendance.extraDay', record: '2026-04' }, everywhere, clerk);
+		expect([sheet.first, sheet.last]).toEqual([
+			{ on: '2026-04-01', why: 'before_event', event: 'payMonth' },
+			{ on: '2026-04-30', why: 'after_event', event: 'payMonthEnd' },
+		]);
+		const running = await ask({ field: 'attendance.extraDay', record: '2026-05' }, everywhere, clerk);
+		expect(running.last).toEqual({ on: '2026-05-08', why: 'after_today' });
+		const month = await ask({ field: 'attendance.month' }, everywhere, clerk);
+		expect([month.first, month.last]).toEqual([null, { on: '2026-05', why: 'after_today' }]);
+		for (const record of [undefined, '2026-13'])
+			await expect(
+				ask({ field: 'attendance.extraDay', ...(record ? { record } : {}) }, everywhere, clerk),
+			).rejects.toBeInstanceOf(NotFoundException);
 	});
 
 	it('answers nobody without a right to the field’s own screen', async () => {

@@ -519,6 +519,13 @@
 			>
 				{{ 'cal_ask_leave_day' | transloco }}
 			</button>
+			} @if (s.tooOld) {
+			<small
+				class="text-muted"
+				id="cal_sheet_too_old"
+			>
+				{{ 'cal_ask_from' | transloco: { day: dayWords(s.tooOld) } }}
+			</small>
 			}
 		</div>
 	</div>

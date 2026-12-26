@@ -9,6 +9,7 @@ import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
+import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -89,6 +90,7 @@ async function employees(
 		providers: [
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
+			dayLimits('2026-12-01').provider,
 			...(route === undefined ? [] : [{ provide: ActivatedRoute, useValue: route }]),
 			{
 				provide: PayrollGateway,
@@ -149,6 +151,26 @@ describe('Revise pay and the skill level on Employees (SR2, SR4)', () => {
 		expect(popups[0]?.content).toBe(RevisePayPopup);
 		expect(popups[0]?.options).toEqual({ centered: true, size: 'xl' });
 		expect(popups[0]?.start).toHaveBeenCalledWith(expect.objectContaining({ id: 'e1', name: 'Asha Das' }));
+	});
+
+	it('locks the pay of someone whose change a month was approved on, and leads to Revise pay from there', async () => {
+		const gateway = { structures: vi.fn(() => of([{ id: 'tpl_shop', name: 'Shop staff' }])) };
+		const { page, popups, redraw, fixture } = await employees(undefined, undefined, false, {
+			staff: [person({ payByRevision: true }), person({ id: 'e2', name: 'Bina' })],
+			gateway,
+		});
+		const edit = async (id: string) => {
+			const row = (fixture.nativeElement.querySelector(`#emp_revise_${id}`) as HTMLElement).closest('tr');
+			(row?.querySelector('button[title="edit"]') as HTMLButtonElement).click();
+			await redraw();
+			const boxes = page.heads.map((h) => (modal<HTMLInputElement>(`#emp_s_${h}`) as HTMLInputElement).disabled);
+			return [boxes, !!modal('#emp_template'), !!modal('#emp_pay_revise')];
+		};
+		expect(await edit('e2')).toEqual([Array(6).fill(false), true, false]);
+		expect(await edit('e1')).toEqual([Array(6).fill(true), false, true]);
+		modal<HTMLButtonElement>('#emp_pay_revise')?.click();
+		expect(popups.map((popup) => popup.content)).toEqual([RevisePayPopup]);
+		expect(popups[0]?.start).toHaveBeenCalledWith(expect.objectContaining({ id: 'e1' }));
 	});
 
 	it('offers no Revise pay to someone who may not edit', async () => {

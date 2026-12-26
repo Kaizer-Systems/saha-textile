@@ -1,5 +1,6 @@
 import type {
 	CountryHoliday,
+	DateBounds,
 	OfferSmsClosedDay,
 	OfferSmsHolidayList,
 	OfferSmsHoursDraft,
@@ -12,6 +13,7 @@ import type {
 	SmsPlace,
 } from '@saha-textile/contracts';
 
+import { rangeProblem } from '../date-rules/check';
 import {
 	PROMOTIONAL_WINDOW_SEARCH_DAYS,
 	ZoneClocks,
@@ -22,6 +24,8 @@ import {
 	sendingWindowsOn,
 	smsWeekdayOf,
 } from '../templates/promotional-hours';
+
+import { smsHoursRows } from './offer-sms-hours-days';
 
 /**
  * Settings › Offer SMS hours (brief "SMS countries and offer hours", approved 24 Dec 2026): what new hours do to the
@@ -52,17 +56,17 @@ const overlaps = (a: { from: string; to: string | null }, b: { from: string; to:
 /**
  * New hours as a new dated row (brief: "a change starts on a date, the row before it ends the day before and stays in
  * the history. Nothing in force is ever rewritten"). `today` is the shop's date. A row that has not started yet is
- * replaced when the change was opened from it; the row before it then ends the day before the new start.
+ * replaced when the change was opened from it; the row before it then ends the day before the new start. `days` are the
+ * limits of the two typed days by the date rules (`smsHours.from` with `smsHoursStart`, `smsHours.to`).
  */
 export function planSmsHours(
 	typed: TypedSmsHours,
 	rules: readonly PromotionalSmsHoursRule[],
 	today: string,
 	administrator: boolean,
+	days: { from: DateBounds; to: DateBounds },
 ): SmsHoursPlan {
-	const opened = rules.find((rule) => rule.key === typed.changes && rule.country === typed.country) ?? null;
-	const replaced = opened && opened.from > today ? opened : null;
-	const own = rules.filter((rule) => rule.country === typed.country && rule !== replaced);
+	const { opened, replaced, own } = smsHoursRows(typed, rules, today);
 	const locked = smsHoursLocked(typed.country, rules);
 	const season = typed.to === null ? null : (opened?.season ?? '');
 	// The country's limit is part of its rules, not of the hours: the new row keeps it.
@@ -95,10 +99,11 @@ export function planSmsHours(
 	};
 	refuse('administrator_only', locked && !administrator);
 	refuse('row_gone', typed.changes !== null && opened === null);
-	refuse('ends_before_start', typed.to !== null && typed.to < typed.from);
-	refuse('ended_already', typed.to !== null && typed.to < today);
+	const day = rangeProblem(typed, days);
+	refuse('ends_before_start', day?.problem.why === 'before_start');
+	refuse('ended_already', day?.end === 'to' && day.problem.why !== 'before_start');
+	refuse('starts_in_past', day?.end === 'from');
 	refuse('default_no_end', fallback && typed.to !== null);
-	refuse('starts_in_past', own.length > 0 && typed.from < today);
 
 	const ends: SmsHoursPlan['ends'] = [];
 	const end = (row: PromotionalSmsHoursRule, to: string | null) => {

@@ -44,6 +44,7 @@ const type = (key: string, over: Partial<LeaveFormType> = {}): LeaveFormType => 
 const FORM: LeaveFormView = {
 	employee: { id: 'rina', name: 'Rina Das', code: 'ST-002', locationId: 'g', locationName: 'Gariahat store' },
 	today: '2026-12-02',
+	open: { first: null, last: null },
 	outcome: 'self',
 	approvers: [{ name: 'Subhajit Mondal', role: 'Store manager' }],
 	types: [
@@ -315,6 +316,19 @@ describe('the leave form (L A)', { timeout: 20_000 }, () => {
 		// The Sunday picked is skipped, struck through on the month and left out of the rows.
 		expect(text(find('#lv_cal_2026-12-20'))).toContain('lv_skipped');
 		expect(f.rows().map((r) => r.day)).not.toContain('2026-12-20');
+	});
+
+	it('greys the days leave can’t reach: too far back and too far ahead (date rules)', async () => {
+		const { f, press } = await make({ form: { open: { first: '2026-12-14', last: '2026-12-16' } } });
+		for (const day of ['2026-12-12', '2026-12-14', '2026-12-16', '2026-12-17']) await press(day);
+		expect(f.picks().map((p) => p.day)).toEqual(['2026-12-14', '2026-12-16']);
+		// Days handed in from a calendar are said to be outside, never silently kept.
+		const sent = await make({
+			form: { open: { first: '2026-12-14', last: null } },
+			start: [{ day: '2026-12-11', part: 'full' }],
+		});
+		expect(text(sent.find('#lv_total'))).toBe('lv_why_too_far_back');
+		expect(sent.find<HTMLButtonElement>('#lv_save')?.disabled).toBe(true);
 	});
 
 	it('turns halves into whole days when a type taken in whole days is picked, and says why', async () => {

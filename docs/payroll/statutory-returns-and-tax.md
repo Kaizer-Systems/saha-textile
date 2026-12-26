@@ -268,6 +268,7 @@ Rules of a payment:
 
 - Several challans may pay one return. A challan of interest or damages alone pays nothing of the return (`amountINR` 0).
 - A challan never pays more than is still payable (`statutory_payment_over_due`).
+- A challan of a month locked since keeps its own day; its voucher goes to the first open day once the person accepts it ([what Mark paid writes](./payroll-runs-and-payslips.md#what-mark-paid-writes)).
 - One challan is kept once: the same reference again is refused (`statutory_already_paid`, 409).
 - The day is not after today in India (`paid_in_future`), not before the month began (`statutory_paid_before_period`), and not further back than the person may date an entry (`date_past_role_limit`).
 - The money leaves a bank ledger (`cash_move_needs_bank`).

@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal, viewChildren } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
@@ -14,6 +14,7 @@ import {
 	injectCouponListQuery,
 	injectWelcomeCouponQuery,
 } from '@core/coupons/coupons.gateway';
+import { dateRefusal } from '@core/date-rules/date-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { apiIssues, apiProblem, rupees } from '@core/purchasing/purchasing-format';
 import { ICategory } from '@data-access/interfaces/category.interface';
@@ -23,6 +24,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { ProductService } from '@data-access/services/product.service';
 import { TagBox } from '@features/tag/tag-box/tag-box';
 import { isoToLocalInput, localInputToIso } from '@features/zone/zone-editor';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import type { Coupon, CouponFields, CouponTryResult, CouponWrite, OfferChannel } from '@saha-textile/contracts';
 
@@ -179,7 +181,7 @@ function flatten(rows: readonly ICategory[] = [], depth = 0): Array<{ id: string
 @Component({
 	selector: 'app-coupon-builder',
 	templateUrl: './coupon-builder.html',
-	imports: [NgbNavModule, RouterModule, Select2, TagBox, TranslocoModule],
+	imports: [DateBox, NgbNavModule, RouterModule, Select2, TagBox, TranslocoModule],
 })
 export class CouponBuilder {
 	private readonly route = inject(ActivatedRoute);
@@ -254,6 +256,7 @@ export class CouponBuilder {
 
 	readonly toLocal = isoToLocalInput;
 	readonly fromLocal = localInputToIso;
+	private readonly dateBoxes = viewChildren(DateBox);
 
 	constructor() {
 		this.productSearch
@@ -290,14 +293,14 @@ export class CouponBuilder {
 		return [...extra, ...rows];
 	}
 
-	/** Edit loads the coupon; Duplicate loads a copy with an empty code, switched off. */
+	/** Edit loads the coupon; Duplicate loads a copy with an empty code and no days, switched off. */
 	private async load(id: string, copy: boolean): Promise<void> {
 		try {
 			const coupon = await firstValueFrom(this.gateway.get(id));
 			this.draft.set({
 				...couponFieldsOf(coupon),
 				enabled: copy ? false : coupon.enabled,
-				...(copy ? { code: '' } : {}),
+				...(copy ? { code: '', validFrom: null, validUntil: null } : {}),
 			});
 			if (!copy) this.saved.set(coupon);
 			this.productOptions.update((rows) => this.keepChosen(rows));
@@ -464,7 +467,8 @@ export class CouponBuilder {
 			!this.saving() &&
 			/^[A-Z0-9][A-Z0-9-]{2,23}$/.test(d.code) &&
 			!!d.title.trim() &&
-			(d.channels.shop || d.channels.admin)
+			(d.channels.shop || d.channels.admin) &&
+			!this.dateBoxes().some((box) => box.invalid())
 		);
 	}
 
@@ -492,7 +496,10 @@ export class CouponBuilder {
 		} catch (error) {
 			const key = couponProblemKey(error);
 			this.error.set(
-				key ? this.transloco.translate(key) : apiProblem(error, this.transloco.translate('ord_action_failed')),
+				dateRefusal(error, (key, params) => this.transloco.translate(key, params)) ??
+					(key
+						? this.transloco.translate(key)
+						: apiProblem(error, this.transloco.translate('ord_action_failed'))),
 			);
 		} finally {
 			this.saving.set(false);

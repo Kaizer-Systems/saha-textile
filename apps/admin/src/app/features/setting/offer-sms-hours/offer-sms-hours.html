@@ -187,12 +187,13 @@
 				>
 					{{ 'location_day' | transloco }}
 				</label>
-				<input
-					type="date"
-					class="form-control"
-					id="sms_hours_day"
+				<app-date-box
+					boxId="sms_hours_day"
+					field="smsHours.tryDay"
 					[value]="day()"
-					(change)="setDay($event)"
+					[saved]="pageQuery.data()?.today"
+					[required]="true"
+					(valueChange)="pickedDay.set($event)"
 				/>
 			</div>
 			@if (zoneByHand() !== null) {

@@ -139,7 +139,7 @@
 				ngbDropdownMenu
 				class="inbox-search-panel"
 				[attr.aria-label]="'inbox_search_options' | transloco"
-				(submit)="$event.preventDefault(); searchMenu.close(); searchWithOptions()"
+				(submit)="$event.preventDefault(); searchWithOptions(searchMenu)"
 			>
 				@if (searchFields(); as f) { @for (field of ['from', 'to', 'subject', 'hasWords', 'notWords']; track
 				field) {
@@ -227,13 +227,13 @@
 							</option>
 							}
 						</select>
-						<input
-							class="form-control"
-							type="date"
-							id="inbox_search_date"
-							[attr.aria-label]="'inbox_search_date' | transloco"
+						<app-date-box
+							class="flex-grow-1"
+							boxId="inbox_search_date"
+							field="inboxSearch.date"
+							[label]="'inbox_search_date' | transloco"
 							[value]="f.date"
-							(input)="setSearchField('date', $any($event.target).value)"
+							(valueChange)="setSearchField('date', $event)"
 						/>
 					</div>
 				</div>
@@ -305,7 +305,7 @@
 						type="button"
 						class="btn btn-outline btn-sm"
 						id="inbox_create_filter"
-						(click)="searchMenu.close(); createFilter()"
+						(click)="createFilter(searchMenu)"
 					>
 						{{ 'inbox_create_filter' | transloco }}
 					</button>

@@ -7,6 +7,7 @@ import {
 	budgetLines,
 	budgetProblems,
 	designNotes,
+	handBackEntry,
 	layoutChanges,
 	layoutLinks,
 	layoutSummary,
@@ -15,7 +16,6 @@ import {
 	pageSettingsProblems,
 	pageTypeRules,
 	previousLiveEntry,
-	scheduleWithGoLive,
 	scheduleWithout,
 	shopPath,
 	shopPathTarget,
@@ -231,29 +231,20 @@ describe('the schedule behind Go Live, Put back and Cancel', () => {
 	});
 	const today = entry('rev_today', '2026-11-07T00:00:00.000Z');
 
-	it('adds the switch, and a hand-back to the chosen layout at its end', () => {
-		const winter = entry('rev_winter', '2026-12-05T00:00:00.000Z', '2027-02-15T18:29:00.000Z');
-		const next = scheduleWithGoLive({
-			schedule: [today],
-			entry: winter,
-			handBack: { revisionId: 'rev_everyday', layoutId: 'lay_everyday' },
-			now,
+	it('hands back to the chosen layout from the first moment after the end', () => {
+		const everyday = { revisionId: 'rev_everyday', layoutId: 'lay_everyday' };
+		const until = (at: string | null) =>
+			handBackEntry({ ...entry('rev_winter', today.from, at), by: 'adm' }, everyday);
+		expect(until('2027-02-15T12:30:00.000Z')).toEqual({
+			...everyday,
+			from: '2027-02-15T12:30:00.000Z',
+			until: null,
+			by: 'adm',
 		});
-		expect(next).toEqual([
-			today,
-			winter,
-			// The switch ends at 11:59 pm, so the other layout takes over at midnight in India.
-			{ ...entry('rev_everyday', '2027-02-15T18:30:00.000Z'), layoutId: 'lay_everyday' },
-		]);
-		expect(scheduleWithGoLive({ schedule: [today], entry: winter, handBack: null, now })).toEqual([today, winter]);
-	});
-
-	it('refuses a start in the past (beyond a minute) and an end before the start', () => {
-		const refuse = (from: string, until: string | null) =>
-			scheduleWithGoLive({ schedule: [], entry: entry('r', from, until), handBack: null, now });
-		expect(refuse('2026-11-30T23:59:30.000Z', null)).toEqual([entry('r', '2026-11-30T23:59:30.000Z')]);
-		expect(refuse('2026-11-30T23:58:00.000Z', null)).toBe('starts_in_past');
-		expect(refuse('2026-12-02T00:00:00.000Z', '2026-12-01T12:00:00.000Z')).toBe('ends_before_start');
+		// 11:59 pm on 15 February: the everyday page is back at midnight, not a minute early.
+		expect(until('2027-02-15T18:29:00.000Z')?.from).toBe('2027-02-15T18:30:00.000Z');
+		expect(until(null)).toBeNull();
+		expect(handBackEntry(entry('rev_winter', today.from, '2027-02-15T12:30:00.000Z'), null)).toBeNull();
 	});
 
 	it('puts back the layout that showed before the one showing now', () => {

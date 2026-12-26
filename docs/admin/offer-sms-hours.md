@@ -46,7 +46,7 @@ An alert names each country that skips public holidays and has no holiday list f
 Hours are never edited in place. **Add hours for a country**, and the pencil on a row, both add a new dated row:
 
 - The row before it ends the day before the new one starts, and stays in the history.
-- A country that already has hours changes from today or later. A first row may start on the day the rule took effect.
+- The days are picked in the calendar. A country that already has hours changes from today or later. A first row may start on the day the rule took effect.
 - With an **Until** date the hours are a season, for those dates only; the usual hours go on after them. Seasons of one country cannot overlap, and the default has no end.
 - A row that has not started yet is replaced by a change made from it.
 - The country list leaves out the [countries we don't offer](./countries-not-offered.md): no SMS goes there.
@@ -81,7 +81,7 @@ A row may carry a daily limit: at most that many offer SMS to one number in any 
 | `POST /admin/offer-sms-hours`         | `setting.edit`  | Adds a dated row; answers with the page                                           |
 | `PUT /admin/offer-sms-hours/zone`     | `setting.edit`  | Sets the zone of a country the standard table has none for                        |
 
-A refused change answers with a code the page says in its own words, such as `same_start`, `starts_in_past`, `season_overlap` or `administrator_only`.
+A refused change answers with a code the page says in its own words, such as `same_start`, `starts_in_past`, `season_overlap` or `administrator_only`. The two days are judged by the [date rules](./date-rules.md) (`smsHours.from`, `smsHours.to`), in the preview and again at the save, with the limits the calendar shows.
 
 ## Limitations
 

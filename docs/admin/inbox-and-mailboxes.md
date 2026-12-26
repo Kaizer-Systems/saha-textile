@@ -177,7 +177,7 @@ People with a mailbox's Settings right see **Mailbox settings** in the Inbox sid
 
 - **Filters.** Filters are listed, added and deleted. They match on From, To, Subject, Gmail search words and attachments, and can skip the Inbox, mark read, star, mark important or never important, never send to spam, move to the Bin, or apply one of the mailbox's labels. Gmail has no way to edit a filter, so **Change** adds the new filter and then deletes the old one; when Gmail refuses the new one, the old one keeps working.
 - **Forwarding filters.** Filters that forward mail are shown with where they forward to, and are never made, changed or deleted here. Automatic forwarding stays in Gmail and Workspace.
-- **Vacation reply.** The automatic reply's subject, message, first and last day (India time), and whether it answers only contacts or only the mailbox's own domain.
+- **Vacation reply.** The automatic reply's subject, message, first and last day (India time), and whether it answers only contacts or only the mailbox's own domain. The two days are picked. While the reply is switched on, neither may have passed, the last can't come before the first, and both lie within the planning horizon; the days a reply is already on with may stay. A reply that is off keeps any days, so it can always be switched off.
 - **Signature.** Only the main address's signature can be changed by an app; alias signatures are changed in Gmail. The signature is edited with the compose box's editor and cleaned like composed mail. A signature with pictures is shown as it is and changed in Gmail, because the cleaning would drop the pictures.
 - Every change writes a `mailbox.settings_changed` audit record naming what changed, never its text.
 

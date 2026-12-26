@@ -93,6 +93,10 @@ export class PbBuilder {
 	readonly canRedo = signal(false);
 
 	readonly selected = computed(() => this.sections().find((section) => section.id === this.selectedId()) ?? null);
+	/** The chosen section as the draft has it saved. */
+	readonly savedSection = computed(
+		() => this.view()?.draft?.sections.find((section) => section.id === this.selectedId()) ?? null,
+	);
 	/** Someone else is editing (E4): look and preview only. */
 	readonly readOnly = computed(() => this.saveState() === 'locked');
 	/** The outline picture of the sections shown (hidden ones left out), as the layout cards draw it. */

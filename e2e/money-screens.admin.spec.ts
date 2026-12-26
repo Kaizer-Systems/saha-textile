@@ -11,6 +11,7 @@ import {
 	type Json,
 } from './business-setup';
 import { withDatabase } from './database';
+import { calendar, dayCell, dayInWords, indianDay, openCalendar, pickDay, tamper, turnTo } from './date-box';
 import { moveOrder, packFromNotes, paidByCheque, placeOrder } from './order-steps';
 import { pastTheScreen } from './phone-width';
 import { ADMIN, openDropdown } from './support';
@@ -283,6 +284,12 @@ test.describe('Money screens', () => {
 				reason: 'From the attendance register',
 			});
 		await api.ok('POST', `/admin/attendance/lock/${lastMonth}`, {});
+		// ₹18,000 when she joined, ₹19,500 from the next day: the month is paid on the rise.
+		await api.ok('POST', `/admin/payroll/employees/${person}/revision`, {
+			way: { kind: 'heads', structure: { basic: 13_000, special: 6_500 } },
+			from: `${lastMonth}-02`,
+			reason: 'Agreed when she joined',
+		});
 
 		await page.goto(`${ADMIN}/payroll/runs?month=${lastMonth}`);
 		await page.locator('#run_prepare').click();
@@ -295,6 +302,13 @@ test.describe('Money screens', () => {
 		await expect(bonus.locator('h6')).toHaveText(/^Bonus · \d{4}-\d{2} · 8\.33%$/);
 		await readsRight(page);
 		await bonus.locator('#run_bonus_bank').selectOption({ label: 'Gateway bank e2e' });
+		// A payment is dated today unless a day before it is picked: tomorrow is grey, and a changed page changes nothing.
+		const bonusDay = bonus.locator('#run_bonus_day');
+		await expect(bonusDay).toHaveValue(dayInWords(today));
+		await openCalendar(page, bonusDay);
+		await expect(await dayCell(page, indianDay(1))).toHaveClass(/disabled/);
+		await page.keyboard.press('Escape');
+		await tamper(page, '#run_bonus_day', indianDay(400));
 		await bonus.locator('#run_bonus_pay').click();
 		const paid = bonus.getByRole('link', { name: /^₹[\d,.]+ paid to 1 on / });
 		await expect(paid).toBeVisible();
@@ -305,6 +319,106 @@ test.describe('Money screens', () => {
 		await giveReason(page, 'Paid from the wrong bank account');
 		await expect(paid).toHaveCount(0);
 		await expect(bonus.locator('#run_bonus_pay')).toBeVisible();
+		expect(behind).toEqual({ errors: [], refused: [] });
+
+		await test.step('a pay the month was worked on changes only by Revise pay', async () => {
+			const kept = async () =>
+				listOf(await api.ok<Json[]>('GET', '/admin/payroll/employees')).find(
+					(row) => row['id'] === person,
+				) as Json;
+			const before = await kept();
+			await page.goto(`${ADMIN}/payroll/employees`);
+			await page.locator('tbody tr', { hasText: 'Mala Dey' }).getByTitle('Edit', { exact: true }).click();
+			const basic = page.locator('#emp_s_basic');
+			await expect(basic).toHaveValue('13000');
+			await expect(page.locator('[id^="emp_s_"]:enabled')).toHaveCount(0);
+			await expect(page.locator('#emp_template')).toHaveCount(0);
+			await readsRight(page);
+
+			// The box opened by hand in the page, or the same change sent by a script: refused, and nothing is saved.
+			await basic.evaluate((box: HTMLInputElement) => box.removeAttribute('disabled'));
+			await basic.fill('15000');
+			await page.locator('#emp_save').click();
+			await expect(page.locator('body')).toContainText('payroll is already approved on this pay');
+			const { masked: _shown, payByRevision: _said, ...record } = before;
+			const sent = await api.try('PUT', `/admin/payroll/employees/${person}`, {
+				...record,
+				structure: { ...(before['structure'] as Json), basic: 15_000 },
+			});
+			expect([sent.status, JSON.stringify(sent.body)]).toEqual([
+				400,
+				expect.stringContaining('employee_pay_by_revision'),
+			]);
+			expect(await kept()).toEqual(before);
+
+			// The way that asks for the day and the reason opens from there, for the same person.
+			await page.locator('#emp_pay_revise').click();
+			await expect(page.locator('#rev_title')).toContainText('Mala Dey');
+			await expect(page.locator('#rev_why')).toBeVisible();
+			expect(behind).toEqual({
+				errors: [],
+				refused: [`400 PUT /admin/payroll/employees/${person}`],
+			});
+		});
+	});
+
+	test('a person’s days: a birth long ago in a few clicks, no leaving before joining, no day from outside the calendar', async ({
+		page,
+		behind,
+	}) => {
+		const joinedOn = `${lastMonth}-10`;
+		const person = await employed(api, 'Rina Ghosh', joinedOn);
+		const kept = async () =>
+			listOf(await api.ok<Json[]>('GET', '/admin/payroll/employees')).find((row) => row['id'] === person) as Json;
+		await page.goto(`${ADMIN}/payroll/employees`);
+		await page.locator('tbody tr', { hasText: 'Rina Ghosh' }).getByTitle('Edit', { exact: true }).click();
+
+		// The year, the month, the day. This year is no year of birth for somebody who works here.
+		const born = page.locator('#emp_dob');
+		await openCalendar(page, born);
+		await expect(
+			calendar(page).locator('select[title="Select year"] option', { hasText: today.slice(0, 4) }),
+		).toHaveCount(0);
+		await turnTo(page, '1968-07-14');
+		await (await dayCell(page, '1968-07-14')).locator('.custom-day').click();
+		await expect(born).toHaveValue(dayInWords('1968-07-14'));
+
+		// The day before joining is grey and says why; a leaving agreed for next week is picked.
+		const left = page.locator('#emp_left');
+		const eve = `${lastMonth}-09`;
+		await openCalendar(page, left);
+		await turnTo(page, eve);
+		const shut = await dayCell(page, eve);
+		await expect(shut).toHaveClass(/disabled/);
+		await expect(shut).toHaveAttribute('aria-label', /before/i);
+		await shut.click({ force: true });
+		await expect(left).toHaveValue('');
+		await page.keyboard.press('Escape');
+		await pickDay(page, left, indianDay(7));
+		await readsRight(page);
+
+		// Neither the keyboard nor a changed page puts another day in what is saved.
+		await left.pressSequentially('01012020');
+		await tamper(page, '#emp_left', eve);
+		await tamper(page, '#emp_dob', today);
+		await page.locator('#emp_save').click();
+		await expect(page.locator('#emp_save')).toHaveCount(0);
+		const saved = await kept();
+		expect(saved).toMatchObject({ joinedOn, leftOn: indianDay(7), dateOfBirth: '1968-07-14' });
+
+		// A script that skips the page is refused by the same rules, and changes nothing.
+		const { masked: _shown, payByRevision: _said, ...record } = saved;
+		for (const [day, value] of [
+			['leftOn', eve],
+			['dateOfBirth', today],
+		] as const) {
+			const sent = await api.try('PUT', `/admin/payroll/employees/${person}`, { ...record, [day]: value });
+			expect([sent.status, sent.body]).toMatchObject([
+				400,
+				{ issues: [{ path: [day], params: { sent: value } }] },
+			]);
+		}
+		expect(await kept()).toEqual(saved);
 		expect(behind).toEqual({ errors: [], refused: [] });
 	});
 

@@ -206,6 +206,10 @@ describe.skipIf(!hasMongoEnv())('product tags (integration, rs0)', () => {
 		expect([...ofSecond.keys()]).toEqual(['t2']);
 		expect(ofSecond.get('t2')?.map((use) => use.id)).toEqual(['e1', 'puja10', 'today']);
 		expect(await tags.uses([], now())).toEqual(new Map());
+		// A coupon that ends at 11:59 pm needs its tag to the end of that minute.
+		await put(CouponModel, coupon('night', { scope: { tagIds: ['t3'] }, validUntil: '2026-12-26T18:29:00.000Z' }));
+		const ofThird = async (moment: string) => (await tags.uses(['t3'], new Date(moment))).get('t3')?.length ?? 0;
+		expect([await ofThird('2026-12-26T18:29:59.999Z'), await ofThird('2026-12-26T18:30:00.000Z')]).toEqual([1, 0]);
 	});
 
 	describe('what the catalogue answers beside them', () => {

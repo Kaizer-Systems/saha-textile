@@ -40,6 +40,7 @@ import {
 	beside,
 	DATE_STEP_MINUTES,
 	dateFieldOf,
+	type DateNeighbours,
 	type DateProblem,
 	dateProblem,
 	type DateThing,
@@ -61,6 +62,7 @@ import {
 	reasonText,
 	rowNote,
 	type Say,
+	wordsOr,
 } from '@core/date-rules/date-words';
 import { istInputToUtc, utcToIstInput } from '@core/i18n/ist-time';
 
@@ -171,6 +173,8 @@ export class DateBox implements ControlValueAccessor, Validator {
 	/** Days in the other boxes of the same form, as those boxes hold them; the server hasn't seen them yet. */
 	readonly follows = input<readonly DateThing[]>([]);
 	readonly precedes = input<readonly DateThing[]>([]);
+	/** The form's own limits, each with its reason, where they hang on another box (the youngest age on a joining day). */
+	readonly limits = input<Pick<DateNeighbours, 'first' | 'last'>>({});
 	/** The other end of its own range. */
 	readonly start = input<string | null>();
 	readonly end = input<string | null>();
@@ -250,6 +254,7 @@ export class DateBox implements ControlValueAccessor, Validator {
 			precedes: things(this.precedes()),
 			start: this.sent(this.start() ?? ''),
 			end: this.sent(this.end() ?? ''),
+			...this.limits(),
 		});
 	});
 	/** The same limits as days, for the calendar of a day and time. */
@@ -338,12 +343,10 @@ export class DateBox implements ControlValueAccessor, Validator {
 				note: `${weekdayText(view.today, false)}, ${timeText(view.asOf)}`,
 			});
 		const { first } = this.days();
-		if (kind === 'day' && first?.event && !this.reason()(first.on))
-			rows.push({
-				value: first.on,
-				text: this.say(`date_quick_${first.event}`),
-				note: weekdayText(first.on, false),
-			});
+		// A thing nobody would pick the day of (a birth, for a joining) has no words for a row.
+		const followed = kind === 'day' && first?.event && wordsOr(this.say, `date_quick_${first.event}`, {}, () => '');
+		if (first && followed && !this.reason()(first.on))
+			rows.push({ value: first.on, text: followed, note: weekdayText(first.on, false) });
 		return rows;
 	});
 

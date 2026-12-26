@@ -9,7 +9,13 @@ import {
 	NotFoundException,
 	Optional,
 } from '@nestjs/common';
-import { PriceZone, RETAIL_ZONE_ID, type AdminZoneRow, type PriceZoneWrite } from '@saha-textile/contracts';
+import {
+	PriceZone,
+	RETAIL_ZONE_ID,
+	type AdminZoneRow,
+	type PriceZoneWrite,
+	type ZoneRule,
+} from '@saha-textile/contracts';
 import {
 	zoneRuleProblems,
 	zoneRulesReadCost,
@@ -19,6 +25,8 @@ import {
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { momentAsKept } from '../date-rules/records-shop-plans';
 import { AUDIT_LOG_REPOSITORY, BUSINESS_REPOSITORY, PRICE_ZONE_REPOSITORY } from '../infra/tokens';
 import { auditOrdersChange, refuseStale } from './orders-audit';
 
@@ -34,6 +42,8 @@ export class ZonesService {
 		@Inject(PRICE_ZONE_REPOSITORY) private readonly zones: PriceZoneRepository,
 		@Inject(BUSINESS_REPOSITORY) private readonly businesses: BusinessRepository,
 		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'checkRange'> | null = null,
 	) {}
 
 	async list(): Promise<AdminZoneRow[]> {
@@ -70,7 +80,7 @@ export class ZonesService {
 			description: input.description,
 			system: false,
 			status: 'draft',
-			rules: input.rules,
+			rules: await this.withDays(input.rules),
 			version: 1,
 			revision: 0,
 			createdAt: now,
@@ -92,16 +102,17 @@ export class ZonesService {
 			throw new BadRequestException(
 				codedRefusal('revision_required', 'Send the revision you edited', 'revision'),
 			);
-		const rulesChanged = JSON.stringify(current.rules) !== JSON.stringify(input.rules);
-		if (rulesChanged) ZonesService.refuseCostRules(input.rules, maySeeCost);
-		const problems = zoneRuleProblems(input.rules);
+		const rules = await this.withDays(input.rules, current.rules);
+		const rulesChanged = JSON.stringify(current.rules) !== JSON.stringify(rules);
+		if (rulesChanged) ZonesService.refuseCostRules(rules, maySeeCost);
+		const problems = zoneRuleProblems(rules);
 		if (current.status === 'live' && problems.length) throw this.problemsRefusal(problems);
 		const next = PriceZone.parse({
 			...current,
 			code: input.code,
 			name: input.name,
 			description: input.description,
-			rules: input.rules,
+			rules,
 			version: rulesChanged ? current.version + 1 : current.version,
 			updatedAt: new Date().toISOString(),
 			updatedBy: actor,
@@ -160,6 +171,29 @@ export class ZonesService {
 				codedRefusal('cost_permission_needed', 'Rules on the purchase cost need the cost permission', 'rules'),
 			);
 		}
+	}
+
+	/** The rules with their starts and ends as they are kept. A rule's days are judged only where they changed. */
+	private async withDays(rules: PriceZoneWrite['rules'], saved: readonly ZoneRule[] = []): Promise<ZoneRule[]> {
+		const before = new Map(saved.map((rule) => [rule.id, rule]));
+		const kept = rules.map((rule) => ({
+			...rule,
+			validFrom: momentAsKept(rule.validFrom),
+			validUntil: momentAsKept(rule.validUntil),
+		}));
+		for (const [index, { id, validFrom: from, validUntil: to }] of kept.entries()) {
+			const was = before.get(id);
+			await this.dates?.checkRange(
+				{ from: 'zoneRule.validFrom', to: 'zoneRule.validUntil' },
+				{ from, to },
+				{
+					person: null,
+					saved: was && { from: was.validFrom, to: was.validUntil },
+					paths: { from: `rules.${index}.validFrom`, to: `rules.${index}.validUntil` },
+				},
+			);
+		}
+		return kept;
 	}
 
 	private problemsRefusal(problems: ReturnType<typeof zoneRuleProblems>): ConflictException {

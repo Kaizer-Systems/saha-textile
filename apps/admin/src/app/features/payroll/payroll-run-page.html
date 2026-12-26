@@ -96,22 +96,22 @@
 				<option [value]="b.id">{{ b.name }}</option>
 				}
 			</select>
-			<app-period-picker
-				id="run_paid_on"
-				[choices]="[]"
-				[start]="'custom'"
-				[single]="true"
-				[range]="{ from: paidOn(), to: paidOn() }"
-				[display]="dayText"
-				[anchorClass]="'form-control d-flex align-items-center justify-content-between gap-2 text-nowrap'"
-				(picked)="pickPaidOn('run', $event)"
+			<app-date-box
+				boxId="run_paid_on"
+				field="payroll.paidOn"
+				[label]="'payroll_paid_on' | transloco"
+				[record]="month()"
+				[required]="true"
+				[filled]="true"
+				[(value)]="paidOn"
+				#paidBox
 			/>
 			<button
 				*hasPermission="'payroll.post'"
 				type="button"
 				class="btn btn-theme"
 				id="run_pay"
-				[disabled]="busy() || !bankLedgerId()"
+				[disabled]="busy() || !bankLedgerId() || !paidOn() || paidBox.invalid()"
 				(click)="step(r, 'paid')"
 			>
 				{{ 'payroll_mark_paid' | transloco }}
@@ -440,22 +440,22 @@
 							<option [value]="l.id">{{ l.name }}</option>
 							}
 						</select>
-						<app-period-picker
+						<app-date-box
 							class="d-block mb-2"
-							id="run_bonus_day"
-							[choices]="[]"
-							[start]="'custom'"
-							[single]="true"
-							[range]="{ from: bonusPaidOn(), to: bonusPaidOn() }"
-							[display]="dayText"
-							[anchorClass]="'form-control form-control-sm d-flex align-items-center justify-content-between gap-2 text-nowrap'"
-							(picked)="pickPaidOn('bonus', $event)"
+							boxId="run_bonus_day"
+							field="payroll.bonusPaidOn"
+							[label]="'payroll_paid_on' | transloco"
+							[record]="bonusYearLabel()"
+							[required]="true"
+							[filled]="true"
+							[(value)]="bonusPaidOn"
+							#bonusBox
 						/>
 						<button
 							type="button"
 							class="btn btn-sm btn-theme"
 							id="run_bonus_pay"
-							[disabled]="busy() || !bonusBank() || !bonusPaidOn()"
+							[disabled]="busy() || !bonusBank() || !bonusPaidOn() || bonusBox.invalid()"
 							(click)="payBonus(b.restPaise)"
 						>
 							{{ 'payroll_bonus_pay' | transloco }}

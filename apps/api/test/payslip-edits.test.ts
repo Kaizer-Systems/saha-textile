@@ -4,6 +4,7 @@ import type { SwitchedScheme } from '@saha-textile/core-domain';
 import { BadRequestException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 
+import { accountsRefusal } from '../src/ledger/accounts-refusal';
 import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.service';
 import { PayrollService } from '../src/payroll/payroll.service';
 import { applyEdits, byRulesOf, PayslipEditsController, PayslipEditsService } from '../src/payroll/payslip-edits';
@@ -146,7 +147,7 @@ function service(runOver: Partial<PayrollRun> = {}) {
 	const saved: Employee[] = [];
 	const revisions = {
 		accept: vi.fn(async (id: string) => {
-			if (id === 'emp_refused') throw new BadRequestException({ message: 'revision_not_after_last' });
+			if (id === 'emp_refused') throw new BadRequestException(accountsRefusal('revision_not_after_last'));
 			if (id === 'emp_broken') throw new Error('disk full');
 			return {};
 		}),

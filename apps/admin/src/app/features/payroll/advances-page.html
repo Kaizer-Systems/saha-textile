@@ -448,12 +448,15 @@
 					>
 						{{ 'payroll_paid_over_on' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="settle_on"
-						type="date"
-						[ngModel]="s.on"
-						(ngModelChange)="patchSettle({ on: $event })"
+					<app-date-box
+						boxId="settle_on"
+						field="payroll.advanceSettledOn"
+						[record]="settling()?.employeeId"
+						[required]="true"
+						[filled]="true"
+						[value]="s.on"
+						(valueChange)="patchSettle({ on: $event })"
+						#settledOn
 					/>
 				</div>
 				@if (s.how === 'collected') {
@@ -500,7 +503,7 @@
 				type="button"
 				class="btn btn-theme"
 				id="settle_save"
-				[disabled]="busy() || !settleReady()"
+				[disabled]="busy() || !settleReady() || settledOn.invalid()"
 				(click)="saveSettle()"
 			>
 				{{ 'payroll_paid_over_settle' | transloco }}
@@ -561,12 +564,17 @@
 					>
 						{{ 'payroll_advance_given_on' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="adv_on"
-						type="date"
-						[ngModel]="f.givenOn"
-						(ngModelChange)="patch({ givenOn: $event })"
+					<!-- The days that work are the person's own, so the box waits for a name. -->
+					<app-date-box
+						boxId="adv_on"
+						field="payroll.advanceGivenOn"
+						[record]="f.employeeId"
+						[required]="true"
+						[disabled]="!f.employeeId"
+						[filled]="true"
+						[value]="f.givenOn"
+						(valueChange)="patch({ givenOn: $event })"
+						#givenOn
 					/>
 				</div>
 				<div class="col-sm-6">
@@ -628,7 +636,7 @@
 			<button
 				type="button"
 				class="btn btn-theme"
-				[disabled]="busy() || !f.employeeId || !f.ledgerId || f.amountINR <= 0"
+				[disabled]="busy() || !f.employeeId || !f.ledgerId || f.amountINR <= 0 || !f.givenOn || givenOn.invalid()"
 				(click)="give()"
 			>
 				{{ 'payroll_give_advance' | transloco }}

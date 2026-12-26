@@ -1,4 +1,4 @@
-import { firstMomentAfter, firstMomentOf, istDay as indiaDay } from '@saha-textile/core-domain/days';
+import { firstMomentAfter, firstMomentOf, istDay as indiaDay, lastDayOf } from '@saha-textile/core-domain/days';
 
 import type { MailboxFilter, MailboxFilterWrite } from '@saha-textile/contracts';
 
@@ -138,5 +138,5 @@ export function dayEnd(day: string): string | null {
 
 /** The last day of a reply that stops at a moment, as its date box holds it; empty for none. */
 export function lastDay(stopsAt: string | null): string {
-	return stopsAt ? indiaDay(new Date(Date.parse(stopsAt) - 1)) : '';
+	return stopsAt ? lastDayOf(stopsAt) : '';
 }

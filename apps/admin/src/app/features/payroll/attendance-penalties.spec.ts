@@ -98,6 +98,7 @@ const view = (over: Partial<PenaltyMonthView> = {}): PenaltyMonthView => ({
 	month: '2026-11',
 	locationId: 'loc_b',
 	lockedAt: null,
+	addUntil: '2026-11',
 	leaveTypes: [
 		{ key: 'CL', name: 'Casual leave' },
 		{ key: 'EL', name: 'Earned leave' },
@@ -260,6 +261,15 @@ describe('Payroll › Attendance › Penalties (PN3)', () => {
 		expect([editor.page.mayCorrect(), editor.find('#pnc_reduce_f4') === null]).toEqual([true, false]);
 		const open = await penalties({ permissions: ['attendance.index'] });
 		expect(open.page.mayCorrect()).toBe(true);
+	});
+
+	it('offers to add a penalty up to the month the API names: the month ahead takes none yet', async () => {
+		const ahead = await penalties({ month: '2026-12', view: view({ month: '2026-12' }) });
+		expect([ahead.page.mayCorrect(), ahead.page.mayAdd(), ahead.find('#pnc_add_e3')]).toEqual([true, false, null]);
+		const come = await penalties({ month: '2026-12', view: view({ month: '2026-12', addUntil: '2026-12' }) });
+		expect([come.page.mayAdd(), come.find('#pnc_add_e3') === null]).toEqual([true, false]);
+		const free = await penalties({ view: view({ addUntil: null }) });
+		expect(free.page.mayAdd()).toBe(true);
 	});
 
 	it('shows the penalties read only to someone who may only see attendance (AC A)', async () => {

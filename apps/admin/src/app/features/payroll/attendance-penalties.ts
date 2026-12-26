@@ -91,6 +91,8 @@ export class AttendancePenalties {
 	readonly mayAsk = computed(() => this.auth.permissions().includes('attendance.index'));
 	/** After the lock, only someone who may change days at once corrects (PN-D2). */
 	readonly mayCorrect = computed(() => this.mayAsk() && (!this.view.data()?.lockedAt || this.mayEdit()));
+	/** Leave may be planned a month ahead, a penalty not: the last month that takes one comes with the view. */
+	readonly mayAdd = computed(() => this.mayCorrect() && this.month() <= (this.view.data()?.addUntil ?? this.month()));
 
 	day(date: string): string {
 		return shortDate(date);

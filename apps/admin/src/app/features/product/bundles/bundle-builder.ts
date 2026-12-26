@@ -1,5 +1,15 @@
 import { NgTemplateOutlet, isPlatformBrowser } from '@angular/common';
-import { Component, DestroyRef, ElementRef, PLATFORM_ID, computed, inject, signal, viewChild } from '@angular/core';
+import {
+	Component,
+	DestroyRef,
+	ElementRef,
+	PLATFORM_ID,
+	computed,
+	inject,
+	signal,
+	viewChild,
+	viewChildren,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, type SafeResourceUrl } from '@angular/platform-browser';
 import { ActivatedRoute, RouterModule } from '@angular/router';
@@ -10,6 +20,7 @@ import { Editor, NgxEditorModule } from 'ngx-editor';
 import { firstValueFrom } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { dateRefusal } from '@core/date-rules/date-refusal';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
 import { BundleService } from '@data-access/services/bundle.service';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -18,6 +29,7 @@ import { TagBox } from '@features/tag/tag-box/tag-box';
 import { tagChange } from '@features/tag/tag-change';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload, type PickedAttachment, ImageUploadValue, onePicture } from '@shared/ui/image-upload/image-upload';
 import { revealOpened } from '@shared/utils/reveal-opened';
@@ -59,6 +71,7 @@ type BundleDetails = Omit<BundleDetailsWrite, 'tagChange'> & { tags: string[] };
 	imports: [
 		AdvancedDropdown,
 		BundleRuleRows,
+		DateBox,
 		FormFields,
 		FormsModule,
 		HasPermissionDirective,
@@ -90,6 +103,10 @@ export class BundleBuilder {
 	readonly details = signal<BundleDetails | null>(null);
 	/** The tags the set had when it was read or last saved: a save sends only what changed since. */
 	private savedTags: string[] = [];
+	/** The days it was sold on when it was read or last saved: they may stay, however long gone. */
+	private readonly savedWindow = signal<ProductBundleWrite['saleWindow']>(null);
+	private readonly dateBoxes = viewChildren(DateBox);
+	readonly dayRefused = computed(() => this.dateBoxes().some((box) => box.invalid()));
 	readonly items = signal<ReadonlyMap<string, BundleBuilderItem>>(new Map());
 	readonly checks = signal<BundleCheckView[]>([]);
 	readonly saving = signal(false);
@@ -152,6 +169,7 @@ export class BundleBuilder {
 		const view = await firstValueFrom(this.bundles.builder(this.productId));
 		this.apply(view);
 		const product = view.product;
+		this.savedWindow.set(view.bundle?.saleWindow ?? null);
 		this.draft.set(
 			view.bundle
 				? {
@@ -509,10 +527,14 @@ export class BundleBuilder {
 		return this.item(key)?.title ?? key;
 	}
 
-	/** The sale window's dates as the date boxes show them (yyyy-mm-dd). */
-	windowDay(which: 'from' | 'to'): string {
-		const at = this.draft()?.saleWindow?.[which];
+	/** The sale window's dates as the date boxes hold them (yyyy-mm-dd). */
+	windowDay(which: 'from' | 'to', window = this.draft()?.saleWindow): string {
+		const at = window?.[which];
 		return at ? istDay(at) : '';
+	}
+
+	savedDay(which: 'from' | 'to'): string {
+		return this.windowDay(which, this.savedWindow());
 	}
 
 	setWindow(which: 'from' | 'to', day: string): void {
@@ -549,11 +571,15 @@ export class BundleBuilder {
 			);
 			this.savedTags = tags;
 			this.apply(await firstValueFrom(this.bundles.build(this.productId, draft)));
+			this.savedWindow.set(draft.saleWindow);
 			this.dirty.set(false);
 			this.notifier.showSuccess(this.transloco.translate('bundle_saved'));
 			return true;
-		} catch {
-			this.notifier.showError(this.transloco.translate('bundle_not_saved'));
+		} catch (error) {
+			this.notifier.showError(
+				dateRefusal(error, (key, params) => this.transloco.translate(key, params)) ??
+					this.transloco.translate('bundle_not_saved'),
+			);
 			return false;
 		} finally {
 			this.saving.set(false);

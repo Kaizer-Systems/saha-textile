@@ -1396,6 +1396,44 @@ export class MongoNumberAllocator implements NumberAllocatorPort {
 	}
 }
 
+/**
+ * Saves a settings record only over the copy the editor read, and says whether it did. A first save
+ * (`expectedUpdatedAt` null) inserts; if someone saved first, the insert hits the existing `_id` and is refused the
+ * same way.
+ */
+async function savedOverRead(
+	model: Model<AggregateDoc>,
+	id: string,
+	next: object,
+	expectedUpdatedAt: string | null,
+): Promise<boolean> {
+	try {
+		const result = await model
+			.updateOne(
+				{ _id: id, updatedAt: expectedUpdatedAt },
+				{ $set: next },
+				{ upsert: expectedUpdatedAt === null },
+			)
+			.exec();
+		return result.matchedCount === 1 || result.upsertedCount === 1;
+	} catch (error) {
+		if ((error as { code?: number }).code !== 11000) throw error;
+		return false;
+	}
+}
+
+/** The refusal of a save over a record someone changed since: who saved the newer copy, and when. */
+const changedSince = (
+	entity: string,
+	id: string,
+	current: { updatedAt?: string | null; updatedBy?: string | null } | null,
+): StaleVersionError =>
+	new StaleVersionError(entity, id, {
+		version: 0,
+		updatedAt: current?.updatedAt ?? '',
+		updatedBy: current?.updatedBy ?? null,
+	});
+
 export class MongoInventorySettingsRepository implements InventorySettingsRepository {
 	async get(): Promise<InventorySettings> {
 		const doc = await InventorySettingsModel.findById('inventory').lean<AggregateDoc>().exec();
@@ -1404,8 +1442,9 @@ export class MongoInventorySettingsRepository implements InventorySettingsReposi
 		return InventorySettings.parse(rest);
 	}
 
-	async save(settings: InventorySettings): Promise<void> {
-		await InventorySettingsModel.updateOne({ _id: 'inventory' }, { $set: settings }, { upsert: true }).exec();
+	async save(settings: InventorySettings, expectedUpdatedAt: string | null): Promise<void> {
+		if (await savedOverRead(InventorySettingsModel, 'inventory', settings, expectedUpdatedAt)) return;
+		throw changedSince('inventory_settings', 'inventory', await this.get());
 	}
 
 	async setCountRollDays(days: number | null, context?: TransactionContext): Promise<void> {
@@ -1427,28 +1466,9 @@ export class MongoShopDetailsRepository implements ShopDetailsRepository {
 		return ShopDetails.parse(rest);
 	}
 
-	/**
-	 * Writes only over the copy the editor read. A first save (`expectedUpdatedAt` null) inserts;
-	 * if someone saved first, the insert hits the existing `_id` and is refused the same way.
-	 */
 	async save(details: ShopDetails, expectedUpdatedAt: string | null): Promise<void> {
-		const filter = { _id: 'shop', updatedAt: expectedUpdatedAt };
-		try {
-			const result = await ShopDetailsModel.updateOne(
-				filter,
-				{ $set: details },
-				{ upsert: expectedUpdatedAt === null },
-			).exec();
-			if (result.matchedCount === 1 || result.upsertedCount === 1) return;
-		} catch (error) {
-			if ((error as { code?: number }).code !== 11000) throw error;
-		}
-		const current = await this.get();
-		throw new StaleVersionError('shop_details', 'shop', {
-			version: 0,
-			updatedAt: current?.updatedAt ?? '',
-			updatedBy: current?.updatedBy ?? null,
-		});
+		if (await savedOverRead(ShopDetailsModel, 'shop', details, expectedUpdatedAt)) return;
+		throw changedSince('shop_details', 'shop', await this.get());
 	}
 }
 

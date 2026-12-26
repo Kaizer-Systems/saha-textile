@@ -22,6 +22,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { AdminOfferSmsHoursController } from '../src/events/admin-offer-sms-hours.controller';
 import { OfferSmsHoursService } from '../src/events/offer-sms-hours.service';
+import { dateRulesOver } from './date-rules-memory';
 
 /** 11:30 in India on 24 December 2026. */
 const NOW = new Date('2026-12-24T06:00:00.000Z');
@@ -94,6 +95,7 @@ function setup() {
 		holidayRepo as never,
 		{ append } as never,
 		transactions as never,
+		dateRulesOver(),
 		admins as never,
 		access,
 	);
@@ -190,6 +192,7 @@ describe('Settings › Offer SMS hours: the page', () => {
 			h.holidayRepo as never,
 			{ append: vi.fn() },
 			h.transactions as never,
+			dateRulesOver(),
 		);
 		const page = await bare.page(ADMINISTRATOR, NOW);
 		expect(page.rows.find((one) => one.rule.country === 'NP')).toMatchObject({ zone: null, addedByName: null });
@@ -274,6 +277,20 @@ describe('Settings › Offer SMS hours: new hours', () => {
 		).toMatchObject({ replaces: true });
 	});
 
+	it('judges their days by the date rules, on the day in India, before a save as at one', async () => {
+		const h = setup();
+		const problems = async (patch: Partial<OfferSmsHoursWrite>, now = NOW) =>
+			(await h.service.preview(write({ country: 'CO', ...patch }), MANAGER, now)).problems;
+		expect(await problems({ from: '2026-12-23' })).toEqual(['starts_in_past']);
+		// 00:10 on the 25th in India, still the 24th in UTC.
+		const night = new Date('2026-12-24T18:40:00.000Z');
+		expect(await problems({ from: '2026-12-24' }, night)).toContain('starts_in_past');
+		expect(await problems({ from: '2026-12-25' }, night)).toEqual([]);
+		// The first hours of a country are as old as its law, and may be known years ahead.
+		expect(await problems({ country: 'ES', from: '2023-10-10' })).toEqual([]);
+		expect(await problems({ country: 'ES', from: '2031-01-01' })).toEqual([]);
+	});
+
 	it('saves them as a new dated row and one line of the Audit trail, in one transaction', async () => {
 		const h = setup();
 		const page = await h.service.add(write({ country: 'CO' }), ADMINISTRATOR, NOW);
@@ -324,6 +341,10 @@ describe('Settings › Offer SMS hours: new hours', () => {
 		const past = await refusalOf(h.service.add(write({ country: 'CO', from: '2026-12-01' }), MANAGER, NOW));
 		expect(past.code).toBe('starts_in_past');
 		expect(past.error).toBeInstanceOf(BadRequestException);
+		const over = await refusalOf(h.service.add(write({ to: '2026-12-23' }), MANAGER, NOW));
+		expect(over.code).toBe('ended_already');
+		const backwards = await refusalOf(h.service.add(write({ to: '2027-01-03' }), MANAGER, NOW));
+		expect(backwards.code).toBe('ends_before_start');
 		const gone = await refusalOf(h.service.add(write({ changes: 'NP-2020-01-01' }), MANAGER, NOW));
 		expect(gone.code).toBe('row_gone');
 		expect(gone.error).toBeInstanceOf(ConflictException);

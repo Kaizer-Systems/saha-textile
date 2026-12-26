@@ -2,7 +2,7 @@ import type { ScheduleEntry, ShopEvent, ZoneRule } from '@saha-textile/contracts
 import { describe, expect, it } from 'vitest';
 
 import { heldOfferSmsEventCheck } from '../src/consent/held-offer-sms';
-import { earliestOpenEnd, endMoment, indiaMoment } from '../src/days/days';
+import { earliestOpenEnd, endMoment, firstMomentAfter, indiaMoment, lastDayOf, lastMomentOf } from '../src/days/days';
 import { dueTransition, nextBoundary, publicShopEvent, saleRunsAt, windowsOverlap } from '../src/events/index';
 import {
 	couponRefusal,
@@ -162,4 +162,12 @@ describe('an end typed by a person', () => {
 		expect(windowsOverlap(first, { startsAt: indiaMoment('2027-04-01', '00:00'), endsAt: null })).toBe(false);
 		expect(windowsOverlap(first, { startsAt: indiaMoment('2027-03-31', '23:59'), endsAt: null })).toBe(true);
 	});
+});
+
+it('the last day an end still counts on is its own, and for an end at midnight the day before', () => {
+	expect(lastDayOf(indiaMoment('2027-03-31', '23:59'))).toBe('2027-03-31');
+	expect(lastDayOf(lastMomentOf('2027-03-31'))).toBe('2027-03-31');
+	expect(lastDayOf(indiaMoment('2027-03-31', '18:00'))).toBe('2027-03-31');
+	expect(lastDayOf(indiaMoment('2027-04-01', '00:00'))).toBe('2027-03-31');
+	expect(lastDayOf(firstMomentAfter('2027-03-31'))).toBe('2027-03-31');
 });

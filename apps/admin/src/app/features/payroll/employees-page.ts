@@ -8,7 +8,9 @@ import { todayInIndia } from '@saha-textile/core-domain/days';
 import {
 	HEALTH_126_2026,
 	RENT_CITIES_2026,
+	adolescentUnder,
 	creditSoFar,
+	employeeDays,
 	healthByGroup,
 	leaveYearOn,
 	ruleFor,
@@ -19,6 +21,7 @@ import { Select2, type Select2Option } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
+import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { saveBlob, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -26,6 +29,7 @@ import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { currentMonth } from './attendance-page';
 import { OpeningPayTable, openingPayKept, openingPayReady } from './opening-pay-table';
@@ -76,7 +80,8 @@ const blank = (): EmployeeWriteInput => ({
 	designation: '',
 	department: '',
 	locationId: '',
-	joinedOn: todayInIndia(),
+	// The box fills it in: India's today by the API's clock.
+	joinedOn: '',
 	pan: '',
 	aadhaar: '',
 	uan: '',
@@ -204,12 +209,14 @@ export function employeeWrite(e: EmployeeView): EmployeeWriteInput {
 		TitleCaseDirective,
 		Select2,
 		OpeningPayTable,
+		DateBox,
 	],
 	templateUrl: './employees-page.html',
 })
 export class EmployeesPage {
 	private readonly gateway = inject(PayrollGateway);
 	private readonly locationsGateway = inject(LocationsGateway);
+	private readonly dateRules = inject(DateRulesGateway);
 	private readonly modals = inject(NgbModal);
 	private readonly transloco = inject(TranslocoService);
 	private readonly notifier = inject(NotificationService);
@@ -300,10 +307,32 @@ export class EmployeesPage {
 	/** TX1: this financial year, its declaration in the form, and the saved year worked both ways. */
 	readonly taxYear = yearOf(currentMonth());
 	readonly metroBefore = METRO_BEFORE;
-	/** The day leave is worked out to (the day the person is added). */
-	get today(): string {
-		return todayInIndia();
-	}
+	/** The ages for work, by the law's dates, and India's day: read when the form is opened. */
+	private readonly dayRules = injectQuery(() => ({
+		queryKey: PAYROLL_KEYS.employeeDayRules,
+		queryFn: () => firstValueFrom(this.dateRules.employeeDayRules()),
+		enabled: this.formOpened(),
+	}));
+	/** The day leave is worked out to (the day the person is added). A read that fails leaves this computer's day. */
+	readonly today = computed(() => this.dayRules.data()?.today ?? todayInIndia());
+	/** What the person's days say about one another, for the boxes of this form: the API's check goes by the same. */
+	readonly near = computed(() => employeeDays(this.formDays(), this.ages(), this.today()));
+	private readonly ages = computed(() => this.dayRules.data() ?? { youngest: [], adult: [], own: null });
+	private readonly formDays = computed(() => {
+		const { joinedOn, leftOn, dateOfBirth } = this.form();
+		return { joinedOn, leftOn: leftOn ?? null, dateOfBirth: dateOfBirth ?? null };
+	});
+	/** The adult age in the law, for somebody who joins before it. */
+	readonly adolescentUnder = computed(() => adolescentUnder(this.formDays(), this.ages()));
+	/** A joining day set now, with no birth date to check an age by. */
+	readonly ageUnknown = computed(() => {
+		const { joinedOn, dateOfBirth } = this.formDays();
+		return !!joinedOn && !dateOfBirth && joinedOn !== this.editing()?.joinedOn && !!this.ages().youngest.length;
+	});
+	/** The day this year's regime was chosen on, as saved. */
+	readonly savedChoice = computed(
+		() => this.editing()?.taxDeclarations.find((d) => d.year === this.taxYear)?.chosenOn ?? null,
+	);
 	/** TX3: section 126's rows, each group's proof and "Counts" spanning its rows. */
 	readonly healthRows = [
 		{ key: 'health_self', field: 's80dINR', group: 'self', proof: 's80d', groupStart: true, rows: 3 },
@@ -664,8 +693,9 @@ export class EmployeesPage {
 		this.form.update((f) => ({ ...f, ...fields }));
 	}
 
+	/** A head typed by hand: the yearly CTC on file no longer gives these heads, so it is let go. */
 	patchStructure(head: (typeof STRUCTURE_HEADS)[number], value: number): void {
-		this.form.update((f) => ({ ...f, structure: { ...f.structure, [head]: value } }));
+		this.form.update((f) => ({ ...f, structure: { ...f.structure, [head]: value }, ctcYearINR: null }));
 	}
 
 	/** The structure picked in Apply a structure, and whether it is built from the yearly CTC. */
@@ -676,7 +706,8 @@ export class EmployeesPage {
 	 * S4, SR1: fill the structure from a template on the amount typed. A structure built from the month's gross splits
 	 * the monthly pay typed. One built from the yearly CTC splits the CTC typed with the employer's PF, ESI and gratuity
 	 * inside it, for the person's own PF and ESI ticks, as Salary structures shows it and a revision works it; the
-	 * person then keeps the structure and the CTC, and a CTC the heads do not fit in is refused.
+	 * person then keeps the structure and the CTC, and a CTC the heads do not fit in is refused. A split of the month's
+	 * gross ends a CTC on file.
 	 */
 	async applyTemplate(): Promise<void> {
 		const template = this.template();
@@ -698,7 +729,7 @@ export class EmployeesPage {
 			this.form.update((f) => ({
 				...f,
 				structure: { ...f.structure, ...preview.structure },
-				...(ctc ? { templateId: template.id, ctcYearINR: this.templatePay() } : {}),
+				...(ctc ? { templateId: template.id, ctcYearINR: this.templatePay() } : { ctcYearINR: null }),
 			}));
 		} catch (error) {
 			this.notifier.showError(payrollRefusal(error, this.transloco));
@@ -713,7 +744,7 @@ export class EmployeesPage {
 	 */
 	readonly openingRows = computed(() => {
 		const f = this.form();
-		const today = todayInIndia();
+		const today = this.today();
 		const state = this.locations.data()?.find((l) => l.id === f.locationId)?.stateCode;
 		const version = inForce(this.rules.data() ?? [], today);
 		const types = (version?.states?.find((st) => st.stateCode === state)?.leaveTypes ?? []).filter((t) => t.active);

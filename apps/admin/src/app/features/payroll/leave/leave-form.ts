@@ -245,17 +245,19 @@ export class LeaveForm {
 	readonly check = computed(() => {
 		const type = this.type();
 		const cal = this.cal.data();
-		return type && cal ? checkOf(type, this.picks(), cal) : null;
+		const open = this.data()?.open;
+		return type && cal && open ? checkOf(type, this.picks(), cal, open) : null;
 	});
 	readonly cells = computed<PickCell[][]>(() => {
 		this.words();
-		const cal = this.data() ? this.cal.data() : null;
+		const data = this.data();
+		const cal = this.cal.data();
 		const month = this.month();
 		const weeks = monthWeeks(month);
-		if (!cal) return weeks.map((w) => w.map((day) => this.blankCell(day, month)));
+		if (!data || !cal) return weeks.map((w) => w.map((day) => this.blankCell(day, month)));
 		const p = {
 			frame: frameOf(cal, istMinutes(this.now())),
-			facts: factsOf(cal),
+			facts: factsOf(cal, data.open),
 			earliest: this.check()?.earliest ?? null,
 		};
 		const skipped = new Set(this.check()?.skipped ?? []);

@@ -4,6 +4,7 @@ import type { YearCloseRecord } from '@saha-textile/core-domain';
 import { DateFactsReader } from '../src/date-rules/date-facts';
 import { DateRecords } from '../src/date-rules/date-records';
 import { DateRulesService } from '../src/date-rules/date-rules.service';
+import { AttendanceDateRecords } from '../src/date-rules/records-attendance';
 import { BooksDateRecords } from '../src/date-rules/records-books';
 import { BusinessDateRecords } from '../src/date-rules/records-business';
 import { GiftCardDateRecords } from '../src/date-rules/records-gift-cards';
@@ -11,8 +12,10 @@ import { MoneyDateRecords } from '../src/date-rules/records-money';
 import { OrderPaperDateRecords } from '../src/date-rules/records-order-papers';
 import { OrderDateRecords } from '../src/date-rules/records-orders';
 import { PayrollDateRecords } from '../src/date-rules/records-payroll';
+import { PeopleDateRecords } from '../src/date-rules/records-people';
 import { SaleEventDateRecords } from '../src/date-rules/records-sale-events';
 import { TransferDateRecords } from '../src/date-rules/records-transfers';
+import { ShopPlanDateRecords } from '../src/date-rules/records-shop-plans';
 
 /**
  * The API's own date check over books kept in memory, for the tests of a service that takes a day: the rule, its limits
@@ -68,6 +71,13 @@ export function dateRulesOver(
 			),
 			new TransferDateRecords({ get: async () => null }),
 			new GiftCardDateRecords(),
+			new PeopleDateRecords(
+				{ get: async () => null },
+				{ list: async () => [] },
+				{ workingAges: async () => ({ youngest: [], adult: [], own: null }) },
+			),
+			new AttendanceDateRecords(),
+			new ShopPlanDateRecords(),
 		),
 		{ of: () => ({ locate: async () => undefined, missing: () => 'That record does not exist' }) } as never,
 		{

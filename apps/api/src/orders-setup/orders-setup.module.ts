@@ -27,7 +27,7 @@ import { ZonesService } from './zones.service';
 @Module({
 	// AccountsTemplatesModule: document numbers read GST's financial year from the rule set RS-YEARS.
 	// GstModule: a GST voucher is counted by the registration its place falls under (`GstLocations`).
-	// DateRulesModule: the days of the agreement a business's set-offs stand on.
+	// DateRulesModule: the days of a coupon, of a zone's rules and of the agreement a business's set-offs stand on.
 	imports: [AuthModule, DocumentsModule, AccountsTemplatesModule, GstModule, DateRulesModule],
 	controllers: [
 		AdminCouponsController,

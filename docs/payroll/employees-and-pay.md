@@ -11,6 +11,7 @@ source_of_truth:
     - packages/core-domain/src/payroll/payroll-statutory.ts
     - packages/core-domain/src/payroll/payroll-rules.ts
     - packages/core-domain/src/payroll/opening-pay.ts
+    - packages/core-domain/src/payroll/employee-days.ts
     - packages/core-domain/src/ports/payroll.repository.ts
     - packages/adapters-db-mongo/src/repositories/payroll.repository.ts
     - apps/api/src/config/app-config.ts
@@ -24,6 +25,8 @@ source_of_truth:
     - apps/api/src/payroll/salary-revisions.ts
     - apps/api/src/payroll/increments.ts
     - apps/api/src/payroll/payroll-advances.service.ts
+    - apps/api/src/date-rules/records-people.ts
+    - apps/api/src/date-rules/person-days.ts
     - apps/admin/src/app/features/payroll/employees-page.html
     - apps/admin/src/app/features/payroll/employees-page.ts
     - apps/admin/src/app/features/payroll/opening-pay-table.html
@@ -66,6 +69,23 @@ Rules of the record:
 - **A login is one person's.** The form's **Login** list holds every admin account by name and email (`GET /admin/payroll/employees/logins`, `payroll.edit`, so the person who keeps the employees needs no right to open Users). An account linked to another employee is shown with that person's name and cannot be picked. The save refuses a login another employee has with `employee_login_taken` (409); two saves at the same moment are decided by the unique key on the login, listed in `packages/adapters-db-mongo/src/once-per.ts` and built by release step `0069-employee-login-key`. Without a login the person cannot use My attendance, and the form says so under the list; it also says so of a login that is switched off, and of one that does not hold `attendance.use`. A person taken on again has a new record: the login is first taken off the old one.
 - **Linking is logged, and unlinking loses nothing.** Each change of the login writes `payroll.employee.login` to the audit log with the login before and after. Attendance, leave and pay are kept by the employee, never by the login. Users shows the employee a login is linked to, read only, to a reader with `payroll.edit`.
 - **A person is never deleted.** A leaving day ends the roll; the record, its runs and its letters stay.
+
+### A person's days
+
+Each day of the form is picked in the calendar, which offers only the days that can be. The save judges the same days again by the same rules, whoever sends it, and refuses one with the days that would work. A day the save leaves as it was is never refused.
+
+| Day                 | Limits                                                                                                                                                                  |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Joined on           | Not before the birth, not after the leaving day, the first pay change or the first advance, and not below the youngest working age. It may lie ahead as far as plans go |
+| Left on             | From the joining day. It may lie ahead as far as plans go, for a notice                                                                                                 |
+| Date of birth       | Not after today or the joining day, and early enough for the youngest working age on that day                                                                           |
+| Regime chosen on    | Up to today, and not after the declaration's financial year                                                                                                             |
+| Opening leave as of | Up to today                                                                                                                                                             |
+
+- **The youngest working age** is the law's on the joining day (`RS-LABOUR`, `youngest_working_age`), or the company's own where Settings › Date rules names a higher one. Both ages come with the law's dates from `GET /admin/payroll/employees/day-rules`, so a joining is judged by the law of its own day. The birth date itself is never sent to ask: the form works its limits with the server's own function (`employeeDays`).
+- **An adolescent** (the youngest age reached, `adolescent_age_upto` not yet) may join: the form says that the rules for adolescents apply. The software doesn't check their hours.
+- **Without a date of birth** the age can't be checked, and the form says so for a new joining day.
+- **An approximate joining day** isn't held back by an advance given before it.
 
 ### Pay from before the books start
 
@@ -136,7 +156,17 @@ On the employee form, **Apply a structure** takes a structure and an amount, and
 - **A structure built from the month's gross** takes the **Monthly pay** and splits it by the structure's lines.
 - **A structure built from the yearly CTC** takes the **Yearly CTC**. The month's CTC is split with the employer's PF, ESI and gratuity inside it, for the person's own **PF** and **ESI** ticks and never for a scheme switched off in Settings › Features: the same heads Salary structures shows for the structure and a revision to a new CTC gives. The person keeps the structure and the CTC (`templateId`, `ctcYearINR`) when the form is saved. A CTC the other heads and the employer's share do not fit in is refused on the form, and the heads stay as they were.
 
-A person's salary is then changed by a revision, which keeps the old salary.
+### When the form may change the pay
+
+| The person has                                                    | The six heads on the employee form                                                                      |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| A first salary only, whatever was paid on it                      | Can be typed. The new pay counts from the next run prepared; nothing is worked again for earlier months |
+| A pay change that no approved month has reached                   | Can be typed. The change itself takes the new heads (`salaryHistory`), from the day it already has      |
+| A pay change that an approved, posted or paid month was worked on | Locked, with a link to **Revise pay**, which asks for the day and the reason                            |
+
+A pay typed over after a month was worked on it would count from the change's own day, and the next payslip would pay the difference for the months already paid. The list says it with each person (`payByRevision`), and `PUT /employees/:id` refuses such a change with `employee_pay_by_revision`, whoever sends it. The other boxes of the form stay open.
+
+A yearly CTC typed earlier is dropped when the heads are typed over without a new one, since it no longer describes them. A draft run that holds the person is out of date after such a change, and asks to be prepared again before it is approved.
 
 ## Revising pay
 
@@ -157,6 +187,15 @@ The heads then re-split under the CTC by the person's structure: the CTC structu
 
 After the figures appear any head can be typed over (`typed`). With **Keep the CTC fixed while heads are typed over** ticked (`lockCtc`), the rest moves to keep the total; otherwise the CTC follows the heads.
 
+### The first day of the new pay
+
+**From** is picked in the calendar, which opens on the first day of next month by the API's clock. It takes the days the API takes (`payChange.from`):
+
+- from the day after the person's last revision, or after their joining day when there is none (`revision_not_after_last`);
+- to their leaving day, when they have one (`revision_after_leaving`), and never further ahead than the planning horizon of Settings › Date rules (`date_beyond_horizon`).
+
+A day in a month already paid is taken; its difference is [arrears](#arrears).
+
 ### The breakup and its checks
 
 `POST /admin/payroll/employees/:id/revision/preview` returns the breakup before anything is saved: each head now and new with its change, the gross, the employer's share, the CTC, the take-home (a 30-day month's net by the rules in force), the change in percent, the arrears, and the checks.
@@ -175,7 +214,7 @@ The minimum wage is the newest of the State's notifications dated on or before t
 
 `POST /admin/payroll/employees/:id/revision` works the revision out again and then, in order:
 
-1. Refuses a blocking check with `revision_<code>`, for example `revision_decrease_needs_agreement`.
+1. Refuses a day the pay can't start on ([the first day of the new pay](#the-first-day-of-the-new-pay)), then a blocking check with `revision_<code>`, for example `revision_decrease_needs_agreement`.
 2. Refuses with `revision_arrears_choice_needed` when an extra working day would be topped up and no arrears choice was sent ([extra-day arrears](#extra-days-in-a-rise-dated-back)).
 3. Starts the person's salary history, when they have none, with the salary they joined on.
 4. Appends the new version (`from`, `structure`, `ctcYearINR`, `reason`, `decrease`, who accepted it and when, the month its arrears go with) and makes it the person's salary.
@@ -214,7 +253,7 @@ A top-up is the day's figure at the salary in force less what the day paid and a
 
 Payroll › Increments revises many people from one day for one reason.
 
-1. Filter the people by **Location**, **Department** and **Joined before**, and set **From** and **Why**.
+1. Filter the people by **Location**, **Department** and **Joined before**, and set **From** (1 April of the next financial year unless another day is picked, no further ahead than the planning horizon) and **Why**.
 2. Pick how the cycle raises pay: **By rating** (a percentage per rating band), **Everyone the same %**, or **Everyone the same amount** (a month). A row's percentage can be typed over.
 3. Read each row: the CTC a year now and new, the change a month and its checks. A row with a blocking check stays unselected, as does a person whose last revision is on or after the cycle's day. The page totals the cycle's cost a year for the rows selected.
 4. Press **Accept** for the rows selected.
@@ -331,12 +370,14 @@ The overpayment routes are in the table above.
 | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `employee_not_found` (404)                                                                    | No such employee                                                                                                  |
 | `employee_changed` (409)                                                                      | Someone saved the employee since it was read                                                                      |
+| `employee_pay_by_revision`                                                                    | A month (named) is approved on the person's latest pay change: only **Revise pay** changes the pay                |
 | `employee_state_unknown`                                                                      | The work location is not listed and the person has no State kept                                                  |
 | `payroll_pii_key_missing`                                                                     | Aadhaar or a bank account was sent and the server has no payroll key                                              |
 | `pan_shape`, `aadhaar_shape`                                                                  | The number has the wrong shape                                                                                    |
 | `salary_template_not_found` (404), `salary_template_changed` (409)                            | The structure is gone, or was saved by someone else                                                               |
 | `structure_head_twice`, `structure_rest_twice`, `structure_over_100`                          | The structure's lines break a rule                                                                                |
 | `revision_not_after_last`, `revision_rest_below_zero`, `revision_decrease_needs_agreement`    | A blocking check of the revision                                                                                  |
+| `revision_after_leaving`, `date_beyond_horizon`                                               | The new pay starts after the person's leaving day, or further ahead than the planning horizon                     |
 | `revision_arrears_choice_needed`                                                              | An extra day would be topped up and no choice was sent                                                            |
 | `revision_letter_not_found` (404)                                                             | No revision is saved from that day                                                                                |
 | `increment_rating_twice`                                                                      | A plan names a rating twice                                                                                       |

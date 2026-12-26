@@ -184,7 +184,7 @@ The run page shows the four statuses as one path. Its buttons follow the status.
 | Step                  | Button (who sees it)                                           | Refused when                                                                                                                                                                                                                                                           |
 | --------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `draft` → `approved`  | **Approve** (`payroll.approve`)                                | Not a draft, the person lacks `payroll.approve` (`payroll_approver_only`), a State set is missing, someone is paid beyond their employment, a payslip has a blocking check, the draft is out of date, the commission changed, an advance recovery is above what is due |
-| `approved` → `posted` | **Post** (`payroll.post`)                                      | Not approved; the books lack a ledger the journal needs (`books_not_set_up`)                                                                                                                                                                                           |
+| `approved` → `posted` | **Post** (`payroll.post`)                                      | Not approved; the month's last day hasn't come in India (`payroll_month_not_over`), since the entry carries that day; the books lack a ledger the journal needs (`books_not_set_up`)                                                                                   |
 | `posted` → `paid`     | **Mark paid**, with **Paid from** and the day (`payroll.post`) | Not posted; no ledger or day sent (`payroll_bank_needed`)                                                                                                                                                                                                              |
 
 Every step is `POST /admin/payroll/runs/:month/step` with `to` and the run's `version`. A step out of order is refused with `payroll_wrong_step`; a run saved by someone else since it was read with `payroll_run_changed` (409).
@@ -204,7 +204,7 @@ It then approves, posts and, on Yes, keeps the figures.
 
 - A head typed for the days paid is scaled to a whole month.
 - Lines added as **Every month** (taxable or exempt earnings) are added to the Other allowance. One-off lines are never carried.
-- The result is saved as a revision by heads from the first day of the next month, with the reason "Kept from the payslip of" and the month; the old salary is kept as a dated version.
+- The result is saved as a revision by heads from the first day of the next month, with the reason "Kept from the payslip of" and the month; the old salary is kept as a dated version. Somebody who leaves before that day is refused (`revision_after_leaving`).
 - An advance recovery typed becomes the monthly recovery.
 
 A person refused keeps the refusal on their result and the others go on. A draft is refused with `payroll_run_not_published`.
@@ -282,6 +282,8 @@ A payment voucher on the day paid, narration "Salaries paid for" and the month, 
 The ledger paid from must be a bank or overdraft account or cash in hand, found by the role its group plays; any other ledger is refused with `pay_from_cash_or_bank`. The day paid is one from the first of the pay month (`date_before_event`; pay can go out before the month is over) to today in India (`paid_in_future`), and somebody without the Post vouchers permission (`accounts.post`) may date it back only as many days as the date rules give staff, and the refusal (`date_past_role_limit`) names who may enter an older one. All of it is checked before anything is posted. The page offers the bank and cash ledgers.
 
 Salaries paid in cash leave a cash box at a location the person paying works at (`location_out_of_scope`). Each person's net pay counts with their other cash of the day: when someone passes the income-tax limit the page asks once what the payment is, for everyone above it, and each payslip's row keeps the answer ([Cash paid to one person](../accounts/cash.md#cash-paid-to-one-person)).
+
+When the month of the day paid is locked or closed for staff, the page asks "Book it on" the first open day (`bookOn` of `PayrollStep`): the run keeps the day the salaries left, and only the voucher carries the day booked, with the true day in its narration. With a no, nothing is posted. An advance given or paid back and a statutory challan are asked about in the same way.
 
 In the same transaction every payslip takes its number from the payslip series (`PS/26-27/000124`, Settings › Document numbering), in the financial year of the day paid. A payslip that has a number keeps it, so a reprint carries the same one.
 

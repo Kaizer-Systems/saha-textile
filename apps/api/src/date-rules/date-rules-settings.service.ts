@@ -8,7 +8,9 @@ import {
 	type DateRulesView,
 	DateRulesSettings,
 	type DateRulesWrite,
+	type EmployeeDayRules,
 	type TaxRuleEntry,
+	type WorkingAge,
 } from '@saha-textile/contracts';
 import {
 	addDays,
@@ -98,6 +100,20 @@ export class DateRulesSettingsService {
 				})),
 			),
 			updatedByName: (updatedBy && (await adminNames(this.admins, [updatedBy])).get(updatedBy)) || null,
+		};
+	}
+
+	/** The ages for work on every joining day the law's data knows, with the company's own youngest age. */
+	async workingAges(): Promise<Omit<EmployeeDayRules, 'today'>> {
+		const entries = await this.templates.ruleSetEntries('RS-LABOUR');
+		const ages = (key: string): WorkingAge[] =>
+			entries.flatMap((entry) =>
+				entry.key === key && entry.count ? [{ from: entry.from, to: entry.to, years: entry.count.value }] : [],
+			);
+		return {
+			youngest: ages('youngest_working_age'),
+			adult: ages('adolescent_age_upto'),
+			own: (await this.settings.get()).youngestAge,
 		};
 	}
 

@@ -6,7 +6,11 @@ import {
 	type PurchaseStep,
 	gstinProblem,
 } from '@saha-textile/contracts';
-import type { InventorySettingsRepository, LocationRepository } from '@saha-textile/core-domain';
+import {
+	type InventorySettingsRepository,
+	type LocationRepository,
+	StaleVersionError,
+} from '@saha-textile/core-domain';
 
 import { INVENTORY_SETTINGS_REPOSITORY, LOCATION_REPOSITORY } from '../infra/tokens';
 import { PurchasingSupport, STEP_PERMISSION, gstinRefusal, notAllowed, refuse } from './purchasing-support';
@@ -34,6 +38,9 @@ const STEP_NAMES: Record<PurchaseStep, string> = {
 	payment: 'record payment',
 };
 const STEPS: readonly PurchaseStep[] = ['draft', 'check', 'post', 'payment'];
+
+/** The company's own number of days, or the rule data's when it set none. */
+const countDays = (days: number | undefined): string => (days === undefined ? "the rules' own number" : `${days}`);
 
 /**
  * Settings › Purchases and stock (x02). Only `setting.edit` holders change it (the super admin:
@@ -65,6 +72,7 @@ export class InventorySettingsService {
 	 * Save x02. Who may do each purchase-entry step (P1) and the books-closed date (P9, "set by
 	 * the owner") are the super admin's alone: anyone else with `setting.edit` may change the
 	 * other figures, and a change to those two from them is refused and audited as an attempt.
+	 * A page read before someone else's save is refused first: its older figures are nobody's attempt.
 	 */
 	async update(
 		body: InventorySettingsWrite,
@@ -72,6 +80,14 @@ export class InventorySettingsService {
 		options: { superAdmin?: boolean } = {},
 	): Promise<InventorySettings> {
 		const before = await this.settings.get();
+		if (body.expectedUpdatedAt !== before.updatedAt)
+			throw await this.support.staleConflict(
+				new StaleVersionError('inventory_settings', 'inventory', {
+					version: 0,
+					updatedAt: before.updatedAt ?? '',
+					updatedBy: before.updatedBy,
+				}),
+			);
 		const stepsChanged =
 			JSON.stringify(InventorySettings.shape.stepRules.parse(body.stepRules)) !==
 			JSON.stringify(before.stepRules);
@@ -131,7 +147,7 @@ export class InventorySettingsService {
 		// The year-end count's distance is changed on Settings › Date rules: unless this save names it, it stays as stored,
 		// so the two pages saved at one moment never undo each other.
 		const { yearEndCount: _kept, ...own } = next;
-		await this.settings.save(body.yearEndCount ? next : own);
+		await this.support.guardStale(() => this.settings.save(body.yearEndCount ? next : own, body.expectedUpdatedAt));
 
 		const name = await this.support.nameOf(actor);
 		const changes: string[] = [];
@@ -159,6 +175,13 @@ export class InventorySettingsService {
 			changes.push(
 				`the default deliver-to from ${placeName(before.defaultDeliverToLocationId)} to ${placeName(next.defaultDeliverToLocationId)}`,
 			);
+		const [countBefore, countNext] = [before.yearEndCount, next.yearEndCount];
+		if (countBefore?.rollDays !== countNext?.rollDays)
+			changes.push(
+				`the most days between the year-end count and the year's last day from ${countDays(countBefore?.rollDays)} to ${countDays(countNext?.rollDays)}`,
+			);
+		if (!!countBefore?.cycleCounts !== !!countNext?.cycleCounts)
+			changes.push(`"cycle counts settle the year-end stock" ${countNext?.cycleCounts ? 'on' : 'off'}`);
 		if (JSON.stringify(before.business) !== JSON.stringify(next.business))
 			changes.push("the shop's name, GSTIN or address on documents");
 		if (changes.length) {

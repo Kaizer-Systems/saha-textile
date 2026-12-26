@@ -270,6 +270,7 @@ export class PurchaseSettings {
 			defaultDeliverToLocationId: data.defaultDeliverToLocationId,
 			// Shop details move to their own page (revision 3); this page passes them through unchanged.
 			business: data.business,
+			expectedUpdatedAt: data.updatedAt,
 		});
 		this.typed.set({
 			priceChangeWarnPct: String(data.priceChangeWarnPct),

@@ -136,12 +136,14 @@
 					>
 						{{ 'rev_from' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						type="date"
-						id="rev_from"
-						[ngModel]="from()"
-						(ngModelChange)="from.set($event)"
+					<app-date-box
+						boxId="rev_from"
+						field="payChange.from"
+						[about]="employee()?.id"
+						[required]="true"
+						[value]="from()"
+						(valueChange)="from.set($event)"
+						#fromBox
 					/>
 				</div>
 				<div class="col-12">

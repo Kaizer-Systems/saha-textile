@@ -1,6 +1,12 @@
 import { Body, Controller, Get, Header, Put, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { DateBoundsQuery, DateBoundsView, DateRulesView, DateRulesWrite } from '@saha-textile/contracts';
+import {
+	DateBoundsQuery,
+	DateBoundsView,
+	DateRulesView,
+	DateRulesWrite,
+	EmployeeDayRules,
+} from '@saha-textile/contracts';
 import type { PlaceReach } from '@saha-textile/core-domain';
 
 import { Principal } from '../auth/ownership';
@@ -11,6 +17,7 @@ import { NotPlaceBound, Reach, WithinReach } from '../locations/place.decorator'
 import { API_TAGS } from '../openapi-tags';
 import { DateRulesSettingsService } from './date-rules-settings.service';
 import { DateRulesService } from './date-rules.service';
+import { PeopleDateRecords } from './records-people';
 
 /**
  * The days a date may hold, for the calendar that is about to show them. One route for every date field: each names the
@@ -63,5 +70,23 @@ export class DateRulesSettingsController {
 		@Principal() principal: AuthenticatedPrincipal,
 	): Promise<DateRulesView> {
 		return this.settings.save(body, principal.userId);
+	}
+}
+
+/** The ages for work, by the law's own dates: what the employee form judges a joining day and a birth date by. */
+@ApiTags(API_TAGS.payroll)
+@Audience('admin')
+@NotPlaceBound('the ages for work hold for the whole company; payroll keeps its people without a place')
+@Controller('admin/payroll/employees/day-rules')
+export class EmployeeDayRulesController {
+	constructor(private readonly people: PeopleDateRecords) {}
+
+	@Get()
+	@RequirePermissions('payroll.edit')
+	@Header('Cache-Control', 'no-store')
+	@Returns(EmployeeDayRules)
+	@ApiOperation({ operationId: 'payrollEmployeeDayRules', summary: 'The ages for work, and India’s day' })
+	get(): Promise<EmployeeDayRules> {
+		return this.people.dayRules();
 	}
 }

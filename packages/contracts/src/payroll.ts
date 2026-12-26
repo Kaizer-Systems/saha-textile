@@ -195,6 +195,24 @@ export const PersonShift = z
 	.refine((s) => s.start !== s.end, { message: 'shift_ends_before_start' });
 export type PersonShift = z.infer<typeof PersonShift>;
 
+/** An age for work, in full years, on the joining days the law set it for. */
+export const WorkingAge = z.object({ from: IsoDate, to: IsoDate.nullable(), years: z.number().int() });
+export type WorkingAge = z.infer<typeof WorkingAge>;
+
+/**
+ * `GET /admin/payroll/employees/day-rules`: what the employee form judges a joining day and a birth date by. The ages
+ * come from the dated labour data; `own` is the company's youngest age (Settings › Date rules), never below the law's.
+ */
+export const EmployeeDayRules = z.object({
+	/** India's day, by the API's clock. */
+	today: IsoDate,
+	youngest: z.array(WorkingAge),
+	/** From the youngest age to this one a person is an adolescent, whose own rules apply. */
+	adult: z.array(WorkingAge),
+	own: z.number().int().nullable(),
+});
+export type EmployeeDayRules = z.infer<typeof EmployeeDayRules>;
+
 export const EmployeeWrite = z.object({
 	name: z.string().trim().min(2).max(120),
 	code: z.string().trim().max(20).default(''),
@@ -321,7 +339,11 @@ export const Employee = EmployeeWrite.extend({
 export type Employee = z.infer<typeof Employee>;
 
 /** An employee as the screens show them: the personal numbers masked unless the person may see them whole. */
-export const EmployeeView = Employee.extend({ masked: z.boolean() });
+export const EmployeeView = Employee.extend({
+	masked: z.boolean(),
+	/** An approved month has used their latest pay change: only another revision changes the pay, never the form. */
+	payByRevision: z.boolean().optional(),
+});
 export type EmployeeView = z.infer<typeof EmployeeView>;
 
 export const EmployeeEdit = EmployeeWrite.extend({ version: z.number().int().nonnegative() });
@@ -456,6 +478,8 @@ export const OverpaymentSettle = z
 		/** The bank or cash ledger the money came into; only when collected. */
 		ledgerId: Id.nullable().default(null),
 		reason: z.string().trim().min(3).max(300),
+		/** The first open day the person accepted, when the day's own month is shut for the entry (the late-document rule). */
+		bookOn: IsoDate.nullable().optional(),
 		version: z.number().int().nonnegative(),
 	})
 	.refine((w) => (w.how === 'collected') === !!w.ledgerId, { message: 'overpayment_ledger', path: ['ledgerId'] });
@@ -600,6 +624,8 @@ export const AttendanceMonthGrid = z.object({
 	 * month whose last day has not passed cannot be locked yet.
 	 */
 	today: IsoDate.optional(),
+	/** The oldest day whoever reads it may change (Settings › Date rules); null where nothing limits them. */
+	changeFrom: IsoDate.nullable(),
 	/**
 	 * Payfix (T A, bug 6): the lock is for the whole company's month, so the grid says what still holds it at every
 	 * location: days with no answer (past, and still to come), changes waiting and incomplete days. The name is blank
@@ -1061,6 +1087,8 @@ export const PayrollStep = z.object({
 	paidOn: IsoDate.nullable().default(null),
 	/** Paid in cash above the day's limit for someone: the answer for everyone above it (audit A-70). */
 	cashOverLimit: CashOverLimitPick.nullable().optional(),
+	/** The first open day the person accepted, when the day's own month is shut for the entry (the late-document rule). */
+	bookOn: IsoDate.nullable().optional(),
 	version: z.number().int().nonnegative(),
 });
 export type PayrollStep = z.infer<typeof PayrollStep>;
@@ -1742,6 +1770,8 @@ export const StatutoryPaymentWrite = z
 		paidFromLedgerId: Id,
 		interestINR: z.number().finite().nonnegative().max(10_000_000).default(0),
 		damagesINR: z.number().finite().nonnegative().max(10_000_000).default(0),
+		/** The first open day the person accepted, when the day's own month is shut for the entry (the late-document rule). */
+		bookOn: IsoDate.nullable().optional(),
 		/** Professional tax and the welfare fund: the State paid. */
 		stateCode: z
 			.string()
@@ -1852,6 +1882,8 @@ export const AdvanceGive = z.object({
 	note: z.string().trim().max(200).default(''),
 	/** Given in cash above the day's limit to one person: the answer (audit A-70). */
 	cashOverLimit: CashOverLimitPick.nullable().optional(),
+	/** The first open day the person accepted, when the day's own month is shut for the entry (the late-document rule). */
+	bookOn: IsoDate.nullable().optional(),
 	version: z.number().int().nonnegative(),
 });
 export type AdvanceGive = z.infer<typeof AdvanceGive>;
@@ -2142,6 +2174,8 @@ export const PenaltyMonthView = z.object({
 	month: YearMonth,
 	locationId: Id,
 	lockedAt: IsoDateTime.nullable(),
+	/** The last month a penalty may be added to by hand (date rules). */
+	addUntil: YearMonth.nullable(),
 	leaveTypes: z.array(z.object({ key: z.string(), name: z.string() })),
 	people: z.array(
 		z.object({

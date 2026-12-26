@@ -33,6 +33,9 @@ export interface DateNeighbours {
 	start?: string | null;
 	/** This date is the start of a range that ends here. */
 	end?: string | null;
+	/** Limits of the area's own, each with its reason (the youngest age on the joining day). */
+	first?: readonly DateLimit[];
+	last?: readonly DateLimit[];
 }
 
 /** The days that would work nearest to the one sent (null at an end: no limit there), or why no day does. */
@@ -82,8 +85,16 @@ export function neighbourLimits(
 		];
 	};
 	return {
-		first: [...things(around.follows, 'first', 'before_event'), ...end(around.start, 'first', 'before_start')],
-		last: [...things(around.precedes, 'last', 'after_event'), ...end(around.end, 'last', 'after_end')],
+		first: [
+			...things(around.follows, 'first', 'before_event'),
+			...end(around.start, 'first', 'before_start'),
+			...(around.first ?? []),
+		],
+		last: [
+			...things(around.precedes, 'last', 'after_event'),
+			...end(around.end, 'last', 'after_end'),
+			...(around.last ?? []),
+		],
 	};
 }
 

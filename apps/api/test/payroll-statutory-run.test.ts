@@ -197,8 +197,8 @@ describe('the welfare fund and gratuity in the run (S2)', () => {
 		const { service, runStore } = build({ attendance: [locked('2026-12', 31)] });
 		await service.prepare('2026-12', now);
 		await service.step('2026-12', step('approved', 0), ca);
-		await service.step('2026-12', step('posted', 1), ca);
-		// Marked paid on the day itself: a day after today is refused.
+		// Posted on the month's last day and marked paid on the day itself: neither carries a day to come.
+		await service.step('2026-12', step('posted', 1), ca, new Date('2026-12-31T06:00:00.000Z'));
 		const paidDay = new Date('2027-01-01T06:00:00.000Z');
 		await service.step('2026-12', step('paid', 2, { bankLedgerId: 'led_hdfc', paidOn: '2027-01-01' }), ca, paidDay);
 		expect(runStore.get('2026-12')).toMatchObject({ status: 'paid', paidOn: '2027-01-01' });

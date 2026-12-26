@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { AuthModule } from '../auth/auth.module';
 import { CatalogModule } from '../catalog/catalog.module';
+import { DateRulesModule } from '../date-rules/date-rules.module';
 import { ContactMessagesService } from './contact-messages.service';
 import { InboxService } from './inbox.service';
 import { MailboxBookkeeping } from './mailbox-support';
@@ -18,7 +19,8 @@ import { UndoSendDispatcher } from './undo-send.dispatcher';
  * mailboxes; § page headings, deep trails and Gmail on Google Cloud).
  */
 @Module({
-	imports: [AuthModule, CatalogModule],
+	// DateRulesModule: the days of an automatic reply.
+	imports: [AuthModule, CatalogModule, DateRulesModule],
 	controllers: [AdminMailboxesController, AdminInboxController, ContactMessagesController],
 	providers: [
 		MailboxBookkeeping,

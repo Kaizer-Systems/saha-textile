@@ -95,15 +95,16 @@ export const DateEvent = z.enum([
 	'taken',
 	/** The day a written agreement was signed. */
 	'agreementSigned',
-	/** The first day of the month a salary is for. */
+	/** The first and the last day of the month a salary is for. */
 	'payMonth',
+	'payMonthEnd',
 	/** The first day of the year a bonus is for. */
 	'bonusYear',
 	/** The first and the last day a statutory return covers. */
 	'returnStart',
 	'returnEnd',
 	'joining',
-	/** The day the oldest staff advance still owed was given. */
+	/** The day the oldest staff advance still owed was given; for a joining day, the first one given. */
 	'advance',
 	/** The tax invoice an e-invoice or an e-way bill is for. */
 	'invoice',
@@ -117,6 +118,15 @@ export const DateEvent = z.enum([
 	'ewb_made',
 	/** The validity an e-way bill has now runs out: an extension goes past it. */
 	'ewb_over',
+	/** The birth date and the leaving day of an employee, and the day their first pay change starts. */
+	'birth',
+	'leaving',
+	'payChange',
+	/** The first day a new pay change can start: the day after the last one, or after the joining where there is none. */
+	'afterPayChange',
+	'afterJoining',
+	/** The last day of the financial year an income-tax regime was chosen for. */
+	'taxYearEnd',
 ]);
 export type DateEvent = z.infer<typeof DateEvent>;
 
@@ -201,6 +211,65 @@ export const TRANSFER_DATE_FIELDS = [
 ] as const;
 /** A gift card set to go at a moment of its buyer's choosing, picked in the shop. */
 export const GIFT_CARD_DATE_FIELDS = ['giftCard.sendAt'] as const;
+/** Facts about a person on the payroll, and the day their opening leave was counted on. */
+export const EMPLOYEE_DATE_FIELDS = [
+	'employee.joinedOn',
+	'employee.leftOn',
+	'employee.dateOfBirth',
+	'employee.regimeChosenOn',
+	'employee.leaveAsOf',
+] as const;
+/** The day a pay change starts (one person's, or a cycle's for many), and the day that says who a cycle is for. */
+export const PAY_CHANGE_DATE_FIELDS = ['payChange.from', 'payChange.joinedBefore'] as const;
+/**
+ * A person's attendance: a past day they ask to have put right, one somebody else changes, leave asked for oneself and
+ * for another, and a day marked for a whole location (closed, or worked as an extra day). Their own calendars draw them.
+ * And a month of attendance as a whole: a penalty is added to it by hand, its sheet is saved, with the extra days worked.
+ */
+export const ATTENDANCE_DATE_FIELDS = [
+	'attendance.askedDay',
+	'attendance.changedDay',
+	'attendance.leaveDay',
+	'attendance.leaveDayFor',
+	'attendance.calendarDay',
+	'attendance.month',
+	'attendance.extraDay',
+] as const;
+/** When something of the shop runs: a coupon, a rule of a price zone, a banner, and the days a set is sold on. */
+export const SHOP_PLAN_DATE_FIELDS = [
+	'coupon.validFrom',
+	'coupon.validUntil',
+	'zoneRule.validFrom',
+	'zoneRule.validUntil',
+	'banner.startsAt',
+	'banner.endsAt',
+	'bundle.sellsFrom',
+	'bundle.sellsUntil',
+] as const;
+/**
+ * The pages of the shop: when a layout goes live and when it ends, and when a section or a picture of it shows. A draft
+ * may hold any day; they are judged when it goes live.
+ */
+export const PAGE_DATE_FIELDS = [
+	'pageSwitch.from',
+	'pageSwitch.until',
+	'pageSection.from',
+	'pageSection.until',
+] as const;
+/**
+ * What the office plans on its other screens: a blog post's own day, a share link's and an automatic reply's days, and
+ * the days of a country's hours for offer SMS. The Inbox's search looks around a day, and the hours can be tried on one.
+ */
+export const OFFICE_DATE_FIELDS = [
+	'blogPost.publishedAt',
+	'shareLink.expiresAt',
+	'vacation.startTime',
+	'vacation.endTime',
+	'inboxSearch.date',
+	'smsHours.from',
+	'smsHours.to',
+	'smsHours.tryDay',
+] as const;
 export const DATE_FIELD_IDS = [
 	...ORDER_DATE_FIELDS,
 	...SALE_EVENT_DATE_FIELDS,
@@ -211,6 +280,12 @@ export const DATE_FIELD_IDS = [
 	...ORDER_PAPER_DATE_FIELDS,
 	...TRANSFER_DATE_FIELDS,
 	...GIFT_CARD_DATE_FIELDS,
+	...EMPLOYEE_DATE_FIELDS,
+	...PAY_CHANGE_DATE_FIELDS,
+	...ATTENDANCE_DATE_FIELDS,
+	...SHOP_PLAN_DATE_FIELDS,
+	...PAGE_DATE_FIELDS,
+	...OFFICE_DATE_FIELDS,
 ] as const;
 export const DateFieldId = z.enum(DATE_FIELD_IDS);
 export type DateFieldId = z.infer<typeof DateFieldId>;

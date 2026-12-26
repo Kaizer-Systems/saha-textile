@@ -25,8 +25,10 @@ import {
 	shareOpenState,
 	websitePicture,
 } from '@saha-textile/core-domain';
+import { lastDayOf } from '@saha-textile/core-domain/days';
 
 import { AuthService } from '../auth/auth.service';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import {
 	ADMIN_USER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -82,6 +84,8 @@ export class MediaSharingService {
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository,
 		private readonly limits: AuthService,
 		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById'>,
+		/** Not optional where the app wires it. */
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'> | null = null,
 	) {}
 
 	/** The share popup (A35): the file's links, and its permanent address when it is public. */
@@ -117,8 +121,7 @@ export class MediaSharingService {
 			hasPassword: !!body.password,
 		});
 		if (refusal) throw refuse(refusal);
-		const expires = shareExpiresAt(body.expiry, now, body.expiresAt);
-		if (!expires.ok) throw refuse(expires.reason);
+		const expiresAt = await this.endOf(body, null, now);
 
 		const code = newShareCode();
 		const link: ShareLink = {
@@ -127,7 +130,7 @@ export class MediaSharingService {
 			codeHash: shareCodeHash(code),
 			codeEnd: code.slice(-4),
 			who: body.who,
-			expiresAt: expires.expiresAt,
+			expiresAt,
 			passwordHash: body.password ? await this.passwords.hashPassword(body.password) : null,
 			stoppedAt: null,
 			stoppedBecause: null,
@@ -158,12 +161,28 @@ export class MediaSharingService {
 			if (await this.links.stop(linkId, now.toISOString()))
 				await this.record(actor, 'media.share.stop', link.assetId, { linkId });
 		} else if (body.expiry) {
-			const expires = shareExpiresAt(body.expiry, now, body.expiresAt);
-			if (!expires.ok) throw refuse(expires.reason);
-			if (!(await this.links.setExpiry(linkId, expires.expiresAt))) throw refuse('link_stopped');
-			await this.record(actor, 'media.share.expiry', link.assetId, { linkId, expiresAt: expires.expiresAt });
+			const expiresAt = await this.endOf({ ...body, expiry: body.expiry }, link.expiresAt, now);
+			if (!(await this.links.setExpiry(linkId, expiresAt))) throw refuse('link_stopped');
+			await this.record(actor, 'media.share.expiry', link.assetId, { linkId, expiresAt });
 		}
 		return this.view((await this.links.findById(linkId)) ?? link, now);
+	}
+
+	/** When a link stops: after a length of time, with a picked day, or never. A day it already ends on may stay. */
+	private async endOf(
+		{ expiry, expiresAt }: Pick<ShareLinkCreate, 'expiry' | 'expiresAt'>,
+		saved: string | null,
+		now: Date,
+	): Promise<string | null> {
+		if (expiry === 'date' && expiresAt)
+			await this.dates?.check('shareLink.expiresAt', lastDayOf(expiresAt), {
+				person: null,
+				saved: saved && lastDayOf(saved),
+				now,
+			});
+		const end = shareExpiresAt(expiry, now, expiresAt);
+		if (!end.ok) throw refuse(end.reason);
+		return end.expiresAt;
 	}
 
 	/**

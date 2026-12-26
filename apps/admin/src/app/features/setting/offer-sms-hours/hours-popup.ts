@@ -1,7 +1,8 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChildren } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { smsHoursStart } from '@saha-textile/core-domain/date-rules';
 import { addDays } from '@saha-textile/core-domain/days';
 import { injectMutation, injectQuery, injectQueryClient, keepPreviousData } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Option } from 'ng-select2-component';
@@ -9,6 +10,7 @@ import { lastValueFrom } from 'rxjs';
 
 import { OFFER_SMS_HOURS_KEYS, OfferSmsHoursGateway } from '@core/offer-sms-hours/offer-sms-hours.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { translatedOptions } from '@shared/ui/select/translated-options';
 
 import {
@@ -92,12 +94,12 @@ export function typedWindows(days: readonly TypedDay[]): SmsSendingWindow[] | nu
 
 /**
  * Add hours for a country, or change one from a date (brief "SMS countries and offer hours", picture 2). Either way it
- * is a new dated row: the row before it ends the day before. What we would send is worked out by the API as it is typed.
+ * is a new dated row: the row before it ends the day before. What we would send is worked out by the API as it is entered.
  */
 @Component({
 	selector: 'app-offer-sms-hours-popup',
 	templateUrl: './hours-popup.html',
-	imports: [Select2, TranslocoModule],
+	imports: [DateBox, Select2, TranslocoModule],
 })
 export class HoursPopup {
 	readonly modal = inject(NgbActiveModal);
@@ -108,7 +110,7 @@ export class HoursPopup {
 	private readonly t = (key: string, params?: Record<string, unknown>): string =>
 		this.transloco.translate(key, params);
 
-	/** Every row of the page, for the default in force on the day typed. */
+	/** Every row of the page, for the default in force on the day picked. */
 	private readonly rows = signal<readonly OfferSmsHoursRow[]>([]);
 	/** The shop's date, from the page. */
 	private readonly today = signal('');
@@ -149,10 +151,21 @@ export class HoursPopup {
 			: this.t('sms_hours_add');
 	});
 
-	/** The hours as typed, once they are whole. */
+	/** The first day these hours may start on, by the API's own rule for the country's other rows. */
+	readonly fromLimits = computed(() =>
+		smsHoursStart(
+			{ country: this.forDefault() ? null : this.country(), changes: this.row()?.rule.key ?? null },
+			this.rows().map(({ rule }) => rule),
+			this.today(),
+		),
+	);
+	private readonly dayBoxes = viewChildren(DateBox);
+
+	/** The hours as entered, once they are whole and their days can be used. */
 	readonly draft = computed<OfferSmsHoursDraft | null>(() => {
 		const windows = typedWindows(this.days());
-		if (!this.country() || !this.from() || !windows?.length) return null;
+		if (!this.country() || !this.from() || !windows?.length || this.dayBoxes().some((box) => box.invalid()))
+			return null;
 		return {
 			country: this.forDefault() ? null : this.country(),
 			from: this.from(),
@@ -183,7 +196,7 @@ export class HoursPopup {
 		return `${hoursSentence(sending, this.t)}${holidays}`;
 	});
 	/**
-	 * Every other row's hours are cut to the default in force on the first day they are used: the day typed, or today for
+	 * Every other row's hours are cut to the default in force on the first day they are used: the day picked, or today for
 	 * a rule that took effect earlier (the API's own rule, `planSmsHours`). Nothing when no default is in force that day.
 	 */
 	private readonly insideNote = computed(() => {

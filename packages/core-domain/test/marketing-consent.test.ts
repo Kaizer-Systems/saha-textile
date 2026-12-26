@@ -362,6 +362,9 @@ describe('the welcome coupon on offer now', () => {
 		expect(welcomeCouponOnOffer(welcome({ enabled: false }), NOW)).toBe(false);
 		expect(welcomeCouponOnOffer(welcome({ validFrom: '2026-12-24T00:00:00Z' }), NOW)).toBe(false);
 		expect(welcomeCouponOnOffer(welcome({ validUntil: '2026-12-22T00:00:00Z' }), NOW)).toBe(false);
+		const lastDay = welcome({ validUntil: '2026-12-23T18:29:00.000Z' });
+		expect(welcomeCouponOnOffer(lastDay, '2026-12-23T18:29:59.999Z')).toBe(true);
+		expect(welcomeCouponOnOffer(lastDay, '2026-12-23T18:30:00.000Z')).toBe(false);
 		expect(
 			welcomeCouponOnOffer(
 				welcome({ validFrom: '2026-12-01T00:00:00Z', validUntil: '2027-01-01T00:00:00Z' }),

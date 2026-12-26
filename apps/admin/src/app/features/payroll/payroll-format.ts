@@ -2,6 +2,7 @@ import { booksRefusalKey, refusalCode } from '@core/accounts/books-refusal';
 import { dateRefusal } from '@core/date-rules/date-refusal';
 import { apiIssueParams, rupees } from '@core/purchasing/purchasing-format';
 import { monthName } from '@features/accounts/accounts-overview';
+import { BookOnDeclined } from '@features/accounts/book-on';
 
 import type { TranslocoService } from '@jsverse/transloco';
 import type { StatutoryReturn } from '@saha-textile/contracts';
@@ -39,6 +40,8 @@ export function payrollRefusal(
 	error: unknown,
 	transloco: Pick<TranslocoService, 'translate' | 'getActiveLang'>,
 ): string {
+	// "Book it on <day>?" answered with no: nothing is posted, and it says why its own month couldn't take it.
+	if (error instanceof BookOnDeclined) return transloco.translate(error.message);
 	const dated = dateRefusal(error, (key, params) => transloco.translate(key, params));
 	if (dated) return dated;
 	const refused = typeof error === 'string' ? error : refusalCode(error);

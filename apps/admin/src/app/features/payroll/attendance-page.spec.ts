@@ -116,6 +116,7 @@ const grid = (over: Partial<AttendanceMonthGrid> = {}): AttendanceMonthGrid => (
 	extraDays: [],
 	lockedAt: null,
 	lockBlockers: [],
+	changeFrom: null,
 	...over,
 });
 const STORES = [
@@ -582,6 +583,49 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 		expect(page.form()?.leaveKey).toBe('');
 	});
 
+	it('shows a day too old for its reader to change, and opens nothing on it (date rules)', async () => {
+		const { page, find, refs, redraw } = await attendance({ grid: grid({ changeFrom: '2026-11-03' }) });
+		const old = find('#att_cell_emp_1_2026-11-02') as HTMLElement;
+		expect([old.tagName, old.parentElement?.title]).toEqual([
+			'SPAN',
+			'Asha Das · Mon, 2 Nov 2026 · att_status_present · att_change_from',
+		]);
+		page.openDay({} as TemplateRef<unknown>, ASHA, '2026-11-02');
+		expect([page.form(), refs.length]).toEqual([null, 0]);
+		const open = find<HTMLButtonElement>('#att_cell_emp_1_2026-11-03');
+		expect(open?.title).toBe('Asha Das · Tue, 3 Nov 2026 · att_status_absent');
+		open?.click();
+		await redraw();
+		expect(page.form()?.day).toBe('2026-11-03');
+	});
+
+	it('offers a day still to come only as a day off, with no times to type (date rules)', async () => {
+		const { page, find, redraw, gateway } = await attendance();
+		find<HTMLButtonElement>('#att_cell_emp_2_2026-11-27')?.click();
+		await redraw();
+		expect([...(inModal<HTMLSelectElement>('#att_day_status')?.options ?? [])].map((o) => text(o))).toEqual([
+			'att_status_leave',
+			'att_status_half',
+			'att_status_weekly_off',
+			'att_status_holiday',
+		]);
+		page.setForm({ status: 'half', leaveKey: 'CL', inTime: '10:00', reason: 'Bank work' });
+		await redraw();
+		expect(inModal('#att_day_in')).toBeNull();
+		await page.saveDay();
+		expect(gateway.change).toHaveBeenCalledWith('emp_2', '2026-11-27', {
+			status: 'half',
+			leaveKey: 'CL',
+			inAt: null,
+			outAt: null,
+			reason: 'Bank work',
+		});
+		// Today itself was worked, or is being worked.
+		find<HTMLButtonElement>('#att_cell_emp_2_2026-11-26')?.click();
+		await redraw();
+		expect([page.form()?.status, inModal('#att_day_in')]).toEqual(['present', expect.anything()]);
+	});
+
 	it('opens a locked month’s day only for someone who may edit', async () => {
 		const locked = grid({ lockedAt: '2026-12-01T06:00:00.000Z' });
 		const manager = await attendance({ grid: locked, permissions: ['attendance.index'] });
@@ -652,7 +696,10 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 			outAt: null,
 			reason: 'Phone was off',
 		});
-		expect([page.needsLeave('weekly_off'), page.worked('holiday')]).toEqual([false, false]);
+		expect([page.needsLeave('weekly_off'), page.worked({ status: 'holiday', day: '2026-11-02' })]).toEqual([
+			false,
+			false,
+		]);
 	});
 
 	it('asks for the change, with its warning, for a manager; and names a refusal', async () => {

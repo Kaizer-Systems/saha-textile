@@ -27,7 +27,13 @@ import {
 /** 10:25 in the morning of 8 May 2026 in India. */
 const NOW = '2026-05-08T04:55:13.000Z';
 /** The approved starting numbers: a year ahead, claims of 90 days, staff a week back. */
-const settings = { horizonMonths: 12, claimBackDays: 90, staffBackDays: 7 };
+const settings = {
+	horizonMonths: 12,
+	claimBackDays: 90,
+	staffBackDays: 7,
+	attendanceStaffBackDays: 7,
+	attendanceManagerBackDays: 30,
+};
 
 const facts = (over: Partial<DateFacts> = {}): DateFacts => ({
 	now: NOW,
@@ -363,6 +369,57 @@ describe('the latest start and the earliest end win', () => {
 		});
 		expect(bounds.first?.why).toBe('before_books');
 		expect(bounds.last).toEqual({ on: '2026-05-06', why: 'after_event', event: 'delivered' });
+	});
+
+	it('attendance goes back by numbers of its own: its staff’s and its managers’, none for an accountant', () => {
+		const shifts = { ...settings, staffBackDays: 1, attendanceStaffBackDays: 3, attendanceManagerBackDays: 30 };
+		const first = (id: DateFieldId, accountant = false) =>
+			dateBounds(DATE_FIELDS[id], facts({ accountant, settings: shifts })).first;
+		expect(first('attendance.askedDay')).toEqual({ on: '2026-05-05', why: 'past_role_limit' });
+		expect(first('attendance.leaveDay')).toEqual({ on: '2026-05-05', why: 'past_role_limit' });
+		expect(first('attendance.changedDay')).toEqual({ on: '2026-04-08', why: 'past_role_limit' });
+		expect(first('attendance.leaveDayFor')).toEqual({ on: '2026-04-08', why: 'past_role_limit' });
+		expect(first('attendance.changedDay', true)).toBeNull();
+		// A day marked for a whole location is a plan: as far ahead as plans go, and no limit back.
+		expect(first('attendance.calendarDay')).toBeNull();
+		const last = (id: DateFieldId) => dateBounds(DATE_FIELDS[id], facts()).last;
+		expect(last('attendance.changedDay')).toEqual({ on: '2026-05-08', why: 'after_today' });
+		expect(last('attendance.leaveDay')).toEqual({ on: '2027-05-08', why: 'beyond_horizon' });
+		expect(last('attendance.calendarDay')).toEqual({ on: '2027-05-08', why: 'beyond_horizon' });
+	});
+
+	it('a penalty goes into a month the person worked in, this one at the latest, whoever adds it', () => {
+		const worked = {
+			follows: [{ event: 'joining', on: '2026-02-16' }],
+			precedes: [{ event: 'leaving', on: null }],
+		} as const;
+		const month = (person: Parameters<typeof dateBounds>[2]) =>
+			dateBounds(DATE_FIELDS['attendance.month'], facts({ accountant: false }), person);
+		expect(month(worked)).toMatchObject({
+			first: { on: '2026-02', why: 'before_event', event: 'joining' },
+			last: { on: '2026-05', why: 'after_today' },
+			shut: [],
+		});
+		expect(dateProblem('2026-06', month(worked))).toMatchObject({ why: 'after_today', boundary: '2026-05' });
+		expect(dateProblem('2026-01', month(worked))).toMatchObject({ why: 'before_event', event: 'joining' });
+		expect(['2026-02', '2026-05'].map((one) => dateProblem(one, month(worked)))).toEqual([null, null]);
+		expect(month({ precedes: [{ event: 'leaving', on: '2026-03-10' }] }).last).toEqual({
+			on: '2026-03',
+			why: 'after_event',
+			event: 'leaving',
+		});
+	});
+
+	it('an agreement is as old as it is: signed up to today, and over whenever it says', () => {
+		const signed = dateBounds(DATE_FIELDS['businessAgreement.signedOn'], facts({ accountant: false }));
+		expect(signed).toMatchObject({ first: null, last: { on: '2026-05-08', why: 'after_today' }, shut: [] });
+		const until = dateBounds(DATE_FIELDS['businessAgreement.validUntil'], facts(), {
+			follows: [{ event: 'agreementSigned', on: '2020-01-01' }],
+		});
+		expect(until).toMatchObject({
+			first: { on: '2020-01-01', why: 'before_event', event: 'agreementSigned' },
+			last: null,
+		});
 	});
 
 	it('a claim goes by its own policy, in place of the role’s limit when the field says so', () => {
@@ -733,6 +790,18 @@ describe('a form’s other boxes', () => {
 		expect(withForm(day('ruledata'), {})).toMatchObject({ first: null, last: null });
 	});
 
+	it('add limits of their own, each with its reason', () => {
+		const near = withForm(day('identity'), {
+			follows: [{ event: 'birth', on: '1990-05-03' }],
+			first: [{ on: '2004-05-03', why: 'under_age' }],
+			last: [{ on: '2026-05-01', why: 'under_age' }],
+		});
+		expect([near.first, near.last]).toEqual([
+			{ on: '2004-05-03', why: 'under_age' },
+			{ on: '2026-05-01', why: 'under_age' },
+		]);
+	});
+
 	it('a day-and-time field’s calendar opens every day that has an open moment', () => {
 		const bounds = dateBounds(
 			field({ meaning: 'ourdoc', grain: 'moment', part: 'bank' }),
@@ -903,12 +972,15 @@ describe('payroll’s money', () => {
 });
 
 describe('fields, names and settings', () => {
-	it('every field has a last day today: only an e-way bill’s own end and a loan’s are dated without one', () => {
+	it('every field has a last day today: only an e-way bill’s own end, a loan’s and a law’s own hours are dated without one', () => {
 		for (const id of Object.keys(DATE_FIELDS) as DateFieldId[]) {
-			const { meaning } = DATE_FIELDS[id];
+			const { meaning, ceiling } = dateFieldOf(id);
+			// A plan ends with the horizon, and so do a joining, a leaving and a pay change, which may lie ahead.
+			const ahead = ceiling === 'horizon' || (meaning === 'plan' && ceiling !== null);
+			const open = ceiling === null || meaning === 'validity' || meaning === 'ruledata';
 			expect([id, dateBounds(DATE_FIELDS[id], facts()).last?.on.slice(0, 4)]).toEqual([
 				id,
-				meaning === 'validity' ? undefined : meaning === 'plan' ? '2027' : '2026',
+				ahead ? '2027' : open ? undefined : '2026',
 			]);
 		}
 	});

@@ -7,6 +7,8 @@ import { daysInMonth } from '../days/days';
  * payroll run reads.
  */
 
+import { dayAfter, istDay } from '../days/days';
+
 export type DayStatus = 'present' | 'half' | 'absent' | 'leave' | 'weekly_off' | 'holiday' | 'incomplete';
 
 export interface Shift {
@@ -186,6 +188,26 @@ export function markedStatus(
 	const hours = (Date.parse(outAt) - Date.parse(inAt)) / 3_600_000;
 	if (hours >= shift.fullDayHours) return 'present';
 	return hours >= shift.fullDayHours / 2 ? 'half' : 'absent';
+}
+
+/**
+ * The in and out times typed for a day, as they are kept, or why they can't be: neither lies on another day or ahead of
+ * now. An out earlier than the in is the next morning's, as a machine's report is read.
+ */
+export function timesTyped(
+	day: string,
+	typed: { inAt: string | null; outAt: string | null },
+	now: string,
+): { inAt: string | null; outAt: string | null } | 'attendance_times_other_day' | 'attendance_time_to_come' {
+	const { inAt } = typed;
+	const morning = (at: string) => new Date(Date.parse(at) + 86_400_000).toISOString();
+	const outAt =
+		inAt && typed.outAt && Date.parse(typed.outAt) < Date.parse(inAt) ? morning(typed.outAt) : typed.outAt;
+	const times = [inAt, outAt].filter((at) => at !== null);
+	const days = [day, dayAfter(day)];
+	if (times.some((at) => !days.includes(istDay(at)))) return 'attendance_times_other_day';
+	if (times.some((at) => Date.parse(at) > Date.parse(now))) return 'attendance_time_to_come';
+	return { inAt, outAt };
 }
 
 /** A shift that crosses midnight (22:00 to 06:00). */

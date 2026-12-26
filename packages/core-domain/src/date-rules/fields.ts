@@ -18,10 +18,11 @@ export interface DateMeaningRule {
 	floor: DateFloor | null;
 	ceiling: DateCeiling | null;
 	/**
-	 * Whether somebody below the accountant may date it back only so many days (QF). Only on a field that somebody who
-	 * posts by hand (`accounts.post`) can also enter: for any other, nobody could enter the older day instead.
+	 * Whether somebody below the accountant may date it back only so many days (QF), and by which of the company's numbers
+	 * where it isn't the one for all. Only on a field that somebody who posts by hand (`accounts.post`) can also enter: for
+	 * any other, nobody could enter the older day instead.
 	 */
-	roleLimit: boolean;
+	roleLimit: boolean | 'attendanceStaffBackDays' | 'attendanceManagerBackDays';
 	/**
 	 * What a shut month does to it. `refuses`: the day can't be chosen (the company's own vouchers, whose date is their
 	 * posting day). `closed_year`: only a closed or finalised year refuses it, for a day that posts nothing itself, so no
@@ -280,6 +281,96 @@ const GIFT_CARD_FIELDS = {
 	},
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
+/**
+ * A person on the payroll. A joining or a leaving may lie ahead (an offer, a notice), as far as plans go; what else limits
+ * them is the person's own (core `employeeDays`). A birth and a chosen tax regime are facts of today or earlier.
+ */
+const EMPLOYEE_FIELDS = {
+	'employee.joinedOn': { meaning: 'identity', grain: 'day', ceiling: 'horizon' },
+	'employee.leftOn': { meaning: 'identity', grain: 'day', ceiling: 'horizon' },
+	'employee.dateOfBirth': { meaning: 'identity', grain: 'day', ceiling: 'now', opensYearsBack: 25 },
+	'employee.regimeChosenOn': { meaning: 'identity', grain: 'day', floor: 'records', ceiling: 'now' },
+	'employee.leaveAsOf': { meaning: 'identity', grain: 'day', ceiling: 'now' },
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
+/**
+ * A pay change may start in a month already paid (its difference goes with the next run) or ahead, as far as plans go;
+ * whose pay it is says the rest. Somebody may have joined long before the books start.
+ */
+const PAY_CHANGE_FIELDS = {
+	'payChange.from': {
+		meaning: 'validity',
+		grain: 'day',
+		ceiling: 'horizon',
+		codes: { before_event: 'revision_not_after_last', after_event: 'revision_after_leaving' },
+	},
+	'payChange.joinedBefore': { meaning: 'view', grain: 'day', floor: null },
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
+/**
+ * Attendance posts nothing; the month's own lock and its payroll run shut it, and each route asks them. Leave may lie
+ * ahead, or be asked for after it was taken; a day of work never lies ahead, nor does a month of it.
+ */
+const ATTENDANCE_FIELDS = {
+	'attendance.askedDay': {
+		meaning: 'event',
+		grain: 'day',
+		floor: null,
+		shut: null,
+		roleLimit: 'attendanceStaffBackDays',
+	},
+	'attendance.changedDay': {
+		meaning: 'event',
+		grain: 'day',
+		floor: null,
+		shut: null,
+		roleLimit: 'attendanceManagerBackDays',
+	},
+	'attendance.leaveDay': { meaning: 'plan', grain: 'day', floor: null, roleLimit: 'attendanceStaffBackDays' },
+	'attendance.leaveDayFor': { meaning: 'plan', grain: 'day', floor: null, roleLimit: 'attendanceManagerBackDays' },
+	'attendance.calendarDay': { meaning: 'plan', grain: 'day', floor: null },
+	'attendance.month': { meaning: 'event', grain: 'month', floor: null, shut: null, roleLimit: false },
+	'attendance.extraDay': { meaning: 'event', grain: 'day', floor: null, shut: null, roleLimit: false },
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
+/** What runs from a moment until another, from now on; a set is sold on whole days, today among them. */
+const STARTS = { meaning: 'plan', grain: 'moment' } as const satisfies DateField;
+const ENDS = { ...STARTS, ends: true } as const satisfies DateField;
+
+const SHOP_PLAN_FIELDS = {
+	'coupon.validFrom': STARTS,
+	'coupon.validUntil': ENDS,
+	'zoneRule.validFrom': STARTS,
+	'zoneRule.validUntil': ENDS,
+	'banner.startsAt': STARTS,
+	'banner.endsAt': ENDS,
+	'bundle.sellsFrom': { ...STARTS, grain: 'day' },
+	'bundle.sellsUntil': { ...ENDS, grain: 'day' },
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
+/** The pages of the shop: when a layout goes live and ends, and when a section or a picture of it shows. */
+const PAGE_FIELDS = {
+	'pageSwitch.from': STARTS,
+	'pageSwitch.until': ENDS,
+	'pageSection.from': STARTS,
+	'pageSection.until': ENDS,
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
+/** What the office plans on its other screens. */
+const OFFICE_FIELDS = {
+	// A post may carry the day it was first written or printed; one still to come is shown from that day.
+	'blogPost.publishedAt': { ...STARTS, grain: 'day', floor: null },
+	'shareLink.expiresAt': { ...ENDS, grain: 'day' },
+	// Somebody already away may say since when.
+	'vacation.startTime': { ...STARTS, grain: 'day', floor: null },
+	'vacation.endTime': { ...ENDS, grain: 'day' },
+	'inboxSearch.date': { meaning: 'view', grain: 'day', floor: null },
+	// A country's rule may have been in force long before it is entered here, and may be known years ahead.
+	'smsHours.from': { meaning: 'ruledata', grain: 'day' },
+	'smsHours.to': { ...ENDS, grain: 'day', ceiling: null },
+	'smsHours.tryDay': { meaning: 'ruledata', grain: 'day' },
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
 /** Every date field and its rule. A field id with no rule here does not compile. */
 export const DATE_FIELDS = {
 	...ORDER_FIELDS,
@@ -291,6 +382,12 @@ export const DATE_FIELDS = {
 	...ORDER_PAPER_FIELDS,
 	...TRANSFER_FIELDS,
 	...GIFT_CARD_FIELDS,
+	...EMPLOYEE_FIELDS,
+	...PAY_CHANGE_FIELDS,
+	...ATTENDANCE_FIELDS,
+	...SHOP_PLAN_FIELDS,
+	...PAGE_FIELDS,
+	...OFFICE_FIELDS,
 } as const satisfies Record<DateFieldId, DateField>;
 
 /** What a box has to know of its field before it asks for the limits: its grain, and whether it ends a range. */

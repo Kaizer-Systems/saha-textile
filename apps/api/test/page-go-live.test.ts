@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LanguageStore } from '../src/languages/language-store';
 import { PageBuilderService } from '../src/page-builder/page-builder.service';
 import { GO_LIVE_PERMISSION, PageGoLiveService } from '../src/page-builder/page-go-live.service';
+import { dateRulesOver, refusedDay } from './date-rules-memory';
 import { memoryLayouts } from './page-builder-memory';
 
 const OWNER = [GO_LIVE_PERMISSION, 'theme_option.index', 'theme_option.edit'];
@@ -100,6 +101,7 @@ function harness(options: { superAdmin?: boolean; blocks?: SavedBlock[] } = {}) 
 				}),
 		},
 		{ isAdministrator: async (id: string | null) => id !== null && options.superAdmin === true },
+		dateRulesOver(),
 	);
 	const filledSettings = () =>
 		store.repo.saveSettings(
@@ -289,21 +291,99 @@ describe('Go Live (E2, Q10 A)', () => {
 			[winter.id, from, until],
 			[today.id, until, null],
 		]);
-		await expect(
-			h.goLive.goLive(
-				'adm_1',
-				winter.id,
-				{ ...base, expectedDraftId: winter.draft, from: later(-10).toISOString() },
-				OWNER,
-				T0,
-			),
-		).rejects.toMatchObject({ response: { issues: [{ code: 'starts_in_past', path: 'from' }] } });
+		const sent = (from: string | null, until: string | null) =>
+			refusedDay(
+				h.goLive.goLive('adm_1', winter.id, { ...base, expectedDraftId: winter.draft, from, until }, OWNER, T0),
+			);
+		expect(await sent(later(-61).toISOString(), null)).toMatchObject({ code: 'date_before_now', path: 'from' });
+		expect(await sent(null, later(-1).toISOString())).toMatchObject({ code: 'date_before_now', path: 'until' });
+		expect(await sent(until, from)).toMatchObject({ code: 'date_before_start', path: 'until' });
+		expect(await sent('2099-01-01T00:00:00.000Z', null)).toMatchObject({
+			code: 'date_beyond_horizon',
+			path: 'from',
+		});
 		// Cancel the switch still to come; the one showing cannot be cancelled.
 		const cancelled = await h.goLive.cancelSwitch('adm_1', 'home', { revisionId: winter.draft, from }, T0);
 		expect(cancelled.schedule.map((entry) => entry.layoutId)).toEqual([today.id, today.id]);
 		await expect(
 			h.goLive.cancelSwitch('adm_1', 'home', { revisionId: today.draft, from: T0.toISOString() }, T0),
 		).rejects.toMatchObject({ status: 404 });
+	});
+
+	it('a start picked as “now” some minutes ago starts now, so what went live since then doesn’t win over it', async () => {
+		const h = harness();
+		await h.filledSettings();
+		const base = { until: null, handBackTo: null, whenReady: false };
+		const today = await h.layout('Today’s home page', [letter]);
+		await h.goLive.goLive('adm_1', today.id, { ...base, from: null, expectedDraftId: today.draft }, OWNER, T0);
+		const winter = await h.layout('Winter weddings', [row('new'), letter]);
+		const went = await h.goLive.goLive(
+			'adm_1',
+			winter.id,
+			{ ...base, from: later(-20).toISOString(), expectedDraftId: winter.draft },
+			OWNER,
+			later(5),
+		);
+		expect(went.state).toBe('live');
+		expect(went.page.schedule.at(-1)).toMatchObject({ layoutId: winter.id, from: later(5).toISOString() });
+		expect((await h.builder.shopLayout('home', 'en', later(6))).revisionId).toBe(winter.draft);
+	});
+
+	it('an end at 11:59 pm shows to midnight, and the next layout takes over then', async () => {
+		const h = harness();
+		await h.filledSettings();
+		const base = { from: null, whenReady: false };
+		const today = await h.layout('Today’s home page', [letter]);
+		const now = { ...base, until: null, handBackTo: null, expectedDraftId: today.draft };
+		await h.goLive.goLive('adm_1', today.id, now, OWNER, T0);
+		const winter = await h.layout('Winter weddings', [row('new'), letter]);
+		await h.goLive.goLive(
+			'adm_1',
+			winter.id,
+			{ ...base, until: '2026-11-17T18:29:00.000Z', handBackTo: today.id, expectedDraftId: winter.draft },
+			OWNER,
+			later(5),
+		);
+		const shown = async (at: string) => (await h.builder.shopLayout('home', 'en', new Date(at))).revisionId;
+		expect(await shown('2026-11-17T18:29:59.000Z')).toBe(winter.draft);
+		expect(await shown('2026-11-17T18:30:00.000Z')).toBe(today.draft);
+	});
+
+	it('a draft holds any day; the days its sections show on are judged when it goes live', async () => {
+		const h = harness();
+		await h.filledSettings();
+		const gone = later(-600).toISOString();
+		const base = { from: null, until: null, handBackTo: null, whenReady: false };
+		const { id, draft } = await h.layout('Diwali', [{ ...letter, until: gone }, row('new')]);
+		expect((await h.goLive.view(id, OWNER, T0)).problems).toMatchObject([
+			{
+				kind: 'show_days',
+				sectionId: 'news',
+				type: 'newsletter',
+				field: 'until',
+				day: { why: 'before_now', sent: gone, today: '2026-11-17' },
+			},
+		]);
+		const held = h.goLive.goLive('adm_1', id, { ...base, expectedDraftId: draft }, OWNER, T0);
+		await expect(held).rejects.toMatchObject({
+			response: { issues: [{ code: 'show_days', path: ['sections', 'news'], params: { field: 'until' } }] },
+		});
+		// Put right, it goes live; and once live, the same days stay when the layout is changed later.
+		const until = later(30).toISOString();
+		const saved = await h.builder.saveDraft(
+			'adm_2',
+			id,
+			{ sections: [{ ...letter, until }, row('new')], expectedDraftId: draft },
+			T0,
+		);
+		await h.goLive.goLive('adm_1', id, { ...base, expectedDraftId: saved.draft?.id ?? '' }, OWNER, T0);
+		await h.builder.saveDraft(
+			'adm_2',
+			id,
+			{ sections: [{ ...letter, until }, row('new'), row('more')], expectedDraftId: saved.draft?.id ?? '' },
+			later(60),
+		);
+		expect((await h.goLive.view(id, OWNER, later(60))).problems).toEqual([]);
 	});
 
 	it('draws linked blocks into a revision of their own, and that revision goes live (SG-5)', async () => {

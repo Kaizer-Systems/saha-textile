@@ -15,12 +15,14 @@ import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
+import { sendOrBookOn } from '@features/accounts/book-on';
 import { askingOverLimit } from '@features/accounts/cash-over-limit';
 import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { monthLabel, payrollRefusal } from './payroll-format';
 import { payingFrom } from './payroll-run-page';
@@ -52,7 +54,16 @@ export function advanceState(a: Pick<AdvanceSchedule, 'leftPaise'>): 'recovering
  */
 @Component({
 	selector: 'app-advances-page',
-	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, RouterLink, HasPermissionDirective, Select2],
+	imports: [
+		DateBox,
+		NumberDirective,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		RouterLink,
+		HasPermissionDirective,
+		Select2,
+	],
 	templateUrl: './advances-page.html',
 })
 export class AdvancesPage {
@@ -105,10 +116,11 @@ export class AdvancesPage {
 	readonly recording = signal<PayrollOverpayment | null>(null);
 	readonly record = signal({ amountINR: 0, perMonthINR: 0, note: '' });
 	readonly settling = signal<{ employeeId: string; name: string; left: boolean } | null>(null);
+	/** Its day is empty until the box puts India's today there, by the API's clock; so is an advance's below. */
 	readonly settle = signal({
 		how: 'collected' as 'collected' | 'written_off',
 		amountINR: 0,
-		on: todayInIndia(),
+		on: '',
 		ledgerId: '',
 		reason: '',
 	});
@@ -167,7 +179,7 @@ export class AdvancesPage {
 		const left = this.owedAfterLeaving(o.employeeId);
 		this.settling.set({ employeeId: o.employeeId, name: o.name, left: left > 0 });
 		const amountINR = (left || this.owedInCash(o.employeeId)) / 100;
-		this.settle.set({ how: 'collected', amountINR, on: todayInIndia(), ledgerId: '', reason: '' });
+		this.settle.set({ how: 'collected', amountINR, on: '', ledgerId: '', reason: '' });
 		this.modal = this.modals.open(template, { centered: true });
 	}
 
@@ -204,12 +216,11 @@ export class AdvancesPage {
 		const version = this.person(o.employeeId)?.version ?? 0;
 		this.busy.set(true);
 		try {
-			await firstValueFrom(
-				this.gateway.settleOverpayment(o.employeeId, {
-					...rest,
-					ledgerId: rest.how === 'collected' ? ledgerId : null,
-					version,
-				}),
+			const write = { ...rest, ledgerId: rest.how === 'collected' ? ledgerId : null, version };
+			await sendOrBookOn(this.modals, (bookOn) =>
+				firstValueFrom(
+					this.gateway.settleOverpayment(o.employeeId, { ...write, ...(bookOn ? { bookOn } : {}) }),
+				),
 			);
 			await this.done('payroll_paid_over_settled');
 		} catch (error) {
@@ -231,7 +242,7 @@ export class AdvancesPage {
 	readonly form = signal({
 		employeeId: '',
 		amountINR: 0,
-		givenOn: todayInIndia(),
+		givenOn: '',
 		ledgerId: '',
 		perMonthINR: 0,
 		note: '',
@@ -259,7 +270,7 @@ export class AdvancesPage {
 		this.form.set({
 			employeeId: this.employeeId(),
 			amountINR: 0,
-			givenOn: todayInIndia(),
+			givenOn: '',
 			ledgerId: '',
 			perMonthINR: 0,
 			note: '',
@@ -285,9 +296,17 @@ export class AdvancesPage {
 		const version = this.employees.data()?.find((e) => e.id === employeeId)?.version ?? 0;
 		this.busy.set(true);
 		try {
-			await askingOverLimit(this.modals, (cashOverLimit) =>
-				firstValueFrom(this.gateway.giveAdvance(employeeId, { ...write, cashOverLimit, version })),
-			)();
+			const send = askingOverLimit(this.modals, (cashOverLimit, bookOn: string | null) =>
+				firstValueFrom(
+					this.gateway.giveAdvance(employeeId, {
+						...write,
+						cashOverLimit,
+						version,
+						...(bookOn ? { bookOn } : {}),
+					}),
+				),
+			);
+			await sendOrBookOn(this.modals, send);
 			this.notifier.showSuccess(this.transloco.translate('payroll_advance_given'));
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 			this.modal?.close();

@@ -3,6 +3,7 @@ import type { DateBoundsQuery, DateFieldId, PermissionCode } from '@saha-textile
 import type { DateRecordFacts } from '@saha-textile/core-domain';
 
 import type { PlaceKind } from '../locations/place.decorator';
+import { AttendanceDateRecords } from './records-attendance';
 import { BooksDateRecords } from './records-books';
 import { BusinessDateRecords } from './records-business';
 import { GiftCardDateRecords } from './records-gift-cards';
@@ -10,8 +11,10 @@ import { MoneyDateRecords } from './records-money';
 import { OrderPaperDateRecords } from './records-order-papers';
 import { OrderDateRecords } from './records-orders';
 import { PayrollDateRecords } from './records-payroll';
+import { PeopleDateRecords } from './records-people';
 import { SaleEventDateRecords } from './records-sale-events';
 import { TransferDateRecords } from './records-transfers';
+import { ShopPlanDateRecords } from './records-shop-plans';
 
 /** What the calendar of a field says of the record it is open on. */
 export type DateAsked = Omit<DateBoundsQuery, 'field'>;
@@ -47,6 +50,9 @@ export class DateRecords {
 		@Inject(OrderPaperDateRecords) papers: Pick<OrderPaperDateRecords, 'readers'>,
 		@Inject(TransferDateRecords) transfers: Pick<TransferDateRecords, 'readers'>,
 		@Inject(GiftCardDateRecords) giftCards: Pick<GiftCardDateRecords, 'readers'>,
+		@Inject(PeopleDateRecords) people: Pick<PeopleDateRecords, 'readers'>,
+		@Inject(AttendanceDateRecords) attendance: Pick<AttendanceDateRecords, 'readers'>,
+		@Inject(ShopPlanDateRecords) shopPlans: Pick<ShopPlanDateRecords, 'readers'>,
 	) {
 		this.byField = {
 			...orders.readers,
@@ -58,6 +64,9 @@ export class DateRecords {
 			...papers.readers,
 			...transfers.readers,
 			...giftCards.readers,
+			...people.readers,
+			...attendance.readers,
+			...shopPlans.readers,
 		};
 	}
 

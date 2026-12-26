@@ -367,13 +367,14 @@ Settings › Languages. Every signed-in admin reads the working list; everything
 
 ## Admin date rules routes
 
-`GET /admin/date-rules/bounds` answers which days a date field may hold now: the first and the last day with the one reason for each, the days between that can't be chosen, and where the books take a day whose month is shut. The admin's calendar reads it when it opens. It needs no permission of its own: each field names the rights of its own screen, and a record outside the person's locations answers as if it didn't exist. Every route that saves such a day judges it again by the same rules, so a script gets the same answer as the screen.
+`GET /admin/date-rules/bounds` answers which days a date field may hold now: the first and the last day with the one reason for each, the days between that can't be chosen, and where the books take a day whose month is shut. The admin's calendar reads it when it opens. It needs no permission of its own: each field names the rights of its own screen, and a record outside the person's locations answers as if it didn't exist. Every route that saves such a day judges it again by the same rules, so a script gets the same answer as the screen. `GET /admin/payroll/employees/day-rules` gives the employee form India's day and the ages for work with the law's dates, so that a birth date is never part of an address.
 
-| Method | Route                        | Access                           | Purpose                                                |
-| ------ | ---------------------------- | -------------------------------- | ------------------------------------------------------ |
-| `GET`  | `/admin/date-rules/bounds`   | Admin session (permission-aware) | The days a date field of a record may hold now         |
-| `GET`  | `/admin/settings/date-rules` | `setting.index`                  | The date rules of the company, and those the law fixes |
-| `PUT`  | `/admin/settings/date-rules` | `setting.edit`                   | Save the date rules of the company                     |
+| Method | Route                                | Access                           | Purpose                                                |
+| ------ | ------------------------------------ | -------------------------------- | ------------------------------------------------------ |
+| `GET`  | `/admin/date-rules/bounds`           | Admin session (permission-aware) | The days a date field of a record may hold now         |
+| `GET`  | `/admin/settings/date-rules`         | `setting.index`                  | The date rules of the company, and those the law fixes |
+| `PUT`  | `/admin/settings/date-rules`         | `setting.edit`                   | Save the date rules of the company                     |
+| `GET`  | `/admin/payroll/employees/day-rules` | `payroll.edit`                   | The ages for work, and India’s day                     |
 
 ## Admin countries routes
 

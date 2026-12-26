@@ -10,9 +10,11 @@ import { LocationsModule } from '../locations/locations.module';
 import { employeeStoreFor } from '../payroll/employee-store';
 import { DateFactsReader } from './date-facts';
 import { DateRecords } from './date-records';
-import { DateRulesController, DateRulesSettingsController } from './date-rules.controller';
+import { DateRulesController, DateRulesSettingsController, EmployeeDayRulesController } from './date-rules.controller';
 import { DateRulesSettingsService } from './date-rules-settings.service';
 import { DateRulesService } from './date-rules.service';
+import { PersonDaysCheck } from './person-days';
+import { AttendanceDateRecords } from './records-attendance';
 import { BooksDateRecords } from './records-books';
 import { BusinessDateRecords } from './records-business';
 import { GiftCardDateRecords } from './records-gift-cards';
@@ -20,8 +22,10 @@ import { MoneyDateRecords } from './records-money';
 import { OrderPaperDateRecords } from './records-order-papers';
 import { OrderDateRecords } from './records-orders';
 import { PayrollDateRecords } from './records-payroll';
+import { PeopleDateRecords } from './records-people';
 import { SaleEventDateRecords } from './records-sale-events';
 import { TransferDateRecords } from './records-transfers';
+import { ShopPlanDateRecords } from './records-shop-plans';
 
 /**
  * The date rules (Part 9): which days a date may hold, for the calendars and for every route that saves one. It imports
@@ -29,7 +33,7 @@ import { TransferDateRecords } from './records-transfers';
  */
 @Module({
 	imports: [AuthModule, AccountsTemplatesModule, CompanyModule, LocationsModule],
-	controllers: [DateRulesController, DateRulesSettingsController],
+	controllers: [DateRulesController, DateRulesSettingsController, EmployeeDayRulesController],
 	providers: [
 		// The e-way bills' own days are read; EDocsModule takes dates, so it can't be imported here.
 		{ provide: EDOC_REPOSITORY, useClass: MongoEDocRepository },
@@ -43,12 +47,16 @@ import { TransferDateRecords } from './records-transfers';
 		SaleEventDateRecords,
 		MoneyDateRecords,
 		PayrollDateRecords,
+		PeopleDateRecords,
+		AttendanceDateRecords,
+		ShopPlanDateRecords,
+		PersonDaysCheck,
 		{ provide: EMPLOYEE_REPOSITORY, inject: [APP_CONFIG], useFactory: employeeStoreFor },
 		{ provide: PAYROLL_ADVANCE_REPOSITORY, useClass: MongoPayrollAdvanceRepository },
 		OrderPaperDateRecords,
 		TransferDateRecords,
 		GiftCardDateRecords,
 	],
-	exports: [DateRulesService],
+	exports: [DateRulesService, PersonDaysCheck],
 })
 export class DateRulesModule {}

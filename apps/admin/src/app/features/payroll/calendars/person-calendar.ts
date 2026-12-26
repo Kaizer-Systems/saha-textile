@@ -382,6 +382,8 @@ export class PersonCalendar {
 		const pending = record?.pending ?? null;
 		const shift = cal.employee.shift;
 		const pendingLeave = !!pending?.leaveKey && (pending.status === 'leave' || pending.status === 'half');
+		const from = [cal.employee.joinedOn, cal.askFrom ?? ''].sort()[1] as string;
+		const open = day >= from && !this.locked().has(monthOf(day));
 		return {
 			day,
 			title: weekdayDate(day),
@@ -399,8 +401,10 @@ export class PersonCalendar {
 			pending,
 			pendingLeave,
 			what: pending ? changeWords(pending, this.t) : '',
-			mayAsk: day < cal.today && day >= cal.employee.joinedOn && !this.locked().has(monthOf(day)) && !pending,
-			mayLeave: day >= cal.employee.joinedOn && !this.locked().has(monthOf(day)) && !pendingLeave,
+			mayAsk: day < cal.today && open && !pending,
+			mayLeave: open && !pendingLeave,
+			// Older than they may ask about: the sheet says from which day on they may.
+			tooOld: day >= cal.employee.joinedOn && day < from && !this.locked().has(monthOf(day)) ? from : '',
 		};
 	});
 

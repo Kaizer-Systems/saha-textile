@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
@@ -6,6 +6,7 @@ import { languageName } from '@saha-textile/core-domain/languages';
 import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { lastValueFrom } from 'rxjs';
 
+import { dateRefusal, problemText } from '@core/date-rules/date-refusal';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { istInputToUtc } from '@core/i18n/ist-time';
 import {
@@ -17,6 +18,9 @@ import {
 } from '@core/page-builder/page-builder.gateway';
 import { apiIssues } from '@core/purchasing/purchasing-format';
 import { PluralPipe, translateCount } from '@shared/pipes/language.pipes';
+import { DateBox } from '@shared/ui/date-box/date-box';
+
+import type { DateProblem } from '@saha-textile/core-domain/date-rules';
 
 /** What the popup answers: went (live, scheduled or waiting), a problem to go to, or a review asked. */
 export type GoLiveOutcome =
@@ -27,12 +31,6 @@ export type GoLiveOutcome =
 
 /** Problems that belong to a language (words and the page's search settings), by language. */
 const WORDS = new Set(['words', 'page_settings']);
-/** The refusals of Go Live that no check shows, in words of their own. */
-const GO_LIVE_REFUSALS: Readonly<Record<string, string>> = {
-	starts_in_past: 'pb_go_live_starts_in_past',
-	ends_before_start: 'pb_go_live_ends_before_start',
-	hand_back_refused: 'pb_go_live_hand_back',
-};
 /** Problems about pictures (E1's second and third lines). */
 const PICTURES = new Set(['picture_missing', 'picture_not_ready', 'shape']);
 
@@ -45,7 +43,7 @@ const PICTURES = new Set(['picture_missing', 'picture_not_ready', 'shape']);
 @Component({
 	selector: 'app-pb-go-live',
 	templateUrl: './pb-go-live.html',
-	imports: [AdminDatePipe, PluralPipe, TranslocoModule],
+	imports: [AdminDatePipe, DateBox, PluralPipe, TranslocoModule],
 })
 export class PbGoLive {
 	readonly modal = inject(NgbActiveModal);
@@ -93,6 +91,8 @@ export class PbGoLive {
 	readonly linkProblems = computed(() => this.problems().filter((problem) => problem.kind === 'link_gone'));
 	/** SG-1: lines of words over a picture that don't reach AA, per screen band. */
 	readonly wordProblems = computed(() => this.problems().filter((problem) => problem.kind === 'words_unreadable'));
+	/** Days a section or a picture shows from or until that have passed, or that can't be used for another reason. */
+	readonly dayProblems = computed(() => this.problems().filter((problem) => problem.kind === 'show_days'));
 	readonly budgetProblems = computed(() => this.problems().filter((problem) => problem.kind === 'budget'));
 	/** Sections the page type does not take, repeated ids, a section whose saved block is gone, an empty layout. */
 	readonly layoutProblems = computed(() =>
@@ -103,17 +103,14 @@ export class PbGoLive {
 
 	readonly fromIso = computed(() => (this.when() === 'at' ? istInputToUtc(this.fromLocal()) : null));
 	readonly untilIso = computed(() => (this.ends() === 'at' ? istInputToUtc(this.untilLocal()) : null));
-	/** The times make sense: a start when "at", an end after the start when "at". */
-	readonly timesReady = computed(() => {
-		if (this.when() === 'at' && !this.fromIso()) return false;
-		if (this.ends() === 'at') {
-			const until = this.untilIso();
-			if (!until) return false;
-			const from = this.fromIso() ?? new Date().toISOString();
-			if (until <= from) return false;
-		}
-		return true;
-	});
+	private readonly fromBox = viewChild<DateBox>('from');
+	private readonly untilBox = viewChild<DateBox>('until');
+	/** Each time that is asked for is picked, and its box says nothing against it. */
+	readonly timesReady = computed(
+		() =>
+			(this.when() === 'now' || (!!this.fromIso() && !this.fromBox()?.invalid())) &&
+			(this.ends() === 'another' || (!!this.untilIso() && !this.untilBox()?.invalid())),
+	);
 	readonly canGo = computed(() => !!this.view()?.canGoLive && this.problems().length === 0 && this.timesReady());
 	readonly handBackName = computed(
 		() => this.view()?.handBackTo.find((row) => row.layoutId === this.handBackTo())?.name ?? null,
@@ -134,6 +131,17 @@ export class PbGoLive {
 	});
 
 	readonly Math = Math;
+
+	/** A picked time says that it is meant; one taken out again leaves the choice as it is. */
+	pickFrom(at: string): void {
+		this.fromLocal.set(at);
+		if (at) this.when.set('at');
+	}
+
+	pickUntil(at: string): void {
+		this.untilLocal.set(at);
+		if (at) this.ends.set('at');
+	}
 
 	/** A budget line's figure: "1 of 1", "3.9 of 10 KB", or code that loads later. */
 	budgetText(line: GoLiveBudgetLine): string {
@@ -188,6 +196,16 @@ export class PbGoLive {
 			: `${line} ${t('pb_words_no_fix')}`;
 	}
 
+	/** Why a section or a picture can't show from or until its day, as its own box would say it. */
+	dayLine({ field, day }: LayoutProblemView): string {
+		if (!day) return '';
+		const id = field === 'from' ? 'pageSection.from' : 'pageSection.until';
+		return problemText(id, day as DateProblem, day.today, this.say);
+	}
+
+	private readonly say = (key: string, params?: Record<string, unknown>): string =>
+		this.transloco.translate(key, params ?? {});
+
 	goTo(problem: LayoutProblemView): void {
 		this.modal.close({ kind: 'go_to', problem } satisfies GoLiveOutcome);
 	}
@@ -221,7 +239,7 @@ export class PbGoLive {
 			}
 			// Something changed meanwhile (a link went off the shop): show the checks again, each in its own words.
 			if (status === 400) await this.refresh();
-			this.error.set(this.transloco.translate(this.refusalKey(error)));
+			this.error.set(dateRefusal(error, this.say) ?? this.transloco.translate(this.refusalKey(error)));
 		} finally {
 			this.busy.set(false);
 			this.asking.set(false);
@@ -240,11 +258,11 @@ export class PbGoLive {
 		}
 	}
 
-	/** Why Go Live was refused: the time, the layout to go back to, or what the checks above now show. */
+	/** Why Go Live was refused: the layout to go back to, or what the checks above now show. */
 	private refusalKey(error: unknown): string {
 		const code = apiIssues(error)[0]?.code;
 		if (!code) return 'pb_action_failed';
-		return GO_LIVE_REFUSALS[code] ?? 'pb_go_live_held';
+		return code === 'hand_back_refused' ? 'pb_go_live_hand_back' : 'pb_go_live_held';
 	}
 
 	private async refresh(): Promise<void> {

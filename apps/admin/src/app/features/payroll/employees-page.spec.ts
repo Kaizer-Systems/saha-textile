@@ -9,12 +9,15 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
+import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { EmployeesPage, STRUCTURE_HEADS, employeeWrite, structureCheck } from './employees-page';
 import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
+
+import type { EmployeeDayRules } from '@saha-textile/contracts';
 
 /** Employees (accounts brief S3, S4): statutory details, salary structure and the half-the-pay wage rule. */
 
@@ -80,13 +83,17 @@ interface Opened {
 	view: EmbeddedViewRef<unknown>;
 }
 
-function mount(gateway: Record<string, unknown> = {}, options: { permissions?: string[]; locations?: unknown[] } = {}) {
+function mount(
+	gateway: Record<string, unknown> = {},
+	options: { permissions?: string[]; locations?: unknown[]; ages?: Partial<EmployeeDayRules> } = {},
+) {
 	TestBed.resetTestingModule();
 	document.body.querySelectorAll('.emp-test-modal').forEach((node) => node.remove());
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	const invalidate = vi.spyOn(queries, 'invalidateQueries');
 	const opened: Opened[] = [];
+	const days = dayLimits('2026-12-01', {}, options.ages);
 	const calls = {
 		employees: vi.fn(() => of(EMPLOYEES)),
 		createEmployee: vi.fn(() => of(employee('e9'))),
@@ -105,6 +112,7 @@ function mount(gateway: Record<string, unknown> = {}, options: { permissions?: s
 		providers: [
 			provideTanStackQuery(queries),
 			provideRouter([]),
+			days.provider,
 			{ provide: PayrollGateway, useValue: calls },
 			{ provide: LocationsGateway, useValue: { list: vi.fn(() => of(options.locations ?? LOCATIONS)) } },
 			{ provide: NotificationService, useValue: notifier },
@@ -133,7 +141,7 @@ function mount(gateway: Record<string, unknown> = {}, options: { permissions?: s
 	});
 	const fixture = TestBed.createComponent(EmployeesPage);
 	fixture.detectChanges();
-	return { fixture, page: fixture.componentInstance, notifier, invalidate, opened, calls };
+	return { fixture, page: fixture.componentInstance, notifier, invalidate, opened, calls, days };
 }
 
 async function employees(gateway: Record<string, unknown> = {}, options: Parameters<typeof mount>[1] = {}) {
@@ -234,8 +242,11 @@ describe('adding and changing an employee', () => {
 		expect(save.disabled).toBe(true);
 		enter(modal('#emp_name'), 'Mitali Roy');
 		enter(modal('#emp_code'), 'E-003');
-		enter(modal('#emp_joined'), '2026-11-01');
-		enter(modal('#emp_left'), '');
+		// A new person joins today by the API's clock; nothing written into the page's box counts.
+		expect(page.form().joinedOn).toBe('2026-12-01');
+		enter(modal('#emp_joined'), '2027-12-01');
+		expect(page.form().joinedOn).toBe('2026-12-01');
+		pickDay(modal('#emp_joined'), '2026-11-01');
 		enter(modal('#emp_pan'), 'PQRST6789K');
 		enter(modal('#emp_aadhaar'), '123412341234');
 		enter(modal('#emp_uan'), '100200300401');
@@ -270,7 +281,6 @@ describe('adding and changing an employee', () => {
 				code: 'E-003',
 				locationId: 'l1',
 				joinedOn: '2026-11-01',
-				leftOn: null,
 				taxRegime: 'old',
 				pfOn: false,
 				esiOn: false,
@@ -320,7 +330,7 @@ describe('adding and changing an employee', () => {
 		expect(page.form()).toEqual(employeeWrite(EMPLOYEES[0] as never));
 		opened[0]?.view.detectChanges();
 		enter(modal('#emp_location'), 'l1');
-		enter(modal('#emp_left'), '2026-12-31');
+		pickDay(modal('#emp_left'), '2026-12-31');
 		await page.save();
 		expect(calls.updateEmployee).toHaveBeenCalledWith(
 			'e1',
@@ -348,5 +358,72 @@ describe('adding and changing an employee', () => {
 		const { page, notifier } = await employees();
 		await page.save();
 		expect(notifier.showSuccess).toHaveBeenCalledWith('payroll_employee_saved');
+	});
+});
+
+describe('a person’s days beside one another (date rules, Q19)', () => {
+	/** Today is 1 December 2026; the law's 14 and 18, both from 30 July 2016. */
+	const ages: Partial<EmployeeDayRules> = {
+		youngest: [{ from: '2016-07-30', to: null, years: 14 }],
+		adult: [{ from: '2016-07-30', to: null, years: 18 }],
+	};
+	const note = (id: string) => modal(id)?.textContent?.trim();
+	const invalid = (id: string) => modal(id)?.classList.contains('is-invalid');
+
+	it('keeps Save shut for someone under 14, says when an adolescent joins, and nothing from 18', async () => {
+		const { fixture, page, opened, days } = await employees({}, { ages });
+		(el(fixture, '#emp_add') as HTMLButtonElement).click();
+		const redraw = async () => {
+			await settle(fixture);
+			(opened[0] as Opened).view.detectChanges();
+		};
+		await redraw();
+		page.patch({ name: 'Rina Das' });
+		await redraw();
+		expect(days.asked.map(({ field, record }) => [field, record])).toEqual([['employee.joinedOn', undefined]]);
+		expect([note('#emp_age_unknown'), note('#emp_adolescent')]).toEqual(['payroll_age_unknown', undefined]);
+		const save = modal('#emp_save') as HTMLButtonElement;
+		expect(save.disabled).toBe(false);
+		// 13 years old: the joining day and the birth date both say so.
+		pickDay(modal('#emp_dob'), '2013-02-10');
+		await redraw();
+		expect([save.disabled, invalid('#emp_joined'), invalid('#emp_dob')]).toEqual([true, true, true]);
+		// 16 years old.
+		pickDay(modal('#emp_dob'), '2010-05-03');
+		await redraw();
+		expect([save.disabled, note('#emp_adolescent'), note('#emp_age_unknown')]).toEqual([
+			false,
+			'payroll_adolescent_rules',
+			undefined,
+		]);
+		// 18 on the joining day.
+		pickDay(modal('#emp_dob'), '2008-12-01');
+		await redraw();
+		expect([save.disabled, note('#emp_adolescent')]).toEqual([false, undefined]);
+	});
+
+	it('refuses a leaving before the joining, and leaves an untouched record alone', async () => {
+		const { fixture, page, opened } = await employees({}, { ages });
+		(all(fixture, 'button[title="edit"]')[0] as HTMLButtonElement).click();
+		const redraw = async () => {
+			await settle(fixture);
+			(opened[0] as Opened).view.detectChanges();
+		};
+		await redraw();
+		const save = modal('#emp_save') as HTMLButtonElement;
+		// No birth date is on record, and the joining day is as it was: nothing to say.
+		expect([save.disabled, note('#emp_age_unknown')]).toEqual([false, undefined]);
+		pickDay(modal('#emp_left'), '2025-05-31');
+		await redraw();
+		expect([save.disabled, invalid('#emp_left')]).toEqual([true, true]);
+		pickDay(modal('#emp_left'), '2025-06-01');
+		await redraw();
+		expect([save.disabled, page.form().leftOn]).toEqual([false, '2025-06-01']);
+		pickDay(modal('#emp_left'), '');
+		expect(page.form().leftOn).toBeNull();
+		// Taken away, the joining day is asked for again.
+		pickDay(modal('#emp_joined'), '');
+		await redraw();
+		expect(save.disabled).toBe(true);
 	});
 });

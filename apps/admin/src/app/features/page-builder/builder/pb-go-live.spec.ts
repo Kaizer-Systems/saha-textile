@@ -99,7 +99,6 @@ describe('Go Live popup (E1, E2, E5, P6)', () => {
 		expect(popup.canGo()).toBe(false);
 		popup.fromLocal.set('2099-12-01T00:00');
 		popup.ends.set('at');
-		popup.untilLocal.set('2099-11-30T00:00');
 		expect(popup.canGo()).toBe(false);
 		popup.untilLocal.set('2100-02-15T23:59');
 		expect(popup.canGo()).toBe(true);

@@ -16,7 +16,7 @@ left and the shop's own set block on the right. -->
 					<button
 						type="button"
 						class="btn btn-animation btn-md fw-bold"
-						[disabled]="saving() || !dirty()"
+						[disabled]="saving() || !dirty() || dayRefused()"
 						(click)="save()"
 					>
 						{{ 'save' | transloco }}
@@ -27,7 +27,7 @@ left and the shop's own set block on the right. -->
 						*hasPermission="'product.publish'"
 						type="button"
 						class="btn btn-theme"
-						[disabled]="saving() || errors().length > 0"
+						[disabled]="saving() || errors().length > 0 || dayRefused()"
 						(click)="goLive()"
 					>
 						{{ 'go_live' | transloco }}
@@ -456,21 +456,35 @@ left and the shop's own set block on the right. -->
 					<!-- A sale window (suggestion S9): the set sells only between these days; empty means always. -->
 					<div class="row g-3 mb-3">
 						<div class="col-md-4">
-							<label class="form-label-title">{{ 'bundle_sale_from' | transloco }}</label>
-							<input
-								class="form-control"
-								type="date"
+							<label
+								class="form-label-title"
+								for="bundle_sale_from"
+							>
+								{{ 'bundle_sale_from' | transloco }}
+							</label>
+							<app-date-box
+								boxId="bundle_sale_from"
+								field="bundle.sellsFrom"
 								[value]="windowDay('from')"
-								(change)="setWindow('from', $any($event.target).value)"
+								[saved]="savedDay('from')"
+								[end]="windowDay('to')"
+								(valueChange)="setWindow('from', $event)"
 							/>
 						</div>
 						<div class="col-md-4">
-							<label class="form-label-title">{{ 'bundle_sale_to' | transloco }}</label>
-							<input
-								class="form-control"
-								type="date"
+							<label
+								class="form-label-title"
+								for="bundle_sale_to"
+							>
+								{{ 'bundle_sale_to' | transloco }}
+							</label>
+							<app-date-box
+								boxId="bundle_sale_to"
+								field="bundle.sellsUntil"
 								[value]="windowDay('to')"
-								(change)="setWindow('to', $any($event.target).value)"
+								[saved]="savedDay('to')"
+								[start]="windowDay('from')"
+								(valueChange)="setWindow('to', $event)"
 							/>
 						</div>
 						<p class="help-text mb-0">{{ 'bundle_sale_window_help' | transloco }}</p>

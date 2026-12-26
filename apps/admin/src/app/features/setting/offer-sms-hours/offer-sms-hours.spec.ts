@@ -10,6 +10,7 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { dayLimits, pickDay, saidBy, writeInto } from '@core/date-rules/day-limits.testing';
 import { GeoGateway } from '@core/geo/geo.gateway';
 import { OfferSmsHoursGateway } from '@core/offer-sms-hours/offer-sms-hours.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -177,6 +178,7 @@ const setup = async (options: Options = {}) => {
 		],
 		providers: [
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
+			dayLimits('2026-12-24', { last: null }).provider,
 			{ provide: OfferSmsHoursGateway, useValue: gateway },
 			{
 				provide: GeoGateway,
@@ -297,18 +299,15 @@ describe('Settings › Offer SMS hours', () => {
 		expect(el.querySelector('#sms_hours_zone')).toBeNull();
 
 		const day = el.querySelector('#sms_hours_day') as HTMLInputElement;
-		const type = async (value: string) => {
-			day.value = value;
-			day.dispatchEvent(new Event('change'));
-			await settle();
-		};
-		await type('2027-07-05');
+		expect(saidBy(day).day).toBe('Thu, 24 Dec 2026');
+		// Only a pick counts: any day before or after, and never what is written into the page.
+		writeInto(day, '0202-07-05');
+		await settle();
+		expect(view.day()).toBe('2026-12-24');
+		pickDay(day, '2027-07-05');
+		await settle();
 		expect(gateway.when).toHaveBeenLastCalledWith('US', '2027-07-05');
-		// An emptied box, or a year still being typed, is today again.
-		await type('');
-		expect(view.day()).toBe('2026-12-24');
-		view.setDay({ target: { value: '0202-07-05' } } as unknown as Event);
-		expect(view.day()).toBe('2026-12-24');
+		expect(saidBy(day)).toEqual({ day: 'Mon, 5 Jul 2027', why: undefined });
 	});
 
 	it('says why a day has none, a limit a number, and a country on the default', async () => {

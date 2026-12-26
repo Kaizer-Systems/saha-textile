@@ -390,7 +390,8 @@ export const OpeningStockModel: Model<AggregateDoc> =
 
 /** The purchases-and-stock settings: one document, `_id: 'inventory'`. */
 const InventorySettingsSchema = new Schema<AggregateDoc>(
-	{ _id: { type: String, required: true } },
+	// `updatedAt` is declared so the stale-save filter keeps it (strict queries drop undeclared paths).
+	{ _id: { type: String, required: true }, updatedAt: { type: String, default: null } },
 	{ ...loose, collection: COLLECTION_NAMES.InventorySettings },
 );
 

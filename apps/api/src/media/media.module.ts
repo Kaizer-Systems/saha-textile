@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 
+import { DateRulesModule } from '../date-rules/date-rules.module';
 import { AdminContentController } from './admin-content.controller';
 import { AdminMediaController } from './admin-media.controller';
 import { AdminMediaProfilesController } from './admin-media-profiles.controller';
@@ -27,6 +28,8 @@ import { ShareController } from './share.controller';
 
 /** Media pipeline HTTP surface (owner log § Media). The worker composes the same use cases. */
 @Module({
+	// DateRulesModule: when a banner shows.
+	imports: [DateRulesModule],
 	controllers: [
 		AdminMediaLibraryController,
 		AdminMediaSharingController,

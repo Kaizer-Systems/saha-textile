@@ -39,6 +39,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { LanguageNamePipe, PluralPipe } from '@shared/pipes/language.pipes';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
@@ -194,6 +195,7 @@ const statusOf = (error: unknown): number => (error instanceof HttpErrorResponse
 		TranslocoModule,
 		Select2,
 		AdminDatePipe,
+		DateBox,
 		NgTemplateOutlet,
 		FormFields,
 		RouterLink,
@@ -1213,13 +1215,20 @@ export class Inbox {
 		this.searchFields.update((fields) => ({ ...fields, [field]: value }));
 	}
 
-	searchWithOptions() {
+	private readonly searchDay = viewChild(DateBox);
+
+	searchWithOptions(options: Pick<NgbDropdown, 'close'>) {
+		// No mail is dated after today: the day's box says so, and the options stay open.
+		if (this.searchDay()?.invalid()) return;
+		options.close();
 		this.searchText.set(buildQuery(this.searchFields()));
 		this.search();
 	}
 
 	/** Create filter (Settings right): Mailbox settings › Filters opens with these conditions filled in. */
-	createFilter() {
+	createFilter(options: Pick<NgbDropdown, 'close'>) {
+		if (this.searchDay()?.invalid()) return;
+		options.close();
 		this.filterPrefill.set(filterFromSearch(this.searchFields()));
 		void this.router.navigate(this.settingsLink());
 	}

@@ -114,9 +114,13 @@ export class DateRulesService {
 	 * and listed for a person to look at. A person's own entry goes through `check`.
 	 */
 	async problem(id: DateFieldId, value: string, how: DateCheck): Promise<DateProblem | null> {
+		return dateProblem(value, await this.limits(id, how), how.saved);
+	}
+
+	/** The limits a check goes by, for a screen whose own calendar draws them (attendance): read them with the days. */
+	async limits(id: DateFieldId, how: Pick<DateCheck, 'person' | 'record' | 'now'>): Promise<DateBounds> {
 		const field: DateField = DATE_FIELDS[id];
-		const facts = await this.facts.read(field, how.person, how.now ?? new Date());
-		return dateProblem(value, dateBounds(field, facts, how.record), how.saved);
+		return dateBounds(field, await this.facts.read(field, how.person, how.now ?? new Date()), how.record);
 	}
 
 	/** Both ends of a from and until at once, and their order. An end left open is null. */
@@ -129,11 +133,10 @@ export class DateRulesService {
 			paths?: Partial<Record<keyof DateRange, string>>;
 		},
 	): Promise<void> {
+		// Nothing of it is new: not even the order of two ends saved long ago is judged again.
+		if ((['from', 'to'] as const).every((end) => range[end] === (how.saved?.[end] ?? null))) return;
 		const now = how.now ?? new Date();
-		const limits = async (id: DateFieldId) => {
-			const field: DateField = DATE_FIELDS[id];
-			return dateBounds(field, await this.facts.read(field, how.person, now), how.record);
-		};
+		const limits = (id: DateFieldId) => this.limits(id, { ...how, now });
 		const found = rangeProblem(range, { from: await limits(ids.from), to: await limits(ids.to) }, how);
 		if (found) throw await this.refused(ids[found.end], found.problem, now, how.paths?.[found.end]);
 	}

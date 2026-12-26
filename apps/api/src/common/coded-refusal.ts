@@ -65,3 +65,7 @@ export function staleSaveRefusal(message: string, last: LastSave, actor: string 
 	if (actor && last.by === actor) params['changedByYou'] = 1;
 	return new ConflictException(codedRefusal('stale_revision', message, 'revision', params));
 }
+
+/** The code of a refusal kept on one row of several, whose words the screen finds by it; `failed` for anything else. */
+export const refusalCodeOf = (error: unknown): string =>
+	(error as { response?: { issues?: CodedRefusalIssue[] } }).response?.issues?.[0]?.code ?? 'failed';

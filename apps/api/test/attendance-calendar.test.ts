@@ -576,6 +576,18 @@ describe('leave applied for someone else (N3)', () => {
 		]);
 	});
 
+	it('refuses leave that runs through a locked month between its first and its last', async () => {
+		const { service, store } = build({ month: NOV_LOCKED() });
+		const kept = new Map(store);
+		const run = (from: string, to: string) =>
+			service.leaveForOther(accountant, 'priya', { ...ask, from, to }, now).catch((e: unknown) => code(e));
+		// November alone is locked: neither end of the first is in it.
+		expect(await run('2026-10-30', '2026-12-02')).toBe('attendance_locked');
+		expect(await run('2026-11-30', '2026-12-01')).toBe('attendance_locked');
+		expect(store).toEqual(kept);
+		expect(await run('2026-12-01', '2026-12-02')).toHaveLength(2);
+	});
+
 	it('refuses someone unknown or gone, a store not in your charge, and leave the rules don’t allow', async () => {
 		const far = person('far', { locationId: 'loc_far' });
 		const { service } = build({ people: [...PEOPLE, far] });

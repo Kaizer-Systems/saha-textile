@@ -21,6 +21,16 @@ describe('the read of a date’s limits', () => {
 	});
 });
 
+describe('the read of the ages for work', () => {
+	it('goes to the employees’ own address', () => {
+		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		TestBed.inject(DateRulesGateway).employeeDayRules().subscribe();
+		const http = TestBed.inject(HttpTestingController);
+		http.expectOne(({ method, url }) => method === 'GET' && url.endsWith('/admin/payroll/employees/day-rules'));
+		http.verify();
+	});
+});
+
 describe('the settings of the date rules', () => {
 	it('are read and saved at the page’s own address', () => {
 		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });

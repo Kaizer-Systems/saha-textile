@@ -110,6 +110,11 @@ export function earliestOpenEnd(now: Date): Date {
 	return new Date(lastMinute(at) ? minuteStart(at) : at + 1);
 }
 
+/** The last day in India on which something with this end still counts: an end at midnight belongs to the day before it. */
+export function lastDayOf(end: Date | string): string {
+	return istDay(new Date(endMoment(end).getTime() - 1));
+}
+
 /* ------------------------------------------------------------ counting in days */
 
 /** Adds whole days to a calendar day. */

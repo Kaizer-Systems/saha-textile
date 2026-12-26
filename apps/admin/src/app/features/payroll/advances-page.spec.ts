@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
+import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -67,6 +68,7 @@ function mount(gateway: Record<string, unknown> = {}, options: { employeeId?: st
 	const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	const invalidate = vi.spyOn(queries, 'invalidateQueries');
 	const opened: Opened[] = [];
+	const days = dayLimits('2026-12-01', { first: { on: '2026-04-01', why: 'before_books' } });
 	const calls = {
 		advances: vi.fn(() => of(LIST)),
 		advance: vi.fn(() => of(SCHEDULE)),
@@ -87,6 +89,7 @@ function mount(gateway: Record<string, unknown> = {}, options: { employeeId?: st
 			provideTanStackQuery(queries),
 			provideRouter([]),
 			{ provide: PayrollGateway, useValue: calls },
+			days.provider,
 			{ provide: LedgerGateway, useValue: { chart: vi.fn(() => of(CHART)) } },
 			{ provide: NotificationService, useValue: notifier },
 			{
@@ -120,7 +123,7 @@ function mount(gateway: Record<string, unknown> = {}, options: { employeeId?: st
 	});
 	const fixture = TestBed.createComponent(AdvancesPage);
 	fixture.detectChanges();
-	return { fixture, page: fixture.componentInstance, notifier, invalidate, opened, calls };
+	return { fixture, page: fixture.componentInstance, notifier, invalidate, opened, calls, days };
 }
 
 async function advances(gateway: Record<string, unknown> = {}, options: Parameters<typeof mount>[1] = {}) {
@@ -255,7 +258,7 @@ describe('someone who has left and still owes', () => {
 
 	it('says so on their page, and receives it back or writes it off instead of giving another', async () => {
 		const settleOverpayment = vi.fn((_id: string, _write: unknown) => of(SCHEDULE));
-		const { fixture, page, notifier } = await advances(
+		const { fixture, page, notifier, opened, days } = await advances(
 			{ employees: vi.fn(() => of([LEFT])), settleOverpayment },
 			{ employeeId: 'e1' },
 		);
@@ -264,13 +267,24 @@ describe('someone who has left and still owes', () => {
 		(fixture.nativeElement.querySelector('#adv_settle') as HTMLButtonElement).click();
 		expect(page.settling()).toMatchObject({ employeeId: 'e1', name: 'Asha Das' });
 		expect(page.settle().amountINR).toBe(2_500);
-		page.patchSettle({ how: 'written_off', reason: 'Not traceable' });
+		// Its day starts on today by the API's clock; a day after it keeps the button shut.
+		const view = (opened[0] as Opened).view;
+		view.detectChanges();
+		expect(days.asked).toEqual([{ field: 'payroll.advanceSettledOn', record: 'e1' }]);
+		expect(page.settle().on).toBe('2026-12-01');
+		page.patchSettle({ how: 'written_off', reason: 'Not traceable', on: '2026-12-02' });
+		view.detectChanges();
+		expect((modal('#settle_save') as HTMLButtonElement).disabled).toBe(true);
+		page.patchSettle({ on: '2026-11-30' });
+		view.detectChanges();
+		expect((modal('#settle_save') as HTMLButtonElement).disabled).toBe(false);
 		await page.saveSettle();
 		expect(settleOverpayment).toHaveBeenCalledWith(
 			'e1',
 			expect.objectContaining({
 				how: 'written_off',
 				amountINR: 2_500,
+				on: '2026-11-30',
 				ledgerId: null,
 				reason: 'Not traceable',
 				version: 7,
@@ -292,8 +306,20 @@ describe('someone who has left and still owes', () => {
 });
 
 describe('giving an advance', () => {
+	it('keeps the day shut until a person is picked, whose days it then asks for', async () => {
+		const { fixture, page, opened, days } = await advances();
+		(giveButton(fixture) as HTMLButtonElement).click();
+		const { view } = opened[0] as Opened;
+		view.detectChanges();
+		const box = () => modal('#adv_on') as HTMLInputElement;
+		expect([box().disabled, box().value, days.asked]).toEqual([true, '', []]);
+		page.patch({ employeeId: 'e1' });
+		view.detectChanges();
+		expect([box().disabled, page.form().givenOn, days.asked.at(-1)?.record]).toEqual([false, '2026-12-01', 'e1']);
+	});
+
 	it('opens for the person shown, needs whom, from where and how much, and gives it with their version', async () => {
-		const { fixture, page, opened, calls, notifier, invalidate } = await advances({}, { employeeId: 'e1' });
+		const { fixture, page, opened, calls, notifier, invalidate, days } = await advances({}, { employeeId: 'e1' });
 		page.patch({ amountINR: 99 });
 		(giveButton(fixture) as HTMLButtonElement).click();
 		const popup = opened[0] as Opened;
@@ -304,12 +330,21 @@ describe('giving an advance', () => {
 		expect(modal('select2#adv_emp')).not.toBeNull();
 		expect(page.staffOptions().map((o) => o.value)).toContain('e1');
 		enter(modal('#adv_amount'), '6000');
-		enter(modal('#adv_on'), '2026-11-20');
+		// Given on starts on today by the API's clock, asked for this person; nothing written into the page's box counts.
+		popup.view.detectChanges();
+		expect(days.asked).toEqual([{ field: 'payroll.advanceGivenOn', record: 'e1' }]);
+		expect(page.form().givenOn).toBe('2026-12-01');
+		enter(modal('#adv_on'), '2027-12-01');
+		expect(page.form().givenOn).toBe('2026-12-01');
 		page.patch({ ledgerId: 'hdfc' });
 		enter(modal('#adv_month'), '1000');
 		enter(modal('#adv_note'), 'Festival advance');
+		page.patch({ givenOn: '2026-12-02' });
 		popup.view.detectChanges();
-		expect(confirm.disabled).toBe(false);
+		expect([confirm.disabled, modal('#adv_on')?.classList.contains('is-invalid')]).toEqual([true, true]);
+		page.patch({ givenOn: '2026-11-20' });
+		popup.view.detectChanges();
+		expect([confirm.disabled, (modal('#adv_on') as HTMLInputElement).value]).toEqual([false, 'Fri, 20 Nov 2026']);
 		confirm.click();
 		await settle(fixture);
 		expect(calls.giveAdvance).toHaveBeenCalledWith('e1', {

@@ -86,6 +86,7 @@ import {
 	stateLwf,
 	statePt,
 	stateRulesFor,
+	payChangeUsedIn,
 	structureOn,
 	toppedUpBy,
 	schemesOffThatApply,
@@ -123,6 +124,8 @@ import { commissionLedgers } from '../commission/commission-ledgers';
 import { CommissionPayrollService } from '../commission/commission-payroll.service';
 import { datePersonOf } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
+import { PersonDaysCheck } from '../date-rules/person-days';
+import { inTheSheetOf } from '../date-rules/records-attendance';
 import { bonusPaidFacts, salaryPaidFacts } from '../date-rules/records-payroll';
 import {
 	ATTENDANCE_REPOSITORY,
@@ -434,6 +437,9 @@ export class PayrollService {
 		/** The date rules: the day money left. The app always wires it. */
 		@Inject(DateRulesService)
 		private readonly dates: Pick<DateRulesService, 'check'> | null = null,
+		/** The days a person joined, left and was born on, and what limits each. The app always wires it. */
+		@Inject(PersonDaysCheck)
+		private readonly personDays: Pick<PersonDaysCheck, 'check'> | null = null,
 	) {}
 
 	switchedOff(): Promise<Set<SwitchedScheme>> {
@@ -464,11 +470,14 @@ export class PayrollService {
 				ipHash: null,
 				createdAt: new Date().toISOString(),
 			} as never);
-		return list.map((e) =>
-			whole
-				? { ...e, masked: false }
-				: { ...e, aadhaar: mask(e.aadhaar), bankAccount: mask(e.bankAccount), masked: true },
-		);
+		const runs = list.some((e) => (e.salaryHistory?.length ?? 0) > 1) ? await this.runs.list() : [];
+		return list.map((e) => ({
+			...e,
+			...(whole
+				? { masked: false }
+				: { aadhaar: mask(e.aadhaar), bankAccount: mask(e.bankAccount), masked: true }),
+			...(payChangeUsedIn(e, runs) ? { payByRevision: true } : {}),
+		}));
 	}
 
 	async listEmployees(principal: AuthenticatedPrincipal | undefined): Promise<EmployeeView[]> {
@@ -560,6 +569,7 @@ export class PayrollService {
 			updatedAt: now.toISOString(),
 			version: 0,
 		};
+		await this.personDays?.check(null, employee, datePersonOf(principal), now);
 		await this.keyed(() => this.employees.insert(employee));
 		await this.openingPay?.log(null, employee, principal, now);
 		await this.logLogin(null, employee, principal, now);
@@ -582,23 +592,60 @@ export class PayrollService {
 		await this.advanceKept(current, { advanceDueINR: write.advanceDueINR, repayInCashINR });
 		const keep = (sent: string, stored: string) => (sent.startsWith('••••') ? stored : sent);
 		const ptState = await this.stateOfWork(write.locationId, write.ptState ?? current.ptState);
+		const { pay, drafts } = await this.payTyped(current, write);
+		const next: Employee = {
+			...current,
+			...write,
+			...pay,
+			repayInCashINR,
+			ptState,
+			aadhaar: keep(write.aadhaar, current.aadhaar),
+			bankAccount: keep(write.bankAccount, current.bankAccount),
+			updatedAt: now.toISOString(),
+		};
+		await this.personDays?.check(current, next, datePersonOf(principal), now);
 		const saved = await this.keyed(() =>
-			this.employees.save(
-				{
-					...current,
-					...write,
-					repayInCashINR,
-					ptState,
-					aadhaar: keep(write.aadhaar, current.aadhaar),
-					bankAccount: keep(write.bankAccount, current.bankAccount),
-					updatedAt: now.toISOString(),
-				},
-				version,
-			),
+			this.transactions.withTransaction(async (context) => {
+				// A run being approved on the old pay at this very moment: one of the two waits, then finds the other's.
+				for (const draft of drafts) await this.save(draft, draft.version, context);
+				return this.employees.save(next, version, context);
+			}),
 		);
 		await this.openingPay?.log(current, saved, principal, now);
 		await this.logLogin(current, saved, principal, now);
 		return saved;
+	}
+
+	/**
+	 * The pay typed in the employee's form. After a pay change an approved month has used, only Revise pay changes it
+	 * (`payChangeUsedIn`). A change no approved month has reached is put right here: its dated version takes the same
+	 * heads and CTC in the same save, so the two never say different pay, and the drafts that hold the person are saved
+	 * over the version read. Heads sent without a CTC no longer give the one on file: it goes.
+	 */
+	private async payTyped(
+		current: Employee,
+		write: Pick<Employee, 'structure' | 'ctcYearINR'>,
+	): Promise<{ pay: Pick<Employee, 'ctcYearINR' | 'salaryHistory'>; drafts: PayrollRun[] }> {
+		const heads = Object.keys(current.structure) as (keyof Employee['structure'])[];
+		const typed = heads.some((head) => write.structure[head] !== current.structure[head]);
+		const before = current.ctcYearINR ?? null;
+		const ctcYearINR = write.ctcYearINR === undefined ? (typed ? null : before) : write.ctcYearINR;
+		if (!typed && ctcYearINR === before) return { pay: {}, drafts: [] };
+		const [first, ...changes] = current.salaryHistory ?? [];
+		const last = changes.pop();
+		if (!first || !last) return { pay: { ctcYearINR }, drafts: [] };
+		const runs = await this.runs.list();
+		const month = payChangeUsedIn(current, runs);
+		if (month) throw new BadRequestException(accountsRefusal('employee_pay_by_revision', { month }));
+		return {
+			pay: {
+				ctcYearINR,
+				salaryHistory: [first, ...changes, { ...last, structure: write.structure, ctcYearINR }],
+			},
+			drafts: runs.filter(
+				(run) => run.status === 'draft' && run.rows.some((row) => row.employeeId === current.id),
+			),
+		};
 	}
 
 	/** An advance is not lowered by hand below what an approved run is about to take off it. */
@@ -667,7 +714,41 @@ export class PayrollService {
 		});
 	}
 
-	async saveAttendance(month: string, write: AttendanceWrite, principal: AuthenticatedPrincipal | undefined) {
+	/**
+	 * The days of a month's sheet, by the date rules: the month has begun, and an extra day lies in it, up to today, since
+	 * that month's salary pays it. What the saved sheet already holds is not judged again.
+	 */
+	private async sheetDays(
+		month: string,
+		rows: Attendance['rows'],
+		before: Attendance | null,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+	): Promise<void> {
+		const by = { person: datePersonOf(principal), now };
+		await this.dates?.check('attendance.month', month, { ...by, saved: before?.month, path: 'month' });
+		const keyOf = (employeeId: string, day: string) => `${employeeId} ${day}`;
+		const held = new Set(
+			(before?.rows ?? []).flatMap((r) => (r.extraDays ?? []).map((x) => keyOf(r.employeeId, x.day))),
+		);
+		// Each day is asked about once, at the first row that adds it.
+		const added = new Map<string, string>();
+		rows.forEach((r, at) =>
+			(r.extraDays ?? []).forEach((x, n) => {
+				if (!held.has(keyOf(r.employeeId, x.day)) && !added.has(x.day))
+					added.set(x.day, `rows.${at}.extraDays.${n}.day`);
+			}),
+		);
+		for (const [day, path] of added)
+			await this.dates?.check('attendance.extraDay', day, { ...by, record: inTheSheetOf(month), path });
+	}
+
+	async saveAttendance(
+		month: string,
+		write: AttendanceWrite,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	) {
 		const before = await this.attendance.get(month);
 		if (before?.lockedAt) {
 			// AT-D2, as for the days themselves: a locked month changes only by someone with "attendance.edit" and only
@@ -699,6 +780,7 @@ export class PayrollService {
 					message: 'attendance_days_outside_employment',
 				});
 		});
+		await this.sheetDays(month, write.rows, before, principal, now);
 		let saved: Attendance;
 		try {
 			saved = await this.attendance.save(
@@ -1675,6 +1757,9 @@ export class PayrollService {
 		if (!principal?.permissions.includes('payroll.post')) throw refuse('payroll_payer_only');
 		if (write.to === 'posted') {
 			if (run.status !== 'approved') throw refuse('payroll_wrong_step');
+			// Its entry carries the month's last day, and no entry carries a day to come: it waits for that day in India.
+			if (istDay(now) < monthEnd(month))
+				throw new BadRequestException(accountsRefusal('payroll_month_not_over', { month }));
 			const ids = {
 				salaries: await this.ledgerFor('salaries', by),
 				employerPf: await this.ledgerFor('employerPf', by),
@@ -1876,6 +1961,7 @@ export class PayrollService {
 					source: { type: 'payrollPay', id: run.id, number: null },
 					idempotencyKey: `payrollPay:${month}`,
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+					...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
 					lines,
 				},
 				context,

@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
+import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -95,6 +96,7 @@ function mount(gateway: Record<string, unknown> = {}, permissions = ALL) {
 			provideTanStackQuery(queries),
 			provideRouter([]),
 			{ provide: PayrollGateway, useValue: calls },
+			dayLimits('2026-12-20').provider,
 			{ provide: LedgerGateway, useValue: { chart: vi.fn(() => of(CHART)) } },
 			{ provide: LocationsGateway, useValue: { list: vi.fn(() => of([])) } },
 			{ provide: NotificationService, useValue: notifier },
@@ -144,8 +146,11 @@ describe('the year’s statutory bonus on the payroll run (BN1)', () => {
 			['', 'payroll_paid_from'],
 			['hdfc', 'HDFC current'],
 		]);
-		// Payfix: the day in the admin's calendar, shown in words.
-		expect(el(fixture, '#run_bonus_day a')?.textContent?.trim()).toBe(page.dayText(page.bonusPaidOn()));
+		// The day in the theme's calendar: today by the API's clock.
+		expect([page.bonusPaidOn(), el<HTMLInputElement>(fixture, '#run_bonus_day')?.value]).toEqual([
+			'2026-12-20',
+			'Sun, 20 Dec 2026',
+		]);
 		expect(el<HTMLButtonElement>(fixture, '#run_bonus_pay')?.disabled).toBe(true);
 	});
 
@@ -153,10 +158,10 @@ describe('the year’s statutory bonus on the payroll run (BN1)', () => {
 		const { fixture, page, calls, notifier, invalidate } = await opened();
 		const pay = () => el<HTMLButtonElement>(fixture, '#run_bonus_pay') as HTMLButtonElement;
 		enter(el(fixture, '#run_bonus_bank'), 'hdfc');
-		page.pickPaidOn('bonus', { period: 'custom' });
+		page.bonusPaidOn.set('2026-12-21');
 		fixture.detectChanges();
 		expect([page.bonusBank(), pay().disabled]).toEqual(['hdfc', true]);
-		page.pickPaidOn('bonus', { period: 'custom', from: '2027-04-07', to: '2027-04-07' });
+		page.bonusPaidOn.set('2026-10-07');
 		fixture.detectChanges();
 		expect(pay().disabled).toBe(false);
 		pay().click();
@@ -164,7 +169,7 @@ describe('the year’s statutory bonus on the payroll run (BN1)', () => {
 		expect(calls.payBonus).toHaveBeenCalledWith(yearOf(currentMonth()), {
 			requestKey: expect.stringMatching(/^bonus-/),
 			bankLedgerId: 'hdfc',
-			paidOn: '2027-04-07',
+			paidOn: '2026-10-07',
 			restPaise: 12_831_00,
 			cashOverLimit: null,
 		});

@@ -83,6 +83,21 @@ describe('Settings › Date rules: what is shown', () => {
 		]);
 	});
 
+	it('gives the ages for work with the days the law set them for, and the company’s own', async () => {
+		const law = { from: '2016-07-30', to: null };
+		const { service } = setup();
+		expect(await service.workingAges()).toEqual({
+			youngest: [{ ...law, years: 14 }],
+			adult: [{ ...law, years: 18 }],
+			own: null,
+		});
+		await service.save(write({ youngestAge: 18 }), 'adm_1', NOW);
+		expect((await service.workingAges()).own).toBe(18);
+		// An entry that carries no number says nothing.
+		const bare = { key: 'youngest_working_age', from: '2030-01-01', to: null };
+		expect((await setup({ law: { 'RS-LABOUR': [bare] } }).service.workingAges()).youngest).toEqual([]);
+	});
+
 	it('lists what nobody sets, the law’s rows in force today with their source', async () => {
 		const { rows } = await setup().service.view(NOW);
 		expect(rows.map(({ key, inForceOn, values }) => [key, inForceOn, values])).toEqual([

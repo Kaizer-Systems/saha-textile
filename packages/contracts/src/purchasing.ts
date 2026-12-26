@@ -1580,7 +1580,14 @@ export const InventorySettings = z.object({
 });
 export type InventorySettings = z.infer<typeof InventorySettings>;
 
-export const InventorySettingsWrite = InventorySettings.omit({ updatedAt: true, updatedBy: true, numberFormats: true });
+export const InventorySettingsWrite = InventorySettings.omit({
+	updatedAt: true,
+	updatedBy: true,
+	numberFormats: true,
+}).extend({
+	/** `updatedAt` of the copy the page read: saved only over that one, so nobody's change is lost. Null: never saved. */
+	expectedUpdatedAt: IsoDateTime.nullable(),
+});
 export type InventorySettingsWrite = z.infer<typeof InventorySettingsWrite>;
 
 /** x02 as the admin reads it: the settings, the step roles' names, and whether this reader may change the steps. */

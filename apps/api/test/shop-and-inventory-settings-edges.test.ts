@@ -22,12 +22,14 @@ describe('inventory settings, edges', () => {
 			nameOf: async () => 'Rina',
 			findRole: async (id: string) => roles[id] ?? null,
 			roleLabels: async () => ({}),
+			staleConflict: async ({ current }: { current: unknown }) => ({ stale: current }),
+			guardStale: async (work: () => Promise<void>) => work(),
 		};
 		const service = new InventorySettingsService(repository as never, support as never);
-		return { service, settings, support, saved: repository.save };
+		return { service, settings, support, repository, saved: repository.save };
 	}
 	const write = (settings: InventorySettings, over: Record<string, unknown> = {}) =>
-		({ ...settings, ...over }) as never;
+		({ ...settings, expectedUpdatedAt: settings.updatedAt, ...over }) as never;
 
 	it('keeps who does each step and the books-closed date to the super admin, saying which was tried', async () => {
 		const { service, settings, support } = build();
@@ -146,6 +148,42 @@ describe('inventory settings, edges', () => {
 		const { service, settings, support } = build();
 		await service.update(write(settings), 'adm_1');
 		expect(support.record).not.toHaveBeenCalled();
+	});
+
+	it('refuses a page older than someone’s save, before its old books date reads as an attempt to change it', async () => {
+		const saved = { updatedAt: '2026-12-26T04:00:00.000Z', updatedBy: 'adm_owner' };
+		const { service, settings, support, repository } = build({ booksClosedUpTo: '2026-11-30', ...saved });
+		for (const expectedUpdatedAt of [null, '2026-12-25T04:00:00.000Z'])
+			await expect(
+				service.update(write(settings, { booksClosedUpTo: null, expectedUpdatedAt }), 'adm_1'),
+			).rejects.toEqual({ stale: { version: 0, ...saved } });
+		expect([support.record.mock.calls, repository.save.mock.calls]).toEqual([[], []]);
+		await service.update(write(settings, { marginFloorPct: 25 }), 'adm_1');
+		expect(repository.save).toHaveBeenCalledWith(expect.objectContaining({ marginFloorPct: 25 }), saved.updatedAt);
+		// Never saved, so read by nobody before: no one to name.
+		const first = build();
+		await expect(
+			first.service.update(write(first.settings, { expectedUpdatedAt: saved.updatedAt }), 'adm_1'),
+		).rejects.toEqual({ stale: { version: 0, updatedAt: '', updatedBy: null } });
+	});
+
+	it('names a change of how the year-end stock is counted', async () => {
+		const said = async (before: unknown, yearEndCount: unknown) => {
+			const { service, settings, support } = build({ yearEndCount: before });
+			await service.update(write(settings, { yearEndCount }), 'adm_1');
+			return (support.record.mock.lastCall as unknown as [{ text: string }] | undefined)?.[0].text;
+		};
+		const days = "Rina changed the most days between the year-end count and the year's last day from";
+		expect(await said(undefined, { rollDays: 30, cycleCounts: false })).toBe(
+			`${days} the rules' own number to 30.`,
+		);
+		expect(await said({ rollDays: 30 }, { cycleCounts: true })).toBe(
+			`${days} 30 to the rules' own number; "cycle counts settle the year-end stock" on.`,
+		);
+		expect(await said({ rollDays: 30, cycleCounts: true }, { rollDays: 30, cycleCounts: false })).toBe(
+			'Rina changed "cycle counts settle the year-end stock" off.',
+		);
+		expect(await said({ rollDays: 30 }, { rollDays: 30, cycleCounts: false })).toBeUndefined();
 	});
 });
 

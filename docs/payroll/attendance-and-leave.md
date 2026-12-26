@@ -132,11 +132,11 @@ Payroll › My attendance is the person's own page, made for a phone. It shows t
 - **Mark in** (`POST /admin/attendance/me/in`) once a day, at the server's time. The day becomes `incomplete` with its minutes late. A second press is refused with `attendance_already_in`.
 - **Mark out** (`POST /admin/attendance/me/out`) after marking in (`attendance_not_in` otherwise). The status follows the hours. After midnight, for a shift that crosses it, Mark out closes the day begun the evening before while it is still open.
 - A login that is not linked to an employee still on the roll gets `attendance_no_employee` (404).
-- Nothing is marked in a locked month (`attendance_locked`).
+- Nothing is marked in a locked month (`attendance_locked`). Leave is refused the same way when any month it runs through is locked.
 
 ### Changing someone's day
 
-On Payroll › Attendance and leave, a click on a day opens its pop-up: **Make it** (Present, Half day, Absent, Leave, Weekly off, Holiday), the **Leave type** for a leave day, **In** and **Out**, and **Why** (at least three characters).
+On Payroll › Attendance and leave, a click on a day opens its pop-up: **Make it** (Present, Half day, Absent, Leave, Weekly off, Holiday), the **Leave type** for a leave day, **In** and **Out**, and **Why** (at least three characters). A day still to come offers only what can be planned: Leave, Half day, Weekly off or Holiday, with no times.
 
 - With `attendance.edit` the day changes at once. The old and new values and the reason go to the audit trail (`attendance.day.change`).
 - Without it the change is a request (`attendance.day.ask`). The day shows **?** until someone with `attendance.approve` answers it on the worklist or on the day.
@@ -144,6 +144,23 @@ On Payroll › Attendance and leave, a click on a day opens its pop-up: **Make i
 A person asks for a change to one of their **own past days** from My calendar (`POST /admin/attendance/me/days/:day/ask`). The day must be before today and on their roll (`attendance_change_not_past`), in an unlocked month, with nothing already waiting on it (`attendance_already_asked`). They withdraw it while it waits (`DELETE` on the same address).
 
 **Mark everyone present** on a day (`POST /admin/attendance/everyone/:locationId/:day`, `attendance.edit`) gives the status, present or absent, to everyone at the location who is on the roll that day, has no answer for it and had to give one: a person on their weekly off, a holiday or a closure is skipped.
+
+### Which days may be entered
+
+Settings › Date rules says how many days back attendance and leave may be entered. The server works the limits out from its own clock, in India's day, each time it is asked, and refuses every other day whoever sends it.
+
+| Who enters                                     | How far back                              |
+| ---------------------------------------------- | ----------------------------------------- |
+| A person, for themselves                       | `attendanceStaffBackDays` (7 at first)    |
+| Someone else, for the people of their location | `attendanceManagerBackDays` (30 at first) |
+| Whoever holds `accounts.post`                  | No limit                                  |
+
+- No day lies before the person joined or after their last working day (`date_before_event`, `date_after_event`).
+- Work, an absence and **Mark everyone present** are for days that have come (`date_after_today`). Leave, a weekly off and a holiday go ahead as far as the planning horizon (`date_beyond_horizon`), as does a day marked for a whole location, which has no limit back.
+- **In** is on the day itself (`attendance_times_other_day`), an **Out** earlier than the In is the next morning's, and neither is later than now (`attendance_time_to_come`).
+- A day further back than the reader may change shows as it is and says from which day on days can be changed. The month's grid sends that day as `changeFrom`, a person's calendar as `askFrom`, and the leave form its first and last day as `open`.
+
+A month's lock stands beside these limits: a day recent enough is still refused in a locked month to whoever may not change it.
 
 ### Approving and turning down
 
@@ -211,7 +228,7 @@ A location that has a biometric machine uploads the machine's month report inste
 What the server does (`POST /admin/attendance/biometric`):
 
 - Reads the first sheet's first row as headings. A column named in the match that the report lacks is refused with `biometric_column_missing:<name>`; any other file kind with `biometric_file_kind`.
-- Matches rows to the employees of the location who have a **Biometric machine ID** and have not left. An unknown ID is listed and skipped; a row outside the month is counted and skipped.
+- Matches rows to the employees of the location who have a **Biometric machine ID** and have not left. An unknown ID is listed and skipped; a row outside the month, or for a day still to come, is counted and skipped.
 - Takes each person's day once: the earliest in and the latest out of its rows. An out earlier than the in is the next morning; an out equal to the in is no out at all.
 - Marks each day against the person's own shift, exactly as a mark in and out would: status and minutes late. An out with no in is `incomplete`, as is an in with no out.
 - Marks nothing until `confirm` is sent. On confirm, each day is saved with `via: biometric`, and the matched columns are kept on the location for the next month.
@@ -274,6 +291,8 @@ The server checks the request again with the same function the form uses (`check
 | ----------------------- | ---------------------------------------------------------------------------------- |
 | `leave_type_unknown`    | names a type that is not in force for the person                                   |
 | `leave_not_employed`    | holds a day outside the person's days on the roll                                  |
+| `leave_too_far_back`    | holds a day further back than the one who asks may enter                           |
+| `leave_too_far_ahead`   | holds a day beyond the planning horizon                                            |
 | `attendance_locked`     | holds a day in a locked month                                                      |
 | `leave_overlap`         | holds a day on which a request already waits                                       |
 | `leave_notice`          | starts before today plus the type's notice days                                    |
@@ -312,7 +331,7 @@ After a penalty the count starts again when the rule says so; otherwise each fur
 
 - **Reduce**: take other days instead (`reduce`, with the days).
 - **Cancel it** (`cancel`).
-- **Add a penalty** by hand (`add`): days of a leave type, or without pay.
+- **Add a penalty** by hand (`add`): days of a leave type, or without pay. It goes into a month the person worked in, the running one at the latest (`date_after_today`, `date_before_event`, `date_after_event`); the view sends the last month that takes one as `addUntil`, and offers the button up to it.
 
 With `attendance.edit` a correction applies at once. Without it the correction waits (`waiting`) on the worklist as a `penalty_correction` row, and someone with `attendance.approve` who did not ask for it approves it or turns it down. A warning cannot be corrected (`penalty_not_found`).
 
@@ -355,7 +374,7 @@ A locked month changes only by someone with `attendance.edit`, and only while th
 `payrollAttendance` is also readable directly, and a month already locked can be put right through it.
 
 - `GET /admin/payroll/attendance/:month` (`payroll.index`) returns the saved month. With nothing saved it answers a starting sheet: each person on the roll with their days employed that month, less leave without pay and days set absent, with paid leave shown as leave. A day nobody marked counts as worked here, since the sheet is only a starting figure; the daily lock still refuses it.
-- `PUT /admin/payroll/attendance/:month` (`payroll.edit`) saves the rows. It never takes the first lock: a month is locked on Payroll › Attendance and leave, where the lock refuses unmarked days and waiting requests and works out the penalties, and `lock: true` on a month that is not locked is refused with `attendance_lock_on_days`. A company that marks no days one by one uses **Mark everyone present** there, then locks. Paid days above the days in the month are refused (`attendance_days_over`), as are paid days above the days the person was employed, or an extra day outside them (`attendance_days_outside_employment`, naming the row). Saving a locked month answers `leaveDifferences`: each row whose paid days or leave differ from what the leave record gives, for a check before the run.
+- `PUT /admin/payroll/attendance/:month` (`payroll.edit`) saves the rows. It never takes the first lock: a month is locked on Payroll › Attendance and leave, where the lock refuses unmarked days and waiting requests and works out the penalties, and `lock: true` on a month that is not locked is refused with `attendance_lock_on_days`. A company that marks no days one by one uses **Mark everyone present** there, then locks. Paid days above the days in the month are refused (`attendance_days_over`), as are paid days above the days the person was employed, or an extra day outside them (`attendance_days_outside_employment`, naming the row). A sheet is saved for the running month at the latest, and an extra day lies in the sheet's own month, up to today (`date_after_today`, `date_before_event`, `date_after_event`); a day the saved row already holds is not judged again. Saving a locked month answers `leaveDifferences`: each row whose paid days or leave differ from what the leave record gives, for a check before the run.
 
 A locked sheet is put right under the same rule as a locked day.
 

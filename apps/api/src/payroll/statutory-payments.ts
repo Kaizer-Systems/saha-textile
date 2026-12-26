@@ -169,6 +169,7 @@ export class StatutoryPaymentsService {
 						source: { type: 'statutoryPayment', id: key, number: write.reference },
 						idempotencyKey: postingKey,
 						mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+						...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
 					},
 					context,
 					by,

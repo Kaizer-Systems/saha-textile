@@ -22,7 +22,7 @@
 		</div>
 	</div>
 	<div class="row g-3 theme-form theme-form-2 mb-3">
-		<div class="col-md-3">
+		<div class="col-md-6 col-xl-3">
 			<label
 				class="form-label-title"
 				for="inc_store"
@@ -41,7 +41,7 @@
 				}
 			</select>
 		</div>
-		<div class="col-md-3">
+		<div class="col-md-6 col-xl-3">
 			<label
 				class="form-label-title"
 				for="inc_department"
@@ -60,37 +60,37 @@
 				}
 			</select>
 		</div>
-		<div class="col-md-2">
+		<div class="col-md-6 col-xl-3">
 			<label
 				class="form-label-title"
 				for="inc_joined"
 			>
 				{{ 'inc_joined_before' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				type="date"
-				id="inc_joined"
-				[ngModel]="joinedBefore()"
-				(ngModelChange)="joinedBefore.set($event)"
+			<app-date-box
+				boxId="inc_joined"
+				field="payChange.joinedBefore"
+				[value]="joinedBefore()"
+				(valueChange)="joinedBefore.set($event)"
 			/>
 		</div>
-		<div class="col-md-2">
+		<div class="col-md-6 col-xl-3">
 			<label
 				class="form-label-title"
 				for="inc_from"
 			>
 				{{ 'rev_from' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				type="date"
-				id="inc_from"
-				[ngModel]="from()"
-				(ngModelChange)="from.set($event)"
+			<app-date-box
+				boxId="inc_from"
+				field="payChange.from"
+				[required]="true"
+				[value]="from()"
+				(valueChange)="from.set($event)"
+				#fromBox
 			/>
 		</div>
-		<div class="col-md-2">
+		<div class="col-md-6 col-xl-3">
 			<label
 				class="form-label-title"
 				for="inc_why"
@@ -105,7 +105,7 @@
 				(ngModelChange)="reason.set($event)"
 			/>
 		</div>
-		<div class="col-md-3">
+		<div class="col-md-6 col-xl-3">
 			<label
 				class="form-label-title"
 				for="inc_plan_pick"
@@ -351,12 +351,12 @@
 			</tbody>
 			<tfoot>
 				<tr>
-					<td colspan="6">{{ 'inc_year_cost' | transloco: { n: chosen().length } }}</td>
-					<td
-						class="text-end"
-						id="inc_year_cost"
-					>
-						<b>{{ yearCost().toLocaleString('en-IN') }}</b>
+					<!-- One cell with its own words: a card would name a cell of its own after the column, "Change a month". -->
+					<td colspan="7">
+						<span class="d-flex justify-content-between gap-2">
+							{{ 'inc_year_cost' | transloco: { n: chosen().length } }}
+							<b id="inc_year_cost">{{ yearCost().toLocaleString('en-IN') }}</b>
+						</span>
 					</td>
 					<td colspan="2"></td>
 				</tr>

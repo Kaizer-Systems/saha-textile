@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { AuthModule } from '../auth/auth.module';
 import { BlogModule } from '../blog/blog.module';
+import { DateRulesModule } from '../date-rules/date-rules.module';
 import { AdminAddonTemplatesController } from './admin-addon-templates.controller';
 import { AdminBundleBuilderController, AdminBundlePriceMethodsController } from './bundles/admin-bundles.controller';
 import { BundleAdminService } from './bundles/bundle-admin.service';
@@ -38,7 +39,8 @@ import { TaxonomyService } from './taxonomy.service';
 @Module({
 	// AccountsTemplatesModule: the bundle checks' GST bands, and whether a product's HSN has a GST rate today, from
 	// RS-HSN-RATES (owner lock 12 Dec 2026).
-	imports: [AuthModule, BlogModule, AccountsTemplatesModule],
+	// DateRulesModule: the days a set is sold on.
+	imports: [AuthModule, BlogModule, AccountsTemplatesModule, DateRulesModule],
 	controllers: [
 		ProductsController,
 		CategoriesController,

@@ -265,6 +265,14 @@ export class OrgCalendar {
 			),
 		enabled: this.gridMonths().length > 0 && this.storeIds().length > 0,
 	}));
+	/** The oldest day whoever reads it may change (Settings › Date rules), the same at every location. */
+	private readonly changeFrom = computed(() => this.grids.data()?.[0]?.changeFrom ?? '');
+	readonly mayTouch = (day: string): boolean => this.mayAsk() && day >= this.changeFrom();
+	/** On a day too old to change: from which day on they may. */
+	readonly tooOldNote = (day: string): string | null =>
+		this.mayAsk() && !this.mayTouch(day)
+			? this.t('cal_change_from', { day: weekdayDate(this.changeFrom()) })
+			: null;
 	/** The owner's mark: each day's sales from Insights (only those who may read Insights). */
 	readonly salesShown = computed(() => this.auth.permissions().includes('insights.index'));
 	readonly salesRead = injectQuery(() => ({
@@ -729,7 +737,7 @@ export class OrgCalendar {
 
 	/** A press on a person's day in the roster starts a drag along their row (a click alone still opens the day). */
 	startPick(locationId: string, employeeId: string, name: string, day: string, event: PointerEvent): void {
-		if (!this.mayAsk()) return;
+		if (!this.mayTouch(day)) return;
 		// No text is selected while dragging; touch lets the cells under the finger see it pass.
 		event.preventDefault();
 		(event.target as Element | null)?.releasePointerCapture?.(event.pointerId);
@@ -746,7 +754,10 @@ export class OrgCalendar {
 		this.drag = null;
 		if (!drag || drag.from === drag.to) return;
 		const [from, to] = drag.from < drag.to ? [drag.from, drag.to] : [drag.to, drag.from];
-		this.rosterPick.set({ ...drag.p, days: this.weekDays().filter((d) => d >= from && d <= to) });
+		this.rosterPick.set({
+			...drag.p,
+			days: this.weekDays().filter((d) => d >= from && d <= to && this.mayTouch(d)),
+		});
 	}
 
 	readonly isRosterPicked = (employeeId: string, day: string) =>

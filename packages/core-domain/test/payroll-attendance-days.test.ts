@@ -16,6 +16,7 @@ import {
 	shiftOf,
 	shiftToWork,
 	storeCalendar,
+	timesTyped,
 	workedShare,
 	type DayRecord,
 } from '../src/payroll/attendance-days';
@@ -37,6 +38,39 @@ describe('a marked day (AT1)', () => {
 		expect(lateMinutes(at('10:02'), DEFAULT_SHIFT)).toBe(2);
 		expect(lateMinutes(at('10:02'), { ...DEFAULT_SHIFT, graceMinutes: 5 })).toBe(0);
 		expect(lateMinutes(at('09:55'), DEFAULT_SHIFT)).toBe(0);
+	});
+});
+
+describe('the times typed for a day (date rules)', () => {
+	const DAY = '2026-11-25';
+	const LATER = '2026-11-28T06:00:00.000Z';
+	const next = (ist: string) => new Date(Date.parse(at(ist)) + 86_400_000).toISOString();
+
+	it('stay as typed; an out before the in is the next morning’s', () => {
+		const typed = (inAt: string | null, outAt: string | null) => timesTyped(DAY, { inAt, outAt }, LATER);
+		expect(typed(at('10:00'), at('19:00'))).toEqual({ inAt: at('10:00'), outAt: at('19:00') });
+		expect(typed(at('22:00'), at('06:00'))).toEqual({ inAt: at('22:00'), outAt: next('06:00') });
+		expect(typed(at('22:00'), next('06:00'))).toEqual({ inAt: at('22:00'), outAt: next('06:00') });
+		expect(typed(at('10:00'), at('10:00'))).toEqual({ inAt: at('10:00'), outAt: at('10:00') });
+		expect(typed(at('10:00'), null)).toEqual({ inAt: at('10:00'), outAt: null });
+		expect(typed(null, at('19:00'))).toEqual({ inAt: null, outAt: at('19:00') });
+		expect(typed(null, null)).toEqual({ inAt: null, outAt: null });
+	});
+
+	it('are refused on another day: the day in India, not in London', () => {
+		// Half past midnight on the 25th in India is still the 24th in London.
+		expect(timesTyped(DAY, { inAt: '2026-11-24T19:00:00.000Z', outAt: null }, LATER)).toMatchObject({
+			inAt: '2026-11-24T19:00:00.000Z',
+		});
+		for (const other of ['2026-11-24T18:29:00.000Z', '2026-11-26T18:30:00.000Z'])
+			expect(timesTyped(DAY, { inAt: other, outAt: null }, LATER)).toBe('attendance_times_other_day');
+	});
+
+	it('are refused while they are still to come, the next morning’s out too', () => {
+		const now = at('15:00');
+		expect(timesTyped(DAY, { inAt: at('10:00'), outAt: at('15:00') }, now)).toMatchObject({ outAt: at('15:00') });
+		expect(timesTyped(DAY, { inAt: at('10:00'), outAt: at('15:01') }, now)).toBe('attendance_time_to_come');
+		expect(timesTyped(DAY, { inAt: at('14:00'), outAt: at('06:00') }, now)).toBe('attendance_time_to_come');
 	});
 });
 

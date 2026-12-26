@@ -216,7 +216,7 @@ A rule sets:
 - who it is **For**, and optional **Only when…** conditions;
 - how it prices: **% less than**, **₹ less than**, **A flat price**, **% above purchase cost**, **A price per metre**, **Quantity steps**, **Order value steps**, **The lower of**, **The higher of** or **No price in this zone**;
 - a **Rounding** choice (**No rounding**, **Round up to ₹10**, **Round up to end in 9**), **Never below** and **Never above**;
-- limits: **At least pieces per line**, **From** and **Until**.
+- limits: **At least pieces per line**, **From** and **Until**. The two dates are picked in the calendar: from now on, the end after the start. A saved date may stay. A copied rule keeps the dates of the rule it was made from; one that has gone by is refused under its box until another is picked or it is cleared.
 
 **In plain words** writes the rules out as sentences. **Try it** prices real products with the rules as they are on screen, saved or not, line by line, with the rule that decided each price and a flag **below the purchase cost**. **Save** keeps a draft, **Save and go live** puts the zone in use and **Back to draft** takes it out.
 

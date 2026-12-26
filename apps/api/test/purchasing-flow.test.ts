@@ -4,6 +4,7 @@ import { BadRequestException, ConflictException, ForbiddenException } from '@nes
 import {
 	AdminUser,
 	DEFAULT_DOCUMENT_NUMBERING,
+	type InventorySettingsWrite,
 	PERMISSION_CODES,
 	type PurchaseEntry,
 	PurchaseEntryWrite,
@@ -51,6 +52,8 @@ import {
 import { gstinCheckCharacter } from '@saha-textile/contracts';
 import { LAW_YEARS } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 
 import type { AuthenticatedPrincipal } from '../src/auth/session.guard';
 import { DocumentNumbersService } from '../src/orders-setup/document-numbers.service';
@@ -321,6 +324,15 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		repos.products,
 	);
 	const settingsService = new InventorySettingsService(repos.settings, support);
+	/** The settings page read, changed and saved by one person. */
+	const saveSettings = async (
+		over: Partial<InventorySettingsWrite>,
+		actor: string,
+		options: { superAdmin?: boolean } = { superAdmin: true },
+	) => {
+		const read = await settingsService.get();
+		return settingsService.update({ ...read, ...over, expectedUpdatedAt: read.updatedAt }, actor, options);
+	};
 	const shop = new ShopDetailsService(
 		new MongoShopDetailsRepository(),
 		repos.suppliers,
@@ -511,7 +523,10 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			expect((await suppliers.checkGstin(gstin('09', 'AAACB1234B'), null)).taxType).toBeNull();
 			// The business's GSTIN, as the purchases settings kept it before Shop details existed.
 			const current = await repos.settings.get();
-			await repos.settings.save({ ...current, business: { ...current.business, gstin: keptGstin } });
+			await repos.settings.save(
+				{ ...current, business: { ...current.business, gstin: keptGstin } },
+				current.updatedAt,
+			);
 			expect(await support.homeState()).toBe('19');
 		});
 
@@ -1425,9 +1440,8 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			]);
 			expect(late.rows[0]?.result).toBe('date_invalid');
 			expect(late.counts.invalid).toBe(1);
-			const current = await settingsService.get();
 			const yesterday = new Date(Date.parse(`${today}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-			await settingsService.update({ ...current, booksClosedUpTo: yesterday }, OWNER, { superAdmin: true });
+			await saveSettings({ booksClosedUpTo: yesterday }, OWNER);
 			try {
 				const load = await opening.post(
 					[
@@ -1444,7 +1458,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 					OWNER,
 				);
 				expect(load.rows[0]?.receivedOn).toBe('2026-03-14');
-				await settingsService.update({ ...current, booksClosedUpTo: today }, OWNER, { superAdmin: true });
+				await saveSettings({ booksClosedUpTo: today }, OWNER);
 				await ProductVariantModel.collection.insertOne(
 					variantDoc('var_it_closed', ids.tant, 'ST-TNT-1108-CLO', 1_890) as never,
 				);
@@ -1467,7 +1481,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 					),
 				).toBe('books_closed');
 			} finally {
-				await settingsService.update({ ...current, booksClosedUpTo: null }, OWNER, { superAdmin: true });
+				await saveSettings({ booksClosedUpTo: null }, OWNER);
 			}
 		});
 	});
@@ -1475,22 +1489,28 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 	describe('settings and step rules (x02, P1, P9)', () => {
 		it('lets only the super admin change the steps or the books-closed date, and narrows a step to one role', async () => {
 			const current = await settingsService.get();
+			expect(await refusalCode(saveSettings({ booksClosedUpTo: today }, STAFF, {}))).toBe(
+				'books_closed_super_admin',
+			);
 			expect(
 				await refusalCode(
-					settingsService.update({ ...current, booksClosedUpTo: today }, STAFF, { superAdmin: false }),
-				),
-			).toBe('books_closed_super_admin');
-			expect(
-				await refusalCode(
-					settingsService.update(
-						{ ...current, stepRules: { ...current.stepRules, postByDifferentPerson: true } },
-						STAFF,
-					),
+					saveSettings({ stepRules: { ...current.stepRules, postByDifferentPerson: true } }, STAFF, {}),
 				),
 			).toBe('step_rules_super_admin');
 			// The other figures stay open to anyone with setting.edit.
-			const saved = await settingsService.update({ ...current, marginFloorPct: 25 }, STAFF);
+			const saved = await saveSettings({ marginFloorPct: 25 }, STAFF, {});
 			expect(saved.marginFloorPct).toBe(25);
+			// Two people save the same page at the same moment: one is kept, the other is told who was first.
+			const both = await raceAtOnce(2, (at) =>
+				settingsService.update(
+					{ ...saved, marginFloorPct: 30 + at, expectedUpdatedAt: saved.updatedAt },
+					STAFF,
+				),
+			);
+			const [kept] = both.filter((one) => one.ok);
+			expect((await settingsService.get()).marginFloorPct).toBe(30 + (kept?.index ?? 2));
+			const late = both.find((one) => !one.ok)?.error;
+			expect(await refusalCode(Promise.reject(late))).toBe('stale_version');
 
 			const now = new Date().toISOString();
 			await roleRepository.create({
@@ -1517,18 +1537,10 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			});
 			expect(
 				await refusalCode(
-					settingsService.update(
-						{ ...saved, stepRules: { ...saved.stepRules, postRoleId: 'rol_it_counter' } },
-						OWNER,
-						{ superAdmin: true },
-					),
+					saveSettings({ stepRules: { ...saved.stepRules, postRoleId: 'rol_it_counter' } }, OWNER),
 				),
 			).toBe('role_cannot_post');
-			await settingsService.update(
-				{ ...saved, stepRules: { ...saved.stepRules, draftRoleId: 'rol_it_poster' } },
-				OWNER,
-				{ superAdmin: true },
-			);
+			await saveSettings({ stepRules: { ...saved.stepRules, draftRoleId: 'rol_it_poster' } }, OWNER);
 			const view = await settingsService.view(true);
 			expect(view.stepRoleLabels).toEqual({ rol_it_poster: 'Poster' });
 			try {
@@ -1550,21 +1562,16 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 				expect(made.status).toBe('draft');
 				await entries.remove(made.id, STAFF);
 			} finally {
-				await settingsService.update(
-					{ ...current, stepRules: { ...current.stepRules, draftRoleId: null } },
-					OWNER,
-					{ superAdmin: true },
-				);
+				await saveSettings({ ...current, stepRules: { ...current.stepRules, draftRoleId: null } }, OWNER);
 			}
 		});
 	});
 
 	describe('books closed (P9)', () => {
 		it('refuses bills dated on or before the books-closed day', async () => {
-			const current = await settingsService.get();
-			await settingsService.update({ ...current, booksClosedUpTo: today }, OWNER, { superAdmin: true });
+			await saveSettings({ booksClosedUpTo: today }, OWNER);
 			expect(await refusalCode(entries.create(entryWrite({ billNumber: 'LATE-1' }), owner))).toBe('books_closed');
-			await settingsService.update({ ...current, booksClosedUpTo: null }, OWNER, { superAdmin: true });
+			await saveSettings({ booksClosedUpTo: null }, OWNER);
 		});
 	});
 

@@ -336,9 +336,9 @@ every width, the toolbar's parts folding into More in the drawn order (K2v2-01 t
 					@for (d of days(); track d) { @let c = cell(p, d);
 					<td
 						class="px-1 py-1 text-center"
-						[attr.title]="c.open && !mayAsk() ? cellTitle(p, c) : null"
+						[attr.title]="c.open && (!mayAsk() || tooOld(d)) ? cellTitle(p, c) : null"
 					>
-						@if (c.open && mayAsk()) {
+						@if (c.open && mayAsk() && !tooOld(d)) {
 						<button
 							type="button"
 							class="btn btn-sm border-0 p-0"
@@ -470,7 +470,7 @@ every width, the toolbar's parts folding into More in the drawn order (K2v2-01 t
 						[ngModel]="f.status"
 						(ngModelChange)="setForm({ status: $event })"
 					>
-						@for (s of statuses; track s) {
+						@for (s of statusesOf(f.day); track s) {
 						<option [value]="s">{{ 'att_status_' + s | transloco }}</option>
 						}
 					</select>
@@ -494,7 +494,7 @@ every width, the toolbar's parts folding into More in the drawn order (K2v2-01 t
 						}
 					</select>
 				</div>
-				} @if (worked(f.status)) {
+				} @if (worked(f)) {
 				<div class="col-6">
 					<label
 						class="form-label-title"

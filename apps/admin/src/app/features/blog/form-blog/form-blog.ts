@@ -11,6 +11,7 @@ import { Observable, Subject, of } from 'rxjs';
 import { switchMap, takeUntil } from 'rxjs/operators';
 
 import { BLOG_GO_LIVE_WORDS, gapsFromError, goLiveLabels, goLiveToast } from '@core/catalog/go-live-report';
+import { dateRefusal } from '@core/date-rules/date-refusal';
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import {
 	focusField,
@@ -27,6 +28,7 @@ import { BlogService } from '@data-access/services/blog.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 import { Button } from '@shared/ui/button/button';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload, type PickedAttachment, ImageUploadValue, onePicture } from '@shared/ui/image-upload/image-upload';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
@@ -100,6 +102,7 @@ const withVersion = (image: IAttachment | null, versions: Readonly<Record<string
 		AdvancedDropdown,
 		LanguageSwitch,
 		Button,
+		DateBox,
 		TranslocoModule,
 		AsyncPipe,
 	],
@@ -138,7 +141,7 @@ export class FormBlog {
 	readonly gaps = signal<Record<string, LanguageGap[]>>({});
 	readonly goLiveGaps = signal<GoLiveGap[]>([]);
 	/** The date shown when the post was loaded; the API keeps the stored moment unless it changes. */
-	private loadedDate = '';
+	readonly loadedDate = signal('');
 
 	constructor() {
 		const platformId = inject(PLATFORM_ID);
@@ -193,7 +196,7 @@ export class FormBlog {
 		this.imageVersions = { ...(post.imageVersions ?? {}) };
 		this.cover = withVersion(asAttachment(row.cover), this.imageVersions);
 		this.shareImage = withVersion(asAttachment(row.shareImage), this.imageVersions);
-		this.loadedDate = shopDate(post.publishedAt);
+		this.loadedDate.set(shopDate(post.publishedAt));
 		this.form.patchValue({
 			slug: post.slug,
 			blog_thumbnail_id: post.coverAssetId ?? '',
@@ -202,7 +205,7 @@ export class FormBlog {
 			tags: post.tagIds,
 			is_featured: post.featured,
 			is_sticky: post.sticky,
-			published_at: this.loadedDate,
+			published_at: this.loadedDate(),
 		});
 		this.fields.load({
 			title: post.title,
@@ -307,7 +310,7 @@ export class FormBlog {
 			featured: !!raw['is_featured'],
 			sticky: !!raw['is_sticky'],
 			author: text('author'),
-			...(date !== this.loadedDate ? { publishedAt: date ? fromShopDate(date) : null } : {}),
+			...(date !== this.loadedDate() ? { publishedAt: date ? fromShopDate(date) : null } : {}),
 			seoTitle: text('meta_title'),
 			seoDescription: text('meta_description'),
 		};
@@ -320,7 +323,7 @@ export class FormBlog {
 			this.form.get('title')?.setErrors({ required: true });
 			return;
 		}
-		if (this.form.controls['slug'].invalid) return;
+		if (this.form.controls['slug'].invalid || this.form.controls['published_at'].invalid) return;
 		this.blogService.savePost(this.id, this.body()).subscribe({
 			next: (row) => {
 				void this.queryClient.invalidateQueries({ queryKey: ['blogs'] });
@@ -333,7 +336,7 @@ export class FormBlog {
 			error: (error: unknown) => {
 				const gaps = gapsFromError(error);
 				if (gaps.length) this.report({ live: false, gaps });
-				else this.notifier.showError(this.transloco.translate('blog_rejected'));
+				else this.rejected(error);
 			},
 		});
 	}
@@ -341,7 +344,8 @@ export class FormBlog {
 	/** Go Live: the same call and the same toast as the blog list. Saves the form first. */
 	goLive() {
 		const id = this.id;
-		if (!id) return;
+		// The day under its box says why it can't be used.
+		if (!id || this.form.controls['published_at'].invalid) return;
 		this.blogService
 			.savePost(id, this.body())
 			.pipe(switchMap(() => this.blogService.goLive(id)))
@@ -351,8 +355,13 @@ export class FormBlog {
 					void this.queryClient.invalidateQueries({ queryKey: ['blogs'] });
 					if (result.live) void this.router.navigateByUrl('/blog');
 				},
-				error: () => this.notifier.showError(this.transloco.translate('blog_rejected')),
+				error: (error: unknown) => this.rejected(error),
 			});
+	}
+
+	private rejected(error: unknown) {
+		const refused = dateRefusal(error, (key, params) => this.transloco.translate(key, params ?? {}));
+		this.notifier.showError(refused ?? this.transloco.translate('blog_rejected'));
 	}
 
 	private report(result: GoLiveResult) {

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	type TypedSmsHours,
-	planSmsHours,
+	planSmsHours as planned,
 	smsDay,
 	smsDaylightSaving,
 	smsHolidayList,
@@ -12,6 +12,8 @@ import {
 	smsStretchesOn,
 	smsZoneGroups,
 } from '../src/consent/offer-sms-hours';
+import { smsHoursStart } from '../src/consent/offer-sms-hours-days';
+import { DATE_FIELDS, dateBounds } from '../src/date-rules/index';
 import { COUNTRY_HOLIDAYS } from '../src/templates/country-holidays';
 import { PROMOTIONAL_SMS_HOURS, ZoneClocks } from '../src/templates/promotional-hours';
 import { startingHours } from '../src/templates/promotional-hours-by-country';
@@ -33,6 +35,36 @@ const typed = (patch: Partial<TypedSmsHours> = {}): TypedSmsHours => ({
 	link: 'https://example.org/rule',
 	...patch,
 });
+/** The plan with the limits of its two days as the API reads them on that day. */
+const planSmsHours = (
+	write: TypedSmsHours,
+	rules: readonly PromotionalSmsHoursRule[],
+	today: string,
+	administrator: boolean,
+) => {
+	const facts = {
+		now: `${today}T06:30:00.000Z`,
+		booksStartOn: null,
+		yearStartMonth: 4,
+		years: [],
+		locks: [],
+		filedGst: [],
+		settings: {
+			horizonMonths: 12,
+			claimBackDays: 90,
+			staffBackDays: 7,
+			attendanceStaffBackDays: 7,
+			attendanceManagerBackDays: 30,
+		},
+		accountant: false,
+		mayPostWhenClosed: false,
+		recordsKeptFrom: null,
+	};
+	return planned(write, rules, today, administrator, {
+		from: dateBounds(DATE_FIELDS['smsHours.from'], facts, smsHoursStart(write, rules, today)),
+		to: dateBounds(DATE_FIELDS['smsHours.to'], facts),
+	});
+};
 /** The rows after a save, as the store would hold them. */
 const saved = (rules: readonly PromotionalSmsHoursRule[], write: TypedSmsHours, today = TODAY) => {
 	const plan = planSmsHours(write, rules, today, true);
@@ -148,9 +180,30 @@ describe('new hours for a country', () => {
 		expect(problems({ changes: 'IN-2026-12-25' })).toEqual(['row_gone']);
 		expect(problems({ to: '2027-01-09' })).toEqual(['ends_before_start']);
 		expect(problems({ country: 'ES', from: '2026-01-01', to: '2026-12-23' })).toEqual(['ended_already']);
+		expect(problems({ country: 'ES', from: '2026-01-01', to: TODAY })).toEqual([]);
 		expect(problems({ windows: [] })).toEqual(['no_hours_left']);
 		expect(problems({ windows: [hours(0, 540)] })).toEqual(['no_hours_left']);
 		expect(problems({ country: null, to: '2027-03-01' })).toEqual(['default_no_end']);
+	});
+});
+
+describe('the first day new hours may start on', () => {
+	const today = { first: [{ on: TODAY, why: 'before_now' }] };
+
+	it('is today where the country, or the default, has hours; any day for a country’s first ones', () => {
+		expect(smsHoursStart({ country: 'KE', changes: null }, RULES, TODAY)).toEqual(today);
+		expect(smsHoursStart({ country: null, changes: null }, RULES, TODAY)).toEqual(today);
+		expect(smsHoursStart({ country: 'ES', changes: null }, RULES, TODAY)).toEqual({});
+	});
+
+	it('looks past the row the change was opened from, until that one has started', () => {
+		const first = saved(RULES, typed({ country: 'ES', from: '2027-02-01' }));
+		const change = { country: 'ES', changes: 'ES-2027-02-01' };
+		expect(smsHoursStart(change, first, TODAY)).toEqual({});
+		expect(smsHoursStart({ ...change, changes: null }, first, TODAY)).toEqual(today);
+		expect(smsHoursStart(change, first, '2027-02-01')).toEqual({
+			first: [{ on: '2027-02-01', why: 'before_now' }],
+		});
 	});
 });
 

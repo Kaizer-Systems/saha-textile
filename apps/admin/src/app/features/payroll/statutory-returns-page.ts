@@ -3,7 +3,6 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
-import { todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Option } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
@@ -12,11 +11,13 @@ import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { saveBlob, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
+import { sendOrBookOn } from '@features/accounts/book-on';
 import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { translateCount } from '@shared/pipes/language.pipes';
 
 import { currentMonth } from './attendance-page';
@@ -36,7 +37,7 @@ import type { LateContribution, StatutoryReturn } from '@saha-textile/contracts'
  */
 @Component({
 	selector: 'app-statutory-returns-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, Select2, NumberDirective],
+	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, Select2, NumberDirective],
 	templateUrl: './statutory-returns-page.html',
 })
 export class StatutoryReturnsPage {
@@ -72,8 +73,9 @@ export class StatutoryReturnsPage {
 		];
 	});
 	readonly paying = signal<StatutoryReturn | null>(null);
+	/** Its day is empty until the box puts India's today there, by the API's clock; so is Filed on below. */
 	readonly payment = signal({
-		paidOn: todayInIndia(),
+		paidOn: '',
 		reference: '',
 		amountINR: 0,
 		paidFromLedgerId: '',
@@ -102,7 +104,7 @@ export class StatutoryReturnsPage {
 	}));
 	readonly filing = signal<StatutoryReturn | null>(null);
 	readonly reference = signal('');
-	readonly filedOn = signal(todayInIndia());
+	readonly filedOn = signal('');
 	readonly busy = signal(false);
 	private modal: NgbModalRef | null = null;
 
@@ -152,11 +154,11 @@ export class StatutoryReturnsPage {
 		this.payment.update((p) => ({ ...p, ...fields }));
 	}
 
-	/** Record payment opens on what is still payable, today, with no challan typed. */
+	/** Record payment opens on what is still payable, today by the API's clock, with no challan typed. */
 	openPay(template: TemplateRef<unknown>, r: StatutoryReturn): void {
 		this.paying.set(r);
 		this.payment.set({
-			paidOn: todayInIndia(),
+			paidOn: '',
 			reference: '',
 			amountINR: this.left(r) / 100,
 			paidFromLedgerId: '',
@@ -171,8 +173,10 @@ export class StatutoryReturnsPage {
 		if (!r || r.kind === 'tds') return;
 		this.busy.set(true);
 		try {
-			await firstValueFrom(
-				this.gateway.payStatutory(r.kind, r.period, { ...this.payment(), stateCode: r.stateCode }),
+			const { kind, period, stateCode } = r;
+			const write = { ...this.payment(), stateCode };
+			await sendOrBookOn(this.modals, (bookOn) =>
+				firstValueFrom(this.gateway.payStatutory(kind, period, { ...write, ...(bookOn ? { bookOn } : {}) })),
 			);
 			this.notifier.showSuccess(this.transloco.translate('payroll_statutory_paid_saved'));
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.statutory });
@@ -196,7 +200,7 @@ export class StatutoryReturnsPage {
 	open(template: TemplateRef<unknown>, r: StatutoryReturn): void {
 		this.filing.set(r);
 		this.reference.set('');
-		this.filedOn.set(todayInIndia());
+		this.filedOn.set('');
 		this.modal = this.modals.open(template, { centered: true });
 	}
 

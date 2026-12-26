@@ -458,12 +458,13 @@
 														>
 															{{ 'zone_valid_from' | transloco }}
 														</label>
-														<input
-															class="form-control"
-															id="cpn_from"
-															type="datetime-local"
+														<app-date-box
+															boxId="cpn_from"
+															field="coupon.validFrom"
 															[value]="toLocal(d.validFrom)"
-															(change)="patch({ validFrom: fromLocal($any($event.target).value) })"
+															[saved]="toLocal(saved()?.validFrom ?? null)"
+															[end]="toLocal(d.validUntil)"
+															(valueChange)="patch({ validFrom: fromLocal($event) })"
 														/>
 													</div>
 													<div class="col-md-6">
@@ -473,12 +474,13 @@
 														>
 															{{ 'zone_valid_until' | transloco }}
 														</label>
-														<input
-															class="form-control"
-															id="cpn_until"
-															type="datetime-local"
+														<app-date-box
+															boxId="cpn_until"
+															field="coupon.validUntil"
 															[value]="toLocal(d.validUntil)"
-															(change)="patch({ validUntil: fromLocal($any($event.target).value) })"
+															[saved]="toLocal(saved()?.validUntil ?? null)"
+															[start]="toLocal(d.validFrom)"
+															(valueChange)="patch({ validUntil: fromLocal($event) })"
 														/>
 													</div>
 													<div class="col-md-6">

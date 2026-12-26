@@ -321,7 +321,11 @@ export const Employee = EmployeeWrite.extend({
 export type Employee = z.infer<typeof Employee>;
 
 /** An employee as the screens show them: the personal numbers masked unless the person may see them whole. */
-export const EmployeeView = Employee.extend({ masked: z.boolean() });
+export const EmployeeView = Employee.extend({
+	masked: z.boolean(),
+	/** An approved month has used their latest pay change: only another revision changes the pay, never the form. */
+	payByRevision: z.boolean().optional(),
+});
 export type EmployeeView = z.infer<typeof EmployeeView>;
 
 export const EmployeeEdit = EmployeeWrite.extend({ version: z.number().int().nonnegative() });

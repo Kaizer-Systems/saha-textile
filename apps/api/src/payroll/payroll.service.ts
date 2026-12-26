@@ -86,6 +86,7 @@ import {
 	stateLwf,
 	statePt,
 	stateRulesFor,
+	payChangeUsedIn,
 	structureOn,
 	toppedUpBy,
 	schemesOffThatApply,
@@ -464,11 +465,14 @@ export class PayrollService {
 				ipHash: null,
 				createdAt: new Date().toISOString(),
 			} as never);
-		return list.map((e) =>
-			whole
-				? { ...e, masked: false }
-				: { ...e, aadhaar: mask(e.aadhaar), bankAccount: mask(e.bankAccount), masked: true },
-		);
+		const runs = list.some((e) => (e.salaryHistory?.length ?? 0) > 1) ? await this.runs.list() : [];
+		return list.map((e) => ({
+			...e,
+			...(whole
+				? { masked: false }
+				: { aadhaar: mask(e.aadhaar), bankAccount: mask(e.bankAccount), masked: true }),
+			...(payChangeUsedIn(e, runs) ? { payByRevision: true } : {}),
+		}));
 	}
 
 	async listEmployees(principal: AuthenticatedPrincipal | undefined): Promise<EmployeeView[]> {
@@ -582,23 +586,60 @@ export class PayrollService {
 		await this.advanceKept(current, { advanceDueINR: write.advanceDueINR, repayInCashINR });
 		const keep = (sent: string, stored: string) => (sent.startsWith('••••') ? stored : sent);
 		const ptState = await this.stateOfWork(write.locationId, write.ptState ?? current.ptState);
+		const { pay, drafts } = await this.payTyped(current, write);
+		const next: Employee = {
+			...current,
+			...write,
+			...pay,
+			repayInCashINR,
+			ptState,
+			aadhaar: keep(write.aadhaar, current.aadhaar),
+			bankAccount: keep(write.bankAccount, current.bankAccount),
+			updatedAt: now.toISOString(),
+		};
 		const saved = await this.keyed(() =>
-			this.employees.save(
-				{
-					...current,
-					...write,
-					repayInCashINR,
-					ptState,
-					aadhaar: keep(write.aadhaar, current.aadhaar),
-					bankAccount: keep(write.bankAccount, current.bankAccount),
-					updatedAt: now.toISOString(),
-				},
-				version,
-			),
+			this.transactions.withTransaction(async (context) => {
+				// A run being approved on the old pay at this very moment: one of the two waits, then finds the other's.
+				for (const draft of drafts) await this.save(draft, draft.version, context);
+				return this.employees.save(next, version, context);
+			}),
 		);
 		await this.openingPay?.log(current, saved, principal, now);
 		await this.logLogin(current, saved, principal, now);
 		return saved;
+	}
+
+	/**
+	 * The pay typed in the employee's form. After a pay change an approved month has used, only Revise pay changes it
+	 * (`payChangeUsedIn`). A change no approved month has reached is put right here: its dated version takes the same
+	 * heads and CTC in the same save, so the two never say different pay, and the drafts that hold the person are saved
+	 * over the version read. Heads typed over leave a CTC they no longer give: it goes, and is worked out from them.
+	 */
+	private async payTyped(
+		current: Employee,
+		write: Pick<Employee, 'structure' | 'ctcYearINR'>,
+	): Promise<{ pay: Pick<Employee, 'ctcYearINR' | 'salaryHistory'>; drafts: PayrollRun[] }> {
+		const heads = Object.keys(current.structure) as (keyof Employee['structure'])[];
+		const typed = heads.some((head) => write.structure[head] !== current.structure[head]);
+		const before = current.ctcYearINR ?? null;
+		const sent = write.ctcYearINR === undefined ? before : write.ctcYearINR;
+		if (!typed && sent === before) return { pay: {}, drafts: [] };
+		const ctcYearINR = sent === before ? null : sent;
+		const [first, ...changes] = current.salaryHistory ?? [];
+		const last = changes.pop();
+		if (!first || !last) return { pay: { ctcYearINR }, drafts: [] };
+		const runs = await this.runs.list();
+		const month = payChangeUsedIn(current, runs);
+		if (month) throw new BadRequestException(accountsRefusal('employee_pay_by_revision', { month }));
+		return {
+			pay: {
+				ctcYearINR,
+				salaryHistory: [first, ...changes, { ...last, structure: write.structure, ctcYearINR }],
+			},
+			drafts: runs.filter(
+				(run) => run.status === 'draft' && run.rows.some((row) => row.employeeId === current.id),
+			),
+		};
 	}
 
 	/** An advance is not lowered by hand below what an approved run is about to take off it. */

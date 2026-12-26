@@ -136,7 +136,17 @@ On the employee form, **Apply a structure** takes a structure and an amount, and
 - **A structure built from the month's gross** takes the **Monthly pay** and splits it by the structure's lines.
 - **A structure built from the yearly CTC** takes the **Yearly CTC**. The month's CTC is split with the employer's PF, ESI and gratuity inside it, for the person's own **PF** and **ESI** ticks and never for a scheme switched off in Settings › Features: the same heads Salary structures shows for the structure and a revision to a new CTC gives. The person keeps the structure and the CTC (`templateId`, `ctcYearINR`) when the form is saved. A CTC the other heads and the employer's share do not fit in is refused on the form, and the heads stay as they were.
 
-A person's salary is then changed by a revision, which keeps the old salary.
+### When the form may change the pay
+
+| The person has                                                    | The six heads on the employee form                                                                      |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| A first salary only, whatever was paid on it                      | Can be typed. The new pay counts from the next run prepared; nothing is worked again for earlier months |
+| A pay change that no approved month has reached                   | Can be typed. The change itself takes the new heads (`salaryHistory`), from the day it already has      |
+| A pay change that an approved, posted or paid month was worked on | Locked, with a link to **Revise pay**, which asks for the day and the reason                            |
+
+A pay typed over after a month was worked on it would count from the change's own day, and the next payslip would pay the difference for the months already paid. The list says it with each person (`payByRevision`), and `PUT /employees/:id` refuses such a change with `employee_pay_by_revision`, whoever sends it. The other boxes of the form stay open.
+
+A yearly CTC typed earlier is dropped when the heads are typed over without a new one, since it no longer describes them. A draft run that holds the person is out of date after such a change, and asks to be prepared again before it is approved.
 
 ## Revising pay
 
@@ -331,6 +341,7 @@ The overpayment routes are in the table above.
 | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `employee_not_found` (404)                                                                    | No such employee                                                                                                  |
 | `employee_changed` (409)                                                                      | Someone saved the employee since it was read                                                                      |
+| `employee_pay_by_revision`                                                                    | A month (named) is approved on the person's latest pay change: only **Revise pay** changes the pay                |
 | `employee_state_unknown`                                                                      | The work location is not listed and the person has no State kept                                                  |
 | `payroll_pii_key_missing`                                                                     | Aadhaar or a bank account was sent and the server has no payroll key                                              |
 | `pan_shape`, `aadhaar_shape`                                                                  | The number has the wrong shape                                                                                    |

@@ -515,7 +515,7 @@
 				</div>
 			</div>
 			<span class="form-label-title d-block mt-3">{{ 'payroll_structure' | transloco }}</span>
-			@if (templates.data()?.length) {
+			@if (templates.data()?.length && !editing()?.payByRevision) {
 			<div class="d-flex align-items-center mb-2 flex-wrap gap-2">
 				<select
 					class="form-select w-auto"
@@ -563,6 +563,7 @@
 						type="number"
 						min="0"
 						[id]="'emp_s_' + h"
+						[disabled]="!!editing()?.payByRevision"
 						[ngModel]="f.structure[h] ?? 0"
 						(ngModelChange)="patchStructure(h, +$event)"
 					/>
@@ -574,6 +575,20 @@
 				{{ (c.meetsHalf ? 'payroll_half_ok' : 'payroll_half_short') | transloco: { share: c.basicShare, total:
 				c.total } }}
 			</small>
+			<!-- A change dated and used already: typed over here it would pay unseen arrears, so Revise pay asks for its day. -->
+			@if (editing(); as e) { @if (e.payByRevision) {
+			<small class="text-muted d-block mt-2">
+				{{ 'payroll_pay_by_revision' | transloco }}
+				<button
+					type="button"
+					class="btn btn-link btn-sm p-0"
+					id="emp_pay_revise"
+					(click)="revise(e)"
+				>
+					{{ 'payroll_revise_pay' | transloco }}
+				</button>
+			</small>
+			} }
 			<div class="row g-3 mt-1">
 				<div class="col-md-4">
 					<label

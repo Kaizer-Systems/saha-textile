@@ -162,6 +162,20 @@ export async function openDropdown(field: Locator): Promise<void> {
 	await expect(field.locator('.select2-container--open').first()).toBeAttached();
 }
 
+/**
+ * Types into a select2 search box one key at a time, letting a frame pass after each key. The box
+ * takes its text on key-up and Angular refreshes it on the next frame; Playwright's own typing puts
+ * the next key-down in that same frame, so the box would write the older text back over it.
+ */
+export async function typeInPicker(page: Page, text: string): Promise<void> {
+	const field = page.locator('.select2-search__field');
+	for (const key of text) {
+		await field.press(key);
+		await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0))));
+	}
+	await expect(field).toHaveValue(text);
+}
+
 export const cards = (page: Page) => page.locator('app-collection-products app-product-box');
 
 export async function buyBoxReady(page: Page) {

@@ -8,6 +8,7 @@ import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
+import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { OrderDraftStore } from '@core/orders/order-draft.store';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -82,6 +83,8 @@ function render(create: () => unknown = () => of(placed)) {
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
+			// The API's day in India, for a payment whose card asks none.
+			{ provide: DateRulesGateway, useValue: { bounds: () => of({ today: '2026-12-18' }) } },
 			{ provide: OrdersGateway, useValue: gateway },
 			{ provide: PaymentMethodsGateway, useValue: { choices: () => of({ methods: [] }) } },
 			{
@@ -102,6 +105,8 @@ function render(create: () => unknown = () => of(placed)) {
 	} as never);
 	draft.add({ productId: 'p1', variationId: null, quantity: 1, soldBy: 'piece' });
 	const fixture = TestBed.createComponent(OrderCheckout);
+	// What the date box of a UPI's or a card's payment holds.
+	fixture.componentInstance.receivedOn.set('2026-12-18');
 	fixture.detectChanges();
 	return { page: fixture.componentInstance, draft, gateway, fixture };
 }

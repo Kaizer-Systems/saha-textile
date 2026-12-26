@@ -1,20 +1,12 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
-import { ADMIN } from './support';
+import { ADMIN, typeInPicker } from './support';
 
 /**
  * A zone rule's "Also apply to stitching and add-ons" switch (owner, DEC-B2B-ZONES 20 Nov: "Rule
  * decides"): on for a % off, the rule's plain words and Try it say stitching and add-ons get the same
  * reduction; for a flat price the switch greys and says why. The zone is never saved.
  */
-
-async function typeInPicker(page: Page, text: string): Promise<void> {
-	const field = page.locator('.select2-search__field');
-	for (const key of text) {
-		await field.press(key);
-		await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0))));
-	}
-}
 
 test('a zone rule carries its % off to stitching and add-ons only when switched on, never from a flat price', async ({
 	page,

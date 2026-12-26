@@ -271,6 +271,8 @@ describe('record a receipt (bz06)', () => {
 		TestBed.overrideComponent(BusinessReceiptPopup, { set: { imports: [], template: '' } });
 		const popup = TestBed.createComponent(BusinessReceiptPopup).componentInstance;
 		await popup.start({ id: 'biz_1', legalName: 'Kolkata stores' } as Business);
+		// What its date box holds.
+		popup.receivedOn.set('2026-11-20');
 		popup.setAmount('18400');
 		popup.reference.set('SBIN52026112000981');
 		expect(popup.shares().map((row) => row.amount)).toEqual(['18400', '']);

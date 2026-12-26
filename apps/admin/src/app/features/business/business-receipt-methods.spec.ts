@@ -63,6 +63,8 @@ function popup() {
 	});
 	TestBed.overrideComponent(BusinessReceiptPopup, { set: { imports: [], template: '' } });
 	const page = TestBed.createComponent(BusinessReceiptPopup).componentInstance;
+	// What its date box holds.
+	page.receivedOn.set('2026-11-20');
 	return { page, gateway };
 }
 

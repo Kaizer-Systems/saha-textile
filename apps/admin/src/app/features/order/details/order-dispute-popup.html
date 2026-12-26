@@ -77,13 +77,13 @@
 			>
 				{{ 'dpp_opened_on' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="dpp_opened"
-				type="date"
-				[max]="today"
-				[ngModel]="openedOn()"
-				(ngModelChange)="openedOn.set($event)"
+			<app-date-box
+				boxId="dpp_opened"
+				field="dispute.openedOn"
+				[record]="detail()?.order?.id"
+				[required]="true"
+				[filled]="true"
+				[(value)]="openedOn"
 			/>
 		</div>
 		<div class="col-md-6">
@@ -273,13 +273,13 @@
 			>
 				{{ 'dpp_closed_on' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="dpp_on"
-				type="date"
-				[max]="today"
-				[ngModel]="on()"
-				(ngModelChange)="on.set($event)"
+			<app-date-box
+				boxId="dpp_on"
+				field="dispute.closedOn"
+				[record]="d.id"
+				[required]="true"
+				[filled]="true"
+				[(value)]="on"
 			/>
 		</div>
 		@if (outcome() === 'won') {
@@ -482,13 +482,13 @@
 			>
 				{{ 'dpp_received_on' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="dpp_received"
-				type="date"
-				[max]="today"
-				[ngModel]="on()"
-				(ngModelChange)="on.set($event)"
+			<app-date-box
+				boxId="dpp_received"
+				field="dispute.paidBackOn"
+				[record]="d.id"
+				[required]="true"
+				[filled]="true"
+				[(value)]="on"
 			/>
 		</div>
 	</div>

@@ -6,6 +6,7 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { GeoGateway } from '@core/geo/geo.gateway';
 import { ORDER_REFUSALS, saysRefusals } from '@core/orders/order-refusals.testing';
 import { OrdersGateway } from '@core/orders/orders.gateway';
@@ -92,6 +93,8 @@ function setup(gateway: Record<string, unknown>, geo: Record<string, unknown> = 
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
+			// The API's day in India, for the steps that ask none.
+			{ provide: DateRulesGateway, useValue: { bounds: () => of({ today: '2026-12-18' }) } },
 			{ provide: NgbActiveModal, useValue: modal },
 			{ provide: OrdersGateway, useValue: gateway },
 			{ provide: GeoGateway, useValue: geo },

@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -14,8 +14,7 @@ import { rupees } from '@core/purchasing/purchasing-format';
 import { cashAndBankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
-
-import { indiaToday } from './order-status-popup';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import type {
 	AdminOrderDetail,
@@ -42,7 +41,7 @@ export interface PaypalRefundChoice {
 @Component({
 	selector: 'app-order-paypal-refund-popup',
 	templateUrl: './order-paypal-refund-popup.html',
-	imports: [NumberDirective, FormsModule, TranslocoModule],
+	imports: [DateBox, NumberDirective, FormsModule, TranslocoModule],
 })
 export class OrderPaypalRefundPopup {
 	readonly modal = inject(NgbActiveModal);
@@ -55,7 +54,9 @@ export class OrderPaypalRefundPopup {
 	readonly choices = signal<PaypalRefundChoice[]>([]);
 	readonly banks = signal<Ledger[]>([]);
 	readonly transactionId = signal('');
-	readonly date = signal(indiaToday());
+	readonly date = signal('');
+	/** A day that can't be used keeps the record from being sent. */
+	private readonly dayBox = viewChild(DateBox);
 	readonly amount = signal('');
 	readonly rupeesDebited = signal('');
 	readonly fee = signal('0');
@@ -67,7 +68,6 @@ export class OrderPaypalRefundPopup {
 	readonly reason = signal('');
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
-	readonly today = indiaToday();
 
 	/** The order's PayPal payment's currency: what the buyer got back is typed in it. */
 	readonly currency = computed(
@@ -82,11 +82,18 @@ export class OrderPaypalRefundPopup {
 		return amount && debited ? Math.round((debited / amount) * 100) / 100 : null;
 	});
 	readonly chosen = computed(() => this.choices().find((c) => `${c.type}:${c.id}` === this.against()) ?? null);
+	/** The credit note or voucher it pays, whose day the refund follows; a cancelled order's payment has none. */
+	readonly paper = computed(() => {
+		const chosen = this.chosen();
+		return chosen && chosen.type !== 'cancellation' ? chosen.id : null;
+	});
 	/** The fee and its GST may stay empty (₹0); the server checks GST against PayPal's tax invoice. */
 	readonly canSave = computed(
 		() =>
 			!this.busy() &&
 			this.transactionId().trim().length >= 6 &&
+			!!this.date() &&
+			!this.dayBox()?.invalid() &&
 			!!this.rate() &&
 			!!this.chosen() &&
 			this.reason().trim().length >= 3 &&

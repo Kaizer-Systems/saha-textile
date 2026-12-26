@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
@@ -6,6 +8,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
+import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 
@@ -40,6 +43,21 @@ function setup(options: { prefill?: 'fails'; save?: unknown; methods?: unknown; 
 			}),
 		],
 		providers: [
+			{
+				provide: DateRulesGateway,
+				useValue: {
+					bounds: () =>
+						of({
+							grain: 'day',
+							first: null,
+							last: null,
+							shut: [],
+							posts: [],
+							today: '2026-12-04',
+							opensOn: '2026-12-04',
+						}),
+				},
+			},
 			{ provide: NgbActiveModal, useValue: modal },
 			{ provide: OrdersGateway, useValue: gateway },
 			{
@@ -137,6 +155,7 @@ describe('Record payment on an order', () => {
 			collectedBy: null,
 			advance: false,
 			revision: 4,
+			bookOn: null,
 		});
 		expect(modal.close).toHaveBeenCalledWith({ id: 'ord_1', paid: true });
 
@@ -162,12 +181,14 @@ describe('Record payment on an order', () => {
 		const books = setup({ save: refused('money_lands_not_set:received_by_bank') });
 		await books.popup.start(order);
 		books.popup.reference.set('UTR 1');
+		books.popup.receivedOn.set('2026-12-04');
 		await books.popup.save();
 		expect(books.popup.error()).toBe('Set a bank account in Where money lands, then save again.');
 		expect(books.popup.busy()).toBe(false);
 		const other = setup({ save: refused('order_changed') });
 		await other.popup.start(order);
 		other.popup.reference.set('UTR 1');
+		other.popup.receivedOn.set('2026-12-04');
 		await other.popup.save();
 		expect(other.popup.error()).toBe('Someone else changed the order just now.');
 		// A code nobody has worded is never shown; the server's sentence beside one is.
@@ -180,6 +201,7 @@ describe('Record payment on an order', () => {
 			const next = setup({ save: { error: { error: { issues: [issue] } } } });
 			await next.popup.start(order);
 			next.popup.reference.set('UTR 1');
+			next.popup.receivedOn.set('2026-12-04');
 			await next.popup.save();
 			expect(next.popup.error()).toBe(words);
 		}
@@ -190,6 +212,7 @@ describe('Record payment on an order', () => {
 		const { popup } = setup({ save: { error: { error: { issues: [over] } } } });
 		await popup.start(order);
 		popup.reference.set('UTR 1');
+		popup.receivedOn.set('2026-12-04');
 		expect([popup.dueINR(), popup.overBalance(), popup.canSave()]).toEqual([2_000, false, true]);
 		await popup.save();
 		// What was typed stays, and nothing more goes until it is lowered or ticked as an advance.

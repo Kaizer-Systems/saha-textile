@@ -694,7 +694,7 @@
 											</p>
 											} @case ('upi') {
 											<div class="row g-3 theme-form">
-												<div class="col-md-4">
+												<div class="col-md-6 col-xxl-3">
 													<label
 														class="form-label"
 														for="pay_amount_ck"
@@ -713,7 +713,7 @@
 														/>
 													</div>
 												</div>
-												<div class="col-md-4">
+												<div class="col-md-6 col-xxl-4">
 													<label
 														class="form-label"
 														for="pay_ref_ck"
@@ -729,20 +729,19 @@
 													/>
 													<p class="help-text mb-0">{{ 'ord_upi_ref_help' | transloco }}</p>
 												</div>
-												<div class="col-md-4">
+												<div class="col-md-12 col-xxl-5">
 													<label
 														class="form-label"
 														for="pay_on_ck"
 													>
 														{{ 'ord_paid_on' | transloco }}
 													</label>
-													<input
-														class="form-control"
-														id="pay_on_ck"
-														type="date"
-														[max]="today"
-														[value]="receivedOn()"
-														(input)="receivedOn.set($any($event.target).value)"
+													<app-date-box
+														boxId="pay_on_ck"
+														field="payment.receivedOn"
+														[required]="true"
+														[filled]="true"
+														[(value)]="receivedOn"
 													/>
 												</div>
 												<div class="col-12">
@@ -764,7 +763,7 @@
 											</div>
 											} @case ('card') {
 											<div class="row g-3 theme-form">
-												<div class="col-md-4">
+												<div class="col-md-6 col-xxl-3">
 													<label
 														class="form-label"
 														for="pay_amount_ck"
@@ -783,7 +782,7 @@
 														/>
 													</div>
 												</div>
-												<div class="col-md-4">
+												<div class="col-md-6 col-xxl-4">
 													<label
 														class="form-label"
 														for="pay_ref_ck"
@@ -799,20 +798,19 @@
 													/>
 													<p class="help-text mb-0">{{ 'ord_card_ref_help' | transloco }}</p>
 												</div>
-												<div class="col-md-4">
+												<div class="col-md-12 col-xxl-5">
 													<label
 														class="form-label"
 														for="pay_on_ck"
 													>
 														{{ 'ord_paid_on' | transloco }}
 													</label>
-													<input
-														class="form-control"
-														id="pay_on_ck"
-														type="date"
-														[max]="today"
-														[value]="receivedOn()"
-														(input)="receivedOn.set($any($event.target).value)"
+													<app-date-box
+														boxId="pay_on_ck"
+														field="payment.receivedOn"
+														[required]="true"
+														[filled]="true"
+														[(value)]="receivedOn"
 													/>
 												</div>
 											</div>

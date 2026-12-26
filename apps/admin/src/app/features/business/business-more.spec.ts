@@ -1087,6 +1087,9 @@ describe('the business popups’ remaining cases (bz05, bz06, so02)', () => {
 		expect(c.shares()[1]?.amount).toBe('abc');
 		c.setShare(1, '');
 		c.reference.set('UTR 1');
+		// No day yet: its date box brings the API's.
+		expect(c.canSave()).toBe(false);
+		c.receivedOn.set('2026-11-20');
 		expect(c.canSave()).toBe(true);
 		gateway.recordReceipt.mockReturnValueOnce(of(null));
 		await c.save();

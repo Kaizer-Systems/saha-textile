@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
@@ -6,6 +8,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
+import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 
@@ -36,6 +39,21 @@ function setup(options: { due?: number; save?: unknown } = {}) {
 			}),
 		],
 		providers: [
+			{
+				provide: DateRulesGateway,
+				useValue: {
+					bounds: () =>
+						of({
+							grain: 'day',
+							first: null,
+							last: null,
+							shut: [],
+							posts: [],
+							today: '2026-12-04',
+							opensOn: '2026-12-04',
+						}),
+				},
+			},
 			{ provide: NgbActiveModal, useValue: modal },
 			{ provide: OrdersGateway, useValue: gateway },
 			{
@@ -189,6 +207,7 @@ describe('Record payment › From abroad', () => {
 				firaDate: '2026-12-04',
 			},
 			revision: 4,
+			bookOn: null,
 		});
 		expect(modal.close).toHaveBeenCalledWith({ id: 'ord_1' });
 	});

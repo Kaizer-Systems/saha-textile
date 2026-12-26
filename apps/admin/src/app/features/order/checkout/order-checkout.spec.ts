@@ -7,6 +7,7 @@ import { of } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
+import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { OrderDraftStore } from '@core/orders/order-draft.store';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -86,6 +87,8 @@ function render() {
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
+			// The API's day in India, for a payment whose card asks none.
+			{ provide: DateRulesGateway, useValue: { bounds: () => of({ today: '2026-12-18' }) } },
 			{ provide: OrdersGateway, useValue: gateway },
 			{ provide: PaymentMethodsGateway, useValue: { choices: () => of({ methods: [] }) } },
 			{ provide: Router, useValue: router },
@@ -99,6 +102,8 @@ function render() {
 	draft.setBuyer({ kind: 'person', customer: { id: 'cus_1', name: 'Kavita Iyer' } as never });
 	draft.add({ productId: 'p1', variationId: null, quantity: 1, soldBy: 'piece' });
 	const fixture = TestBed.createComponent(OrderCheckout);
+	// What the date box of a UPI's or a card's payment holds.
+	fixture.componentInstance.receivedOn.set('2026-12-18');
 	fixture.detectChanges();
 	return { page: fixture.componentInstance, gateway, router, notifier, draft, fixture };
 }
@@ -162,6 +167,25 @@ describe('admin checkout (ck01–ck08, ad07)', () => {
 		page.transferType.set('RTGS');
 		expect(page.placeWords()).toBe('ord_place_bank_waiting');
 		expect(page.payment()).toMatchObject({ payment: { received: false, note: 'RTGS' } });
+	});
+
+	it('dates a bank transfer today by the API’s clock, whatever day another method’s card held', async () => {
+		addresses.set([home]);
+		quote.set(priced());
+		const { page, gateway, fixture } = render();
+		fixture.detectChanges();
+		page.receivedOn.set('2026-12-02');
+		page.method.set('bankTransfer');
+		page.reference.set('SBIN52026121800981');
+		await page.place();
+		expect(gateway.create).toHaveBeenCalledWith(
+			expect.objectContaining({
+				payment: {
+					method: 'manual',
+					payment: expect.objectContaining({ method: 'bankTransfer', receivedOn: '2026-12-18' }),
+				},
+			}),
+		);
 	});
 
 	it('asks for a quote the server accepts while the amount box is empty or changing (UPI chosen early)', () => {

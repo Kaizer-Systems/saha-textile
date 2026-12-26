@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -8,9 +8,9 @@ import { BusinessesGateway } from '@core/business/businesses.gateway';
 import { orderProblem } from '@core/orders/order-refusal';
 import { RupeesPipe, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { BookOnDeclined, sendOrBookOn } from '@features/accounts/book-on';
-import { indiaToday } from '@features/order/details/order-status-popup';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { PaymentMethodPickerComponent, type PaymentPick } from '@shared/ui/payment-method-picker/payment-method-picker';
 import { PaymentPlaceComponent } from '@shared/ui/payment-method-picker/payment-place';
 
@@ -196,13 +196,13 @@ export function oldestFirst(orders: readonly BusinessOpenOrder[], amountINR: num
 					>
 						{{ 'ord_received_on' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="receipt_on"
-						type="date"
-						[max]="today"
-						[value]="receivedOn()"
-						(input)="receivedOn.set($any($event.target).value)"
+					<app-date-box
+						boxId="receipt_on"
+						field="businessReceipt.receivedOn"
+						[record]="business()?.id"
+						[required]="true"
+						[filled]="true"
+						[(value)]="receivedOn"
 					/>
 				</div>
 			</div>
@@ -274,7 +274,14 @@ export function oldestFirst(orders: readonly BusinessOpenOrder[], amountINR: num
 			</div>
 		</div>
 	`,
-	imports: [NumberDirective, PaymentMethodPickerComponent, PaymentPlaceComponent, RupeesPipe, TranslocoModule],
+	imports: [
+		DateBox,
+		NumberDirective,
+		PaymentMethodPickerComponent,
+		PaymentPlaceComponent,
+		RupeesPipe,
+		TranslocoModule,
+	],
 })
 export class BusinessReceiptPopup {
 	readonly modal = inject(NgbActiveModal);
@@ -309,7 +316,9 @@ export class BusinessReceiptPopup {
 	readonly method = signal<BusinessReceiptWrite['method']>('bankTransfer');
 	readonly amount = signal('');
 	readonly reference = signal('');
-	readonly receivedOn = signal(indiaToday());
+	readonly receivedOn = signal('');
+	/** A day that can't be used keeps the receipt from being sent. */
+	private readonly dayBox = viewChild(DateBox);
 	readonly openOrders = signal<BusinessOpenOrder[]>([]);
 	readonly shares = signal<ReceiptShare[]>([]);
 	/** Once staff change a share by hand, a new amount no longer refills the split. */
@@ -317,7 +326,6 @@ export class BusinessReceiptPopup {
 	readonly loaded = signal(false);
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
-	readonly today = indiaToday();
 	readonly amountValue = computed(() => parseRupees(this.amount()));
 	readonly amountWords = computed(() => rupees(this.amountValue() ?? 0));
 	/** The split as numbers; a share that isn't a number makes the receipt unsaveable. */
@@ -383,6 +391,7 @@ export class BusinessReceiptPopup {
 			value > 0 &&
 			!!this.reference().trim() &&
 			!!this.receivedOn() &&
+			!this.dayBox()?.invalid() &&
 			!this.splitProblem() &&
 			(!this.tdsAmount().trim() || parseRupees(this.tdsAmount()) !== null) &&
 			this.methodReady()

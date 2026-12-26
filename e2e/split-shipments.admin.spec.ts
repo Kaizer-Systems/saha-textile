@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { COOKIE_POLICY_VERSION } from '../apps/storefront/src/app/core/consent/cookie-catalogue';
 import { AdminApi, ensureShopMakesTaxInvoices, giveHsnAndCost, UPI_METHOD } from './business-setup';
-import { ADMIN, ADMIN_STATE, API_URL, SHOP, openDropdown, signInWithCode } from './support';
+import { ADMIN, ADMIN_STATE, API_URL, SHOP, openDropdown, signInWithCode, typeInPicker } from './support';
 import { tableFaults } from './table-columns';
 
 /**
@@ -26,15 +26,6 @@ async function shot(page: Page, name: string, fullPage = true): Promise<void> {
  * uses. A customer made in the admin can't sign in until they activate their account.
  */
 const BUYER = { name: 'Kavya Sharma', email: 'kavya.sharma.013@example.com' };
-
-async function typeInPicker(page: Page, text: string): Promise<void> {
-	const field = page.locator('.select2-search__field');
-	for (const key of text) {
-		await field.press(key);
-		await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0))));
-	}
-	await expect(field).toHaveValue(text);
-}
 
 const popup = (page: Page) => page.locator('.modal-content');
 

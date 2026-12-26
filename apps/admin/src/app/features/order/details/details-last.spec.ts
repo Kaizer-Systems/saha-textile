@@ -8,6 +8,7 @@ import { BehaviorSubject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { InvoicesGateway } from '@core/accounts/invoices.gateway';
+import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { ORDER_REFUSALS, saysRefusals } from '@core/orders/order-refusals.testing';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -160,6 +161,8 @@ function render(options: { lang?: string; popups?: unknown[]; permissions?: stri
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
+			// The API's day in India, for the steps that ask none.
+			{ provide: DateRulesGateway, useValue: { bounds: () => of({ today: '2026-12-18' }) } },
 			{ provide: OrdersGateway, useValue: gateway },
 			{ provide: InvoicesGateway, useValue: invoices },
 			{ provide: AuthStore, useValue: { permissions: signal(options.permissions ?? ['order.update']) } },
@@ -970,7 +973,7 @@ describe('the order page: actions', () => {
 		expect(modals.open).toHaveBeenCalledTimes(2);
 		expect(notifier.showSuccess).toHaveBeenLastCalledWith('dsp_saved');
 		await page.onDisputeAction({ kind: 'approve', dispute: owing as never });
-		expect(gateway.approveDisputeWriteOff).toHaveBeenCalledWith('d4', { version: 5, on: expect.any(String) });
+		expect(gateway.approveDisputeWriteOff).toHaveBeenCalledWith('d4', { version: 5, on: '2026-12-18' });
 		expect(notifier.showSuccess).toHaveBeenLastCalledWith('dsp_approved');
 		gateway.approveDisputeWriteOff.mockReturnValueOnce(throwError(() => ({ status: 0 })));
 		await page.onDisputeAction({ kind: 'approve', dispute: owing as never });
@@ -1336,7 +1339,7 @@ describe('the order page: actions', () => {
 		expect(gateway.markReceived).toHaveBeenCalledWith(
 			'ord_1',
 			'pay_1',
-			expect.objectContaining({ reference: 'UTR123' }),
+			expect.objectContaining({ reference: 'UTR123', receivedOn: '2026-12-18' }),
 		);
 		expect(notifier.showSuccess).toHaveBeenCalledWith('ord_payment_saved');
 	});

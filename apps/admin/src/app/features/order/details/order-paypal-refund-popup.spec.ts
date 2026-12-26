@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
@@ -7,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { ReturnsGateway } from '@core/accounts/returns.gateway';
+import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { ORDER_REFUSALS } from '@core/orders/order-refusals.testing';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 
@@ -58,6 +61,21 @@ function setup(fail: unknown = null, docs: unknown[] = documents) {
 			}),
 		],
 		providers: [
+			{
+				provide: DateRulesGateway,
+				useValue: {
+					bounds: () =>
+						of({
+							grain: 'day',
+							first: null,
+							last: null,
+							shut: [],
+							posts: [],
+							today: '2026-12-18',
+							opensOn: '2026-12-18',
+						}),
+				},
+			},
 			{ provide: NgbActiveModal, useValue: { close, dismiss: vi.fn() } },
 			{ provide: OrdersGateway, useValue: orders },
 			{ provide: ReturnsGateway, useValue: { view: () => of({ documents: docs }) } },
@@ -149,7 +167,7 @@ describe('Record a refund made in PayPal (wallet brief W11)', () => {
 		expect(orders.recordPaypalRefund).toHaveBeenCalledWith('ord_1', {
 			kind: 'refund',
 			transactionId: '7MD19352WX8841305',
-			date: popup.today,
+			date: '2026-12-18',
 			amount: 50,
 			rupeesDebitedINR: 5_210,
 			feeINR: 0,

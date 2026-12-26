@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
@@ -5,6 +7,7 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 
 import { OrderPaymentPopup } from './order-payment-popup';
@@ -26,6 +29,21 @@ async function payment() {
 			}),
 		],
 		providers: [
+			{
+				provide: DateRulesGateway,
+				useValue: {
+					bounds: () =>
+						of({
+							grain: 'day',
+							first: null,
+							last: null,
+							shut: [],
+							posts: [],
+							today: '2026-11-28',
+							opensOn: '2026-11-28',
+						}),
+				},
+			},
 			{ provide: NgbActiveModal, useValue: { close: vi.fn(), dismiss: vi.fn() } },
 			{
 				provide: OrdersGateway,

@@ -120,7 +120,7 @@ A buyer can dispute a payment with PayPal, or their bank can reverse it. The gat
 
 A draft belongs to the order whose payment the case names. Creating it holds the wallet money that payment put in the customer's wallet (`walletHeldINR`), so the customer cannot spend it. A draft appears in the worklist under Accounts for whoever holds `accounts.post`: the 100 oldest drafts, oldest first, however many disputes are already open. `POST /admin/disputes/:id/confirm` takes PayPal's rupee figure, fee and the money's source and opens it.
 
-**Days.** A dispute is opened on or after the day of the payment it is about; it is closed, paid back and written off on or after the day it was opened. None of these days is after today in India. The API refuses any other day, whoever sends it (`date_before_event`, `date_after_today`). A draft takes the day PayPal gives, and today when PayPal's clock runs ahead.
+**Days.** A dispute is opened on or after the day of the payment it is about; it is closed, paid back and written off on or after the day it was opened. None of these days is after today in India. In the pop-ups each day is picked from a calendar that offers only these days, and starts on today by the server's clock; approving a write-off asks no day and saves that same today. The API refuses any other day, whoever sends it (`date_before_event`, `date_after_today`). A draft takes the day PayPal gives, and today when PayPal's clock runs ahead.
 
 **Statuses.** `draft`, `open`, `won`, `lost`.
 

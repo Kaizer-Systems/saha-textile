@@ -7,7 +7,7 @@ import {
 	giveHsnAndCost,
 	UPI_METHOD,
 } from './business-setup';
-import { ADMIN, ADMIN_STATE, API_URL, openDropdown } from './support';
+import { ADMIN, ADMIN_STATE, API_URL, openDropdown, typeInPicker } from './support';
 
 /**
  * The admin ordering system on the real screens (orders and checkout brief, approved 2026-11-20):
@@ -56,20 +56,6 @@ async function customer(page: Page, tag: string): Promise<{ id: string; name: st
 	});
 	expect(address.status(), await address.text()).toBeLessThan(300);
 	return { id, name, email };
-}
-
-/**
- * Types into a select2 search box one key at a time, letting a frame pass after each key. The box
- * takes its text on key-up and Angular refreshes it on the next frame; Playwright's own typing puts
- * the next key-down in that same frame, so the box would write the older text back over it.
- */
-async function typeInPicker(page: Page, text: string): Promise<void> {
-	const field = page.locator('.select2-search__field');
-	for (const key of text) {
-		await field.press(key);
-		await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0))));
-	}
-	await expect(field).toHaveValue(text);
 }
 
 /** Create order: the customer from the picker, then the first product that can be added, then checkout. */

@@ -1,12 +1,14 @@
-import { Component, computed, effect, inject, signal, type WritableSignal } from '@angular/core';
+import { Component, computed, effect, inject, signal, viewChild, type WritableSignal } from '@angular/core';
 import { Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { PAYMENT_KIND_ICON } from '@core/accounts/payment-methods.gateway';
+import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { injectGeoCountryQuery } from '@core/geo/geo.gateway';
 import { OrderDraftStore } from '@core/orders/order-draft.store';
 import { couponWhy, money, shippingReason } from '@core/orders/order-format';
@@ -16,11 +18,11 @@ import { roundOffWords } from '@core/orders/round-off';
 import { RupeesPipe, rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { buyerLabel } from '@features/order/create-order/order-buyer-card';
-import { indiaToday } from '@features/order/details/order-status-popup';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { PaymentMethodPickerComponent, type PaymentPick } from '@shared/ui/payment-method-picker/payment-method-picker';
 import { PaymentPlaceComponent } from '@shared/ui/payment-method-picker/payment-place';
 import { PostalAddressForm } from '@shared/ui/postal-address-form/postal-address-form';
@@ -101,6 +103,7 @@ const HELD_REFUSALS: Readonly<Record<string, string>> = {
 	selector: 'app-order-checkout',
 	templateUrl: './order-checkout.html',
 	imports: [
+		DateBox,
 		NumberDirective,
 		HasPermissionDirective,
 		PaymentMethodPickerComponent,
@@ -115,6 +118,7 @@ const HELD_REFUSALS: Readonly<Record<string, string>> = {
 export class OrderCheckout {
 	readonly draft = inject(OrderDraftStore);
 	private readonly gateway = inject(OrdersGateway);
+	private readonly dates = inject(DateRulesGateway);
 	private readonly router = inject(Router);
 	private readonly notifier = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
@@ -200,7 +204,9 @@ export class OrderCheckout {
 			: null;
 	});
 	readonly reference = signal('');
-	readonly receivedOn = signal(indiaToday());
+	readonly receivedOn = signal('');
+	/** The UPI's or the card's date box: a day that can't be used keeps the order from being placed. */
+	private readonly dayBox = viewChild(DateBox);
 	readonly received = signal(true);
 	readonly transferType = signal<'NEFT' | 'RTGS' | 'IMPS'>('NEFT');
 	readonly note = signal('');
@@ -208,7 +214,6 @@ export class OrderCheckout {
 	readonly overrideReason = signal('');
 	/** ck07: over the limit, Place order waits until staff with the override press Allow once. */
 	readonly overrideAllowed = signal(false);
-	readonly today = indiaToday();
 
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
@@ -388,6 +393,8 @@ export class OrderCheckout {
 			expected: null,
 		};
 	});
+	/** The quote ignores the day too: one for as long as the page is open, so choosing another asks nothing again. */
+	private readonly quoteDay = istDay(new Date());
 	/**
 	 * The quote ignores the payment details typed by hand, so typing a UTR or an amount doesn't ask
 	 * again. The amount sent is a fixed ₹1 the server never uses: the typed one opens at the quote's
@@ -409,6 +416,7 @@ export class OrderCheckout {
 							...(body.payment as { payment: object }).payment,
 							amountINR: 1,
 							reference: '—',
+							receivedOn: this.quoteDay,
 							note: null,
 						},
 					} as AdminCheckoutPayment)
@@ -624,6 +632,7 @@ export class OrderCheckout {
 			const value = parseRupees(this.amount());
 			if (value === null || value <= 0) return false;
 			if (method !== 'bankTransfer' && !this.reference().trim()) return false;
+			if (method !== 'bankTransfer' && (!this.receivedOn() || this.dayBox()?.invalid())) return false;
 			if (method === 'bankTransfer' && this.received() && !this.reference().trim()) return false;
 			if (!this.methodReady()) return false;
 		}
@@ -809,6 +818,12 @@ export class OrderCheckout {
 			},
 		};
 		try {
+			// A bank transfer's card asks no day: it is in the account on the day the order is placed, by the API's clock.
+			const { payment } = send;
+			if (payment.method === 'manual' && payment.payment.method === 'bankTransfer') {
+				const { today } = await firstValueFrom(this.dates.bounds({ field: 'payment.receivedOn' }));
+				send.payment = { ...payment, payment: { ...payment.payment, receivedOn: today } };
+			}
 			const detail = await firstValueFrom(this.gateway.create(send));
 			const order = detail.order;
 			this.placed = true;

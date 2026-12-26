@@ -5,7 +5,6 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { todayInIndia } from '@saha-textile/core-domain/days';
 import { smsDestination } from '@saha-textile/core-domain/order-rules';
 import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectQueryClient } from '@tanstack/angular-query-experimental';
@@ -14,6 +13,7 @@ import { firstValueFrom, map } from 'rxjs';
 import { INVOICE_KEYS } from '@core/accounts/invoices.gateway';
 import { giftCardBound, paidFromOf, rupeeChosen } from '@core/accounts/refund-choice';
 import { refundToast } from '@core/accounts/refund-result';
+import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { edocRefusal } from '@core/edocs/edoc-refusal';
 import { ORDER_STATUS_PILL, money, shippingReason } from '@core/orders/order-format';
 import { inOrderWords, orderProblem, orderRefusal, refusedAs } from '@core/orders/order-refusal';
@@ -55,18 +55,12 @@ import { OrderReturnsCard } from './order-returns';
 import { OrderSalesmanCard } from './order-salesman';
 import { OrderSendPopup, type SendChannel, type SendOutcome } from './order-send-popup';
 import { OrderShipsFromCard } from './order-ships-from';
-import {
-	OrderStatusPopup,
-	indiaToday,
-	parcelOnWay,
-	parcelPill,
-	parcelShort,
-	parcelStatusOf,
-} from './order-status-popup';
+import { OrderStatusPopup, parcelOnWay, parcelPill, parcelShort, parcelStatusOf } from './order-status-popup';
 import { OrderStockOutNotes } from './order-stock-out-notes';
 
 import type {
 	AdminOrderDetail,
+	DateFieldId,
 	Order,
 	OrderAddress,
 	OrderHistoryEntry,
@@ -150,6 +144,7 @@ export class Details {
 	private readonly route = inject(ActivatedRoute);
 	private readonly router = inject(Router);
 	private readonly gateway = inject(OrdersGateway);
+	private readonly dates = inject(DateRulesGateway);
 	private readonly modals = inject(NgbModal);
 	private readonly notifier = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
@@ -1245,10 +1240,11 @@ export class Details {
 		if (action.kind !== 'approve') return this.disputePopup(action.kind, action.dispute);
 		this.busy.set('approve');
 		try {
+			const on = await this.todayFor('dispute.writtenOffOn', action.dispute.id);
 			await firstValueFrom(
 				this.gateway.approveDisputeWriteOff(action.dispute.id, {
 					version: action.dispute.version,
-					on: indiaToday(),
+					on,
 				}),
 			);
 			await this.refresh('dsp_approved');
@@ -1604,6 +1600,11 @@ export class Details {
 		if (done) await this.refresh('receipt_wrong_done');
 	}
 
+	/** Today in India by the API's clock, never this computer's: the day of a step that asks for none. */
+	private async todayFor(field: DateFieldId, record: string): Promise<string> {
+		return (await firstValueFrom(this.dates.bounds({ field, record }))).today;
+	}
+
 	async markReceived(payment: OrderPayment): Promise<void> {
 		const order = this.order();
 		if (!order) return;
@@ -1616,11 +1617,11 @@ export class Details {
 			// A-21, A-22: today's month shut for receipts: "Book it on <day>?" is asked, as on Record payment.
 			act: (reference) =>
 				inOrderWords(this.transloco, () =>
-					sendOrBookOnInWords(this.modals, this.transloco, (bookOn) =>
+					sendOrBookOnInWords(this.modals, this.transloco, async (bookOn) =>
 						firstValueFrom(
 							this.gateway.markReceived(order.id, payment.id, {
 								reference,
-								receivedOn: todayInIndia(),
+								receivedOn: await this.todayFor('payment.receivedOn', order.id),
 								bookOn,
 								revision: order.revision,
 							}),

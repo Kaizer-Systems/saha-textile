@@ -159,14 +159,15 @@ wave_stage() {
 redis_synced() {
 	local said deadline=$((SECONDS + ${HEALTH_TIMEOUT:-180}))
 	[[ "$(layout_value "$RELEASE" REDIS_REPLICA)" == *--replicaof* ]] || return 0
-	while ((SECONDS < deadline)); do
+	while :; do
 		said="$(compose_for "$RELEASE" exec -T redis sh -c \
 			'REDISCLI_AUTH="$(cat /run/secrets/redis-password)" redis-cli -p "${REDIS_PORT:-6379}" --no-auth-warning INFO replication' |
 			tr -d '\r')" || said=''
 		if grep -qxE 'master_link_status:up|role:master' <<<"$said"; then return 0; fi
+		# Asked at least once, however short the time.
+		((SECONDS < deadline)) || return 1
 		sleep 2
 	done
-	return 1
 }
 
 wave_data() {

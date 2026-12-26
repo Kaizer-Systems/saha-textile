@@ -538,7 +538,7 @@ ready_check() {
 # none.
 wait_ready() {
 	local container="$1" service="${2:-}" deadline=$((SECONDS + ${HEALTH_TIMEOUT:-180})) state
-	while ((SECONDS < deadline)); do
+	while :; do
 		state="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container" 2>/dev/null || echo gone)"
 		case "$state" in
 		healthy) ready_check "$container" "$service" && return 0 ;;
@@ -546,9 +546,10 @@ wait_ready() {
 		running) sleep 2 && return 0 ;;
 		unhealthy | exited | dead | gone) return 1 ;;
 		esac
+		# Asked at least once, however short the time.
+		((SECONDS < deadline)) || return 1
 		sleep 1
 	done
-	return 1
 }
 
 # ---- How many copies run (droplet brief SC4) ---------------------------------------------------------------

@@ -992,6 +992,24 @@ describe('the order page: actions', () => {
 		]);
 	});
 
+	it('says why a parcel can’t be set back to on the way, inside the reason pop-up', async () => {
+		data.set(detail());
+		const { page, gateway } = render();
+		h.reason = 'The courier scanned the wrong parcel';
+		const parcel = { id: 'shp_1', number: 'P1', status: 'delivered', history: [] };
+		const refusedWith = async (code: string) => {
+			const parcelBackOnWay = vi.fn(() => throwError(() => ({ error: { issues: [{ code, message: '' }] } })));
+			Object.assign(gateway, { parcelBackOnWay });
+			return page.parcelBackOnWay(parcel as never).then(
+				() => 'went',
+				(error: Error) => error.message,
+			);
+		};
+		// The page behind reads the order again, so it doesn’t ask for a reload.
+		expect(await refusedWith('stale_revision')).toBe('ships_from_changed');
+		expect(await refusedWith('parcel_has_return')).toBe(ORDER_REFUSALS.en['ord_problem_parcel_has_return']);
+	});
+
 	it('says a dispute holds the order, and lets it go on with a reason (audit A-46)', async () => {
 		const draft = {
 			id: 'd1',

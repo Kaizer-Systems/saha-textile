@@ -9,8 +9,8 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Subject, catchError, debounceTime, distinctUntilChanged, firstValueFrom, map, of, switchMap } from 'rxjs';
 
-import { SETUP_PAGES, pageProblem } from '@core/accounts/page-refusals';
 import { refusalCode } from '@core/accounts/books-refusal';
+import { SETUP_PAGES, pageProblem } from '@core/accounts/page-refusals';
 import {
 	BUSINESSES_KEY,
 	BusinessesGateway,

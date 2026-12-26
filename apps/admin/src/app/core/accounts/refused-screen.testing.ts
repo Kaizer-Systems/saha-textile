@@ -46,6 +46,7 @@ interface Setup {
 	permissions?: string[];
 	/** The id in the page's address. */
 	id?: string | null;
+	inputs?: Record<string, unknown>;
 }
 
 /**
@@ -56,7 +57,7 @@ export function refusedScreen<T>(
 	type: Type<T>,
 	lang: Lang,
 	refusal: unknown,
-	{ gateways, providers = [], permissions = [], id = 'one' }: Setup,
+	{ gateways, providers = [], permissions = [], id = 'one', inputs = {} }: Setup,
 ): { page: T; notices: string[] } {
 	const notices: string[] = [];
 	const translate = (key: string, params?: Record<string, unknown>) => said(lang, key, params);
@@ -83,12 +84,19 @@ export function refusedScreen<T>(
 			{ provide: AuthStore, useValue: { permissions: signal(permissions) } },
 			{
 				provide: TranslocoService,
-				useValue: { translate, getActiveLang: () => lang, langChanges$: of(lang) },
+				useValue: {
+					translate,
+					getActiveLang: () => lang,
+					langChanges$: of(lang),
+					selectTranslation: () => of(WORDS[lang]),
+				},
 			},
 			...gateways.map(([provide, answers]) => ({ provide, useValue: refusing(refusal, answers) })),
 			...(providers as never[]),
 		],
 	});
 	TestBed.overrideComponent(type, { set: { imports: [], template: '', providers: [] } });
-	return { page: TestBed.createComponent(type).componentInstance, notices };
+	const { componentInstance: page, componentRef } = TestBed.createComponent(type);
+	for (const [name, value] of Object.entries(inputs)) componentRef.setInput(name, value);
+	return { page, notices };
 }

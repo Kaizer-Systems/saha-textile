@@ -39,6 +39,18 @@ describe('a books refusal in words (AP2)', () => {
 		expect(booksRefusalKey('Network down')).toBeNull();
 	});
 
+	it('names the document number already taken, or the day no GST year covers', () => {
+		expect(booksRefusalKey('number_already_issued', { number: 'TI/26-27/000014' })).toEqual({
+			key: 'doc_numbering_err_number_already_issued',
+			params: { number: 'TI/26-27/000014' },
+		});
+		expect(booksRefusalKey('number_year_unknown', { day: '2031-04-01' })).toEqual({
+			key: 'doc_numbering_err_number_year_unknown',
+			params: { day: '1 Apr 2031' },
+		});
+		expect(booksRefusalKey('series_full')).toEqual({ key: 'doc_numbering_err_series_full', params: {} });
+	});
+
 	it('translates a books refusal and leaves any other message as it came', () => {
 		const translate = (key: string, params: Record<string, string>) => `${key}${params['role'] ?? ''}`;
 		expect(booksWords('voucher_problem:role_not_mapped:cash', translate)).toBe('books_role_not_mappedcash');

@@ -2,8 +2,8 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { refusedScreen, refusedStep, said } from '@core/accounts/refused-screen.testing';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { refusedScreen, refusedStep, said } from '@core/accounts/refused-screen.testing';
 import { BusinessesGateway } from '@core/business/businesses.gateway';
 import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
 import { CouponsGateway } from '@core/coupons/coupons.gateway';

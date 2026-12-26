@@ -7,6 +7,7 @@ import {
 	rupees,
 	shortDate,
 } from '@core/purchasing/purchasing-format';
+import { placedRecordKey } from '@shared/util/place-refusal';
 
 import type { TranslocoService } from '@jsverse/transloco';
 
@@ -133,7 +134,8 @@ export function apiSentence(error: unknown, failed: string): string {
 /**
  * A refused step in the reader's words: a day that may not be used, with the days that work; else the screen's own
  * (`<prefix><code>`, or the key `named` gives the code), else the books' (a locked month, no ledger for a role, cash
- * that is not there), else `failed`. The values a refusal carries are written as the screens write theirs
+ * that is not there), else a record that isn't there or is at a location the reader doesn't have, else `failed` (left
+ * empty by a caller that has other words to try). The values a refusal carries are written as the screens write theirs
  * (`refusalValues`). A code is never shown: `pnpm check:refusal-words` keeps the words of every code the accounts
  * services can send.
  */
@@ -153,7 +155,8 @@ export function refusalWords(
 	const key = named[code] ?? `${prefix}${code}`;
 	if (translate(key) !== key)
 		return { key, params: refusalValues(values, (word, params) => translate(word, params)) };
-	return booksRefusalKey(full, values) ?? { key: failed, params: {} };
+	const books = booksRefusalKey(full, values);
+	return books ?? { key: (failed && placedRecordKey(error)) || failed, params: {} };
 }
 
 /** `refusalWords` as the sentence itself, for a page that shows the refusal and nothing else. */

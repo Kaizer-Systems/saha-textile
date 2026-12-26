@@ -5,10 +5,21 @@ import { describe, expect, it } from 'vitest';
 
 import { ErrorService } from '@data-access/services/error.service';
 
-import { SETUP_NAMED, SETUP_PAGES, pageCallWords, pageProblem, pageWords } from './page-refusals';
+import { refusalWords } from './books-refusal';
+import {
+	INSIGHTS_PAGES,
+	LOCATIONS_PAGES,
+	PAGE_BUILDER_PAGES,
+	type RefusingPages,
+	SETUP_NAMED,
+	SETUP_PAGES,
+	pageCallWords,
+	pageProblem,
+	pageWords,
+} from './page-refusals';
 import { refusedStep, said } from './refused-screen.testing';
 
-/** A refused step on a business, a price zone, a coupon or the order settings is said in the reader's language. */
+/** A refused step on a page of a group that has its words here is said in the reader's language. */
 
 const admin = (lang: 'en' | 'bn') => ({
 	translate: (key: string, params?: Record<string, unknown>) => said(lang, key, params),
@@ -120,5 +131,104 @@ describe.each(['en', 'bn'] as const)('why a step on the order set-up pages was r
 			notice('expense-bills/eb_1/post', refusedStep('number_already_issued', { number: 'TI/26-27/000014' })),
 		).toBe(said(lang, 'doc_numbering_err_number_already_issued', { number: 'TI/26-27/000014' }));
 		expect(pageCallWords(null, admin(lang) as never)).toBeNull();
+	});
+});
+
+/** The other groups: where their services answer, their words' prefix, and each code they send with what it carries. */
+const GROUPS: [pages: RefusingPages, address: string, codes: Record<string, Record<string, string | number>>][] = [
+	[
+		INSIGHTS_PAGES,
+		'insights/boards/b1',
+		{
+			insights_closed: {},
+			insights_tab_closed: {},
+			insights_cost_permission_needed: {},
+			insights_accounts_permission_needed: {},
+			unknown_season: {},
+			insights_condition_field: {},
+			insights_condition_test: {},
+			insights_not_yours: {},
+			insights_note_gone: {},
+			insights_chart_gone: {},
+			insights_board_gone: {},
+		},
+	],
+	[
+		LOCATIONS_PAGES,
+		'locations/loc_1/active',
+		{
+			address_needed: {},
+			gst_registration_unknown: {},
+			gstin_other_state: {},
+			kind_needed: {},
+			office_holds_no_stock: {},
+			shift_in_use: { shift: 'Evening', people: 'Priya, Rahul' },
+			short_code_taken: {},
+			stores_page_needs_store: {},
+			used_cannot_stop_holding_stock: {},
+		},
+	],
+	[
+		PAGE_BUILDER_PAGES,
+		'page-builder/layouts/lay_1/go-live',
+		{
+			page_unknown: {},
+			layout_not_found: {},
+			layout_template_not_found: {},
+			layout_draft_missing: {},
+			layout_revision_not_found: {},
+			layout_moved_on: { savedBy: 'Bina Das', savedAt: '2026-11-24T10:00:00.000Z' },
+			layout_locked: { holderName: 'Ravi' },
+			saved_block_not_found: {},
+			block_in_use: { linkedUses: 2 },
+			preview_bundle_not_found: {},
+			go_live_not_waiting: {},
+			switch_not_found: {},
+			nothing_to_put_back: {},
+			page_draft_not_allowed: {},
+			page_go_live_not_allowed: {},
+			safe_mode_super_admin_only: {},
+			page_review_not_yours: {},
+			import_other_page: {},
+		},
+	],
+];
+
+describe.each(['en', 'bn'] as const)('why a step was refused on the other pages, in %s', (lang) => {
+	it.each(GROUPS)(
+		'says every code its services send, on the page and in the general notice',
+		(pages, address, codes) => {
+			TestBed.resetTestingModule();
+			TestBed.configureTestingModule({ providers: [{ provide: TranslocoService, useValue: admin(lang) }] });
+			const service = TestBed.inject(ErrorService);
+			for (const [code, params] of Object.entries(codes)) {
+				const error = refusedStep(code, params);
+				const words = pageProblem(error, admin(lang) as never, pages);
+				expect([code, words]).toEqual([code, said(lang, `${pages.prefix}${code}`, params)]);
+				expect(words).not.toMatch(/_problem_|\{\{/);
+				expect(service.getClientErrorMessage({ ...error, url: `/api/v1/admin/${address}` } as never)).toBe(
+					words,
+				);
+			}
+			for (const [code, key] of Object.entries(pages.named)) {
+				const words = pageProblem(refusedStep(code), admin(lang) as never, pages);
+				expect([code, words]).toEqual([code, said(lang, key)]);
+				expect(words).not.toBe(key);
+			}
+			expect(pageProblem({ status: 0 }, admin(lang) as never, pages)).toBe(said(lang, pages.failed));
+		},
+	);
+
+	it('says that a record isn’t there, or is at a location of others, where a page has no words of its own for it', () => {
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({ providers: [{ provide: TranslocoService, useValue: admin(lang) }] });
+		const gone = refusedStep('gov_correction_not_found', {}, 'gov_correction_not_found');
+		const words = said(lang, 'location_problem_not_found');
+		const notice = TestBed.inject(ErrorService).getClientErrorMessage(gone);
+		expect([notice, pageProblem(gone, admin(lang) as never, INSIGHTS_PAGES)]).toEqual([words, words]);
+		const say = (key: string, params?: Record<string, string>) => said(lang, key, params);
+		expect(refusalWords(gone, 'none_', say).key).toBe('location_problem_not_found');
+		// Asked with no words to fall back on, it leaves the answer to the next prefix.
+		expect(refusalWords(gone, 'none_', say, { failed: '' }).key).toBe('');
 	});
 });

@@ -1,5 +1,5 @@
 import { purchaseWords } from '@core/purchasing/purchase-refusal';
-import { placeRefusalKey } from '@shared/util/place-refusal';
+import { placedRecordKey, placeRefusalKey } from '@shared/util/place-refusal';
 
 import { apiSentence, refusalWords } from './books-refusal';
 
@@ -15,6 +15,28 @@ export const SETUP_NAMED: Readonly<Record<string, string>> = {
 	stale_revision: 'ship_err_stale_revision',
 	supplier_side_unavailable: 'pur_problem_part_not_set_up',
 	welcome_coupon_taken: 'cpn_problem_welcome_coupon_taken',
+};
+
+/** Refusals of the Insights pages whose words are not under `ins_problem_<code>`. */
+export const INSIGHTS_NAMED: Readonly<Record<string, string>> = {
+	stale_revision: 'ship_err_stale_revision',
+};
+
+/** Refusals of the locations' pages and of the header's location pill whose words are not under `location_problem_<code>`. */
+export const LOCATIONS_NAMED: Readonly<Record<string, string>> = {
+	// The bank accounts ticked on the form are saved after the location itself.
+	bank_account_not_found: 'bank_problem_bank_account_not_found',
+	location_not_found: 'location_problem_not_found',
+	location_switch_refused: 'ur_refused_location_switch_refused',
+	location_unknown: 'bank_problem_location_unknown',
+	stale_revision: 'ship_err_stale_revision',
+};
+
+/** Refusals of Page Builder whose words are not under `pb_refused_<code>`: Go Live's own, said beside its checks. */
+export const PAGE_BUILDER_NAMED: Readonly<Record<string, string>> = {
+	ends_before_start: 'pb_go_live_ends_before_start',
+	hand_back_refused: 'pb_go_live_hand_back',
+	starts_in_past: 'pb_go_live_starts_in_past',
 };
 
 type Words = Pick<TranslocoService, 'translate'>;
@@ -45,8 +67,31 @@ export const SETUP_PAGES: RefusingPages = {
 	also: purchaseWords,
 };
 
+export const INSIGHTS_PAGES: RefusingPages = {
+	prefix: 'ins_problem_',
+	named: INSIGHTS_NAMED,
+	calls: /\/admin\/insights(\/|\?|$)/,
+	failed: 'ins_save_failed',
+};
+
+/** Settings › Locations, a location's own page and the header's pill; a location's bank accounts are ticked on its form. */
+export const LOCATIONS_PAGES: RefusingPages = {
+	prefix: 'location_problem_',
+	named: LOCATIONS_NAMED,
+	calls: /\/admin\/(locations|me\/location)(\/|\?|$)/,
+	failed: 'location_save_failed',
+};
+
+/** Store Front › Page Builder: its pages, layouts, saved blocks and Go Live. */
+export const PAGE_BUILDER_PAGES: RefusingPages = {
+	prefix: 'pb_refused_',
+	named: PAGE_BUILDER_NAMED,
+	calls: /\/admin\/page-builder(\/|\?|$)/,
+	failed: 'pb_action_failed',
+};
+
 /** Every group, for a call's address (`pageCallWords`). */
-const PAGES: readonly RefusingPages[] = [SETUP_PAGES];
+const PAGES: readonly RefusingPages[] = [SETUP_PAGES, INSIGHTS_PAGES, LOCATIONS_PAGES, PAGE_BUILDER_PAGES];
 
 /**
  * Why a step on one of these pages was refused, in the reader's language, or null when the answer has no words here:
@@ -58,7 +103,10 @@ export function pageWords(error: unknown, transloco: Words, pages: RefusingPages
 	const place = placeRefusalKey(error);
 	if (place) return say(place);
 	const { key, params } = refusalWords(error, pages.prefix, say, { named: pages.named, failed: '' });
-	return key ? say(key, params) : (pages.also?.(error, transloco) ?? null);
+	if (key) return say(key, params);
+	const also = pages.also?.(error, transloco);
+	const placed = placedRecordKey(error);
+	return also ?? (placed ? say(placed) : null);
 }
 
 /** `pageWords`, else the API's own sentence for a code this admin doesn't know, else that the step `failed`. */

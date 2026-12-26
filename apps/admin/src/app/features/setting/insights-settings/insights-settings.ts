@@ -7,6 +7,7 @@ import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { INSIGHTS_PAGES, pageProblem } from '@core/accounts/page-refusals';
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { INSIGHT_TABS } from '@core/insights/insights-constants';
@@ -202,7 +203,7 @@ export class InsightsSettingsPage {
 					}),
 				);
 			} else {
-				this.notifier.showError(this.transloco.translate('ins_save_failed'));
+				this.notifier.showError(pageProblem(error, this.transloco, INSIGHTS_PAGES));
 			}
 		} finally {
 			this.saving.set(false);
@@ -224,8 +225,8 @@ export class InsightsSettingsPage {
 			this.notifier.showSuccess(
 				this.transloco.translate('ins_rebuilt', { orders: result.orders, rows: result.rows }),
 			);
-		} catch {
-			this.notifier.showError(this.transloco.translate('ins_rebuild_failed'));
+		} catch (error) {
+			this.notifier.showError(pageProblem(error, this.transloco, INSIGHTS_PAGES, 'ins_rebuild_failed'));
 		} finally {
 			this.rebuilding.set(false);
 		}

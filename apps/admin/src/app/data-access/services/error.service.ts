@@ -16,7 +16,7 @@ import { billSeenKey } from '@core/purchasing/bill-seen';
 import { purchaseCallWords } from '@core/purchasing/purchase-refusal';
 import { apiIssueParams, apiIssues } from '@core/purchasing/purchasing-format';
 import { countryName } from '@shared/util/country-names';
-import { placeRefusalKey } from '@shared/util/place-refusal';
+import { placedRecordKey, placeRefusalKey } from '@shared/util/place-refusal';
 
 /**
  * Refusals every screen words the same way, by the code of the API's first issue: the product save's two field
@@ -105,6 +105,8 @@ export class ErrorService {
 		// a sentence beside its code is found by the code.
 		const books = booksRefusalKey(refusalCode(error), values);
 		if (books) return transloco.translate(books.key, books.params);
+		const placed = placedRecordKey(error);
+		if (placed) return transloco.translate(placed);
 		return booksWords(message, (key, params) => transloco.translate(key, params), values);
 	}
 

@@ -5,6 +5,7 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
+import { apiProblem } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -72,8 +73,11 @@ export class FeatureSwitchesSettings {
 			this.changes.set({});
 			await this.queryClient.invalidateQueries({ queryKey: COMPANY_KEYS.features });
 			this.notifier.showSuccess(this.transloco.translate('features_saved'));
-		} catch {
-			this.notifier.showError(this.transloco.translate('features_save_failed'));
+		} catch (error) {
+			const changed = apiProblem(error, '') === 'features_changed';
+			this.notifier.showError(
+				this.transloco.translate(changed ? 'co_problem_features_changed' : 'features_save_failed'),
+			);
 		} finally {
 			this.saving.set(false);
 		}

@@ -245,6 +245,18 @@ describe('adding and editing a registration (G1, G2)', () => {
 		);
 	});
 
+	it('says that somebody saved a registration meanwhile, and keeps the form open', async () => {
+		const issues = [{ message: 'gst_registration_changed', code: 'gst_registration_changed' }];
+		const { fixture, page, notifier } = await opened({
+			gateway: { saveRegistration: vi.fn(() => throwError(() => ({ error: { issues } }))) },
+		});
+		page.edit(IN_FORCE);
+		await settle(fixture);
+		await page.save();
+		expect(notifier.showError).toHaveBeenCalledWith('co_problem_gst_registration_changed');
+		expect(page.draft()?.id).toBe('reg_1');
+	});
+
 	it('keeps the form open and says so when the save fails, and Cancel closes it', async () => {
 		const { fixture, page, notifier } = await opened({
 			gateway: { saveRegistration: vi.fn(() => throwError(() => new Error('down'))) },

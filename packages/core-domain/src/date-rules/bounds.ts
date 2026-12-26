@@ -22,7 +22,7 @@ import {
 import type { YearStanding } from '../ledger/year-close';
 import { financialYearOfDay } from '../purchasing/fiscal-year';
 import { earliest, latest, NOW_STAYS_GOOD_MINUTES, neighbourLimits, type DateNeighbours } from './check';
-import { atGrain, beside } from './values';
+import { atGrain, beside, dayOf } from './values';
 import { DATE_MEANING_RULES, type DateField, type DateMeaningRule } from './fields';
 
 /** What the limits of a date are worked out from, gathered by the server at the moment they are asked for. */
@@ -42,8 +42,8 @@ export interface DateFacts {
 	accountant: boolean;
 	/** May post into a month closed for staff (`accounts.lock`). */
 	mayPostWhenClosed: boolean;
-	/** How long books and records are kept, in months (law data); null when no entry is in force. */
-	recordsKeptMonths: number | null;
+	/** The first day whose papers are still kept (`recordsKeptFrom`, law data); null when no entry is in force. */
+	recordsKeptFrom: string | null;
 }
 
 /** What the record itself says about one of its dates. */
@@ -61,6 +61,11 @@ export interface DateRecordFacts extends DateNeighbours {
 	voucher?: Pick<Parameters<typeof lateDocumentPlan>[0], 'lines' | 'ledgers' | 'sourceType'>;
 	/** A claim somebody who may do so enters for another person: the claimant's own limit isn't theirs (Q10). */
 	forAnother?: boolean;
+	/**
+	 * The record's own day, which this date may be even when it lies ahead of today: an entry already dated in the future
+	 * may be reversed on its own day (and on no other day after today).
+	 */
+	ownDay?: string | null;
 	/** The oldest record a list shows, which may be older than the books. */
 	oldestOn?: string | null;
 }
@@ -130,6 +135,7 @@ export function dateBounds(field: DateField, facts: DateFacts, record: DateRecor
 		return monthEnd(month) <= today ? today : addDays(`${month}-01`, -1);
 	};
 	const eve = facts.booksStartOn && booksEve(facts.booksStartOn);
+	const ahead = record.ownDay && record.ownDay > today ? last(record.ownDay) : null;
 	const floors: Record<NonNullable<DateMeaningRule['floor']>, () => Limits> = {
 		books: () => ({ on: facts.booksStartOn && first(facts.booksStartOn), why: 'before_books' }),
 		books_eve: () => ({
@@ -150,13 +156,10 @@ export function dateBounds(field: DateField, facts: DateFacts, record: DateRecor
 								}),
 					}
 				: { on: first(today), why: 'before_now' },
-		records: () => ({
-			on: facts.recordsKeptMonths === null ? null : first(addMonths(today, -facts.recordsKeptMonths)),
-			why: 'before_records',
-		}),
+		records: () => ({ on: facts.recordsKeptFrom && first(facts.recordsKeptFrom), why: 'before_records' }),
 	};
 	const ceilings: Record<NonNullable<DateMeaningRule['ceiling']>, () => Limits> = {
-		now: () => ({ on: last(grain === 'moment' ? facts.now : today), why: 'after_today' }),
+		now: () => ({ on: ahead ?? last(grain === 'moment' ? facts.now : today), why: 'after_today' }),
 		horizon: () => ({ on: last(addMonths(today, settings.horizonMonths)), why: 'beyond_horizon' }),
 		ended: () => ({ on: last(ended()), why: 'not_ended' }),
 	};
@@ -191,6 +194,11 @@ export function dateBounds(field: DateField, facts: DateFacts, record: DateRecor
 				posts.push(asRow(m, { why, how: 'claimed', postOn: null, claimMonth: plan.claimMonth }));
 		}
 	const refused = rule.shut === 'refuses' ? shutRows.map(({ month: m, why }) => asRow(m, { why })) : [];
+	// The days between today and the record's own day ahead stay shut.
+	if (ahead && rule.ceiling === 'now') {
+		const [from, to] = [beside(last(today), grain, 1), beside(first(dayOf(ahead)), grain, -1)];
+		if (from <= to) refused.push({ from, to, why: 'after_today' });
+	}
 
 	return {
 		meaning: field.meaning,

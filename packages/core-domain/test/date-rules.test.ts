@@ -38,7 +38,7 @@ const facts = (over: Partial<DateFacts> = {}): DateFacts => ({
 	settings,
 	accountant: true,
 	mayPostWhenClosed: false,
-	recordsKeptMonths: 72,
+	recordsKeptFrom: '2019-04-01',
 	...over,
 });
 const lock = (month: string, state: PeriodLock['state'] = 'locked', over: Partial<PeriodLock> = {}): PeriodLock => ({
@@ -113,9 +113,27 @@ describe('the nine meanings', () => {
 
 	it('another party’s document: as far back as records are kept, whoever types it', () => {
 		const bounds = day('theirdoc', { accountant: false });
-		expect(bounds.first).toEqual({ on: '2020-05-08', why: 'before_records' });
+		expect(bounds.first).toEqual({ on: '2019-04-01', why: 'before_records' });
 		expect(bounds.last).toEqual({ on: '2026-05-08', why: 'after_today' });
-		expect(day('theirdoc', { recordsKeptMonths: null }).first).toBeNull();
+		expect(day('theirdoc', { recordsKeptFrom: null }).first).toBeNull();
+	});
+
+	it('an entry already dated ahead may be reversed on its own day, and on no other day after today', () => {
+		const reversal = day('ourdoc', {}, { ownDay: '2026-05-20' });
+		expect(openDays(reversal)).toEqual([
+			{ first: '2025-04-01', last: '2026-05-08' },
+			{ first: '2026-05-20', last: '2026-05-20' },
+		]);
+		expect(dateProblem('2026-05-20', reversal)).toBeNull();
+		expect(dateProblem('2026-05-12', reversal)).toMatchObject({ why: 'after_today', boundary: '2026-05-08' });
+		expect(dateProblem('2026-05-21', reversal)?.why).toBe('after_today');
+		// Tomorrow leaves no day between; a day already past changes nothing.
+		expect(openDays(day('ourdoc', {}, { ownDay: '2026-05-09' }))).toEqual([
+			{ first: '2025-04-01', last: '2026-05-09' },
+		]);
+		expect(day('ourdoc', {}, { ownDay: '2026-05-01' })).toEqual(day('ourdoc'));
+		// A plan may lie ahead anyway.
+		expect(day('plan', {}, { ownDay: '2026-05-20' })).toEqual(day('plan'));
 	});
 
 	it('a plan: from today to the horizon', () => {

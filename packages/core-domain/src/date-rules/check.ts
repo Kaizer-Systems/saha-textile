@@ -187,7 +187,10 @@ export function dateProblem(value: string, bounds: DateBounds, saved?: string | 
 	if (last && sent > last.on) return crossed(last);
 	if (first && sent < (first.stillFrom ?? first.on)) return crossed(first);
 	const shut = stretchOf(bounds, sent);
-	return shut ? { why: shut.why, sent, boundary: shut.to, ...instead(bounds, sent) } : null;
+	if (!shut) return null;
+	// Days ahead that are shut lie past today, the limit they cross; a shut month is crossed at its end.
+	const boundary = shut.why === 'after_today' ? beside(shut.from, grain, -1) : shut.to;
+	return { why: shut.why, sent, boundary, ...instead(bounds, sent) };
 }
 
 export interface DateRange {

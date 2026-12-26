@@ -3,7 +3,7 @@ import { MongoEDocRepository, MongoPayrollAdvanceRepository } from '@saha-textil
 
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { AuthModule } from '../auth/auth.module';
-import { CompanyModule } from '../company/company.module';
+import { BooksStartReader } from '../company/books-start';
 import { APP_CONFIG } from '../config/app-config';
 import { EDOC_REPOSITORY, EMPLOYEE_REPOSITORY, PAYROLL_ADVANCE_REPOSITORY } from '../infra/tokens';
 import { LocationsModule } from '../locations/locations.module';
@@ -17,6 +17,7 @@ import { PersonDaysCheck } from './person-days';
 import { AttendanceDateRecords } from './records-attendance';
 import { BooksDateRecords } from './records-books';
 import { BusinessDateRecords } from './records-business';
+import { CompanyDateRecords } from './records-company';
 import { GiftCardDateRecords } from './records-gift-cards';
 import { MoneyDateRecords } from './records-money';
 import { OrderPaperDateRecords } from './records-order-papers';
@@ -28,17 +29,20 @@ import { TransferDateRecords } from './records-transfers';
 import { ShopPlanDateRecords } from './records-shop-plans';
 
 /**
- * The date rules (Part 9): which days a date may hold, for the calendars and for every route that saves one. It imports
- * no module that takes dates, so any of them may import it.
+ * The date rules (Part 9): which days a date may hold, for the calendars and for every route that saves one. The
+ * modules that take dates import it, so it imports none of them: what it needs of the company is read from the stores by
+ * a reader of its own here.
  */
 @Module({
-	imports: [AuthModule, AccountsTemplatesModule, CompanyModule, LocationsModule],
+	imports: [AuthModule, AccountsTemplatesModule, LocationsModule],
 	controllers: [DateRulesController, DateRulesSettingsController, EmployeeDayRulesController],
 	providers: [
 		// The e-way bills' own days are read; EDocsModule takes dates, so it can't be imported here.
 		{ provide: EDOC_REPOSITORY, useClass: MongoEDocRepository },
 		BooksDateRecords,
+		BooksStartReader,
 		BusinessDateRecords,
+		CompanyDateRecords,
 		DateFactsReader,
 		DateRecords,
 		DateRulesService,

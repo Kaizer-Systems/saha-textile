@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
 import { CompanyGateway } from '@core/company/company.gateway';
+import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -134,7 +135,8 @@ function setup(current: CompanyProfile | null, permissions = ['setting.index', '
 			provideTanStackQuery(new QueryClient()),
 			{ provide: CompanyGateway, useValue: gateway },
 			{ provide: AccountsTemplatesGateway, useValue: templates },
-			{ provide: AuthStore, useValue: { permissions: signal(permissions) } },
+			dayLimits('2026-12-26').provider,
+			{ provide: AuthStore, useValue: { permissions: signal(permissions), administrator: signal(false) } },
 			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
 		],
 	});
@@ -165,13 +167,17 @@ const enter = async (fixture: Fixture, control: Element | null | undefined, valu
 	box.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
 	await settle(fixture);
 };
+const pick = async (fixture: Fixture, selector: string, day: string) => {
+	pickDay(el(fixture, selector), day);
+	await settle(fixture);
+};
 const basis = (fixture: Fixture) => all<HTMLSelectElement>(fixture, 'select[aria-label="co_remuneration_basis"]');
 
 describe('the partners’ deed on Settings › Company (YC2)', () => {
 	it('shows the deed’s date, its terms per partner, interest basis and the loss-year switch', async () => {
 		const { fixture } = await opened(firm());
 		const from = el<HTMLInputElement>(fixture, '#co_deed_from');
-		expect([from?.value, from?.disabled]).toEqual(['2025-04-01', false]);
+		expect([from?.value, from?.disabled]).toEqual(['Tue, 1 Apr 2025', false]);
 		expect(el(fixture, '#co_new_deed_on')).not.toBeNull();
 		expect(el<HTMLButtonElement>(fixture, '#co_new_deed_start')?.disabled).toBe(true);
 		expect(basis(fixture).map((select) => [select.value, select.disabled])).toEqual([
@@ -205,9 +211,9 @@ describe('the partners’ deed on Settings › Company (YC2)', () => {
 
 	it('changes the deed’s date, clears it to the start of the books, and sets interest and loss years', async () => {
 		const { fixture, page } = await opened(firm());
-		await enter(fixture, el(fixture, '#co_deed_from'), '2025-05-01');
+		await pick(fixture, '#co_deed_from', '2025-05-01');
 		expect(page.form()?.deedFrom).toBe('2025-05-01');
-		await enter(fixture, el(fixture, '#co_deed_from'), '');
+		await pick(fixture, '#co_deed_from', '');
 		expect(page.form()?.deedFrom).toBeNull();
 		await enter(fixture, el(fixture, '#co_interest_basis'), 'opening');
 		expect(page.form()?.interestBasis).toBe('opening');
@@ -219,15 +225,15 @@ describe('the partners’ deed on Settings › Company (YC2)', () => {
 	it('starts a new deed only on a day after the one in force, keeping today’s terms as an earlier deed', async () => {
 		const { fixture, page } = await opened(firm());
 		const start = () => el<HTMLButtonElement>(fixture, '#co_new_deed_start') as HTMLButtonElement;
-		await enter(fixture, el(fixture, '#co_new_deed_on'), '2025-03-01');
+		await pick(fixture, '#co_new_deed_on', '2025-03-01');
 		expect(start().disabled).toBe(true);
 		page.startNewDeed();
 		expect(page.form()?.earlierDeeds).toEqual([]);
-		await enter(fixture, el(fixture, '#co_new_deed_on'), '2025-04-01');
+		await pick(fixture, '#co_new_deed_on', '2025-04-01');
 		expect(start().disabled).toBe(true);
 		page.startNewDeed();
 		expect(page.form()?.deedFrom).toBe('2025-04-01');
-		await enter(fixture, el(fixture, '#co_new_deed_on'), '2026-01-01');
+		await pick(fixture, '#co_new_deed_on', '2026-01-01');
 		expect(start().disabled).toBe(false);
 		start().click();
 		await settle(fixture);
@@ -297,12 +303,12 @@ describe('the partners’ deed on Settings › Company (YC2)', () => {
 });
 
 describe('a new director on Settings › Company', () => {
-	it('is a director since the day in India', async () => {
-		const { page } = await opened(firm({ kind: 'private_limited' } as Partial<CompanyProfile>));
-		// 01:30 on 1 April, still 31 March in UTC.
-		vi.useFakeTimers({ now: new Date('2027-03-31T20:00:00.000Z'), toFake: ['Date'] });
+	it('is a director since today as the API knows it, whatever this computer says', async () => {
+		const { fixture, page } = await opened(firm({ kind: 'private_limited' } as Partial<CompanyProfile>));
+		vi.useFakeTimers({ now: new Date('2031-03-31T20:00:00.000Z'), toFake: ['Date'] });
 		page.addDirector();
+		await settle(fixture);
 		vi.useRealTimers();
-		expect(page.form()?.directors.at(-1)?.since).toBe('2027-04-01');
+		expect(page.form()?.directors.at(-1)?.since).toBe('2026-12-26');
 	});
 });

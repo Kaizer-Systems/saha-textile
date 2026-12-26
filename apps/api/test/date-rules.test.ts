@@ -28,6 +28,7 @@ import { stamped } from '../src/date-rules/date-stamp';
 import { AttendanceDateRecords } from '../src/date-rules/records-attendance';
 import { BooksDateRecords } from '../src/date-rules/records-books';
 import { BusinessDateRecords } from '../src/date-rules/records-business';
+import { CompanyDateRecords } from '../src/date-rules/records-company';
 import { GiftCardDateRecords } from '../src/date-rules/records-gift-cards';
 import { MoneyDateRecords } from '../src/date-rules/records-money';
 import { OrderPaperDateRecords } from '../src/date-rules/records-order-papers';
@@ -223,6 +224,7 @@ function setup(
 		),
 		new AttendanceDateRecords(),
 		new ShopPlanDateRecords(),
+		new CompanyDateRecords(),
 	);
 	const locate = vi.fn(async (id: string) => (id === ORDER.id ? ['loc_k'] : undefined));
 	const holders = over.holders ?? {};

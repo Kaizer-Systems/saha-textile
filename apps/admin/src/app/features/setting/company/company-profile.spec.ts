@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
 import { CompanyGateway } from '@core/company/company.gateway';
+import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -96,7 +97,8 @@ function setup(
 			provideTanStackQuery(new QueryClient()),
 			{ provide: CompanyGateway, useValue: gateway },
 			{ provide: AccountsTemplatesGateway, useValue: templates },
-			{ provide: AuthStore, useValue: { permissions: signal(permissions) } },
+			dayLimits('2026-12-26').provider,
+			{ provide: AuthStore, useValue: { permissions: signal(permissions), administrator: signal(false) } },
 			{ provide: NotificationService, useValue: notifier },
 		],
 	});

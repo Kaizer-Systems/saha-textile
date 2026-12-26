@@ -127,6 +127,13 @@ export const DateEvent = z.enum([
 	'afterJoining',
 	/** The last day of the financial year an income-tax regime was chosen for. */
 	'taxYearEnd',
+	/** What the books already hold: their first entry, and the day after their opening balances. */
+	'firstEntry',
+	'afterOpening',
+	/** The day the books start as it is set, which only an Administrator moves earlier. */
+	'booksStartSet',
+	/** The first day a new partnership deed can start: the day after the one in force began. */
+	'afterDeed',
 ]);
 export type DateEvent = z.infer<typeof DateEvent>;
 
@@ -270,6 +277,8 @@ export const OFFICE_DATE_FIELDS = [
 	'smsHours.to',
 	'smsHours.tryDay',
 ] as const;
+/** The company itself: the day its books start, the day a partners' deed is in force from, and a director's first day. */
+export const COMPANY_DATE_FIELDS = ['company.booksStartOn', 'company.deedFrom', 'company.directorSince'] as const;
 export const DATE_FIELD_IDS = [
 	...ORDER_DATE_FIELDS,
 	...SALE_EVENT_DATE_FIELDS,
@@ -286,6 +295,7 @@ export const DATE_FIELD_IDS = [
 	...SHOP_PLAN_DATE_FIELDS,
 	...PAGE_DATE_FIELDS,
 	...OFFICE_DATE_FIELDS,
+	...COMPANY_DATE_FIELDS,
 ] as const;
 export const DateFieldId = z.enum(DATE_FIELD_IDS);
 export type DateFieldId = z.infer<typeof DateFieldId>;

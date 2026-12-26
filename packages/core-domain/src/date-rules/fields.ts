@@ -371,6 +371,16 @@ const OFFICE_FIELDS = {
 	'smsHours.tryDay': { meaning: 'ruledata', grain: 'day' },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
+/**
+ * The company's own facts. Its books may be set up to start some months ahead; a deed and a director's first day are what
+ * was agreed or signed, however long ago.
+ */
+const COMPANY_FIELDS = {
+	'company.booksStartOn': { meaning: 'identity', grain: 'day', ceiling: 'horizon' },
+	'company.deedFrom': { meaning: 'identity', grain: 'day', ceiling: 'now' },
+	'company.directorSince': { meaning: 'identity', grain: 'day', ceiling: 'now' },
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
 /** Every date field and its rule. A field id with no rule here does not compile. */
 export const DATE_FIELDS = {
 	...ORDER_FIELDS,
@@ -388,6 +398,7 @@ export const DATE_FIELDS = {
 	...SHOP_PLAN_FIELDS,
 	...PAGE_FIELDS,
 	...OFFICE_FIELDS,
+	...COMPANY_FIELDS,
 } as const satisfies Record<DateFieldId, DateField>;
 
 /** What a box has to know of its field before it asks for the limits: its grain, and whether it ends a range. */

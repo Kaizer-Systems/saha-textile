@@ -1496,6 +1496,26 @@ describe('a refusal of the role’s limit names who may enter it', () => {
 		expect(refused['code']).toBe('date_past_role_limit');
 		expect(refused['params']).not.toHaveProperty('ask');
 	});
+
+	it('a purchase entry’s calendar is a draft’s, and its posting names who may post an older day', async () => {
+		const id = 'purchase.goodsReceivedOn';
+		const holders = {
+			'accounts.post': ['u_asha', 'u_moulik'],
+			'purchase.create': ['u_moulik', 'u_mina'],
+			'purchase.post': ['u_asha', 'u_moulik', 'u_mina'],
+		};
+		const { service } = setup({ holders, names: { u_asha: 'Asha', u_moulik: 'Moulik', u_mina: 'Mina' } });
+		for (const right of ['purchase.create', 'purchase.post'] as const) {
+			const { first } = await service.bounds({ field: id }, person(right), everywhere, NOW);
+			expect(first).toEqual({ on: '2025-04-01', why: 'before_books' });
+		}
+		const posted = { person: datePersonOf(person('purchase.post')), now: NOW };
+		expect(await refusal(service.check(id, '2026-04-28', posted))).toMatchObject({
+			code: 'date_past_role_limit',
+			path: 'goodsReceivedOn',
+			params: { ask: 'Asha, Moulik', first: '2026-05-01' },
+		});
+	});
 });
 
 describe('what a refusal carries', () => {

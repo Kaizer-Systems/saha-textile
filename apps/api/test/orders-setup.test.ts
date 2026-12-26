@@ -19,6 +19,9 @@ import { ZonesService } from '../src/orders-setup/zones.service';
 import { SupplierDues } from '../src/purchasing/supplier-dues';
 import { dateRulesOver, refusedDay } from './date-rules-memory';
 import { NO_OPENINGS } from './no-openings';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('setup_problem_', 'pur_problem_');
 
 const coupon = (id: string, enabled = true): Coupon =>
 	({
@@ -123,7 +126,14 @@ describe('zones (DEC-B2B-ZONES): rules from the builder', () => {
 		await expect(zoneService().setStatus('zone_w', 'live', 0, 'adm')).resolves.toMatchObject({ status: 'live' });
 		const bad = PriceZone.parse({ ...wholesale, rules: [broken] });
 		await expect(zoneService(0, bad).setStatus('zone_w', 'live', 0, 'adm')).rejects.toMatchObject({
-			response: { issues: [{ code: 'zone_rule_problems', params: { rules: 'r3' } }] },
+			response: {
+				issues: [
+					{
+						code: 'zone_rule_problems',
+						params: { rule: 'r3', problem: 'floor_above_ceiling', mistakes: 1 },
+					},
+				],
+			},
 		});
 	});
 

@@ -251,7 +251,7 @@ export class BusinessesService {
 
 	async get(id: string): Promise<Business> {
 		const business = await this.businesses.findById(id);
-		if (!business) throw new NotFoundException('That business does not exist');
+		if (!business) throw new NotFoundException(codedRefusal('business_not_found', 'That business does not exist'));
 		return business;
 	}
 
@@ -375,6 +375,8 @@ export class BusinessesService {
 			throw refusePurchase(
 				'supplier_has_documents',
 				`${current.legalName} has purchase documents, so it stays marked "Sells to us". Mark it inactive instead.`,
+				null,
+				{ business: current.legalName },
 			);
 		const side = await this.gstSideOf(input);
 		await this.refuseGstinHeld(side.gstin, id);

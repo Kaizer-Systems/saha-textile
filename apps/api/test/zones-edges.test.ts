@@ -3,6 +3,9 @@ import { PriceZone, ZoneRule } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ZonesService } from '../src/orders-setup/zones.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('setup_problem_', 'pur_problem_');
 
 const percent = { kind: 'percentOffBase', base: 'regularSelling', percent: 20 } as const;
 /** Two quantity breaks at the same quantity: a mistake the builder names. */
@@ -42,7 +45,11 @@ const write = (over: Record<string, unknown> = {}) =>
 
 describe('price zones: the remaining cases', () => {
 	it('refuses a zone that does not exist', async () => {
-		await expect(setup(null).service.get('zone_x')).rejects.toBeInstanceOf(NotFoundException);
+		const refused = await setup(null)
+			.service.get('zone_x')
+			.catch((error: unknown) => error);
+		expect(refused).toBeInstanceOf(NotFoundException);
+		expect(refused).toMatchObject({ response: { issues: [{ code: 'zone_not_found' }] } });
 	});
 
 	it('needs the revision that was edited, and keeps a live zone free of mistakes', async () => {
@@ -51,7 +58,16 @@ describe('price zones: the remaining cases', () => {
 		).rejects.toBeInstanceOf(BadRequestException);
 		await expect(
 			setup(zone({ status: 'live' })).service.update('zone_w', write({ rules: [doubled] }), null, true),
-		).rejects.toMatchObject({ response: { issues: [{ code: 'zone_rule_problems' }] } });
+		).rejects.toMatchObject({
+			response: {
+				issues: [
+					{
+						code: 'zone_rule_problems',
+						params: { rule: 'r_twice', problem: 'breaks_out_of_order', mistakes: 1 },
+					},
+				],
+			},
+		});
 		const draft = await setup(zone()).service.update('zone_w', write({ rules: [doubled] }), 'adm_1', true);
 		expect(draft.rules).toHaveLength(1);
 	});
@@ -79,7 +95,7 @@ describe('price zones: the remaining cases', () => {
 			save: async () => Promise.reject(Object.assign(new Error('dup'), { code: 11000 })),
 		});
 		await expect(taken.service.create(write(), null)).rejects.toMatchObject({
-			response: { issues: [{ code: 'zone_code_taken' }] },
+			response: { issues: [{ code: 'zone_code_taken', params: { code: 'WHOLESALE' } }] },
 		});
 		const broken = setup(null, { save: async () => Promise.reject(new Error('database down')) });
 		await expect(broken.service.create(write(), null)).rejects.toThrow('database down');

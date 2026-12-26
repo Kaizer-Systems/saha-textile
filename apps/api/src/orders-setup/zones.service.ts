@@ -66,7 +66,7 @@ export class ZonesService {
 
 	async get(id: string): Promise<PriceZone> {
 		const zone = await this.zones.findById(id);
-		if (!zone) throw new NotFoundException('That zone does not exist');
+		if (!zone) throw new NotFoundException(codedRefusal('zone_not_found', 'That zone does not exist'));
 		return zone;
 	}
 
@@ -196,13 +196,16 @@ export class ZonesService {
 		return kept;
 	}
 
+	/** One issue for each mistake, naming its rule, so the editor marks every rule that has one. */
 	private problemsRefusal(problems: ReturnType<typeof zoneRuleProblems>): ConflictException {
-		return new ConflictException(
+		const refused = problems.map(({ ruleId, problem }) =>
 			codedRefusal('zone_rule_problems', 'Fix the mistakes the builder names first', 'rules', {
-				rules: [...new Set(problems.map((row) => row.ruleId))].join(','),
-				problems: [...new Set(problems.map((row) => row.problem))].join(','),
+				rule: ruleId,
+				problem,
+				mistakes: problems.length,
 			}),
 		);
+		return new ConflictException({ message: 'Validation failed', issues: refused.flatMap((one) => one.issues) });
 	}
 
 	private async uniqueCode<T>(work: () => Promise<T>, code: string): Promise<T> {
@@ -211,7 +214,9 @@ export class ZonesService {
 		} catch (error) {
 			if ((error as { code?: number }).code === 11000) {
 				throw new ConflictException(
-					codedRefusal('zone_code_taken', `The code ${code} is already used by another zone`, 'code'),
+					codedRefusal('zone_code_taken', `The code ${code} is already used by another zone`, 'code', {
+						code,
+					}),
 				);
 			}
 			throw error;

@@ -155,8 +155,8 @@
 			"baseSavedAt": "free: version"
 		},
 		"POST /admin/catalog/products/:idOrSlug": {
-			"videos[].publishedAt": "free: reported",
-			"videos[].unavailableSince": "free: reported"
+			"videos[].publishedAt": "free: file",
+			"videos[].unavailableSince": "free: file"
 		},
 		"POST /admin/commission/try": {
 			"body.steps[].node.when.items[].value[]": "free: try",

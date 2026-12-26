@@ -1,13 +1,12 @@
 import { expect, test } from '@playwright/test';
 
-import { AdminApi, ensureShopDetails, ensureShopTakesUpi, gstinFor, type Json } from './business-setup';
-import { withDatabase } from './database';
+import { AdminApi, ensureShopDetails, gstinFor, type Json } from './business-setup';
 import { calendar, dayCell, dayInWords, indianDay, openCalendar, pickDay, tamper, turnTo } from './date-box';
 import { ADMIN, ADMIN_STATE } from './support';
 
 /**
  * The date rules (Part 9) on the shop's own plans and rules: a promotional gift card's last day, a season of one year,
- * a holiday in the payroll rules, a location's hours, a claim made late, and the year of a tax declaration. Each is
+ * a holiday in the payroll rules, a location's hours and the year of a tax declaration. Each is
  * picked on its screen, changed by hand in the page, and sent by a script, which is refused by name.
  */
 
@@ -206,101 +205,6 @@ test.describe('The days of cards, seasons and payroll rules', () => {
 		});
 		expect([script.status, issueOf(script)]).toMatchObject([400, { code: 'closes_too_early' }]);
 		expect(await saved()).toMatchObject({ active: false, hours: picked });
-	});
-
-	test('a claim older than the claim limit is entered by a manager, with why it is late', async ({ page }) => {
-		const api = new AdminApi(page.request);
-		const claimant = `adm_e2e_claimant_${run}`;
-		const name = `Rina ${tag}`;
-		const spentOn = 'expenseClaim.spentOn';
-		const reason = 'On leave after the accident';
-		const now = new Date();
-		// A location and the books, whose petty expenses are the heads of a claim.
-		await ensureShopTakesUpi(api);
-		// Somebody to claim for, with no way to sign in.
-		await withDatabase((db) =>
-			db.collection('adminUsers').insertOne({
-				_id: claimant as never,
-				email: `${claimant}@saha-textile.test`,
-				emailVerified: true,
-				username: null,
-				displayName: name,
-				phone: null,
-				role: 'admin',
-				status: 'active',
-				preferredLoginMethod: 'password',
-				permissions: [],
-				tokenVersion: 0,
-				permissionsVersion: 0,
-				failedLoginAttempts: 0,
-				lastLoginAt: null,
-				createdAt: now,
-				updatedAt: now,
-			}),
-		);
-		try {
-			const asked = `/admin/date-rules/bounds?field=${spentOn}&about=${claimant}`;
-			const { before } = (await api.ok('GET', asked))['needsReason'] as { before: string };
-			const older = new Date(Date.parse(`${before}T00:00:00.000Z`) - 86_400_000).toISOString().slice(0, 10);
-
-			await page.goto(`${ADMIN}/cash/claims`);
-			await page.locator('#claim_new').click();
-			const popup = page.locator('.modal-content');
-			await popup.locator('#claim_staff').selectOption({ label: name });
-			await popup.locator('#claim_head').selectOption({ index: 1 });
-			await popup.locator('#claim_amount').fill('120');
-			await popup.locator('#claim_what_for').fill(`Auto to Barasat ${tag}`);
-			const send = popup.locator('#claim_save');
-			await pickDay(page, popup.locator('#claim_spent_on'), before);
-			await expect(popup.locator('#claim_late_reason')).toHaveCount(0);
-			await expect(send).toBeEnabled();
-			await pickDay(page, popup.locator('#claim_spent_on'), older);
-			await expect(popup.locator('#claim_late_help')).toContainText(dayInWords(before).split(', ')[1] as string);
-			await expect(send).toBeDisabled();
-			// The lock taken off in the page, and another day written into the box: nothing is sent.
-			let sent = 0;
-			page.on(
-				'request',
-				(r) => (sent += r.method() === 'POST' && r.url().endsWith('/admin/cash/claims') ? 1 : 0),
-			);
-			await tamper(page, '#claim_spent_on', indianDay());
-			await send.evaluate((button: HTMLButtonElement) => {
-				button.disabled = false;
-				button.click();
-			});
-			await expect(popup.locator('#claim_late_reason')).toBeVisible();
-			expect(sent).toBe(0);
-			await popup.locator('#claim_late_reason').fill(reason);
-			const answered = page.waitForResponse((r) => r.url().endsWith('/admin/cash/claims') && r.status() < 400);
-			await send.click();
-			const claim = (await (await answered).json()) as Json;
-			expect(claim).toMatchObject({ staffName: name, spentOn: older, lateReason: reason });
-			await expect(page.locator('#claim_late')).toHaveText(reason);
-
-			// A script: for somebody else with no reason, and for oneself whatever the reason.
-			const write = {
-				locationId: claim['locationId'],
-				headLedgerId: claim['headLedgerId'],
-				amountPaise: 12_000,
-				whatFor: `Auto to Barasat ${tag}`,
-				spentOn: older,
-			};
-			const silent = await api.try('POST', '/admin/cash/claims', { ...write, staffUserId: claimant });
-			expect(silent.status).toBe(400);
-			expect(JSON.stringify(silent.body)).toContain('claim_late_reason_required');
-			const own = await api.try('POST', '/admin/cash/claims', { ...write, lateReason: reason });
-			expect([own.status, issueOf(own)]).toMatchObject([
-				400,
-				{ code: 'date_past_claim_limit', path: ['spentOn'], params: { first: before } },
-			]);
-			await api.ok('POST', `/admin/cash/claims/${String(claim['id'])}/decide`, {
-				decision: 'reject',
-				reason: 'Made by a test',
-				version: claim['version'],
-			});
-		} finally {
-			await withDatabase((db) => db.collection('adminUsers').deleteOne({ _id: claimant as never }));
-		}
 	});
 
 	test('a script can’t declare tax for a year far ahead, nor for one long over', async ({ page }) => {

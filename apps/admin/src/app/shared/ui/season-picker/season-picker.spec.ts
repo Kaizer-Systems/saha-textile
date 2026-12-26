@@ -50,7 +50,7 @@ describe('the season picker', () => {
 		expect(picker.fromDate()).toEqual(day(2026, 9, 15));
 		expect(picker.toDate()).toEqual(day(2026, 10, 25));
 		expect(picker.everyYear()).toBe(false);
-		expect(picker.picking()).toBe('2026-09-15 → 2026-10-25');
+		expect(picker.picking()).toBe('15 Sep 2026 → 25 Oct 2026');
 		const empty = render().picker;
 		empty.opened(true);
 		expect(empty.fromDate()).toBeNull();
@@ -61,7 +61,7 @@ describe('the season picker', () => {
 	it('picks the first day, then the last; a day before the first starts again', () => {
 		const { picker } = render();
 		picker.onDateSelection(day(2026, 9, 15));
-		expect(picker.picking()).toBe('2026-09-15 → …');
+		expect(picker.picking()).toBe('15 Sep 2026 → …');
 		expect(picker.help()).toBe('gd_season_help_empty');
 		picker.onDateSelection(day(2026, 9, 1));
 		expect(picker.fromDate()).toEqual(day(2026, 9, 1));

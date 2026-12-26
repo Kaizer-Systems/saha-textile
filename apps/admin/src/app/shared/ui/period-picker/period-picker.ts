@@ -17,7 +17,7 @@ import {
 import { dateProblem } from '@saha-textile/core-domain/date-rules';
 import { addMonths, istDay } from '@saha-textile/core-domain/days';
 
-import { dateText } from '@core/date-rules/date-text';
+import { dateText, spanText } from '@core/date-rules/date-text';
 import { type LimitsLine, limitReason, limitsLine, reasonText, type Say } from '@core/date-rules/date-words';
 import { DateBoxI18n, dayValue } from '@shared/ui/date-box/date-box-i18n';
 
@@ -112,7 +112,7 @@ export class PeriodPicker implements OnInit {
 	readonly noEnd = input(false);
 	/** Payfix: the range (or the day, from = to) the field shows and opens on, `YYYY-MM-DD`; it follows the page's. */
 	readonly range = input<{ from: string; to: string } | null>(null);
-	/** Payfix: how a range reads on the anchor, in the admin's dates; the two days as kept by default. */
+	/** Payfix: how a range reads on the anchor, where a page has its own way; by default "4 May – 8 May 2026". */
 	readonly display = input<((from: string, to: string) => string) | null>(null);
 	/**
 	 * RC2 A (owner, 5 Dec): false keeps "Custom range…" on the anchor once dates are picked, for a page that shows
@@ -255,17 +255,17 @@ export class PeriodPicker implements OnInit {
 			return this.say('date_range_no_end', { day: dateText(a) });
 		if (!a || !b) return '';
 		const display = this.display();
-		return display ? display(a, b) : `${a} – ${b}`;
+		if (display) return display(a, b);
+		return a === b ? dateText(a) : spanText(a, b);
 	}
 
 	/** "Start Date → End Date", for a range nobody has picked yet. */
 	protected readonly hintOfDays = computed(() => `${this.say('start_date')} → ${this.say('end_date')}`);
 
-	/** What the custom box reads: the day, the range, or its start with no end or the end to come. */
+	/** What the custom box reads, in words: the day, the range, or its start with no end or the end to come. */
 	picking(): string {
-		const from = this.formatter.format(this.fromDate());
-		const to = this.formatter.format(this.toDate());
-		if (!from || this.single()) return from;
+		const [from, to] = [this.fromDate(), this.toDate()].map((day) => day && dateText(dayValue(day)));
+		if (!from || this.single()) return from ?? '';
 		return `${from} → ${to || (this.endless() ? this.say('date_no_end') : '…')}`;
 	}
 

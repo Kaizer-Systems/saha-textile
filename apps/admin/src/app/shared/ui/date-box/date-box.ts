@@ -51,7 +51,7 @@ import { Select2, type Select2Option, type Select2UpdateValue } from 'ng-select2
 
 import { problemText } from '@core/date-rules/date-refusal';
 import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
-import { monthText, timeText, weekdayText } from '@core/date-rules/date-text';
+import { dateText, monthText, timeText, weekdayText } from '@core/date-rules/date-text';
 import {
 	limitReason,
 	limitsLine,
@@ -273,6 +273,11 @@ export class DateBox implements ControlValueAccessor, Validator {
 		const kind = this.kind();
 		if (kind === 'moment') return `${weekdayText(value.slice(0, 10))} · ${timeText(this.sent(value) as string)}`;
 		return kind === 'day' ? weekdayText(value) : monthText(value);
+	});
+	/** The same day above the calendar, without its weekday or time. */
+	protected readonly dayChosen = computed(() => {
+		this.words();
+		return this.value() && dateText(this.value().slice(0, 10));
 	});
 	protected readonly hint = computed(() => this.say(`date_pick_${this.kind()}`));
 

@@ -68,7 +68,7 @@
 			<div class="input-group custom-dt-picker mb-2">
 				<input
 					class="form-control"
-					[placeholder]="single() ? 'yyyy-mm-dd' : hintOfDays()"
+					[placeholder]="single() ? ('date_pick_day' | transloco) : hintOfDays()"
 					[attr.aria-label]="single() ? ('start_date' | transloco) : hintOfDays()"
 					[value]="picking()"
 					readonly

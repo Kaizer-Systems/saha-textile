@@ -50,7 +50,7 @@ describe('PeriodPicker', () => {
 		picker.onDateSelection(day(2026, 10, 31), menu);
 		expect(emitted).toEqual([{ period: 'custom', from: '2026-08-01', to: '2026-10-31' }]);
 		expect(dropdown.close).toHaveBeenCalledOnce();
-		expect(picker.label()).toBe('2026-08-01 – 2026-10-31');
+		expect(picker.label()).toBe('1 Aug – 31 Oct 2026');
 	});
 
 	it('accepts a single day', () => {

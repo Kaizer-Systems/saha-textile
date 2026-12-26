@@ -199,7 +199,7 @@ describe('a day in a form', () => {
 		click(box);
 		answer(shippedOn());
 		expect(day('Tue, 5 May 2026').querySelector('.range')).not.toBeNull();
-		expect((menu().querySelector('input') as HTMLInputElement).value).toBe('2026-05-05');
+		expect((menu().querySelector('input') as HTMLInputElement).value).toBe('5 May 2026');
 		// The same day again only closes it.
 		click(day('Tue, 5 May 2026').querySelector('.custom-day'));
 		expect(value()).toBe('2026-05-05');
@@ -482,6 +482,7 @@ describe('a day in a form', () => {
 		click(root.querySelectorAll('button')[1]);
 		answer(shippedOn());
 		expect(line()).toBe('4 মে – 8 মে 2026: অর্ডারের দিন থেকে আজ পর্যন্ত।');
+		expect((menu().querySelector('input') as HTMLInputElement).value).toBe('8 মে 2026');
 		expect(menu().querySelector('.ngb-dp-weekday')?.textContent?.trim()).toMatch(/[ঀ-৿]/);
 		expect(menu().querySelector('select option')?.textContent).toMatch(/[ঀ-৿]/);
 	});

@@ -6,6 +6,8 @@ import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbDate, type NgbDropdown } from '@ng-bootstrap/ng-bootstrap';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { setDateLanguage } from '@core/i18n/date-language';
+
 import { PeriodPicker } from './period-picker';
 import english from '../../../../../public/assets/i18n/en.json';
 
@@ -42,7 +44,10 @@ function setup(inputs: Record<string, unknown>) {
 	return { fixture, picker, picked, months, menu, dropdown: menu as unknown as NgbDropdown, root };
 }
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+	setDateLanguage('en');
+	vi.useRealTimers();
+});
 
 describe('the period picker as a form field', () => {
 	it('opens on the range it is given and shows it in the page’s words on a form box', () => {
@@ -80,10 +85,19 @@ describe('the period picker as a form field', () => {
 		const box = root.querySelector('.custom-dt-picker input') as HTMLInputElement;
 		expect([root.querySelectorAll('.custom-dt-picker').length, box.placeholder, box.value]).toEqual([
 			1,
-			'yyyy-mm-dd',
-			'2026-12-25',
+			'Pick a date',
+			'25 Dec 2026',
 		]);
 		expect(box.getAttribute('aria-label')).toBe('Start date');
+	});
+
+	it('writes the days in words, in the page’s language, while they are picked and after', () => {
+		const { picker, dropdown } = setup({ future: true, start: 'custom', choices: ['custom'] });
+		setDateLanguage('bn');
+		picker.onDateSelection(new NgbDate(2026, 5, 11), dropdown);
+		expect(picker.picking()).toBe('11 মে 2026 → …');
+		picker.onDateSelection(new NgbDate(2026, 5, 15), dropdown);
+		expect([picker.picking(), picker.label()]).toEqual(['11 মে 2026 → 15 মে 2026', '11 মে – 15 মে 2026']);
 	});
 
 	it('lists months to pick, names the one shown, and sends the one picked', () => {
@@ -174,7 +188,7 @@ describe('the custom range: one box and one calendar in the menu (RC A, owner 5 
 		// First click: the start.
 		dayIn(root, 9).click();
 		fixture.detectChanges();
-		expect(box.value).toBe('2026-11-09 → …');
+		expect(box.value).toBe('9 Nov 2026 → …');
 		expect(picked).toEqual([]);
 
 		// Pointing at the 12th shades the 9th to the 12th; leaving the day shades the start alone.
@@ -191,8 +205,8 @@ describe('the custom range: one box and one calendar in the menu (RC A, owner 5 
 		fixture.detectChanges();
 		expect(picked).toEqual([{ period: 'custom', from: '2026-11-09', to: '2026-11-12' }]);
 		expect(root.querySelector('ngb-datepicker')).toBeNull();
-		expect(picker.label()).toBe('2026-11-09 – 2026-11-12');
-		expect(box.value).toBe('2026-11-09 → 2026-11-12');
+		expect(picker.label()).toBe('9 Nov – 12 Nov 2026');
+		expect(box.value).toBe('9 Nov 2026 → 12 Nov 2026');
 
 		// Opened again: drawn afresh on the range picked, with nothing left shaded by the pointer.
 		expect(picker.hoveredDate()).not.toBeNull();
@@ -334,7 +348,7 @@ describe('the custom range: one box and one calendar in the menu (RC A, owner 5 
 			expect(root.querySelector('a')?.textContent?.trim()).toBe('From 1 Jan 2027, no end');
 			(root.querySelector('a') as HTMLElement).click();
 			fixture.detectChanges();
-			expect(read(root)).toBe('2027-01-01 → No end');
+			expect(read(root)).toBe('1 Jan 2027 → No end');
 			expect(row(root).classList.contains('active')).toBe(true);
 			picker.hoveredDate.set(new NgbDate(2027, 1, 9));
 			expect([picker.isInside(new NgbDate(2027, 1, 20)), picker.isHovered(new NgbDate(2027, 1, 5))]).toEqual([
@@ -343,7 +357,7 @@ describe('the custom range: one box and one calendar in the menu (RC A, owner 5 
 			]);
 			picker.onDateSelection(new NgbDate(2027, 1, 4), dropdown);
 			fixture.detectChanges();
-			expect([read(root), row(root).classList.contains('active')]).toEqual(['2027-01-04 → …', false]);
+			expect([read(root), row(root).classList.contains('active')]).toEqual(['4 Jan 2027 → …', false]);
 			// The page's own range stays in the field until a choice is complete.
 			expect(picker.label()).toBe('From 1 Jan 2027, no end');
 			// An offer may run longer than a report shows.
@@ -389,7 +403,7 @@ describe('the period picker held by its page', () => {
 			start: 'custom',
 			range: { from: '2026-12-09', to: '2026-12-09' },
 		});
-		expect(picker.label()).toBe('2026-12-09 – 2026-12-09');
+		expect(picker.label()).toBe('9 Dec 2026');
 		fixture.componentRef.setInput('range', { from: '2026-12-09', to: '' });
 		expect(picker.label()).toBe('');
 	});

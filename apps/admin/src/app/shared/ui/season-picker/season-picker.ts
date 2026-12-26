@@ -10,6 +10,7 @@ import {
 	NgbDropdownMenu,
 } from '@ng-bootstrap/ng-bootstrap';
 
+import { dateText } from '@core/date-rules/date-text';
 import { dayMonth, seasonText } from '@core/gift-cards/season-words';
 
 import type { GiftCardSeason } from '@saha-textile/contracts';
@@ -52,9 +53,11 @@ export class SeasonPicker {
 		this.toDate.set(season ? NgbDate.from(this.formatter.parse(season.to)) : null);
 	}
 
+	/** What the box reads, in words: the window, or its first day with the last to come. */
 	picking(): string {
 		const from = this.formatter.format(this.fromDate());
-		return from ? `${from} → ${this.formatter.format(this.toDate()) || '…'}` : '';
+		const to = this.formatter.format(this.toDate());
+		return from ? `${dateText(from)} → ${to ? dateText(to) : '…'}` : '';
 	}
 
 	/** The help under Every year, with the dates picked ("Each year it shows first from 15 Sep to 25 Oct…"). */

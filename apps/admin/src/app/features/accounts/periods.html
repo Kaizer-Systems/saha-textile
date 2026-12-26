@@ -332,12 +332,14 @@
 				>
 					{{ 'accounts_filed_on' | transloco }}
 				</label>
-				<input
-					class="form-control"
-					type="date"
-					id="file_filed_on"
-					[ngModel]="filedOn()"
-					(ngModelChange)="filedOn.set($event)"
+				<app-date-box
+					boxId="file_filed_on"
+					field="gstFiling.filedOn"
+					[follows]="periodOver()"
+					[required]="true"
+					[filled]="true"
+					[(value)]="filedOn"
+					#filedDay
 				/>
 			</div>
 		</div>
@@ -394,8 +396,8 @@
 			type="button"
 			class="btn btn-theme"
 			id="file_confirm"
-			[disabled]="filing() || !fileRegistration() || arn().trim().length < 10"
-			(click)="markFiled()"
+			[disabled]="filing() || !fileRegistration() || arn().trim().length < 10 || !filedOn() || filedDay.invalid()"
+			(click)="filedDay.invalid() || markFiled()"
 		>
 			{{ 'accounts_mark_filed_lock' | transloco }}
 		</button>

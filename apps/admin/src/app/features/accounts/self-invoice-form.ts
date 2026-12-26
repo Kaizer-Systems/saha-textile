@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, viewChildren } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -23,11 +23,13 @@ import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { injectLocationReach } from '@shared/util/location-reach';
 
 import { rupees } from './ledger-helpers';
 
 import type { SelfInvoice, SelfInvoiceWrite } from '@saha-textile/contracts';
+import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
 const daysFrom = (from: string, to: string) =>
 	Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
@@ -44,7 +46,7 @@ const daysFrom = (from: string, to: string) =>
  */
 @Component({
 	selector: 'app-self-invoice-form',
-	imports: [ActsAtDirective, NumberDirective, PageWrapper, Select2, TranslocoModule, FormsModule],
+	imports: [ActsAtDirective, DateBox, NumberDirective, PageWrapper, Select2, TranslocoModule, FormsModule],
 	templateUrl: './self-invoice-form.html',
 })
 export class SelfInvoiceFormPage {
@@ -73,11 +75,16 @@ export class SelfInvoiceFormPage {
 	});
 	readonly supplierId = signal('');
 	readonly ruleKey = signal('');
-	readonly forMonth = signal(this.today.slice(0, 7));
-	readonly receivedOn = signal(this.today);
+	readonly forMonth = signal('');
+	readonly receivedOn = signal('');
 	readonly taxable = signal('');
 	readonly busy = signal(false);
-	private readonly version = signal<number | null>(null);
+	readonly version = signal<number | null>(null);
+	private readonly dayBoxes = viewChildren(DateBox);
+	/** A draft's own days, which stay whatever the limits say now. */
+	readonly savedDays = signal<Pick<SelfInvoice, 'forMonth' | 'receivedOn'> | null>(null);
+	/** It is for a month up to the one the supply was received in. */
+	readonly supplied = computed((): DateThing[] => [{ event: 'supplied', on: this.receivedOn() }]);
 	readonly inr = (value: number) => rupees(Math.round(value * 100));
 
 	readonly draft = injectQuery(() => ({
@@ -108,6 +115,7 @@ export class SelfInvoiceFormPage {
 		this.receivedOn.set(draft.receivedOn);
 		this.taxable.set(String(draft.taxableINR));
 		this.version.set(draft.version);
+		this.savedDays.set(draft);
 	}
 
 	readonly supplier = computed(() => this.options.data()?.suppliers.find((s) => s.id === this.supplierId()) ?? null);
@@ -147,7 +155,8 @@ export class SelfInvoiceFormPage {
 			!!this.choice() &&
 			(this.taxableValue() ?? 0) > 0 &&
 			!!this.forMonth() &&
-			this.receivedOn() <= this.today,
+			!!this.receivedOn() &&
+			!this.dayBoxes().some((box) => box.invalid()),
 	);
 
 	/** A service the supplier chosen can't supply here is picked again. */

@@ -364,12 +364,14 @@
 					>
 						{{ 'gstr3b_paid_on' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="gst_paid_on"
-						type="date"
-						[ngModel]="paidOn()"
-						(ngModelChange)="paidOn.set($event)"
+					<app-date-box
+						boxId="gst_paid_on"
+						field="gstSetOff.paidOn"
+						[follows]="taxMonth()"
+						[required]="true"
+						[filled]="true"
+						[(value)]="paidOn"
+						#paidDay
 					/>
 				</div>
 			</div>
@@ -387,8 +389,8 @@
 				type="button"
 				class="btn btn-theme"
 				id="gst_pay_confirm"
-				[disabled]="busy() || !payFrom() || challan().trim().length < 6"
-				(click)="pay(d)"
+				[disabled]="busy() || !payFrom() || !paidOn() || paidDay.invalid() || challan().trim().length < 6"
+				(click)="paidDay.invalid() || pay(d)"
 			>
 				{{ 'gst_post_payment' | transloco }}
 			</button>
@@ -433,12 +435,14 @@
 					>
 						{{ 'accounts_filed_on' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						type="date"
-						id="gst_filed_on"
-						[ngModel]="filedOn()"
-						(ngModelChange)="filedOn.set($event)"
+					<app-date-box
+						boxId="gst_filed_on"
+						field="gstFiling.filedOn"
+						[follows]="periodOver()"
+						[required]="true"
+						[filled]="true"
+						[(value)]="filedOn"
+						#filedDay
 					/>
 				</div>
 			</div>
@@ -499,8 +503,8 @@
 				type="button"
 				class="btn btn-theme"
 				id="gst_file_confirm"
-				[disabled]="busy() || arn().trim().length < 10"
-				(click)="markFiled(d)"
+				[disabled]="busy() || arn().trim().length < 10 || !filedOn() || filedDay.invalid()"
+				(click)="filedDay.invalid() || markFiled(d)"
 			>
 				{{ 'accounts_mark_filed_lock' | transloco }}
 			</button>

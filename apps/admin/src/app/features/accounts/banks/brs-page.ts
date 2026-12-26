@@ -1,7 +1,6 @@
 import { DOCUMENT } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
@@ -13,6 +12,7 @@ import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { drCr } from './banks-list';
 
@@ -22,7 +22,7 @@ import { drCr } from './banks-list';
  */
 @Component({
 	selector: 'app-brs-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule],
+	imports: [DateBox, PageWrapper, TranslocoModule],
 	templateUrl: './brs-page.html',
 })
 export class BrsPage {

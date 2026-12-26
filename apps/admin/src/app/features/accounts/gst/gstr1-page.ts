@@ -5,7 +5,7 @@ import { ActivatedRoute } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
-import { todayInIndia } from '@saha-textile/core-domain/days';
+import { dayAfter, monthEnd } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -21,6 +21,7 @@ import { rupees } from '@features/accounts/ledger-helpers';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { openFiledOutside } from './filed-outside-popup';
 import {
@@ -34,6 +35,7 @@ import {
 import { askTakeBackFiling } from './mark-filed-popup';
 
 import type { GstReturnDraft, VoucherAttachment } from '@saha-textile/contracts';
+import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
 /** G4's step pills in order; entering the ARN files the return and locks its month at once. */
 export const GST_STEPS = ['prepared', 'checked', 'approved', 'filed', 'locked'] as const;
@@ -62,7 +64,7 @@ export function signedRupees(inr: number): string {
  */
 @Component({
 	selector: 'app-gstr1-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective],
+	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective],
 	templateUrl: './gstr1-page.html',
 })
 export class Gstr1Page {
@@ -102,7 +104,12 @@ export class Gstr1Page {
 		),
 	);
 	readonly arn = signal('');
-	readonly filedOn = signal(todayInIndia());
+	readonly filedOn = signal('');
+	/** The return is filed from the day after its month on. */
+	readonly periodOver = computed((): DateThing[] => {
+		const month = this.draft.data()?.month;
+		return [{ event: 'period_over', on: month ? dayAfter(monthEnd(month)) : null }];
+	});
 	readonly acknowledgement = signal<VoucherAttachment | null>(null);
 	/** The month as words, "November 2026". */
 	readonly monthName = computed(() => {
@@ -198,7 +205,11 @@ export class Gstr1Page {
 		enabled: this.payOpen(),
 	}));
 	readonly payFrom = signal('');
-	readonly paidOn = signal(todayInIndia());
+	readonly paidOn = signal('');
+	/** The tax is paid from the first day of the return's month on (a quarterly return's is the quarter's last). */
+	readonly taxMonth = computed((): DateThing[] => [
+		{ event: 'tax_month', on: this.draft.data() && `${this.draft.data()?.month}-01` },
+	]);
 	readonly challan = signal('');
 	private payModal: NgbModalRef | null = null;
 	/** A payment return, approved, not yet paid here. */
@@ -259,6 +270,7 @@ export class Gstr1Page {
 
 	openPay(template: TemplateRef<unknown>): void {
 		this.payOpen.set(true);
+		this.paidOn.set('');
 		this.challan.set('');
 		this.payModal = this.modals.open(template, { centered: true });
 	}
@@ -294,7 +306,7 @@ export class Gstr1Page {
 	/** G8: the Mark filed pop-up, as on Periods and locks. */
 	openFile(template: TemplateRef<unknown>): void {
 		this.arn.set('');
-		this.filedOn.set(todayInIndia());
+		this.filedOn.set('');
 		this.acknowledgement.set(null);
 		this.fileModal = this.modals.open(template, { centered: true });
 	}

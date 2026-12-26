@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal, type Type } from '@angular/core';
@@ -6,7 +8,7 @@ import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angul
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { dayBefore } from '@saha-textile/core-domain/days';
+import { dayAfter, dayBefore, istDay, monthPlus } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { NEVER, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -16,6 +18,8 @@ import { refused, speak } from '@core/accounts/cash-short.testing';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { CompanyGateway } from '@core/company/company.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { setDateLanguage } from '@core/i18n/date-language';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
@@ -24,7 +28,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 
 import { AssetFormPage, assetCostLedgers, monthlySlm, payingLedgers } from './asset-form';
 import { AssetsRegisterPage, bookValue } from './assets-register';
-import { DepreciationPage, thisMonth } from './depreciation-page';
+import { DepreciationPage } from './depreciation-page';
 import { firstMonthOn } from './first-month-policy';
 
 import type { ReasonAsk } from '@features/purchasing/shared/reason-popup';
@@ -225,6 +229,7 @@ function mount<T>(
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(queries),
 			provideRouter([]),
 			{ provide: AssetsGateway, useValue: calls },
@@ -300,7 +305,9 @@ describe('the assets gateway', () => {
 		expect(ASSET_KEYS.one('as1')).toEqual(['assets', 'one', 'as1']);
 		expect(ASSET_KEYS.run('2026-11')).toEqual(['assets', 'depreciation', '2026-11']);
 		TestBed.resetTestingModule();
-		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		TestBed.configureTestingModule({
+			providers: [provideHttpClient(), provideHttpClientTesting()],
+		});
 		const gateway = TestBed.inject(AssetsGateway);
 		const http = TestBed.inject(HttpTestingController);
 		const api = `${runtimeConfig.apiUrl}/admin/accounts/assets`;
@@ -421,19 +428,17 @@ const RUN = {
 	voucherId: null,
 };
 
-describe('the month’s depreciation (R3)', () => {
-	it('takes this month in India, so the small hours of the 1st are already the new month', () => {
-		expect(thisMonth(new Date('2026-11-30T19:00:00.000Z'))).toBe('2026-12');
-		expect(thisMonth(new Date('2026-11-30T18:00:00.000Z'))).toBe('2026-11');
-		expect(thisMonth()).toMatch(/^\d{4}-\d{2}$/);
-	});
+/** The latest month that is over, or this one on its last day: the month the page opens on. */
+const LATEST = monthPlus(dayAfter(istDay(new Date())).slice(0, 7), -1);
 
+describe('the month’s depreciation (R3)', () => {
 	it('previews each asset’s amount and book value after, totals them, and posts the month once', async () => {
 		const preview = vi.fn(() => of(RUN));
 		const harness = mount(DepreciationPage, { preview });
 		const { fixture, page } = harness;
 		await settle(fixture);
-		expect(preview).toHaveBeenCalledWith(thisMonth());
+		// It opens on the month its box fills in, and asks for nothing before.
+		expect(preview.mock.calls).toEqual([[LATEST]]);
 		const rows = all(fixture, 'tbody tr');
 		expect(rows[0]?.textContent).toContain('FA-0001 · Billing counter');
 		expect(rows[0]?.textContent).toContain('assets_method_short');
@@ -442,15 +447,15 @@ describe('the month’s depreciation (R3)', () => {
 		expect(rows[1]?.textContent).toContain('₹395.83');
 		(el(fixture, '#dep_post') as HTMLButtonElement).click();
 		await settle(fixture);
-		expect(harness.calls.post).toHaveBeenCalledWith(thisMonth());
+		expect(harness.calls.post).toHaveBeenCalledWith(LATEST);
 		expect(harness.notifier.showSuccess).toHaveBeenCalledWith('assets_depreciation_posted');
 		expect(harness.invalidate).toHaveBeenCalledWith({ queryKey: ['assets'] });
 		expect(page.busy()).toBe(false);
-		enter(el(fixture, '#dep_month'), '2026-10');
+		pickDay(el(fixture, '#dep_month'), '2026-10');
 		await settle(fixture);
 		expect(preview).toHaveBeenLastCalledWith('2026-10');
 		const calls = preview.mock.calls.length;
-		enter(el(fixture, '#dep_month'), '');
+		page.month.set('');
 		await settle(fixture);
 		expect(preview).toHaveBeenCalledTimes(calls);
 	});
@@ -565,7 +570,7 @@ describe('the first month of use (V-14)', () => {
 		);
 		await settle(fixture);
 		expect(el(fixture, '#first_month_now')).not.toBeNull();
-		enter(el(fixture, '#first_month_from'), '2099-04-01');
+		pickDay(el(fixture, '#first_month_from'), '2099-04-01');
 		await settle(fixture);
 		(el(fixture, '#first_month_save') as HTMLButtonElement).click();
 		await settle(fixture);
@@ -576,7 +581,7 @@ describe('the first month of use (V-14)', () => {
 		});
 		expect(notifier.showSuccess).toHaveBeenCalledWith('assets_first_month_saved');
 		expect(invalidate).toHaveBeenCalledWith({ queryKey: ['company', 'profile'] });
-		enter(el(fixture, '#first_month_from'), '2020-01-01');
+		pickDay(el(fixture, '#first_month_from'), '2020-01-01');
 		await settle(fixture);
 		expect((el(fixture, '#first_month_save') as HTMLButtonElement).disabled).toBe(true);
 		const reader = mount(DepreciationPage, {});
@@ -722,7 +727,7 @@ describe('adding an asset (R2)', () => {
 		await settle(fixture);
 		expect(el(fixture, '#asset_cost_ledger')).not.toBeNull();
 		expect(el(fixture, '#asset_earlier')).toBeNull();
-		enter(el(fixture, '#asset_in_use'), '2023-06-15');
+		pickDay(el(fixture, '#asset_in_use'), '2023-06-15');
 		await settle(fixture);
 		expect(page.handover()).toEqual({ eve: '31 Mar 2026', month: '2026-04' });
 		// Silence is not nil: nothing typed is sent as nothing, and the server asks.
@@ -746,7 +751,7 @@ describe('adding an asset (R2)', () => {
 		expect(page.earlier()).toBeNull();
 		// Used from a later day it came into these books new, so nothing earlier is sent.
 		page.setEarlier(500);
-		enter(el(fixture, '#asset_in_use'), '2026-04-01');
+		pickDay(el(fixture, '#asset_in_use'), '2026-04-01');
 		await settle(fixture);
 		expect(el(fixture, '#asset_earlier')).toBeNull();
 		await page.save();
@@ -806,7 +811,7 @@ describe('changing and disposing of an asset (R2, R4)', () => {
 	it('disposes of an active asset on a day, the figures shown first', async () => {
 		const { fixture, calls, notifier } = await saved();
 		expect(el(fixture, '#asset_dispose')).not.toBeNull();
-		enter(el(fixture, '#asset_dispose_on'), '2026-11-20');
+		pickDay(el(fixture, '#asset_dispose_on'), '2026-11-20');
 		await settle(fixture);
 		expect(el(fixture, '#asset_disposal_figures')?.textContent).toContain('assets_fig_loss');
 		(el(fixture, '#asset_dispose') as HTMLButtonElement).click();
@@ -826,6 +831,29 @@ describe('changing and disposing of an asset (R2, R4)', () => {
 		await settle(fixture);
 		expect((el(fixture, '#asset_dispose') as HTMLButtonElement).disabled).toBe(true);
 		expect(el(fixture, '#asset_received_in')).not.toBeNull();
+	});
+
+	it('takes a sale back with a credit note from the day of the sale on', async () => {
+		const sold = asset({
+			status: 'disposed',
+			disposedOn: '2026-11-10',
+			disposalINR: 11_800,
+			disposal: {
+				voucherId: 'jv_9',
+				journalNumber: 'JV/26-27/000009',
+				sale: { buyerName: 'Rina Das', invoiceNumber: 'AS/1' },
+				figures: null,
+			},
+		});
+		const { fixture } = await saved({ one: vi.fn(() => of(sold)) });
+		enter(el(fixture, '#asset_note_no'), 'ACN/1');
+		enter(el(fixture, '#asset_note_why'), 'Came back');
+		const give = async (day: string) => {
+			pickDay(el(fixture, '#asset_note_on'), day);
+			await settle(fixture);
+			return (el(fixture, '#asset_note') as HTMLButtonElement).disabled;
+		};
+		expect([await give('2026-11-09'), await give('2026-11-10')]).toEqual([true, false]);
 	});
 
 	it('shows when a disposed asset went, and lets only accounts.edit change and accounts.post dispose', async () => {

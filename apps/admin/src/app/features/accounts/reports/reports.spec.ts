@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { type Type } from '@angular/core';
@@ -5,7 +7,7 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
-import { todayInIndia } from '@saha-textile/core-domain/days';
+import { istDay, todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -13,6 +15,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { REPORT_KEYS, ReportsGateway } from '@core/accounts/reports.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { downloadCsv } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -54,6 +57,7 @@ function mount<T>(component: Type<T>, providers: unknown[], route: Record<string
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
 			{ provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap(route)) } },
@@ -98,7 +102,9 @@ describe('the reports gateway', () => {
 		expect(REPORT_KEYS.one('r1')).toEqual(['reports', 'saved', 'r1']);
 		expect(REPORT_KEYS.run(run)).toEqual(['reports', 'run', run]);
 		TestBed.resetTestingModule();
-		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		TestBed.configureTestingModule({
+			providers: [provideHttpClient(), provideHttpClientTesting()],
+		});
 		const gateway = TestBed.inject(ReportsGateway);
 		const http = TestBed.inject(HttpTestingController);
 		const api = `${runtimeConfig.apiUrl}/admin/accounts/reports/`;
@@ -153,7 +159,9 @@ describe('the ageing and audit routes', () => {
 		expect(REPORT_KEYS.ageing('suppliers')).toEqual(['reports', 'ageing', 'suppliers']);
 		expect(REPORT_KEYS.audit(query)).toEqual(['reports', 'audit', query]);
 		TestBed.resetTestingModule();
-		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		TestBed.configureTestingModule({
+			providers: [provideHttpClient(), provideHttpClientTesting()],
+		});
 		const gateway = TestBed.inject(ReportsGateway);
 		const http = TestBed.inject(HttpTestingController);
 		const api = `${runtimeConfig.apiUrl}/admin/accounts/reports/`;
@@ -179,7 +187,9 @@ describe('the cash flow and ratios routes', () => {
 		expect(REPORT_KEYS.cashFlow(period)).toEqual(['reports', 'cash-flow', period]);
 		expect(REPORT_KEYS.ratios(period)).toEqual(['reports', 'ratios', period]);
 		TestBed.resetTestingModule();
-		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		TestBed.configureTestingModule({
+			providers: [provideHttpClient(), provideHttpClientTesting()],
+		});
 		const gateway = TestBed.inject(ReportsGateway);
 		const http = TestBed.inject(HttpTestingController);
 		const api = `${runtimeConfig.apiUrl}/admin/accounts/reports/`;
@@ -418,7 +428,7 @@ describe('the trial balance page (U4)', () => {
 		const { fixture, page, balances } = open();
 		await settle(fixture);
 		const calls = balances.mock.calls.length;
-		pick(el(fixture, '#tb_as_at'), '', 'input');
+		page.asAt.set('');
 		await settle(fixture);
 		expect(page.asAt()).toBe('');
 		expect(balances).toHaveBeenCalledTimes(calls);

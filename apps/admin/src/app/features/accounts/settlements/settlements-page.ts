@@ -19,6 +19,7 @@ import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { Pagination } from '@shared/ui/pagination/pagination';
 import { ACCOUNTS_PRESETS, PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
 
@@ -37,7 +38,7 @@ export const SETTLEMENT_TABS: readonly SettlementKind[] = ['gateway', 'cod', 'ca
  */
 @Component({
 	selector: 'app-settlements-page',
-	imports: [PageWrapper, TranslocoModule, HasPermissionDirective, PeriodPicker, Pagination, RouterLink],
+	imports: [DateBox, PageWrapper, TranslocoModule, HasPermissionDirective, PeriodPicker, Pagination, RouterLink],
 	templateUrl: './settlements-page.html',
 })
 export class SettlementsPage {

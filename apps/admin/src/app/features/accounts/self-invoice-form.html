@@ -159,12 +159,15 @@
 							>
 								{{ 'si_for' | transloco }}
 							</label>
-							<input
-								class="form-control"
-								id="si_for"
-								type="month"
-								[ngModel]="forMonth()"
-								(ngModelChange)="forMonth.set($event)"
+							<app-date-box
+								boxId="si_for"
+								field="selfInvoice.forMonth"
+								[location]="locationId()"
+								[precedes]="supplied()"
+								[required]="true"
+								[filled]="!version()"
+								[saved]="savedDays()?.forMonth"
+								[(value)]="forMonth"
 							/>
 						</div>
 						<div class="col-md-4">
@@ -174,13 +177,14 @@
 							>
 								{{ 'si_received_on' | transloco }}
 							</label>
-							<input
-								class="form-control"
-								id="si_received_on"
-								type="date"
-								[max]="today"
-								[ngModel]="receivedOn()"
-								(ngModelChange)="receivedOn.set($event)"
+							<app-date-box
+								boxId="si_received_on"
+								field="selfInvoice.receivedOn"
+								[location]="locationId()"
+								[required]="true"
+								[filled]="!version()"
+								[saved]="savedDays()?.receivedOn"
+								[(value)]="receivedOn"
 							/>
 						</div>
 						<div class="col-md-4">

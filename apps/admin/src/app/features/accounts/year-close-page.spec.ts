@@ -1,14 +1,18 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { YearCloseGateway } from '@core/accounts/year-close.gateway';
 import { CompanyGateway } from '@core/company/company.gateway';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -109,6 +113,7 @@ function mount(
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(queries),
 			provideRouter([]),
 			{ provide: YearCloseGateway, useValue: calls },
@@ -235,6 +240,15 @@ describe('the year close page (T3)', () => {
 		expect(fixture.nativeElement.textContent).toContain('year_close_closed');
 		expect((el(fixture, '#yc_post') as HTMLButtonElement).disabled).toBe(true);
 		expect((el(fixture, '#yc_close') as HTMLButtonElement).disabled).toBe(false);
+	});
+
+	it('is signed off from the day after its last one on', async () => {
+		const { fixture, page } = await yearClose({}, { year: '2025-26' });
+		expect(page.yearOver()).toEqual([{ event: 'period_over', on: '2026-04-01' }]);
+		const unread = mount({ view: vi.fn(() => throwError(() => new Error('down'))) }, { year: '2025-26' });
+		await settle(unread.fixture);
+		expect(unread.page.yearOver()).toEqual([{ event: 'period_over', on: null }]);
+		expect(fixture.nativeElement).toBeTruthy();
 	});
 
 	it('opens the year asked for and moves to the year picked', async () => {

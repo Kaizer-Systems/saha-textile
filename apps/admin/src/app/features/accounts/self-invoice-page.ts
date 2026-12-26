@@ -5,7 +5,6 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
-import { istDay } from '@saha-textile/core-domain/purchasing';
 import { selfInvoiceDay } from '@saha-textile/core-domain/self-invoice';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
@@ -23,6 +22,7 @@ import { ReasonPopup } from '@features/purchasing/shared/reason-popup';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { AttachmentsBox } from '@shared/ui/attachments-box/attachments-box';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { BookOnDeclined, sendOrBookOn } from './book-on';
 import { bankLedgers, cashLedgers } from './cash-bank-ledgers';
@@ -44,6 +44,7 @@ import type { Ledger, PaymentMode, SelfInvoice, VoucherAttachment } from '@saha-
 	imports: [
 		NumberDirective,
 		AttachmentsBox,
+		DateBox,
 		PageWrapper,
 		TranslocoModule,
 		FormsModule,
@@ -64,11 +65,10 @@ export class SelfInvoicePage {
 	private readonly auth = inject(AuthStore);
 
 	readonly id = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('id') ?? '')), { initialValue: '' });
-	readonly today = istDay(new Date());
 	readonly modes = PAYMENT_MODES;
 	readonly busy = signal(false);
 	readonly amount = signal('');
-	readonly paidOn = signal(this.today);
+	readonly paidOn = signal('');
 	readonly mode = signal<PaymentMode>('bank_transfer');
 	readonly reference = signal('');
 	readonly paidFrom = signal('');
@@ -223,7 +223,7 @@ export class SelfInvoicePage {
 	async openPay(template: TemplateRef<unknown>): Promise<void> {
 		this.amount.set(String(this.owed()));
 		this.typed.set(null);
-		this.paidOn.set(this.today);
+		this.paidOn.set('');
 		this.mode.set('bank_transfer');
 		this.reference.set('');
 		this.paidFrom.set('');

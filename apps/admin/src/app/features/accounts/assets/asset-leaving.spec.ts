@@ -79,6 +79,9 @@ const shut = () =>
 		},
 	})) as never;
 
+/** The day in every date box. */
+const DAY = '2026-11-20';
+
 async function open(value: object = asset(), options: { read?: boolean } = {}) {
 	const read = options.read ?? true;
 	const step = () => vi.fn((..._args: unknown[]) => of({}) as never);
@@ -113,6 +116,8 @@ async function open(value: object = asset(), options: { read?: boolean } = {}) {
 	TestBed.overrideComponent(AssetLeaving, { set: { imports: [], template: '' } });
 	const fixture = TestBed.createComponent(AssetLeaving);
 	fixture.componentRef.setInput('asset', value);
+	// The page is made without its template, so the days its three date boxes would fill in are given here.
+	for (const day of ['on', 'noteOn', 'mistakeOn'] as const) fixture.componentInstance[day].set(DAY);
 	const settle = async () => {
 		for (let i = 0; i < 4; i += 1) {
 			fixture.detectChanges();
@@ -160,7 +165,7 @@ describe('a disposal as it is typed', () => {
 	it('is scrapped with no money, or sold into an account, and waits for the box it still needs', async () => {
 		const { c, gateway, settle } = await open();
 		expect(c.write()).toEqual({
-			on: c.today,
+			on: DAY,
 			proceedsINR: 0,
 			receivedInLedgerId: null,
 			sale: null,
@@ -282,7 +287,7 @@ describe('taking it back', () => {
 		await c.creditNote();
 		expect(gateway.saleCreditNote).toHaveBeenCalledWith('as_1', {
 			number: 'CN/1',
-			on: c.today,
+			on: DAY,
 			reason: 'came back',
 			version: 4,
 			bookOn: null,
@@ -310,7 +315,7 @@ describe('taking it back', () => {
 		h.confirm = true;
 		await c.correct();
 		expect(gateway.correct).toHaveBeenCalledWith('as_1', {
-			on: c.today,
+			on: DAY,
 			ledgerId: 'repairs',
 			reason: 'a repair',
 			version: 4,

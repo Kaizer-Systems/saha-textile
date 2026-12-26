@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ApplicationRef, TemplateRef, signal, type EmbeddedViewRef } from '@angular/core';
@@ -6,7 +8,7 @@ import { provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { todayInIndia } from '@saha-textile/core-domain/days';
+import { istDay, todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -15,6 +17,8 @@ import { ASSET_KEYS, AssetsGateway } from '@core/accounts/assets.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -118,6 +122,7 @@ function mount(gateway: Record<string, unknown> = {}, permissions = ['accounts.i
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(queries),
 			provideRouter([]),
 			{ provide: AssetsGateway, useValue: calls },
@@ -174,7 +179,9 @@ describe('the recurring entries routes', () => {
 	it('names the key and calls each route', () => {
 		expect(ASSET_KEYS.recurring).toEqual(['assets', 'recurring']);
 		TestBed.resetTestingModule();
-		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		TestBed.configureTestingModule({
+			providers: [provideHttpClient(), provideHttpClientTesting()],
+		});
 		const gateway = TestBed.inject(AssetsGateway);
 		const http = TestBed.inject(HttpTestingController);
 		const api = `${runtimeConfig.apiUrl}/admin/accounts/assets/recurring`;
@@ -291,6 +298,14 @@ describe('adding and changing an entry', () => {
 		recurring.addLine();
 		expect(recurring.lines()[3]?.locationId).toBe('l2');
 		expect(recurring.ready()).toBe(true);
+		// It never ends before it starts.
+		recurring.startOn.set('2027-01-10');
+		recurring.endOn.set('2027-01-09');
+		expect(recurring.ready()).toBe(false);
+		recurring.endOn.set('2027-01-10');
+		expect(recurring.ready()).toBe(true);
+		recurring.startOn.set(todayInIndia());
+		recurring.endOn.set('');
 		redraw();
 		expect((modal('#rec_save') as HTMLButtonElement).disabled).toBe(false);
 
@@ -368,9 +383,9 @@ describe('adding and changing an entry', () => {
 		opened[0]?.view.detectChanges();
 		(modal('#rec_active') as HTMLInputElement).dispatchEvent(new Event('change'));
 		(modal('#rec_reverse') as HTMLInputElement).dispatchEvent(new Event('change'));
-		enter(modal('#rec_end'), '2027-03-31');
+		pickDay(modal('#rec_end'), '2027-03-31');
 		enter(modal('#rec_day'), '10');
-		enter(modal('#rec_start'), '2026-05-01');
+		pickDay(modal('#rec_start'), '2026-05-01');
 		await recurring.save();
 		expect(calls.updateRecurring).toHaveBeenCalledWith(
 			'r3',

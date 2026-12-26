@@ -5,13 +5,12 @@
 	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
 		<h5 class="mb-1">{{ 'trial_balance_as_at' | transloco: { date: day(asAt()) } }}</h5>
 		<div class="d-flex align-items-center flex-wrap gap-2">
-			<input
-				class="form-control w-auto"
-				id="tb_as_at"
-				type="date"
-				[attr.aria-label]="'statement_as_at' | transloco"
-				[ngModel]="asAt()"
-				(ngModelChange)="asAt.set($event)"
+			<app-date-box
+				boxId="tb_as_at"
+				field="booksView.asAt"
+				[label]="'statement_as_at' | transloco"
+				[required]="true"
+				[(value)]="asAt"
 			/>
 			<select
 				class="form-select w-auto"

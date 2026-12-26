@@ -101,13 +101,12 @@
 	</div>
 	@if (feeView()) {
 	<div class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-2">
-		<input
-			class="form-control w-auto"
-			id="fee_month_filter"
-			type="month"
-			[attr.aria-label]="'fee_month' | transloco"
-			[value]="feeMonth()"
-			(change)="feeMonth.set($any($event.target).value)"
+		<app-date-box
+			boxId="fee_month_filter"
+			field="feeInvoiceList.month"
+			[label]="'fee_month' | transloco"
+			[required]="true"
+			[(value)]="feeMonth"
 		/>
 		<button
 			*hasPermission="'accounts.edit'"

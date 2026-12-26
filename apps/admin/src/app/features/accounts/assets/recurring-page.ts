@@ -17,6 +17,7 @@ import { rupees, toPaise, type JournalRow } from '@features/accounts/ledger-help
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import type { RecurringEntry } from '@saha-textile/contracts';
 
@@ -38,7 +39,7 @@ const blank = (): JournalRow => ({ ledgerId: '', locationId: '', debit: '', cred
  */
 @Component({
 	selector: 'app-recurring-page',
-	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective],
+	imports: [DateBox, NumberDirective, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective],
 	templateUrl: './recurring-page.html',
 })
 export class RecurringPage {
@@ -85,7 +86,7 @@ export class RecurringPage {
 	readonly every = signal<'monthDay' | 'monthEnd'>('monthDay');
 	readonly day = signal(1);
 	readonly reverseNextDay = signal(false);
-	readonly startOn = signal(todayInIndia());
+	readonly startOn = signal('');
 	readonly endOn = signal('');
 	readonly active = signal(true);
 	readonly lines = signal<JournalRow[]>([blank(), blank()]);
@@ -104,7 +105,7 @@ export class RecurringPage {
 		this.every.set(entry?.every ?? 'monthDay');
 		this.day.set(entry?.day ?? 1);
 		this.reverseNextDay.set(entry?.reverseNextDay ?? false);
-		this.startOn.set(entry?.startOn ?? todayInIndia());
+		this.startOn.set(entry?.startOn ?? '');
 		this.endOn.set(entry?.endOn ?? '');
 		this.active.set(entry?.active ?? true);
 		this.lines.set(
@@ -137,6 +138,8 @@ export class RecurringPage {
 	readonly ready = computed(
 		() =>
 			this.what().trim().length >= 2 &&
+			!!this.startOn() &&
+			(!this.endOn() || this.endOn() >= this.startOn()) &&
 			this.lines().some((l) => l.ledgerId && l.locationId) &&
 			this.lines().every((l) => !l.ledgerId || l.locationId),
 	);

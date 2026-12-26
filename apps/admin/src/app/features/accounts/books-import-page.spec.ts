@@ -1,14 +1,19 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BooksImportGateway } from '@core/accounts/books-import.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -122,6 +127,7 @@ function mount(
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(queries),
 			provideRouter([]),
 			{ provide: BooksImportGateway, useValue: calls },
@@ -200,7 +206,7 @@ describe('reading the file (W1)', () => {
 		(el(fixture, '#imp_zoho_csv') as HTMLInputElement).dispatchEvent(new Event('change'));
 		(el(fixture, '#imp_start_date') as HTMLInputElement).dispatchEvent(new Event('change'));
 		expect((el(fixture, '#imp_start_history') as HTMLInputElement).disabled).toBe(true);
-		enter(el(fixture, '#imp_on'), '2026-10-01');
+		pickDay(el(fixture, '#imp_on'), '2026-10-01');
 		enter(el(fixture, '#imp_loc'), 'l1');
 		await page.read(fileEvent(null));
 		expect(page.fileName()).toBe('');

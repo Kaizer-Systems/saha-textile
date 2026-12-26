@@ -128,12 +128,13 @@
 					>
 						{{ 'date' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						type="date"
-						id="voucher_reverse_date"
-						[ngModel]="reverseDate()"
-						(ngModelChange)="reverseDate.set($event)"
+					<app-date-box
+						boxId="voucher_reverse_date"
+						field="voucherReversal.date"
+						[record]="id()"
+						[required]="true"
+						[filled]="true"
+						[(value)]="reverseDate"
 					/>
 				</div>
 				<div class="col-md-6">
@@ -163,7 +164,7 @@
 						type="button"
 						class="btn btn-theme"
 						id="voucher_reverse_confirm"
-						[disabled]="busy() || reason().trim().length < 5"
+						[disabled]="busy() || !reverseDate() || reverseBox()?.invalid() || reason().trim().length < 5"
 						(click)="reverse()"
 					>
 						{{ 'accounts_reverse' | transloco }}

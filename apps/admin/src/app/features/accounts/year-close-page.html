@@ -744,14 +744,12 @@
 					>
 						{{ 'year_close_final_on' | transloco }}
 					</label>
-					<input
-						class="form-control form-control-sm"
-						id="yc_final_on"
-						type="date"
-						[min]="v?.to ?? ''"
-						[max]="today"
-						[ngModel]="finalOn()"
-						(ngModelChange)="finalOn.set($event)"
+					<app-date-box
+						boxId="yc_final_on"
+						field="yearClose.finalisedOn"
+						[follows]="yearOver()"
+						[required]="true"
+						[(value)]="finalOn"
 					/>
 					<label
 						class="form-label small mt-2 mb-1"
@@ -771,7 +769,7 @@
 						type="button"
 						class="btn btn-outline btn-sm mt-2"
 						id="yc_final_mark"
-						[disabled]="busy() || !finalBasis() || !finalOn()"
+						[disabled]="busy() || !finalBasis() || !finalOn() || finalBox()?.invalid()"
 						(click)="finalise()"
 					>
 						{{ 'year_close_final_mark' | transloco }}

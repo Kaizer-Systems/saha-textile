@@ -1,10 +1,9 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -14,23 +13,19 @@ import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { assetProblem } from './asset-problem';
 import { FirstMonthPolicy } from './first-month-policy';
 
-/** This month in India, `YYYY-MM`. */
-export function thisMonth(now = new Date()): string {
-	return istDay(now).slice(0, 7);
-}
-
 /**
  * Depreciation for a month (accounts brief R3): each asset's amount and book value after, posted once as one journal,
  * and the latest month posted taken back. A voucher's "open its document" link names its month
- * (`assets/depreciation/2026-10`); the page opens on this month otherwise.
+ * (`assets/depreciation/2026-10`); the page opens on the latest month that is over otherwise.
  */
 @Component({
 	selector: 'app-depreciation-page',
-	imports: [FirstMonthPolicy, PageWrapper, TranslocoModule, FormsModule, RouterLink, HasPermissionDirective],
+	imports: [DateBox, FirstMonthPolicy, PageWrapper, TranslocoModule, FormsModule, RouterLink, HasPermissionDirective],
 	templateUrl: './depreciation-page.html',
 })
 export class DepreciationPage {
@@ -41,7 +36,8 @@ export class DepreciationPage {
 	private readonly modals = inject(NgbModal);
 
 	readonly money = rupees;
-	readonly month = signal(inject(ActivatedRoute, { optional: true })?.snapshot.paramMap.get('month') ?? thisMonth());
+	readonly month = signal(inject(ActivatedRoute, { optional: true })?.snapshot.paramMap.get('month') ?? '');
+	readonly monthBox = viewChild(DateBox);
 	readonly busy = signal(false);
 	readonly run = injectQuery(() => ({
 		queryKey: ASSET_KEYS.run(this.month()),

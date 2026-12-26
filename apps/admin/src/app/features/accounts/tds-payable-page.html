@@ -377,12 +377,15 @@
 				>
 					{{ 'tds_paid_on' | transloco }}
 				</label>
-				<input
-					class="form-control"
-					type="date"
-					id="tds_challan_on"
-					[ngModel]="c.paidOn"
-					(ngModelChange)="setChallan({ paidOn: $event })"
+				<app-date-box
+					boxId="tds_challan_on"
+					field="tdsChallan.paidOn"
+					[follows]="taxMonth()"
+					[required]="true"
+					[filled]="true"
+					[value]="c.paidOn"
+					(valueChange)="setChallan({ paidOn: $event })"
+					#paidDay
 				/>
 			</div>
 			<div class="col-md-6">
@@ -466,8 +469,8 @@
 			type="button"
 			class="btn btn-theme"
 			id="tds_challan_save"
-			[disabled]="!ready()"
-			(click)="record()"
+			[disabled]="!ready() || paidDay.invalid()"
+			(click)="paidDay.invalid() || record()"
 		>
 			{{ 'tds_record_challan' | transloco }}
 		</button>

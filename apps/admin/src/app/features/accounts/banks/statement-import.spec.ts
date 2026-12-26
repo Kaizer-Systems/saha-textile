@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
@@ -5,6 +7,7 @@ import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angul
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { StatementDateFormat } from '@saha-textile/contracts';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -12,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BanksGateway } from '@core/accounts/banks.gateway';
 import { speak } from '@core/accounts/cash-short.testing';
 import { DAY_REFUSED_SAID, dayRefused } from '@core/date-rules/day-refused.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { setDateLanguage } from '@core/i18n/date-language';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -159,7 +163,11 @@ describe('the import popup (BA4)', () => {
 		const close = vi.fn();
 		TestBed.configureTestingModule({
 			imports: [StatementImportPopup, TranslocoTestingModule.forRoot({ langs: { en: {} } })],
-			providers: [provideRouter([]), { provide: NgbActiveModal, useValue: { close, dismiss: vi.fn() } }],
+			providers: [
+				dayRules(istDay(new Date())).provider,
+				provideRouter([]),
+				{ provide: NgbActiveModal, useValue: { close, dismiss: vi.fn() } },
+			],
 		});
 		const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
 		const fixture = TestBed.createComponent(StatementImportPopup);
@@ -180,7 +188,11 @@ describe('the import popup (BA4)', () => {
 					preloadLangs: true,
 				}),
 			],
-			providers: [provideRouter([]), { provide: NgbActiveModal, useValue: {} }],
+			providers: [
+				dayRules(istDay(new Date())).provider,
+				provideRouter([]),
+				{ provide: NgbActiveModal, useValue: {} },
+			],
 		});
 		const fixture = TestBed.createComponent(StatementImportPopup);
 		// 01:30 on 1 April, still 31 March in UTC.
@@ -235,6 +247,7 @@ function mountPage<T>(component: Type<T>, gateway: Record<string, unknown>, id =
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(new QueryClient()),
 			provideRouter([]),
 			{ provide: BanksGateway, useValue: gateway },

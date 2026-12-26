@@ -1,9 +1,12 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +16,7 @@ import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
 import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { DAY_REFUSED_SAID, dayRefused } from '@core/date-rules/day-refused.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { setDateLanguage } from '@core/i18n/date-language';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -124,6 +128,7 @@ function setup(
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideRouter([]),
 			provideTanStackQuery(new QueryClient()),
 			{
@@ -236,12 +241,13 @@ describe('an issued self-invoice (D3)', () => {
 		expect([opened, chart.mock.calls.length, page.amount()]).toEqual([['pay', 'pay'], 1, '60000']);
 		expect([page.choosesFrom(), page.canConfirm(), page.settles()]).toEqual([true, false, true]);
 		page.paidFrom.set('led_1');
+		page.paidOn.set('2026-11-28');
 		page.reference.set(' NEFT 7712 ');
 		expect(page.canConfirm()).toBe(true);
 		await page.pay(page.invoice.data() as never);
 		expect(gateway.pay).toHaveBeenCalledWith('si_1', {
 			amountINR: 60_000,
-			paidOn: page.today,
+			paidOn: '2026-11-28',
 			mode: 'bank_transfer',
 			reference: 'NEFT 7712',
 			paidFromLedgerId: 'led_1',

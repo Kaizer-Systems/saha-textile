@@ -246,12 +246,14 @@
 					>
 						{{ 'recurring_from' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="rec_start"
-						type="date"
-						[ngModel]="startOn()"
-						(ngModelChange)="startOn.set($event)"
+					<app-date-box
+						boxId="rec_start"
+						field="recurring.startOn"
+						[required]="true"
+						[filled]="!editing()"
+						[saved]="editing()?.startOn"
+						[(value)]="startOn"
+						#startDay
 					/>
 				</div>
 				<div class="col-md-2">
@@ -261,12 +263,13 @@
 					>
 						{{ 'recurring_until' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="rec_end"
-						type="date"
-						[ngModel]="endOn()"
-						(ngModelChange)="endOn.set($event)"
+					<app-date-box
+						boxId="rec_end"
+						field="recurring.endOn"
+						[start]="startOn()"
+						[saved]="editing()?.endOn"
+						[(value)]="endOn"
+						#endDay
 					/>
 				</div>
 			</div>
@@ -400,8 +403,8 @@
 				type="button"
 				class="btn btn-theme"
 				id="rec_save"
-				[disabled]="busy() || !ready()"
-				(click)="save()"
+				[disabled]="busy() || !ready() || startDay.invalid() || endDay.invalid()"
+				(click)="startDay.invalid() || endDay.invalid() || save()"
 			>
 				{{ 'save' | transloco }}
 			</button>

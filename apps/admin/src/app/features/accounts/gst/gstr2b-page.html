@@ -8,13 +8,12 @@
 			<small class="text-muted">{{ monthName() }} · {{ view.data()?.gstin ?? '—' }}</small>
 		</div>
 		<div class="d-flex align-items-center flex-wrap gap-2">
-			<input
-				class="form-control w-auto"
-				id="gstr2b_month"
-				type="month"
-				[attr.aria-label]="'gstr2b_month' | transloco"
-				[ngModel]="month()"
-				(ngModelChange)="month.set($event)"
+			<app-date-box
+				boxId="gstr2b_month"
+				field="gstr2b.month"
+				[label]="'gstr2b_month' | transloco"
+				[required]="true"
+				[(value)]="month"
 			/>
 			<select
 				class="form-select w-auto"

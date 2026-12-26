@@ -20,8 +20,10 @@ import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import type { TdsPayableRow, TdsQuarter, TdsStatementImportResult } from '@saha-textile/contracts';
+import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
 /** The refusals of the list that installing a rule set puts right (Settings › Accounts templates). */
 const INSTALL_FIXES = new Set([
@@ -50,7 +52,7 @@ export function quarterDays(quarter: string, quarters: readonly TdsQuarter[]): [
  */
 @Component({
 	selector: 'app-tds-payable-page',
-	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, RouterLink],
+	imports: [DateBox, NumberDirective, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, RouterLink],
 	templateUrl: './tds-payable-page.html',
 })
 export class TdsPayablePage {
@@ -204,13 +206,17 @@ export class TdsPayablePage {
 		};
 	});
 	readonly busy = signal(false);
+	/** A month's TDS is paid from the first day of that month on. */
+	readonly taxMonth = computed((): DateThing[] => [
+		{ event: 'tax_month', on: this.challan() && `${this.challan()?.row.month}-01` },
+	]);
 
 	open(template: TemplateRef<unknown>, row: TdsPayableRow): void {
 		this.challan.set({
 			row,
 			amount: String(Math.round((row.deductedINR - row.paidINR) * 100) / 100),
 			interest: '',
-			paidOn: this.today,
+			paidOn: '',
 			cin: '',
 			bank: this.banks()[0]?.id ?? '',
 		});

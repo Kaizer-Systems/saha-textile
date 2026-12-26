@@ -1,11 +1,11 @@
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked, viewChildren } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, convertToParamMap, type ParamMap } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { todayInIndia } from '@saha-textile/core-domain/days';
+import { dayAfter } from '@saha-textile/core-domain/days';
 import {
 	editTaxLines,
 	taxHeadOf,
@@ -24,7 +24,7 @@ import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker'
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { DocumentLockBanner } from '@shared/components/document-lock/document-lock';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
-import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { type JournalRow, journalChecks, rupees, toPaise } from './ledger-helpers';
 
@@ -35,6 +35,7 @@ import type {
 	VoucherDraftWrite,
 	VoucherKind,
 } from '@saha-textile/contracts';
+import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
 const blankRow = (locationId = ''): JournalRow => ({ ledgerId: '', locationId, debit: '', credit: '', narration: '' });
 /** Paise as the rupees a box shows: blank for none. */
@@ -62,7 +63,7 @@ export function bankLineStart(
 	const locationId = params.get('location') ?? '';
 	return {
 		kind: into ? 'receipt' : 'payment',
-		date: params.get('date') ?? todayInIndia(),
+		date: params.get('date') ?? '',
 		narration: params.get('narration') ?? '',
 		rows: [
 			{
@@ -101,7 +102,7 @@ export function contraOf(rows: readonly JournalRow[]): { from: string; to: strin
  */
 @Component({
 	selector: 'app-voucher-form',
-	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, DocumentLockBanner, PeriodPicker],
+	imports: [DateBox, NumberDirective, PageWrapper, TranslocoModule, FormsModule, DocumentLockBanner],
 	templateUrl: './voucher-form.html',
 })
 export class VoucherFormPage {
@@ -146,15 +147,20 @@ export class VoucherFormPage {
 	readonly kind = signal<HandKind>('journal');
 	/** Q4 Contra: money moving between your own cash and bank, written as its two lines. */
 	readonly contra = signal({ from: '', to: '', amount: '', slip: '' });
-	readonly date = signal(todayInIndia());
+	readonly date = signal('');
 	readonly reverseOn = signal('');
+	private readonly dayBoxes = viewChildren(DateBox);
+	/** A planned reversal comes at least a day after the voucher's own. */
+	readonly ownDay = computed((): DateThing[] => [
+		{ event: 'after_voucher', on: this.date() ? dayAfter(this.date()) : null },
+	]);
 	readonly narration = signal('');
 	readonly rows = signal<JournalRow[]>([blankRow(), blankRow()]);
 	readonly posting = signal(false);
 	/** One key per form: a double click or a retry never posts twice. */
 	private readonly key = `jv-${crypto.randomUUID()}`;
 	readonly rupees = rupees;
-	/** How the date pickers show a day, in the admin's words (BN-3). */
+	/** A day in the admin's words (BN-3). */
 	readonly dayShown = (day: string): string => shortDate(day);
 
 	readonly chart = injectQuery(() => ({
@@ -294,6 +300,8 @@ export class VoucherFormPage {
 			c.enoughLines &&
 			c.locationsSet &&
 			!c.bothSides &&
+			!!this.date() &&
+			!this.dayBoxes().some((box) => box.invalid()) &&
 			this.periodState() !== 'locked' &&
 			(this.kind() !== 'contra' || this.contra().from !== this.contra().to)
 		);
@@ -362,15 +370,6 @@ export class VoucherFormPage {
 		}));
 		this.rows.set(rows);
 		if (voucher.kind === 'contra') this.contra.set(contraOf(rows));
-	}
-
-	/** B6-ED3: a day picked on the date picker (one day: from and to are that day). */
-	pickDate(choice: PeriodChoice): void {
-		if (choice.from) this.date.set(choice.from);
-	}
-
-	pickReverseOn(choice: PeriodChoice): void {
-		if (choice.from) this.reverseOn.set(choice.from);
 	}
 
 	/** Q3 Attach: files from the Media Library (bills, receipts), several allowed. */

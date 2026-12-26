@@ -69,13 +69,15 @@
 		>
 			{{ 'assets_dispose_on' | transloco }}
 		</label>
-		<input
-			class="form-control mb-2"
-			id="asset_dispose_on"
-			type="date"
-			[max]="today"
-			[ngModel]="on()"
-			(ngModelChange)="on.set($event)"
+		<app-date-box
+			class="d-block mb-2"
+			boxId="asset_dispose_on"
+			field="assetDisposal.on"
+			[follows]="inUse()"
+			[required]="true"
+			[filled]="!unposted()"
+			[(value)]="on"
+			#disposeDay
 		/>
 		<label
 			class="form-label-title"
@@ -271,8 +273,8 @@
 			type="button"
 			class="btn btn-outline"
 			id="asset_dispose"
-			[disabled]="busy() || !write() || !preview.data()"
-			(click)="dispose()"
+			[disabled]="busy() || !write() || disposeDay.invalid() || !preview.data()"
+			(click)="disposeDay.invalid() || dispose()"
 		>
 			{{ (unposted() ? 'assets_post_now' : 'assets_dispose') | transloco }}
 		</button>
@@ -337,13 +339,15 @@
 		>
 			{{ 'assets_mistake_on' | transloco }}
 		</label>
-		<input
-			class="form-control mb-2"
-			id="asset_mistake_on"
-			type="date"
-			[max]="today"
-			[ngModel]="mistakeOn()"
-			(ngModelChange)="mistakeOn.set($event)"
+		<app-date-box
+			class="d-block mb-2"
+			boxId="asset_mistake_on"
+			field="assetCorrection.on"
+			[follows]="inUse()"
+			[required]="true"
+			[filled]="true"
+			[(value)]="mistakeOn"
+			#mistakeDay
 		/>
 		<label
 			class="form-label-title"
@@ -364,8 +368,8 @@
 			type="button"
 			class="btn btn-outline"
 			id="asset_mistake"
-			[disabled]="busy() || !mistakeLedger() || !mistakeOn() || mistakeWhy().trim().length < 3"
-			(click)="correct()"
+			[disabled]="busy() || !mistakeLedger() || !mistakeOn() || mistakeDay.invalid() || mistakeWhy().trim().length < 3"
+			(click)="mistakeDay.invalid() || correct()"
 		>
 			{{ 'assets_mistake_move' | transloco }}
 		</button>
@@ -425,14 +429,15 @@
 		>
 			{{ 'assets_note_on' | transloco }}
 		</label>
-		<input
-			class="form-control mb-2"
-			id="asset_note_on"
-			type="date"
-			[min]="a.disposedOn"
-			[max]="today"
-			[ngModel]="noteOn()"
-			(ngModelChange)="noteOn.set($event)"
+		<app-date-box
+			class="d-block mb-2"
+			boxId="asset_note_on"
+			field="assetSaleNote.on"
+			[follows]="sold()"
+			[required]="true"
+			[filled]="true"
+			[(value)]="noteOn"
+			#noteDay
 		/>
 		<label
 			class="form-label-title"
@@ -452,8 +457,8 @@
 			type="button"
 			class="btn btn-outline"
 			id="asset_note"
-			[disabled]="busy() || !noteNumber().trim() || !noteOn() || noteWhy().trim().length < 3"
-			(click)="creditNote()"
+			[disabled]="busy() || !noteNumber().trim() || !noteOn() || noteDay.invalid() || noteWhy().trim().length < 3"
+			(click)="noteDay.invalid() || creditNote()"
 		>
 			{{ 'assets_note_save' | transloco }}
 		</button>

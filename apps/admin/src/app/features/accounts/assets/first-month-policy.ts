@@ -12,6 +12,7 @@ import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { translatedOptions } from '@shared/ui/select/translated-options';
 
 import { assetProblem } from './asset-problem';
@@ -29,7 +30,7 @@ export function firstMonthOn(choices: readonly AssetFirstMonthChoice[], day: str
  */
 @Component({
 	selector: 'app-first-month-policy',
-	imports: [FormsModule, HasPermissionDirective, Select2, TranslocoModule],
+	imports: [DateBox, FormsModule, HasPermissionDirective, Select2, TranslocoModule],
 	templateUrl: './first-month-policy.html',
 })
 export class FirstMonthPolicy {
@@ -41,7 +42,7 @@ export class FirstMonthPolicy {
 	get today(): string {
 		return todayInIndia();
 	}
-	readonly from = signal(this.today);
+	readonly from = signal('');
 	private readonly picked = signal<AssetFirstMonthBasis | null>(null);
 	readonly busy = signal(false);
 	readonly company = injectQuery(() => ({
@@ -51,7 +52,7 @@ export class FirstMonthPolicy {
 	readonly choices = computed(() => this.company.data()?.assetFirstMonth ?? []);
 	readonly now = computed(() => firstMonthOn(this.choices(), this.today));
 	/** What the list shows: the choice made, else the policy in force on the day typed. */
-	readonly basis = computed(() => this.picked() ?? firstMonthOn(this.choices(), this.from()));
+	readonly basis = computed(() => this.picked() ?? firstMonthOn(this.choices(), this.from() || this.today));
 	readonly options = translatedOptions(() => [
 		{ value: 'full_month', key: 'assets_first_month_full_month' },
 		{ value: 'by_days', key: 'assets_first_month_by_days' },

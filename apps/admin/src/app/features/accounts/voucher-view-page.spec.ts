@@ -1,13 +1,18 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -88,6 +93,7 @@ function mount(
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(queries),
 			provideRouter([]),
 			{ provide: LedgerGateway, useValue: calls },
@@ -430,7 +436,7 @@ describe('reversing a voucher (Q5)', () => {
 		await settle(fixture);
 		const confirm = () => el<HTMLButtonElement>(fixture, '#voucher_reverse_confirm') as HTMLButtonElement;
 		expect(confirm().disabled).toBe(true);
-		await enter(fixture, el(fixture, '#voucher_reverse_date'), '2026-11-30');
+		pickDay(el(fixture, '#voucher_reverse_date'), '2026-11-30');
 		await enter(fixture, el(fixture, '#voucher_reverse_reason'), 'Typo');
 		expect(confirm().disabled).toBe(true);
 		await enter(fixture, el(fixture, '#voucher_reverse_reason'), 'Posted to the wrong ledger');

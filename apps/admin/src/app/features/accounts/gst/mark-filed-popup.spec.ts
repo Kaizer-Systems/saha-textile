@@ -1,12 +1,17 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule, type TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker } from '@features/media/file-manager/fm-picker';
 
@@ -42,6 +47,7 @@ function mount(markFiled: ReturnType<typeof vi.fn> = vi.fn(() => of({}))) {
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(queries),
 			{ provide: LedgerGateway, useValue: { markFiled } },
 			{ provide: NotificationService, useValue: notifier },
@@ -86,6 +92,7 @@ describe('the Mark filed pop-up (G8)', () => {
 		const { fixture, popup, markFiled } = mount();
 		expect(el(fixture, '#gst_arn')).toBeNull();
 		expect(popup.lockBody()).toBe('accounts_gst_change_lock_body');
+		expect(popup.periodOver()).toEqual([{ event: 'period_over', on: null }]);
 		await popup.save();
 		expect(markFiled).not.toHaveBeenCalled();
 	});
@@ -142,14 +149,18 @@ describe('the Mark filed pop-up (G8)', () => {
 		popup.acknowledgement.set({ assetId: 'a1', name: 'ack.pdf' });
 		fixture.detectChanges();
 		await fixture.whenStable();
-		expect((el(fixture, '#gst_filed_on') as HTMLInputElement).value).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+		expect(popup.filedOn()).toBe(istDay(new Date()));
 		const confirm = el(fixture, '#gst_file_confirm') as HTMLButtonElement;
 		expect(confirm.disabled).toBe(true);
 		type(el(fixture, '#gst_arn'), '  AA1911260  ');
 		fixture.detectChanges();
 		expect(confirm.disabled).toBe(true);
 		type(el(fixture, '#gst_arn'), 'AA191126054321Z');
-		type(el(fixture, '#gst_filed_on'), '2026-11-20');
+		// October's return is filed from 1 November on.
+		pickDay(el(fixture, '#gst_filed_on'), '2026-10-31');
+		fixture.detectChanges();
+		expect(confirm.disabled).toBe(true);
+		pickDay(el(fixture, '#gst_filed_on'), '2026-11-20');
 		fixture.detectChanges();
 		expect(confirm.disabled).toBe(false);
 		confirm.click();

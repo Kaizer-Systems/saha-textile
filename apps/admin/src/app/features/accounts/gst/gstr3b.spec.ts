@@ -1,15 +1,20 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { ApplicationRef, TemplateRef, signal, type EmbeddedViewRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BanksGateway } from '@core/accounts/banks.gateway';
 import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { saveBlob } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -114,6 +119,7 @@ function mount(gst: Record<string, unknown>, options: { permissions?: string[]; 
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(queries),
 			provideRouter([]),
 			{ provide: GstReturnsGateway, useValue: gst },
@@ -383,8 +389,16 @@ describe('the GSTR-3B page (G6)', () => {
 			await settle(fixture);
 			expect(one).not.toHaveBeenCalled();
 			expect([page.id(), page.monthName(), page.open()]).toEqual(['', '', false]);
+			expect(page.beforeReturn()).toEqual([{ event: 'before_return', on: null }]);
 		}
 	});
+});
+
+it('takes the last return filed elsewhere for a month before this one', async () => {
+	const { page } = await gstr3b();
+	const { month } = page.draft.data() as { month: string };
+	expect(month).toBe('2026-10');
+	expect(page.beforeReturn()).toEqual([{ event: 'before_return', on: '2026-09' }]);
 });
 
 describe('changing a GSTR-3B table (G6 “Can change here”)', () => {
@@ -568,7 +582,7 @@ describe('posting the set-off (Q7)', () => {
 		expect(page.payFrom()).toBe('b1');
 		expect(confirm.disabled).toBe(true);
 		type(modal('#gst_challan'), 'CPIN26110012345');
-		type(modal('#gst_paid_on'), '2026-11-20');
+		pickDay(modal('#gst_paid_on'), '2026-11-20');
 		redraw();
 		expect(confirm.disabled).toBe(false);
 		confirm.click();

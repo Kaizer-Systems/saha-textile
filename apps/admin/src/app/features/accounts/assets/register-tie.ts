@@ -1,10 +1,9 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
-import { todayInIndia, dayBefore } from '@saha-textile/core-domain/days';
+import { dayBefore, todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -12,6 +11,7 @@ import { ASSET_KEYS, AssetsGateway } from '@core/accounts/assets.gateway';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { rupees } from '@features/accounts/ledger-helpers';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 /**
  * The register against the books (V-14, F-06): each fixed-asset ledger's balance beside the cost of the assets filed
@@ -20,7 +20,7 @@ import { rupees } from '@features/accounts/ledger-helpers';
  */
 @Component({
 	selector: 'app-register-tie',
-	imports: [FormsModule, NgTemplateOutlet, RouterLink, TranslocoModule],
+	imports: [DateBox, NgTemplateOutlet, RouterLink, TranslocoModule],
 	templateUrl: './register-tie.html',
 })
 export class RegisterTie {
@@ -28,10 +28,7 @@ export class RegisterTie {
 	private readonly ledger = inject(LedgerGateway);
 
 	readonly money = rupees;
-	get today(): string {
-		return todayInIndia();
-	}
-	readonly on = signal(this.today);
+	readonly on = signal(todayInIndia());
 	readonly tie = injectQuery(() => ({
 		queryKey: ASSET_KEYS.tie(this.on()),
 		queryFn: () => firstValueFrom(this.gateway.ledgerTie(this.on())),

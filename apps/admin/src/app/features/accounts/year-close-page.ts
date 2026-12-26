@@ -1,11 +1,11 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { todayInIndia } from '@saha-textile/core-domain/days';
+import { dayAfter } from '@saha-textile/core-domain/days';
 import { addDays, financialYearOfDay, istDay } from '@saha-textile/core-domain/purchasing';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
@@ -25,6 +25,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import type {
 	ProfitChoice,
@@ -35,6 +36,7 @@ import type {
 	YearCloseView,
 	YearFinalBasis,
 } from '@saha-textile/contracts';
+import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
 /** The label of a year that runs across two calendar years from `start`: `2025-26`. */
 export function yearLabel(start: number): string {
@@ -116,6 +118,7 @@ export function statementBalance(typed: string, side: 'in' | 'owed'): number | n
 @Component({
 	selector: 'app-year-close-page',
 	imports: [
+		DateBox,
 		WholeNumbersPipe,
 		NumberDirective,
 		PageWrapper,
@@ -230,10 +233,12 @@ export class YearClosePage {
 	readonly finalBasis = signal<YearFinalBasis | null>(null);
 	readonly finalOn = signal('');
 	readonly finalReference = signal('');
-	/** Today in India: a finalising paper is never dated after it. */
-	get today(): string {
-		return todayInIndia();
-	}
+	readonly finalBox = viewChild(DateBox);
+	/** A year is signed off from the day after its last one on. */
+	readonly yearOver = computed((): DateThing[] => {
+		const last = this.view.data()?.to;
+		return [{ event: 'period_over', on: last ? dayAfter(last) : null }];
+	});
 	readonly basisOptions = computed<Select2Data>(() =>
 		FINAL_BASES.map((basis) => ({
 			value: basis,

@@ -1,9 +1,9 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { todayInIndia } from '@saha-textile/core-domain/days';
+import { dayAfter, monthEnd } from '@saha-textile/core-domain/days';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -12,10 +12,12 @@ import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askUndo } from '@features/accounts/document-undo';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { gstProblemWords } from './gst-returns-page';
 
 import type { GstDraftType, GstReturnType, VoucherAttachment } from '@saha-textile/contracts';
+import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
 export interface MarkFiledStart {
 	gstRegistrationId: string;
@@ -54,7 +56,7 @@ export async function askTakeBackFiling(
  */
 @Component({
 	selector: 'app-mark-filed-popup',
-	imports: [TranslocoModule, FormsModule],
+	imports: [DateBox, TranslocoModule, FormsModule],
 	templateUrl: './mark-filed-popup.html',
 })
 export class MarkFiledPopup {
@@ -67,7 +69,12 @@ export class MarkFiledPopup {
 
 	readonly about = signal<MarkFiledStart | null>(null);
 	readonly arn = signal('');
-	readonly filedOn = signal(todayInIndia());
+	readonly filedOn = signal('');
+	/** The return is filed from the day after its month on. */
+	readonly periodOver = computed((): DateThing[] => {
+		const month = this.about()?.month;
+		return [{ event: 'period_over', on: month ? dayAfter(monthEnd(month)) : null }];
+	});
 	readonly acknowledgement = signal<VoucherAttachment | null>(null);
 	readonly busy = signal(false);
 

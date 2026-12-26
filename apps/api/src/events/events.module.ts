@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { AuthModule } from '../auth/auth.module';
 import { CatalogModule } from '../catalog/catalog.module';
+import { DateRulesModule } from '../date-rules/date-rules.module';
 import { AdminEventsController } from './admin-events.controller';
 import { AdminOfferSmsHoursController } from './admin-offer-sms-hours.controller';
 import { EventCatalog } from './event-catalog';
@@ -18,7 +19,7 @@ import { SmsSendWindowSetup } from './sms-send-window.setup';
 
 /** Launch and sale events (owner log § launch and sale events, 2026-11-09). */
 @Module({
-	imports: [AuthModule, CatalogModule],
+	imports: [AuthModule, CatalogModule, DateRulesModule],
 	controllers: [EventsPublicController, AdminEventsController, AdminOfferSmsHoursController],
 	providers: [
 		EventCatalog,

@@ -31,6 +31,7 @@ import { StartupTasks } from '../src/infra/cluster/startup-tasks';
 import { LanguageStore } from '../src/languages/language-store';
 import { clusterHarness } from './cluster-harness';
 import { MemoryLeases, MemorySignals } from './cluster-memory-ports';
+import { dateRulesCopy } from './date-rules-copy';
 
 const config = LanguageStore.fixed(['en', 'bn']);
 const HOUR = 3_600_000;
@@ -208,13 +209,24 @@ function harness() {
 		orders as never,
 		null,
 	);
+	/** Settings › Date rules' planning horizon, which a test may shorten. */
+	const horizon = { now: {} as { horizonMonths?: number } };
 	const messenger = { count: vi.fn(async () => 7), announce: vi.fn(async () => 7), test: vi.fn() };
-	const admin = new EventsAdminService(events, config, catalog, clock, messenger as never, null);
+	const admin = new EventsAdminService(
+		events,
+		config,
+		catalog,
+		clock,
+		messenger as never,
+		dateRulesCopy(horizon),
+		null,
+	);
 	/** Save on the event as it now stands, as a form just opened does. */
 	const save = async (id: string, body: ShopEventWrite) =>
 		admin.update(id, { ...body, revision: (await admin.detail(id)).revision }, null);
 	return {
 		now,
+		horizon,
 		save,
 		events,
 		book,
@@ -573,7 +585,7 @@ describe('an event changed while something long runs on it', () => {
 			stopLink: () => 'https://shop.example/en/offers',
 		};
 		const messenger = new EventMessenger(config, consents as never, { send } as never);
-		const admin = new EventsAdminService(h.events, config, h.catalog, h.clock, messenger, null);
+		const admin = new EventsAdminService(h.events, config, h.catalog, h.clock, messenger, dateRulesCopy(), null);
 		return { admin, sent, job: new EventMessageJob(h.events, messenger) };
 	}
 	const signal = () => new AbortController().signal;
@@ -1121,7 +1133,15 @@ describe('the admin service edges', () => {
 
 	it('lists, refuses an unknown event, and records every change in the audit log', async () => {
 		const log = audit();
-		const admin = new EventsAdminService(h.events, config, h.catalog, h.clock, h.messenger as never, log as never);
+		const admin = new EventsAdminService(
+			h.events,
+			config,
+			h.catalog,
+			h.clock,
+			h.messenger as never,
+			dateRulesCopy(),
+			log as never,
+		);
 		const created = await admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), 'admin_1');
 		expect((await admin.list({ page: 1, pageSize: 20, direction: 'desc' })).items).toHaveLength(1);
 		await expect(admin.detail('nope')).rejects.toBeInstanceOf(NotFoundException);
@@ -1154,6 +1174,66 @@ describe('the admin service edges', () => {
 		await h.events.save({ ...moved, status: 'ended' });
 		await expect(h.save(created.id, body)).rejects.toBeInstanceOf(BadRequestException);
 		await expect(h.save(created.id, { ...body, name: ' ' })).rejects.toBeInstanceOf(BadRequestException);
+	});
+
+	describe('the times of an event (date rules, Q16)', () => {
+		const DAY = 24 * HOUR;
+		const times = (startsAt: number, endsAt: number) => saleBody(h.now + startsAt, h.now + endsAt);
+		const codesOf = async (id: string) =>
+			(await h.admin.publish(id, null)).problems.map(({ code, target }) => `${code}:${target}`);
+		/** What a refused save says: which time, and why. */
+		const saidOf = (saving: Promise<unknown>) =>
+			saving.then(
+				() => 'saved',
+				(error: BadRequestException) =>
+					(error.getResponse() as { issues: { code: string; path: string }[] }).issues.map(
+						({ code, path }) => `${code}:${path}`,
+					),
+			);
+		const published = async (startsAt: number, endsAt: number) => {
+			const { id } = await h.admin.create(times(startsAt, endsAt), null);
+			expect(await codesOf(id)).toEqual([]);
+			return id;
+		};
+
+		it('lets a draft hold any time, and judges both when it is published', async () => {
+			const { id } = await h.admin.create(times(-3 * DAY, -2 * DAY), null);
+			expect(await codesOf(id)).toEqual(['start_passed:startsAt', 'end_passed:endsAt']);
+			// An end before its start is no draft either: the save refuses it, as before.
+			expect(await saidOf(h.save(id, times(2 * DAY, DAY)))).toEqual(['end_before_start:end_before_start,endsAt']);
+			await h.save(id, times(DAY, 900 * DAY));
+			const [far] = (await h.admin.publish(id, null)).problems;
+			expect(far).toMatchObject({ code: 'too_far_ahead', target: 'endsAt' });
+			expect(far?.detail).toMatch(/^\d{4}-\d{2}-\d{2}/);
+		});
+
+		it('publishes a start picked as now some minutes ago, and none older than an hour', async () => {
+			const { id } = await h.admin.create(times(-2 * HOUR, DAY), null);
+			expect(await codesOf(id)).toEqual(['start_passed:startsAt']);
+			await h.save(id, times(-0.5 * HOUR, DAY));
+			expect(await codesOf(id)).toEqual([]);
+		});
+
+		it('refuses a changed time of a published event in the calendar’s words, and leaves an unchanged one', async () => {
+			const id = await published(100 * DAY, 200 * DAY);
+			expect(await saidOf(h.save(id, times(-DAY, 200 * DAY)))).toEqual(['date_before_now:startsAt']);
+			expect(await saidOf(h.save(id, times(100 * DAY, 900 * DAY)))).toEqual(['date_beyond_horizon:endsAt']);
+
+			h.horizon.now = { horizonMonths: 1 };
+			expect(await saidOf(h.save(id, { ...times(100 * DAY, 200 * DAY), name: 'Winter Sale' }))).toBe('saved');
+			expect(await saidOf(h.save(id, times(100 * DAY, 201 * DAY)))).toEqual(['date_beyond_horizon:endsAt']);
+			expect(await saidOf(h.save(id, times(2 * DAY, 3 * DAY)))).toBe('saved');
+		});
+
+		it('moves the end of a running sale within the same limits', async () => {
+			const id = await published(HOUR, DAY);
+			// It has been running for two days.
+			const since = { startsAt: new Date(h.now - 2 * DAY).toISOString(), status: 'live' as const };
+			await h.events.save({ ...(await h.admin.detail(id)), ...since });
+			expect(await saidOf(h.save(id, times(-2 * DAY, -DAY)))).toEqual(['date_before_now:endsAt']);
+			expect(await saidOf(h.save(id, times(-2 * DAY, 900 * DAY)))).toEqual(['date_beyond_horizon:endsAt']);
+			expect(await saidOf(h.save(id, times(-2 * DAY, 2 * DAY)))).toBe('saved');
+		});
 	});
 
 	it('keeps a launch without an end, and refuses Publish while a product is not ready', async () => {

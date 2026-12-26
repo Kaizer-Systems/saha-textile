@@ -75,6 +75,7 @@ describe.runIf(hasMongoEnv())('tags on products, two copies at once (rs0)', () =
 			{} as never,
 			{} as never,
 			{} as never,
+			{} as never,
 			null,
 			null,
 			tags,

@@ -8,6 +8,7 @@ import type {
 
 import { articleText } from '../blog/sanitize-html';
 import { endMoment } from '../days/days';
+import type { DateProblem } from '../date-rules/check';
 import { saleRuleProblem } from './sale-pricing';
 
 const DAY_MS = 86_400_000;
@@ -54,11 +55,21 @@ export function shopEventSaveProblems(type: ShopEvent['type'], body: ShopEventWr
 }
 
 /**
- * What stops Publish, apart from the item checks the server runs with the catalogue (Go Live
- * gaps, overlapping sales): both languages of the title and message, a start in the future,
- * a sale's end, and at least one item.
+ * What the date rules found wrong with an event's start or end, as Review and Publish list it (Part 9, Q16): a start is
+ * from now on, an end after the start, and neither lies past the planning horizon.
  */
-export function shopEventPublishProblems(event: ShopEvent, locales: readonly string[], now: Date): ShopEventProblem[] {
+export function shopEventTimeProblem(target: 'startsAt' | 'endsAt', { why, boundary }: DateProblem): ShopEventProblem {
+	if (why === 'beyond_horizon') return problem('too_far_ahead', target, { detail: boundary ?? '' });
+	if (target === 'startsAt') return problem('start_passed', target);
+	return problem(why === 'before_now' ? 'end_passed' : 'end_before_start', target);
+}
+
+/**
+ * What stops Publish, apart from the checks the server runs with the catalogue (Go Live gaps, overlapping sales) and
+ * with the date rules (`shopEventTimeProblem`): both languages of the title and message, a start, a sale's end, and at
+ * least one item.
+ */
+export function shopEventPublishProblems(event: ShopEvent, locales: readonly string[]): ShopEventProblem[] {
 	const problems: ShopEventProblem[] = [];
 	if (event.status !== 'draft') problems.push(problem('not_draft'));
 	for (const locale of locales) {
@@ -68,12 +79,8 @@ export function shopEventPublishProblems(event: ShopEvent, locales: readonly str
 			problems.push(problem('missing_text', `message:${locale}`, { locale }));
 	}
 	if (!event.startsAt) problems.push(problem('missing_start', 'startsAt'));
-	else if (Date.parse(event.startsAt) <= now.getTime()) problems.push(problem('start_passed', 'startsAt'));
 	if (event.type === 'sale') {
 		if (!event.endsAt) problems.push(problem('missing_end', 'endsAt'));
-		else if (event.startsAt && Date.parse(event.endsAt) <= Date.parse(event.startsAt)) {
-			problems.push(problem('end_before_start', 'endsAt'));
-		}
 		const { categories, tags, products } = event.sale;
 		if (!categories.length && !tags.length && !products.length) problems.push(problem('no_items'));
 	} else {

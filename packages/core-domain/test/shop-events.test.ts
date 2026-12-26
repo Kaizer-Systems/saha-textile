@@ -1,6 +1,7 @@
 import type { SaleRule, SaleSetup, ShopEvent } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
+import type { DateProblem } from '../src/date-rules/index';
 import {
 	applySaleRule,
 	dueTransition,
@@ -16,6 +17,7 @@ import {
 	saleWarning,
 	shopEventPublishProblems,
 	shopEventSaveProblems,
+	shopEventTimeProblem,
 	windowsOverlap,
 } from '../src/events/index';
 
@@ -252,37 +254,45 @@ describe('rule checks', () => {
 });
 
 describe('publish checks', () => {
-	const now = new Date('2027-09-01T00:00:00.000Z');
-
 	it('passes a complete sale', () => {
-		expect(shopEventPublishProblems(sale(), ['en', 'bn'], now)).toEqual([]);
+		expect(shopEventPublishProblems(sale(), ['en', 'bn'])).toEqual([]);
 	});
 
-	it('needs both languages, a future start, an end and an item', () => {
+	it('needs both languages, a start, an end and an item', () => {
 		const codes = shopEventPublishProblems(
 			sale({
 				title: { en: 'Puja Sale' },
-				startsAt: '2027-08-01T00:00:00.000Z',
+				startsAt: null,
 				endsAt: null,
 				sale: { categories: [], tags: [], products: [], includeSets: false },
 			}),
 			['en', 'bn'],
-			now,
 		).map((row) => `${row.code}:${row.target}`);
-		expect(codes).toEqual(['missing_text:title:bn', 'start_passed:startsAt', 'missing_end:endsAt', 'no_items:']);
+		expect(codes).toEqual(['missing_text:title:bn', 'missing_start:startsAt', 'missing_end:endsAt', 'no_items:']);
 	});
 
 	it('counts a rich-editor message with no words as missing', () => {
-		const codes = shopEventPublishProblems(
-			sale({ message: { en: '<p>Up to 30% off</p>', bn: '<p></p>' } }),
-			['en', 'bn'],
-			now,
-		).map((row) => `${row.code}:${row.target}`);
+		const codes = shopEventPublishProblems(sale({ message: { en: '<p>Up to 30% off</p>', bn: '<p></p>' } }), [
+			'en',
+			'bn',
+		]).map((row) => `${row.code}:${row.target}`);
 		expect(codes).toEqual(['missing_text:message:bn']);
 	});
 
+	it('names what the date rules found wrong with a start or an end', () => {
+		const named = (target: 'startsAt' | 'endsAt', why: DateProblem['why'], boundary: string | null = null) => {
+			const { code, target: at, detail } = shopEventTimeProblem(target, { why, boundary } as DateProblem);
+			return [code, at, detail];
+		};
+		expect(named('startsAt', 'before_now')).toEqual(['start_passed', 'startsAt', '']);
+		expect(named('endsAt', 'before_now')).toEqual(['end_passed', 'endsAt', '']);
+		expect(named('endsAt', 'before_start')).toEqual(['end_before_start', 'endsAt', '']);
+		expect(named('endsAt', 'beyond_horizon', '2027-05-08')).toEqual(['too_far_ahead', 'endsAt', '2027-05-08']);
+		expect(named('startsAt', 'beyond_horizon')).toEqual(['too_far_ahead', 'startsAt', '']);
+	});
+
 	it('refuses an event already published', () => {
-		expect(shopEventPublishProblems(sale({ status: 'scheduled' }), ['en'], now)[0]?.code).toBe('not_draft');
+		expect(shopEventPublishProblems(sale({ status: 'scheduled' }), ['en'])[0]?.code).toBe('not_draft');
 	});
 });
 
@@ -383,12 +393,10 @@ describe('event rule edges', () => {
 		expect(shopEventSaveProblems('sale', badCategory as never).map((row) => row.target)).toEqual(['cat_x']);
 	});
 
-	it('asks for a start, an end after the start, and a launch item', () => {
-		const now = new Date('2027-09-01T00:00:00.000Z');
-		const codes = (event: ShopEvent) => shopEventPublishProblems(event, ['en', 'bn'], now).map((row) => row.code);
+	it('asks for a start, a sale’s end, and a launch item', () => {
+		const codes = (event: ShopEvent) => shopEventPublishProblems(event, ['en', 'bn']).map((row) => row.code);
 		expect(codes(sale({ startsAt: null }))).toEqual(['missing_start']);
-		expect(codes(sale({ endsAt: '2027-09-10T00:00:00.000Z' }))).toEqual(['end_before_start']);
-		expect(codes(sale({ startsAt: null, endsAt: '2027-09-10T00:00:00.000Z' }))).toEqual(['missing_start']);
+		expect(codes(sale({ endsAt: null }))).toEqual(['missing_end']);
 		const launch = sale({ type: 'launch', endsAt: null });
 		expect(codes(launch)).toEqual(['no_items']);
 		expect(

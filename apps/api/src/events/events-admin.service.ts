@@ -26,6 +26,7 @@ import {
 	sanitizeArticleHtml,
 	shopEventPublishProblems,
 	shopEventSaveProblems,
+	shopEventTimeProblem,
 	type AuditLogRepository,
 	type ProductTagRepository,
 	type ShopEventRepository,
@@ -33,6 +34,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import { LanguageStore } from '../languages/language-store';
 import {
 	AUDIT_LOG_REPOSITORY,
@@ -80,6 +82,11 @@ const refusal = (problems: readonly ShopEventProblem[]): BadRequestException =>
 const stale = (): ConflictException =>
 	new ConflictException(codedRefusal('stale_revision', 'Someone else changed this event first', 'revision'));
 
+type EventTimes = Pick<ShopEvent, 'startsAt' | 'endsAt'>;
+
+/** An event's own times, by their names in the date rules. A launch has only the first. */
+const TIMES = { from: 'saleEvent.startsAt', to: 'saleEvent.endsAt' } as const;
+
 /** How many times Publish checks an event again that was edited while it was being checked. */
 const PUBLISH_CHECKS = 3;
 
@@ -95,6 +102,7 @@ export class EventsAdminService {
 		private readonly catalog: EventCatalog,
 		private readonly clock: EventClock,
 		private readonly messenger: EventMessenger,
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'checkRange' | 'problem'>,
 		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
 		@Optional()
 		@Inject(LANGUAGE_COVERAGE_REPOSITORY)
@@ -182,6 +190,10 @@ export class EventsAdminService {
 	 * A running sale may move its end, change its rules and hold products back. A launch that
 	 * has started, an ended sale and a cancelled event are read-only. A form opened before someone
 	 * else's change, or before the clock's, is refused: its older copy would undo that change.
+	 *
+	 * Its times (date rules, Q16): a draft holds any, since Publish judges them. On a published event a changed start is
+	 * from now on and a changed end after now, both within the planning horizon; one that isn't changed stays, whatever
+	 * the horizon says by then.
 	 */
 	async update(id: string, body: ShopEventUpdate, actor: string | null): Promise<ShopEvent> {
 		const current = await this.detail(id);
@@ -193,12 +205,14 @@ export class EventsAdminService {
 			patch = { ...this.fields(body), ...(current.type === 'launch' ? { endsAt: null } : {}) };
 			const next = ShopEvent.parse({ ...current, ...patch });
 			if (current.status === 'scheduled') {
-				const blocking = (await this.publishProblems({ ...next, status: 'draft' })).filter(
+				await this.checkTimes(current, next);
+				const blocking = (await this.publishProblems({ ...next, status: 'draft' }, current)).filter(
 					(problem) => problem.code !== 'not_draft',
 				);
 				if (blocking.length) throw refusal(blocking);
 			}
 		} else if (current.status === 'live' && current.type === 'sale') {
+			await this.checkTimes(current, { startsAt: current.startsAt, endsAt: body.endsAt });
 			if (!body.endsAt || endMoment(body.endsAt) <= new Date()) {
 				throw refusal([{ code: 'end_before_start', target: 'endsAt', locale: null, gaps: [], detail: '' }]);
 			}
@@ -231,9 +245,34 @@ export class EventsAdminService {
 		await this.record(actor, `event.${event.type}.delete`, id, { name: event.name });
 	}
 
-	private async publishProblems(event: ShopEvent): Promise<ShopEventProblem[]> {
+	/** Refuses a changed time of a published event in the calendar's words, with the days that work. */
+	private async checkTimes(saved: EventTimes, next: EventTimes): Promise<void> {
+		await this.dates.checkRange(
+			TIMES,
+			{ from: next.startsAt, to: next.endsAt },
+			// Nobody's rights move a plan's limits.
+			{ person: null, saved: { from: saved.startsAt, to: saved.endsAt } },
+		);
+	}
+
+	/** What the date rules say of an event's times now; one that is as `saved` stays. */
+	private async timeProblems({ startsAt, endsAt }: EventTimes, saved?: EventTimes): Promise<ShopEventProblem[]> {
+		const found: ShopEventProblem[] = [];
+		for (const [target, field, value, record] of [
+			['startsAt', TIMES.from, startsAt, {}],
+			['endsAt', TIMES.to, endsAt, { start: startsAt }],
+		] as const) {
+			if (!value) continue;
+			const problem = await this.dates.problem(field, value, { person: null, record, saved: saved?.[target] });
+			if (problem) found.push(shopEventTimeProblem(target, problem));
+		}
+		return found;
+	}
+
+	private async publishProblems(event: ShopEvent, saved?: EventTimes): Promise<ShopEventProblem[]> {
 		const problems = [
-			...shopEventPublishProblems(event, this.languages.shop(), new Date()),
+			...shopEventPublishProblems(event, this.languages.shop()),
+			...(await this.timeProblems(event, saved)),
 			...(await this.catalog.unknownItems(event)),
 		];
 		if (event.type === 'launch') {

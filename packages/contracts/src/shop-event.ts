@@ -269,7 +269,10 @@ export const ShopEventProblem = z.object({
 		'missing_start',
 		'missing_end',
 		'start_passed',
+		'end_passed',
 		'end_before_start',
+		/** Past the planning horizon (Settings › Date rules); `detail` holds the last day a plan may have. */
+		'too_far_ahead',
 		'no_items',
 		'not_draft',
 		'not_ready',

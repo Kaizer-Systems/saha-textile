@@ -4,12 +4,12 @@ import { firstValueFrom } from 'rxjs';
 
 import { BUSINESSES_KEY } from '@core/business/businesses.gateway';
 import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
+import { everyItem, ExportRefusal } from '@core/lists/every-row';
 import { EXPENSE_BILL_KEYS, owedOn, type ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { downloadCsv, shortDate } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { MoneyAheadPopup, type AheadPaper } from '@features/business/money-ahead-popup';
-import { everyRow, ExportRefusal } from '@shared/ui/export-menu/every-row';
 
 import { PaymentPopup, type PayableBill } from './payment-popup';
 
@@ -45,14 +45,7 @@ export function exportSupplierStatement(
 
 /** Every purchase entry of a supplier with something left to pay, however many there are. */
 const unpaidEntries = (gateway: Pick<PurchasingGateway, 'entries'>, supplierId: string) =>
-	everyRow(
-		async (page) => {
-			const query = { supplierId, filter: 'unpaid', pageSize: 100, page } as const;
-			const { items, total } = await firstValueFrom(gateway.entries(query));
-			return { rows: items, total };
-		},
-		(row) => row.id,
-	);
+	everyItem((page) => gateway.entries({ supplierId, filter: 'unpaid', pageSize: 100, page }));
 
 /** A refused read has been explained by the global notice; a list that kept changing under the reader has not. */
 function sayUnread(error: unknown, deps: { notifier: NotificationService; t: (key: string) => string }): void {

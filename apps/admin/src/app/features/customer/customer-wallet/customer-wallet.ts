@@ -6,10 +6,10 @@ import { todayInIndia } from '@saha-textile/core-domain/days';
 import { istDay } from '@saha-textile/core-domain/purchasing';
 import { firstValueFrom } from 'rxjs';
 
+import { everyRow } from '@core/lists/every-row';
 import { OrdersGateway, injectWalletQuery, type WalletOwnerRef, type WalletPeriod } from '@core/orders/orders.gateway';
 import { rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { yearStart } from '@features/purchasing/purchase-entry/differences-page';
-import { everyRow } from '@shared/ui/export-menu/every-row';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { Pagination } from '@shared/ui/pagination/pagination';
 

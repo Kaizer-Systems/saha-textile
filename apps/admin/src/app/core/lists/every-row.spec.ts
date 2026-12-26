@@ -1,8 +1,9 @@
+import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { refusalCode } from '@core/accounts/books-refusal';
 
-import { ExportRefusal, LIST_READS, everyRow } from './every-row';
+import { ExportRefusal, LIST_READS, everyItem, everyRow } from './every-row';
 
 /** The reader behind every export of a list the server hands over a page at a time. */
 
@@ -75,5 +76,11 @@ describe('every row of a list, page after page', () => {
 
 	it('refuses in the shape the API refuses in, so the same words are found', () => {
 		expect(refusalCode(new ExportRefusal('export_too_large'))).toBe('export_too_large');
+	});
+
+	it('reads a list that answers with items and a total, its rows told apart by their id', async () => {
+		const read = vi.fn((page: number) => of({ items: rowsOf(page === 1 ? 'b' : 'a'), total: 2 }));
+		expect((await everyItem(read)).map(id)).toEqual(['b', 'a']);
+		expect(read.mock.calls).toEqual([[1], [2]]);
 	});
 });

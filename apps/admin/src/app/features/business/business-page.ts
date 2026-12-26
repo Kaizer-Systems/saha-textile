@@ -18,6 +18,7 @@ import {
 	injectZoneChoicesQuery,
 } from '@core/business/businesses.gateway';
 import { injectAccountMoneyQuery, PartyOpeningsGateway } from '@core/business/party-openings.gateway';
+import { everyRow } from '@core/lists/every-row';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { RupeesPipe, ShortDatePipe, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { PurchasingGateway, injectSupplierSummaryQuery } from '@core/purchasing/purchasing.gateway';
@@ -31,7 +32,6 @@ import { exportSupplierStatement, recordSupplierPayment } from '@features/purcha
 import { statementLink } from '@features/purchasing/supplier/supplier-page';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
-import { everyRow } from '@shared/ui/export-menu/every-row';
 import { ExportMenu, captured, type ExportSource } from '@shared/ui/export-menu/export-menu';
 
 import { BusinessReceiptPopup } from './business-receipt-popup';

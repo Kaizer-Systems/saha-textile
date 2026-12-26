@@ -1,3 +1,5 @@
+import { firstValueFrom, type Observable } from 'rxjs';
+
 /** One page of a list, as the reader of it hands it over. */
 export interface ListPart<Row> {
 	rows: readonly Row[];
@@ -65,4 +67,17 @@ async function wholeList<Row>(
 		if (place >= total) return met.size >= atStart ? [...met.values()] : null;
 		if (met.size === known && !grew) return null;
 	}
+}
+
+/** `everyRow` for a list that answers `{ items, total }` and whose rows are told apart by their id. */
+export function everyItem<Row extends { id: string }>(
+	read: (page: number) => Observable<{ items: readonly Row[]; total: number }>,
+): Promise<Row[]> {
+	return everyRow(
+		async (page) => {
+			const { items, total } = await firstValueFrom(read(page));
+			return { rows: items, total };
+		},
+		(row) => row.id,
+	);
 }

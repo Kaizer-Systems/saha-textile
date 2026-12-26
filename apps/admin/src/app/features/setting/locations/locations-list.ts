@@ -10,13 +10,13 @@ import { firstValueFrom } from 'rxjs';
 
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { everyRow } from '@core/lists/every-row';
 import { LOCATION_KEYS, LocationsGateway, type LocationRow } from '@core/locations/locations.gateway';
 import { openPdf } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
-import { everyRow } from '@shared/ui/export-menu/every-row';
 import { exportRefusal, exportRequest } from '@shared/ui/export-menu/export-menu';
 
 /** K1's chips, as drawn: every location, the warehouses, the stores, and the ones switched off. */

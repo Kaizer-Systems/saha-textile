@@ -37,6 +37,11 @@ export interface StorefrontLoader {
 	isDefault: boolean;
 }
 
+/** A payment brand's own logo; `name` is its alternative text. */
+export interface PaymentLogo extends BrandImage {
+	name: string;
+}
+
 /** `StorefrontBrand` from `@saha-textile/contracts`, as the storefront reads it. */
 export interface StorefrontBrand extends BrandLogos {
 	shopName: string;
@@ -54,6 +59,8 @@ export interface StorefrontBrand extends BrandLogos {
 	loaders: StorefrontLoader[];
 	/** Whether the top bar shows the light/dark switch. */
 	modeSwitch: boolean;
+	/** The payment logos for a shopper paying in rupees, and for one paying in another currency. */
+	paymentLogos: { rupees: PaymentLogo[]; otherCurrencies: PaymentLogo[] };
 }
 
 const NO_LOGOS: BrandLogos = { logo: null, logoDark: null, seal: null, sealDark: null, icons: {}, iconsDark: {} };
@@ -68,6 +75,7 @@ export const NO_BRAND: StorefrontBrand = {
 	themeColor: '#417394',
 	adminThemeColor: '#0da487',
 	loaders: [],
+	paymentLogos: { rupees: [], otherCurrencies: [] },
 };
 
 /** The Brand Kit. An unreachable API answers "no brand", so screens fall back to the shop name. */

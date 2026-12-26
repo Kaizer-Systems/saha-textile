@@ -5,6 +5,7 @@ import { TranslocoService } from '@jsverse/transloco';
 import { describe, expect, it, vi } from 'vitest';
 
 import { NewsletterSignup } from '@core/consent/newsletter-signup';
+import { SettingStore } from '@core/state/setting.store';
 import { SiteConfigStore } from '@core/state/site-config.store';
 import { WishlistStore } from '@core/state/wishlist/wishlist.store';
 import { BlogCategory } from '@features/blog/sidebar/blog-category/blog-category';
@@ -39,6 +40,7 @@ import { FaqAccordion } from '@shared/ui/faq-accordion/faq-accordion';
 import { Breadcrumb } from './breadcrumb/breadcrumb';
 import { Loader } from './loader/loader';
 import { NoData } from './no-data/no-data';
+import { PaymentLogos } from './payment-logos/payment-logos';
 import { ProductBox } from './product-box/product-box';
 import { SkeletonProductBox } from './product-box/skeleton-product-box/skeleton-product-box';
 import { AttributesInfo } from './product-config/parts/attributes-info/attributes-info';
@@ -58,6 +60,7 @@ const create = <T>(type: Type<T>): T => {
 		providers: [
 			{ provide: SiteConfigStore, useValue: { siteConfig: signal(null) } },
 			{ provide: WishlistStore, useValue: { count: signal(0) } },
+			{ provide: SettingStore, useValue: { selectedCurrency: signal(null) } },
 			{ provide: TranslocoService, useValue: { getActiveLang: () => 'en' } },
 			// The newsletter box sends its address through this (its own spec covers what it does).
 			{ provide: NewsletterSignup, useValue: {} },
@@ -88,6 +91,7 @@ const widgets: [string, Type<unknown>][] = [
 	['Logo', Logo],
 	['Newsletter', Newsletter],
 	['NoData', NoData],
+	['PaymentLogos', PaymentLogos],
 	['PaymentOption', PaymentOption],
 	['ProductBox', ProductBox],
 	['ProductDeliveryInformation', ProductDeliveryInformation],

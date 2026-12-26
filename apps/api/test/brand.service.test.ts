@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { ChangeSignals } from '../src/infra/cluster/change-signals';
 import { BRAND_MAX_AGE_MS, BRAND_TOPIC, BrandService } from '../src/media/brand.service';
+import { paymentLogos } from '../src/media/payment-logos';
 import { clusterHarness } from './cluster-harness';
 
 const derivative = (role: string, width: number, format = 'image/webp') => ({
@@ -80,6 +81,7 @@ describe('BrandService', () => {
 			themeColor: '#417394',
 			adminThemeColor: '#0da487',
 			loaders: [],
+			paymentLogos: paymentLogos((key) => `https://cdn.test/${key}`),
 		});
 	});
 

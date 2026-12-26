@@ -136,4 +136,4 @@ The remaining values in the file (logos, site title, colours, header and footer 
 
 - Theme Options saves nothing, and the admin's file and the shop's file are separate copies. A value on the Theme Options screen may differ from what the shop shows.
 - The values the shop reads from `site-config.json` change only with a release of the shop.
-- The safe checkout and secure checkout pictures are drawn only for a product that carries its own flag for them, and the product data the API sends carries neither, so the pictures do not show.
+- `product.safe_checkout` in the shop's file shows the [payment logos](../storefront/sharing-and-brand.md#payment-logos) on every product page. `product.secure_checkout` is off, so the Secure checkout block does not show.

@@ -21,7 +21,7 @@
     },
     "./ist-time": {
       "types": "./dist/catalog/ist-time.d.ts",
-      "import": "./dist/esm/ist-time.js",
+      "import": "./dist/esm/catalog/ist-time.js",
       "default": "./dist/catalog/ist-time.js"
     },
     "./days": {

@@ -2,12 +2,12 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
-import { indiaToday } from '@features/order/details/order-status-popup';
 import { yearStart } from '@features/purchasing/purchase-entry/differences-page';
 
 import { CustomerWallet } from './customer-wallet';
@@ -129,7 +129,7 @@ describe('the customer wallet card (wallet brief W8, W19)', () => {
 		fixture.componentRef.setInput('embedded', true);
 		fixture.componentRef.setInput('title', 'Bose Boutique');
 		const tab = fixture.componentInstance;
-		const today = indiaToday();
+		const today = todayInIndia();
 		expect(tab.period()).toEqual({ from: yearStart(today), to: today });
 		expect(asked.at(-1)?.[2]()).toEqual(tab.period());
 		// Two pages of entries; the last of them is on the second.

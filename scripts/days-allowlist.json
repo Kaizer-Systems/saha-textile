@@ -23,76 +23,6 @@
 			"reason": "STILL TO MOVE to the shared helpers"
 		},
 		{
-			"path": "apps/admin/src/app/features/accounts/credit-note-page.ts",
-			"line": 373,
-			"kind": "no-offset",
-			"text": "new Date(`${this.note.data()?.date.slice(0, 7) ?? '2026-01'}-01T00:00:00`).toLocaleDateString('en-GB', {",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "apps/admin/src/app/features/accounts/credit-note-page.ts",
-			"line": 373,
-			"kind": "zone",
-			"text": "new Date(`${this.note.data()?.date.slice(0, 7) ?? '2026-01'}-01T00:00:00`).toLocaleDateString('en-GB', {",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "apps/admin/src/app/features/accounts/credit-note-page.ts",
-			"line": 383,
-			"kind": "no-offset",
-			"text": "new Date(`${month}-01T00:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }),",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "apps/admin/src/app/features/accounts/credit-note-page.ts",
-			"line": 383,
-			"kind": "zone",
-			"text": "new Date(`${month}-01T00:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }),",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "apps/admin/src/app/features/accounts/credit-note-page.ts",
-			"line": 408,
-			"kind": "no-offset",
-			"text": "new Date(`${istDay(iso)}T00:00:00`).toLocaleDateString('en-GB', {",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "apps/admin/src/app/features/accounts/credit-note-page.ts",
-			"line": 408,
-			"kind": "zone",
-			"text": "new Date(`${istDay(iso)}T00:00:00`).toLocaleDateString('en-GB', {",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "apps/admin/src/app/features/accounts/refund-undo-popup.ts",
-			"line": 19,
-			"kind": "copy",
-			"text": "const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "apps/admin/src/app/features/accounts/refund-undo-popup.ts",
-			"line": 19,
-			"kind": "cut",
-			"text": "const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "apps/admin/src/app/features/accounts/refund-undo-popup.ts",
-			"line": 19,
-			"kind": "offset",
-			"text": "const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "apps/admin/src/app/features/inbox/mailbox-settings-form.ts",
-			"line": 125,
-			"kind": "copy",
-			"text": "export function istDay(iso: string | null): string {",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
 			"path": "apps/admin/src/app/features/insights/ins-card/ins-card.ts",
 			"line": 92,
 			"kind": "clock",
@@ -100,81 +30,18 @@
 			"reason": "a chart's time axis reads a bare day as the computer's own midnight, so the day under the pointer is read back by the same clock, from the middle of the day"
 		},
 		{
-			"path": "apps/admin/src/app/features/order/details/order-documents.ts",
-			"line": 43,
-			"kind": "no-offset",
-			"text": "new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', {",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "apps/admin/src/app/features/order/details/order-documents.ts",
-			"line": 43,
-			"kind": "zone",
-			"text": "new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', {",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "apps/admin/src/app/features/order/details/order-status-popup.ts",
-			"line": 88,
-			"kind": "copy",
-			"text": "export const indiaToday = (): string => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "apps/admin/src/app/features/order/details/order-status-popup.ts",
-			"line": 88,
-			"kind": "cut",
-			"text": "export const indiaToday = (): string => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "apps/admin/src/app/features/order/details/order-status-popup.ts",
-			"line": 88,
-			"kind": "offset",
-			"text": "export const indiaToday = (): string => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
 			"path": "apps/admin/src/app/features/product/bundles/bundle-builder.ts",
-			"line": 522,
+			"line": 544,
 			"kind": "last",
 			"text": "window[which] = day ? indiaMoment(day, which === 'from' ? '00:00' : '23:59') : null;",
 			"reason": "an end is kept to the minute as a person writes it, and 11:59 pm counts to midnight (`endMoment`)"
 		},
 		{
-			"path": "apps/admin/src/app/features/zone/zone-editor.ts",
-			"line": 65,
-			"kind": "cut",
-			"text": "return new Date(new Date(iso).getTime() + 330 * 60_000).toISOString().slice(0, 16);",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "apps/admin/src/app/features/zone/zone-editor.ts",
-			"line": 65,
-			"kind": "offset",
-			"text": "return new Date(new Date(iso).getTime() + 330 * 60_000).toISOString().slice(0, 16);",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
 			"path": "apps/admin/src/app/shared/ui/date-box/date-box.ts",
-			"line": 89,
+			"line": 92,
 			"kind": "last",
 			"text": "const LAST_MINUTE = '23:59';",
 			"reason": "an end is kept to the minute as a person writes it, and 11:59 pm counts to midnight (`endMoment`)"
-		},
-		{
-			"path": "apps/admin/src/app/shared/ui/ewb-actions/ewb-actions.ts",
-			"line": 54,
-			"kind": "cut",
-			"text": "return iso ? new Date(Date.parse(iso) + 330 * 60_000).toISOString().slice(0, 16) : '';",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "apps/admin/src/app/shared/ui/ewb-actions/ewb-actions.ts",
-			"line": 54,
-			"kind": "offset",
-			"text": "return iso ? new Date(Date.parse(iso) + 330 * 60_000).toISOString().slice(0, 16) : '';",
-			"reason": "STILL TO MOVE to the shared helpers"
 		},
 		{
 			"path": "apps/api/src/accounts-templates/template-installs-release.ts",
@@ -182,27 +49,6 @@
 			"kind": "cut",
 			"text": "if (at < 0) return `local-${now.toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-')}`;",
 			"reason": "a machine's name for a run on a computer, in UTC like the release folders"
-		},
-		{
-			"path": "apps/api/src/admin-orders/admin-order-create.service.ts",
-			"line": 115,
-			"kind": "copy",
-			"text": "const istDay = (at: Date): string => new Date(at.getTime() + 330 * 60_000).toISOString().slice(0, 10);",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "apps/api/src/admin-orders/admin-order-create.service.ts",
-			"line": 115,
-			"kind": "cut",
-			"text": "const istDay = (at: Date): string => new Date(at.getTime() + 330 * 60_000).toISOString().slice(0, 10);",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "apps/api/src/admin-orders/admin-order-create.service.ts",
-			"line": 115,
-			"kind": "offset",
-			"text": "const istDay = (at: Date): string => new Date(at.getTime() + 330 * 60_000).toISOString().slice(0, 10);",
-			"reason": "STILL TO MOVE to the shared helpers"
 		},
 		{
 			"path": "apps/api/src/assets/assets.service.ts",
@@ -237,7 +83,7 @@
 			"line": 310,
 			"kind": "last",
 			"text": "return sent && { from: from && firstMomentOf(from), to: to && indiaMoment(to, '23:59') };",
-			"reason": "an end is kept to the minute as a person writes it, and 11:59 pm counts to midnight (`endMoment`)"
+			"reason": "STILL TO MOVE to the shared helpers"
 		},
 		{
 			"path": "apps/api/src/gst/gst-returns.service.ts",
@@ -325,7 +171,7 @@
 		},
 		{
 			"path": "apps/release-console-api/src/products/ship.ts",
-			"line": 1215,
+			"line": 1213,
 			"kind": "cut",
 			"text": "new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + i, 1)).toISOString().slice(0, 7),",
 			"reason": "months counted on from India's own (`india`), in UTC on purpose so that no clock moves them"
@@ -387,20 +233,6 @@
 			"reason": "STILL TO MOVE to the shared helpers"
 		},
 		{
-			"path": "packages/core-domain/src/catalog/ist-time.ts",
-			"line": 6,
-			"kind": "offset",
-			"text": "const IST_OFFSET_MS = 330 * 60_000;",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "packages/core-domain/src/catalog/ist-time.ts",
-			"line": 57,
-			"kind": "copy",
-			"text": "function istDay(iso: string): IstDay {",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
 			"path": "packages/core-domain/src/payroll/biometric.ts",
 			"line": 24,
 			"kind": "cut",
@@ -416,7 +248,7 @@
 		},
 		{
 			"path": "scripts/portal/route-inventory.mjs",
-			"line": 394,
+			"line": 414,
 			"kind": "clock",
 			"text": "[day.getFullYear(), String(day.getMonth() + 1).padStart(2, '0'), String(day.getDate()).padStart(2, '0')].join('-');",
 			"reason": "STILL TO MOVE to the shared helpers"

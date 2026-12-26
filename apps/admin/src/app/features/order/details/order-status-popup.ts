@@ -4,6 +4,7 @@ import { Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
@@ -84,9 +85,6 @@ export const parcelPill = (parcel: Pick<Shipment, 'status' | 'deliveredOn'>): st
 	const at = parcelStatusOf(parcel);
 	return at === 'delivered' ? 'delivered' : at === 'returned' || at === 'lost' ? 'cancelled' : 'completed';
 };
-
-/** Today in India, as the date fields take it. */
-export const indiaToday = (): string => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 
 /** The status step refuses a cancel once the tax invoice is made; Cancel and refund does it with the credit note. */
 const CREDIT_NOTE = 'cancelNeedsCreditNote';
@@ -205,7 +203,7 @@ export class OrderStatusPopup {
 	readonly noLedgers = signal<NoLedgers | null>(null);
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
-	readonly today = indiaToday();
+	readonly today = todayInIndia();
 	readonly rupees = rupees;
 	/**
 	 * OD11 (brief approved 28 Nov): `status` moves the order; `parcel` sends another parcel once it has shipped;

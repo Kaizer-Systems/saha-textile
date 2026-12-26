@@ -14,7 +14,7 @@ import { OrdersGateway } from '@core/orders/orders.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 
-import { indiaToday, OrderStatusPopup } from './order-status-popup';
+import { OrderStatusPopup } from './order-status-popup';
 
 import type { AdminOrderDetail, SetOffView } from '@saha-textile/contracts';
 
@@ -212,7 +212,6 @@ describe('Update status (st01–st05)', () => {
 		expect(popup.canSave()).toBe(true);
 		popup.busy.set(true);
 		expect(popup.canSave()).toBe(false);
-		expect(indiaToday()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 	});
 
 	it('saves each step with its fields', async () => {

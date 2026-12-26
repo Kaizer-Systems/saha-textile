@@ -334,10 +334,10 @@ describe('a refusal in words', () => {
 		);
 	});
 
-	it('of a transfer: a step that can’t be undone, and how many pieces the sender has free', () => {
-		expect(transferProblemKey('transfer_not_enough_stock:SKU-1', { free: '2' })).toEqual({
-			key: 'tr_problem_transfer_not_enough_here',
-			params: { free: '2', sku: 'SKU-1' },
+	it('of a line of a transfer: the sender hasn’t enough of it, by its SKU', () => {
+		expect(transferProblemKey('transfer_not_enough_stock:SKU-1')).toEqual({
+			key: 'tr_problem_transfer_not_enough_stock',
+			params: { sku: 'SKU-1' },
 		});
 	});
 });

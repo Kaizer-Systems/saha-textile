@@ -1,6 +1,12 @@
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import { type CreditNote, type DebitNote, type OrderReturn, TaxInvoice } from '@saha-textile/contracts';
-import { GST_LAW, LAW_YEARS, StockMovementRefusedError } from '@saha-textile/core-domain';
+import {
+	type CreditNote,
+	type DebitNote,
+	FaultReturnReason,
+	type OrderReturn,
+	TaxInvoice,
+} from '@saha-textile/contracts';
+import { FAULT_RETURN_REASONS, GST_LAW, LAW_YEARS, StockMovementRefusedError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ReturnsService } from '../src/returns/returns.service';
@@ -1754,6 +1760,120 @@ describe('Refund now (B5)', () => {
 				gone.service.refund((await issuedFrom(gone)).note.id, { how: 'wallet', buyerAsked: null }, null, NOW),
 			).rejects.toThrow('refund_wallet_needs_buyer_request');
 		}
+	});
+
+	describe('a faulty piece the buyer keeps (owner, 30 Nov Q8)', () => {
+		const paypal = {
+			id: 'pm_gbp',
+			method: 'gateway',
+			gateway: { id: 'paypal', reference: 'CAP-9' },
+			state: 'received',
+			currency: 'GBP',
+			amount: 49.61,
+			amountINR: 4_680,
+		};
+		const options = { payments: [paypal], paypal: true, customerId: 'cus_1', wallet: true, markupPercent: 6 };
+		const keeps = (pieces: { lineId: string; quantity: number }[]) => ({
+			lines: [],
+			fault: { reason: 'damaged_on_arrival' as const, pieces },
+			reason: 'A defect',
+			refundTo: 'original_payment' as const,
+		});
+
+		it('takes the reasons a return gives everything back for, and no others', () => {
+			expect(FaultReturnReason.options).toEqual(FAULT_RETURN_REASONS);
+		});
+
+		it('gives back all the buyer paid for it, the 6% included, and moves no stock', async () => {
+			const made = setup(options);
+			const draft = await made.service.priceAdjustment(
+				'ord_1',
+				keeps([{ lineId: 'a', quantity: 1 }]),
+				'adm_1',
+				NOW,
+			);
+			expect(draft).toMatchObject({
+				kind: 'price_adjustment',
+				fault: 'damaged_on_arrival',
+				reason: 'A defect',
+				returnId: null,
+				totalINR: 4_680,
+			});
+			expect(draft.lines.map((l) => [l.lineId, l.quantity, l.piecesKept, l.totalINR])).toEqual([
+				['a', 1, 1, 4_680],
+			]);
+			expect(made.logged.at(-1)?.metadata).toEqual({ kind: 'price_adjustment', fault: 'damaged_on_arrival' });
+			const moves = made.moves.length;
+			const note = await made.service.issue(draft.id, 0, null, NOW);
+			expect(made.moves).toHaveLength(moves);
+			expect(await made.service.refundSplit(note.id)).toMatchObject({
+				walletINR: 4_680,
+				restINR: 0,
+				markupINR: 280.8,
+				markupPercent: 6,
+				markupWhy: 'damaged_on_arrival',
+			});
+			const refunded = await made.service.refund(note.id, { how: 'wallet', buyerAsked: null }, 'adm_1', NOW);
+			expect(refunded.refund).toMatchObject({ method: 'wallet', amount: 4_680, markupINR: 280.8 });
+			expect(made.posted.at(-1)?.lines).toEqual([
+				expect.objectContaining({ ledger: { role: 'debtors_control' }, debitPaise: 468_000 }),
+				expect.objectContaining({ ledger: { id: 'led_markup' }, debitPaise: 28_080 }),
+				expect.objectContaining({ ledger: { id: 'led_wallet' }, creditPaise: 496_080 }),
+			]);
+		});
+
+		it('keeps the 6% when the price was agreed lower for another reason', async () => {
+			const made = setup(options);
+			const cut = await made.service.priceAdjustment(
+				'ord_1',
+				{ lines: [{ lineId: 'a', lowerByINR: 300 }], reason: 'A small flaw', refundTo: 'original_payment' },
+				'adm_1',
+				NOW,
+			);
+			expect(cut.fault).toBeUndefined();
+			await made.service.issue(cut.id, 0, null, NOW);
+			expect(await made.service.refundSplit(cut.id)).toMatchObject({
+				markupINR: 0,
+				markupPercent: 6,
+				markupWhy: 'price_adjustment',
+			});
+		});
+
+		it('never gives the same piece back twice, by another note or by a return', async () => {
+			const made = setup(options);
+			await made.service.priceAdjustment('ord_1', keeps([{ lineId: 'a', quantity: 1 }]), null, NOW);
+			// The draft already counts: one piece of the line is left.
+			expect((await made.service.view('ord_1', '2026-11-25')).returnable[0]?.bought).toBe(1);
+			await expect(
+				made.service.priceAdjustment('ord_1', keeps([{ lineId: 'a', quantity: 2 }]), null, NOW),
+			).rejects.toThrow('credit_note_problem:too_many_pieces');
+			await expect(
+				made.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 2 }]), 'adm_1', NOW),
+			).rejects.toThrow('return_too_many');
+			const { draft } = await checkedDraft(made);
+			expect(draft.totalINR).toBe(4_680);
+			await expect(
+				made.service.priceAdjustment('ord_1', keeps([{ lineId: 'a', quantity: 1 }]), null, NOW),
+			).rejects.toThrow('credit_note_problem:too_many_pieces');
+		});
+
+		it('takes pieces of one invoice only, as a credit note quotes one', async () => {
+			const second = invoice({ id: 'inv_2', number: 'TI/26-27/000002' });
+			second.lines = second.lines.slice(1).map((line) => ({ ...line, lineId: 'd' }));
+			const made = setup({ ...options, invoices: [invoice(), second] });
+			const both = [
+				{ lineId: 'a', quantity: 1 },
+				{ lineId: 'd', quantity: 1 },
+			];
+			await expect(made.service.priceAdjustment('ord_1', keeps(both), null, NOW)).rejects.toThrow(
+				'credit_note_problem:one_invoice_only',
+			);
+			await expect(
+				made.service.priceAdjustment('ord_1', keeps([{ lineId: 'gone', quantity: 1 }]), null, NOW),
+			).rejects.toThrow('credit_note_problem:nothing_to_credit');
+			const note = await made.service.priceAdjustment('ord_1', keeps([both[1]!]), null, NOW);
+			expect([note.invoiceId, note.totalINR]).toEqual(['inv_2', 4_680]);
+		});
 	});
 
 	it('gives the PayPal mark-up back with a return that wasn’t the customer’s choice, and keeps it otherwise (CA A2.10)', async () => {

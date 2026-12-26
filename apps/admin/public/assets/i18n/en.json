@@ -10875,6 +10875,7 @@
 	"ret_problem_more_than_invoiced": "This would give back more than the invoice.",
 	"ret_problem_past_deadline": "Past the credit note deadline (s.34).",
 	"ret_problem_too_many_pieces": "More pieces than are left on the invoice line.",
+	"ret_problem_one_invoice_only": "These pieces are on different invoices. Make one credit note for each invoice.",
 	"ret_problem_credit_note_not_draft": "It is no longer a draft.",
 	"ret_problem_credit_note_changed": "Someone else changed this credit note first.",
 	"ret_problem_commission_entry_changed": "This bill’s sales commission was changed at the same moment (a payroll was being approved). Try again.",

@@ -1,3 +1,4 @@
+import type { Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
 
@@ -18,8 +19,6 @@ import { gstProblemWords, gstRefusalWords } from './gst-returns-page';
 import { Gstr1Page } from './gstr1-page';
 import { Gstr2bPage, creditText } from './gstr2b-page';
 import { Gstr3bPage, gstr3bRows, noGstPurchases, setOffRows } from './gstr3b-page';
-
-import type { Type } from '@angular/core';
 
 const h = vi.hoisted(() => ({
 	undone: true as boolean,

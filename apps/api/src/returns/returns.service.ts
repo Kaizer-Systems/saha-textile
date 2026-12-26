@@ -89,6 +89,8 @@ import {
 	noteRefundableINR,
 	piecesGoneBefore,
 	cancelsPieces,
+	keepsPieces,
+	keptPieceLines,
 	countryAbroad,
 	refundLookup,
 	notePromoBack,
@@ -454,10 +456,14 @@ export class ReturnsService {
 		const noReturnFromAbroad = await this.refusedFromAbroad(order, settings);
 		const asked = this.piecesAsked(returns);
 		// NA-30: pieces invoiced and then cancelled before they left were never the buyer's to return; their note (a
-		// draft still counts: the pieces are off the order already) takes them out of what was bought.
+		// draft still counts: the pieces are off the order already) takes them out of what was bought. So does a note for
+		// pieces refunded in full that the buyer keeps, because the fault was ours.
 		const cancelled = piecesGoneBefore(
 			(await this.notes.listForOrder(orderId)).filter(
-				(note) => takesPiecesOffOrder(note) && note.status !== 'cancelled' && !note.debitNoteId,
+				(note) =>
+					(takesPiecesOffOrder(note) || keepsPieces(note)) &&
+					note.status !== 'cancelled' &&
+					!note.debitNoteId,
 			),
 		);
 		return {
@@ -775,7 +781,7 @@ export class ReturnsService {
 	private async draft(
 		invoice: TaxInvoice,
 		input: Pick<CreditNote, 'kind' | 'reason' | 'refundTo' | 'returnId' | 'shipmentId'> &
-			Partial<Pick<CreditNote, 'buyerAsked' | 'refundWays'>>,
+			Partial<Pick<CreditNote, 'buyerAsked' | 'refundWays' | 'fault'>>,
 		lines: CreditNoteLine[],
 		actorId: string | null,
 		now: Date,
@@ -888,7 +894,10 @@ export class ReturnsService {
 		return note;
 	}
 
-	/** B10: a price agreed lower after the sale; no goods move. */
+	/**
+	 * B10: a price agreed lower after the sale; no goods move. With `fault`, a faulty or wrong piece the buyer keeps
+	 * (owner, 30 Nov 2026 Q8): all of what is left of its price goes back, and the PayPal mark-up with the refund.
+	 */
 	async priceAdjustment(
 		orderId: string,
 		write: PriceAdjustmentWrite,
@@ -896,17 +905,24 @@ export class ReturnsService {
 		now = new Date(),
 	): Promise<CreditNote> {
 		const invoices = (await this.invoices.listForOrder(orderId)).filter((i) => i.status === 'issued');
-		const invoice = invoices.find((inv) =>
-			inv.lines.some((l) => write.lines.some((w) => w.lineId === l.lineId && w.lowerByINR > 0)),
-		);
+		const { fault } = write;
+		const wanted = fault
+			? fault.pieces.map((piece) => piece.lineId)
+			: write.lines.filter((line) => line.lowerByINR > 0).map((line) => line.lineId);
+		const invoice = invoices.find((inv) => inv.lines.some((l) => wanted.includes(l.lineId)));
 		if (!invoice) throw new BadRequestException(accountsRefusal('credit_note_problem:nothing_to_credit'));
 		refuseAccountWithoutBusiness(write.refundTo, await this.order(orderId));
-		const lines = priceAdjustmentLines(invoice.lines, write.lines, invoice.interState);
+		const before = await this.credited(invoice.id, null);
+		if (fault) await this.refuseKeptPieces(orderId, invoice, fault.pieces, istDay(now));
+		const lines = fault
+			? keptPieceLines(invoice.lines, fault.pieces, before.pieces, before.taken)
+			: priceAdjustmentLines(invoice.lines, write.lines, invoice.interState);
 		const note = await this.draft(
 			invoice,
 			{
 				kind: 'price_adjustment',
 				reason: write.reason,
+				...(fault ? { fault: fault.reason } : {}),
 				refundTo: write.refundTo,
 				returnId: null,
 				shipmentId: null,
@@ -915,10 +931,35 @@ export class ReturnsService {
 			actorId,
 			now,
 		);
-		this.refuseIfProblems(note, invoice, await this.credited(invoice.id, null), istDay(now));
+		this.refuseIfProblems(note, invoice, before, istDay(now));
 		await this.notes.insert(note);
-		await this.log(actorId, 'creditNote.draft', 'creditNote', note.id, { kind: 'price_adjustment' });
+		await this.log(actorId, 'creditNote.draft', 'creditNote', note.id, {
+			kind: 'price_adjustment',
+			...(fault ? { fault: fault.reason } : {}),
+		});
 		return note;
+	}
+
+	/**
+	 * Pieces the buyer keeps, checked before their note: all on one invoice (a credit note quotes one), and none that a
+	 * return has already asked back or another note refunded in full.
+	 */
+	private async refuseKeptPieces(
+		orderId: string,
+		invoice: TaxInvoice,
+		pieces: readonly { lineId: string; quantity: number }[],
+		today: string,
+	): Promise<void> {
+		const { returnable } = await this.view(orderId, today);
+		for (const piece of pieces) {
+			if (!invoice.lines.some((line) => line.lineId === piece.lineId))
+				throw new BadRequestException(accountsRefusal('credit_note_problem:one_invoice_only'));
+			const left = returnable
+				.filter((row) => row.lineId === piece.lineId)
+				.reduce((sum, row) => sum + row.bought - row.returnedBefore, 0);
+			if (piece.quantity > left)
+				throw new BadRequestException(accountsRefusal('credit_note_problem:too_many_pieces'));
+		}
 	}
 
 	/**
@@ -2319,7 +2360,8 @@ export class ReturnsService {
 
 	/**
 	 * Owner, 30 Nov (CA A2.10): the PayPal share of a wallet refund gets the order's mark-up back when the return wasn't
-	 * the customer's choice (`markupBackOnCreditNote`); the wallet's own share never carried one.
+	 * the customer's choice, or the piece they keep was faulty or wrong (`markupBackOnCreditNote`); the wallet's own share
+	 * never carried one.
 	 */
 	private async markupBack(
 		note: CreditNote,
@@ -2331,10 +2373,12 @@ export class ReturnsService {
 			list.reduce((total, p) => total + Math.round(p.amountINR * 100), 0);
 		const paypalPaise = sum(walletPays.filter((p) => p.method === 'gateway' && p.gateway?.id === 'paypal'));
 		const entry = note.returnId ? await this.returns.get(note.returnId) : null;
-		// W10: the return's reason, or the note's own kind (a parcel lost, a price agreed lower, refused at the door).
-		const why = entry?.reason ?? note.kind;
+		// W10: the return's reason, the fault its price adjustment names, or the note's own kind (a parcel lost, a price
+		// agreed lower, refused at the door).
+		const reason = entry?.reason ?? note.fault ?? null;
+		const why = reason ?? note.kind;
 		const percent = paypalPaise ? (order.currencyRecord?.markupPercent ?? 0) : 0;
-		if (!percent || !markupBackOnCreditNote(note.kind, entry?.reason ?? null)) return { paise: 0, percent, why };
+		if (!percent || !markupBackOnCreditNote(note.kind, reason)) return { paise: 0, percent, why };
 		return { paise: markupOn(Math.round((walletPaise * paypalPaise) / sum(walletPays)), percent), percent, why };
 	}
 

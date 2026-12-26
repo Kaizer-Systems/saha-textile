@@ -10,7 +10,7 @@ import { CommissionGateway } from '@core/commission/commission.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { CommissionPage, commissionMoney, cutToNothing, monthEnd } from './commission-page';
+import { CommissionPage, commissionMoney, cutToNothing } from './commission-page';
 
 import type { CommissionStatementRow } from '@saha-textile/contracts';
 
@@ -107,10 +107,9 @@ async function open(options: Options = {}) {
 
 beforeEach(() => h.saved.mockClear());
 
-describe('the money and the month', () => {
-	it('are rupees to the paisa with a minus for what is taken back, and a month’s own last day', () => {
+describe('the money', () => {
+	it('is in rupees to the paisa, with a minus for what is taken back', () => {
 		expect([commissionMoney(1_914.29), commissionMoney(-20)]).toEqual(['₹1,914.29', '−₹20.00']);
-		expect([monthEnd('2026-10'), monthEnd('2028-02')]).toEqual(['2026-10-31', '2028-02-29']);
 	});
 
 	it('know a line a return cut to nothing from one that earned nothing', () => {

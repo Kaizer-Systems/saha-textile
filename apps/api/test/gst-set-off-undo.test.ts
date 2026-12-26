@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { GstSetOffController } from '../src/gst/gst-set-off.controller';
 import { GstSetOffService } from '../src/gst/gst-set-off.service';
+import { dayChecks } from './day-checks';
 
 /**
  * A return's postings undone (NB-01): every entry the return posted is turned round together, the draft loses its
@@ -81,6 +82,7 @@ function build(options: Options = {}) {
 		} as never,
 		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }) } as never,
 		ledger as never,
+		dayChecks({ now: at }),
 	);
 	return { service, ledger, drafts };
 }

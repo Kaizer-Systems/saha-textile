@@ -332,8 +332,9 @@ describe('a box, and an order’s buyer', () => {
 	});
 
 	it('knows the buyer by the customer, else by the account that ordered, else by nothing', () => {
-		expect(cashBuyerOf({ userId: 'usr_1', buyer: { customerId: 'cus_1', mobile: '9000000000' } })).toEqual(
-			buyer({ customerId: 'cus_1', mobile: '9000000000' }),
+		const mobile = { countryCallingCode: '91', number: '9000000000' };
+		expect(cashBuyerOf({ userId: 'usr_1', buyer: { customerId: 'cus_1', mobile } })).toEqual(
+			buyer({ customerId: 'cus_1', mobile }),
 		);
 		expect(cashBuyerOf({ userId: 'usr_1', buyer: { businessId: 'biz_1', gstin: '19AAAAA0000A1Z5' } })).toEqual(
 			buyer({ customerId: 'usr_1', businessId: 'biz_1', gstin: '19AAAAA0000A1Z5' }),

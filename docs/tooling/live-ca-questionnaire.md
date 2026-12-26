@@ -60,8 +60,8 @@ Each picture is four files in `apps/developer-portal/static/img/ca-questions`, m
 
 | File                  | Used by                                  |
 | --------------------- | ---------------------------------------- |
-| `<name>-desktop.webp` | The round page and the card on a desktop |
-| `<name>-tablet.webp`  | The card on a tablet                     |
+| `<name>-desktop.webp` | The round page, and the card's full size |
+| `<name>-tablet.webp`  | The card, which is as narrow as a tablet |
 | `<name>-phone.webp`   | The card on a phone                      |
 | `<name>-word.png`     | The Word form, which can't show WebP     |
 

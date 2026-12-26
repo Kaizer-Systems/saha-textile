@@ -1,8 +1,9 @@
 /**
  * The pictures of the CA questionnaire. Each is four files in the developer portal's static folder, under
- * /img/ca-questions: `<name>-desktop.webp`, which the round page names, `<name>-tablet.webp` and `<name>-phone.webp`,
- * which the live card shows on smaller screens (src/components/CaQuestionnaire/logic.ts), and `<name>-word.png` for the
- * Word form, because Word can't show WebP.
+ * /img/ca-questions: `<name>-desktop.webp`, which the round page names and the live card opens at full size,
+ * `<name>-tablet.webp`, which the card shows because it is as narrow as a tablet, `<name>-phone.webp` for the card on a
+ * phone (src/components/CaQuestionnaire/Pictures.tsx), and `<name>-word.png` for the Word form, because Word can't show
+ * WebP.
  *
  * Copies: the four files of a picture are made together from one original and replaced together.
  */

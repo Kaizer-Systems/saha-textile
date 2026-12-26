@@ -3,7 +3,7 @@ title: Documentation status model
 description: The five page statuses used in the portal.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-26'
 source_of_truth:
     - scripts/validate-developer-portal.mjs
 ---

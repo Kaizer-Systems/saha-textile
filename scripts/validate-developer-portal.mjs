@@ -287,6 +287,12 @@ for (const page of pages) {
 		const target = resolveDocumentationLink(page.route, link);
 		const [targetRoute, targetAnchor] = target.split('#');
 		const targetPage = routeToPage.get(targetRoute);
+		// A picture's link to its full size (the CA rounds) goes to a file the portal serves as it is, not to a page.
+		if (
+			path.extname(targetRoute) &&
+			existsSync(path.join(repositoryRoot, 'apps/developer-portal/static', targetRoute))
+		)
+			continue;
 		if (!targetPage) {
 			failures.push(`${page.repositoryPath} links to missing route ${targetRoute}.`);
 			continue;

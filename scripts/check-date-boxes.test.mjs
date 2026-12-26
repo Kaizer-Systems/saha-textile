@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, describe, test } from 'node:test';
+
+import { ALLOWLIST, dateBoxes, found, run } from './check-date-boxes.mjs';
+
+/** The guard that keeps the browser's own date boxes out: what it takes for one, and how its list only gets shorter. */
+const root = mkdtempSync(join(tmpdir(), 'date-boxes-'));
+after(() => rmSync(root, { recursive: true, force: true }));
+const put = (file, text) => {
+	mkdirSync(dirname(join(root, file)), { recursive: true });
+	writeFileSync(join(root, file), text);
+};
+const lines = (text, file = 'x.html') => dateBoxes(text, file).map(({ line }) => line);
+
+describe('what a date box is', () => {
+	test('every kind the browser has, however its type is written', () => {
+		for (const kind of ['date', 'datetime-local', 'month', 'time', 'week'])
+			assert.deepEqual(lines(`<p></p>\n<input\n\tid="a"\n\ttype="${kind}"\n/>`), [2]);
+		assert.deepEqual(lines(`<input [type]="whole ? 'date' : 'text'">`), [1]);
+		assert.deepEqual(lines(`<input [attr.type]="'time'">`), [1]);
+		assert.deepEqual(lines(`<input (input)="a > b" type=date>`), [1]);
+	});
+
+	test('a text box that takes a date by hand, but not one that only shows it', () => {
+		assert.deepEqual(lines('<input ngbDatepicker #d="ngbDatepicker">'), [1]);
+		assert.deepEqual(lines('<input placeholder="yyyy-mm-dd">\n<input placeholder="DD/MM/YYYY" />'), [1, 2]);
+		assert.deepEqual(lines('<input placeholder="yyyy-mm-dd" readonly (input)="x = read(box.value)">'), [1]);
+		assert.deepEqual(lines('<input placeholder="yyyy-mm-dd" readonly>\n<input ngbDatepicker readonly/>'), []);
+	});
+
+	test('nothing else: another type, another element, a comment', () => {
+		assert.deepEqual(lines('<input type="text"><input type="number"><input type="datetime">'), []);
+		assert.deepEqual(lines('<app-table type="date"></app-table><!-- was <input type="date"> -->'), []);
+		assert.deepEqual(lines('<!-- one\ntwo --><input type="date">'), [2]);
+	});
+
+	test('a template inside a component, and a type given by a script', () => {
+		const text =
+			"@Component({ template: `\n<input type=\"date\">` })\nbox.type = 'month';\nbox.setAttribute('type', 'week');";
+		assert.deepEqual(lines(text, 'x.ts'), [2, 3, 4]);
+		assert.deepEqual(lines("box.type = 'date'", 'x.html'), []);
+	});
+});
+
+describe('the list of files still to do', () => {
+	const apps = ['app/src'];
+	const told = [];
+	const go = (...argv) => {
+		told.length = 0;
+		const say = (text) => told.push(text);
+		return run(argv, { root, apps, log: say, error: say });
+	};
+	const list = () => JSON.parse(readFileSync(join(root, ALLOWLIST), 'utf8')).files;
+
+	test('a box in a listed file passes, one in any other fails, and tests are not read', () => {
+		put('app/src/old.html', '<input type="date">');
+		put('app/src/deep/old.spec.ts', '`<input type="date">`');
+		put('app/src/deep/plain.ts', 'export {};');
+		put(ALLOWLIST, JSON.stringify({ about: 'x', files: ['app/src/old.html'] }));
+		assert.deepEqual([...found(root, apps).keys()], ['app/src/old.html']);
+		assert.equal(go(), 0);
+		assert.match(told[0], /1 files still to do/);
+		put('app/src/deep/new.html', '<input type="time">');
+		assert.equal(go(), 1);
+		assert.match(told[0], /^app\/src\/deep\/new\.html:1: <input type="time">/);
+		assert.equal(go('--list'), 0);
+		assert.equal(told.length, 2);
+		// The list never takes a new one in.
+		assert.equal(go('--write'), 1);
+		assert.deepEqual(list(), ['app/src/old.html']);
+		rmSync(join(root, 'app/src/deep/new.html'));
+	});
+
+	test('a file that is done has to come off, and an empty list says so', () => {
+		put('app/src/old.html', '<app-date-box />');
+		assert.equal(go(), 1);
+		assert.match(told[0], /old\.html is done/);
+		assert.equal(go('--write'), 0);
+		assert.deepEqual(list(), []);
+		assert.equal(told[0], 'check-date-boxes: OK (no date, month or time is typed)');
+	});
+});
+
+test('the repository itself passes', () => {
+	assert.equal(run([], { log: () => undefined }), 0);
+});

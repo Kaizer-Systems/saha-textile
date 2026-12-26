@@ -44,6 +44,7 @@ Each fails `pnpm lint` when its rule is broken. [Commands](./commands.md#reposit
 | `scripts/check-single-copy.mjs`         | `pnpm check:single-copy`, `pnpm report:single-copy`, with `scripts/single-copy-allowlist.json` |
 | `scripts/check-query-fields.mjs`        | `pnpm check:query-fields`, with its allowlist `scripts/query-fields-allowlist.json`            |
 | `scripts/check-refusal-words.mjs`       | `pnpm check:refusal-words`; with `--list`, every refusal read and its word key                 |
+| `scripts/check-date-boxes.mjs`          | `pnpm check:date-boxes`, with `scripts/date-boxes-allowlist.json`; `--list`, every box found   |
 | `scripts/check-infisical-names.mjs`     | `pnpm check:infisical-names`                                                                   |
 
 `scripts/api-controllers.mjs` is the one reader of the API's routes. The route contract check, the route authorization check and the route inventory all find controllers through it: any class under `@Controller` in `apps/api/src`, whatever its file is called.

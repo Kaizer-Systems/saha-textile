@@ -160,6 +160,15 @@ A manual adjustment needs a reason code, and `other` also needs a note. FIFO cos
 
 Every "once per" rule (one invoice per shipment, one refund voucher per payment and the rest) is a unique index listed in `packages/adapters-db-mongo/src/once-per.ts`.
 
+### Partial indexes and the lookups they answer
+
+Many unique keys hold only the documents where the key is a text, such as an order's request key. MongoDB uses a partial index for a query only when it can tell from the query that every match lies in the index. Two rules follow:
+
+- **The filter is `IS_TEXT`** (`packages/adapters-db-mongo/src/models/is-text.ts`), which reads "from the empty text on". A lookup by a text then uses the index. A filter by the type (`$type: 'string'`) holds the same documents, but a plain lookup reads the whole collection past it.
+- **A filter with a second condition is repeated in the query.** A customer's email and phone are unique among the statuses that hold them, so the lookups name those statuses with `$in`. "Not deleted" finds the same customers by reading every one of them.
+
+`test/lookups-use-their-index.persistence.test.ts` fills every collection, sends each lookup through its repository and asks MongoDB how many documents it read. Add a new lookup by a key there.
+
 Sessions expire on their absolute limit. Audit logs, consent events, the stock ledger and the books have no TTL.
 
 ## Mapper boundary

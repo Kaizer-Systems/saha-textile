@@ -446,6 +446,8 @@ describe('catalogue indexes in words (C4)', () => {
 		const partial = (filter: unknown) =>
 			describeIndex({ keys: { code: 1 }, options: { unique: true, partialFilterExpression: filter } }).text;
 		expect(partial({ code: { $type: 'string' } })).toBe('code, when code is set');
+		expect(partial({ code: { $gte: '' } })).toBe('code, when code is set');
+		expect(partial({ total: { $gte: 0 } })).toBe('code, when total matches a condition');
 		expect(partial({ code: { $exists: true } })).toBe('code, when code is set');
 		expect(partial({ code: { $ne: null } })).toBe('code, when code is set');
 		expect(partial({ status: { $in: ['open', 'held'] } })).toBe('code, when status is open or held');

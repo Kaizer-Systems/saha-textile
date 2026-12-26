@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
+import { todayInIndia } from '@saha-textile/core-domain';
 import { Schema } from 'mongoose';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
@@ -262,7 +263,7 @@ describe('the catalogue build', () => {
 			nebula: JSON.parse(readFileSync(join(root, 'docs/_data/instruments/schema-nebula.json'), 'utf8')),
 			sources: await readSources(root),
 		});
-		expect(payload.generatedAt).toBe(new Date().toISOString().slice(0, 10));
+		expect(payload.generatedAt).toBe(todayInIndia());
 		expect(payload.routes.map((route) => Object.keys(route))).toEqual(Array(4).fill(['method', 'path']));
 		expect(payload.counts.linkedRoutes).toBe(0);
 	});

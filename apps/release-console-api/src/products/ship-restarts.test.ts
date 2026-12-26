@@ -1,3 +1,4 @@
+import { indiaDay } from '@saha-textile/release-console-contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { approvalsScreen, calendarScreen, madeByRestart, rollbackScreen } from './ship.js';
@@ -10,7 +11,7 @@ import type { ProductCtx } from './kit.js';
  */
 const NOW = Date.now();
 const iso = (ms: number) => new Date(ms).toISOString();
-const DAY = iso(NOW).slice(0, 10);
+const DAY = indiaDay(NOW);
 const LIVE = 'aaa1111111111111111111111111111111111111';
 const HEAD = 'bbb2222222222222222222222222222222222222';
 const restartRun = {

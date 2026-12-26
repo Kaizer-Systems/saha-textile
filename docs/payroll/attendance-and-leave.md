@@ -258,7 +258,7 @@ A kept type's leave left on a day is worked out, never stored (`leaveLeft`):
 
 **Days worked.** A type credited per days worked, and a type that waits for a number of days worked, count the person's days from the attendance: a day marked present is one, a half day is half; leave, holidays, weekly offs and absences are none. The count starts on the first day the attendance holds for the person. The days of the leave year before that day, and every day of a person for whom no attendance is kept, are counted by the calendar: six days worked of every seven. An opening balance was worked out by the calendar up to its day, so with one the count starts on the day after it, and the credit added since is what the attendance earned.
 
-Leave taken is the person's set days of the type (a whole day 1, a half day 0.5), plus leave the month locks took for penalties, less compensatory days off credited on extra working days. Leave asked for and still waiting is counted apart as **Waiting**; what may still be asked is what is left less what waits.
+Leave taken is the person's set days of the type (a whole day 1, a half day 0.5), plus leave the month locks took for penalties, less compensatory days off credited on extra working days. A month's penalties and days off earned count on the month's last day, so they stand in the one leave year that holds it, also for a type whose year starts on the joining day. Leave asked for and still waiting is counted apart as **Waiting**; what may still be asked is what is left less what waits.
 
 ### Opening leave
 

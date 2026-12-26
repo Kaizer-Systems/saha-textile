@@ -30,6 +30,7 @@ function harness(
 		noNumber?: boolean;
 		open?: unknown[];
 		cash?: unknown;
+		dates?: unknown;
 	} = {},
 ) {
 	const posted: unknown[][] = [];
@@ -68,6 +69,7 @@ function harness(
 		(options.methods ?? null) as never,
 		(options.tds ?? null) as never,
 		(options.cash ?? null) as never,
+		(options.dates ?? null) as never,
 	);
 	return { svc, settled, receipts, posted, openings };
 }
@@ -149,6 +151,15 @@ describe('receipts on a business account (bz06)', () => {
 				{ mayPostWhenClosed: undefined, bookOn: undefined },
 			],
 		]);
+	});
+
+	it('gives the books how late the day was keyed, judged as for anybody when the person has no rights of their own', async () => {
+		const late = { date: '2026-11-20', keyedLate: 2, kind: 'money' };
+		const check = vi.fn(async () => late);
+		const { svc, posted } = harness({ dates: { check } });
+		await svc.record('biz_1', receipt() as never, { id: 'adm_1', name: null });
+		expect(check).toHaveBeenCalledExactlyOnceWith('businessReceipt.receivedOn', '2026-11-20', { person: null });
+		expect(posted[0]?.[4]).toMatchObject({ stamp: late });
 	});
 });
 

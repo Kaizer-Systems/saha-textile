@@ -682,8 +682,8 @@ describe('placing the order', () => {
 		const how = { keepCustomerPayment: true, mayPostWhenClosed: true };
 		expect(h.books.paymentReceived.mock.calls.map((call) => (call as unknown[])[4])).toEqual([
 			{ ...how, bookOn: '2026-11-18' },
-			// The wallet's own entry is of today.
-			{ ...how, bookOn: null },
+			// The wallet's own entry is of today, and so never keyed late.
+			{ ...how, bookOn: null, stamp: null },
 		]);
 	});
 

@@ -396,7 +396,7 @@ describe('Payroll › Increments (SR3)', () => {
 			throwError(() => ({ error: { message: 'increment_rating_twice' } })),
 		);
 		await page.savePlan();
-		expect(notifier.showError).toHaveBeenCalledWith('A rating can have one band only.');
+		expect(notifier.showError).toHaveBeenCalledWith('Each rating can have one band.');
 	});
 
 	it('opens a person’s own Revise pay from their row', async () => {

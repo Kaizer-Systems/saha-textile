@@ -572,7 +572,8 @@ export type SignedFileProblem =
 export interface SignedEInvoice {
 	irn: string;
 	ackNo: string;
-	ackDate: string;
+	/** Null when the file gives no time that can be read. */
+	ackDate: string | null;
 	signedQr: string;
 	signedInvoice: string | null;
 	ewb: { number: string; generatedAt: string | null; validUntil: string | null } | null;
@@ -626,10 +627,7 @@ export function readSignedEInvoiceFile(
 			value: {
 				irn: irn.toLowerCase(),
 				ackNo: pick(c, 'AckNo', 'ackNo') ?? '',
-				ackDate:
-					fromGovDateTime(pick(c, 'AckDt', 'ackDt')) ??
-					fromGovDateTime(qr?.IrnDt) ??
-					new Date(0).toISOString(),
+				ackDate: fromGovDateTime(pick(c, 'AckDt', 'ackDt')) ?? fromGovDateTime(qr?.IrnDt),
 				signedQr,
 				signedInvoice: pick(c, 'SignedInvoice', 'signedInvoice'),
 				ewb: ewbNo

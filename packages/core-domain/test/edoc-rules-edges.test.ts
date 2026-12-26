@@ -384,7 +384,7 @@ describe('signed QR codes and the portal’s e-invoice file', () => {
 		const bare = readSignedEInvoiceFile(JSON.stringify({ Irn: IRN, SignedQRCode: 'not.a-jws.x' }), sale());
 		expect(bare).toMatchObject({
 			ok: true,
-			value: { ackNo: '', ackDate: new Date(0).toISOString(), ewb: null, signedInvoice: null },
+			value: { ackNo: '', ackDate: null, ewb: null, signedInvoice: null },
 		});
 	});
 

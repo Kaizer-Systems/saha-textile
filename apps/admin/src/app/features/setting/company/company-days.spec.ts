@@ -5,7 +5,7 @@ import { provideRouter } from '@angular/router';
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { CompanyProfile } from '@saha-textile/contracts';
 import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query-experimental';
-import { of, throwError } from 'rxjs';
+import { NEVER, of, throwError } from 'rxjs';
 import { expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
@@ -46,11 +46,15 @@ const STARTED: BooksStartState = {
 
 async function open(
 	saved: Record<string, unknown>,
-	how: { administrator?: boolean; limits?: Partial<DateBoundsView>; error?: unknown } = {},
+	how: { administrator?: boolean; limits?: Partial<DateBoundsView>; error?: unknown; reading?: boolean } = {},
 ) {
 	const profile = CompanyProfile.parse({ ...saved, updatedAt: '2026-12-01T00:00:00.000Z' });
 	const save = vi.fn((_write: unknown) => (how.error ? throwError(() => how.error) : of(profile)));
-	const gateway = { profile: () => of(profile), booksStart: () => of(STARTED), saveProfile: save };
+	const gateway = {
+		profile: () => (how.reading ? NEVER : of(profile)),
+		booksStart: () => of(STARTED),
+		saveProfile: save,
+	};
 	const opens = { charts: [], taxRules: [], reports: [], locked: 0, booksSetUp: true };
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	const rights = { permissions: signal(['company.edit']), administrator: signal(!!how.administrator) };
@@ -107,6 +111,14 @@ it('shows the saved days, and one written into the page changes nothing', async 
 	await shown();
 	await page.save();
 	expect(save.mock.lastCall?.[0]).toMatchObject({ booksStartOn: '2026-04-01', deedFrom: '2026-04-01' });
+});
+
+it('knows no director’s saved day before the company is read, and each one’s after', async () => {
+	expect((await open(COMPANY, { reading: true })).page.savedSince().size).toBe(0);
+	expect([...(await open(COMPANY)).page.savedSince()]).toEqual([
+		['dir_a', '2020-06-01'],
+		['dir_b', '2020-06-01'],
+	]);
 });
 
 it('starts the books no later than their first entry, and earlier only for an Administrator', async () => {

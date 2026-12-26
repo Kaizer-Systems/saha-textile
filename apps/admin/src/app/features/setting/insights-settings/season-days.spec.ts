@@ -3,7 +3,7 @@ import { provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query-experimental';
-import { of } from 'rxjs';
+import { NEVER, of } from 'rxjs';
 import { expect, it, vi } from 'vitest';
 
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
@@ -32,7 +32,7 @@ const SETTINGS: InsightSettings = {
 	updatedBy: null,
 };
 
-async function open() {
+async function open(settings$: unknown = null) {
 	const save = vi.fn((sent: Partial<InsightSettings>) => of({ ...SETTINGS, ...sent }));
 	const access = { tabs: ['overview'], attributes: [], settings: SETTINGS };
 	const notifier = { showError: vi.fn(), showSuccess: vi.fn() };
@@ -49,7 +49,7 @@ async function open() {
 			provideRouter([]),
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			dayLimits(TODAY, { last: { on: '2027-12-26', why: 'beyond_horizon' } }).provider,
-			{ provide: InsightsGateway, useValue: { access: () => of(access), saveSettings: save } },
+			{ provide: InsightsGateway, useValue: { access: () => settings$ ?? of(access), saveSettings: save } },
 			{ provide: AdminRolesGateway, useValue: { list: () => of({ items: [] }) } },
 			{ provide: ActiveLanguages, useValue: { list: () => ['en', 'bn'], isDraft: () => false } },
 			{ provide: NotificationService, useValue: notifier },
@@ -89,6 +89,13 @@ it('shows each season’s days, and what is written into the page isn’t taken'
 	await shown();
 	await page.save();
 	expect(save.mock.lastCall?.[0]).toMatchObject({ seasons: SETTINGS.seasons });
+});
+
+it('has no season to check before the settings are read', async () => {
+	const { page, save, at } = await open(NEVER);
+	expect([page.longest(), page.daysReady(), at('ins_season_from_0')]).toEqual([[], true, null]);
+	await page.save();
+	expect(save).not.toHaveBeenCalled();
 });
 
 it('puts in today for a new season, as the API knows it, and keeps the end after the start', async () => {

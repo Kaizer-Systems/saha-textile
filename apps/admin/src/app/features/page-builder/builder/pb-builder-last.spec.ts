@@ -122,6 +122,15 @@ describe('the page builder: the last cases', () => {
 		expect(c.outline()).toEqual([{ type: 'banner_arrangement', arrangement: 'hero_main_side' }]);
 	});
 
+	it('sets the chosen section beside the one the draft has saved, and a new one beside nothing', async () => {
+		const { c } = setup();
+		await settle();
+		c.selectedId.set('s2');
+		expect(c.savedSection()).toMatchObject({ id: 's2', type: 'newsletter' });
+		c.selectedId.set('s_new');
+		expect(c.savedSection()).toBeNull();
+	});
+
 	it('closing Add section, History or Go Live without an answer changes nothing', async () => {
 		const { c, modals, instance, gateway, router } = setup();
 		await settle();

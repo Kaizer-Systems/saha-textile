@@ -50,7 +50,7 @@ Every list is one table on the shared admin table, read from the posted document
 - **Order**: newest day first. Papers of one day stand by their number, the last one first, with drafts, which have no number, above them.
 - **Search** on the server, in each tab's own fields: number, party, order number, reference or narration.
 - **Totals** for the period under the table.
-- **Picks bar**: tick rows, then **Print** (one PDF of at most 50 picked documents, each from a new page, in the order picked, on its own document's format and with its own location's details as issued; on the Debit notes tab an extra charge prints as a supplementary invoice) or **Export** (CSV of the picked rows). Drafts and documents with no print are left out of the PDF.
+- **Picks bar**: tick rows, then **Print** (one PDF of at most 50 picked documents, each from a new page, in the order picked, on its own document's format and with its own location's details as issued; on the Debit notes tab an extra charge prints as a supplementary invoice, and on both notes tabs a commercial note as a commercial note) or **Export** (CSV of the picked rows). Drafts and documents with no print are left out of the PDF.
 - The **Export** menu at the top exports every row of the chip, period and search as CSV, Excel or PDF.
 - Row icons open the document and print it; a draft voucher opens in the voucher form.
 
@@ -75,6 +75,8 @@ A stock adjustment's value at cost and the input tax it reversed show only to pe
 A last tab, **Before the books** (`/accounts/vouchers/before-books`), is there while an entry dated before the books start still stands ([General ledger](./general-ledger.md#entries-dated-before-the-books-start)). Beside it, **Days to put right** (`/accounts/vouchers/days-to-put-right`) is there while an entry saved on a day the date rules refuse is neither undone nor signed off ([General ledger](./general-ledger.md#days-to-put-right)).
 
 Draft vouchers (journal, receipt, payment, contra) show in their kind's tab with the status Draft and no number. A voucher that was edited shows once, at its latest version ([General ledger](./general-ledger.md)).
+
+On the Credit notes and Debit notes tabs a [commercial note](./returns-and-credit-notes.md#a-credit-note-after-the-gst-deadline) says "Commercial: GST not reduced" under its number, and the period's line of tax taken back leaves it out.
 
 ### Day book
 

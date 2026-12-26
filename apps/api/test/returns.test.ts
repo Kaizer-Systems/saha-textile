@@ -91,6 +91,7 @@ interface Options {
 	invoices?: TaxInvoice[];
 	noVariant?: boolean;
 	locks?: unknown[];
+	/** GST returns filed; the tests push to it for one filed meanwhile. */
 	filings?: unknown[];
 	windowDays?: number;
 	noOrder?: boolean;
@@ -105,8 +106,8 @@ interface Options {
 	markupPercent?: number;
 	/** Wallet brief W24: what the business account owes on unpaid invoices (no set-off service when left out). */
 	owed?: number;
-	/** RS-GST's entries; null: no template service (the limit is then unknown). */
-	law?: null;
+	/** RS-GST's entries; null: no template service (the limit is then unknown); `inForce` false: its entries are gone. */
+	law?: null | { inForce: boolean };
 	/** The credit note store is down (A-37: an insert error that is not a duplicate is passed on). */
 	insertFails?: boolean;
 	/** Order to Invoice brief, picture 17: the order's stock-out notes (no note store when left out). */
@@ -120,6 +121,8 @@ interface Options {
 	/** Stock refuses the pieces, or cannot be written. */
 	moveFails?: Error;
 }
+
+const SERIES = { creditNote: 'CN', debitNote: 'DN', commercialCreditNote: 'CC', commercialDebitNote: 'CD' };
 
 function setup(options: Options = {}) {
 	const invoices = options.invoices ?? [invoice()];
@@ -140,6 +143,10 @@ function setup(options: Options = {}) {
 	const entries: { kind: string; amountINR: number; documentNumber: string | null; by: string }[] = [];
 	const audit: string[] = [];
 	const walletMoves: unknown[] = [];
+	/** What was numbered, and in whose series: a GST registration's, or the company's own (no registration). */
+	const numbered: { type: string; gstRegistrationId?: string }[] = [];
+	/** The ledgers asked for at first use, by role. */
+	const ensured: string[] = [];
 	const logged: { action: string; entityType: string; diffs: unknown[]; metadata: Record<string, unknown> }[] = [];
 	let n = 0;
 	const answer = async (input: unknown) => {
@@ -289,12 +296,18 @@ function setup(options: Options = {}) {
 		{ append: async (row: (typeof logged)[number]) => (audit.push(row.action), void logged.push(row)) } as never,
 		{ withTransaction: async <T>(work: (context: never) => Promise<T>) => work({} as never) } as never,
 		{
-			issue: async (type: string) => `${type === 'creditNote' ? 'CN' : 'DN'}/26-27/00000${++n}`,
+			issue: async (type: keyof typeof SERIES, on: { gstRegistrationId?: string }) => (
+				numbered.push({ type, ...(on.gstRegistrationId ? { gstRegistrationId: on.gstRegistrationId } : {}) }),
+				`${SERIES[type]}/26-27/00000${++n}`
+			),
 			childNumber: async (_kind: string, orderNumber: string, i: number) => `${orderNumber}/R${i}`,
 		} as never,
 		{
 			post: async (request: (typeof posted)[number]) => (posted.push(request), { id: `jv_${posted.length}` }),
-			ensureRoleLedger: async (role: string) => (role === 'paypal_markup_refunded' ? 'led_markup' : 'led_wallet'),
+			ensureRoleLedger: async (role: string) => (
+				ensured.push(role),
+				role === 'paypal_markup_refunded' ? 'led_markup' : 'led_wallet'
+			),
 			isSuperAdmin: async (principal?: { userId: string }) => principal?.userId === 'adm_super',
 			chart: async () => ({
 				ledgers: [
@@ -336,7 +349,10 @@ function setup(options: Options = {}) {
 		// The s.34(2) limit from RS-GST (owner lock 12 Dec 2026).
 		options.law === null
 			? null
-			: ({ ruleSetEntries: async () => [...GST_LAW.entries, ...LAW_YEARS.entries] } as never),
+			: ({
+					ruleSetEntries: async () =>
+						options.law?.inForce === false ? [] : [...GST_LAW.entries, ...LAW_YEARS.entries],
+				} as never),
 		undefined,
 		options.stockOutNotes ? ({ forOrder: async () => options.stockOutNotes } as never) : null,
 	);
@@ -360,6 +376,8 @@ function setup(options: Options = {}) {
 		setOffs,
 		asked,
 		released,
+		numbered,
+		ensured,
 	};
 }
 
@@ -1397,6 +1415,180 @@ describe('undoing an issued credit note (B8, B9)', () => {
 			'cancelled',
 		);
 		expect(made.consumed).toHaveLength(before);
+	});
+});
+
+/**
+ * Date rules, QG (developer, 26 Dec 2026): the invoice is of 18 November 2026, so a note on it lowers GST until 30
+ * November 2027. One issued from 1 December 2027 on is a commercial credit note: the same money and the same goods, its
+ * own series, and no GST moved.
+ */
+describe('a credit note after the last day to lower GST: a commercial one', () => {
+	const LAST_DAY = new Date('2027-11-30T18:00:00.000Z'); // 11:30 at night in India
+	const DAY_AFTER = new Date('2027-11-30T18:45:00.000Z'); // a quarter past midnight on 1 December
+	const superAdmin = { userId: 'adm_super', permissions: [] } as never;
+	const rows = (posted: { lines: unknown[] } | undefined) =>
+		(posted?.lines ?? []).map((line) => {
+			const { ledger, debitPaise, creditPaise } = line as {
+				ledger: { role: string };
+				debitPaise?: number;
+				creditPaise?: number;
+			};
+			return [ledger.role, (debitPaise ?? 0) - (creditPaise ?? 0)];
+		});
+
+	it('is a GST note until midnight in India and a commercial one after, in the company’s own series', async () => {
+		const inTime = setup();
+		const before = await checkedDraft(inTime);
+		expect(before.draft.commercial).toBe(false);
+		expect(await inTime.service.issue(before.draft.id, 0, 'adm_1', LAST_DAY)).toMatchObject({
+			number: 'CN/26-27/000001',
+			date: '2027-11-30',
+			commercial: false,
+		});
+		expect(inTime.numbered).toEqual([{ type: 'creditNote', gstRegistrationId: 'reg_wb' }]);
+		expect(inTime.ensured).toEqual([]);
+
+		const made = setup();
+		const { asked, draft } = await checkedDraft(made);
+		const issued = await made.service.issue(draft.id, 0, 'adm_1', DAY_AFTER);
+		expect(issued).toMatchObject({
+			number: 'CC/26-27/000001',
+			date: '2027-12-01',
+			commercial: true,
+			deadline: '2027-11-30',
+			totalINR: 4_680,
+			refund: { status: 'due' },
+		});
+		expect(made.numbered).toEqual([{ type: 'commercialCreditNote' }]);
+		expect(made.ensured).toEqual(['gst_borne_on_credit_notes']);
+		// One of two sarees invoiced at 8,914.29 + 222.85 + 222.86 = ₹9,360. Its half: 4,457.15 (from .145, half up) +
+		// 111.43 (from .425) + 111.43 = 4,680.01, so 0.01 of rounding comes off. The GST inside it is the shop's cost.
+		const posted = rows(made.posted[0]);
+		expect(posted).toEqual([
+			['sales_returns', 445_715],
+			['gst_borne_on_credit_notes', 22_286],
+			['debtors_control', -468_000],
+			['rounding_off', -1],
+			['stock_in_hand', 312_000],
+			['cost_of_goods_sold', -312_000],
+		]);
+		expect(posted.reduce((sum, [, paise]) => sum + (paise as number), 0)).toBe(0);
+		// The goods come back and the return moves on just as with a GST note.
+		expect(made.moves).toEqual([
+			expect.objectContaining({ quantityDelta: 1, reasonCode: 'restock', on: '2027-12-01' }),
+		]);
+		expect(made.returns.find((r) => r.id === asked.id)?.status).toBe('credit_note');
+		expect(made.logged.at(-1)?.metadata).toMatchObject({ outputTaxINR: 0, gstBorneINR: 222.86 });
+	});
+
+	it('says what a draft would be today, and never issues a kind the person has not seen', async () => {
+		const made = setup();
+		const { draft } = await checkedDraft(made);
+		expect(await made.service.creditNoteView(draft.id, LAST_DAY)).toMatchObject({ commercial: false });
+		expect(await made.service.creditNoteView(draft.id, DAY_AFTER)).toMatchObject({ commercial: true });
+		// The page was opened on the last day and Issue pressed after midnight: said, and nothing done.
+		await expect(made.service.issue(draft.id, 0, 'adm_1', DAY_AFTER, false)).rejects.toThrow(
+			'credit_note_kind_changed',
+		);
+		expect([made.numbered, made.posted, made.moves]).toEqual([[], [], []]);
+		expect(await made.service.issue(draft.id, 0, 'adm_1', DAY_AFTER, true)).toMatchObject({ commercial: true });
+		// Issued, it stays what it was issued as, whatever day its page is opened.
+		expect(await made.service.creditNoteView(draft.id, LAST_DAY)).toMatchObject({
+			status: 'issued',
+			commercial: true,
+		});
+	});
+
+	it('hears of an annual return filed since the draft was written, which ends the time earlier', async () => {
+		const filings: unknown[] = [];
+		const made = setup({ filings });
+		const { draft } = await checkedDraft(made);
+		filings.push({ gstRegistrationId: 'reg_wb', returnType: 'GSTR-9', month: '2027-03', filedOn: '2027-09-01' });
+		const late = new Date('2027-09-02T05:00:00.000Z');
+		expect(await made.service.issue(draft.id, 0, 'adm_1', late)).toMatchObject({
+			commercial: true,
+			deadline: '2027-09-01',
+		});
+	});
+
+	it('covers a price agreed lower, pieces not sent and a parcel that came back or was lost', async () => {
+		const made = setup();
+		const price = await made.service.priceAdjustment(
+			'ord_1',
+			{ lines: [{ lineId: 'b', lowerByINR: 525 }], reason: 'Agreed late', refundTo: 'original_payment' },
+			'adm_1',
+			DAY_AFTER,
+		);
+		expect(price).toMatchObject({ commercial: true, totalINR: 525 });
+		await made.service.issue(price.id, 0, 'adm_1', DAY_AFTER);
+		// ₹525 agreed lower: ₹500 off the sale, and the ₹25 of GST in it borne by the shop.
+		expect(rows(made.posted[0])).toEqual([
+			['sales_returns', 50_000],
+			['gst_borne_on_credit_notes', 2_500],
+			['debtors_control', -52_500],
+		]);
+		const back = await setup({ delivered: null }).service.undelivered('ord_1', 'shp_1', 'adm_1', DAY_AFTER);
+		expect(back).toMatchObject({ kind: 'undelivered', commercial: true });
+		const lost = await setup({ delivered: null }).service.lostInTransit(
+			'ord_1',
+			'shp_1',
+			{ cause: 'lost', outcome: 'write_off', note: '' },
+			'adm_1',
+			DAY_AFTER,
+		);
+		expect(lost).toMatchObject({ kind: 'lost_in_transit', commercial: true });
+	});
+
+	it('is undone by a commercial debit note, or its cancelling, each its exact opposite', async () => {
+		const undone = setup();
+		const first = await checkedDraft(undone);
+		await undone.service.issue(first.draft.id, 0, 'adm_1', DAY_AFTER);
+		const debit = await undone.service.debitNote(
+			first.draft.id,
+			{ reason: 'Sent back by mistake' },
+			'adm_1',
+			DAY_AFTER,
+		);
+		expect(debit).toMatchObject({ number: 'CD/26-27/000002', commercial: true, totalINR: 4_680 });
+		expect(undone.numbered.at(-1)).toEqual({ type: 'commercialDebitNote' });
+		const opposite = rows(undone.posted[0]).map(([role, paise]) => [role, -(paise as number)]);
+		expect(rows(undone.posted[1])).toEqual(opposite);
+		const papers = (await undone.service.view('ord_1', '2027-12-01')).documents;
+		expect(papers.filter((d) => d.commercial).map((d) => d.number)).toEqual(['CC/26-27/000001', 'CD/26-27/000002']);
+
+		const cancelled = setup();
+		const second = await checkedDraft(cancelled);
+		await cancelled.service.issue(second.draft.id, 0, 'adm_1', DAY_AFTER);
+		await cancelled.service.cancel(second.draft.id, { reason: 'Sent back by mistake' }, superAdmin, DAY_AFTER);
+		expect(rows(cancelled.posted[1])).toEqual(rows(cancelled.posted[0]).map(([r, p]) => [r, -(p as number)]));
+	});
+
+	it('is told on the order’s card from the day after, and a draft is not named by it', async () => {
+		const made = setup();
+		await checkedDraft(made);
+		expect(await made.service.view('ord_1', '2027-11-30')).toMatchObject({ deadlinePassed: false });
+		const view = await made.service.view('ord_1', '2027-12-01');
+		expect(view).toMatchObject({ deadline: '2027-11-30', deadlinePassed: true });
+		expect(view.documents.some((d) => d.commercial)).toBe(false);
+		expect(await setup({ invoices: [] }).service.view('ord_1', '2027-12-01')).toMatchObject({
+			deadlinePassed: false,
+		});
+	});
+
+	it('keeps the draft’s own last day when the rules no longer give one', async () => {
+		const law = { inForce: true };
+		const made = setup({ law });
+		const { draft } = await checkedDraft(made);
+		law.inForce = false;
+		expect(await made.service.creditNoteView(draft.id, LAST_DAY)).toMatchObject({
+			deadline: '2027-11-30',
+			commercial: false,
+		});
+		expect(await made.service.issue(draft.id, 0, 'adm_1', DAY_AFTER)).toMatchObject({
+			deadline: '2027-11-30',
+			commercial: true,
+		});
 	});
 });
 

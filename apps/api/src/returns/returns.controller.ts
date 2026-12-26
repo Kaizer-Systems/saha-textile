@@ -24,7 +24,13 @@ import { datePersonOf } from '../date-rules/date-person';
 import { mayPostWhenClosed } from '../ledger/may-post';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { creditNoteData, debitNoteData, debitNoteFormat, returnNoteData } from '../documents/credit-note-print';
+import {
+	creditNoteData,
+	creditNoteFormat,
+	debitNoteData,
+	debitNoteFormat,
+	returnNoteData,
+} from '../documents/credit-note-print';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { EditLogService } from '../ledger/edit-log';
 import { API_TAGS } from '../openapi-tags';
@@ -213,7 +219,8 @@ export class CreditNotesController {
 		@Res() reply: FastifyReply,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		const note = await this.returns.creditNote(id);
+		// As its page shows it: a draft's kind is the one it would have today (date rules, QG).
+		const note = await this.returns.creditNoteView(id);
 		const seller = await this.formats.sellerOf({
 			doc: 'creditNote',
 			id: note.id,
@@ -222,7 +229,7 @@ export class CreditNotesController {
 			issuedAt: note.createdAt,
 		});
 		const data = creditNoteData(note, seller);
-		const pdf = await this.formats.renderActive('creditNote', data);
+		const pdf = await this.formats.renderActive(creditNoteFormat(note), data);
 		await this.returns.printed('creditNote', id, principal?.userId ?? null);
 		await this.sendPdf(reply, pdf, data.number);
 	}
@@ -260,7 +267,7 @@ export class CreditNotesController {
 			issuedAt: note.createdAt,
 		});
 		const data = debitNoteData(note, seller);
-		// An extra charge prints on the Supplementary invoice format (picture 24), every other note on the Debit note one.
+		// An extra charge prints as a supplementary invoice (picture 24), one undoing a commercial note as a commercial note.
 		await this.sendPdf(reply, await this.formats.renderActive(debitNoteFormat(note), data), data.number);
 	}
 
@@ -330,7 +337,7 @@ export class CreditNotesController {
 		@Body(new ZodValidationPipe(CreditNoteIssue)) body: CreditNoteIssue,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.returns.issue(id, body.version, principal?.userId ?? null);
+		return this.returns.issue(id, body.version, principal?.userId ?? null, new Date(), body.commercial);
 	}
 
 	@AtPlace('creditNote', 'see')

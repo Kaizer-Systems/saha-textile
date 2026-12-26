@@ -88,6 +88,9 @@ export const PAPER_KINDS = {
 	stockOutNote: { kind: 'ordinary', date: 'own' },
 	moneyReceipt: { kind: 'ordinary', date: 'issued' },
 	supplierPayment: { kind: 'ordinary', date: 'issued' },
+	// Not a credit or debit note under section 34 (QG): counted for the company and listed in no return.
+	commercialCreditNote: { kind: 'ordinary', date: 'own' },
+	commercialDebitNote: { kind: 'ordinary', date: 'own' },
 } as const satisfies Record<NumberedDocumentType, { kind: PaperKind; date: PaperDate }>;
 
 /** The document types that are GST papers, as a type: the allocator's call asks each for its GST registration. */

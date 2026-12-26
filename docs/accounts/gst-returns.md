@@ -63,7 +63,8 @@ B2CS, notes, HSN summary, documents issued). Exports carrying IGST are reported 
 `EXPWP`); exports under a LUT without IGST as `WOPAY`. An export invoice made while export is on carries its port
 code, shipping bill number and date in table 6A (`sbpcode`, `sbnum`, `sbdt`), read from the parcel it went with; an
 export without them is reported without them. A credit note cancelled outright is left out of every table but table
-13, where it counts as cancelled.
+13, where it counts as cancelled. A [commercial credit note](./returns-and-credit-notes.md#a-credit-note-after-the-gst-deadline),
+issued after the last day it could lower GST, is in none of them, and neither is the debit note undoing one.
 
 **Table 13 (documents issued)** is read from the register of issued numbers (`issuedNumbers`), not from each
 document's own collection. For the GSTIN and the period it lists, per row of the table and per series and year, the
@@ -93,7 +94,8 @@ paper's document type in `code`, the row in `tableRow`), read by the paper's own
 | 8   | Refund vouchers                                        | Refund voucher (`RF`)                                                               |
 | 12  | Delivery challans, other than by way of supply         | Delivery challan of a parcel, a stock transfer or a purchase return (`DC`)          |
 
-Money receipts (`MR`), supplier payments (`SP`) and purchase return notes (`PR`) are not GST papers and have no row.
+Money receipts (`MR`), supplier payments (`SP`), purchase return notes (`PR`) and commercial credit and debit notes
+(`CC`, `CD`) are not GST papers and have no row.
 A change of row is a new entry in the rule set. A voucher whose number sits in the register under the company, with
 no registration, is listed under the registration kept on its own record, else under the home registration.
 

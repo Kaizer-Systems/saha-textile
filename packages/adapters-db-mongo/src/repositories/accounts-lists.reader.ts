@@ -395,6 +395,8 @@ const SOURCES: readonly Source[] = [
 					orderNumber: text(doc['orderNumber']),
 					orderId: text(doc['orderId']),
 					taxableINR: num(doc['taxableINR']),
+					// Date rules, QG: a commercial note reduces no GST, and its row says so.
+					commercial: doc['commercial'] ? 'yes' : null,
 				},
 			};
 		},
@@ -420,7 +422,11 @@ const SOURCES: readonly Source[] = [
 			moneyInINR: num(doc['totalINR']),
 			by: text(doc['createdBy']),
 			status: 'issued',
-			extra: { orderNumber: text(doc['orderNumber']), invoiceNumber: text(doc['invoiceNumber']) },
+			extra: {
+				orderNumber: text(doc['orderNumber']),
+				invoiceNumber: text(doc['invoiceNumber']),
+				commercial: doc['commercial'] ? 'yes' : null,
+			},
 		}),
 	},
 	{
@@ -781,7 +787,7 @@ export class MongoAccountsListsReader implements AccountsListsReader {
 		return Object.fromEntries(entries);
 	}
 
-	/** A1's line: what was issued in the period, its tax reversed, and how many. */
+	/** A1's line: what was issued in the period, its tax reversed (none by a commercial note), and how many. */
 	private async creditNoteTotals(query: AccountsListQuery): Promise<Record<string, number>> {
 		const [sum] = await (CreditNoteModel as unknown as ReadModel).collection
 			.aggregate<{ taxableINR: number; taxINR: number; count: number }>([
@@ -790,7 +796,15 @@ export class MongoAccountsListsReader implements AccountsListsReader {
 					$group: {
 						_id: null,
 						taxableINR: { $sum: '$taxableINR' },
-						taxINR: { $sum: { $add: ['$cgstINR', '$sgstINR', '$igstINR'] } },
+						taxINR: {
+							$sum: {
+								$cond: [
+									{ $eq: ['$commercial', true] },
+									0,
+									{ $add: ['$cgstINR', '$sgstINR', '$igstINR'] },
+								],
+							},
+						},
 						count: { $sum: 1 },
 					},
 				},

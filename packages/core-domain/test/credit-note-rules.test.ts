@@ -2,6 +2,7 @@ import type { TaxInvoiceLine } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
+	CREDIT_NOTE_GST_BORNE,
 	creditLinesFor,
 	creditNoteCancelAllowed,
 	creditNotePosting,
@@ -10,6 +11,8 @@ import {
 	deliveryBackLine,
 	debitNotePosting,
 	inputTaxHalves,
+	isCommercialNote,
+	noteGstINR,
 	inputTaxReversalPosting,
 	keepsPieces,
 	keptPieceLines,
@@ -30,6 +33,9 @@ import {
 	returnTaken,
 	returnWindow,
 } from '../src/invoicing/credit-note-rules';
+import { missingRoles } from '../src/ledger/roles';
+import { PAPER_KINDS } from '../src/orders/numbering';
+import { FIRST_USE_ROLES } from '../src/templates/first-use-roles';
 
 const line = (patch: Partial<TaxInvoiceLine> = {}): TaxInvoiceLine => ({
 	lineId: 'a',
@@ -229,18 +235,16 @@ describe('what a credit note may give back', () => {
 		creditedINR: 0,
 		creditedPieces: new Map<string, number>(),
 		kind: 'goods_returned' as const,
-		deadline: '2027-11-30',
-		today: '2026-11-25',
 	};
 	const goods = (quantity: number, totalINR: number) => ({ lineId: 'a', quantity, totalINR, delivery: false });
 
-	it('accepts pieces and money still left on the invoice before the deadline', () => {
+	it('accepts pieces and money still left on the invoice', () => {
 		expect(creditNoteProblems({ ...base, lines: [goods(1, 4_680), { ...goods(1, 0), delivery: true }] })).toEqual(
 			[],
 		);
 	});
 
-	it('refuses nothing to give back, more than invoiced, more pieces than left, and after the deadline', () => {
+	it('refuses nothing to give back, more than invoiced, and more pieces than left', () => {
 		expect(creditNoteProblems({ ...base, lines: [{ ...goods(1, 0), delivery: true }] })).toEqual([
 			'nothing_to_credit',
 		]);
@@ -250,9 +254,8 @@ describe('what a credit note may give back', () => {
 				lines: [goods(2, 9_360)],
 				creditedINR: 9_360,
 				creditedPieces: new Map([['a', 2]]),
-				today: '2027-12-01',
 			}),
-		).toEqual(['more_than_invoiced', 'past_deadline', 'too_many_pieces']);
+		).toEqual(['more_than_invoiced', 'too_many_pieces']);
 		expect(
 			creditNoteProblems({ ...base, lines: [{ lineId: 'gone', quantity: 1, totalINR: 1, delivery: false }] }),
 		).toEqual(['too_many_pieces']);
@@ -293,7 +296,7 @@ describe('postings (posting rules)', () => {
 	};
 
 	it('takes the sale back, credits the customer and returns restocked pieces to stock at cost', () => {
-		const rows = creditNotePosting({ totals, restockCostINR: 3_120 });
+		const rows = creditNotePosting({ totals, restockCostINR: 3_120, commercial: false });
 		expect(rows).toEqual([
 			{ role: 'sales_returns', debitPaise: 445_714 },
 			{ role: 'output_cgst', debitPaise: 11_143 },
@@ -308,11 +311,12 @@ describe('postings (posting rules)', () => {
 	});
 
 	it('balances rounding either way, and a debit note is the exact opposite', () => {
-		const up = creditNotePosting({ totals: { ...totals, roundOffINR: 0.4 }, restockCostINR: 0 });
+		const gst = { restockCostINR: 0, commercial: false };
+		const up = creditNotePosting({ totals: { ...totals, roundOffINR: 0.4 }, ...gst });
 		expect(up.at(-1)).toEqual({ role: 'rounding_off', debitPaise: 40 });
-		const down = creditNotePosting({ totals: { ...totals, igstINR: 1, roundOffINR: -0.4 }, restockCostINR: 0 });
+		const down = creditNotePosting({ totals: { ...totals, igstINR: 1, roundOffINR: -0.4 }, ...gst });
 		expect(down.at(-1)).toEqual({ role: 'rounding_off', creditPaise: 40 });
-		expect(debitNotePosting({ totals, restockCostINR: 3_120 }).slice(0, 4)).toEqual([
+		expect(debitNotePosting({ totals, restockCostINR: 3_120, commercial: false }).slice(0, 4)).toEqual([
 			{ role: 'sales_returns', creditPaise: 445_714 },
 			{ role: 'output_cgst', creditPaise: 11_143 },
 			{ role: 'output_sgst', creditPaise: 11_143 },
@@ -330,6 +334,86 @@ describe('postings (posting rules)', () => {
 				{ outcome: null, quantity: 1, unitCostINR: 50 },
 			]),
 		).toBe(7_240);
+	});
+});
+
+/**
+ * Date rules, QG, worked by hand: invoice of 10 March 2026, one saree at ₹5,250 (5,000 + 125 + 125) that cost ₹3,000. A
+ * note on it can lower GST until 30 November 2026.
+ */
+describe('a credit note after the last day to lower GST: a commercial one', () => {
+	const totals = {
+		taxableINR: 5_000,
+		cgstINR: 125,
+		sgstINR: 125,
+		igstINR: 0,
+		roundOffINR: 0,
+		totalINR: 5_250,
+	};
+	const balance = (rows: ReturnType<typeof creditNotePosting>) =>
+		rows.reduce((sum, row) => sum + (row.debitPaise ?? 0) - (row.creditPaise ?? 0), 0);
+
+	it('is one from the day after, never on the day itself, and never when the rules give no such day', () => {
+		expect(isCommercialNote('2026-11-30', '2026-11-30')).toBe(false);
+		expect(isCommercialNote('2026-11-30', '2026-12-01')).toBe(true);
+		expect(isCommercialNote(null, '2040-01-01')).toBe(false);
+	});
+
+	it('takes the sale back and leaves the output tax alone: the ₹250 is the shop’s cost', () => {
+		const rows = creditNotePosting({ totals, restockCostINR: 3_000, commercial: true });
+		expect(rows).toEqual([
+			{ role: 'sales_returns', debitPaise: 500_000 },
+			{ role: 'gst_borne_on_credit_notes', debitPaise: 25_000 },
+			{ role: 'debtors_control', creditPaise: 525_000 },
+			{ role: 'stock_in_hand', debitPaise: 300_000 },
+			{ role: 'cost_of_goods_sold', creditPaise: 300_000 },
+		]);
+		expect(balance(rows)).toBe(0);
+	});
+
+	it('a price agreed ₹525 lower: ₹500 off the sale and ₹25 borne, whichever GST the sale carried', () => {
+		const lower = { ...totals, taxableINR: 500, cgstINR: 12.5, sgstINR: 12.5, totalINR: 525 };
+		const across = { ...lower, cgstINR: 0, sgstINR: 0, igstINR: 25 };
+		const rows = creditNotePosting({ totals: lower, restockCostINR: 0, commercial: true });
+		expect(rows).toEqual([
+			{ role: 'sales_returns', debitPaise: 50_000 },
+			{ role: 'gst_borne_on_credit_notes', debitPaise: 2_500 },
+			{ role: 'debtors_control', creditPaise: 52_500 },
+		]);
+		expect(creditNotePosting({ totals: across, restockCostINR: 0, commercial: true })).toEqual(rows);
+	});
+
+	it('writes no line of ₹0 for goods sold without GST', () => {
+		const free = { ...totals, cgstINR: 0, sgstINR: 0, taxableINR: 5_250 };
+		expect(creditNotePosting({ totals: free, restockCostINR: 0, commercial: true }).map((r) => r.role)).toEqual([
+			'sales_returns',
+			'debtors_control',
+		]);
+	});
+
+	it('is undone by its exact opposite: the shop has the ₹250 back and no GST moves', () => {
+		const input = { totals, restockCostINR: 3_000, commercial: true };
+		const undone = debitNotePosting(input);
+		expect(undone[1]).toEqual({ role: 'gst_borne_on_credit_notes', creditPaise: 25_000 });
+		expect(balance([...creditNotePosting(input), ...undone])).toBe(0);
+		expect(undone.some((row) => row.role.startsWith('output_'))).toBe(false);
+	});
+
+	it('says how much GST a note takes off: all of it before the day, none after', () => {
+		const note = { cgstINR: 111.43, sgstINR: 111.44, igstINR: 0 };
+		expect(noteGstINR({ ...note, commercial: false })).toEqual({ ...note, taxINR: 222.87 });
+		expect(noteGstINR({ ...note, commercial: true })).toEqual({ cgstINR: 0, sgstINR: 0, igstINR: 0, taxINR: 0 });
+	});
+
+	it('asks for a ledger of its own only when such a note is made, and counts in no GST series', () => {
+		expect(FIRST_USE_ROLES.has(CREDIT_NOTE_GST_BORNE.role)).toBe(true);
+		const empty = { groups: [], ledgers: [] };
+		expect(missingRoles(empty, 'commercialCreditNote')).toEqual([CREDIT_NOTE_GST_BORNE.role]);
+		expect(missingRoles(empty, 'creditNote')).not.toContain(CREDIT_NOTE_GST_BORNE.role);
+		expect([PAPER_KINDS.commercialCreditNote.kind, PAPER_KINDS.commercialDebitNote.kind]).toEqual([
+			'ordinary',
+			'ordinary',
+		]);
 	});
 });
 

@@ -93,6 +93,16 @@ describe('the declared indexes', () => {
 		expect(new Set(ONCE_PER.map((one) => one.rule)).size).toBe(ONCE_PER.length);
 	});
 
+	it('never filter a unique index by a type alone, which no plain lookup is answered from (`IS_TEXT`)', () => {
+		const typed = allModels().flatMap((model) =>
+			model.schema
+				.indexes()
+				.filter(([, options]) => options.unique && JSON.stringify(options).includes('$type'))
+				.map(([key]) => `${model.modelName} ${JSON.stringify(key)}`),
+		);
+		expect(typed).toEqual([]);
+	});
+
 	it('mark the guarded rules, which no schema declares', () => {
 		const guarded = ONCE_PER.filter((one) => one.guarded);
 		expect(guarded.map((one) => one.collection)).toEqual([

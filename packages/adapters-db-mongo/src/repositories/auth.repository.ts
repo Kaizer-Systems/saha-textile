@@ -985,9 +985,8 @@ export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 	 */
 	async findAuthStateByIdentifier(identifier: string): Promise<CustomerAuthState | null> {
 		const trimmed = identifier.trim();
-		const filter = trimmed.includes('@')
-			? { email: trimmed.toLowerCase(), status: { $ne: 'deleted' } }
-			: { phone: trimmed, status: { $ne: 'deleted' } };
+		const address = trimmed.includes('@') ? { email: trimmed.toLowerCase() } : { phone: trimmed };
+		const filter = { ...address, status: { $in: UNIQUENESS_HOLDING_STATUSES } };
 
 		const doc = await CustomerModel.findOne(filter).lean<CustomerAuthLean>().exec();
 		if (!doc) return null;

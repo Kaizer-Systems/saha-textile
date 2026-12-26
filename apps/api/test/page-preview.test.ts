@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import { PagePreviewService, tokenHash } from '../src/page-builder/page-preview.service';
+import { refusalsInWords } from './refusals-in-words';
+
+/** The refusal the admin words by its code. */
+const refused = (code: string, status = 404) => ({ status, response: { issues: [{ code }] } });
+
+refusalsInWords('pb_refused_', 'pb_go_live_');
 
 /** Codes and sessions in memory, with the Mongo adapter's rules: a code once, before it expires. */
 function memoryTokens() {
@@ -90,7 +96,7 @@ describe('preview (Page Builder step 6, FX-5)', () => {
 		await expect(service.exchange(code, new Date('2026-11-17T10:00:31.000Z'))).rejects.toMatchObject({
 			status: 404,
 		});
-		await expect(service.code(null, 'lay_none', null, t0)).rejects.toMatchObject({ status: 404 });
+		await expect(service.code(null, 'lay_none', null, t0)).rejects.toMatchObject(refused('layout_not_found'));
 	});
 
 	it('refuses an expired code, and draws the draft only for a live session', async () => {
@@ -112,7 +118,9 @@ describe('preview (Page Builder step 6, FX-5)', () => {
 	it("opens a saved revision instead of the draft for History's Look, and only a revision of that layout (E3)", async () => {
 		const { service, drawn } = setup();
 		const t0 = new Date('2026-11-17T10:00:00.000Z');
-		await expect(service.code('adm_1', 'lay_1', 'rev_other', t0)).rejects.toMatchObject({ status: 404 });
+		await expect(service.code('adm_1', 'lay_1', 'rev_other', t0)).rejects.toMatchObject(
+			refused('layout_revision_not_found'),
+		);
 		const { code } = await service.code('adm_1', 'lay_1', 'rev_1', t0);
 		const { token } = await service.exchange(code, t0);
 		await service.layout(token, 'en', t0);

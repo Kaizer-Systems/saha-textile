@@ -136,11 +136,10 @@ describe('bundle builder preview codes', () => {
 		);
 
 	it('gives a code only for a bundle, and none without the product store', async () => {
-		await expect(service(null).bundleCode('adm_1', 'prd_set', T0)).rejects.toBeInstanceOf(NotFoundException);
-		await expect(service().bundleCode('adm_1', 'prd_saree', T0)).rejects.toBeInstanceOf(NotFoundException);
-		await expect(service().bundleCode('adm_1', 'prd_missing_store_answer')).rejects.toBeInstanceOf(
-			NotFoundException,
-		);
+		const noBundle = { status: 404, response: { issues: [{ code: 'preview_bundle_not_found' }] } };
+		await expect(service(null).bundleCode('adm_1', 'prd_set', T0)).rejects.toMatchObject(noBundle);
+		await expect(service().bundleCode('adm_1', 'prd_saree', T0)).rejects.toMatchObject(noBundle);
+		await expect(service().bundleCode('adm_1', 'prd_missing_store_answer')).rejects.toMatchObject(noBundle);
 		expect((await service().bundleCode('adm_1', 'prd_set')).code).toEqual(expect.any(String));
 	});
 

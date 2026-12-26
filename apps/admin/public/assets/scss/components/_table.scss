@@ -564,11 +564,14 @@ th {
 }
 
 .theme-table > thead:has(> tr > th:nth-child(10)) > tr > th,
-.theme-table > thead:has(> tr > th:nth-child(10)) ~ tbody > tr > td {
+.theme-table > thead:has(> tr > th:nth-child(10)) ~ tbody > tr > td,
+// The parcels, once they have a column of challan numbers. Asked of the heading: `:has(app-order-parcel-challans)` on the
+// table makes the browser style every row of every compact table again whenever a row is added to it.
+app-details .theme-table.table-sm > thead:has(> tr > th.holds-number) > tr > th,
+app-details .theme-table.table-sm > thead:has(> tr > th.holds-number) ~ tbody > tr > td {
 	@include closest-columns;
 }
 
-.theme-table.table-sm:has(app-order-parcel-challans),
 app-bundle-builder .theme-table.table,
 app-credit-note-page .theme-table.table-sm {
 	> thead > tr > th,

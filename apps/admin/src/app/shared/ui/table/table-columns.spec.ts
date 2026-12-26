@@ -62,4 +62,23 @@ describe('every list table names what each column holds', () => {
 		expect(rules).toMatch(/> thead:has\(\s*> tr/);
 		expect(rules).not.toMatch(/:has\(\s*> thead\s*>/);
 	});
+
+	it('never asks a whole table what one of its rows holds: every compact table would be styled again at each row', () => {
+		const rules = readFileSync(STYLES, 'utf8').replace(/^\s*\/\/.*$/gm, '');
+		expect(rules).not.toMatch(/\.theme-table[\w.-]*:has\(/);
+	});
+
+	it("closes up only the parcels' table on the order page, the one compact table there with a column of numbers", () => {
+		const rule = 'app-details .theme-table.table-sm > thead:has(> tr > th.holds-number)';
+		expect(readFileSync(STYLES, 'utf8').split(rule)).toHaveLength(3);
+		const numbered = tables.filter(
+			({ file, opening, headings }) =>
+				file.startsWith('features/order/details/') &&
+				opening.includes('table-sm') &&
+				headings.some((heading) => heading.includes('holds-number')),
+		);
+		expect(numbered.map(({ file, headings }) => [file, headings.length])).toEqual([
+			['features/order/details/details.html', 7],
+		]);
+	});
 });

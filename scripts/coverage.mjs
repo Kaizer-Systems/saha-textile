@@ -172,7 +172,8 @@ function measure(name, { dir, angular, mongo, generated }) {
 			console.log(
 				output
 					.split('\n')
-					.filter((line) => /FAIL|Error:/.test(line))
+					// The app's own log lines ([Nest] …: Error: …) are what tests provoke, never why the run failed.
+					.filter((line) => /FAIL|Error:/.test(line) && !line.includes('[Nest]'))
 					.slice(0, 12)
 					.join('\n'),
 			);

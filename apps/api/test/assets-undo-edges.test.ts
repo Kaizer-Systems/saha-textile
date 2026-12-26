@@ -316,7 +316,7 @@ describe('the routes that take an asset or a month back', () => {
 		expect(await c.undoMonth('2026-11', body, owner)).toEqual(['preview', '2026-11']);
 		expect(undo.undoMonth).toHaveBeenCalledWith('2026-11', body, owner);
 		expect(c.undoPurchase('a1', body, owner)).toEqual(['undoPurchase', 'a1', body, owner]);
-		expect(c.disposePreview('a1', body)).toEqual(['disposalPreview', 'a1', body]);
+		expect(c.disposePreview('a1', body, owner)).toEqual(['disposalPreview', 'a1', body, owner]);
 		expect(c.disposeJournalled('a1', body, owner)).toEqual(['disposalJournalled', 'a1', body, owner]);
 		expect(c.disposeUndo('a1', body, owner)).toEqual(['undoDisposal', 'a1', body, owner]);
 		expect(c.disposeCreditNote('a1', body, owner)).toEqual(['creditNote', 'a1', body, owner]);

@@ -123,6 +123,8 @@ The Documents box names the challan or the branch invoice. A branch invoice also
 
 Print delivery challan (same GSTIN) or Print branch invoice (another GSTIN) on the transfer's page once it has left, from the document formats.
 
+Both papers carry the day the goods left, in India, and every reprint keeps it: after the goods are received, and after a claim on the carrier is paid or written off. The challan reads it from the transfer's In transit step (`transferLeftOn`), which is also the earliest day an undo can be dated; the branch invoice keeps the date it was issued on.
+
 ## API
 
 | Method | Path                                                                        | Permission        |

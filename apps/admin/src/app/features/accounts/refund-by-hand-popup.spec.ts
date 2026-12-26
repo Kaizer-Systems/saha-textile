@@ -80,14 +80,15 @@ describe('Pay by bank transfer (C2, B7-RF3)', () => {
 	});
 
 	it('says why it was refused, in words when it knows the refusal, and stays open', async () => {
-		for (const [fail, shown] of [
+		for (const [fail = '', shown = ''] of [
 			['refund_needs_cash_or_bank', 'rf_problem_refund_needs_cash_or_bank'],
 			['Ledger gone', 'Ledger gone'],
 		]) {
 			const { popup, modal, notifier } = setup(fail);
+			const words = speak('en');
 			await popup.start('rf_18', [{ id: 'led_hdfc', name: 'HDFC' }] as never);
 			await popup.confirm();
-			expect(notifier.showError).toHaveBeenCalledWith(expect.stringContaining(shown));
+			expect(notifier.showError).toHaveBeenCalledWith(words[shown] ?? shown);
 			expect(modal.close).not.toHaveBeenCalled();
 		}
 	});

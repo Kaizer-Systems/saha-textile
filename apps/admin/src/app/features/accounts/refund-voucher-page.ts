@@ -7,11 +7,11 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
-import { cashShortWords } from '@core/accounts/books-refusal';
 import { REFUND_VOUCHER_KEYS, RefundVouchersGateway, refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
 import { dayMonth } from '@core/gift-cards/gift-card-words';
+import { orderProblem } from '@core/orders/order-refusal';
 import { ORDERS_KEY, OrdersGateway } from '@core/orders/orders.gateway';
-import { apiProblem, openPdf, rupees as wholeRupees, shortDate } from '@core/purchasing/purchasing-format';
+import { openPdf, rupees as wholeRupees, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -152,13 +152,7 @@ export class RefundVoucherPage {
 			await this.queryClient.invalidateQueries({ queryKey: REFUND_VOUCHER_KEYS.log(this.id()) });
 			if (done) this.notifier.showSuccess(this.transloco.translate(done));
 		} catch (error) {
-			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
-			const refusal = refundProblemKey(message);
-			this.notifier.showError(
-				refusal
-					? this.transloco.translate(refusal)
-					: (cashShortWords(error, (key, values) => this.transloco.translate(key, values)) ?? message),
-			);
+			this.notifier.showError(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

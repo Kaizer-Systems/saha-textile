@@ -578,11 +578,12 @@ describe('a credit note’s page (B4, B5, B8, B9)', () => {
 		const due = note({ status: 'issued', refund: { status: 'due' } as never });
 		const refused = setup({ current: due, split: { walletINR: 6_680, restINR: 0 } });
 		refused.gateway.refund.mockReturnValueOnce(
-			throwError(() => ({ error: { error: { message: 'refund_way_not_offered' } } })) as never,
+			throwError(() => ({ error: { error: { message: 'refund_payment_way_missing' } } })) as never,
 		);
+		const words = speak('en');
 		await refused.page.openRefund('refund' as never, due);
 		await refused.page.refund(due);
-		expect(refused.notifier.showError).toHaveBeenCalledWith('rf_problem_refund_way_not_offered');
+		expect(refused.notifier.showError).toHaveBeenCalledWith(words['rf_problem_refund_payment_way_missing']);
 		expect(refused.page.busy()).toBe(false);
 	});
 

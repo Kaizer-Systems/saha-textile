@@ -181,9 +181,9 @@ describe('a run of September 2026', () => {
 		});
 		// UAN, name, gross, EPF, EPS and EDLI wages, employee, pension scheme, the rest to the fund, days not worked, refund.
 		expect(await ecrOf(returns, '2026-09')).toEqual([
-			['UAN-asha', 'asha', '20000', '17333', '17333', '17333', '2080', '1444', '636', '0', '0'],
-			['UAN-binu', 'binu', '22000', '22000', '22000', '22000', '2640', '1833', '807', '19', '0'],
-			['UAN-chitra', 'chitra', '20000', '15000', '15000', '15000', '1800', '1250', '550', '20', '0'],
+			['UAN-asha', 'ASHA', '20000', '17333', '17333', '17333', '2080', '1444', '636', '0', '0'],
+			['UAN-binu', 'BINU', '22000', '22000', '22000', '22000', '2640', '1833', '807', '19', '0'],
+			['UAN-chitra', 'CHITRA', '20000', '15000', '15000', '15000', '1800', '1250', '550', '20', '0'],
 		]);
 	});
 
@@ -227,7 +227,7 @@ describe('a month approved before the software had the ceiling', () => {
 			employeeId: 'asha',
 			name: 'asha',
 			locationId: 'loc_bar',
-			paidDays: 30,
+			paidDays: month === '2026-08' ? 31 : 30,
 			grossPaise: rs(20_000),
 			pfWagesPaise: rs(20_000),
 			pfEmployeePaise: rs(1_800),
@@ -275,7 +275,7 @@ describe('a month approved before the software had the ceiling', () => {
 			expect(slip?.deductions.find((line) => line.key === 'pf')).toMatchObject({ wagesPaise: rs(15_000) });
 			expect(await now?.file('pf', month)).toEqual(await before?.file('pf', month));
 			expect(await ecrOf(now as PayrollReturnsService, month)).toEqual([
-				['UAN-asha', 'asha', '20000', '15000', '15000', '15000', '1800', '1250', '550', '0', '0'],
+				['UAN-asha', 'ASHA', '20000', '15000', '15000', '15000', '1800', '1250', '550', '0', '0'],
 			]);
 		}
 	});

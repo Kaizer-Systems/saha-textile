@@ -478,6 +478,8 @@ export const OverpaymentSettle = z
 		/** The bank or cash ledger the money came into; only when collected. */
 		ledgerId: Id.nullable().default(null),
 		reason: z.string().trim().min(3).max(300),
+		/** The first open day the person accepted, when the day's own month is shut for the entry (the late-document rule). */
+		bookOn: IsoDate.nullable().optional(),
 		version: z.number().int().nonnegative(),
 	})
 	.refine((w) => (w.how === 'collected') === !!w.ledgerId, { message: 'overpayment_ledger', path: ['ledgerId'] });
@@ -1083,6 +1085,8 @@ export const PayrollStep = z.object({
 	paidOn: IsoDate.nullable().default(null),
 	/** Paid in cash above the day's limit for someone: the answer for everyone above it (audit A-70). */
 	cashOverLimit: CashOverLimitPick.nullable().optional(),
+	/** The first open day the person accepted, when the day's own month is shut for the entry (the late-document rule). */
+	bookOn: IsoDate.nullable().optional(),
 	version: z.number().int().nonnegative(),
 });
 export type PayrollStep = z.infer<typeof PayrollStep>;
@@ -1764,6 +1768,8 @@ export const StatutoryPaymentWrite = z
 		paidFromLedgerId: Id,
 		interestINR: z.number().finite().nonnegative().max(10_000_000).default(0),
 		damagesINR: z.number().finite().nonnegative().max(10_000_000).default(0),
+		/** The first open day the person accepted, when the day's own month is shut for the entry (the late-document rule). */
+		bookOn: IsoDate.nullable().optional(),
 		/** Professional tax and the welfare fund: the State paid. */
 		stateCode: z
 			.string()
@@ -1874,6 +1880,8 @@ export const AdvanceGive = z.object({
 	note: z.string().trim().max(200).default(''),
 	/** Given in cash above the day's limit to one person: the answer (audit A-70). */
 	cashOverLimit: CashOverLimitPick.nullable().optional(),
+	/** The first open day the person accepted, when the day's own month is shut for the entry (the late-document rule). */
+	bookOn: IsoDate.nullable().optional(),
 	version: z.number().int().nonnegative(),
 });
 export type AdvanceGive = z.infer<typeof AdvanceGive>;

@@ -334,6 +334,7 @@ export class PayrollAdvancesService {
 						source: { type: 'payrollOverpaymentSettle', id, number: null },
 						idempotencyKey: `payrollOverpaymentSettle:${id}`,
 						mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+						...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
 						lines: [
 							{ ledger: { id: other }, locationId: employee.locationId, debitPaise: amount },
 							{ ledger: { id: staffAdvance }, locationId: employee.locationId, creditPaise: amount },
@@ -415,6 +416,7 @@ export class PayrollAdvancesService {
 						source: { type: 'payrollAdvance', id, number: null },
 						idempotencyKey: advanceKey(id),
 						mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+						...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
 						lines: [
 							{ ledger: { id: staffAdvance }, locationId: employee.locationId, debitPaise: amount },
 							{ ledger: { id: write.ledgerId }, locationId: employee.locationId, creditPaise: amount },

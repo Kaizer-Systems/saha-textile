@@ -13,6 +13,7 @@ import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { requestKey, saveBlob, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
+import { sendOrBookOn } from '@features/accounts/book-on';
 import { askingOverLimit } from '@features/accounts/cash-over-limit';
 import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -420,18 +421,17 @@ export class PayrollRunPage {
 
 	step(run: PayrollRun, to: 'approved' | 'posted' | 'paid'): Promise<void> {
 		const paid = to === 'paid' ? { bankLedgerId: this.bankLedgerId() || null, paidOn: this.paidOn() || null } : {};
-		return this.act(
-			askingOverLimit(this.modals, (cashOverLimit) =>
-				firstValueFrom(
-					this.gateway.step(this.month(), {
-						to,
-						version: run.version,
-						...paid,
-						...(cashOverLimit ? { cashOverLimit } : {}),
-					}),
-				),
+		const send = askingOverLimit(this.modals, (cashOverLimit, bookOn: string | null) =>
+			firstValueFrom(
+				this.gateway.step(this.month(), {
+					to,
+					version: run.version,
+					...paid,
+					...(cashOverLimit ? { cashOverLimit } : {}),
+					...(bookOn ? { bookOn } : {}),
+				}),
 			),
-			`payroll_run_${to}`,
 		);
+		return this.act(() => sendOrBookOn(this.modals, send), `payroll_run_${to}`);
 	}
 }

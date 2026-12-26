@@ -1925,6 +1925,7 @@ export class PayrollService {
 					source: { type: 'payrollPay', id: run.id, number: null },
 					idempotencyKey: `payrollPay:${month}`,
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+					...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
 					lines,
 				},
 				context,

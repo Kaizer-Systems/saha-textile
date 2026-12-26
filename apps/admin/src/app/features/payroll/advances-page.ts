@@ -15,6 +15,7 @@ import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
+import { sendOrBookOn } from '@features/accounts/book-on';
 import { askingOverLimit } from '@features/accounts/cash-over-limit';
 import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -215,12 +216,11 @@ export class AdvancesPage {
 		const version = this.person(o.employeeId)?.version ?? 0;
 		this.busy.set(true);
 		try {
-			await firstValueFrom(
-				this.gateway.settleOverpayment(o.employeeId, {
-					...rest,
-					ledgerId: rest.how === 'collected' ? ledgerId : null,
-					version,
-				}),
+			const write = { ...rest, ledgerId: rest.how === 'collected' ? ledgerId : null, version };
+			await sendOrBookOn(this.modals, (bookOn) =>
+				firstValueFrom(
+					this.gateway.settleOverpayment(o.employeeId, { ...write, ...(bookOn ? { bookOn } : {}) }),
+				),
 			);
 			await this.done('payroll_paid_over_settled');
 		} catch (error) {
@@ -296,9 +296,17 @@ export class AdvancesPage {
 		const version = this.employees.data()?.find((e) => e.id === employeeId)?.version ?? 0;
 		this.busy.set(true);
 		try {
-			await askingOverLimit(this.modals, (cashOverLimit) =>
-				firstValueFrom(this.gateway.giveAdvance(employeeId, { ...write, cashOverLimit, version })),
-			)();
+			const send = askingOverLimit(this.modals, (cashOverLimit, bookOn: string | null) =>
+				firstValueFrom(
+					this.gateway.giveAdvance(employeeId, {
+						...write,
+						cashOverLimit,
+						version,
+						...(bookOn ? { bookOn } : {}),
+					}),
+				),
+			);
+			await sendOrBookOn(this.modals, send);
 			this.notifier.showSuccess(this.transloco.translate('payroll_advance_given'));
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 			this.modal?.close();

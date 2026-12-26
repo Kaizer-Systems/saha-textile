@@ -11,6 +11,7 @@ import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { saveBlob, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
+import { sendOrBookOn } from '@features/accounts/book-on';
 import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -172,8 +173,10 @@ export class StatutoryReturnsPage {
 		if (!r || r.kind === 'tds') return;
 		this.busy.set(true);
 		try {
-			await firstValueFrom(
-				this.gateway.payStatutory(r.kind, r.period, { ...this.payment(), stateCode: r.stateCode }),
+			const { kind, period, stateCode } = r;
+			const write = { ...this.payment(), stateCode };
+			await sendOrBookOn(this.modals, (bookOn) =>
+				firstValueFrom(this.gateway.payStatutory(kind, period, { ...write, ...(bookOn ? { bookOn } : {}) })),
 			);
 			this.notifier.showSuccess(this.transloco.translate('payroll_statutory_paid_saved'));
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.statutory });

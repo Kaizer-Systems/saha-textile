@@ -465,12 +465,11 @@ test.describe('Money screens', () => {
 		await expect(row).toContainText('Paid anyway, not deductible');
 		await expect(page.locator('#cash_paid_totals')).toContainText('₹15,000');
 		await readsRight(page);
-		// The advance was refused once, to ask what it is; the admin prints each refusal.
-		expect(behind.errors).toEqual([
-			expect.stringMatching(/^HTTP Error: /),
-			expect.stringContaining('above the income-tax limit of ₹10,000 to one person in a day'),
-		]);
-		expect(behind.refused).toEqual([expect.stringMatching(/^4\d\d POST \/admin\/payroll\/advances\//)]);
+		// The advance was refused once, to ask what it is: the question is all that is said.
+		expect(behind).toEqual({
+			errors: [],
+			refused: [expect.stringMatching(/^4\d\d POST \/admin\/payroll\/advances\//)],
+		});
 	});
 
 	test('a transfer that arrives a piece short: the carrier pays part of the claim, and that is undone', async ({

@@ -61,6 +61,40 @@ const ROUND4 = `## W. Invoicing
 - **(a) Yes.**
 `;
 
+/** The words of a text, its Markdown marks left out. */
+const wordsOf = (text) => text.replace(/\]\([^)]+\)/g, ' ').match(/[\p{L}\p{N}₹%]+/gu) ?? [];
+
+/** Every word of a round page a reader sees, read here line by line and not with the questionnaire's own reader. */
+function pageWords(source) {
+	return wordsOf(
+		source
+			.replace(/^---\n[\s\S]*?\n---\n/, '')
+			.replace(/\{\/\*[\s\S]*?\*\/\}/g, '')
+			.replace(/^\s*[0-9]+\.\s/gm, ''),
+	);
+}
+
+/** Every word the portal has of a round: its opening, then each section's title and items in page order. */
+function portalWords({ round, questions }) {
+	const block = (one) => {
+		if (one.kind === 'paragraph') return [one.text];
+		if (one.kind === 'list') return one.items.map((item) => item.text);
+		return [...one.head, ...one.rows.flat()];
+	};
+	const item = (one) => {
+		if (one.kind === 'subsection') return [one.title];
+		if (one.kind === 'block') return block(one.block);
+		const { id, text, blocks } = questions[one.key];
+		return [id, text, ...blocks.flatMap(block)];
+	};
+	return wordsOf(
+		[
+			...round.intro.flatMap(block),
+			...round.sections.flatMap((one) => [one.title, ...one.items.flatMap(item)]),
+		].join('\n'),
+	);
+}
+
 describe('live questions', () => {
 	it('keys, options with parts, fill-in cells, sections and blocks in page order', () => {
 		const { round, questions } = readRound({ key: 'r2', title: 'Rounds 2 and 3', file: 'x.mdx' }, PAGE);
@@ -86,6 +120,17 @@ describe('live questions', () => {
 			round.sections[0].items.map((i) => i.kind),
 			['subsection', 'block', 'question', 'question'],
 		);
+	});
+
+	it('the portal has every word of the round pages, in the same order, and nothing else', () => {
+		for (const round of ROUNDS) {
+			const source = readFileSync(new URL(`../../${round.file}`, import.meta.url), 'utf8');
+			const page = pageWords(source);
+			const portal = portalWords(readRound(round, source));
+			const at = page.findIndex((word, i) => word !== portal[i]);
+			assert.equal(at, -1, `${round.file}: …${page.slice(Math.max(0, at - 8), at + 8).join(' ')}…`);
+			assert.equal(portal.length, page.length);
+		}
 	});
 
 	it('the hash follows the words', () => {

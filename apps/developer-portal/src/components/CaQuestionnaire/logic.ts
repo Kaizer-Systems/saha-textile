@@ -122,6 +122,28 @@ export function shows(
 	return isAnswered(key, answers, links) === (filter === 'answered');
 }
 
+/**
+ * What a section shows under the switch, in page order. With every question showing, everything the round page says is
+ * there, a section that only tells something included. Otherwise each question that shows brings the texts before it:
+ * the section's opening once, and the heading it stands under; a heading with nothing showing under it stays away.
+ */
+export function sectionParts(section: Section, filter: Filter, visible: (key: string) => boolean): SectionItem[] {
+	if (filter === 'all') return section.items;
+	const parts: SectionItem[] = [];
+	let opening: SectionItem[] = [];
+	let under: SectionItem[] = [];
+	for (const item of section.items) {
+		if (item.kind === 'subsection') under = [item];
+		else if (item.kind === 'block') (under.length ? under : opening).push(item);
+		else if (visible(item.key)) {
+			parts.push(...opening, ...under, item);
+			opening = [];
+			under = [];
+		}
+	}
+	return parts;
+}
+
 /** A draft from a saved answer, or an empty one. */
 export function draftOf(answer: Answer | undefined): Draft {
 	if (!answer) return { ...EMPTY_DRAFT, cells: {} };

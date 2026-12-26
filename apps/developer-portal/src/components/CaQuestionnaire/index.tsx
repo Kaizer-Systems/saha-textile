@@ -33,6 +33,7 @@ import {
 	roleName,
 	roundKeys,
 	sectionKeys,
+	sectionParts,
 	shows,
 } from './logic';
 import styles from './styles.module.css';
@@ -247,10 +248,12 @@ export default function CaQuestionnaire(): ReactNode {
 	const canWrite = Boolean(api && me && state && !down);
 
 	// "On this page" lists the sections that have a card showing.
-	const shown = round.sections.filter((section) => sectionKeys(section).some(visible));
-	const tocKey = shown.map((section) => section.id).join();
+	const shown = round.sections
+		.map((section) => ({ section, items: sectionParts(section, filter, visible) }))
+		.filter(({ items }) => items.length > 0);
+	const tocKey = shown.map(({ section }) => section.id).join();
 	useEffect(() => {
-		setPageToc(shown.map((section) => ({ value: inline(section.title), id: section.id, level: 2 })));
+		setPageToc(shown.map(({ section }) => ({ value: inline(section.title), id: section.id, level: 2 })));
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [tocKey]);
 	useEffect(() => () => setPageToc(null), []);
@@ -462,26 +465,24 @@ export default function CaQuestionnaire(): ReactNode {
 						</div>
 					))
 				: null}
-			{shown.map((section) => {
+			{shown.map(({ section, items }) => {
 				const inSection = sectionKeys(section);
 				const done = inSection.filter((key) => isAnswered(key, answers, DATA.links)).length;
 				const parts: ReactNode[] = [];
-				let pending: ReactNode[] = [];
-				let showing = false;
-				section.items.forEach((item, i) => {
+				items.forEach((item, i) => {
 					if (item.kind === 'subsection') {
-						pending = [
+						parts.push(
 							<h3
 								key={`s${i}`}
 								className={styles.sub}
 							>
 								{item.title}
 							</h3>,
-						];
+						);
 						return;
 					}
 					if (item.kind === 'block') {
-						pending.push(
+						parts.push(
 							<div
 								key={`b${i}`}
 								className={styles.sectionText}
@@ -495,8 +496,6 @@ export default function CaQuestionnaire(): ReactNode {
 					const question = DATA.questions[key];
 					if (!question) return;
 					if (held[key] && filter === 'unanswered') {
-						parts.push(...pending);
-						pending = [];
 						parts.push(
 							<div
 								key={key}
@@ -522,10 +521,6 @@ export default function CaQuestionnaire(): ReactNode {
 						);
 						return;
 					}
-					if (!visible(key)) return;
-					parts.push(...pending);
-					pending = [];
-					showing = true;
 					parts.push(
 						<Card
 							key={key}
@@ -553,14 +548,15 @@ export default function CaQuestionnaire(): ReactNode {
 						/>,
 					);
 				});
-				if (!showing && !parts.length) return null;
 				return (
 					<React.Fragment key={section.id}>
 						<section className={styles.section}>
 							<h2 id={section.id}>{section.title}</h2>
-							<p>
-								{done} of {inSection.length} answered
-							</p>
+							{inSection.length ? (
+								<p>
+									{done} of {inSection.length} answered
+								</p>
+							) : null}
 						</section>
 						<div className={styles.list}>{parts}</div>
 					</React.Fragment>

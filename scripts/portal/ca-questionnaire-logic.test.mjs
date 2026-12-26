@@ -21,6 +21,7 @@ import {
 	roleName,
 	roundKeys,
 	sectionKeys,
+	sectionParts,
 	shows,
 	statusLabel,
 	tick,
@@ -126,6 +127,43 @@ describe('sections', () => {
 	it('keys in page order', () => {
 		assert.deepEqual(sectionKeys(round.sections[0]), ['r2:A1.1']);
 		assert.deepEqual(roundKeys(round), ['r2:A1.1', 'r2:B1.1']);
+	});
+	it('a section shows its opening, its headings and its closing texts, and a text no question follows', () => {
+		const text = (words) => ({ kind: 'block', block: { kind: 'paragraph', text: words } });
+		const heading = (title) => ({ kind: 'subsection', title });
+		const ask = (key) => ({ kind: 'question', key });
+		const section = {
+			id: 'caq-r2-t',
+			title: 'T. Templates',
+			items: [text('Opening.'), heading('T1'), text('Of T1.'), ask('r2:T1.1'), heading('T2'), ask('r2:T2.1')],
+		};
+		const tells = { id: 'caq-r4-p', title: 'P. Follow-ups', items: [text('They are in round 2.')] };
+		const only = (key) => (other) => other === key;
+		assert.deepEqual(
+			sectionParts(section, 'all', () => true),
+			section.items,
+		);
+		assert.deepEqual(
+			sectionParts(tells, 'all', () => true),
+			tells.items,
+		);
+		assert.deepEqual(
+			sectionParts(tells, 'unanswered', () => true),
+			[],
+		);
+		assert.deepEqual(
+			sectionParts(section, 'answered', () => false),
+			[],
+		);
+		assert.deepEqual(sectionParts(section, 'unanswered', only('r2:T2.1')), [
+			text('Opening.'),
+			heading('T2'),
+			ask('r2:T2.1'),
+		]);
+		assert.deepEqual(
+			sectionParts(section, 'unanswered', () => true),
+			section.items,
+		);
 	});
 });
 

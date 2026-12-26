@@ -3,7 +3,7 @@ title: Live CA questionnaire
 description: How the portal's live questionnaire works, where its questions and answers come from, how people sign in, and how to run it on the Mac.
 status: implemented
 audience: [operator, frontend, backend]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/portal-service
     - apps/developer-portal/src/components/CaQuestionnaire
@@ -41,6 +41,8 @@ source_of_truth:
 ## Questions
 
 The questions are never typed twice. The plugin reads the round pages in `docs/engineering-live-context` at every portal build, so a reworded question shows on the live page with the next build. Each question has a key (`r2:A1.1`, `r4:W1.2`), its options (a part and a letter, such as `ia`), the empty table cells to fill in, and a hash of its words. An answer keeps the hash it was given for: when the words change, the card says the question was reworded until someone saves again.
+
+With all questions showing, the page holds every word of the round page: its opening, each section's own text and headings, and a section that only tells something and asks nothing. Under Unanswered or Answered, each question that shows brings the opening of its section and its heading with it. `scripts/ca-questionnaire/live-questions.test.mjs` compares the round pages with the questions file word by word, and `sectionParts` in `logic.ts` decides what a section shows.
 
 ## Answers
 

@@ -3,7 +3,7 @@ title: Start developer portal early
 description: ADR for starting the portal before all generated artifacts exist.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - docs/engineering-live-context/execution-roadmap.mdx
     - docs/engineering-live-context/owner-decisions-log.mdx
@@ -34,7 +34,7 @@ Start the portal with stable structure, navigation, source-of-truth rules, archi
 - The portal builds before the full application surface is complete.
 - The complete portal runs behind its own sign-in (`/__portal/login`, from `apps/developer-portal/sign-in`): a login ID or email, then a six-digit PIN. The program in `apps/portal-service` checks it and keeps the logins in its own SQLite file, separate from the API, MongoDB and customer accounts.
 - Hosted access follows `DEC-PORTAL-PRIVATE-ACCESS`: a Cloudflare tunnel with Cloudflare Access over the whole host. The portal's own sign-in comes after it. The portal runs from its own image on a server or on a developer's Mac (`docker/developer-portal/README.md`).
-- The portal holds one live page, the [Live CA questionnaire](/tooling/live-ca-questionnaire). The portal service that keeps its answers is separate from the portal's static files and trusts only the person Cloudflare Access names. Started on a developer's Mac with `pnpm portal:answers`, it treats that machine as the developer.
+- The portal holds one live page, the [Live CA questionnaire](/tooling/live-ca-questionnaire). The portal service that keeps its answers is separate from the portal's static files and takes the person's name from their portal login and checks the Cloudflare Access token on every request. On the Docusaurus dev server, which has no sign-in, requests from the same computer count as the developer.
 
 ## Related
 

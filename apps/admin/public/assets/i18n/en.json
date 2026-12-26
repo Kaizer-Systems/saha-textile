@@ -19618,6 +19618,7 @@
 	"date_from_before_now": "now",
 	"date_from_before_start": "the start",
 	"date_from_under_age": "the day the person is old enough",
+	"date_from_shut": "the first open day ({{reason}})",
 	"date_to_after_today": "today",
 	"date_to_own_day": "the entry's own day",
 	"date_to_beyond_horizon": "your planning horizon",

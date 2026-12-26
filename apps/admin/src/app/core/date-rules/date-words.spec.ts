@@ -181,6 +181,27 @@ describe('the one line of limits', () => {
 		);
 	});
 
+	it('starts at the first open day when those before it are shut, and says why', () => {
+		const books: DateLimit = { on: '2025-04-01', why: 'before_books' };
+		const year: DateBounds['shut'] = [{ from: '2025-04-01', to: '2026-03-31', why: 'year_closed' }];
+		expect(line({ first: books, shut: year })).toBe(
+			'1 Apr – 8 May 2026: from the first open day (2025-26 is closed) to today.',
+		);
+		expect(inBengali((bangla) => line({ first: books, shut: year }, bangla))).toBe(
+			'1 এপ্রিল – 8 মে 2026: প্রথম খোলা দিন (2025-26 বন্ধ করা হয়েছে) থেকে আজ পর্যন্ত।',
+		);
+		const april = { from: '2026-04-01', to: '2026-04-30', why: 'month_locked' as const };
+		expect(line({ first: books, shut: [april, ...year] })).toBe(
+			'1 May – 8 May 2026: from the first open day (April 2026 is locked) to today.',
+		);
+		expect(line({ first: books, last: null, shut: year })).toBe(
+			'From 1 Apr 2026: the limit is the first open day (2025-26 is closed).',
+		);
+		// Shut days before the limit's own first day, or after it, leave the line as it is.
+		for (const shut of [year, [{ ...april, from: '2026-05-06', to: '2026-05-07' }]])
+			expect(line({ shut })).toBe('4 May – 8 May 2026: from the order day to today.');
+	});
+
 	it('says a limit on one side only, and nothing where there is none', () => {
 		expect(line({ last: null })).toBe('From 4 May 2026: the limit is the order day.');
 		expect(line({ first: null })).toBe('Up to 8 May 2026: the limit is today.');
@@ -278,6 +299,23 @@ describe('a refusal in words', () => {
 		expect(said({ leaves: 1 })).toBe('The saved day, 20 Apr 2026, cannot be changed: April 2026 is locked.');
 		expect(said({ none: 'month_locked', noneOn: '2026-05-31' })).toBe(
 			`${sentence} No day can be chosen now: May 2026 is locked.`,
+		);
+	});
+
+	it('names the year when it is the year that is closed, in both languages', () => {
+		const closed = refused('date_year_closed', {
+			field: 'order.orderedOn',
+			sent: '2026-03-30',
+			boundary: '2026-03-31',
+			first: '2026-04-01',
+			last: '2026-05-08',
+			today: '2026-05-08',
+		});
+		expect(dateRefusal(closed, say)).toBe(
+			'Order date 30 Mar 2026 falls in 2025-26, which is closed. Choose a day from 1 Apr 2026 to today, 8 May 2026.',
+		);
+		expect(inBengali((bangla) => dateRefusal(closed, bangla))).toBe(
+			'অর্ডারের তারিখ 30 মার্চ 2026, কিন্তু 2025-26 বন্ধ করা হয়েছে। 1 এপ্রিল 2026 থেকে আজ, 8 মে 2026-এর মধ্যে একটি দিন বেছে নিন।',
 		);
 	});
 

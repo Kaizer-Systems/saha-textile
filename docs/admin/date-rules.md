@@ -76,6 +76,12 @@ Each date field is one entry in `DATE_FIELDS` (`packages/core-domain/src/date-ru
 
 `identity`, `validity` and `ruledata` have no limit of their own.
 
+A shut month acts by what the day does (`shut` in `DATE_FIELDS`):
+
+- **It refuses** a voucher of the company's own, whose day is its day in the books.
+- **It lets through** what truly happened and another party's paper. The entry keeps its day, and a note says where the books take it.
+- **An order's own day** posts nothing, so a locked or filed month takes it. Only a closed or finalised year is shut for it, and its payment and its invoice follow their own days.
+
 1. A calendar asks `GET /admin/date-rules/bounds` when it opens. The answer holds the first and the last day with one reason each, the days between that can't be chosen, and where the books take a day whose month is shut. "Today" is India's day on the server, never the computer's.
 2. The box is its own validator: a day outside the limits keeps the form from being sent. When the limits can't be read, the calendar still works and the API alone judges.
 3. The route that saves the day calls `DateRulesService.check`, or `checkRange` for a start and an end, with the same facts. A refusal carries the field, the day sent, the day it crossed and the days that work, and the admin says it in the reader's language (`apps/admin/src/app/core/date-rules/date-refusal.ts`).
@@ -86,4 +92,4 @@ An unchanged day on an edit passes, whatever the limits say now. A new field is 
 
 - `app-date-box` picks a day, a day with its time, a month or a financial year. Its text can't be typed into. Times come every 15 minutes, with the saved time and the end of the day in the list too.
 - `app-period-picker` picks a from and a to. With `[noEnd]` it offers **No end** for a rule that runs on, and an open range is `{ from, to: null }`.
-- Both write days in words in the reader's language ("8 May 2026"), and shut days are grey with their reason on hover.
+- Both write days in words in the reader's language ("8 May 2026"), and shut days are grey with their reason on hover. When the first days are shut, the line of limits starts at the first day that can be picked and says why: "1 Apr – 8 May 2026: from the first open day (2025-26 is closed) to today."

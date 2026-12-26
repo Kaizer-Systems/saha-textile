@@ -295,23 +295,49 @@ describe('the latest start and the earliest end win', () => {
 		});
 	});
 
-	it('an order is dated into no shut month: a closed year, sales locked, or GSTR-1 filed for its registration', () => {
-		const ordered = dateBounds(
-			DATE_FIELDS['order.orderedOn'],
+	it('a day of our own that posts to the books goes into no shut month: a closed year, its part locked, or its return filed', () => {
+		const ours = dateBounds(
+			field({ meaning: 'ourdoc', roleLimit: false, part: 'sales' }),
 			facts({
-				accountant: false,
 				years: [{ from: '2025-04-01', to: '2026-03-31', standing: 'closed' }],
 				locks: [lock('2026-04', 'locked', { part: 'sales' }), lock('2026-05')],
 				filedGst: [{ gstRegistrationId: 'gst_1', month: '2026-05', parts: ['sales'] }],
 			}),
 			{ gst: { registrationId: 'gst_2', sides: ['sales'] } },
 		);
-		expect(ordered.shut.map((row) => [row.from, row.why])).toEqual([
+		expect(ours.shut.map((row) => [row.from, row.why])).toEqual([
 			['2025-04-01', 'year_closed'],
 			['2026-04-01', 'month_locked'],
 		]);
-		expect(ordered.first?.why).toBe('before_books');
-		expect(openDays(ordered)).toEqual([{ first: '2026-05-01', last: '2026-05-08' }]);
+		expect(ours.first?.why).toBe('before_books');
+		expect(openDays(ours)).toEqual([{ first: '2026-05-01', last: '2026-05-08' }]);
+	});
+
+	it('an order’s own day posts nothing: a locked or filed month takes it, a closed or finalised year does not', () => {
+		const ordered = dateBounds(
+			DATE_FIELDS['order.orderedOn'],
+			facts({
+				accountant: false,
+				booksStartOn: '2024-04-01',
+				years: [
+					{ from: '2024-04-01', to: '2025-03-31', standing: 'finalised' },
+					{ from: '2025-04-01', to: '2026-03-31', standing: 'closed' },
+					{ from: '2026-04-01', to: '2027-03-31', standing: 'open' },
+				],
+				locks: [lock('2026-04'), lock('2026-04', 'locked', { part: 'sales' })],
+				filedGst: [{ gstRegistrationId: 'gst_1', month: '2026-04', parts: ['sales'] }],
+			}),
+			// Not even the registration it is billed under brings the filed return in.
+			{ gst: { registrationId: 'gst_1', sides: ['sales'] } },
+		);
+		expect(ordered.shut).toEqual([
+			{ from: '2024-04-01', to: '2025-03-31', why: 'year_finalised' },
+			{ from: '2025-04-01', to: '2026-03-31', why: 'year_closed' },
+		]);
+		expect(ordered.posts).toEqual([]);
+		expect(openDays(ordered)).toEqual([{ first: '2026-04-01', last: '2026-05-08' }]);
+		expect(dateProblem('2026-04-20', ordered)).toBeNull();
+		expect(dateProblem('2026-03-31', ordered)).toMatchObject({ why: 'year_closed', boundary: '2026-03-31' });
 	});
 
 	it('leaves out what has not happened yet, and an earlier end wins', () => {

@@ -33,7 +33,7 @@ import type { DatePerson } from './date-person';
 /**
  * The facts a date's limits are worked out from (core `dateBounds`), read at the moment they are needed: nothing is kept
  * between two requests, so every copy of the API answers alike and a month locked a minute ago counts. Only what the
- * field's rule asks for is read (a plan needs no books, a parcel's day no month locks), and one read after the other: a
+ * field's rule asks for is read (a plan needs no books, an order's day no month locks), and one read after the other: a
  * route may ask inside its own transaction, whose session takes one operation at a time.
  */
 @Injectable()
@@ -80,14 +80,15 @@ export class DateFactsReader {
 			for (const code of RECORDS_KEPT_SETS) law.push(...(await this.templates.ruleSetEntries(code)));
 			facts.recordsKeptFrom = recordsKeptFrom(istDay(now), law);
 		}
-		if (rule.shut) {
+		if (rule.shut && rule.shut !== 'closed_year') {
 			facts.locks = await this.locks.list();
 			facts.filedGst = filedGstMonths(await this.filings.list());
+		}
+		if (rule.shut)
 			facts.years = (await this.years.list()).map((record) => {
 				const { from, to } = financialYearSpan(record.year, yearStartMonth);
 				return { from, to, standing: yearStanding(record) };
 			});
-		}
 		return facts;
 	}
 }

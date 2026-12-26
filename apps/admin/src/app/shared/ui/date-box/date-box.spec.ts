@@ -229,6 +229,26 @@ describe('a day in a form', () => {
 		expect(line()).toBe('April 2026 is locked');
 	});
 
+	it('an order’s day: a closed year is grey with its own reason, and the line starts after it', () => {
+		const { opener, click, answer, day, line, menu } = setup({ field: 'order.orderedOn' });
+		click(opener());
+		answer(
+			shippedOn({
+				first: { on: '2025-04-01', why: 'before_books' },
+				shut: [{ from: '2025-04-01', to: '2026-03-31', why: 'year_closed' }],
+				opensOn: '2026-04-01',
+			}),
+		);
+		expect(line()).toBe('1 Apr – 8 May 2026: from the first open day (2025-26 is closed) to today.');
+		expect(day('Wed, 1 Apr 2026').classList).not.toContain('disabled');
+		// March is still there to turn to: its days say why they can't be picked.
+		click(menu().querySelector('.ngb-dp-arrow-prev button'));
+		const shut = day('Tue, 31 Mar 2026');
+		expect(shut.getAttribute('aria-label')).toBe('Tue, 31 Mar 2026, 2025-26 is closed');
+		click(shut.querySelector('[title]') as HTMLElement);
+		expect(line()).toBe('2025-26 is closed');
+	});
+
 	it('sets the day by a pick alone: changing the page’s HTML changes nothing', () => {
 		const { opener, click, answer, day, menu, value, box, draw } = setup({
 			value: '2026-05-05',

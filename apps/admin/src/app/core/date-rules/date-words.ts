@@ -1,9 +1,17 @@
-import { dayOf, monthOpensOn } from '@saha-textile/core-domain/date-rules';
+import { beside, dayOf, monthOpensOn, openDays } from '@saha-textile/core-domain/date-rules';
 import { addDays } from '@saha-textile/core-domain/days';
 
 import { dateText, grainOf, monthText, spanText, weekdayText, yearText } from './date-text';
 
-import type { DateBounds, DateBoundsView, DateEvent, DateLimit, DatePosting, DateWhy } from '@saha-textile/contracts';
+import type {
+	DateBounds,
+	DateBoundsView,
+	DateEvent,
+	DateLimit,
+	DatePosting,
+	DateStretch,
+	DateWhy,
+} from '@saha-textile/contracts';
 
 /** The admin's translate, as the screens hand it on. */
 export type Say = (key: string, params?: Record<string, string>) => string;
@@ -61,21 +69,38 @@ export interface LimitsLine {
 	rest: string;
 }
 
+/**
+ * Where the days begin when those at the start are shut (a closed year, the months locked since the books began): the
+ * first open day, and the reason nothing before it can be chosen. Null when the first day is the limit's own.
+ */
+function firstOpenDay(bounds: DateBounds): { limit: DateLimit; reason: DateReason } | null {
+	const { first, shut, grain } = bounds;
+	const on = openDays(bounds)[0]?.first;
+	if (!first || !on || on === first.on) return null;
+	// Only shut days move the start on, so one of them ends right before it.
+	const before = shut.find((row) => beside(row.to, grain, 1) === on) as DateStretch;
+	return { limit: { ...first, on }, reason: { why: before.why, on: before.to } };
+}
+
 /** "**4 May – 8 May 2026:** from the order day to today." Null when nothing limits the field. */
 export function limitsLine(
 	bounds: DateBounds,
 	view: Pick<DateBoundsView, 'today' | 'horizonMonths'>,
 	say: Say,
 ): LimitsLine | null {
-	const { first, last, meaning } = bounds;
-	const from = (limit: DateLimit) =>
-		limit.event
+	const { last, meaning } = bounds;
+	const opened = firstOpenDay(bounds);
+	const first = opened?.limit ?? bounds.first;
+	const from = (limit: DateLimit) => {
+		if (opened) return say('date_from_shut', { reason: reasonText(opened.reason, say) });
+		return limit.event
 			? say(`date_event_${limit.event}`)
 			: say(
 					limit.why === 'before_books' && meaning === 'view'
 						? 'date_from_books_eve'
 						: `date_from_${limit.why}`,
 				);
+	};
 	const to = (limit: DateLimit) => {
 		if (limit.event) return say(`date_event_${limit.event}`);
 		return say(

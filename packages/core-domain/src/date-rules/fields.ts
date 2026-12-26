@@ -24,9 +24,11 @@ export interface DateMeaningRule {
 	roleLimit: boolean;
 	/**
 	 * What a shut month does to it. `refuses`: the day can't be chosen (the company's own vouchers, whose date is their
-	 * posting day). `posts`: it can, since it is true, and the books take it on the first open day. Null: nothing.
+	 * posting day). `closed_year`: only a closed or finalised year refuses it, for a day that posts nothing itself, so no
+	 * lock and no filed return is touched by it. `posts`: it can, since it is true, and the books take it on the first
+	 * open day. Null: nothing.
 	 */
-	shut: 'refuses' | 'posts' | null;
+	shut: 'refuses' | 'closed_year' | 'posts' | null;
 }
 
 /** The nine kinds of date and what each may be. None of them counts a window back from today but the role's limit. */
@@ -61,12 +63,13 @@ export interface DateField extends Partial<DateMeaningRule> {
 }
 
 /**
- * Orders. The day an order was taken is ours to choose, so it goes into no shut month. A parcel's own days are what
- * happened: dispatch makes no invoice and moves no books, so no month lock touches them, and nobody's rights shorten
- * them, since no accountant could enter them instead.
+ * Orders. The day an order was taken posts nothing: its money and its invoice have days of their own. So only the books'
+ * start, today and a closed year limit it (the answer to "the order's own day", 26 Dec 2026), never a locked month or a
+ * filed return. A parcel's own days are what happened: dispatch makes no invoice and moves no books, so no month lock
+ * touches them, and nobody's rights shorten them, since no accountant could enter them instead.
  */
 const ORDER_FIELDS = {
-	'order.orderedOn': { meaning: 'event', grain: 'day', roleLimit: false, shut: 'refuses', part: 'sales' },
+	'order.orderedOn': { meaning: 'event', grain: 'day', roleLimit: false, shut: 'closed_year' },
 	'order.shippedOn': {
 		meaning: 'event',
 		grain: 'day',

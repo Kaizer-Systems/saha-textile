@@ -4,12 +4,10 @@ import {
 	type AdminOrderRepository,
 	type DateRecordFacts,
 	parcelOnTheWay,
-	placesOf,
 	type ShipmentRepository,
 	shipmentStatusOf,
 } from '@saha-textile/core-domain';
 
-import { GstLocations } from '../gst/gst-locations';
 import { ADMIN_ORDER_REPOSITORY, SHIPMENT_REPOSITORY } from '../infra/tokens';
 import type { DateReader } from './date-records';
 
@@ -29,11 +27,6 @@ export const deliveredOnFacts = (
 	],
 });
 
-/** An order's own day goes into no month whose sales are shut or filed for the registration it is billed under. */
-export const orderedOnFacts = (registrationId: string | null): DateRecordFacts => ({
-	gst: { registrationId, sides: ['sales'] },
-});
-
 @Injectable()
 export class OrderDateRecords {
 	readonly readers: Readonly<Record<(typeof ORDER_DATE_FIELDS)[number], DateReader>>;
@@ -41,7 +34,6 @@ export class OrderDateRecords {
 	constructor(
 		@Inject(ADMIN_ORDER_REPOSITORY) orders: Pick<AdminOrderRepository, 'findById'>,
 		@Inject(SHIPMENT_REPOSITORY) shipments: Pick<ShipmentRepository, 'listByOrder'>,
-		@Inject(GstLocations) places: Pick<GstLocations, 'registrationIdAt'>,
 	) {
 		const order = async (id: string | undefined) => (id ? orders.findById(id) : null);
 		const step = { ask: ['order.update', 'order.ship'], enter: 'order.ship', place: 'order' } as const;
@@ -50,12 +42,8 @@ export class OrderDateRecords {
 				ask: ['order.create', 'order.update'],
 				enter: 'order.create',
 				place: 'order',
-				read: async ({ record, location }) => {
-					const saved = await order(record);
-					if (record && !saved) return null;
-					const at = saved ? placesOf(saved)[0] : location;
-					return orderedOnFacts(at ? await places.registrationIdAt(at) : null);
-				},
+				// It follows nothing: a new order has no record yet, and any order there is will do.
+				read: async ({ record }) => (record && !(await order(record)) ? null : {}),
 			},
 			'order.shippedOn': {
 				...step,

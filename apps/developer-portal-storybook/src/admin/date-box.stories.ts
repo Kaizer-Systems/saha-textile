@@ -38,7 +38,7 @@ const startsAt: DateBoundsView = {
 	last: { on: '2027-05-08T18:29:59.999Z', why: 'beyond_horizon' },
 	opensOn: now.asOf,
 };
-/** April is locked, and today's month too: no day can take a new order. */
+/** The books began on 1 April 2025 and that year is closed since: an order is dated after it. */
 const orderedOn: DateBoundsView = {
 	...now,
 	field: 'order.orderedOn',
@@ -46,12 +46,15 @@ const orderedOn: DateBoundsView = {
 	grain: 'day',
 	first: { on: '2025-04-01', why: 'before_books' },
 	last: { on: '2026-05-08', why: 'after_today' },
-	shut: [{ from: '2026-04-10', to: '2026-04-30', why: 'month_locked' }],
+	shut: [{ from: '2025-04-01', to: '2026-03-31', why: 'year_closed' }],
 	opensOn: '2026-05-08',
 };
 const views = new Map<string, DateBoundsView>([shippedOn, startsAt, orderedOn].map((view) => [view.field, view]));
+/** This month is locked already, and staff may not go back further: no day is left for a voucher. */
 const nothing: DateBoundsView = {
 	...orderedOn,
+	field: 'voucher.date',
+	meaning: 'ourdoc',
 	first: { on: '2026-05-01', why: 'past_role_limit' },
 	shut: [{ from: '2026-05-01', to: '2026-05-31', why: 'month_locked' }],
 };
@@ -91,8 +94,8 @@ export const DayAndTime: Story = {
 	args: { field: 'saleEvent.startsAt', boxId: 'starts_at', label: 'Start', filled: true },
 };
 
-/** Days in a locked month can't be chosen, and say so. */
-export const LockedMonth: Story = {
+/** Days in a closed year can't be chosen, and say so; the line of limits starts after them. */
+export const ClosedYear: Story = {
 	args: { field: 'order.orderedOn', boxId: 'ordered_on', label: 'Order date', filled: true },
 };
 
@@ -104,7 +107,7 @@ export const SavedEarlier: Story = { args: { value: '2026-04-02', saved: '2026-0
 
 /** No day works: the calendar says why and offers nothing. */
 export const NothingWorks: Story = {
-	args: { field: 'order.orderedOn', boxId: 'ordered_on', label: 'Order date' },
+	args: { field: 'voucher.date', boxId: 'voucher_date', label: 'Date' },
 	decorators: [answering(() => of(nothing))],
 	play: open,
 };

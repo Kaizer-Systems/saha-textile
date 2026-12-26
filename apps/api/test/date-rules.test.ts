@@ -28,7 +28,7 @@ import { stamped } from '../src/date-rules/date-stamp';
 import { BooksDateRecords } from '../src/date-rules/records-books';
 import { BusinessDateRecords } from '../src/date-rules/records-business';
 import { MoneyDateRecords } from '../src/date-rules/records-money';
-import { deliveredOnFacts, OrderDateRecords, orderedOnFacts, shippedOnFacts } from '../src/date-rules/records-orders';
+import { deliveredOnFacts, OrderDateRecords, shippedOnFacts } from '../src/date-rules/records-orders';
 import { PayrollDateRecords } from '../src/date-rules/records-payroll';
 import { SaleEventDateRecords } from '../src/date-rules/records-sale-events';
 
@@ -95,6 +95,19 @@ const RECORDS_LAW = {
 	],
 };
 
+/** The tests' own order day, given another rule for the time of one run: a voucher's, or the role's limit. */
+async function withRule<T>(over: Partial<DateField>, run: () => Promise<T>): Promise<T> {
+	const field = DATE_FIELDS['order.orderedOn'] as Partial<DateField>;
+	const before = { ...field };
+	Object.assign(field, over);
+	try {
+		return await run();
+	} finally {
+		for (const key of Object.keys(over) as (keyof DateField)[]) delete field[key];
+		Object.assign(field, before);
+	}
+}
+
 function setup(
 	over: {
 		booksStartOn?: string | null;
@@ -134,7 +147,6 @@ function setup(
 		new OrderDateRecords(
 			{ findById: async (id) => (id === ORDER.id ? (ORDER as unknown as Order) : null) },
 			{ listByOrder: async () => PARCELS as unknown as Shipment[] },
-			{ registrationIdAt: async (id) => (id === 'loc_k' ? 'gst_1' : 'gst_2') },
 		),
 		new SaleEventDateRecords({ findById: async (id) => (id === 'evt_1' ? ({ id } as never) : null) }),
 		new MoneyDateRecords(
@@ -211,7 +223,7 @@ describe('the facts a date is judged by', () => {
 				{ year: '2025-26', closedAt: null },
 			],
 		});
-		const read = await facts.read(DATE_FIELDS['order.orderedOn'], seller, NOW);
+		const read = await facts.read({ meaning: 'ourdoc', grain: 'day' }, seller, NOW);
 		expect(reads).toEqual(['settings', 'profile', 'locks', 'filings', 'years']);
 		expect(read).toMatchObject({
 			booksStartOn: '2025-04-01',
@@ -224,6 +236,15 @@ describe('the facts a date is judged by', () => {
 			accountant: false,
 			mayPostWhenClosed: false,
 		});
+	});
+
+	it('read only the years for an order’s own day, which no lock and no filed return limits', async () => {
+		const { facts, reads } = setup({ locks: [lock('2026-04')], filings: [filed('2026-04')] });
+		expect(await facts.read(DATE_FIELDS['order.orderedOn'], seller, NOW)).toMatchObject({
+			locks: [],
+			filedGst: [],
+		});
+		expect(reads).toEqual(['settings', 'profile', 'years']);
 	});
 
 	it('take the day the books themselves give when none is set, and none for empty books', async () => {
@@ -292,18 +313,18 @@ describe('the read a calendar makes when it opens', () => {
 		expect(await first('shp_9')).toEqual({ on: '2026-05-04', why: 'before_event', event: 'order' });
 	});
 
-	it('shuts an order’s day by the registration it is billed under: the order’s own place, or the one it is made at', async () => {
+	it('an order’s own day is shut by a closed year alone, for a new order and a saved one', async () => {
 		const { service } = setup({
+			locks: [lock('2026-04')],
 			filings: [filed('2026-04')],
+			years: [{ year: '2025-26', closedAt: '2026-05-02T00:00:00.000Z' }],
 		});
 		const shut = async (query: Omit<DateBoundsQuery, 'field'>) =>
 			(await service.bounds({ field: 'order.orderedOn', ...query }, person('order.create'), everywhere, NOW))
 				.shut;
-		const april = [{ from: '2026-04-01', to: '2026-04-30', why: 'gst_filed' }];
-		expect(await shut({ location: 'loc_k' })).toEqual(april);
-		expect(await shut({ record: ORDER.id })).toEqual(april);
-		expect(await shut({ location: 'loc_d' })).toEqual([]);
-		expect(await shut({})).toEqual([]);
+		const lastYear = [{ from: '2025-04-01', to: '2026-03-31', why: 'year_closed' }];
+		expect(await shut({})).toEqual(lastYear);
+		expect(await shut({ record: ORDER.id })).toEqual(lastYear);
 		await expect(shut({ record: 'ord_9' })).rejects.toBeInstanceOf(NotFoundException);
 	});
 
@@ -608,31 +629,29 @@ describe('the check a write makes', () => {
 		});
 	});
 
-	it('a month locked while the calendar was open refuses the save: nothing is kept between the two', async () => {
-		const locks: PeriodLock[] = [];
-		const { service } = setup({ locks });
-		const how = { person: seller, record: orderedOnFacts('gst_1'), now: NOW };
-		expect(await service.check('order.orderedOn', '2026-04-20', how)).toMatchObject({ kind: null });
-		locks.push(lock('2026-04'));
-		expect(await refusal(service.check('order.orderedOn', '2026-04-20', how))).toMatchObject({
-			code: 'date_month_locked',
-			params: { boundary: '2026-04-30', first: '2026-05-01', last: '2026-05-08' },
+	it('a year closed while the calendar was open refuses the save: nothing is kept between the two', async () => {
+		const years: object[] = [];
+		const { service } = setup({ years });
+		const how = { person: seller, record: {}, now: NOW };
+		expect(await service.check('order.orderedOn', '2026-03-20', how)).toMatchObject({ kind: null });
+		years.push({ year: '2025-26', closedAt: '2026-05-08T04:00:00.000Z' });
+		expect(await refusal(service.check('order.orderedOn', '2026-03-20', how))).toMatchObject({
+			code: 'date_year_closed',
+			message: expect.stringContaining('is in a closed year'),
+			params: { boundary: '2026-03-31', first: '2026-04-01', last: '2026-05-08' },
 		});
-		// The day it leaves lies in the locked month: the saved day is the one that can't change.
+		// The day it leaves lies in the closed year: the saved day is the one that can't change.
 		expect(
-			await refusal(service.check('order.orderedOn', '2026-05-02', { ...how, saved: '2026-04-20' })),
-		).toMatchObject({ params: { sent: '2026-04-20', leaves: 1 } });
+			await refusal(service.check('order.orderedOn', '2026-05-02', { ...how, saved: '2026-03-20' })),
+		).toMatchObject({ params: { sent: '2026-03-20', leaves: 1 } });
 	});
 
 	it('says why when no day works at all', async () => {
 		const { service } = setup({ booksStartOn: '2026-05-01', locks: [lock('2026-05')] });
+		const how = { person: seller, record: {}, now: NOW };
 		expect(
-			await refusal(
-				service.check('order.orderedOn', '2026-05-06', {
-					person: seller,
-					record: orderedOnFacts(null),
-					now: NOW,
-				}),
+			await withRule({ shut: 'refuses', part: 'sales' }, () =>
+				refusal(service.check('order.orderedOn', '2026-05-06', how)),
 			),
 		).toEqual({
 			status: 400,

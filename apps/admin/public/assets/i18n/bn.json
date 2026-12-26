@@ -19618,6 +19618,7 @@
 	"date_from_before_now": "এখন",
 	"date_from_before_start": "শুরু",
 	"date_from_under_age": "কর্মীর বয়স যেদিন যথেষ্ট হয়",
+	"date_from_shut": "প্রথম খোলা দিন ({{reason}})",
 	"date_to_after_today": "আজ",
 	"date_to_own_day": "এন্ট্রির নিজের দিন",
 	"date_to_beyond_horizon": "আপনার পরিকল্পনার সীমা",

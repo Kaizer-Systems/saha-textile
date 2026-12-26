@@ -5,7 +5,6 @@ import { AccountsTemplatesModule } from '../accounts-templates/accounts-template
 import { AuthModule } from '../auth/auth.module';
 import { CompanyModule } from '../company/company.module';
 import { APP_CONFIG } from '../config/app-config';
-import { GstModule } from '../gst/gst.module';
 import { EMPLOYEE_REPOSITORY, PAYROLL_ADVANCE_REPOSITORY } from '../infra/tokens';
 import { LocationsModule } from '../locations/locations.module';
 import { employeeStoreFor } from '../payroll/employee-store';
@@ -26,7 +25,7 @@ import { SaleEventDateRecords } from './records-sale-events';
  * no module that takes dates, so any of them may import it.
  */
 @Module({
-	imports: [AuthModule, AccountsTemplatesModule, CompanyModule, GstModule, LocationsModule],
+	imports: [AuthModule, AccountsTemplatesModule, CompanyModule, LocationsModule],
 	controllers: [DateRulesController, DateRulesSettingsController],
 	providers: [
 		BooksDateRecords,

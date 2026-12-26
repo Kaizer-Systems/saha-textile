@@ -164,7 +164,13 @@ export function dateBounds(field: DateField, facts: DateFacts, record: DateRecor
 	const back = (days: number) => first(addDays(today, -days));
 
 	const part = record.part ?? field.part;
-	const shutRows = rule.shut ? shutMonths(facts, today, record, part) : [];
+	// With no registration and no part of the books named, only the years are left to shut a month.
+	const shutRows =
+		rule.shut === 'closed_year'
+			? shutMonths(facts, today, {}, undefined)
+			: rule.shut
+				? shutMonths(facts, today, record, part)
+				: [];
 	const asRow = <T extends object>(m: string, rest: T) => ({
 		from: first(`${m}-01`),
 		to: last(monthEnd(m)),
@@ -190,7 +196,7 @@ export function dateBounds(field: DateField, facts: DateFacts, record: DateRecor
 			else if (plan.claimMonth)
 				posts.push(asRow(m, { why, how: 'claimed', postOn: null, claimMonth: plan.claimMonth }));
 		}
-	const refused = rule.shut === 'refuses' ? shutRows.map(({ month: m, why }) => asRow(m, { why })) : [];
+	const refused = rule.shut === 'posts' ? [] : shutRows.map(({ month: m, why }) => asRow(m, { why }));
 	// The days between today and the record's own day ahead stay shut.
 	if (ahead && rule.ceiling === 'now') {
 		const [from, to] = [beside(last(today), grain, 1), beside(first(dayOf(ahead)), grain, -1)];

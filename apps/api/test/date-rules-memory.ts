@@ -37,7 +37,7 @@ export function dateRulesOver(
 			{ ruleSetEntries: async () => [] },
 		),
 		new DateRecords(
-			new OrderDateRecords(nothing, noParcels, { registrationIdAt: async () => null }),
+			new OrderDateRecords(nothing, noParcels),
 			new SaleEventDateRecords(nothing),
 			new MoneyDateRecords(
 				nothing,

@@ -241,9 +241,10 @@ export class StockCountsService {
 			yearEnd: null,
 			version: 1,
 		});
+		const by = await this.support.nameOf(actor);
 		// The number is taken in the same transaction as the count's save (numbering review, 23 Dec 2026): a count that
 		// fails to save uses none. It is numbered in the year of the day it is started.
-		const count = await this.support.inTransaction(async (context) => {
+		return this.support.inTransaction(async (context) => {
 			const made = started(
 				await this.numbers.issue(
 					'stockCount',
@@ -252,17 +253,18 @@ export class StockCountsService {
 				),
 			);
 			await this.counts.save(made, null, context);
+			await this.support.record(
+				{
+					actor,
+					action: 'stock.count.start',
+					entityType: 'stock_count',
+					entityId: id,
+					text: `${by} started count ${made.number} (${made.label}): ${made.lines.length} SKUs, ${body.blind ? 'blind' : 'expected figures shown'}.`,
+				},
+				context,
+			);
 			return made;
 		});
-		const { number } = count;
-		await this.support.record({
-			actor,
-			action: 'stock.count.start',
-			entityType: 'stock_count',
-			entityId: count.id,
-			text: `${await this.support.nameOf(actor)} started count ${number} (${count.label}): ${count.lines.length} SKUs, ${body.blind ? 'blind' : 'expected figures shown'}.`,
-		});
-		return count;
 	}
 
 	/**

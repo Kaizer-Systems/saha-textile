@@ -377,9 +377,14 @@ export class PurchaseEntriesService {
 	 * A draft's save. The entry and its keys in the bill register are written in one transaction, so the same bill
 	 * cannot also stand as an expense bill or a petty cash bill (A-28, A-68): a key another document holds is refused
 	 * in words before the write, and by the unique index when two saves race. A draft holds its keys (as it always
-	 * held its bill number against another entry); a changed number or date moves them.
+	 * held its bill number against another entry); a changed number or date moves them. The step's line in the entry's
+	 * activity is written in that transaction too.
 	 */
-	private async saveVersioned(entry: PurchaseEntry, expected: number | null): Promise<PurchaseEntry> {
+	private async saveVersioned(
+		entry: PurchaseEntry,
+		expected: number | null,
+		line: { actor: string | null; action: string; text: string },
+	): Promise<PurchaseEntry> {
 		const holder = this.holderOf(entry);
 		const keys = await this.billKeys(entry);
 		await this.register.refuseIfSeen(keys, holder);
@@ -389,6 +394,10 @@ export class PurchaseEntriesService {
 					this.support.inTransaction(async (context) => {
 						const saved = await this.entries.save(entry, expected, context);
 						await this.register.hold(holder, keys, context);
+						await this.support.record(
+							{ ...line, entityType: 'purchase_entry', entityId: entry.id },
+							context,
+						);
 						return saved;
 					}),
 				),
@@ -407,13 +416,10 @@ export class PurchaseEntriesService {
 		const { entry } = await this.builder.build(write, null, actor, principal);
 		await this.refuseRatesNotInForce(entry);
 		await this.refuseDuplicate(entry);
-		const saved = await this.saveVersioned({ ...entry, status: 'draft' }, null);
-		await this.support.record({
+		const saved = await this.saveVersioned({ ...entry, status: 'draft' }, null, {
 			actor,
 			action: 'purchase.entry.create',
-			entityType: 'purchase_entry',
-			entityId: saved.id,
-			text: `${await this.support.nameOf(actor)} made a draft for ${saved.supplierName}, bill ${saved.billNumber}${saved.lines.length ? `: ${saved.lines.length} lines, ${describeUnits(saved.lines.map((line) => ({ units: line.quantity, soldBy: line.soldBy })))}` : ''}.`,
+			text: `${await this.support.nameOf(actor)} made a draft for ${entry.supplierName}, bill ${entry.billNumber}${entry.lines.length ? `: ${entry.lines.length} lines, ${describeUnits(entry.lines.map((line) => ({ units: line.quantity, soldBy: line.soldBy })))}` : ''}.`,
 		});
 		return entryView(saved, canSeeCost(principal));
 	}
@@ -442,17 +448,14 @@ export class PurchaseEntriesService {
 				? { ...entry, status: 'draft', checkedBy: null, checkedAt: null }
 				: entry;
 		await this.refuseDuplicate(next);
-		const saved = await this.saveVersioned(next, existing.version);
 		const linesChanged =
 			JSON.stringify(existing.lines.map((line) => [line.variantId, line.quantity, line.unitPriceINR])) !==
-			JSON.stringify(saved.lines.map((line) => [line.variantId, line.quantity, line.unitPriceINR]));
-		await this.support.record({
+			JSON.stringify(next.lines.map((line) => [line.variantId, line.quantity, line.unitPriceINR]));
+		const saved = await this.saveVersioned(next, existing.version, {
 			actor,
 			action: 'purchase.entry.update',
-			entityType: 'purchase_entry',
-			entityId: id,
 			text: linesChanged
-				? `${await this.support.nameOf(actor)} changed the lines: ${saved.lines.length} lines, ${describeUnits(saved.lines.map((line) => ({ units: line.quantity, soldBy: line.soldBy })))}${saved.freightINR ? `. Freight ${formatRupees(saved.freightINR)} shared by value` : ''}.${existing.status === 'checked' && saved.status === 'draft' ? ' The goods check must be done again.' : ''}`
+				? `${await this.support.nameOf(actor)} changed the lines: ${next.lines.length} lines, ${describeUnits(next.lines.map((line) => ({ units: line.quantity, soldBy: line.soldBy })))}${next.freightINR ? `. Freight ${formatRupees(next.freightINR)} shared by value` : ''}.${existing.status === 'checked' && next.status === 'draft' ? ' The goods check must be done again.' : ''}`
 				: `${await this.support.nameOf(actor)} changed the bill details.`,
 		});
 		return entryView(saved, canSeeCost(principal));
@@ -468,17 +471,15 @@ export class PurchaseEntriesService {
 		if (entry.status !== 'draft' && entry.status !== 'checked') {
 			throw refuse('entry_delete_draft_only', 'Only a draft can be deleted. A posted entry is voided instead.');
 		}
+		const text = `${await this.support.nameOf(actor)} deleted the draft for ${entry.supplierName}, bill ${entry.billNumber}.`;
 		// The draft and its keys in the bill register go together, so the bill can be entered again.
 		await this.support.inTransaction(async (context) => {
 			await this.entries.remove(id, context);
 			await this.register.release({ kind: 'purchaseEntry', id }, context);
-		});
-		await this.support.record({
-			actor,
-			action: 'purchase.entry.delete',
-			entityType: 'purchase_entry',
-			entityId: id,
-			text: `${await this.support.nameOf(actor)} deleted the draft for ${entry.supplierName}, bill ${entry.billNumber}.`,
+			await this.support.record(
+				{ actor, action: 'purchase.entry.delete', entityType: 'purchase_entry', entityId: id, text },
+				context,
+			);
 		});
 	}
 
@@ -536,10 +537,6 @@ export class PurchaseEntriesService {
 			};
 		});
 		const now = new Date().toISOString();
-		const saved = await this.saveVersioned(
-			{ ...entry, lines, status: 'checked', checkedBy: actor, checkedAt: now, updatedAt: now, updatedBy: actor },
-			entry.version,
-		);
 		const units = (pick: (line: (typeof lines)[number]) => number) =>
 			describeUnits(lines.map((line) => ({ units: pick(line), soldBy: line.soldBy })));
 		const problemsText = lines
@@ -555,13 +552,15 @@ export class PurchaseEntriesService {
 					.join(', '),
 			)
 			.join(', ');
-		await this.support.record({
-			actor,
-			action: 'purchase.entry.goods_check',
-			entityType: 'purchase_entry',
-			entityId: id,
-			text: `${await this.support.nameOf(actor)} checked goods on the draft for ${entry.supplierName} ${entry.billNumber}: ${units((line) => line.accepted)} good${problemsText ? `, ${problemsText}` : ', none damaged, none missing'}.`,
-		});
+		const saved = await this.saveVersioned(
+			{ ...entry, lines, status: 'checked', checkedBy: actor, checkedAt: now, updatedAt: now, updatedBy: actor },
+			entry.version,
+			{
+				actor,
+				action: 'purchase.entry.goods_check',
+				text: `${await this.support.nameOf(actor)} checked goods on the draft for ${entry.supplierName} ${entry.billNumber}: ${units((line) => line.accepted)} good${problemsText ? `, ${problemsText}` : ', none damaged, none missing'}.`,
+			},
+		);
 		return entryView(saved, canSeeCost(principal));
 	}
 

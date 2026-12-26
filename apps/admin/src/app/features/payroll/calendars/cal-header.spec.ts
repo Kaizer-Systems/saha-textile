@@ -144,4 +144,16 @@ describe('the calendars’ shared header (K A)', () => {
 		expect(out.view.mock.calls.slice(2)).toEqual([['custom'], ['custom']]);
 		expect(h.customWord()).toBe('');
 	});
+
+	it('names the days shown beside the buttons, and on a phone under them, unless the calendar below does', () => {
+		const { find, fixture } = header();
+		const shown = (id: string) => [find(id)?.textContent?.trim(), find(id)?.className];
+		expect(shown('#cal_label')).toEqual(['October 2026', 'd-none d-sm-block ms-1 text-nowrap']);
+		expect(shown('#cal_label_phone')).toEqual(['October 2026', 'd-block d-sm-none mb-2']);
+		// On the one line only the parts that fit a phone are left: no heading before "Find a person" there.
+		expect(find('#cal_person')?.previousElementSibling?.className).toBe('ins-fbar-label d-none d-sm-inline');
+		fixture.componentRef.setInput('labelBelow', false);
+		fixture.detectChanges();
+		expect([find('#cal_label_phone'), find('#cal_label')?.textContent?.trim()]).toEqual([null, 'October 2026']);
+	});
 });

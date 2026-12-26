@@ -94,6 +94,7 @@
 		[person]="p.id"
 		[view]="view()"
 		[label]="label()"
+		[labelBelow]="view() !== 'month'"
 		[seasons]="seasons()"
 		[season]="season()"
 		(pickedChange)="places.set($event)"

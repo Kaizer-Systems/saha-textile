@@ -161,10 +161,15 @@ describe('Employees › a person › Calendar (K A)', () => {
 	});
 
 	it('moves by month or year, picks a season, and opens the organisation calendar for the other views', async () => {
-		const { p, navigate } = await page();
+		const { p, navigate, find, fixture } = await page();
+		// On a phone the month's own calendar names the month; the year's doesn't, so the header does.
+		const labelBelow = () => (find('app-cal-header') as HTMLElement & { labelBelow: boolean }).labelBelow;
+		expect(labelBelow()).toBe(false);
 		p.move(-1);
 		expect(p.anchor()).toBe('2026-11-01');
 		p.view.set('year');
+		await settle(fixture);
+		expect(labelBelow()).toBe(true);
 		p.move(1);
 		expect(p.anchor()).toBe('2027-11-01');
 		p.move(0);

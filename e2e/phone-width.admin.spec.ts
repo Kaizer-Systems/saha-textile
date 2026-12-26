@@ -24,6 +24,8 @@ const PAGES = [
 	...new Set([
 		...pathsOf(menu),
 		'/account',
+		'/payroll/attendance?view=calendar',
+		'/payroll/attendance/leave',
 		'/product/edit/prd_1001',
 		'/category/edit/cat_sarees',
 		'/setting/image-profiles/create',
@@ -36,7 +38,7 @@ async function openPage(page: Page, path: string): Promise<void> {
 	await page.goto(`${ADMIN}${path}`, { waitUntil: 'networkidle' });
 	await expect(page.locator('.table-loader')).toHaveCount(0);
 	// The page itself, and not the sign-in screen or an empty frame, which would fit any screen.
-	expect(new URL(page.url()).pathname.startsWith(path)).toBe(true);
+	expect(new URL(page.url()).pathname.startsWith(new URL(path, ADMIN).pathname)).toBe(true);
 	await expect(page.locator('.page-body')).toContainText(/\p{L}/u);
 }
 

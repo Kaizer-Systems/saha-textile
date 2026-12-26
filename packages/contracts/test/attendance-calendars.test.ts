@@ -83,6 +83,7 @@ describe('the attendance calendars’ shapes (K A)', () => {
 			month: '2026-12',
 			locationId: 'g',
 			lockedAt: null,
+			changeFrom: null,
 			people: [
 				{
 					employeeId: 'rina',

@@ -234,7 +234,9 @@ A courier's wrong scan, or a wrong press, is put right with **Set back to Shippe
 
 ### The day a parcel left
 
-The shipped day staff type is never before the day the order was made and never after today in India (`shipped_on_before_order`, `shipped_on_after_today`). It is the parcel's own fact and the day on its delivery challan. It never dates a tax invoice or a supplementary invoice, which carry the day they are made. A shipped day earlier than the parcel's tax invoice is accepted and written to Governance › Audit as `order.shipped_before_invoice` for the accountant.
+**Shipped on** and **Delivered on** are picked in the calendar, which offers only the days that can be true ([Date rules](../admin/date-rules.md)). The shipped day is never before the day the order was made and never after today in India (`shipped_on_before_order`, `shipped_on_after_today`). It is the parcel's own fact and the day on its delivery challan. It never dates a tax invoice or a supplementary invoice, which carry the day they are made. A shipped day earlier than the parcel's tax invoice is accepted and written to Governance › Audit as `order.shipped_before_invoice` for the accountant.
+
+The delivered day is never before the parcel's own shipped day and never after today (`delivered_before_shipped`). Where one step marks several parcels delivered, the day must fit each of them.
 
 ### E-invoice and e-way bill before Shipped
 

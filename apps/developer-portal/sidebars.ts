@@ -261,6 +261,7 @@ const sidebars: SidebarsConfig = {
 					label: 'People and settings',
 					items: [
 						'admin/users-roles-and-audit',
+						'admin/date-rules',
 						'admin/stores',
 						'admin/shipping',
 						'admin/currencies-and-payments',

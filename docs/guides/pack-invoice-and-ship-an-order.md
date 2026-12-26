@@ -129,7 +129,7 @@ Press **Save**. While a needed document is missing the card says "Shipped stays 
 2. Under **New status**, choose **Shipped**.
 3. Under **Ship with**, leave **Courier details typed in**. **A connected courier** can be chosen once a courier is connected in **Shipping › Couriers**.
 4. Type the **Courier** (names used before are suggested), the **Tracking number** and, if you have it, the **Tracking link**.
-5. Check **Shipped on**. It cannot be after today or before the day the order was made.
+5. Check **Shipped on**. It starts on today; press it to pick another day. Days after today and before the day the order was made are grey.
 6. For an order sent abroad, fill in **Shipping bill** (number and date from customs) and **Port code** under **Export**.
 7. The pop-up says what **The customer is told**. Press **Mark as Shipped**.
 
@@ -147,7 +147,7 @@ Each parcel prints its own **Delivery challan** from the Shipments card, showing
 
 1. On the **Shipments** card, press the truck icon beside the parcel (**Update this parcel**).
 2. Under **This parcel's status**, choose **Delivered**.
-3. Set **Delivered on**, and under **Proof of delivery** type who received it or the courier's POD number.
+3. Check **Delivered on**, from the day the parcel was shipped to today, and under **Proof of delivery** type who received it or the courier's POD number.
 4. Press the button, which reads **Mark … delivered**.
 
 With one parcel, **Update status › Delivered** does the same for the whole order. The order becomes **Delivered** when every piece is in a parcel, no parcel is still on its way, and at least one reached the buyer. The buyer gets the delivered message, and the return window starts from the delivery day.

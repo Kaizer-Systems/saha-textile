@@ -4,7 +4,7 @@ wide: true
 description: The Settings › Brand Kit screen, what each field stores, how the admin's own logos and theme colour work, and how the values reach the API and the shop.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/admin/src/app/features/setting/brand-kit
     - apps/admin/src/app/features/setting/brand-kit/brand-loaders

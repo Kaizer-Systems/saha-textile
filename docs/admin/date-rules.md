@@ -1,0 +1,89 @@
+---
+title: Date rules
+description: Settings › Date rules, what each of its numbers decides, which rows the law and the books fix, and how every date box and every route that saves a day take their limits from the same rules.
+status: implemented
+audience: [backend, frontend, operator]
+last_verified: '2026-12-26'
+search_keywords: date rules calendar picker limits keyed late planning horizon months ahead staff claim days back role limit attendance fix youngest age stock count year end law rows locked today India time no end
+source_of_truth:
+    - packages/contracts/src/date-rules.ts
+    - packages/core-domain/src/date-rules
+    - packages/adapters-db-mongo/src/repositories/date-rules.repository.ts
+    - apps/api/src/date-rules
+    - apps/admin/src/app/core/date-rules
+    - apps/admin/src/app/features/setting/date-rules
+    - apps/admin/src/app/shared/ui/date-box
+    - apps/admin/src/app/shared/ui/period-picker
+---
+
+# Date rules
+
+A date in the admin is picked in a calendar, never typed. The calendar offers only the days that can be true, and the API judges the picked day again by the same rules when it is saved. The company's own numbers behind those rules are set on **Settings › Date rules**.
+
+## What the page holds
+
+| Row                                                     | Starts at | What it decides                                                                                                                                     |
+| ------------------------------------------------------- | --------: | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Shipped and delivered**                               |    2 days | How many days after the day itself an entry of this kind may be keyed before it counts as keyed late                                                |
+| **Money in and out**                                    |    7 days | The same                                                                                                                                            |
+| **Stock received, moved or counted**                    |    7 days | The same                                                                                                                                            |
+| **Supplier bills**                                      |   30 days | The same                                                                                                                                            |
+| **Journals**                                            |    7 days | The same                                                                                                                                            |
+| **Planning horizon**                                    | 12 months | The furthest day a plan may have. It is counted from today at the moment the plan goes live or is changed                                           |
+| **Staff claims may be for a day up to**                 |   90 days | How old a spend a person may still claim                                                                                                            |
+| **Staff may date entries back**                         |    7 days | How far back somebody without **Post journals and vouchers** (`accounts.post`) may date an entry. With it, a person goes back to the first open day |
+| **Staff may ask to fix attendance back**                |    7 days | How far back a person may ask for their own attendance to be put right                                                                              |
+| **Managers may fix attendance back**                    |   30 days | How far back a manager may put attendance right                                                                                                     |
+| **Youngest age on the joining day**                     | The law's | The youngest a new employee may be. Never below the law's age, which is read from RS-LABOUR on the day                                              |
+| **A full stock count may be worked back or forward by** | The law's | How many days from the year's end a full count may lie. It is the one field the year's close reads (`InventorySettings.yearEndCount.rollDays`)      |
+
+- A day that is keyed late is never refused for it. The record shows the day that was picked; the day it was keyed is in the audit trail.
+- An emptied **Youngest age** or stock count box, or one that holds the law's own number, keeps nothing of the company's, so a change of the law is followed by itself.
+- A number that is changed counts from the next check on. Nothing already saved is changed or refused: a sale published under a longer horizon keeps its end, and an unchanged day passes on every later save.
+
+Opening the page needs `setting.index`, saving it `setting.edit`. A save over a newer one is refused (`stale_revision`), and a youngest age below the law's is refused by the API too (`age_below_law`). Every save writes one record, `date_rules.settings.update`, with each number before and after. The stock count distance is saved in the same transaction.
+
+## What the law and the books fix
+
+Under the numbers stand the rows nobody sets, each with a lock and where it comes from. Values of the law are read from the dated rule sets on the day the page is opened, with the day they are in force on; the law's own words for them show on hover.
+
+| Row                           | Read from                                                                           |
+| ----------------------------- | ----------------------------------------------------------------------------------- |
+| The books' start              | **Settings › Company**, or the day the books propose when none is set               |
+| Filed GST returns             | The filings: nothing is dated into a filed month                                    |
+| Finalised years               | **Accounts › Close the year**                                                       |
+| Locked months                 | **Accounts › Periods and locks**                                                    |
+| Nothing after today           | The rule itself, by India's day on the server                                       |
+| Supplier credit, credit notes | RS-GST `itc_claim_deadline` and `credit_note_deadline`                              |
+| E-invoice window              | RS-GST `einvoice_report_days`, when the company's turnover brings it in (RS-LIMITS) |
+| Youngest working age          | RS-LABOUR `youngest_working_age`                                                    |
+| Papers kept                   | RS-GST `records_keep_months`, counted from the due date of the year's annual return |
+
+A row whose entry is not in force says so in general words, with no value.
+
+## How a day is judged
+
+Each date field is one entry in `DATE_FIELDS` (`packages/core-domain/src/date-rules/fields.ts`). Its meaning gives its first and last day:
+
+| Meaning    | Example           | First day                               | Last day                    |
+| ---------- | ----------------- | --------------------------------------- | --------------------------- |
+| `event`    | Shipped on        | The books' start, or the day it follows | Today                       |
+| `ourdoc`   | A journal         | The books' start                        | Today                       |
+| `theirdoc` | A supplier's bill | As far back as papers are kept          | Today                       |
+| `plan`     | A sale's start    | Now                                     | The planning horizon        |
+| `period`   | A month to lock   | The books' start                        | The last month that is over |
+| `view`     | A report's range  | The day before the books start          | Today                       |
+
+`identity`, `validity` and `ruledata` have no limit of their own.
+
+1. A calendar asks `GET /admin/date-rules/bounds` when it opens. The answer holds the first and the last day with one reason each, the days between that can't be chosen, and where the books take a day whose month is shut. "Today" is India's day on the server, never the computer's.
+2. The box is its own validator: a day outside the limits keeps the form from being sent. When the limits can't be read, the calendar still works and the API alone judges.
+3. The route that saves the day calls `DateRulesService.check`, or `checkRange` for a start and an end, with the same facts. A refusal carries the field, the day sent, the day it crossed and the days that work, and the admin says it in the reader's language (`apps/admin/src/app/core/date-rules/date-refusal.ts`).
+
+An unchanged day on an edit passes, whatever the limits say now. A new field is one entry in `DATE_FIELDS`, the facts of its record in `apps/api/src/date-rules`, and `app-date-box` with the field's name on the page; [Engineering standards](../governance/engineering-standards.md) has the rules for the screen side.
+
+## The calendars
+
+- `app-date-box` picks a day, a day with its time, a month or a financial year. Its text can't be typed into. Times come every 15 minutes, with the saved time and the end of the day in the list too.
+- `app-period-picker` picks a from and a to. With `[noEnd]` it offers **No end** for a rule that runs on, and an open range is `{ from, to: null }`.
+- Both write days in words in the reader's language ("8 May 2026"), and shut days are grey with their reason on hover.

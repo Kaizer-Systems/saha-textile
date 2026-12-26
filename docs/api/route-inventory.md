@@ -89,7 +89,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1376 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1378 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -369,9 +369,11 @@ Settings › Languages. Every signed-in admin reads the working list; everything
 
 `GET /admin/date-rules/bounds` answers which days a date field may hold now: the first and the last day with the one reason for each, the days between that can't be chosen, and where the books take a day whose month is shut. The admin's calendar reads it when it opens. It needs no permission of its own: each field names the rights of its own screen, and a record outside the person's locations answers as if it didn't exist. Every route that saves such a day judges it again by the same rules, so a script gets the same answer as the screen.
 
-| Method | Route                      | Access                           | Purpose                                        |
-| ------ | -------------------------- | -------------------------------- | ---------------------------------------------- |
-| `GET`  | `/admin/date-rules/bounds` | Admin session (permission-aware) | The days a date field of a record may hold now |
+| Method | Route                        | Access                           | Purpose                                                |
+| ------ | ---------------------------- | -------------------------------- | ------------------------------------------------------ |
+| `GET`  | `/admin/date-rules/bounds`   | Admin session (permission-aware) | The days a date field of a record may hold now         |
+| `GET`  | `/admin/settings/date-rules` | `setting.index`                  | The date rules of the company, and those the law fixes |
+| `PUT`  | `/admin/settings/date-rules` | `setting.edit`                   | Save the date rules of the company                     |
 
 ## Admin countries routes
 

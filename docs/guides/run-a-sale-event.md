@@ -61,7 +61,7 @@ Before you begin, have these ready:
 1. Open **Events › New Sale**.
 2. On the **General** tab, type the **Name**. Only the admin sees it, for example "Durga Puja Sale 2027".
 3. Type the **Shop title**: the line the shop's top bar, the phone strip and the popup show. Use the Language switch at the top of the form to write it in each language. While you write another language, the English text shows under the field as a guide.
-4. Set **Starts at (IST)** and **Ends at (IST)**. Both are India time, whatever the computer's clock is set to. The form repeats each time in words under the field.
+4. Set **Starts at (IST)** and **Ends at (IST)**. Pick the day in the calendar and the time from the list; neither can be typed. Both are India time, whatever the computer's clock is set to. The end comes after the start, and both lie within the **Planning horizon** of **Settings › Date rules**. To move a whole sale to later, move its end first.
 5. Under **Link to**, choose where the top bar line, the popup button and the message lead: **A category**, **A product**, **A shop page**, or **Type a shop address**.
 6. Switch **Show countdown in top bar** on to show the time left in the shop's top bar.
 7. Press **Save event**. The event is saved as a **Draft**.
@@ -109,7 +109,7 @@ The message goes out once, starting within a minute of the first **Publish**. Fo
 
 Open the **Review** tab.
 
-1. Read **Publish is waiting on:**. Each line is something that holds the publish, such as a title missing in a language, or a start time that has passed. Fix each one on its tab and save.
+1. Read **Publish is waiting on:**. Each line is something that holds the publish, such as a title missing in a language, a start time that has passed, or an end further ahead than your planning horizon. Fix each one on its tab and save.
 2. Read the reach line: how many customers the message will go to.
 3. Read the price table. Every product in the sale is listed with its **Normal price**, its **Sale price** and the **Rule from** which it came (**Product rule**, **Exception**, **Category rule**, **Tag rule** or **Held back**). Two warnings appear in the table:
     - **More than 60% off** does not stop the publish. It is there to catch a typing slip, such as 90 meant as 9.

@@ -4,7 +4,7 @@ wide: true
 description: What the Store Front screens control, with the three groups of Storefront settings (Search, YouTube, Sharing), the Theme Options form, and the settings file the shop reads for its top bar, footer, product page helpers and contact page.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: store front storefront settings theme options show first search youtube sharing share menu x account hashtags site-config top bar footer copyright back to top cart style contact page
 source_of_truth:
     - apps/admin/src/app/features/storefront-setting

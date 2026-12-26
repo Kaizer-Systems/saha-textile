@@ -128,16 +128,20 @@ Commission's sale event condition and its "leave out pieces on a sale event", th
 
 `shopEventPublishProblems` in core-domain and the API's catalogue checks list everything that stops Publish, one problem per line:
 
-| Code                              | Stops Publish when                                                                                            |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `missing_text`                    | A title or message is empty in any active language. An editor holding only an empty paragraph counts as empty |
-| `missing_start`, `start_passed`   | No start time, or the start is not in the future                                                              |
-| `missing_end`, `end_before_start` | A sale without an end, or an end at or before the start                                                       |
-| `no_items`                        | No category, tag or product picked                                                                            |
-| `not_ready`                       | A launch product fails Go Live; the row carries its Go Live gaps                                              |
-| `overlap`                         | A product is in another published sale over the same time; the row names that sale                            |
-| `bad_rule`, `unknown_item`        | A rule that can never apply, or a category, tag or product deleted since it was picked                        |
-| `not_draft`                       | The event is already published                                                                                |
+| Code                              | Stops Publish when                                                                                              |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `missing_text`                    | A title or message is empty in any active language. An editor holding only an empty paragraph counts as empty   |
+| `missing_start`, `start_passed`   | No start time, or a start that has passed                                                                       |
+| `missing_end`, `end_before_start` | A sale without an end, or an end at or before the start                                                         |
+| `end_passed`                      | The end has passed                                                                                              |
+| `too_far_ahead`                   | A start or an end past the planning horizon of [Date rules](../admin/date-rules.md); the row names its last day |
+| `no_items`                        | No category, tag or product picked                                                                              |
+| `not_ready`                       | A launch product fails Go Live; the row carries its Go Live gaps                                                |
+| `overlap`                         | A product is in another published sale over the same time; the row names that sale                              |
+| `bad_rule`, `unknown_item`        | A rule that can never apply, or a category, tag or product deleted since it was picked                          |
+| `not_draft`                       | The event is already published                                                                                  |
+
+The times are judged by the [date rules](../admin/date-rules.md) when the event is published, not while it is a draft: a draft may hold any time. A start may be up to an hour old, so a sale can start at once. After Publish a changed time is judged on every save, and an unchanged one stays as it is, also after its start has passed or the horizon was shortened. **End now** needs no such check.
 
 The problems travel as field issues, which the API's error filter passes to the admin form. Publish answers at once; the message is sent after it by the timed job `event-message`.
 
@@ -192,7 +196,7 @@ The admin menu's **Events** group holds **All events** (`/event`), **New launch*
 
 The form's tabs:
 
-- **General:** name, shop title per language through the shared Language switch, start and end in India time, the link picker, the countdown and popup switches, popup pictures and their side, and **Preview** at computer or phone width.
+- **General:** name, shop title per language through the shared Language switch, start and end picked in the calendar in India time (`app-date-box`), the link picker, the countdown and popup switches, popup pictures and their side, and **Preview** at computer or phone width.
 - **Items** (launch): categories, tags, products picked alone and held products, each with its Go Live gaps.
 - **Discounts** (sale): category and tag lines with their exceptions window, and product lines.
 - **Message:** the customer message per language in the rich editor, and **Send me a test**.

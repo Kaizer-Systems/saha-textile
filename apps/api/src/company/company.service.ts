@@ -39,6 +39,7 @@ import {
 	type GeneralLedgerRepository,
 	type RoleRepository,
 	type ShopDetailsRepository,
+	StaleVersionError,
 	booksFactsOf,
 	booksStartForPosting,
 	booksStartMoveProblem,
@@ -80,6 +81,15 @@ const refuse = (codes: readonly string[]) =>
 		message: String(codes[0]),
 		issues: codes.map((code) => ({ path: [code], message: code, code })),
 	});
+
+/** Somebody saved since the page was read: nothing is written, and the answer is a conflict the page has words for. */
+const savedMeanwhile =
+	(code: string) =>
+	(error: unknown): never => {
+		if (error instanceof StaleVersionError) throw new ConflictException(accountsRefusal(code));
+		throw error;
+	};
+const profileChanged = savedMeanwhile('company_profile_changed');
 
 /**
  * Settings › Company, Registrations and Features (accounts brief J, CT, G1–G2; owner-approved
@@ -235,7 +245,7 @@ export class CompanyService implements OnModuleInit {
 			updatedAt: at,
 			updatedBy: actorId,
 		});
-		await this.repository.saveProfile(next, expectedUpdatedAt);
+		await this.repository.saveProfile(next, expectedUpdatedAt).catch(profileChanged);
 		await this.logChanges('company.books_start.confirm', 'companyProfile', 'profile', before, next, actorId);
 		return this.booksStart();
 	}
@@ -295,7 +305,7 @@ export class CompanyService implements OnModuleInit {
 			at,
 		});
 		const next = CompanyProfile.parse({ ...before, assetFirstMonth: choices, updatedAt: at, updatedBy: actorId });
-		await this.repository.saveProfile(next, write.expectedUpdatedAt);
+		await this.repository.saveProfile(next, write.expectedUpdatedAt).catch(profileChanged);
 		await this.logChanges('company.asset_first_month', 'companyProfile', 'profile', before, next, actorId);
 		return choices;
 	}
@@ -316,7 +326,7 @@ export class CompanyService implements OnModuleInit {
 		};
 		const years = withTurnover(before, record);
 		const next = CompanyProfile.parse({ ...before, yearTurnovers: years, updatedAt: at, updatedBy: actorId });
-		await this.repository.saveProfile(next, write.expectedUpdatedAt);
+		await this.repository.saveProfile(next, write.expectedUpdatedAt).catch(profileChanged);
 		await this.logChanges('company.turnover.confirm', 'companyProfile', 'profile', before, next, actorId);
 		return years;
 	}
@@ -387,7 +397,7 @@ export class CompanyService implements OnModuleInit {
 		if (problems.length) throw refuse(problems);
 		for (const { field, value, ...how } of companyDaysChanged(before, next))
 			await checkDay(this.dates, field, value, undefined, { now, ...how });
-		await this.repository.saveProfile(next, expectedUpdatedAt);
+		await this.repository.saveProfile(next, expectedUpdatedAt).catch(profileChanged);
 		// F1: the company's own record keeps an edit log, as the books do (8 years).
 		await this.logChanges('company.profile.save', 'companyProfile', 'profile', before, next, actorId);
 		return next;
@@ -438,7 +448,9 @@ export class CompanyService implements OnModuleInit {
 			createdAt: existing?.createdAt ?? now,
 			updatedAt: now,
 		};
-		await this.repository.saveRegistration(next, existing?.updatedAt ?? null);
+		await this.repository
+			.saveRegistration(next, existing?.updatedAt ?? null)
+			.catch(savedMeanwhile('gst_registration_changed'));
 		await this.logChanges('company.registration.save', 'gstRegistration', next.id, existing, next, actorId);
 		return next;
 	}
@@ -507,7 +519,7 @@ export class CompanyService implements OnModuleInit {
 			updatedAt: new Date().toISOString(),
 			updatedBy: actorId,
 		});
-		await this.repository.saveFeatures(features, expectedUpdatedAt);
+		await this.repository.saveFeatures(features, expectedUpdatedAt).catch(savedMeanwhile('features_changed'));
 		// The switch's edit log (wallet brief W24): who turned what from what to what, kept with the books.
 		const was = (key: FeatureKey) => saved.on[key] ?? false;
 		const now = (key: FeatureKey) => features.on[key] ?? false;

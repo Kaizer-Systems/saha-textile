@@ -51,6 +51,8 @@ Once the books are set up the kind is kept: the choice is greyed on Settings ›
 
 The books start day is never empty (`booksStartOn`). A company without one gets the day proposed from its books set at start-up and on its first posting: the day after the opening balances, or else the first day of the month of the earliest entry; a person holding `company.edit` confirms or changes it once (`GET`/`PUT /admin/company/books-start`). It never moves after the earliest posted document other than the opening balances (`books_start_after_first_entry`), and only the super admin moves it earlier (`books_start_earlier_super_admin`). Postings read it through `CompanyService.booksStartFor(day)` and are never refused for want of it.
 
+A page read before somebody else saved writes nothing: the API answers 409 and the page asks to be opened again. The code is `company_profile_changed` for the profile, the books start, a year's turnover and the first-month policy of assets, `gst_registration_changed` for a GST registration, and `features_changed` for the switches of Settings › Features.
+
 The days of Settings › Company are picked in the date box, and the API judges each one a save changes by the same limits ([Date rules](../admin/date-rules.md)):
 
 | Day                        | Field                   | Days that work                                                                                                                  |

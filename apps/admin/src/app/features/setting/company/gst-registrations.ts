@@ -14,6 +14,7 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
+import { apiProblem } from '@core/purchasing/purchasing-format';
 import { SHIPPING_KEY, ShippingGateway } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -199,8 +200,13 @@ export class GstRegistrationsSettings {
 			this.draft.set(null);
 			await this.queryClient.invalidateQueries({ queryKey: COMPANY_KEYS.registrations });
 			this.notifier.showSuccess(this.transloco.translate('gst_registration_saved'));
-		} catch {
-			this.notifier.showError(this.transloco.translate('gst_registration_save_failed'));
+		} catch (error) {
+			const changed = apiProblem(error, '') === 'gst_registration_changed';
+			this.notifier.showError(
+				this.transloco.translate(
+					changed ? 'co_problem_gst_registration_changed' : 'gst_registration_save_failed',
+				),
+			);
 		} finally {
 			this.saving.set(false);
 		}

@@ -8,11 +8,11 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { SELF_INVOICE_KEYS, SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
+import { everyItem } from '@core/lists/every-row';
 import { apiProblem, downloadCsv, openPdf, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
-import { everyRow } from '@shared/ui/export-menu/every-row';
 import { ExportMenu, type CsvWriter, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 
@@ -117,13 +117,7 @@ export class PaymentVouchersListPage {
 	exportCsv(save: CsvWriter = downloadCsv): Promise<void> {
 		return this.run(async () => {
 			const query = { ...this.listQuery(), pageSize: 100 };
-			const rows = await everyRow(
-				async (page) => {
-					const { items, total } = await firstValueFrom(this.gateway.voucherList({ ...query, page }));
-					return { rows: items, total };
-				},
-				(voucher) => voucher.id,
-			);
+			const rows = await everyItem((page) => this.gateway.voucherList({ ...query, page }));
 			const t = (key: string) => this.transloco.translate(key);
 			save(
 				`payment-vouchers-${query.from}-${query.to}.csv`,

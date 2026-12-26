@@ -215,6 +215,24 @@ describe('what needs the owner', () => {
 });
 
 describe('the project routes', () => {
+	it('gives the freezes that are on for an environment of the repository, and knows no other', () => {
+		const on = [{ env: 'Staging', until: '2026-12-28T24:00', why: 'Sale' }];
+		const freezesNow = vi.fn(() => on);
+		const staging = { name: 'staging', label: 'Staging' };
+		const c = new ProjectsController(
+			{ repository: () => ({ repo: { environments: [staging] } }), freezesNow } as unknown as ProjectsService,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			readServerEnv({}),
+		);
+		expect(c.freezes('acme', 'shop', 'staging')).toBe(on);
+		expect(freezesNow).toHaveBeenCalledWith('acme', staging);
+		expect(() => c.freezes('acme', 'shop', 'moon')).toThrow('No environment moon.');
+	});
+
 	it('forgets the cached list after a key is linked, and reads only jobs or messages', async () => {
 		const forget = vi.fn();
 		const ops = vi.fn(async () => ({ state: 'ok' }));

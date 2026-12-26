@@ -6,6 +6,7 @@ import type { Employee, EmployeeWrite, OpeningPay, OpeningPaySetup } from '@saha
 import {
 	PAYROLL_EXPENSE_ROLES,
 	broughtInMonths,
+	dayBefore,
 	financialYearOf,
 	incomeTaxDeducted,
 	monthsBeforeBooks,
@@ -26,7 +27,6 @@ import { LedgerService } from '../ledger/ledger.service';
 import { NotPlaceBound } from '../locations/place.decorator';
 import { API_TAGS } from '../openapi-tags';
 
-const dayBefore = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 /** One year's record as text, so an untouched one is told from a changed one whatever order its keys arrive in. */
 const asText = (opening: OpeningPay | undefined): string =>
 	JSON.stringify(

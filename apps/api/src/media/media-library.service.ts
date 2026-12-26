@@ -106,6 +106,7 @@ import {
 } from '../infra/tokens';
 import { LanguageStore } from '../languages/language-store';
 import { missingFilter } from '../languages/missing-filter';
+import { everyPage } from '../common/every-page';
 import { PHOTO_LIMIT_WORDS, mediaRefusal } from './media-refusal';
 import { MediaStorageService } from './media-storage.service';
 
@@ -949,10 +950,10 @@ export class MediaLibraryService {
 	async activity(page: number, pageSize: number, entityId?: string) {
 		if (!entityId) return this.audit.list({ entityType: 'media', page, pageSize } as never);
 		const [media, pipeline] = await Promise.all([
-			this.audit.list({ entityType: 'media', entityId, page: 1, pageSize: 200 } as never),
-			this.audit.list({ entityType: 'mediaAsset', entityId, page: 1, pageSize: 200 } as never),
+			everyPage((part) => this.audit.list({ entityType: 'media', entityId, ...part })),
+			everyPage((part) => this.audit.list({ entityType: 'mediaAsset', entityId, ...part })),
 		]);
-		const items = [...media.items, ...pipeline.items].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+		const items = [...media, ...pipeline].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 		return { items: items.slice((page - 1) * pageSize, page * pageSize), total: items.length, page, pageSize };
 	}
 

@@ -497,7 +497,7 @@ export class MongoMessageOutboxRepository implements MessageOutboxRepository, Me
 
 		const [docs, total] = await Promise.all([
 			MessageOutboxModel.find(query)
-				.sort({ createdAt: -1 })
+				.sort({ createdAt: -1, _id: -1 })
 				.skip((page - 1) * pageSize)
 				.limit(pageSize)
 				.lean<MessageOutboxDoc[]>()

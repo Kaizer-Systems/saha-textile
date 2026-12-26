@@ -56,6 +56,7 @@ import {
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { seenRows } from '../locations/location-reach.guard';
+import { everyPage } from '../common/every-page';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 
@@ -174,23 +175,26 @@ export class BanksService {
 
 	/** B8: why an account can't be switched off now; empty when it can. */
 	async inUse(account: BankAccount): Promise<string[]> {
+		const { cash } = this;
 		const [landing, claims] = await Promise.all([
 			this.landing.get(),
-			this.cash?.listClaims({
-				from: '2020-01-01',
-				to: '9999-12-31',
-				chip: 'approved',
-				search: '',
-				locationIds: null,
-				page: 1,
-				pageSize: 500,
-			}),
+			cash
+				? everyPage((page) =>
+						cash.listClaims({
+							from: '2020-01-01',
+							to: '9999-12-31',
+							chip: 'approved',
+							search: '',
+							locationIds: null,
+							...page,
+						}),
+					)
+				: [],
 		]);
 		return bankInUse({
 			locations: account.locationIds.length,
 			lands: LANDS.filter((key) => landing?.[key] === account.ledgerId).length,
-			claims: (claims?.items ?? []).filter((c) => c.payBack === 'bank' && c.bankLedgerId === account.ledgerId)
-				.length,
+			claims: claims.filter((c) => c.payBack === 'bank' && c.bankLedgerId === account.ledgerId).length,
 		});
 	}
 

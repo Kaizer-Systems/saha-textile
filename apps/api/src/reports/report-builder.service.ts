@@ -25,6 +25,7 @@ import {
 	AUDIT_REPORT_TEMPLATES,
 	firstMomentAfter,
 	firstMomentOf,
+	indiaClockOf,
 	INSIGHT_REPORT_DATASETS,
 	istDay,
 	monthEnd,
@@ -62,6 +63,7 @@ import {
 import { InsightsReportSources } from '../insights/insights-report-sources';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LocationsService } from '../locations/locations.service';
+import { everyPage } from '../common/every-page';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const paise = (inr: number) => Math.round(inr * 100);
@@ -366,7 +368,8 @@ export class ReportBuilderService {
 	 * do it holds only the refused tries to prove an account is theirs (`AUDIT_REPORT_SHOPPER_ACTIONS`).
 	 */
 	private async auditLines(from: string, to: string): Promise<ReportRow[]> {
-		if (!this.audit) return [];
+		const { audit } = this;
+		if (!audit) return [];
 		const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 		const names = new Map<string, string>();
 		const entries: AuditLogEntry[] = [];
@@ -375,29 +378,24 @@ export class ReportBuilderService {
 			...AUDIT_REPORT_SHOPPER_ACTIONS.map((action) => ({ audience: 'storefront' as const, action })),
 		];
 		for (const which of wanted)
-			for (let page = 1; page <= 25; page++) {
-				const found = await this.audit.list({
-					...which,
-					from: firstMomentOf(from),
-					to: firstMomentAfter(to),
-					page,
-					pageSize: 200,
-				});
-				entries.push(...found.items);
-				if (page * 200 >= found.total) break;
-			}
+			entries.push(
+				...(await everyPage((page) =>
+					audit.list({ ...which, from: firstMomentOf(from), to: firstMomentAfter(to), ...page }),
+				)),
+			);
 		const saleLive = saleTimeline(entries);
 		const rows: ReportRow[] = [];
 		for (const e of entries) {
-			const ist = new Date(Date.parse(e.createdAt) + 5.5 * 3_600_000).toISOString();
+			const day = istDay(e.createdAt);
+			const time = indiaClockOf(e.createdAt);
 			const text = (key: string) => (typeof e.metadata[key] === 'string' ? (e.metadata[key] as string) : '');
 			const askedBy = text('askedBy');
-			const weekday = days[new Date(ist).getUTCDay()] as string;
-			const hour = Number(ist.slice(11, 13));
+			const weekday = days[new Date(day).getUTCDay()] as string;
+			const hour = Number(time.slice(0, 2));
 			const base = {
-				date: ist.slice(0, 10),
-				month: ist.slice(0, 7),
-				time: ist.slice(11, 16),
+				date: day,
+				month: day.slice(0, 7),
+				time,
 				weekday,
 				who: await this.nameOf(e.actorUserId, names),
 				module: e.action.split('.')[0] as string,

@@ -130,18 +130,22 @@ const OrderSchema = new Schema<OrderDoc>(
 );
 
 OrderSchema.index({ orderNumber: 1 }, { unique: true });
-OrderSchema.index({ userId: 1, createdAt: -1 });
+/**
+ * The lists of orders, newest first. Each holds the list's own order to its end, the order's id for orders of one moment
+ * included, so no page of one is sorted in memory.
+ */
+OrderSchema.index({ userId: 1, createdAt: -1, _id: -1 });
 OrderSchema.index({ status: 1 });
 OrderSchema.index({ shipsFromLocationId: 1, status: 1 });
-OrderSchema.index({ status: 1, createdAt: -1 });
+OrderSchema.index({ status: 1, createdAt: -1, _id: -1 });
 /** The admin home page's newest orders, in any status. */
-OrderSchema.index({ createdAt: -1 });
+OrderSchema.index({ createdAt: -1, _id: -1 });
 OrderSchema.index({ orderNumberKey: 1 }, { unique: true, partialFilterExpression: { orderNumberKey: IS_TEXT } });
 OrderSchema.index({ idempotencyKey: 1 }, { unique: true, partialFilterExpression: { idempotencyKey: IS_TEXT } });
-OrderSchema.index({ searchKeys: 1, createdAt: -1 });
-OrderSchema.index({ channel: 1, createdAt: -1 });
-OrderSchema.index({ paymentStatus: 1, createdAt: -1 });
-OrderSchema.index({ attention: 1, createdAt: -1 });
+OrderSchema.index({ searchKeys: 1, createdAt: -1, _id: -1 });
+OrderSchema.index({ channel: 1, createdAt: -1, _id: -1 });
+OrderSchema.index({ paymentStatus: 1, createdAt: -1, _id: -1 });
+OrderSchema.index({ attention: 1, createdAt: -1, _id: -1 });
 OrderSchema.index({ status: 1, holdUntil: 1 }, { partialFilterExpression: { holdUntil: { $type: 'string' } } });
 /** What a sale event sold, read at its end (and at each retry). Partial: only orders with a line sold in a sale. */
 OrderSchema.index(
@@ -150,8 +154,8 @@ OrderSchema.index(
 );
 /** The unpaid-order sweep: shop orders still awaiting payment, by when Pay was last pressed. */
 OrderSchema.index({ status: 1, channel: 1, lastPayAt: 1 });
-OrderSchema.index({ 'buyer.businessId': 1, createdAt: -1 });
-OrderSchema.index({ 'buyer.customerId': 1, createdAt: -1 });
+OrderSchema.index({ 'buyer.businessId': 1, createdAt: -1, _id: -1 });
+OrderSchema.index({ 'buyer.customerId': 1, createdAt: -1, _id: -1 });
 /**
  * Where held money waits (Order to Invoice round 4): orders holding money for their buyer, for the customer and business
  * pages and the Worklist (the bell counts them at each read). Partial: only orders with money left over.

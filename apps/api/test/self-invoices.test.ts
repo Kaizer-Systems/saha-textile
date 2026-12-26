@@ -63,6 +63,8 @@ function setup(
 		law?: readonly TaxRuleEntry[];
 		/** What the store lists. */
 		listed?: unknown[];
+		/** Suppliers beside the usual three, by name. */
+		more?: number;
 	} = {},
 ) {
 	const invoices = new Map<string, SelfInvoice>();
@@ -79,14 +81,15 @@ function setup(
 				sup_far: supplier('sup_far', { stateCode: '10' }),
 				sup_gst: supplier('sup_gst', { gstin: '19AAAAA0000A1Z5' }),
 			})[id] ?? null,
-		list: async () => ({
-			items: [
+		list: async ({ page, pageSize }: { page: number; pageSize: number }) => {
+			const all = [
+				...Array.from({ length: options.more ?? 0 }, (_, at) => supplier(`sup_more${at}`)),
 				supplier('sup_bose'),
 				supplier('sup_gst', { gstin: '19AAAAA0000A1Z5' }),
 				supplier('sup_old', { active: false }),
-			],
-			total: 3,
-		}),
+			];
+			return { items: all.slice((page - 1) * pageSize, page * pageSize), total: all.length };
+		},
 	};
 	const banks = Array.from({ length: options.banks ?? 1 }, (_, i) => ({
 		id: `led_bank${i}`,
@@ -260,6 +263,11 @@ describe('a reverse-charge supply (D2)', () => {
 		});
 		// Received before rule 47A was in force: no last day.
 		expect((await service.form('2024-10-20', owner)).dueBy).toBeNull();
+	});
+
+	it('offers every such supplier, however many the business has', async () => {
+		const { suppliers } = await setup({ more: 640 }).service.form('2026-11-01', owner);
+		expect([suppliers.length, suppliers.some((s) => s.id === 'sup_bose')]).toEqual([641, true]);
 	});
 
 	it('takes rule 47A’s days from the entry in force on the day received, each dated entry for its own days (owner lock)', async () => {

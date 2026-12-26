@@ -204,7 +204,7 @@ function setup(options: Options = {}) {
 		),
 		itemsByVariant: vi.fn(() => of([item()])),
 		saveEntry: vi.fn((_id: string | null, _write: unknown) => of(entry({ id: 'pe_9' }))),
-		orders: vi.fn(() => of({ items: [] })),
+		orders: vi.fn(() => of({ items: [] as unknown[], total: 0 })),
 		...options.gateway,
 	};
 	const router = { navigate: vi.fn() };
@@ -332,14 +332,12 @@ describe('a purchase entry’s form: the last cases', () => {
 				supplier({ id: 'sup_2', legalName: 'Kanchi Looms' }),
 			],
 		};
-		h.orders = {
-			items: [
-				order(),
-				order({ id: 'po_draft', status: 'draft' }),
-				order({ id: 'po_part', status: 'part_received' }),
-				order({ id: 'po_mine', status: 'received' }),
-			],
-		};
+		h.orders = [
+			order(),
+			order({ id: 'po_draft', status: 'draft' }),
+			order({ id: 'po_part', status: 'part_received' }),
+			order({ id: 'po_mine', status: 'received' }),
+		];
 		h.settings = { priceChangeWarnPct: 15, marginFloorPct: 25, booksClosedUpTo: '2026-03-31' };
 		const { page, fixture } = setup();
 		fixture.detectChanges();
@@ -642,6 +640,12 @@ describe('a purchase entry’s form: the last cases', () => {
 		expect(orders().enabled).toBe(true);
 		await orders().queryFn();
 		expect(gateway.orders).toHaveBeenCalledWith({ supplierId: 'sup_1', filter: 'all', page: 1, pageSize: 100 });
+		// An open order older than the newest hundred is on a later page, which is read too.
+		gateway.orders
+			.mockReturnValueOnce(of({ items: [order({ id: 'po_new', status: 'received' })], total: 2 }))
+			.mockReturnValueOnce(of({ items: [order({ id: 'po_old' })], total: 2 }));
+		expect(await orders().queryFn()).toMatchObject([{ id: 'po_new' }, { id: 'po_old' }]);
+		expect(gateway.orders).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }));
 	});
 
 	it('groups each line’s warnings, keeps a server warning only until a change, and names every header problem', () => {

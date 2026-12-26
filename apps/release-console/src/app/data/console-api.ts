@@ -62,6 +62,8 @@ import {
 	saveSecretsResultSchema,
 	type SecretsPlaces,
 	type ReviewServerDeploy,
+	type RunningFreeze,
+	runningFreezesSchema,
 	type ServerDeployView,
 	serverDeployAnswerSchema,
 	type ServerRestartView,
@@ -1241,6 +1243,14 @@ export class ConsoleApi {
 	}
 	requests(minutes: number): Promise<RequestsView> {
 		return this.call('GET', `/api/local/requests?minutes=${minutes}`, requestsViewSchema);
+	}
+	/** The release freezes that are on for an environment right now, by the console API's clock. */
+	freezes(projectId: string, repoId: string, environment: string): Promise<RunningFreeze[]> {
+		return this.call(
+			'GET',
+			`/api/projects/${projectId}/repos/${repoId}/freezes/${encodeURIComponent(environment)}`,
+			runningFreezesSchema,
+		);
 	}
 	/** A server environment's deploy runs on GitHub, and whether its GitHub environment is set up. */
 	serverDeploy(projectId: string, repoId: string, environment: string): Promise<VendorAnswer<ServerDeployView>> {

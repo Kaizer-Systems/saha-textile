@@ -108,6 +108,7 @@ import { codedRefusal } from '../common/coded-refusal';
 import { TRENDING_TOPIC } from '../common/change-topics';
 import { ChangeSignals } from '../infra/cluster/change-signals';
 import { missingFilter } from '../languages/missing-filter';
+import { everyPage } from '../common/every-page';
 
 const RELATION_TYPES = ['related', 'upsell', 'cross_sell'] as const;
 
@@ -640,11 +641,11 @@ export class CatalogService {
 	/** Live products and live collections, the only targets a replacement may name. */
 	async replacementTargets(): Promise<AdminReplacementTarget[]> {
 		const [products, paths] = await Promise.all([
-			this.products.list({ audience: 'public', page: 1, pageSize: 1000 }),
+			everyPage((page) => this.products.list({ audience: 'public', ...page })),
 			this.placements?.listLivePaths() ?? Promise.resolve([]),
 		]);
 		return [
-			...products.items.map((product) =>
+			...products.map((product) =>
 				AdminReplacementTarget.parse({
 					kind: 'product',
 					path: `/product/${product.slug}`,

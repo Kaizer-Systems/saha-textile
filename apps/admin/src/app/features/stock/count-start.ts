@@ -86,7 +86,7 @@ export class CountStart {
 		})),
 	);
 	private readonly canListStaff = computed(() => this.auth.permissions().includes('admin_user.index'));
-	private readonly staff = injectAdminUsersQuery(() => ({ page: 1, pageSize: 100 }));
+	private readonly staff = injectAdminUsersQuery(() => ({ every: true }));
 	readonly staffOptions = computed<Select2Data>(() => {
 		if (!this.canListStaff()) return [];
 		const data = this.staff.data() as

@@ -13,6 +13,7 @@ import {
 	checkCredit,
 	derivePaymentStatus,
 	inOrderCurrency,
+	istDay,
 	onAccountDueDate,
 	orderBalance,
 	orderTotals,
@@ -44,8 +45,6 @@ import { childLines, keepsStock, setLine } from '../orders/order-tree';
 import { ReturnableAtSale } from '../orders/returnable-at-sale';
 import { saleOnLine } from '../orders/sale-on-line';
 import { OrderStock } from './order-stock';
-
-const istDay = (at: Date): string => new Date(at.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 
 /** A line with every line beneath it: a set's pieces, their free items and its extras, or a product's free items. */
 function withLinesBeneath(lines: readonly OrderLine[], line: OrderLine): OrderLine[] {

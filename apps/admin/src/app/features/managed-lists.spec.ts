@@ -445,9 +445,10 @@ const productDeps = () => [
 			list: vi.fn(() =>
 				of({
 					items: [
-						{ kind: 'edit', productId: 'p2' },
-						{ kind: 'new', productId: null },
+						{ id: 'd1', kind: 'edit', productId: 'p2' },
+						{ id: 'd2', kind: 'new', productId: null },
 					],
+					total: 2,
 					mine: 2,
 				}),
 			),
@@ -481,8 +482,10 @@ describe('Product list', () => {
 		expect(params?.()).toEqual({ search: undefined, page: 1, pageSize: 15, missing: null });
 	});
 
-	it('maps the catalogue rows', () => {
+	it('maps the catalogue rows', async () => {
 		const { page } = render(Product, productDeps());
+		// The drafts are read page by page, so they come a moment later.
+		await vi.waitFor(() => expect((page as unknown as { drafted: () => Set<string> }).drafted().size).toBe(1));
 		expect(page.tableConfig().total).toBe(0);
 		data.set({
 			items: [

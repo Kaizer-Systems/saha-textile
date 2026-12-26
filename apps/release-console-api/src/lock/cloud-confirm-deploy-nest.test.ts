@@ -47,6 +47,7 @@ const projects = {
 	valueOf: async () => 'gh-key',
 	rotation: () => ({}),
 	setRotation: () => undefined,
+	freezesNow: () => [],
 };
 const push = { changeMade: vi.fn(async () => 1) };
 const sent: { method: string; url: string }[] = [];

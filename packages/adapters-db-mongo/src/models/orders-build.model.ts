@@ -179,7 +179,7 @@ const LedgerEntrySchema = new Schema<OrdersBuildDoc>(
 	},
 	{ ...loose, collection: COLLECTION_NAMES.LedgerEntry },
 );
-LedgerEntrySchema.index({ businessId: 1, side: 1, at: 1 });
+LedgerEntrySchema.index({ businessId: 1, side: 1, at: 1, _id: 1 });
 LedgerEntrySchema.index({ documentId: 1 });
 // The receipts of a day, for the limit on cash from one person.
 LedgerEntrySchema.index({ kind: 1, at: 1 });

@@ -34,6 +34,7 @@ const h = vi.hoisted(() => ({
 	options: [] as Array<() => { queryKey: unknown[]; queryFn: () => unknown; enabled?: boolean }>,
 	bump: (): void => undefined,
 	users: undefined as unknown,
+	usersAsked: undefined as unknown,
 	reason: 'Wrong size' as unknown,
 	csv: vi.fn(),
 	pdf: vi.fn(),
@@ -63,7 +64,7 @@ vi.mock('@tanstack/angular-query-experimental', async (original) => {
 });
 vi.mock('@data-access/queries/admin-users.queries', () => ({
 	injectAdminUsersQuery: (params: () => unknown) => {
-		params();
+		h.usersAsked = params();
 		return { data: () => h.users };
 	},
 }));
@@ -477,6 +478,8 @@ describe('Stock counts (c01–c04)', () => {
 			],
 		};
 		const { c } = make(CountStart);
+		// Every person is offered, however many work here.
+		expect(h.usersAsked).toEqual({ every: true });
 		expect(c.categoryOptions()).toEqual([{ value: 'c1', label: 'Sarees' }]);
 		expect(c.staffOptions()).toEqual([
 			{ value: 'u1', label: 'Asha Roy' },

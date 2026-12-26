@@ -9,6 +9,7 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2SearchEvent, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
+import { everyItem } from '@core/lists/every-row';
 import { fieldRefusals, purchaseRefusal } from '@core/purchasing/purchase-refusal';
 import { RupeesPipe, StockQuantityPipe, apiIssues, apiStatus } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway, injectSuppliersQuery } from '@core/purchasing/purchasing.gateway';
@@ -158,8 +159,8 @@ export class EntryForm {
 	private readonly openOrdersQuery = injectQuery(() => ({
 		queryKey: [...PURCHASING_KEYS.orders, 'open-for', this.supplierId()],
 		queryFn: () =>
-			firstValueFrom(
-				this.gateway.orders({ supplierId: this.supplierId(), filter: 'all', page: 1, pageSize: 100 }),
+			everyItem((page) =>
+				this.gateway.orders({ supplierId: this.supplierId(), filter: 'all', page, pageSize: 100 }),
 			),
 		enabled: !!this.supplierId() && this.auth.permissions().includes('purchase_order.index'),
 	}));
@@ -183,7 +184,7 @@ export class EntryForm {
 	}));
 	readonly hsnRates = computed(() => this.hsnRatesQuery.data()?.entries ?? []);
 	readonly openOrders = computed<PurchaseOrder[]>(() =>
-		(this.openOrdersQuery.data()?.items ?? []).filter(
+		(this.openOrdersQuery.data() ?? []).filter(
 			(order) =>
 				order.status === 'sent' || order.status === 'part_received' || order.id === this.purchaseOrderId(),
 		),

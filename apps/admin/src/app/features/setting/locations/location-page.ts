@@ -9,6 +9,7 @@ import { firstValueFrom, map } from 'rxjs';
 
 import { REPORT_KEYS, ReportsGateway } from '@core/accounts/reports.gateway';
 import { CASH_KEYS, CashGateway } from '@core/cash/cash.gateway';
+import { everyItem } from '@core/lists/every-row';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { shortDate, ShortDatePipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
@@ -87,8 +88,8 @@ export class LocationPageView {
 	readonly sheets = injectQuery(() => {
 		const query = { ...this.month, locationId: this.id(), pageSize: 100 };
 		return {
-			queryKey: CASH_KEYS.sheets(query),
-			queryFn: () => firstValueFrom(this.cash.sheets(query)),
+			queryKey: [...CASH_KEYS.sheets(query), 'every'],
+			queryFn: () => everyItem((page) => this.cash.sheets({ ...query, page })),
 			enabled: !!this.id() && this.tab() === 'cash',
 		};
 	});

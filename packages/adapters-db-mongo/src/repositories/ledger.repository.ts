@@ -228,7 +228,7 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		}
 		const [docs, total] = await Promise.all([
 			JournalVoucherModel.find(filter)
-				.sort({ date: -1, number: -1 })
+				.sort({ date: -1, number: -1, _id: -1 })
 				.skip((query.page - 1) * query.pageSize)
 				.limit(query.pageSize)
 				.lean<AggregateDoc[]>()
@@ -323,8 +323,7 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 	async listDrafts(): Promise<VoucherDraft[]> {
 		// B-21: a draft that was posted is kept as the record of what it became, and is no draft any more.
 		const docs = await VoucherDraftModel.find({ postedVoucherId: null })
-			.sort({ updatedAt: -1 })
-			.limit(500)
+			.sort({ updatedAt: -1, _id: -1 })
 			.lean<AggregateDoc[]>()
 			.exec();
 		return docs.map((doc) => VoucherDraft.parse({ ...strip(doc), id: doc._id }));
@@ -622,7 +621,7 @@ export class MongoTaxInvoiceRepository implements TaxInvoiceRepository {
 		}
 		const [docs, total] = await Promise.all([
 			TaxInvoiceModel.find(filter)
-				.sort({ date: -1, number: -1 })
+				.sort({ date: -1, number: -1, _id: -1 })
 				.skip((query.page - 1) * query.pageSize)
 				.limit(query.pageSize)
 				.lean<AggregateDoc[]>()

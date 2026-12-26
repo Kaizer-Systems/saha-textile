@@ -9,7 +9,7 @@ source_of_truth:
     - packages/contracts/src/exports.ts
     - apps/api/src/exports/exports.service.ts
     - apps/admin/src/app/shared/ui/export-menu/export-menu.ts
-    - apps/admin/src/app/shared/ui/export-menu/every-row.ts
+    - apps/admin/src/app/core/lists/every-row.ts
     - apps/admin/src/app/shared/ui/export-menu/export-words.ts
 ---
 
@@ -30,7 +30,7 @@ that already build a CSV reuse that code through `captured()`, which runs it wit
 every row matching the screen's filters, not only the page in view, with the columns in view.
 
 A list that the server hands over a page at a time is read whole by `everyRow()`
-(`apps/admin/src/app/shared/ui/export-menu/every-row.ts`), never by asking for one large page:
+(`apps/admin/src/app/core/lists/every-row.ts`), never by asking for one large page:
 
 - it reads page after page until as many rows have come as the list holds, and keeps the list's own order;
 - a row added while it reads is not doubled, and none is lost: each row is kept once by its key, and a list that a row

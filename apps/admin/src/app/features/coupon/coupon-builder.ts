@@ -11,7 +11,7 @@ import { Subject, debounceTime, firstValueFrom, switchMap } from 'rxjs';
 import {
 	COUPONS_KEY,
 	CouponsGateway,
-	injectCouponListQuery,
+	injectSwitchedOnCouponsQuery,
 	injectWelcomeCouponQuery,
 } from '@core/coupons/coupons.gateway';
 import { dateRefusal } from '@core/date-rules/date-refusal';
@@ -196,7 +196,7 @@ export class CouponBuilder {
 
 	readonly id = signal<string | null>(this.route.snapshot.paramMap.get('id'));
 	/** cp04: the switched-on coupons, so the plain words can name what this one combines with. */
-	private readonly switchedOn = injectCouponListQuery(() => ({ filter: 'on', page: 1, pageSize: 100 }));
+	private readonly switchedOn = injectSwitchedOnCouponsQuery();
 	/** The coupon holding the welcome mark now, for the General tab's note. */
 	private readonly welcomeQuery = injectWelcomeCouponQuery();
 	readonly saved = signal<Coupon | null>(null);
@@ -219,7 +219,7 @@ export class CouponBuilder {
 
 	/** The other switched-on coupons that combine (cp04's "Can be used with" and Try it). */
 	readonly combiningCodes = computed(() =>
-		(this.switchedOn.data()?.items ?? [])
+		(this.switchedOn.data() ?? [])
 			.filter((row) => row.id !== this.id() && !row.expired && row.combines)
 			.map((row) => row.code),
 	);
@@ -241,7 +241,7 @@ export class CouponBuilder {
 			...(this.tagsQuery.data() ?? []).map((tag) => [tag.id, tag.name] as const),
 			...this.names(),
 		]);
-		const others = (this.switchedOn.data()?.items ?? []).filter((row) => row.id !== this.id() && !row.expired);
+		const others = (this.switchedOn.data() ?? []).filter((row) => row.id !== this.id() && !row.expired);
 		return couponWords(this.draft(), t, (id) => names.get(id) ?? id, {
 			combining: others.filter((row) => row.combines).map((row) => row.code),
 			alone: others.filter((row) => !row.combines).map((row) => row.code),

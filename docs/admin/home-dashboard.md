@@ -134,11 +134,11 @@ Only live variants of live products with tracked stock appear, sorted by what is
 
 | Collection        | Index                                                            | Serves                                             |
 | ----------------- | ---------------------------------------------------------------- | -------------------------------------------------- |
-| `orders`          | `{ createdAt: -1 }`                                              | Recent Orders                                      |
-| `orders`          | `{ status: 1, createdAt: -1 }`                                   | Revenue, order counts, top sellers, sales by store |
-| `creditNotes`     | `{ date: -1 }`                                                   | Returns and refunds on the chart                   |
+| `orders`          | `{ createdAt: -1, _id: -1 }`                                     | Recent Orders                                      |
+| `orders`          | `{ status: 1, createdAt: -1, _id: -1 }`                          | Revenue, order counts, top sellers, sales by store |
+| `creditNotes`     | `{ date: -1, createdAt: -1, _id: -1 }`                           | Returns and refunds on the chart                   |
 | `productVariants` | `{ status: 1, 'stock.tracked': 1, 'stock.quantity': 1, _id: 1 }` | Product Stock Report                               |
-| `reviews`         | `{ createdAt: -1 }`                                              | Latest reviews                                     |
+| `reviews`         | `{ createdAt: -1, _id: -1 }`                                     | Latest reviews                                     |
 
 ## Procedures
 

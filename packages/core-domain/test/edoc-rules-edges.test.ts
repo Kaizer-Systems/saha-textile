@@ -98,6 +98,9 @@ describe('government dates and windows', () => {
 		expect(fromGovDateTime('22/11/2026 12:05 PM')).toBe('2026-11-22T06:35:00.000Z');
 		expect(fromGovDateTime('22/11/2026 16:05')).toBe('2026-11-22T10:35:00.000Z');
 		expect(fromGovDateTime('next Tuesday')).toBeNull();
+		// A day or an hour that doesn't exist is no moment: it never rolls over to the next day or month.
+		for (const text of ['31/02/2026 04:31:00 PM', '2026-13-01 10:00:00', '22/11/2026 25:00', '11/22/2026 10:00'])
+			expect(fromGovDateTime(text)).toBeNull();
 	});
 
 	it('gives over-dimension cargo a day per 20 km, and opens cancelling for 24 hours', () => {
@@ -344,6 +347,7 @@ describe('signed QR codes and the portal’s e-invoice file', () => {
 			DocTyp: 'INV',
 			DocDt: '22/11/2026',
 			TotInvVal: 52500,
+			IrnDt: '2026-11-22 16:00:00',
 			...data,
 		});
 
@@ -361,7 +365,7 @@ describe('signed QR codes and the portal’s e-invoice file', () => {
 			{
 				data: {
 					irn: IRN,
-					SignedQRCode: qr({ IrnDt: '2026-11-22 16:00:00' }),
+					SignedQRCode: qr({}),
 					ackNo: '9',
 					EwbNo: '341',
 					EwbDt: '2026-11-22 17:00:00',
@@ -378,10 +382,26 @@ describe('signed QR codes and the portal’s e-invoice file', () => {
 				ewb: { number: '341', validUntil: null },
 			},
 		});
-		const bare = readSignedEInvoiceFile(JSON.stringify({ Irn: IRN, SignedQRCode: 'not.a-jws.x' }), sale());
+		const bare = readSignedEInvoiceFile(
+			JSON.stringify({ Irn: IRN, SignedQRCode: 'not.a-jws.x', AckDt: '2026-11-22 00:10:00' }),
+			sale(),
+		);
 		expect(bare).toMatchObject({
 			ok: true,
-			value: { ackNo: '', ackDate: new Date(0).toISOString(), ewb: null, signedInvoice: null },
+			value: { ackNo: '', ackDate: '2026-11-21T18:40:00.000Z', ewb: null, signedInvoice: null },
+		});
+	});
+
+	it('refuses a file with no time of acknowledgement, or one that is no real day, instead of guessing one', () => {
+		const at = (fields: Record<string, unknown>) =>
+			readSignedEInvoiceFile(JSON.stringify({ Irn: IRN, SignedQRCode: 'not.a-jws.x', ...fields }), sale());
+		expect(at({})).toEqual({ ok: false, problem: 'no_ack_date' });
+		expect(at({ AckDt: 'yesterday' })).toEqual({ ok: false, problem: 'no_ack_date' });
+		expect(at({ AckDt: '2027-02-29 10:00:00' })).toEqual({ ok: false, problem: 'no_ack_date' });
+		expect(at({ SignedQRCode: qr({ IrnDt: '' }) })).toEqual({ ok: false, problem: 'no_ack_date' });
+		expect(at({ AckDt: 'yesterday', SignedQRCode: qr({}) })).toMatchObject({
+			ok: true,
+			value: { ackDate: '2026-11-22T10:30:00.000Z' },
 		});
 	});
 

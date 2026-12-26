@@ -160,7 +160,7 @@ function entryForm() {
 				useValue: { snapshot: { paramMap: convertToParamMap({}), queryParamMap: convertToParamMap({}) } },
 			},
 			{ provide: Router, useValue: { navigate: vi.fn() } },
-			{ provide: PurchasingGateway, useValue: { orders: vi.fn(() => of({ items: [] })) } },
+			{ provide: PurchasingGateway, useValue: { orders: vi.fn(() => of({ items: [], total: 0 })) } },
 			{ provide: NgbModal, useValue: { open: vi.fn() } },
 			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
 			{ provide: QueryClient, useValue: { invalidateQueries: vi.fn(async () => undefined) } },

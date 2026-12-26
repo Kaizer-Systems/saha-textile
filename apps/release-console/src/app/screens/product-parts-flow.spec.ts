@@ -84,6 +84,7 @@ const field = (key: string, type: ProductField['type'], value: ProductFieldValue
 	required: false,
 	min: null,
 	max: null,
+	calendar: null,
 	readOnly: false,
 });
 const FORM: ProductForm = {
@@ -324,6 +325,29 @@ describe('a product form', () => {
 		fixture.componentInstance.sent.subscribe(sent);
 		return { c: fixture.componentInstance as unknown as Form, fixture, sent };
 	}
+
+	it('waits for the start and the end a calendar’s field needs, inside its limits, before it can be sent', () => {
+		const { c, fixture } = make({}, true, true);
+		const off = () => {
+			TestBed.tick();
+			return TestBed.inject(PageAction).actions()[0]?.disabled;
+		};
+		const calendar = { today: '2026-12-26', first: '2026-12-26', last: null };
+		const when = { ...field('when', 'times', null), required: true, calendar };
+		fixture.componentRef.setInput('form', { ...FORM, fields: [when] });
+		expect(off()).toBe(true);
+		for (const [value, shut] of [
+			[['2026-12-28T18:00'], true],
+			[['2026-12-25T18:00', '2026-12-28T18:00'], true],
+			[['2026-12-28T18:00', '2026-12-28T09:00'], true],
+			[['2026-12-26T18:00', '2026-12-28T24:00'], false],
+		] as const) {
+			c.set('when', [...value]);
+			expect(off()).toBe(shut);
+		}
+		fixture.componentRef.setInput('form', { ...FORM, fields: [{ ...when, required: false, calendar: null }] });
+		expect(off()).toBe(false);
+	});
 
 	it('puts its button by the title on the screen, never in a dialog, and says what blocks it, costs and notes', () => {
 		const { fixture } = make({}, true, true);

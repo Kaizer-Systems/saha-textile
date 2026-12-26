@@ -5,7 +5,8 @@
  */
 import { z } from 'zod';
 
-import { isRealDay } from './india-time.js';
+import { pickedRefused } from './when-picked.js';
+import { indiaDay } from './india-time.js';
 import { branchNameSchema, vendorAnswer } from './projects.js';
 import { pullFilesSchema } from './pulls.js';
 
@@ -179,10 +180,7 @@ export const codeHistorySchema = z.object({
 export type CodeHistory = z.infer<typeof codeHistorySchema>;
 export const codeHistoryAnswerSchema = vendorAnswer(codeHistorySchema);
 /** A day in India, or nothing. */
-const dayOrNone = z
-	.string()
-	.refine((day) => day === '' || isRealDay(day), 'not a day')
-	.default('');
+const dayOrNone = z.string().max(10).default('');
 export const codeHistoryQuerySchema = z
 	.object({
 		ref: codeRefSchema,
@@ -196,7 +194,12 @@ export const codeHistoryQuerySchema = z
 		until: dayOrNone,
 		after: z.string().max(200).default(''),
 	})
-	.refine((q) => !q.since || !q.until || q.since <= q.until, 'the end is before the start');
+	.superRefine((q, check) => {
+		// The calendar offers no day after today in India; asked again here by this computer's clock at the moment.
+		const days = [q.since, q.until].filter(Boolean);
+		const refused = pickedRefused(days, { first: null, last: indiaDay(Date.now()) });
+		if (refused) check.addIssue({ code: 'custom', message: refused });
+	});
 export type CodeHistoryQuery = z.infer<typeof codeHistoryQuerySchema>;
 
 /* ===== C8: branches ===== */

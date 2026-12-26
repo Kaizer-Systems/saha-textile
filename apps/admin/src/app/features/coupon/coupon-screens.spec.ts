@@ -21,6 +21,7 @@ import type { Coupon, CouponListRow, CouponWrite } from '@saha-textile/contracts
 const h = vi.hoisted(() => ({
 	categories: undefined as unknown,
 	list: undefined as unknown,
+	switchedOn: undefined as unknown,
 	listQuery: null as null | (() => unknown),
 	welcome: null as unknown,
 }));
@@ -46,6 +47,7 @@ vi.mock('@core/coupons/coupons.gateway', async (original) => {
 			query();
 			return { data: make(h.list) };
 		},
+		injectSwitchedOnCouponsQuery: () => ({ data: make(h.switchedOn) }),
 		injectWelcomeCouponQuery: () => ({ data: make(h.welcome) }),
 	};
 });
@@ -126,6 +128,7 @@ afterEach(() => {
 	vi.useRealTimers();
 	h.categories = undefined;
 	h.list = undefined;
+	h.switchedOn = undefined;
 	h.welcome = null;
 });
 
@@ -243,19 +246,16 @@ describe('the coupon builder', () => {
 				{ id: 3, name: 'Fabric' },
 			],
 		};
-		h.list = {
-			items: [
-				{ id: 'cpn_1', code: 'SELF', combines: true, expired: false },
-				{ id: 'cpn_2', code: 'STACK', combines: true, expired: false },
-				{ id: 'cpn_3', code: 'SOLO', combines: false, expired: false },
-				{ id: 'cpn_4', code: 'OLD', combines: true, expired: true },
-			],
-		};
+		h.switchedOn = [
+			{ id: 'cpn_1', code: 'SELF', combines: true, expired: false },
+			{ id: 'cpn_2', code: 'STACK', combines: true, expired: false },
+			{ id: 'cpn_3', code: 'SOLO', combines: false, expired: false },
+			{ id: 'cpn_4', code: 'OLD', combines: true, expired: true },
+		];
 		const { c, gateway } = builder({
 			loaded: coupon({ scope: { kind: 'products', productIds: ['p1', 'p7'] }, excludedProductIds: ['p8'] }),
 		});
 		await settle();
-		expect(h.listQuery?.()).toEqual({ filter: 'on', page: 1, pageSize: 100 });
 		expect(gateway.get).toHaveBeenCalledWith('cpn_1');
 		expect(c.saved()?.id).toBe('cpn_1');
 		expect(c.draft().enabled).toBe(true);
@@ -389,7 +389,7 @@ describe('the coupon builder', () => {
 	});
 
 	it('tries the coupon on a cart, with the coupons it combines with', async () => {
-		h.list = { items: [{ id: 'cpn_2', code: 'STACK', combines: true, expired: false }] };
+		h.switchedOn = [{ id: 'cpn_2', code: 'STACK', combines: true, expired: false }];
 		const { c, gateway, notifier } = builder({ id: null });
 		await vi.advanceTimersByTimeAsync(300);
 		await c.tryIt();

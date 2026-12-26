@@ -88,6 +88,7 @@ import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 import { mayPostWhenClosed } from '../ledger/may-post';
 import { LocationsService } from '../locations/locations.service';
+import { everyPage } from '../common/every-page';
 import { cashGroup, groupPlays, ledgersUnder, personName } from './cash-books';
 import { CashReceiptLimit } from './cash-receipt-limit';
 import { StaffOwed } from './staff-owed';
@@ -301,6 +302,14 @@ export class CashService implements OnModuleInit {
 		);
 	}
 
+	/** Everyone who works in the admin. */
+	private staff() {
+		return everyPage(async (page) => {
+			const { items, meta } = await this.admins.list(page);
+			return { items, total: meta.total };
+		});
+	}
+
 	/** What the cash screens choose from, limited to where the person works. */
 	async choices(principal: AuthenticatedPrincipal | undefined): Promise<CashChoices> {
 		const access = await this.access(principal);
@@ -308,7 +317,7 @@ export class CashService implements OnModuleInit {
 			this.boxesFor(access),
 			this.locationRepo.list(),
 			this.ledger.chart(),
-			this.admins.list({ page: 1, pageSize: 500 }),
+			this.staff(),
 		]);
 		const placeName = new Map(places.map((p) => [p.id, p.name]));
 		const pick = (rows: readonly { id: string; name: string }[]) => rows.map(({ id, name }) => ({ id, name }));
@@ -318,7 +327,7 @@ export class CashService implements OnModuleInit {
 			banks: pick([...ledgersUnder(chart, 'bank_accounts'), ...ledgersUnder(chart, 'bank_od')]),
 			heads: pick(ledgersUnder(chart, 'petty_expenses')),
 			ledgers: pick(chart.ledgers.filter((l) => l.active && !boxLedgers.has(l.id))),
-			staff: people.items.flatMap((u) => {
+			staff: people.flatMap((u) => {
 				const name = personName(u);
 				return name ? [{ id: u.id, name }] : [];
 			}),
@@ -975,7 +984,7 @@ export class CashService implements OnModuleInit {
 		let match = null;
 		if (query.search) {
 			const words = query.search.toLowerCase();
-			const people = (await this.admins.list({ page: 1, pageSize: 500 })).items
+			const people = (await this.staff())
 				.filter((u) => (personName(u) ?? '').toLowerCase().includes(words))
 				.map((u) => u.id);
 			match = {

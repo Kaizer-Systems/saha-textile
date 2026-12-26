@@ -18,6 +18,7 @@ import { FmUploadPopups } from './fm-upload-popups';
 vi.mock('@data-access/queries/media-library.queries', async (original) => ({
 	...(await original<object>()),
 	injectMediaBrowseQuery: () => ({ data: () => undefined }),
+	injectMediaPartsQuery: () => ({ data: () => undefined, isFetching: () => false }),
 	injectMediaTreeQuery: () => ({ data: () => undefined }),
 	injectMediaStorageQuery: () => ({ data: () => undefined }),
 }));

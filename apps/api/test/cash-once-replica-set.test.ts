@@ -178,7 +178,7 @@ function copy() {
 	const cash = new CashService(
 		repo,
 		tx,
-		{ findById: async () => null, list: async () => ({ items: [], total: 0 }) } as never,
+		{ findById: async () => null, list: async () => ({ items: [], meta: { total: 0 } }) } as never,
 		places as never,
 		new MongoGeneralLedgerRepository(),
 		books as never,

@@ -15,7 +15,8 @@ const StockTransferSchema = new Schema<AggregateDoc>(
 	},
 );
 StockTransferSchema.index({ number: 1 }, { unique: true });
-StockTransferSchema.index({ status: 1, createdAt: -1 });
+StockTransferSchema.index({ createdAt: -1, _id: -1 });
+StockTransferSchema.index({ status: 1, createdAt: -1, _id: -1 });
 StockTransferSchema.index({ fromLocationId: 1, createdAt: -1 });
 StockTransferSchema.index({ toLocationId: 1, createdAt: -1 });
 StockTransferSchema.index({ 'lines.variantId': 1, status: 1 });

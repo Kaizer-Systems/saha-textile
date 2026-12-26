@@ -261,7 +261,7 @@
 								</tr>
 							</thead>
 							<tbody>
-								@for (s of sheets.data()?.items ?? []; track s.id) {
+								@for (s of sheets.data() ?? []; track s.id) {
 								<tr>
 									<td class="text-nowrap">{{ day(s.date) }}</td>
 									<td>{{ s.boxName }}</td>

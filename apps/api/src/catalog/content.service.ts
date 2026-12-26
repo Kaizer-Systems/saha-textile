@@ -27,6 +27,7 @@ import {
 	PRODUCT_QUESTION_REPOSITORY,
 	PRODUCT_REPOSITORY,
 } from '../infra/tokens';
+import { everyPage } from '../common/every-page';
 
 @Injectable()
 export class ContentService {
@@ -55,11 +56,11 @@ export class ContentService {
 		}));
 	}
 
-	adminFaq() {
-		return (
-			this.faqs?.list({ audience: 'admin', page: 1, pageSize: 200 }) ??
-			Promise.resolve({ items: [], total: 0, page: 1, pageSize: 200 })
-		);
+	/** Every entry in one page: the admin's list has no pages of its own. */
+	async adminFaq() {
+		const { faqs } = this;
+		const items = faqs ? await everyPage((page) => faqs.list({ audience: 'admin', ...page })) : [];
+		return { items, total: items.length, page: 1, pageSize: items.length };
 	}
 
 	/**

@@ -133,9 +133,17 @@ export function waitsForGateway(voucher: Pick<RefundVoucher, 'how' | 'status'>):
  * have passed since its gateway was last asked or, for one never sent, since its voucher was last saved.
  */
 export function refundReaskDue(voucher: WaitingVoucher, now: Date, afterMinutes: number): boolean {
-	if (!waitsForGateway(voucher)) return false;
-	const last = voucher.status === 'to_send' ? voucher.updatedAt : (voucher.askedAt ?? voucher.createdAt);
-	return now.getTime() - Date.parse(last) >= afterMinutes * MINUTE_MS;
+	return waitsForGateway(voucher) && now.getTime() - lastAskedMs(voucher) >= afterMinutes * MINUTE_MS;
+}
+
+/** When a waiting refund's gateway was last asked; for one never sent, when its voucher was last saved. */
+function lastAskedMs(voucher: WaitingVoucher): number {
+	return Date.parse(voucher.status === 'to_send' ? voucher.updatedAt : (voucher.askedAt ?? voucher.createdAt));
+}
+
+/** The refund left alone the longest first, so a round that is stopped has always begun with the ones owed most. */
+export function byLongestUnasked(a: WaitingVoucher, b: WaitingVoucher): number {
+	return lastAskedMs(a) - lastAskedMs(b);
 }
 
 /** Whole days a waiting refund has gone without an answer, counted from when its voucher was made. */

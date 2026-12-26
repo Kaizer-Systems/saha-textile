@@ -11,6 +11,7 @@ import { goLiveLabels, goLiveToast } from '@core/catalog/go-live-report';
 import { rememberProductQueue } from '@core/catalog/product-queue';
 import { productStatusView } from '@core/catalog/product-status';
 import { injectMissingLanguage } from '@core/i18n/missing-language';
+import { everyItem } from '@core/lists/every-row';
 import { nameLines } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { CatalogProductStatus } from '@data-access/interfaces/catalog-product.interface';
@@ -369,17 +370,17 @@ export class Product {
 	}
 
 	private loadDrafted() {
-		this.drafts.list({ scope: 'mine', pageSize: 100 }).subscribe({
-			next: (list) =>
+		everyItem((page) => this.drafts.list({ scope: 'mine', page, pageSize: 100 })).then(
+			(drafts) =>
 				this.drafted.set(
 					new Set(
-						list.items
+						drafts
 							.filter((draft) => draft.kind === 'edit' && draft.productId)
 							.map((draft) => draft.productId as string),
 					),
 				),
-			error: () => undefined,
-		});
+			() => undefined,
+		);
 	}
 
 	private why(row: ProductBulkRow): string {

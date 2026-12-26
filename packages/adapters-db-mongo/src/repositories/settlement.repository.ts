@@ -173,7 +173,6 @@ export class MongoSettlementRepository implements SettlementRepository {
 	async feeInvoices(month?: string): Promise<FeeInvoice[]> {
 		const docs = await FeeInvoiceModel.find(month ? { month } : {})
 			.sort({ month: -1, _id: 1 })
-			.limit(500)
 			.lean<AggregateDoc[]>()
 			.exec();
 		return docs.map(feeInvoiceOf);

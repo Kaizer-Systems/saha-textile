@@ -20,8 +20,14 @@ function written(at: Moment): string {
 	return Number.isNaN(t) ? '—' : new Date(t + AHEAD_MS).toISOString();
 }
 
+/** India's calendar and clock at a moment as ISO text (`2026-12-07T09:30:05.000Z` reads half past nine). */
+export const indiaIso = (at: Moment): string => written(at);
+
 /** The day in India at a moment: `2026-12-07`. */
 export const indiaDay = (at: Moment): string => written(at).slice(0, 10);
+
+/** Today in India. Read it when it is needed: one kept in a field is yesterday's after midnight. */
+export const todayInIndia = (now: Date = new Date()): string => indiaDay(now);
 
 /** India's clock at a moment: `09:30`, or `09:30:05` with its seconds. */
 export const indiaClock = (at: Moment, seconds = false): string => {
@@ -45,3 +51,16 @@ export const isRealDay = (day: string): boolean => {
 	const at = /^\d{4}-\d{2}-\d{2}$/.test(day) ? Date.parse(`${day}T00:00:00Z`) : Number.NaN;
 	return !Number.isNaN(at) && new Date(at).toISOString().startsWith(day);
 };
+
+/** The day some days later, or earlier. */
+export const dayPlus = (day: string, days: number): string =>
+	new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+
+/** The same day some months later, or earlier; a day the month doesn't have is its last day (31 January to 28 February). */
+export function dayPlusMonths(day: string, months: number): string {
+	const at = Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7)) - 1 + months;
+	const month = (n: number) => `${Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, '0')}`;
+	const same = `${month(at)}-${day.slice(8, 10)}`;
+	const last = dayPlus(`${month(at + 1)}-01`, -1);
+	return same < last ? same : last;
+}

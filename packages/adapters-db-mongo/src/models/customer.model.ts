@@ -97,8 +97,9 @@ CustomerSchema.index(
 );
 CustomerSchema.index({ guestCartId: 1 }, { partialFilterExpression: { guestCartId: IS_TEXT } });
 CustomerSchema.index({ status: 1 });
-CustomerSchema.index({ createdAt: -1 });
-CustomerSchema.index({ status: 1, createdAt: -1 });
+// The customer list, newest first: its own order to its end, so no page of it is sorted in memory.
+CustomerSchema.index({ createdAt: -1, _id: -1 });
+CustomerSchema.index({ status: 1, createdAt: -1, _id: -1 });
 
 export const CustomerModel: Model<CustomerDoc> =
 	(models.Customer as Model<CustomerDoc>) ?? model<CustomerDoc>('Customer', CustomerSchema);

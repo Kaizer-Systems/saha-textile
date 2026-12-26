@@ -47,7 +47,7 @@ const make = (popupAnswer: unknown = undefined) => {
 			result: popupAnswer instanceof Error ? Promise.reject(popupAnswer) : Promise.resolve(popupAnswer),
 		})),
 	};
-	const drafts = { list: vi.fn(() => of({ items: [], mine: 0 })) };
+	const drafts = { list: vi.fn(() => of({ items: [], total: 0, mine: 0 })) };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [

@@ -15,14 +15,19 @@ import { FmUploadFlow } from './fm-upload-flow';
 import { FmUploadPopups } from './fm-upload-popups';
 
 const q = vi.hoisted(() => ({
-	browse: [] as Array<{ params: () => unknown; enabled?: () => unknown }>,
+	browse: [] as Array<{ params: () => unknown; parts?: () => number; enabled?: () => unknown }>,
 	data: undefined as unknown,
+	fetching: false,
 }));
 vi.mock('@data-access/queries/media-library.queries', async (original) => ({
 	...(await original<object>()),
 	injectMediaBrowseQuery: (params: () => unknown, enabled?: () => unknown) => {
 		q.browse.push({ params, enabled });
 		return { data: () => q.data };
+	},
+	injectMediaPartsQuery: (params: () => unknown, parts: () => number, enabled?: () => unknown) => {
+		q.browse.push({ params, parts, enabled });
+		return { data: () => q.data, isFetching: () => q.fetching };
 	},
 	injectMediaTreeQuery: () => ({ data: () => undefined }),
 	injectMediaStorageQuery: () => ({ data: () => undefined }),
@@ -203,5 +208,25 @@ describe('the Media picker: the last cases', () => {
 		picker.altGaps.set(new Map([['a', { name: 'a.jpg', locales: ['bn', 'hi'] }]]));
 		await picker.addText('a');
 		expect(picker.altGaps().get('a')?.locales).toEqual(['bn', 'hi']);
+	});
+
+	it('counts every file of the view, and loads its next part until all are there; another view starts at its first', () => {
+		const files = Array.from({ length: 200 }, (_, i) => row(`p${i}`));
+		q.data = { folders: [], files, total: 450 };
+		const { picker } = setup();
+		const list = q.browse[0];
+		expect(list?.params()).not.toHaveProperty('page');
+		expect(picker.more()).toBe(200);
+		picker.parts.set(picker.parts() + 1);
+		expect(list?.parts?.()).toBe(2);
+		picker.search.set('red');
+		expect(list?.parts?.()).toBe(1);
+		q.fetching = true;
+		expect(setup().picker.more()).toBeNull();
+		q.fetching = false;
+		q.data = { folders: [], files, total: 200 };
+		expect(setup().picker.more()).toBeNull();
+		q.data = undefined;
+		expect(setup().picker.more()).toBeNull();
 	});
 });

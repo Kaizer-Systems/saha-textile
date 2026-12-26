@@ -25,6 +25,7 @@ import {
 import { AdminUsersGateway, type RoleWithPermissions } from '@core/admin-users/admin-users.gateway';
 import { injectGiver } from '@core/admin-users/giver';
 import { refusalCode, refusalKey } from '@core/admin-users/refusals';
+import { everyRow } from '@core/lists/every-row';
 import { AuthStore } from '@core/state/auth.store';
 import { ErrorService } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -109,7 +110,16 @@ export class RolePage {
 	/** The people who hold this role (Edit role), for the summary and the question before saving. */
 	readonly holdersQuery = injectQuery(() => ({
 		queryKey: ['admin-users', 'holders', this.roleId()],
-		queryFn: () => firstValueFrom(this.users.people({ roleId: this.roleId(), page: 1, pageSize: 50 })),
+		queryFn: () =>
+			everyRow(
+				async (page) => {
+					const people = await firstValueFrom(
+						this.users.people({ roleId: this.roleId(), page, pageSize: 100 }),
+					);
+					return { rows: people.items, total: people.meta.total };
+				},
+				(person) => person.id,
+			),
 		enabled: this.mode() === 'edit' && !!this.roleId() && this.canSeePeople(),
 	}));
 
@@ -205,7 +215,7 @@ export class RolePage {
 			.map(permissionNameKey),
 	);
 	readonly holders = computed(() =>
-		(this.holdersQuery.data()?.items ?? []).map((person) => ({
+		(this.holdersQuery.data() ?? []).map((person) => ({
 			id: person.id,
 			name:
 				[person.firstName, person.surname].filter(Boolean).join(' ') ||
@@ -214,7 +224,7 @@ export class RolePage {
 				person.id,
 		})),
 	);
-	readonly holderCount = computed(() => this.holdersQuery.data()?.meta.total ?? 0);
+	readonly holderCount = computed(() => this.holdersQuery.data()?.length ?? 0);
 
 	/** What saving changes for the people who hold the role: each permission added and each taken off. */
 	readonly changes = computed(() => {

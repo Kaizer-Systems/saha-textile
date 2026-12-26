@@ -91,6 +91,7 @@ import { TdsService } from '../ledger/tds.service';
 import { LocationsService } from '../locations/locations.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { PurchaseEntriesService } from '../purchasing/purchase-entries.service';
+import { everyPage } from '../common/every-page';
 import { followBillPayments, taxDayOf } from './reverse-charge-tax-day';
 
 const actorOf = (principal: AuthenticatedPrincipal | undefined): string | null => principal?.userId ?? null;
@@ -291,16 +292,16 @@ export class SelfInvoicesService {
 		principal: AuthenticatedPrincipal | undefined,
 		locationId: string | null = null,
 	): Promise<SelfInvoiceForm> {
-		const [{ state }, page, choices, ruleOf] = await Promise.all([
+		const [{ state }, suppliers, choices, ruleOf] = await Promise.all([
 			this.where(principal, locationId),
-			this.suppliers.list({ filter: 'all', page: 1, pageSize: 500 }, new Map()),
+			everyPage((page) => this.suppliers.list({ filter: 'all', ...page }, new Map())),
 			this.templates.rcmChoices(receivedOn),
 			this.rule47A(),
 		]);
 		const offered = (gstin: string | null) =>
 			!gstin || choices.some((c) => reverseChargeCovers(c, gstin) && !supplierBillStandsIn(c, gstin));
 		return {
-			suppliers: page.items
+			suppliers: suppliers
 				.filter((s) => s.active && offered(s.gstin))
 				.map((s) => ({
 					id: s.id,

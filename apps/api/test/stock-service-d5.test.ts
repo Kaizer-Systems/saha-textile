@@ -144,7 +144,12 @@ function setup(options: Options = {}) {
 			markSeen: vi.fn(async () => undefined),
 		} as never,
 		{ openPayables: async () => options.payables ?? [] } as never,
-		{ list: async () => ({ items: options.lateOrders ?? [] }) } as never,
+		{
+			list: async ({ page, pageSize }: { page: number; pageSize: number }) => {
+				const late = options.lateOrders ?? [];
+				return { items: late.slice((page - 1) * pageSize, page * pageSize), total: late.length };
+			},
+		} as never,
 		writer as never,
 		{
 			today: () => '2026-11-22',
@@ -495,7 +500,14 @@ describe('held stock, the bell and seen decisions (i06)', () => {
 				{ id: 'po_1', number: 'PO/1', supplierName: 'Bose', expectedBy: '2026-11-01', createdBy: 'adm_1' },
 				{ id: 'po_2', number: 'PO/2', supplierName: 'Bose', expectedBy: '2026-11-01', createdBy: 'usr_9' },
 			],
-			holdsOpen: { items: [{ since: '2026-10-01' }, { since: '2026-11-20' }], total: 2, counts: {} },
+			holdsOpen: {
+				items: [
+					{ id: 'hold_1', since: '2026-10-01' },
+					{ id: 'hold_2', since: '2026-11-20' },
+				],
+				total: 2,
+				counts: {},
+			},
 		});
 		const bell = await service.alerts(owner);
 		expect(bell).toMatchObject({
@@ -512,6 +524,15 @@ describe('held stock, the bell and seen decisions (i06)', () => {
 			billsNearCreditLimit: [],
 			heldOverdue: 0,
 		});
+		// Someone's own late orders are found however many are late before them.
+		const many = Array.from({ length: 330 }, (_, at) => ({
+			id: `po_${at}`,
+			number: `PO/${at}`,
+			supplierName: 'Bose',
+			expectedBy: '2026-11-01',
+			createdBy: at === 329 ? 'adm_1' : 'usr_9',
+		}));
+		expect((await setup({ lateOrders: many }).service.alerts(owner)).lateOrders).toMatchObject([{ id: 'po_329' }]);
 		const marks = setup();
 		await marks.service.markSeen(['adj_1'], owner);
 		await marks.service.markSeen(['adj_1'], undefined);

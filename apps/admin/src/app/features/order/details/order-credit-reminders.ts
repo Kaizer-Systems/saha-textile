@@ -3,7 +3,7 @@ import { Component, computed, inject, input, output, signal } from '@angular/cor
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { firstValueFrom } from 'rxjs';
 
-import { dateLanguage, dateWords } from '@core/i18n/date-language';
+import { dateLanguage, wordsOfDay } from '@core/i18n/date-language';
 import { orderProblem, orderRefusal } from '@core/orders/order-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -69,13 +69,7 @@ export class OrderCreditReminders {
 
 	/** "18 Jan" or "28 Jan 2027", month in the admin's language (BN-3), digits in English. */
 	private day(iso: string, withYear: boolean): string {
-		return dateWords(
-			new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', {
-				day: 'numeric',
-				month: 'short',
-				...(withYear ? { year: 'numeric' } : {}),
-			}),
-		);
+		return wordsOfDay(iso, { day: 'numeric', month: 'short', ...(withYear ? { year: 'numeric' } : {}) });
 	}
 
 	/** The next days it goes, the year written once when they share it, then the gap past the due day. */

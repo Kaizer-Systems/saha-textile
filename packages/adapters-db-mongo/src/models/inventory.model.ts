@@ -65,12 +65,13 @@ const InventoryLedgerSchema = new Schema<InventoryLedgerDoc>(
 	{ collection: 'inventoryLedger', timestamps: { createdAt: true, updatedAt: false } },
 );
 
-/** The audit query: one variant's movements, newest first. */
-InventoryLedgerSchema.index({ variantId: 1, createdAt: -1 });
+/** Every movement, and one variant's, newest first: the list's own order to its end, so no page is sorted in memory. */
+InventoryLedgerSchema.index({ createdAt: -1, _id: -1 });
+InventoryLedgerSchema.index({ variantId: 1, createdAt: -1, _id: -1 });
 /** Reconciling a specific order or purchase invoice against stock. */
 InventoryLedgerSchema.index({ referenceType: 1, referenceId: 1 });
 /** Reporting sweeps by movement type and period. */
-InventoryLedgerSchema.index({ source: 1, createdAt: -1 });
+InventoryLedgerSchema.index({ source: 1, createdAt: -1, _id: -1 });
 /** No TTL: the ledger is permanent financial evidence. */
 
 export const InventoryLedgerModel: Model<InventoryLedgerDoc> =

@@ -633,6 +633,8 @@
 				</span>
 			</div>
 			<app-fm-file-list
+				[appNearEnd]="more()"
+				(nearEnd)="parts.set(parts() + 1)"
 				[files]="data.files"
 				[folders]="nav() === 'trash' ? data.folders : []"
 				[display]="nav() === 'trash' ? 'list' : display()"

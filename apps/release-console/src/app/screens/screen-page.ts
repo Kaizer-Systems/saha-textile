@@ -51,6 +51,7 @@ import { KitIconDirective } from '../kit/ic';
 import { type KitChoice, PageAction } from '../kit/page-action';
 import { Viewport } from '../kit/viewport';
 import { placeOf } from '../menu/menu-search';
+import { FreezeWarning } from '../shared/freeze-warning';
 import { screenIcon } from '../shared/icons';
 import { Loading } from '../shared/loading';
 import { VENDOR_LOGOS, iconUrl } from '../shared/vendor-logo';
@@ -159,6 +160,7 @@ const TITLE_VERB =
 		KitIconDirective,
 		KitBlocks,
 		DeployScreen,
+		FreezeWarning,
 		ServerDeployScreen,
 		ServerScreen,
 		InfraScreen,
@@ -534,6 +536,7 @@ const TITLE_VERB =
 						<rc-cf-domains-screen />
 					}
 					@case ('deploy') {
+						<rc-freeze-warning [environment]="tabKey()" />
 						@if (deployOnServer()) {
 							<rc-server-deploy-screen [environment]="tabKey()" />
 						} @else {

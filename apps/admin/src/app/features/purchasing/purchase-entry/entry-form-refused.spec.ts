@@ -73,7 +73,7 @@ function form(lang: Lang) {
 				provide: PurchasingGateway,
 				useValue: {
 					saveEntry,
-					orders: () => of({ items: [] }),
+					orders: () => of({ items: [], total: 0 }),
 					order: () => of(order),
 					receiveDraft: () => of({ locationId: null, lines: [] }),
 					itemsByVariant: () => of([]),

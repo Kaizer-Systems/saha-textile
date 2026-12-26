@@ -10,6 +10,7 @@ import {
 	type Repository,
 	type ServerTarget,
 	layoutFileSchema,
+	pickedWords,
 	serverTargetOf,
 	startServerDeploySchema,
 } from '@saha-textile/release-console-contracts';
@@ -24,6 +25,7 @@ import type { ProductCtx } from '../products/kit.js';
 import { ProductsService } from '../products/products.service.js';
 import { PRODUCT_SCREENS } from '../products/registry.js';
 import { approvalOf, pipelineStartOf, rerunOf, rollbackFastOf, rollbackTagOf } from '../products/ship.js';
+import { placeOf } from '../projects/freezes.js';
 import { ProjectsService } from '../projects/projects.service.js';
 import { NotReady, deployWhat, serverEnvironment } from '../projects/server-deploy.controller.js';
 import { zoneFor } from '../vendors/cf-writes.js';
@@ -641,6 +643,7 @@ export class CloudDescriber {
 					text('waiting for approval'),
 					approve ? chip('approved', 'g') : chip('rejected', 'r'),
 				),
+				...(approve ? this.frozen(p, r, env) : []),
 			],
 			where: `${label} · GitHub’s ${env} environment · the Deploy workflow`,
 			means: approve
@@ -721,13 +724,14 @@ export class CloudDescriber {
 			vendor: 'GitHub',
 			project: p,
 			repo: r,
-			rows: a.envs.map((e) =>
+			rows: a.envs.flatMap((e) => [
 				row(
 					`${a.label} → ${e.name}`,
 					text('waiting for approval'),
 					approve ? chip('approved', 'g') : chip('rejected', 'r'),
 				),
-			),
+				...(approve ? this.frozen(p, r, e.name) : []),
+			]),
 			where: `GitHub · ${names} · Ship › Approvals`,
 			means: approve
 				? `the release goes on to ${names}: its deploy job runs on the servers`
@@ -743,6 +747,22 @@ export class CloudDescriber {
 			this.projects.repository(p, r).repo.environments.find((e) => serverTargetOf(e.name) === target)?.label ??
 			target
 		);
+	}
+
+	/**
+	 * A line for each freeze a release goes out into: until when and why. It holds nothing back.
+	 */
+	private frozen(p: string, r: string, called: string): CloudChangeRow[] {
+		const place = placeOf(this.projects.repository(p, r).repo.environments, called);
+		return this.projects
+			.freezesNow(p, place)
+			.map((f) =>
+				row(
+					`Freeze on ${f.env}`,
+					text(`until ${pickedWords(f.until)}${f.why ? ` · ${f.why}` : ''}`),
+					chip('goes out during it', 'a'),
+				),
+			);
 	}
 
 	/** A release step from a Ship form: the target's live release and the one before it, read with the form's key. */
@@ -811,6 +831,7 @@ export class CloudDescriber {
 			rows.push(row('Allowed blank', NONE, text(ask.allowBlank.join(', '))));
 			means.push(`it runs without ${ask.allowBlank.join(', ')}`);
 		}
+		rows.push(...this.frozen(p, r, label));
 		const what = deployWhat({ ...ask, tag: ask.tag });
 		return {
 			vendor: label,

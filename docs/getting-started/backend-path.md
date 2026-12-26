@@ -69,5 +69,6 @@ The core domain must not import NestJS, Mongoose, provider SDKs, adapters or UI 
 - Document collections, indexes, side effects, retries and failure modes.
 - Cover negative authorization, idempotency and transactions where they apply.
 - Keep legal values (rates, limits, dates, State codes) in dated rule data, never in code. `pnpm check:law-values` rejects a new one.
+- Take every day, month and hour from the shared helpers (`istDay`, `firstMomentAfter`, `addMonths`). `pnpm check:days` rejects another clock.
 - Write code that is right with two or more copies running. `pnpm check:single-copy` rejects the known single-copy shapes; see [Any number of copies](/maintenance/any-number-of-copies).
 - Keep every changed file at full test coverage: run `pnpm coverage -- <workspace>` for each workspace you touched.

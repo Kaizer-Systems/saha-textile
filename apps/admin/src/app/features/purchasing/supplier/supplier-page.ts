@@ -8,6 +8,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { BUSINESSES_KEY } from '@core/business/businesses.gateway';
 import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
+import { everyItem } from '@core/lists/every-row';
 import { EXPENSE_BILL_KEYS, ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import {
 	PILLS,
@@ -121,14 +122,14 @@ export class SupplierPage {
 	readonly entries = injectQuery(() => ({
 		queryKey: [...PURCHASING_KEYS.entries, 'supplier', this.id()],
 		queryFn: () =>
-			firstValueFrom(this.gateway.entries({ supplierId: this.id(), pageSize: 100, page: 1, filter: 'all' })),
+			everyItem((page) => this.gateway.entries({ supplierId: this.id(), pageSize: 100, page, filter: 'all' })),
 		enabled: !!this.id() && this.tab() === 'purchases',
 	}));
 	readonly returnNumberWords = returnNumberWords;
 	readonly returns = injectQuery(() => ({
 		queryKey: [...PURCHASING_KEYS.returns, 'supplier', this.id()],
 		queryFn: () =>
-			firstValueFrom(this.gateway.returns({ supplierId: this.id(), pageSize: 100, page: 1, filter: 'all' })),
+			everyItem((page) => this.gateway.returns({ supplierId: this.id(), pageSize: 100, page, filter: 'all' })),
 		enabled: !!this.id() && this.tab() === 'returns' && this.auth.permissions().includes('purchase_return.index'),
 	}));
 	readonly activity = injectQuery(() => ({

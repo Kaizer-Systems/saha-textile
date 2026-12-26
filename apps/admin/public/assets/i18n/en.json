@@ -14769,6 +14769,8 @@
 	"atr_act_attendance_penalty_reject": "Penalty correction turned down",
 	"atr_act_payroll_payslip_edit": "Payslip edited",
 	"atr_act_payroll_rules_add": "New version of the payroll rules",
+	"atr_act_payroll_rules_pf_ceiling": "PF wage ceiling put right in the payroll rules",
+	"atr_act_payroll_rules_pf_ceiling_to_check": "Payroll rules with an older PF wage ceiling, to look at",
 	"atr_act_payroll_salary_revise": "Pay revised",
 	"atr_act_payroll_opening_leave_accept": "Carried-forward leave accepted",
 	"atr_act_payroll_employee_view_full": "Aadhaar and bank numbers seen in full",

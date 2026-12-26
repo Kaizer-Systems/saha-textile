@@ -1,3 +1,4 @@
+import { buyerKeys, type CashBuyer } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
 import { EmployeeModel, PayrollRunModel } from '../src/models/bank.model';
@@ -31,7 +32,13 @@ describe.skipIf(!hasMongoEnv())('cash taken from and paid to one person (integra
 	ownDatabase('cash_person');
 	const repo = new MongoCashRepository();
 	const transactions = new MongoTransactionManager();
-	const buyer = (over: Doc = {}) => ({ customerId: null, businessId: null, gstin: null, mobile: null, ...over });
+	const buyer = (over: Partial<CashBuyer> = {}): CashBuyer => ({
+		customerId: null,
+		businessId: null,
+		gstin: null,
+		mobile: null,
+		...over,
+	});
 	const paid = (id: string, orderId: string, amountINR: number, over: Doc = {}): Doc =>
 		paymentRow(id, orderId, amountINR, { method: 'cash', receivedOn: DAY, ...over });
 	const byPaise = (rows: { orderId: string | null; paise: number }[]) =>
@@ -124,7 +131,10 @@ describe.skipIf(!hasMongoEnv())('cash taken from and paid to one person (integra
 			['o1', 0],
 		]);
 		const from = (orderId: string) => read.find((row) => row.orderId === orderId)?.buyer;
-		expect(from('o1')).toEqual(buyer({ customerId: 'c1', mobile: '+919800000001' }));
+		// A phone an older counter bill holds as text is read as a number, and is the same buyer's either way.
+		const mobile = { countryCallingCode: '91', number: '9800000001' };
+		expect(from('o1')).toEqual(buyer({ customerId: 'c1', mobile }));
+		expect(buyerKeys(buyer({ mobile }))).toEqual(buyerKeys(buyer({ mobile: '+919800000001' })));
 		expect(from('o2')).toEqual(buyer({ customerId: 'u2' }));
 		expect(from('o_gone')).toEqual(buyer());
 		expect(await repo.cashReceivedOn('2026-12-12')).toEqual([]);

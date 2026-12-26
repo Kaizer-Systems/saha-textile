@@ -19,6 +19,7 @@ import {
 	type CouponListResponse,
 	type LedgerSide,
 	type Order,
+	type OrderBuyer,
 	type OrderListQuery,
 	type OrderSettingsRead,
 	type SiteSettingKey,
@@ -101,6 +102,12 @@ const indiaDayStart = (day: string): Date => new Date(`${day}T00:00:00+05:30`);
 /* Orders                                                                                          */
 /* ---------------------------------------------------------------------------------------------- */
 
+/** The search words of a buyer's phone: its number with and without its country's code, or the text as it was typed. */
+export function buyerPhoneKeys({ mobile, mobileAsTyped }: Pick<OrderBuyer, 'mobile' | 'mobileAsTyped'>): string[] {
+	const words = mobile ? [mobile.number, `${mobile.countryCallingCode}${mobile.number}`] : [mobileAsTyped ?? ''];
+	return words.map((word) => normalizeForSearch(word)).filter((word) => word.length >= 2);
+}
+
 /** Search words an order is found by: its number in every form, the buyer, extra references. */
 export function orderSearchKeys(order: Order, extra: readonly string[] = []): string[] {
 	const keys = new Set<string>();
@@ -118,10 +125,7 @@ export function orderSearchKeys(order: Order, extra: readonly string[] = []): st
 			add(buyer.email);
 			add(buyer.email.split('@')[0]);
 		}
-		if (buyer.mobile) {
-			add(buyer.mobile.number);
-			add(`${buyer.mobile.countryCallingCode}${buyer.mobile.number}`);
-		}
+		for (const word of buyerPhoneKeys(buyer)) add(word);
 		add(buyer.gstin);
 	}
 	for (const text of extra) add(text);

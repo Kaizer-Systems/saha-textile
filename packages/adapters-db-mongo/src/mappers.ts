@@ -1,5 +1,16 @@
-import { Address, LEGACY_ORDER_STATUS } from '@saha-textile/contracts';
-import type { AdminUser, Cart, Category, Currency, Customer, Order, Product, Promotion } from '@saha-textile/contracts';
+import { Address, LEGACY_ORDER_STATUS, normalisePhone } from '@saha-textile/contracts';
+import type {
+	AdminUser,
+	Cart,
+	Category,
+	Currency,
+	Customer,
+	Order,
+	OrderBuyer,
+	Product,
+	Promotion,
+} from '@saha-textile/contracts';
+import { buyerPhoneFrom } from '@saha-textile/core-domain';
 
 import type {
 	AdminUserDoc,
@@ -163,6 +174,19 @@ const orderStatusOf = (status: unknown): Order['status'] =>
 		: status) as Order['status'];
 
 /**
+ * An order's buyer as stored, and the one place that knows two shapes of the phone. The till once saved it as the text
+ * that was typed, through a cast, where every other writer saves the country's code and the number: such a text is read
+ * into that shape here, so no reader meets it. One that can't be read as a number is given as `mobileAsTyped`, and is
+ * saved so with the order's next save. Migration 0140 puts the stored ones right.
+ */
+export function toOrderBuyer(stored: unknown): Order['buyer'] {
+	const buyer = stored as (Omit<OrderBuyer, 'mobile'> & { mobile?: OrderBuyer['mobile'] | string }) | undefined;
+	return typeof buyer?.mobile === 'string'
+		? { ...buyer, ...buyerPhoneFrom(buyer.mobile, normalisePhone) }
+		: (buyer as Order['buyer']);
+}
+
+/**
  * Fills what an older row lacks and maps its first-list status, without rewriting the row. Not a
  * full parse: a row that predates a field must still read, so a malformed old row is not refused here.
  */
@@ -209,7 +233,7 @@ export function toOrder(doc: OrderDoc): Order {
 		statusTimeline: timeline as Order['statusTimeline'],
 		channel: (row.channel ?? 'shop') as Order['channel'],
 		createdBy: (row.createdBy ?? null) as Order['createdBy'],
-		buyer: row.buyer as Order['buyer'],
+		buyer: toOrderBuyer(row.buyer),
 		addresses: row.addresses as Order['addresses'],
 		currencyRecord: row.currencyRecord as Order['currencyRecord'],
 		zone: (row.zone ?? null) as Order['zone'],

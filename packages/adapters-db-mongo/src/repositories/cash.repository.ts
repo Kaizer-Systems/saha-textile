@@ -29,6 +29,7 @@ import {
 	type TransactionContext,
 } from '@saha-textile/core-domain';
 
+import { toOrderBuyer } from '../mappers';
 import { EmployeeModel, PayrollAdvanceModel, PayrollRunModel } from '../models/bank.model';
 import {
 	CashBoxModel,
@@ -100,6 +101,11 @@ async function paged<C extends string>(
 
 const matchOf = (match: CashMatch | null): Record<string, unknown> =>
 	match ? { $or: [{ boxId: { $in: match.boxIds ?? [] } }, { openedBy: { $in: match.people ?? [] } }] } : {};
+
+/** An order read for its buyer alone, and those orders' buyers as the cash limit knows them, by order. */
+type OrderBuyerRow = { _id: string; userId?: string | null; buyer?: unknown };
+const buyersOf = (orders: readonly OrderBuyerRow[]) =>
+	new Map(orders.map((row) => [row._id, cashBuyerOf({ userId: row.userId, buyer: toOrderBuyer(row.buyer) })]));
 
 const DAY_MS = 86_400_000;
 /** A day's turns are kept this long after it, well past any payment or receipt still being saved for that day. */
@@ -233,9 +239,9 @@ export class MongoCashRepository implements CashRepository {
 			{ buyer: 1, userId: 1 },
 		)
 			.session(session(context))
-			.lean<Array<{ _id: string } & Parameters<typeof cashBuyerOf>[0]>>()
+			.lean<OrderBuyerRow[]>()
 			.exec();
-		const buyers = new Map(orders.map((order) => [order._id, cashBuyerOf(order)]));
+		const buyers = buyersOf(orders);
 		const receipts = await LedgerEntryModel.find(
 			{
 				...CASH_RECEIPT,
@@ -322,9 +328,9 @@ export class MongoCashRepository implements CashRepository {
 			{ buyer: 1, userId: 1 },
 		)
 			.session(session(context))
-			.lean<Array<{ _id: string } & Parameters<typeof cashBuyerOf>[0]>>()
+			.lean<OrderBuyerRow[]>()
 			.exec();
-		const buyers = new Map(orders.map((order) => [order._id, cashBuyerOf(order)]));
+		const buyers = buyersOf(orders);
 		return disputes.flatMap((dispute) =>
 			dispute.recoveries
 				.filter((row) => row.method === 'cash' && counts(row.on))
@@ -346,13 +352,7 @@ export class MongoCashRepository implements CashRepository {
 			{ buyer: 1, userId: 1, 'history.detail.creditNoteId': 1 },
 		)
 			.session(session(context))
-			.lean<
-				Array<
-					{ _id: string; history?: Array<{ detail?: { creditNoteId?: string } }> } & Parameters<
-						typeof cashBuyerOf
-					>[0]
-				>
-			>()
+			.lean<Array<OrderBuyerRow & { history?: Array<{ detail?: { creditNoteId?: string } }> }>>()
 			.exec();
 		// An exchange's new bill is paid first with its credit note's money, which goes round the till: only the rest was
 		// handed over by the buyer.
@@ -369,7 +369,7 @@ export class MongoCashRepository implements CashRepository {
 					.exec()
 			: [];
 		const credit = new Map(notes.map((note) => [note._id, Math.round((note.totalINR ?? 0) * 100)]));
-		const buyers = new Map(orders.map((order) => [order._id, cashBuyerOf(order)]));
+		const buyers = buyersOf(orders);
 		return payments.map((payment) => ({
 			orderId: payment.orderId,
 			paise: Math.max(

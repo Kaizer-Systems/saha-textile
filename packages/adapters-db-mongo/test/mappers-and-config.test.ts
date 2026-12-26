@@ -276,6 +276,19 @@ describe('mappers fill the gaps in an old row', () => {
 		).toMatchObject({ giftCardDiscounts: draws, promoBacks: backs });
 	});
 
+	it('reads the phone a till saved as text as a number, and one that can’t be read as it was typed', () => {
+		const buyerOf = (buyer: unknown) => toOrder({ _id: 'o', orderNumber: 'n', buyer } as never).buyer;
+		const mobile = { countryCallingCode: '91', number: '9831122334' };
+		expect(buyerOf({ name: 'A', mobile: '98311 22334' })).toEqual({ name: 'A', mobile });
+		expect(buyerOf({ name: 'A', mobile: '98311 2233' })).toEqual({
+			name: 'A',
+			mobile: null,
+			mobileAsTyped: '98311 2233',
+		});
+		for (const buyer of [{ name: 'A', mobile }, { name: 'A', mobile: null }, undefined])
+			expect(buyerOf(buyer)).toBe(buyer);
+	});
+
 	it('customer and admin user', () => {
 		expect(toCustomer({ _id: 'u', displayName: 'A' } as never)).toMatchObject({
 			email: null,

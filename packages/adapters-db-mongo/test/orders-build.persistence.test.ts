@@ -105,6 +105,12 @@ describe('orders build mapping (no database)', () => {
 				'D47512398',
 			]),
 		);
+		// A phone that can't be read as a number is found by its text; no phone adds no word.
+		const typed = { ...order, buyer: { ...order.buyer, mobile: null, mobileAsTyped: '98300-1234' } } as Order;
+		expect(orderSearchKeys(typed)).toContain('983001234');
+		expect(orderSearchKeys({ ...order, buyer: { ...order.buyer, mobile: null } } as Order)).toEqual(
+			orderSearchKeys(order).filter((word) => !word.endsWith('9830012345')),
+		);
 	});
 });
 

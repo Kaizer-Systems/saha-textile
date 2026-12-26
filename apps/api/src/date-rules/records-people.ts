@@ -1,17 +1,20 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type {
-	DateFieldId,
-	Employee,
-	EMPLOYEE_DATE_FIELDS,
-	EmployeeDayRules,
-	PAY_CHANGE_DATE_FIELDS,
+import {
+	type DateFieldId,
+	type Employee,
+	type EMPLOYEE_DATE_FIELDS,
+	type EmployeeDayRules,
+	FinancialYear,
+	type PAY_CHANGE_DATE_FIELDS,
 } from '@saha-textile/contracts';
 import {
+	beside,
 	type DateRecordFacts,
 	dayAfter,
 	employeeDays,
 	type EmployeeRepository,
 	financialYearMonths,
+	financialYearOf,
 	istDay,
 	monthEnd,
 	type PayrollAdvanceRepository,
@@ -35,10 +38,20 @@ export interface PersonDay {
 	record: DateRecordFacts;
 }
 
-/** An income-tax regime is chosen before the year it is for ends. */
-export const regimeFacts = (year: string): DateRecordFacts => ({
-	precedes: [{ event: 'taxYearEnd', on: monthEnd(financialYearMonths(year).at(-1) as string) }],
-});
+/** Income tax is declared for the financial year that runs, or ahead for the next one. */
+export function taxYearFacts(today: string): DateRecordFacts {
+	const running = financialYearOf(today);
+	return {
+		first: [{ on: running, why: 'before_now' }],
+		last: [{ on: beside(running, 'year', 1), why: 'beyond_next_year' }],
+	};
+}
+
+/** An income-tax regime is chosen before the year it is for ends; null for text that is no year. */
+export const regimeFacts = (year: string | undefined): DateRecordFacts | null =>
+	FinancialYear.safeParse(year).success
+		? { precedes: [{ event: 'taxYearEnd', on: monthEnd(financialYearMonths(year as string).at(-1) as string) }] }
+		: null;
 
 /** A pay change starts after the one before it, or after the joining day, and never past the leaving day. */
 export function payFromFacts(person: Pick<Employee, 'joinedOn' | 'leftOn' | 'salaryHistory'>): DateRecordFacts {
@@ -54,8 +67,6 @@ export function payFromFacts(person: Pick<Employee, 'joinedOn' | 'leftOn' | 'sal
 		precedes: [{ event: 'leaving', on: person.leftOn }],
 	};
 }
-
-const YEAR = /^\d{4}-\d{2}$/;
 
 /**
  * The days of a person on the payroll. A joining, a leaving and a birth limit one another in the form itself, whose boxes
@@ -84,9 +95,10 @@ export class PeopleDateRecords {
 			},
 			'employee.leftOn': inTheForm,
 			'employee.dateOfBirth': inTheForm,
+			'employee.taxYear': { ...form, read: async () => taxYearFacts(istDay(new Date())) },
 			'employee.regimeChosenOn': {
 				...form,
-				read: async ({ record }) => (record && YEAR.test(record) ? regimeFacts(record) : null),
+				read: async ({ record }) => regimeFacts(record),
 			},
 			'employee.leaveAsOf': inTheForm,
 			// A cycle is about many people: each one's own days are judged on their row when it is accepted.
@@ -136,13 +148,26 @@ export class PeopleDateRecords {
 				path: 'dateOfBirth',
 				record: near.dateOfBirth,
 			},
-			...sent.taxDeclarations.map(({ year, chosenOn }, at) => ({
-				field: 'employee.regimeChosenOn' as const,
-				value: chosenOn,
-				saved: before?.taxDeclarations.find((one) => one.year === year)?.chosenOn,
-				path: `taxDeclarations.${at}.chosenOn`,
-				record: regimeFacts(year),
-			})),
+			...sent.taxDeclarations.flatMap(({ year, chosenOn }, at) => {
+				const saved = before?.taxDeclarations.find((one) => one.year === year);
+				return [
+					{
+						field: 'employee.taxYear' as const,
+						value: year,
+						saved: saved?.year,
+						path: `taxDeclarations.${at}.year`,
+						record: taxYearFacts(istDay(now)),
+					},
+					{
+						field: 'employee.regimeChosenOn' as const,
+						value: chosenOn,
+						saved: saved?.chosenOn,
+						path: `taxDeclarations.${at}.chosenOn`,
+						// What is no year at all was refused just before.
+						record: regimeFacts(year) ?? {},
+					},
+				];
+			}),
 			...(sent.openingLeave ?? []).map(({ typeKey, asOf }, at) => ({
 				field: 'employee.leaveAsOf' as const,
 				value: asOf,

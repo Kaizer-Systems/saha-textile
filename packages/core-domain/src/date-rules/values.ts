@@ -9,14 +9,21 @@ import { financialYearOfDay } from '../purchasing/fiscal-year';
  */
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
-const YEAR = /^\d{4}(-\d{2})?$/;
+/** `2026-27`, or `2026` for a year that starts in January. */
+const YEAR = /^(\d{4})(?:-(\d{2}))?$/;
 const MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+
+/** A year across two calendar years names the next one: `2026-05` is a month, never a year. */
+function isYear(text: string): boolean {
+	const [, start, end] = YEAR.exec(text) ?? [];
+	return !!start && (!end || Number(end) === (Number(start) + 1) % 100);
+}
 
 /** Whether the text is a value of the grain at all. */
 export function isDateValue(text: string, grain: DateGrain): boolean {
 	if (grain === 'day') return isRealDay(text);
 	if (grain === 'month') return MONTH.test(text);
-	if (grain === 'year') return YEAR.test(text);
+	if (grain === 'year') return isYear(text);
 	return MOMENT.test(text) && isRealDay(text.slice(0, 10)) && !Number.isNaN(Date.parse(text));
 }
 

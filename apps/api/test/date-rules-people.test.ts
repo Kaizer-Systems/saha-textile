@@ -75,7 +75,17 @@ describe('what a calendar asks of a person’s days', () => {
 		expect(await regime.read({ record: '2026-27' })).toEqual({
 			precedes: [{ event: 'taxYearEnd', on: '2027-03-31' }],
 		});
-		expect([await regime.read({ record: 'emp_asha' }), await regime.read({})]).toEqual([null, null]);
+		for (const record of ['emp_asha', '2026-99', undefined]) expect(await regime.read({ record })).toBeNull();
+	});
+
+	it('a tax declaration: for the running financial year or the next, whichever month the books start in', async () => {
+		vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+		const limits = await setup().records.readers['employee.taxYear'].read({});
+		vi.useRealTimers();
+		expect(limits).toEqual({
+			first: [{ on: '2026-27', why: 'before_now' }],
+			last: [{ on: '2027-28', why: 'beyond_next_year' }],
+		});
 	});
 
 	it('a pay change: after the last one, or after the joining day before any; a cycle for many asks nobody', async () => {
@@ -159,8 +169,13 @@ describe('a person’s record saved by a script', () => {
 			code: 'date_after_today',
 			path: 'taxDeclarations.0.chosenOn',
 		});
+		// Last year's, saved without its day: the day put in now lies in that year.
+		const saved = {
+			...ASHA,
+			taxDeclarations: [...ASHA.taxDeclarations, { ...chosen('2025-26', ''), chosenOn: null }],
+		};
 		const late = [...ASHA.taxDeclarations, chosen('2025-26', '2026-04-01')];
-		expect(await save(ASHA, { taxDeclarations: late })).toMatchObject({
+		expect(await save(saved, { taxDeclarations: late })).toMatchObject({
 			code: 'date_after_event',
 			path: 'taxDeclarations.1.chosenOn',
 			last: '2026-03-31',
@@ -171,6 +186,31 @@ describe('a person’s record saved by a script', () => {
 			path: 'openingLeave.0.asOf',
 		});
 		expect(await save(null, { openingLeave: leave('2026-12-26') })).toBe('taken');
+	});
+
+	it('refuses a tax declaration for a year gone by, one after next, or no year at all; one saved before stays', async () => {
+		const { save } = setup();
+		const declared = (year: string, chosenOn: string | null = null) =>
+			({ ...ASHA.taxDeclarations[0], year, chosenOn }) as PersonDays['taxDeclarations'][0];
+		const add = (year: string) => save(ASHA, { taxDeclarations: [...ASHA.taxDeclarations, declared(year)] });
+		expect(await add('2027-28')).toBe('taken');
+		expect(await add('2062-63')).toEqual({
+			code: 'date_beyond_next_year',
+			path: 'taxDeclarations.1.year',
+			field: 'employee.taxYear',
+			sent: '2062-63',
+			first: '2026-27',
+			last: '2027-28',
+		});
+		expect(await add('2025-26')).toMatchObject({ code: 'date_before_now', first: '2026-27' });
+		// Read as text, it lies between the two years that work.
+		expect(await add('2026-99')).toMatchObject({ code: 'date_not_a_day', path: 'taxDeclarations.1.year' });
+		expect(await save(null, { taxDeclarations: [declared('2026-99', '2026-12-01')] })).toMatchObject({
+			code: 'date_not_a_day',
+			path: 'taxDeclarations.0.year',
+		});
+		const old = { ...ASHA, taxDeclarations: [declared('2024-25'), declared('2026-99', '2026-12-01')] };
+		expect(await save(old, {})).toBe('taken');
 	});
 
 	it('never refuses what the save leaves as it was, however young the person was', async () => {

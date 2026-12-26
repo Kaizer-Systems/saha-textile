@@ -224,11 +224,15 @@ export const TRANSFER_DATE_FIELDS = [
 ] as const;
 /** A gift card set to go at a moment of its buyer's choosing, picked in the shop. */
 export const GIFT_CARD_DATE_FIELDS = ['giftCard.sendAt'] as const;
-/** Facts about a person on the payroll, and the day their opening leave was counted on. */
+/**
+ * Facts about a person on the payroll: the year an income-tax declaration is for too, and the day their opening leave was
+ * counted on.
+ */
 export const EMPLOYEE_DATE_FIELDS = [
 	'employee.joinedOn',
 	'employee.leftOn',
 	'employee.dateOfBirth',
+	'employee.taxYear',
 	'employee.regimeChosenOn',
 	'employee.leaveAsOf',
 ] as const;
@@ -278,7 +282,8 @@ export const PAGE_DATE_FIELDS = [
 ] as const;
 /**
  * What the office plans on its other screens: a blog post's own day, a share link's and an automatic reply's days, and
- * the days of a country's hours for offer SMS. The Inbox's search looks around a day, and the hours can be tried on one.
+ * the days of a country's hours for offer SMS. The Inbox's search looks around a day, and the hours can be tried on one. A
+ * note is pinned to a day of the charts.
  */
 export const OFFICE_DATE_FIELDS = [
 	'blogPost.publishedAt',
@@ -291,7 +296,10 @@ export const OFFICE_DATE_FIELDS = [
 	'smsHours.tryDay',
 	'insightSeason.from',
 	'insightSeason.to',
+	'insightNote.day',
 ] as const;
+/** Gift cards: a promotional card's last day, and the season of one year in which an occasion is first in the shop. */
+export const GIFT_CARD_ADMIN_DATE_FIELDS = ['giftCard.expiresOn', 'occasionSeason.from', 'occasionSeason.to'] as const;
 /** Sales commission: the sales a rule set's version is for, the days its conditions name, and the sale it is tried on. */
 export const COMMISSION_DATE_FIELDS = [
 	'commissionRule.from',
@@ -318,6 +326,7 @@ export const DATE_FIELD_IDS = [
 	...SHOP_PLAN_DATE_FIELDS,
 	...PAGE_DATE_FIELDS,
 	...OFFICE_DATE_FIELDS,
+	...GIFT_CARD_ADMIN_DATE_FIELDS,
 	...COMMISSION_DATE_FIELDS,
 	...COMPANY_DATE_FIELDS,
 ] as const;

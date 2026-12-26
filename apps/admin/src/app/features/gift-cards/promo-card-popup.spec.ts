@@ -6,12 +6,15 @@ import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { type AdminCustomer, AdminCustomersGateway } from '@core/admin-customers/admin-customers.gateway';
+import { dayLimits, pickDay, saidBy, writeInto } from '@core/date-rules/day-limits.testing';
 import { GIFT_CARD_REFUSALS, refusedGiftCard } from '@core/gift-cards/gift-card-refusals.testing';
 import { GiftCardsGateway } from '@core/gift-cards/gift-cards.gateway';
 
 import { PromoCardPopup } from './promo-card-popup';
 
 /** Issue a promotional card: whole hundreds, a reason, a customer or a code, a last day; the code shows once. */
+
+const TODAY = '2026-12-26';
 
 function render() {
 	TestBed.resetTestingModule();
@@ -37,6 +40,7 @@ function render() {
 			{ provide: NgbActiveModal, useValue: modal },
 			{ provide: GiftCardsGateway, useValue: gateway },
 			{ provide: AdminCustomersGateway, useValue: customers },
+			dayLimits(TODAY, { first: { on: TODAY, why: 'before_now' }, last: null }).provider,
 		],
 	});
 	const fixture = TestBed.createComponent(PromoCardPopup);
@@ -78,7 +82,29 @@ describe('Issue a promotional card', () => {
 		popup.expiresOn.set('2026-12-31');
 		popup.busy.set(true);
 		expect(popup.ready()).toBe(false);
-		expect(popup.dayShown('2026-12-31')).toContain('2026');
+	});
+
+	it('takes a last day from the calendar only: today or later, never one written into the page', async () => {
+		const { popup, fixture, el } = render();
+		const box = el.querySelector('#gc_promo_last_day') as HTMLInputElement;
+		const settled = async () => (await fixture.whenStable(), fixture.detectChanges());
+		popup.reason.set('Puja offer');
+		popup.to.set('code');
+		await settled();
+		// Nothing is put in for the person: a card that ends today is no good guess.
+		expect([popup.expiresOn(), popup.ready()]).toEqual(['', false]);
+		box.click();
+		await settled();
+		writeInto(box, '2020-01-01');
+		await settled();
+		expect([popup.expiresOn(), popup.ready()]).toEqual(['', false]);
+		pickDay(box, TODAY);
+		await settled();
+		expect([popup.expiresOn(), popup.ready()]).toEqual([TODAY, true]);
+		pickDay(box, '2026-12-25');
+		await settled();
+		expect(popup.ready()).toBe(false);
+		expect(saidBy(box).why).toContain('date_refused_before_now');
 	});
 
 	it('finds customers from two letters, and says so when the search fails', async () => {

@@ -21,6 +21,7 @@ import { injectMutation, injectQuery, keepPreviousData, QueryClient } from '@tan
 import { Select2, type Select2Data, type Select2UpdateValue } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
+import { dateRefusal } from '@core/date-rules/date-refusal';
 import { ChartTokensStore } from '@core/insights/chart-tokens';
 import { InsightsState, isFiltered } from '@core/insights/insights-state';
 import {
@@ -742,7 +743,7 @@ export class InsCard {
 			this.noteDay.set(null);
 			void this.client.invalidateQueries({ queryKey: INSIGHT_KEYS.all });
 		},
-		onError: () => this.notifier.showError(this.words('ins_save_failed')),
+		onError: (error) => this.notifier.showError(dateRefusal(error, this.words) ?? this.words('ins_save_failed')),
 	}));
 
 	readonly deleteNote = injectMutation(() => ({

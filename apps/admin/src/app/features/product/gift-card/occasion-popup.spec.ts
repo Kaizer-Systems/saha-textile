@@ -5,6 +5,7 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { dayLimits, refusedDay } from '@core/date-rules/day-limits.testing';
 import { GIFT_CARD_REFUSALS, refusedGiftCard } from '@core/gift-cards/gift-card-refusals.testing';
 import { GiftCardsGateway } from '@core/gift-cards/gift-cards.gateway';
 import { ActiveLanguages } from '@core/i18n/active-languages';
@@ -34,6 +35,7 @@ function render(languages?: string[]) {
 		providers: [
 			{ provide: NgbActiveModal, useValue: modal },
 			{ provide: GiftCardsGateway, useValue: gateway },
+			dayLimits('2026-12-26').provider,
 			...(languages ? [{ provide: ActiveLanguages, useValue: { list: () => languages } }] : []),
 		],
 	});
@@ -106,5 +108,9 @@ describe('Add an occasion', () => {
 		gateway.saveOccasion.mockReturnValueOnce(throwError(() => refusedGiftCard('gift_card_season_order')));
 		await popup.save();
 		expect(popup.problem()).toBe('The last day comes before the first. Pick the dates again.');
+		const far = refusedDay('occasionSeason.to', '2062-10-30', 'beyond_horizon', { last: '2027-12-26' });
+		gateway.saveOccasion.mockReturnValueOnce(throwError(() => far));
+		await popup.save();
+		expect(popup.problem()).toContain('date_refused_said');
 	});
 });

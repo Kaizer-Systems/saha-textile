@@ -1,6 +1,7 @@
 import type { GiftCard, GiftCardLot, GiftCardPromoBack, Order, OrderPayment } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
+import { refusedDay } from './date-rules-memory';
 import { giftCardHarness, giftOrder, orderCard } from './gift-card-store';
 
 /** Gift cards (brief "Gift cards", approved 7 Dec 2026): issuing, adding, checkout, refunds, lapses, reminders. */
@@ -1375,6 +1376,29 @@ describe('the admin', () => {
 		bare.orders.set('ord_1', { ...(bare.orders.get('ord_1') as Order), giftCards: undefined });
 		await bare.service.undoSale(third.id, { id: null, name: null }, tx, NOW);
 		expect(bare.orders.get('ord_1')?.giftCards).toEqual([]);
+	});
+
+	it('ends a promotional card today or later, by India’s day, and never on a day gone by', async () => {
+		const { service, store } = giftCardHarness();
+		const issue = (expiresOn: string, now: string) =>
+			refusedDay(
+				service.issuePromotional(
+					{ amountINR: 500, reason: 'Puja offer', customerId: null, recipientName: '', expiresOn },
+					{ id: null, name: null },
+					new Date(now),
+				),
+			);
+		// Half past midnight on 2 December in India, still the evening before in UTC.
+		expect(await issue('2026-12-01', '2026-12-01T19:00:00.000Z')).toEqual({
+			code: 'gift_card_expiry_past',
+			path: 'expiresOn',
+			field: 'giftCard.expiresOn',
+			sent: '2026-12-01',
+			first: '2026-12-02',
+			last: undefined,
+		});
+		expect(store.cards.size).toBe(0);
+		expect(await issue('2026-12-02', '2026-12-01T19:00:00.000Z')).toBe('taken');
 	});
 
 	it('issues a promotional card with its reason, to an account or as a code to hand out', async () => {

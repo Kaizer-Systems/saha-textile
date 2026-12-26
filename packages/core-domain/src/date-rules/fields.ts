@@ -8,9 +8,9 @@ import type { BookPart, DateFieldId, DateGrain, DateLateKind, DateMeaning, DateW
 export type DateFloor = 'books' | 'books_eve' | 'now' | 'records';
 /**
  * `now`: nothing after today in India. `horizon`: the company's furthest plan. `next_year`: the end of the next calendar
- * year, for a list entered a year at a time. `over`: a month or year that is over, from
- * the day after its last one: a lock, a year's close, a return. Its last day is still running, and shutting the month at
- * noon would leave that afternoon's sales with no open month. `last_day`: from its own last day, for an entry or a run
+ * year, for a list entered a year at a time. `over`: a month or year that is over, from the day after its last one: a
+ * lock, a year's close, a return. Its last day is still running, and shutting the month at noon would leave that
+ * afternoon's sales with no open month. `last_day`: from its own last day, for an entry or a run
  * that is dated that day (a month's depreciation, its payroll).
  */
 export type DateCeiling = 'now' | 'horizon' | 'next_year' | 'over' | 'last_day';
@@ -284,12 +284,14 @@ const GIFT_CARD_FIELDS = {
 
 /**
  * A person on the payroll. A joining or a leaving may lie ahead (an offer, a notice), as far as plans go; what else limits
- * them is the person's own (core `employeeDays`). A birth and a chosen tax regime are facts of today or earlier.
+ * them is the person's own (core `employeeDays`). A birth and a chosen tax regime are facts of today or earlier. A year's
+ * tax is declared for the running year or, ahead, for the next: income tax's own year, whichever month the books start in.
  */
 const EMPLOYEE_FIELDS = {
 	'employee.joinedOn': { meaning: 'identity', grain: 'day', ceiling: 'horizon' },
 	'employee.leftOn': { meaning: 'identity', grain: 'day', ceiling: 'horizon' },
 	'employee.dateOfBirth': { meaning: 'identity', grain: 'day', ceiling: 'now', opensYearsBack: 25 },
+	'employee.taxYear': { meaning: 'validity', grain: 'year' },
 	'employee.regimeChosenOn': { meaning: 'identity', grain: 'day', floor: 'records', ceiling: 'now' },
 	'employee.leaveAsOf': { meaning: 'identity', grain: 'day', ceiling: 'now' },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
@@ -390,6 +392,23 @@ const OFFICE_FIELDS = {
 	// A festival of any past year, for comparing with; the next one as far ahead as plans go.
 	'insightSeason.from': { meaning: 'validity', grain: 'day', ceiling: 'horizon' },
 	'insightSeason.to': { meaning: 'validity', grain: 'day', ceiling: 'horizon' },
+	// Pinned to a day of the charts, which show nothing before the books and nothing to come.
+	'insightNote.day': { meaning: 'event', grain: 'day', shut: null, roleLimit: false },
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
+/**
+ * Gift cards. A promotional card works on its last day, so today is the first it can be; an end is no plan, so it has no
+ * last. A season is limited only for one year: one that comes back every year is made of days and months.
+ */
+const GIFT_CARD_ADMIN_FIELDS = {
+	'giftCard.expiresOn': {
+		meaning: 'validity',
+		grain: 'day',
+		floor: 'now',
+		codes: { before_now: 'gift_card_expiry_past' },
+	},
+	'occasionSeason.from': { meaning: 'validity', grain: 'day', ceiling: 'horizon' },
+	'occasionSeason.to': { meaning: 'validity', grain: 'day', ceiling: 'horizon' },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
 /**
@@ -431,6 +450,7 @@ export const DATE_FIELDS = {
 	...SHOP_PLAN_FIELDS,
 	...PAGE_FIELDS,
 	...OFFICE_FIELDS,
+	...GIFT_CARD_ADMIN_FIELDS,
 	...COMMISSION_FIELDS,
 	...COMPANY_FIELDS,
 } as const satisfies Record<DateFieldId, DateField>;

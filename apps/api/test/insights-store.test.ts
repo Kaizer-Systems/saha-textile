@@ -148,6 +148,22 @@ describe('notes', () => {
 		expect(repo.addNote).toHaveBeenCalledWith(expect.objectContaining({ createdById: 'u-owner' }));
 	});
 
+	it('pins a note only to a day the charts can show: from the books’ first day to today in India', async () => {
+		const { repo, service } = store();
+		const sent = (day: string) => refusedDay(service.addNote(OWNER, { day, text: 'Sale started' }));
+		expect(await sent('2020-04-01')).toBe('taken');
+		expect(await sent('2020-03-31')).toMatchObject({ code: 'date_before_books', first: '2020-04-01' });
+		expect(await sent('2062-05-01')).toEqual({
+			code: 'date_after_today',
+			path: 'day',
+			field: 'insightNote.day',
+			sent: '2062-05-01',
+			first: '2020-04-01',
+			last: '2026-11-29',
+		});
+		expect(repo.addNote).toHaveBeenCalledTimes(1);
+	});
+
 	it('lets the writer or someone who manages take a note off', async () => {
 		const { repo, service } = store(fakeRepo({ note: vi.fn(async () => note) }));
 		await service.deleteNote(OWNER, 'n1');

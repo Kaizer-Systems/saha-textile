@@ -1,18 +1,16 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
-import { todayInIndia } from '@saha-textile/core-domain/days';
 import { formatCode } from '@saha-textile/core-domain/gift-cards';
 import { firstValueFrom } from 'rxjs';
 
 import { type AdminCustomer, AdminCustomersGateway } from '@core/admin-customers/admin-customers.gateway';
 import { giftCardRefusal } from '@core/gift-cards/gift-card-refusal';
 import { GiftCardsGateway } from '@core/gift-cards/gift-cards.gateway';
-import { shortDate } from '@core/purchasing/purchasing-format';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
-import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import type { PromotionalGiftCardIssued } from '@saha-textile/contracts';
 
@@ -24,7 +22,7 @@ import type { PromotionalGiftCardIssued } from '@saha-textile/contracts';
 @Component({
 	selector: 'app-promo-card-popup',
 	templateUrl: './promo-card-popup.html',
-	imports: [NumberDirective, TranslocoModule, FormsModule, PeriodPicker],
+	imports: [NumberDirective, TranslocoModule, FormsModule, DateBox],
 })
 export class PromoCardPopup {
 	readonly modal = inject(NgbActiveModal);
@@ -44,13 +42,9 @@ export class PromoCardPopup {
 	readonly busy = signal(false);
 	readonly problem = signal('');
 	readonly issued = signal<PromotionalGiftCardIssued | null>(null);
-	get today(): string {
-		return todayInIndia();
-	}
+	private readonly lastDay = viewChild(DateBox);
 
-	readonly dayShown = (from: string): string => shortDate(from);
-
-	/** Whole hundreds, a reason of five letters or more, a customer when it goes to one, and a last day. */
+	/** Whole hundreds, a reason of five letters or more, a customer when it goes to one, and a last day that works. */
 	ready(): boolean {
 		return (
 			this.amount() >= 100 &&
@@ -58,6 +52,7 @@ export class PromoCardPopup {
 			this.reason().trim().length >= 5 &&
 			(this.to() === 'code' || !!this.customerId()) &&
 			!!this.expiresOn() &&
+			!this.lastDay()?.invalid() &&
 			!this.busy()
 		);
 	}

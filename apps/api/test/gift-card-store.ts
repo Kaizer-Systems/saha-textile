@@ -19,6 +19,7 @@ import { vi } from 'vitest';
 
 import { GiftCardCodes } from '../src/gift-cards/gift-card-codes';
 import { GiftCardsService } from '../src/gift-cards/gift-cards.service';
+import { dateRulesOver } from './date-rules-memory';
 
 const toPaise = (rupees: number): number => Math.round(rupees * 100);
 
@@ -462,6 +463,8 @@ export function giftCardHarness(
 		journal as never,
 		options.notices === false ? null : (notices as never),
 		options.queue === false ? null : (queue as never),
+		null,
+		dateRulesOver(),
 	);
 	return {
 		service,

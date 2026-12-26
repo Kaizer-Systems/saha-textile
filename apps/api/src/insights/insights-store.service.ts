@@ -25,6 +25,7 @@ import { InsightStaleRevisionError } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { codedRefusal } from '../common/coded-refusal';
+import { checkDay } from '../date-rules/check-day';
 import { datePersonOf } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { InsightsContext, type InsightsContextApi, type InsightViewer } from './insights-context';
@@ -55,7 +56,7 @@ export class InsightsStoreService {
 
 	constructor(
 		@Inject(InsightsContext) private readonly ctx: InsightsContextApi,
-		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'checkRange'> | null = null,
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check' | 'checkRange'> | null = null,
 	) {}
 
 	private get repo() {
@@ -149,6 +150,7 @@ export class InsightsStoreService {
 		principal: AuthenticatedPrincipal | undefined,
 		input: CreateInsightNoteRequest,
 	): Promise<InsightNote> {
+		await checkDay(this.dates, 'insightNote.day', input.day, principal, { now: this.ctx.now() });
 		const viewer = await this.ctx.viewer(principal);
 		const note = {
 			id: `note_${randomUUID()}`,

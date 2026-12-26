@@ -17,6 +17,12 @@ export const IMPORT_FILE_MAX_BYTES = 5 * 1024 * 1024;
 /** The most rows one exported file takes; `exports.ts` says what follows from it. */
 export const EXPORT_ROWS_MAX = 20_000;
 
+/** The most a shopper takes from one level of a set. */
+export const BUNDLE_TAKE_MAX = 20;
+
+/** The most products a level of a set offers when it is filled from a category. */
+export const BUNDLE_CATEGORY_MAX = 50;
+
 /** How often a message plan's count starts again: each day, each Monday or each month, by India's calendar. */
 export const NOTIFICATION_PLAN_PERIODS = ['day', 'week', 'month'] as const;
 

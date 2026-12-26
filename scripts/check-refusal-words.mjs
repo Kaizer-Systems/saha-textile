@@ -342,6 +342,8 @@ export const SCREENS = [
 		prefix: 'report_problem_',
 		named: [`${ADMIN}/core/accounts/page-refusals.ts`, 'REPORTS_NAMED'],
 	},
+	// The save of a set (`setRefusalKey` in core/catalog/set-refusal.ts), said by the admin's one toast.
+	{ file: 'catalog/', prefix: 'prod_problem_', contracts: { files: ['product-bundle.ts'], start: /^bundle_/ } },
 	// Export ▾ on every list (`exportRefusal`).
 	{
 		file: 'exports/',

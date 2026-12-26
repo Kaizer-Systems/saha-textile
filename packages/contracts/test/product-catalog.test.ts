@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+	BUNDLE_CATEGORY_MAX,
+	BUNDLE_TAKE_MAX,
 	ProductBundle,
+	ProductBundleWrite,
 	ProductOptionGroup,
 	ProductOptionGroupSet,
 	ProductRelation,
@@ -281,6 +284,50 @@ describe('ProductBundle — DEC-BUNDLE-NESTING is locked', () => {
 				bundle({ levels: [level('a', 1, [item('x', { variantId: 's' }), item('x', { variantId: 'm' })])] }),
 			).success,
 		).toBe(true);
+	});
+});
+
+describe('ProductBundleWrite — what a save of a set refuses, as a code the admin has words for', () => {
+	const piece = { productId: 'prod_saree_001' };
+	const level = (over: Record<string, unknown> = {}) => ({
+		code: 'saree',
+		label: { en: 'Saree' },
+		items: [piece],
+		...over,
+	});
+	const refused = (over: Record<string, unknown>) =>
+		ProductBundleWrite.safeParse({
+			levels: [level()],
+			pricing: { methodId: 'bpm_pieces_added_up' },
+			...over,
+		}).error?.issues.map(({ path, message }) => [path.join('.'), message]) ?? [];
+	const category = (over: Record<string, unknown>) =>
+		refused({ levels: [level({ items: [], source: { kind: 'category', categoryId: 'cat_1', ...over } })] });
+
+	it('takes a set that is whole, with its limits to the last number', () => {
+		expect(refused({})).toEqual([]);
+		expect(refused({ extras: [{ productId: 'prod_petticoat' }] })).toEqual([]);
+		expect(category({ limit: BUNDLE_CATEGORY_MAX })).toEqual([]);
+		expect(refused({ levels: [level({ items: [], take: BUNDLE_TAKE_MAX })] })).toEqual([]);
+	});
+
+	it('names a set with no price method, and an extra that is a piece already', () => {
+		expect(refused({ pricing: { methodId: '' } })).toEqual([['pricing.methodId', 'bundle_method_needed']]);
+		expect(refused({ extras: [piece] })).toEqual([['extras.0', 'bundle_extra_is_a_piece']]);
+	});
+
+	it.each([0, 2.5, BUNDLE_TAKE_MAX + 1, null])('names how many the shopper takes from a level (%s)', (take) => {
+		expect(refused({ levels: [level({ take })] })).toContainEqual(['levels.0.take', 'bundle_take_range']);
+	});
+
+	it('names a level that takes more than it holds', () => {
+		expect(refused({ levels: [level({ take: 2 })] })).toEqual([['levels.0.take', 'bundle_takes_too_many']]);
+	});
+
+	it('names a category that is not chosen, and how many products it may fill the level with', () => {
+		expect(category({ categoryId: '' })).toEqual([['levels.0.source.categoryId', 'bundle_category_needed']]);
+		for (const limit of [0, 1.5, BUNDLE_CATEGORY_MAX + 1, null])
+			expect(category({ limit })).toEqual([['levels.0.source.limit', 'bundle_category_limit']]);
 	});
 });
 

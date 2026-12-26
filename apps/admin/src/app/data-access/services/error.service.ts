@@ -8,6 +8,7 @@ import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { booksWords } from '@core/accounts/books-refusal';
 import { pageCallWords } from '@core/accounts/page-refusals';
 import { cashRefusalKey } from '@core/cash/cash-refusal';
+import { setRefusalKey } from '@core/catalog/set-refusal';
 import { counterRefusalKey } from '@core/counter/counter-refusal';
 import { dateRefusal } from '@core/date-rules/date-refusal';
 import { giftCardRefusal } from '@core/gift-cards/gift-card-refusal';
@@ -92,8 +93,13 @@ export class ErrorService {
 			);
 		if (!transloco) return message;
 		const values = apiIssueParams(error);
-		// The cash pages, the counter and a supplier's bill that is already in the books send codes with words of their own.
-		const own = cashRefusalKey(message, values) ?? counterRefusalKey(message, values) ?? billSeenKey(message);
+		// The cash pages, the counter, a supplier's bill that is already in the books and a set's save send codes with words
+		// of their own.
+		const own =
+			cashRefusalKey(message, values) ??
+			counterRefusalKey(message, values) ??
+			billSeenKey(message) ??
+			setRefusalKey(message);
 		if (own) return transloco.translate(own.key, own.params);
 		const itsPages =
 			giftCardRefusal(error, transloco) ??

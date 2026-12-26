@@ -122,7 +122,7 @@ left and the shop's own set block on the right. -->
 					</div>
 
 					<!-- Levels (P1–P6): each holds products and says how many the shopper takes. -->
-					@for (level of d.levels; track level.code; let at = $index) {
+					@for (level of d.levels; track level.code; let at = $index) { @let takeWrong = takeRefusal(level);
 					<div class="card mb-3">
 						<div class="card-body">
 							<div class="d-flex align-items-end mb-2 flex-wrap gap-2">
@@ -142,7 +142,8 @@ left and the shop's own set block on the right. -->
 										class="form-control"
 										type="number"
 										min="1"
-										[max]="level.items.length || 1"
+										[class.is-invalid]="takeWrong"
+										[max]="mostTaken(level)"
 										[value]="level.take"
 										(change)="setLevel(at, { take: +$any($event.target).value || 1 })"
 									/>
@@ -181,8 +182,13 @@ left and the shop's own set block on the right. -->
 									<i class="ri-delete-bin-line"></i>
 								</button>
 							</div>
+							@if (takeWrong) {
+							<div class="invalid-feedback d-block mb-2">
+								{{ takeWrong.key | transloco: takeWrong.params }}
+							</div>
+							}
 							<!-- A level filled from a category (S3/S10): its newest live products join by themselves. -->
-							@if (level.source.kind === 'category') {
+							@if (level.source.kind === 'category') { @let limitWrong = categoryLimitRefusal(level);
 							<div class="row g-2 align-items-end">
 								<div class="col-md-6">
 									<label class="form-label-title">{{ 'category' | transloco }}</label>
@@ -203,11 +209,17 @@ left and the shop's own set block on the right. -->
 										class="form-control"
 										type="number"
 										min="1"
-										max="50"
+										[class.is-invalid]="limitWrong"
+										[max]="categoryMost"
 										[value]="level.source.limit"
 										(change)="setSource(at, 'category', level.source.categoryId, +$any($event.target).value || 12)"
 									/>
 								</div>
+								@if (limitWrong) {
+								<div class="invalid-feedback d-block">
+									{{ limitWrong.key | transloco: limitWrong.params }}
+								</div>
+								}
 								<p class="help-text mb-0">{{ 'bundle_source_help' | transloco }}</p>
 							</div>
 							} @else {

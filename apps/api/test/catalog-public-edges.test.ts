@@ -572,15 +572,23 @@ describe('cart read', () => {
 		for (const status of ['disabled', 'draft', 'discontinued'] as const) {
 			const read = await offSale(status).soldRead('prd_1');
 			expect(read).toMatchObject({ slug: 'red-saree', title: 'Red saree', page: { id: 'prd_1' } });
-			expect(read?.page.selected?.sku).toBe(variant().sku);
+			expect(read?.page?.selected?.sku).toBe(variant().sku);
 		}
 		// One kept off the shop, or made to order, is no different.
 		expect(
-			(await offSale('draft', { showOnShop: false, madeToOrder: true }).soldRead('prd_1'))?.page.madeToOrder,
+			(await offSale('draft', { showOnShop: false, madeToOrder: true }).soldRead('prd_1'))?.page?.madeToOrder,
 		).toBe(true);
 		const { service, products } = build();
 		products.findById.mockImplementation(async () => null);
 		expect(await service.soldRead('prd_1')).toBeNull();
+	});
+
+	it('reads a set a paper leaf sold only while it is on sale: off sale it is no item, and holds no stock', async () => {
+		for (const status of ['disabled', 'draft', 'discontinued'] as const)
+			expect((await offSale(status, { type: 'bundle' }).soldRead('prd_1'))?.page).toBeNull();
+		const live = build({ rows: [product({ type: 'bundle' })] }).service;
+		expect(await live.soldRead('prd_1')).toEqual(await live.cartRead('prd_1', 'everywhere'));
+		expect((await live.soldRead('prd_1'))?.page?.slug).toBe('red-saree');
 	});
 
 	it('never gives the shop such an item: its page, its gallery and the cart’s read know nothing of it', async () => {

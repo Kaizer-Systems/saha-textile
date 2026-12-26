@@ -768,6 +768,8 @@ describe('sending a debit note', () => {
 
 describe('settling a debit note', () => {
 	const sent = (o: Row = {}) => returnOf({ status: 'sent', number: 'DN/26-27/000003', sentAt: at, ...o });
+	/** Settled on the 23rd, keyed on the 24th. */
+	const KEYED = { date: '2026-11-23', keyedLate: 1, kind: 'supplierBills' };
 	const settle = (o: Row = {}) =>
 		({
 			how: 'refund',
@@ -814,12 +816,38 @@ describe('settling a debit note', () => {
 			expect.objectContaining({ receivedInLedgerId: 'led_sbi' }),
 			{},
 			'adm_b',
+			KEYED,
 		);
 		books.supplierBank.mockClear();
 		const other = setup({ returns: [sent()] });
 		const written = await other.service.settle('pr_1', settle({ how: 'written_off', reference: null }), null);
 		expect(other.books.supplierBank).not.toHaveBeenCalled();
 		expect(written.settlements[0]).not.toHaveProperty('receivedInLedgerId');
+	});
+
+	it('says once for which day it was keyed: in the line of the refund’s entry, or in its own, with whom and how much', async () => {
+		const said = async (voucher: object | null) => {
+			const { service, books, audit } = setup({ returns: [sent()] });
+			books.purchaseReturnSettled.mockResolvedValue(voucher as never);
+			await service.settle('pr_1', settle(), 'adm_b');
+			return (audit[0] as unknown as Row)['facts'];
+		};
+		expect(await said({ id: 'jv_1' })).toEqual({});
+		expect(await said(null)).toEqual({
+			date: '2026-11-23',
+			keyedLate: 1,
+			lateKind: 'supplierBills',
+			late: {
+				what: 'purchaseReturn',
+				documentId: 'pr_1',
+				number: 'DN/26-27/000003',
+				party: sent()['supplierName'],
+				amountPaise: 100_00,
+				locationId: sent()['locationId'],
+				voucherId: null,
+				reason: null,
+			},
+		});
 	});
 
 	it('settles part with a refund into the books, then the rest by credit note', async () => {
@@ -831,6 +859,7 @@ describe('settling a debit note', () => {
 			expect.objectContaining({ how: 'refund', amountINR: 100 }),
 			{},
 			'adm_b',
+			KEYED,
 		);
 		expect(audit[0]?.text).toBe('Asha settled ₹100 of DN/26-27/000003 with a refund NEFT 1. ₹110 stays open.');
 		expect(entrySaves).toHaveLength(1);

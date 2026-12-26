@@ -86,6 +86,15 @@ vi.mock('@core/purchasing/stock.gateway', async (original) => ({
 	},
 }));
 
+const keyedLate = signal<{ count: number } | undefined>(undefined);
+const keyedLateAsked = vi.hoisted(() => ({ enabled: (() => false) as () => boolean }));
+vi.mock('@core/accounts/keyed-late.gateway', () => ({
+	injectKeyedLateWaitingQuery: (enabled: () => boolean) => {
+		keyedLateAsked.enabled = enabled;
+		return { data: keyedLate };
+	},
+}));
+
 const bare = <T>(type: new () => T, providers: unknown[] = []) => {
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
@@ -173,6 +182,15 @@ describe('shell pieces', () => {
 		expect(menu.setGroupBadge).toHaveBeenLastCalledWith(24, 4);
 		expect(menu.setBadge).toHaveBeenLastCalledWith('/stock/approvals', 4);
 		stockAlerts.set(undefined);
+		// Accounts › Keyed late: what is still to look at, for whoever may see the books.
+		expect(menu.setBadge).toHaveBeenCalledWith('/accounts/keyed-late', 0);
+		expect(keyedLateAsked.enabled()).toBe(false);
+		permissions.set(['accounts.index']);
+		expect(keyedLateAsked.enabled()).toBe(true);
+		keyedLate.set({ count: 6 });
+		TestBed.tick();
+		expect(menu.setBadge).toHaveBeenLastCalledWith('/accounts/keyed-late', 6);
+		keyedLate.set(undefined);
 		// Products › Drafts: your drafts, counted once you may see products.
 		permissions.set(['product.index']);
 		TestBed.tick();

@@ -12,6 +12,7 @@ import {
 	PayrollRun,
 	IncrementPlan,
 	SalaryTemplate,
+	WageNotice,
 } from '@saha-textile/contracts';
 import type { SealedNumber } from '@saha-textile/contracts';
 import type {
@@ -30,6 +31,7 @@ import type {
 	StatutoryFilingRepository,
 	StatutoryPaymentRecord,
 	TransactionContext,
+	WageNoticeRepository,
 } from '@saha-textile/core-domain';
 
 import {
@@ -46,6 +48,7 @@ import {
 	SalaryTemplateModel,
 	StatutoryFilingModel,
 	StatutoryPaymentModel,
+	WageNoticeModel,
 } from '../models/bank.model';
 import type { AggregateDoc } from '../models/purchasing.model';
 import { sessionFrom } from '../transaction-manager';
@@ -449,6 +452,26 @@ export class MongoPayrollRulesRepository implements PayrollRulesRepository {
 	async insert(version: PayrollRulesVersion): Promise<void> {
 		const { id, ...rest } = version;
 		await PayrollRulesModel.create({ _id: id, ...rest }).catch(duplicate('payroll_rules_from_taken'));
+	}
+}
+
+/** The States' minimum-wage notices in MongoDB (`wageNotices`, keyed by the State and the day each starts). */
+export class MongoWageNoticeRepository implements WageNoticeRepository {
+	async list(): Promise<WageNotice[]> {
+		const docs = await WageNoticeModel.find({}).sort({ from: 1, _id: 1 }).lean<AggregateDoc[]>().exec();
+		return docs.map(({ _id, ...rest }) => WageNotice.parse({ ...rest, id: _id }));
+	}
+
+	async get(id: string): Promise<WageNotice | null> {
+		const doc = await WageNoticeModel.findById(id).lean<AggregateDoc>().exec();
+		if (!doc) return null;
+		const { _id, ...rest } = doc;
+		return WageNotice.parse({ ...rest, id: _id });
+	}
+
+	async save(notice: WageNotice): Promise<void> {
+		const { id, ...rest } = notice;
+		await WageNoticeModel.updateOne({ _id: id }, { $set: rest }, { upsert: true }).exec();
 	}
 }
 

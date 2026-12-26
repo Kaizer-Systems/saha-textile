@@ -865,6 +865,7 @@ export class AdminOrderCreateService {
 							mayPostWhenClosed: actor.mayPostWhenClosed,
 							bookOn: own ? typed.bookOn : null,
 							stamp: own ? moneyStamp : null,
+							party: saved.buyer?.name,
 						});
 					}
 					await takeCouponUses(this.couponRepo, saved, context);
@@ -877,6 +878,7 @@ export class AdminOrderCreateService {
 							'order',
 							saved.id,
 							stamped({ orderNumber: saved.orderNumber }, orderedStamp),
+							context,
 						);
 					if (built.held && heldPayment)
 						await this.useHeld(built.held.order, saved, heldPayment, actor, at, context);

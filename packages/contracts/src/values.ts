@@ -22,6 +22,12 @@ export {
 /** The most records one list read is asked for by their ids. */
 export const LIST_IDS_MAX = 50;
 
+/**
+ * The header with the reason for a late cash entry that doesn't fit the closed sheet (`CashSheetReason`), through
+ * `encodeURIComponent`. It goes with the request itself, since any document that moves cash may need it.
+ */
+export const CASH_SHEET_REASON_HEADER = 'x-cash-sheet-reason';
+
 /** The largest file a books import takes; `books-import.ts` says what follows from it. */
 export const IMPORT_FILE_MAX_BYTES = 5 * 1024 * 1024;
 

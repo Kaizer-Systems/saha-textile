@@ -201,6 +201,8 @@ describe('recording a refund made in PayPal', () => {
 		expect(notesSaved[0]?.[5]).toEqual({ tx: 1 });
 		expect(walletMoves).toEqual([]);
 		expect(logged[0]?.slice(0, 4)).toEqual(['adm_1', 'paypalRefund.record', 'order', 'ord_1']);
+		// The line is written in the refund's own transaction, once.
+		expect(logged.map((row) => row[6])).toEqual([{ tx: 1 }]);
 		expect(await service.listForOrder('ord_1')).toEqual([record]);
 	});
 

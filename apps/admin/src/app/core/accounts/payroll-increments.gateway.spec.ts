@@ -51,4 +51,29 @@ describe('the payroll gateway’s increments', () => {
 		accept.flush([]);
 		http.verify();
 	});
+
+	it('works out, saves and reads a State’s minimum-wage notice', () => {
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		const gateway = TestBed.inject(PayrollGateway);
+		const http = TestBed.inject(HttpTestingController);
+		const api = `${runtimeConfig.apiUrl}/admin/payroll/wage-notices`;
+		const notice = {
+			stateCode: '19',
+			dated: '2027-02-20',
+			number: '12/MW/2W-1/2027',
+			from: '2027-01-01',
+			levels: { unskilled: 1_040_000 },
+		};
+		gateway.wageNoticePreview(notice).subscribe();
+		gateway.saveWageNotice(notice).subscribe();
+		for (const url of [`${api}/preview`, api]) {
+			const sent = http.expectOne((req) => req.method === 'POST' && req.urlWithParams === url);
+			expect(sent.request.body).toEqual(notice);
+			sent.flush({});
+		}
+		gateway.wageNotice('wn/19').subscribe();
+		http.expectOne((req) => req.method === 'GET' && req.urlWithParams === `${api}/wn%2F19`).flush({});
+		http.verify();
+	});
 });

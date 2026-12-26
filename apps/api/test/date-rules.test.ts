@@ -595,6 +595,9 @@ describe('the read a calendar makes when it opens', () => {
 		]);
 		const notice = await ask({ field: 'payrollRules.wagesFrom' }, everywhere, locker);
 		expect([notice.first, notice.last, notice.opensOn]).toEqual([null, null, '2026-05-08']);
+		// The day printed on the State's paper: any day up to today.
+		const printed = await ask({ field: 'payrollRules.noticeDated' }, everywhere, locker);
+		expect([printed.first, printed.last]).toEqual([null, { on: '2026-05-08', why: 'after_today' }]);
 		const holiday = await ask({ field: 'payrollRules.holiday' }, everywhere, locker);
 		expect([holiday.first, holiday.last]).toEqual([null, { on: '2027-12-31', why: 'beyond_next_year' }]);
 		const example = await ask({ field: 'payrollRules.triedJoiningOn' }, everywhere, locker);
@@ -731,6 +734,7 @@ describe('the days of the books, as their calendars ask for them', () => {
 		'expense_claim.create',
 		'order.payment',
 		'purchase.create',
+		'purchase.index',
 		'purchase.payment',
 		'purchase_order.create',
 		'purchase_return.settle',
@@ -792,7 +796,13 @@ describe('the days of the books, as their calendars ask for them', () => {
 			'companyConversion.month',
 			'depreciation.month',
 		];
-		const running = ['selfInvoice.forMonth', 'feeInvoiceList.month', 'stockReport.month', 'tdsChallan.month'];
+		const running = [
+			'selfInvoice.forMonth',
+			'booksView.month',
+			'feeInvoiceList.month',
+			'stockReport.month',
+			'tdsChallan.month',
+		];
 		for (const field of BOOKS_DATE_FIELDS) {
 			const { last } = await ask({ field, record: RECORDS[field] });
 			if (open.includes(field)) expect(last, field).toBeNull();
@@ -1172,6 +1182,23 @@ describe('the papers of an order, a refund that came back and the counter’s da
 	it('the counter’s day goes back to the day before the books', async () => {
 		expect(await first('counterSummary.date', {})).toEqual({ on: '2025-03-31', why: 'before_books' });
 	});
+
+	it('a paper leaf’s day is the paper’s own, for whoever sells: however old, whatever month is shut, never ahead', async () => {
+		const { service } = setup({ locks: [lock('2026-04')], filings: [filed('2026-04')] });
+		const day = (who: AuthenticatedPrincipal) => service.bounds({ field: 'paperLeaf.day' }, who, everywhere, NOW);
+		expect(await day(person('cash.count'))).toMatchObject({
+			first: { on: '2025-04-01', why: 'before_books' },
+			last: { on: '2026-05-08', why: 'after_today' },
+			shut: [],
+		});
+		await expect(day(person('order.ship'))).rejects.toBeInstanceOf(ForbiddenException);
+		// Keyed late as money is: it was taken that day.
+		expect(await service.check('paperLeaf.day', '2026-04-30', { person: null, now: NOW })).toEqual({
+			date: '2026-04-30',
+			keyedLate: 8,
+			kind: 'money',
+		});
+	});
 });
 
 describe('what a step of the books follows, or may not pass', () => {
@@ -1267,6 +1294,25 @@ describe('a day the books are only looked at on', () => {
 		// By the server's own clock when no moment is given.
 		expect(await refusal(days().check('9999-01-01', 'day'))).toMatchObject({ code: 'date_after_today' });
 	});
+
+	it('is judged at both ends of a report, in days or in months, and the two in order', async () => {
+		const range = (from: string, to: string, field?: 'booksView.month') =>
+			days().checkRange({ from, to }, field, NOW);
+		await expect(range('2025-03-31', '2026-05-08')).resolves.toBeUndefined();
+		await expect(range('2025-03', '2026-05', 'booksView.month')).resolves.toBeUndefined();
+		expect(await refusal(range('2026-05-02', '2026-05-01'))).toMatchObject({
+			code: 'date_before_start',
+			path: 'to',
+		});
+		expect(await refusal(range('2025-02', '2026-05', 'booksView.month'))).toMatchObject({
+			code: 'date_before_books',
+			path: 'from',
+		});
+		expect(await refusal(days().checkRange({ from: '2025-04-01', to: '9999-01-01' }))).toMatchObject({
+			code: 'date_after_today',
+			path: 'to',
+		});
+	});
 });
 
 describe('the check a write makes', () => {
@@ -1281,6 +1327,25 @@ describe('the check a write makes', () => {
 		expect(stamped({ parcel: 'P1' }, stamp)).toEqual({ ...row, lateKind: 'delivery' });
 		expect(stamped({ parcel: 'P1' }, stamp && { ...stamp, kind: null })).toEqual(row);
 		expect(stamped({ parcel: 'P1' }, null)).toEqual({ parcel: 'P1' });
+		// What the list of late entries shows goes along only when the day has a level and was keyed after it.
+		const late = {
+			what: 'shipped',
+			documentId: 'ord_1',
+			number: 'P1',
+			party: 'Ananya Das',
+			amountPaise: null,
+			locationId: null,
+			voucherId: null,
+			reason: null,
+		};
+		expect(stamped({ parcel: 'P1' }, stamp, late)).toEqual({ ...row, lateKind: 'delivery', late });
+		expect(stamped({ parcel: 'P1' }, stamp && { ...stamp, kind: null }, late)).toEqual(row);
+		expect(stamped({ parcel: 'P1' }, stamp && { ...stamp, keyedLate: 0 }, late)).toEqual({
+			...row,
+			keyedLate: 0,
+			lateKind: 'delivery',
+		});
+		expect(stamped({ parcel: 'P1' }, null, late)).toEqual({ parcel: 'P1' });
 	});
 
 	it('takes an unchanged day whatever the limits say now, with no stamp: nothing was keyed', async () => {
@@ -1430,6 +1495,26 @@ describe('a refusal of the role’s limit names who may enter it', () => {
 		const refused = await limited({ holders: { 'accounts.post': ['u_books'], 'payroll.post': ['u_counter'] } });
 		expect(refused['code']).toBe('date_past_role_limit');
 		expect(refused['params']).not.toHaveProperty('ask');
+	});
+
+	it('a purchase entry’s calendar is a draft’s, and its posting names who may post an older day', async () => {
+		const id = 'purchase.goodsReceivedOn';
+		const holders = {
+			'accounts.post': ['u_asha', 'u_moulik'],
+			'purchase.create': ['u_moulik', 'u_mina'],
+			'purchase.post': ['u_asha', 'u_moulik', 'u_mina'],
+		};
+		const { service } = setup({ holders, names: { u_asha: 'Asha', u_moulik: 'Moulik', u_mina: 'Mina' } });
+		for (const right of ['purchase.create', 'purchase.post'] as const) {
+			const { first } = await service.bounds({ field: id }, person(right), everywhere, NOW);
+			expect(first).toEqual({ on: '2025-04-01', why: 'before_books' });
+		}
+		const posted = { person: datePersonOf(person('purchase.post')), now: NOW };
+		expect(await refusal(service.check(id, '2026-04-28', posted))).toMatchObject({
+			code: 'date_past_role_limit',
+			path: 'goodsReceivedOn',
+			params: { ask: 'Asha, Moulik', first: '2026-05-01' },
+		});
 	});
 });
 

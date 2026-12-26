@@ -91,6 +91,7 @@ import {
 	statePt,
 	stateRulesFor,
 	payChangeUsedIn,
+	payInsideMonth,
 	structureOn,
 	toppedUpBy,
 	schemesOffThatApply,
@@ -642,7 +643,8 @@ export class PayrollService {
 	 * The pay typed in the employee's form. After a pay change an approved month has used, only Revise pay changes it
 	 * (`payChangeUsedIn`). A change no approved month has reached is put right here: its dated version takes the same
 	 * heads and CTC in the same save, so the two never say different pay, and the drafts that hold the person are saved
-	 * over the version read. Heads sent without a CTC no longer give the one on file: it goes.
+	 * over the version read. Heads sent without a CTC no longer give the one on file: it goes. A change that starts
+	 * inside a month is not made a cut here either (`payInsideMonth`): a cut starts on the 1st.
 	 */
 	private async payTyped(
 		current: Employee,
@@ -659,6 +661,14 @@ export class PayrollService {
 		const runs = await this.runs.list();
 		const month = payChangeUsedIn(current, runs);
 		if (month) throw new BadRequestException(accountsRefusal('employee_pay_by_revision', { month }));
+		const earlier = changes.at(-1) ?? first;
+		const { joinedOn, leftOn } = current;
+		const change = { from: last.from, now: earlier.structure, next: write.structure, joinedOn, leftOn };
+		const lower = structureTotal(write.structure) < structureTotal(current.structure);
+		if (lower && payInsideMonth({ ...change, after: earlier.from })?.cut)
+			throw new BadRequestException(
+				accountsRefusal('employee_cut_inside_month', { month: last.from.slice(0, 7) }),
+			);
 		return {
 			pay: {
 				ctcYearINR,

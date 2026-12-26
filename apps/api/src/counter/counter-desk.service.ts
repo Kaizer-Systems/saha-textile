@@ -20,7 +20,9 @@ import { ADMIN_ORDER_REPOSITORY, CASH_REPOSITORY, LOCATION_REPOSITORY, STOCK_REA
 import { InvoicesService } from '../invoicing/invoices.service';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LocationsService } from '../locations/locations.service';
+import { CounterPaperService } from './counter-paper.service';
 import { buyerAddressLimitOn, counterLines } from './counter-sales.service';
+import { atLeafPrices } from './leaf-prices';
 
 /** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
 const round2 = (value: number): number => roundMoney(value);
@@ -47,6 +49,8 @@ export class CounterDeskService {
 		private readonly formats: DocumentFormatsService,
 		/** Rule 46's address limit for the quote (RS-GST, owner lock 12 Dec 2026). */
 		@Inject(AccountsTemplatesService) private readonly templates: Pick<AccountsTemplatesService, 'ruleOn'>,
+		/** A bill from a paper book: where its leaf goes, before anything is saved (picture 3). */
+		@Inject(CounterPaperService) private readonly paper: Pick<CounterPaperService, 'open' | 'plan'>,
 	) {}
 
 	/** Stores in the person's reach with a day-sheet box: counter mode is offered only there. */
@@ -90,22 +94,43 @@ export class CounterDeskService {
 		const scope = await this.reach.scope(principal);
 		if (!scope.all && !scope.ids.includes(write.locationId))
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
-		const addressLimitINR = await buyerAddressLimitOn(this.templates, istDay(now));
+		// A leaf's bill is judged and taxed as on its own day.
+		const leaf = write.paper ? await this.paper.open(write.paper, write.locationId, principal, now) : null;
+		const day = leaf?.day ?? istDay(now);
+		const addressLimitINR = await buyerAddressLimitOn(this.templates, day);
 		if (!write.lines.length)
-			return { lines: [], taxableINR: 0, cgstINR: 0, sgstINR: 0, totalINR: 0, problems: [], addressLimitINR };
+			return {
+				lines: [],
+				taxableINR: 0,
+				cgstINR: 0,
+				sgstINR: 0,
+				totalINR: 0,
+				problems: [],
+				addressLimitINR,
+				...(leaf ? { paper: await this.paper.plan(leaf, [], 0, now) } : {}),
+			};
 		// Part 7 (§8): the store's own stock only.
 		const priced = await this.cart.price(
 			{ buyer: null, currency: 'INR', lines: write.lines.map((l) => ({ ...l, addons: [] })) },
 			now,
 			write.locationId,
+			!!leaf,
 		);
-		const preview = await this.invoices.counterPreview(
-			counterLines(priced.lines, now.toISOString(), null),
-			write.locationId,
-			istDay(now),
-		);
+		const today = counterLines(priced.lines, now.toISOString(), null);
+		// Prices typed from a leaf count before its number and day are there too; a line without one yet shows today's.
+		const typed = !!leaf || write.lines.some((line) => line.priceINR !== undefined);
+		const rows = typed
+			? atLeafPrices(
+					today,
+					priced.lines,
+					priced.lines.map((line, index) => write.lines[index]?.priceINR ?? line.lineTotalINR),
+				)
+			: today;
+		const preview = await this.invoices.counterPreview(rows, write.locationId, day);
 		// The whole-rupee rule (owner, 19 Dec 2026): the bill is a whole rupee, half up; its paise show as Round off.
-		const { totalINR, roundOffINR } = wholeRupees(round2(priced.subtotalINR));
+		const { totalINR, roundOffINR } = wholeRupees(
+			round2(typed ? rows.reduce((sum, row) => sum + row.lineTotalINR, 0) : priced.subtotalINR),
+		);
 		return {
 			lines: priced.lines,
 			...preview.totals,
@@ -113,6 +138,7 @@ export class CounterDeskService {
 			...(roundOffINR ? { roundOffINR } : {}),
 			problems: preview.problems,
 			addressLimitINR,
+			...(leaf ? { paper: await this.paper.plan(leaf, rows, totalINR, now) } : {}),
 		};
 	}
 

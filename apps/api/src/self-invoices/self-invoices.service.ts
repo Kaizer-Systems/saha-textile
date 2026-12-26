@@ -64,7 +64,6 @@ import {
 import { codedRefusal } from '../common/coded-refusal';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
-import { stamped } from '../date-rules/date-stamp';
 import { suppliedMonthFacts, supplyPaidFacts } from '../date-rules/records-books';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { mayPostWhenClosed } from '../ledger/may-post';
@@ -486,6 +485,8 @@ export class SelfInvoicesService {
 					source: { type: 'selfInvoice', id, number },
 					idempotencyKey: `selfInvoice:${id}`,
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+					stamp,
+					about: { party: draft.supplierName },
 				},
 				context,
 				actor,
@@ -507,21 +508,11 @@ export class SelfInvoicesService {
 			return this.saveOrConflict(next, draft.version, context);
 		});
 		const besides = same as SelfInvoice | null;
-		await this.log.append(
-			actor,
-			'selfInvoice.issue',
-			'selfInvoice',
-			id,
-			[],
-			stamped(
-				{
-					number: issued.number,
-					late: issued.late,
-					...(besides ? { besides: selfInvoiceName(besides), reason: sameMonthReason } : {}),
-				},
-				stamp,
-			),
-		);
+		await this.log.append(actor, 'selfInvoice.issue', 'selfInvoice', id, [], {
+			number: issued.number,
+			late: issued.late,
+			...(besides ? { besides: selfInvoiceName(besides), reason: sameMonthReason } : {}),
+		});
 		return issued;
 	}
 
@@ -600,6 +591,8 @@ export class SelfInvoicesService {
 					source: { type: 'paymentVoucher', id: voucherId, number },
 					idempotencyKey: `paymentVoucher:${voucherId}`,
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+					stamp,
+					about: { party: invoice.supplierName },
 					// The late-document rule: the voucher keeps the day the money left; a shut month's entry is booked
 					// on the first open day the person accepted.
 					...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
@@ -657,7 +650,8 @@ export class SelfInvoicesService {
 			{ field: 'paidINR', before: invoice.paidINR, after: result.invoice.paidINR },
 		]);
 		await this.log.append(actor, 'paymentVoucher.issue', 'paymentVoucher', result.voucher.id, [], {
-			...stamped({ number: result.voucher.number, against: invoice.number }, stamp),
+			number: result.voucher.number,
+			against: invoice.number,
 			...overLimitFacts(result.voucher.cashOverLimit),
 		});
 		return result;

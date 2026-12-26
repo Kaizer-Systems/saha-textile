@@ -4,21 +4,20 @@
 	[title]="'gst_by_month_title'"
 >
 	<div class="d-flex align-items-center justify-content-end mb-3 flex-wrap gap-2">
-		<input
-			class="form-control w-auto"
-			id="gst_month_from"
-			type="month"
-			[attr.aria-label]="'gst_from' | transloco"
-			[ngModel]="from()"
-			(ngModelChange)="from.set($event)"
+		<app-date-box
+			boxId="gst_month_from"
+			field="booksView.month"
+			[label]="'gst_from' | transloco"
+			[required]="true"
+			[(value)]="from"
 		/>
-		<input
-			class="form-control w-auto"
-			id="gst_month_to"
-			type="month"
-			[attr.aria-label]="'gst_to' | transloco"
-			[ngModel]="to()"
-			(ngModelChange)="to.set($event)"
+		<app-date-box
+			boxId="gst_month_to"
+			field="booksView.month"
+			[label]="'gst_to' | transloco"
+			[required]="true"
+			[start]="from()"
+			[(value)]="to"
 		/>
 		<select
 			class="form-select w-auto"

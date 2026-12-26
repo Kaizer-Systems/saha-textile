@@ -64,7 +64,7 @@ import {
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CashPayments, overLimitFacts } from '../cash/cash-payments';
-import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { checkDay } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { stamped } from '../date-rules/date-stamp';
 import {
@@ -219,8 +219,9 @@ export class PurchaseEntriesService {
 		 * service built by hand without it refuses the list.
 		 */
 		@Inject(SupplierDues) private readonly supplierDues: Pick<SupplierDues, 'open'> | null = null,
-		/** The date rules: neither a supplier's bill nor its payment is dated after today. */
-		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
+		/** The date rules: neither a supplier's bill nor its payment is dated after today, and no list looks past it. */
+		@Inject(DateRulesService)
+		private readonly dates: Pick<DateRulesService, 'check' | 'checkRange'> | null = null,
 		/** A bill's day in the books and its credit's return, read only: a service built by hand shows neither. */
 		@Inject(PurchaseTwoPlacesReader)
 		private readonly bothPlaces: Pick<PurchaseTwoPlacesReader, 'before' | 'after'> | null = null,
@@ -957,9 +958,10 @@ export class PurchaseEntriesService {
 				// Stock and input tax against the supplier, in this same transaction (Postings and Convert brief P1).
 				// The late-document rule: a lock holder posts into a month closed for staff; a shut month is booked on the
 				// first open day the poster accepted, the entry and its stock keeping their true dates.
-				await this.books.purchaseEntryPosted(next, context, actor, {
+				const booked = await this.books.purchaseEntryPosted(next, context, actor, {
 					mayPostWhenClosed: acting.mayPostWhenClosed,
 					bookOn: body.bookOn,
+					stamp,
 				});
 				await this.late?.post(taken, { id: entry.id, number }, acting, context);
 
@@ -982,7 +984,8 @@ export class PurchaseEntriesService {
 						entityType: 'purchase_entry',
 						entityId: entry.id,
 						text: `${await this.support.nameOf(actor)} posted ${number} from ${entry.supplierName} (bill ${entry.billNumber}): ${intoStock} across ${skus} SKU${skus === 1 ? '' : 's'}, cost ${formatRupees(next.totals.costIntoStockINR ?? 0)}, ${tax}.${accepted.length ? ` Accepted ${accepted.length} warning${accepted.length === 1 ? '' : 's'}: ${accepted.map((warning) => `${warning.lineId ? `${postedLines.find((line) => line.lineId === warning.lineId)?.sku ?? ''} ` : ''}${warning.detail}`).join('; ')}` : ''}${drafts.length ? ` Made ${drafts.length} return draft${drafts.length === 1 ? '' : 's'} for the supplier.` : ''}${said}`,
-						facts: stamped({ number, units: intoStock, skus }, stamp),
+						// The day keyed stands in its entry's own line; here only while the books take none.
+						facts: stamped({ number, units: intoStock, skus }, booked ? null : stamp),
 					},
 					context,
 				);
@@ -1370,9 +1373,10 @@ export class PurchaseEntriesService {
 						actor,
 						context,
 					);
-				await this.books.supplierPaid(payment, entry, context, actor, {
+				const booked = await this.books.supplierPaid(payment, entry, context, actor, {
 					mayPostWhenClosed: !!how.mayPostWhenClosed,
 					bookOn: write.bookOn ?? null,
+					stamp,
 				});
 				const paidINR = roundMoney(entry.paidINR + write.amountINR + tdsINR);
 				const next: PurchaseEntry = { ...entry, paidINR, updatedAt: now, updatedBy: actor };
@@ -1391,7 +1395,10 @@ export class PurchaseEntriesService {
 						entityType: 'purchase_entry',
 						entityId: entry.id,
 						text: `${await this.support.nameOf(actor)} recorded ${formatRupees(write.amountINR)} paid to ${entry.supplierName} for ${entry.number} by ${modes[write.mode]}${write.reference ? `, ref ${write.reference}` : ''}.`,
-						facts: stamped({ paymentId: payment.id, ...overLimitFacts(payment.cashOverLimit) }, stamp),
+						facts: stamped(
+							{ paymentId: payment.id, ...overLimitFacts(payment.cashOverLimit) },
+							booked ? null : stamp,
+						),
 					},
 					context,
 				);
@@ -1479,6 +1486,11 @@ export class PurchaseEntriesService {
 	 * garments billed in the band where either rate is arguable (B8.11).
 	 */
 	async differences(query: PurchaseDifferenceQuery): Promise<PurchaseDifference[]> {
+		const billed = 'purchaseDifference.billedOn' as const;
+		await this.dates?.checkRange({ from: billed, to: billed }, query, {
+			person: null,
+			paths: { from: 'from', to: 'to' },
+		});
 		const posted = await this.entries.postedBetween(query.from, query.to);
 		return posted.flatMap((entry) =>
 			entry.lines

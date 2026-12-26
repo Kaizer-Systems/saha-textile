@@ -67,6 +67,7 @@ import {
 	paymentCameIn,
 	replacedByOrders,
 	invoicedTotalINR,
+	LEFT_BEFORE_INVOICE,
 	leftBeforeInvoice,
 	leftOutOf,
 	lineFrom,
@@ -1436,7 +1437,7 @@ export class AdminOrdersService implements OnModuleInit {
 					await this.shipments.save(done, context);
 					parcelsAfter = parcelsAfter.map((shipment) => (shipment.id === done.id ? done : shipment));
 				}
-				await this.listKeyedLate('order.delivered_on', order, onTheWay, deliveredStamp, actor);
+				await this.listKeyedLate('order.delivered_on', order, onTheWay, deliveredStamp, actor, context);
 			}
 			// B7-RF3: a cancelled order owes nothing; its money is worked out by the one rule in this same step, after
 			// Cancel and refund has saved its vouchers (so they count as money on its way back).
@@ -1502,6 +1503,24 @@ export class AdminOrdersService implements OnModuleInit {
 			// B-11: the coupon follows the order in this same step, placed or cancelled (Cancel and refund comes here too).
 			if (this.coupons && input.to === 'placed') await spendCouponUses(this.coupons, updated, context);
 			if (this.coupons) await giveCouponUsesBack(this.coupons, updated, parcelsBefore.length, context);
+			// Refused above without `cancel`, so a cancelled order always carries its reason.
+			const cancel = input.to === 'cancelled' ? input.cancel : undefined;
+			if (cancel)
+				await auditOrdersChange(
+					this.audit,
+					actor.id,
+					'order.cancel',
+					'order',
+					id,
+					{
+						orderNumber: order.orderNumber,
+						reason: cancel.reason,
+						note: cancel.note ?? '',
+						totalINR: order.totalINR,
+						...again,
+					},
+					context,
+				);
 			return leaving.parcel && leaving.parcel.shipment.extraDeliveryINR > 0
 				? this.chargeSplit(updated, leaving.parcel, actor, at, context)
 				: updated;
@@ -1510,16 +1529,6 @@ export class AdminOrdersService implements OnModuleInit {
 			...(await this.parcelFacts(saved, leaving.parcel?.shipment ?? null)),
 			...noticeFacts,
 		});
-		// Refused above without `cancel`, so a cancelled order always carries its reason.
-		const cancel = input.to === 'cancelled' ? input.cancel : undefined;
-		if (cancel)
-			await auditOrdersChange(this.audit, actor.id, 'order.cancel', 'order', id, {
-				orderNumber: order.orderNumber,
-				reason: cancel.reason,
-				note: cancel.note ?? '',
-				totalINR: order.totalINR,
-				...again,
-			});
 		return this.detail(id, now);
 	}
 
@@ -2057,6 +2066,7 @@ export class AdminOrdersService implements OnModuleInit {
 				mayPostWhenClosed: actor.mayPostWhenClosed,
 				bookOn: input.bookOn,
 				stamp,
+				party: order.buyer?.name,
 			});
 			const saved = await this.settle(order, input.revision, actor, at, context, {
 				kind: 'payment',
@@ -2178,6 +2188,7 @@ export class AdminOrdersService implements OnModuleInit {
 				mayPostWhenClosed: actor.mayPostWhenClosed,
 				bookOn: input.bookOn,
 				stamp,
+				party: order.buyer?.name,
 			});
 			const saved = await this.settle(order, input.revision, actor, at, context, {
 				kind: 'payment',
@@ -2253,14 +2264,16 @@ export class AdminOrdersService implements OnModuleInit {
 		invoices: readonly TaxInvoice[],
 		stamp: DateStamp | null,
 		actor: Actor,
+		context: TransactionContext,
 	): Promise<void> {
 		const before = leftBeforeInvoice(shipment, invoices);
 		await this.listKeyedLate(
-			before ? 'order.shipped_before_invoice' : 'order.shipped_on',
+			before ? LEFT_BEFORE_INVOICE : 'order.shipped_on',
 			order,
 			[shipment],
 			stamp,
 			actor,
+			context,
 			before ?? {},
 		);
 	}
@@ -2270,11 +2283,12 @@ export class AdminOrdersService implements OnModuleInit {
 	 * what the accountant's lists of backdated and late entries read. One keyed on its own day needs no row.
 	 */
 	private async listKeyedLate(
-		action: 'order.shipped_on' | 'order.shipped_before_invoice' | 'order.delivered_on',
+		action: 'order.shipped_on' | typeof LEFT_BEFORE_INVOICE | 'order.delivered_on',
 		order: Order,
 		parcels: readonly Shipment[],
 		stamp: DateStamp | null,
 		actor: Actor,
+		context: TransactionContext,
 		facts: Record<string, unknown> = {},
 	): Promise<void> {
 		if (!stamp?.keyedLate) return;
@@ -2285,7 +2299,17 @@ export class AdminOrdersService implements OnModuleInit {
 			action,
 			'order',
 			order.id,
-			stamped({ orderNumber: order.orderNumber, parcel, ...facts }, stamp),
+			stamped({ orderNumber: order.orderNumber, parcel, ...facts }, stamp, {
+				what: action === 'order.delivered_on' ? 'delivered' : 'shipped',
+				documentId: order.id,
+				number: parcel,
+				party: order.buyer?.name ?? null,
+				amountPaise: null,
+				locationId: order.shipsFromLocationId ?? null,
+				voucherId: null,
+				reason: null,
+			}),
+			context,
 		);
 	}
 
@@ -2433,6 +2457,7 @@ export class AdminOrdersService implements OnModuleInit {
 			[...issued, ...(invoice && !issued.some((i) => i.id === invoice.id) ? [invoice] : [])],
 			stamp,
 			actor,
+			context,
 		);
 		// Billed once: the parcels whose charge that invoice carries say so.
 		const extraINR = unbilled.reduce((sum, parcel) => sum + parcel.extraDeliveryINR, 0);
@@ -2727,15 +2752,23 @@ export class AdminOrdersService implements OnModuleInit {
 			for (const parcel of await this.shipments.listByOrder(id))
 				if (parcel.id === shipmentId) refuseIfMoved(shipmentStatusOf(parcel), input.from, parcelMoved);
 			await this.shipments.save(moved, context);
-			await this.listKeyedLate('order.delivered_on', order, [shipment], stamp, actor);
+			await this.listKeyedLate('order.delivered_on', order, [shipment], stamp, actor, context);
 			if (oddDay)
-				await auditOrdersChange(this.audit, actor.id, 'order.courier_day_off', 'order', order.id, {
-					orderNumber: order.orderNumber,
-					parcel: shipment.number,
-					deliveredOn: day,
-					why: oddDay.why,
-					boundary: oddDay.boundary,
-				});
+				await auditOrdersChange(
+					this.audit,
+					actor.id,
+					'order.courier_day_off',
+					'order',
+					order.id,
+					{
+						orderNumber: order.orderNumber,
+						parcel: shipment.number,
+						deliveredOn: day,
+						why: oddDay.why,
+						boundary: oddDay.boundary,
+					},
+					context,
+				);
 			const entry = historyEntry(actor, at, 'shipment', {
 				comment: input.comment,
 				// OD11 Q4: a parcel delivered before the last sends email only.

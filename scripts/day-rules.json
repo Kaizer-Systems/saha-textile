@@ -19,6 +19,8 @@
 		"smsHours.tryDay": "Only the box asks for it: a try, or a filter, that stays on the screen. No writing route sends it.",
 		"payChange.joinedBefore": "Only the box asks for it: a try, or a filter, that stays on the screen. No writing route sends it.",
 		"booksView.asAt": "A balance is looked at on it, in the address of a page. No writing route sends it.",
+		"booksView.month": "A report on the books is read for it, in the address of a page. No writing route sends it.",
+		"purchaseDifference.billedOn": "The list of bills that differ is read by it, in its address. No writing route sends it.",
 		"feeInvoiceList.month": "The list of fee invoices is read by it, in its address. No writing route sends it.",
 		"gstr2b.month": "The month stands inside the portal's own 2B file: the service reads it there and judges it as the file comes in.",
 		"stockReport.asOn": "The stock reports are read on it, in their address. No writing route sends it.",
@@ -55,6 +57,13 @@
 			"payment.payment.receivedOn": "free: try",
 			"payment.payment.bookOn": "free: offered",
 			"payment.payment.abroad.firaDate": "free: try"
+		},
+		"POST /admin/counter/quote": {
+			"paper.day": "paperLeaf.day"
+		},
+		"POST /admin/counter/sales": {
+			"paper.day": "paperLeaf.day",
+			"paper.booksOn": "free: offered"
 		},
 		"POST /admin/orders": {
 			"orderedOn": "order.orderedOn",
@@ -365,7 +374,8 @@
 			"columns.day": "free: column"
 		},
 		"POST /admin/payroll/increments/preview": {
-			"from": "free: try"
+			"from": "free: try",
+			"rows[].from": "free: try"
 		},
 		"POST /admin/payroll/employees/:id/revision/preview": {
 			"from": "free: try"
@@ -724,7 +734,16 @@
 			":month": "attendance.month"
 		},
 		"POST /admin/payroll/increments/accept": {
-			"from": "payChange.from"
+			"from": "payChange.from",
+			"rows[].from": "payChange.from"
+		},
+		"POST /admin/payroll/wage-notices/preview": {
+			"dated": "payrollRules.noticeDated",
+			"from": "payrollRules.wagesFrom"
+		},
+		"POST /admin/payroll/wage-notices": {
+			"dated": "payrollRules.noticeDated",
+			"from": "payrollRules.wagesFrom"
 		},
 		"POST /admin/attendance/me/leave/requests": {
 			"days[].day": "attendance.leaveDay"

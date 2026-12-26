@@ -30,14 +30,14 @@ A date in the admin is picked in a calendar, never typed. The calendar offers on
 | **Supplier bills**                                      |   30 days | The same                                                                                                                                            |
 | **Journals**                                            |    7 days | The same                                                                                                                                            |
 | **Planning horizon**                                    | 12 months | The furthest day a plan may have. It is counted from today at the moment the plan goes live or is changed                                           |
-| **Staff claims may be for a day up to**                 |   90 days | How old a spend a person may still claim                                                                                                            |
+| **Staff claims may be for a day up to**                 |   90 days | How old a spend a person may still claim. An older one is entered for them by a manager, with why it is late                                        |
 | **Staff may date entries back**                         |    7 days | How far back somebody without **Post journals and vouchers** (`accounts.post`) may date an entry. With it, a person goes back to the first open day |
 | **Staff may ask to fix attendance back**                |    7 days | How far back a person may ask for their own attendance to be put right                                                                              |
 | **Managers may fix attendance back**                    |   30 days | How far back a manager may put attendance right                                                                                                     |
 | **Youngest age on the joining day**                     | The law's | The youngest a new employee may be. Never below the law's age, which is read from RS-LABOUR on the day                                              |
 | **A full stock count may be worked back or forward by** | The law's | How many days from the year's end a full count may lie. It is the one field the year's close reads (`InventorySettings.yearEndCount.rollDays`)      |
 
-- A day that is keyed late is never refused for it. The record shows the day that was picked; the day it was keyed is in the audit trail.
+- A day that is keyed late is never refused for it. The record shows the day that was picked; the day it was keyed is in the audit trail. Later than its level, it is listed on [Accounts › Keyed late](../accounts/keyed-late.md) until the accountant has looked at it.
 - An emptied **Youngest age** or stock count box, or one that holds the law's own number, keeps nothing of the company's, so a change of the law is followed by itself.
 - A number that is changed counts from the next check on. Nothing already saved is changed or refused: a sale published under a longer horizon keeps its end, and an unchanged day passes on every later save.
 
@@ -76,6 +76,8 @@ Each date field is one entry in `DATE_FIELDS` (`packages/core-domain/src/date-ru
 
 `identity`, `validity` and `ruledata` have no limit of their own.
 
+A report's range has the same rule at both ends, and its last day is never before its first. `BooksViewDays.checkRange` judges the books' reports (`booksView.asAt` by day, `booksView.month` by month). Bills that differ (`purchaseDifference.billedOn`) and the stock movements (`stockReport.asOn`) have no first day, since a bill or a piece can be older than the books. A page opens on what `injectOpeningRange` (`apps/admin/src/app/core/date-rules/opening-range.ts`) gives it: its own usual range for the server's today, kept within the days that work.
+
 A shut month acts by what the day does (`shut` in `DATE_FIELDS`):
 
 - **It refuses** a voucher of the company's own, whose day is its day in the books.
@@ -87,6 +89,8 @@ A shut month acts by what the day does (`shut` in `DATE_FIELDS`):
 3. The route that saves the day calls `DateRulesService.check`, or `checkRange` for a start and an end, with the same facts. A refusal carries the field, the day sent, the day it crossed and the days that work, and the admin says it in the reader's language (`apps/admin/src/app/core/date-rules/date-refusal.ts`).
 
 The shop has no calendar of the admin's. A gift card's page gets the last moment its card can go with the page itself (`sendUntil`, from `DateRulesService.limits`), and the route that takes the card judges it as step 3 says ([Gift cards](../business-flows/gift-cards.md)).
+
+A draft keeps the day its goods truly came, however long ago; posting judges it. So the calendar of **Goods received on** and the two lines under it leave out how far back staff may date an entry (`draft` among the record's facts), and **Post to stock** keeps it. Its refusal names the people who may post an older day: those with both `purchase.post` and `accounts.post`.
 
 An unchanged day on an edit passes, whatever the limits say now. A new field is one entry in `DATE_FIELDS`, the facts of its record in `apps/api/src/date-rules`, and `app-date-box` with the field's name on the page; [Engineering standards](../governance/engineering-standards.md) has the rules for the screen side.
 

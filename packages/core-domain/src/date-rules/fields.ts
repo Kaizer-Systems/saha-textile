@@ -418,6 +418,9 @@ const BOOKS_FIELDS = {
 	'booksImport.startOn': { meaning: 'identity', grain: 'day' },
 	// Balances looked at on a day.
 	'booksView.asAt': { meaning: 'view', grain: 'day' },
+	'booksView.month': { meaning: 'view', grain: 'month' },
+	// A bill's own day may be long before the books.
+	'purchaseDifference.billedOn': { meaning: 'view', grain: 'day', floor: null },
 	'feeInvoiceList.month': { meaning: 'view', grain: 'month' },
 	// Purchases and stock shut together, up to the end of a month that is over; an early day shuts nothing.
 	'inventory.booksClosedUpTo': { meaning: 'period', grain: 'day', floor: null },
@@ -482,6 +485,10 @@ const ORDER_PAPER_FIELDS = {
 	'shippingBill.date': PORTAL_PAPER,
 	'refundUndo.cameBackOn': { ...MONEY, shut: 'refuses' },
 	'counterSummary.date': { meaning: 'view', grain: 'day' },
+	// The day on the paper the customer holds: true whatever is shut by now (the counter's own note says where the books
+	// and the return take it), and the cashier who enters the leaf is nobody to be held to a number of days. The money was
+	// taken that day too, so it is judged late as money is.
+	'paperLeaf.day': { meaning: 'event', grain: 'day', roleLimit: false, shut: null, late: 'money' },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
 /**
@@ -547,6 +554,8 @@ const PAYROLL_RULES_FIELDS = {
 		codes: { before_event: 'payroll_rules_before_approved' },
 	},
 	'payrollRules.wagesFrom': { meaning: 'ruledata', grain: 'day' },
+	// The day printed on the State's paper. It may name a day long before or after it for the pay.
+	'payrollRules.noticeDated': { meaning: 'theirdoc', grain: 'day', floor: null, shut: null },
 	// In December the whole list of the next year is entered.
 	'payrollRules.holiday': { meaning: 'ruledata', grain: 'day', ceiling: 'next_year' },
 	// The example is somebody with a year behind them: who joined today has earned no leave yet.

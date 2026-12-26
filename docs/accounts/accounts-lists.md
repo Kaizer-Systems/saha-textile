@@ -22,7 +22,7 @@ source_of_truth:
 
 # Accounts menu, lists and Overview
 
-The Accounts menu lists **Overview**, **Day book**, **Sales and purchases**, **Vouchers**, **Ledgers**, **Bank accounts**, **Settlements**, **Shipping: charged and paid**, **GST returns**, **Input credit check (GSTR-2B)**, **GST reports**, **TDS payable**, **Government corrections**, **E-invoices**, **E-way bills**, **Rent and recurring entries**, **Fixed assets**, **Reports**, **Periods and locks** and **Import**. Cash has its own **Cash** menu.
+The Accounts menu lists **Overview**, **Day book**, **Sales and purchases**, **Vouchers**, **Ledgers**, **Bank accounts**, **Settlements**, **Shipping: charged and paid**, **GST returns**, **Input credit check (GSTR-2B)**, **GST reports**, **TDS payable**, **Government corrections**, **E-invoices**, **E-way bills**, **Rent and recurring entries**, **Fixed assets**, **Reports**, **Periods and locks**, **Keyed late** ([its own page](./keyed-late.md)) and **Import**. Cash has its own **Cash** menu.
 
 ## Overview
 

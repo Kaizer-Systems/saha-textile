@@ -1023,11 +1023,21 @@ describe('a payment whose month is shut', () => {
 			tdsINR: 0,
 			paidOn: '2026-10-14',
 		} as never;
-		await service.supplierPaid(payment, entry, ctx, 'adm_1', { bookOn: '2026-12-01', mayPostWhenClosed: true });
+		const stamp = { date: '2026-10-14', keyedLate: 42, kind: 'money' as const };
+		await service.supplierPaid(payment, entry, ctx, 'adm_1', {
+			bookOn: '2026-12-01',
+			mayPostWhenClosed: true,
+			stamp,
+		});
 		await service.supplierPaid(payment, entry, ctx, 'adm_1');
 		expect(posted().map((p: Record<string, unknown>) => [p['date'], p['late'], p['mayPostWhenClosed']])).toEqual([
 			['2026-10-14', { bookOn: '2026-12-01' }, true],
 			['2026-10-14', undefined, undefined],
+		]);
+		// How late it was keyed, and with whom, go with the entry; a payment no person typed says neither.
+		expect(posted().map((p: Record<string, unknown>) => [p['stamp'], p['about']])).toEqual([
+			[stamp, { party: 'Bose Textiles' }],
+			[undefined, undefined],
 		]);
 	});
 });

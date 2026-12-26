@@ -59,7 +59,7 @@ export interface DateRecordFacts extends DateNeighbours {
 	gst?: { registrationId: string | null; sides: readonly BookPart[] };
 	/** The voucher it would post, for where the books take it when its month is shut. */
 	voucher?: Pick<Parameters<typeof lateDocumentPlan>[0], 'lines' | 'ledgers' | 'sourceType'>;
-	/** A claim somebody who may do so enters for another person: the claimant's own limit isn't theirs (Q10). */
+	/** A claim somebody who may do so enters for another person: past the claimant's own limit it asks a reason (Q10). */
 	forAnother?: boolean;
 	/**
 	 * The record's own day, which this date may be even when it lies ahead of today: an entry already dated in the future
@@ -68,6 +68,8 @@ export interface DateRecordFacts extends DateNeighbours {
 	ownDay?: string | null;
 	/** The oldest record a list shows, which may be older than the books. */
 	oldestOn?: string | null;
+	/** It is still a draft, which keeps any day: how far back staff may go is judged when it is posted. */
+	draft?: boolean;
 }
 
 type Limits = Omit<DateLimit, 'on'> & { on: string | null };
@@ -213,7 +215,7 @@ export function dateBounds(field: DateField, facts: DateFacts, record: DateRecor
 				...(field.claim && !record.forAnother
 					? [{ on: back(settings.claimBackDays), why: 'past_claim_limit' as const }]
 					: []),
-				...(rule.roleLimit && !facts.accountant
+				...(rule.roleLimit && !facts.accountant && !record.draft
 					? [
 							{
 								on: back(settings[rule.roleLimit === true ? 'staffBackDays' : rule.roleLimit]),
@@ -231,5 +233,8 @@ export function dateBounds(field: DateField, facts: DateFacts, record: DateRecor
 			field,
 			(a, b) => a.why === b.why && a.how === b.how && a.postOn === b.postOn && a.claimMonth === b.claimMonth,
 		),
+		...(field.claim && record.forAnother
+			? { needsReason: { before: back(settings.claimBackDays), days: settings.claimBackDays } }
+			: {}),
 	};
 }

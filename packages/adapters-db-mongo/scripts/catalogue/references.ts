@@ -109,6 +109,8 @@ export const FIELD_LINKS: Readonly<Record<string, FieldLink>> = {
 	'notificationTemplates.emailTemplateId': { outside: 'an MSG91 email template' },
 	'orders.userId': customers,
 	'otpChallenges.userId': customers,
+	'paperLeaves.bookId': { to: ['paperBooks'] },
+	'paperLeaves.invoiceId': { to: ['taxInvoices'] },
 	'partyOpenings.businessId': { to: ['suppliers'] },
 	'passwordCredentials.subjectId': anyone,
 	'passwordResetTokens.userId': customers,

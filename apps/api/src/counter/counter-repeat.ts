@@ -7,7 +7,7 @@ import {
 	type OrderBuyer,
 	type OrderPayment,
 } from '@saha-textile/contracts';
-import { buyerPhoneFrom } from '@saha-textile/core-domain';
+import { buyerPhoneFrom, istDay, roundMoney } from '@saha-textile/core-domain';
 
 /** The order key of a counter bill: the key its screen made (`FormKey`), unique among orders (`ONCE_PER`). */
 export const counterSaleKey = (requestKey: string): string => `counter:${requestKey}`;
@@ -23,10 +23,24 @@ const listed = (rows: readonly (readonly unknown[])[]): string =>
 		rows.map((row) => row.map((part) => String(part ?? ''))).sort((a, b) => (a.join() < b.join() ? -1 : 1)),
 	);
 
+/** What each item of a leaf's bill came to: a set's own row holds no money, the rows under it do. */
+const amountOf = (order: Order, line: Order['lines'][number]): number =>
+	roundMoney(
+		order.lines
+			.filter((row) => row === line || row.parentLineId === line.lineId)
+			.reduce((sum, row) => sum + row.lineTotalINR, 0),
+	);
+
+/** The leaf a bill was entered from, and its day (every bill is kept with one); the same for every bill from no leaf. */
+const leafOf = (order: Order): string => {
+	const { paperBookId, paperLeaf } = order.history[0]?.detail ?? {};
+	return paperBookId ? [paperBookId, paperLeaf, istDay(order.createdAt as string)].join() : '';
+};
+
 /**
  * Whether a counter bill already made is the one this write asks for: the same shop, items, total, buyer, salesman and
- * payments. A person who changes the bill after an answer that never came is told about the bill already there, never
- * answered as if it were the changed one.
+ * payments, and for one from a paper book the same leaf, day and prices. A person who changes the bill after an answer
+ * that never came is told about the bill already there, never answered as if it were the changed one.
  */
 export function isSameSale(write: CounterSaleWrite, order: Order, payments: readonly OrderPayment[]): boolean {
 	return (
@@ -36,9 +50,13 @@ export function isSameSale(write: CounterSaleWrite, order: Order, payments: read
 		(order.buyer?.gstin ?? '') === write.buyer.gstin &&
 		phoneOf(order.buyer) === phoneOf(buyerPhoneFrom(write.buyer.phone, normalisePhone)) &&
 		(!write.buyer.name || order.buyer?.name === write.buyer.name) &&
-		// A set's own pieces are rows under it (`parentLineId`): the write names the set.
-		listed(order.lines.filter((l) => !l.parentLineId).map((l) => [l.productId, l.variationId, l.quantity])) ===
-			listed(write.lines.map((l) => [l.productId, l.variationId, l.quantity])) &&
+		leafOf(order) === (write.paper ? [write.paper.bookId, Number(write.paper.leaf), write.paper.day].join() : '') &&
+		// A set's own pieces are rows under it (`parentLineId`): the write names the set. Only a leaf's lines bring a price.
+		listed(
+			order.lines
+				.filter((l) => !l.parentLineId)
+				.map((l) => [l.productId, l.variationId, l.quantity, write.paper && amountOf(order, l)]),
+		) === listed(write.lines.map((l) => [l.productId, l.variationId, l.quantity, l.priceINR])) &&
 		listed(payments.map((p) => [p.method, p.amountINR, p.reference])) ===
 			listed(write.payments.map((p) => [p.method, p.amountINR, p.reference]))
 	);

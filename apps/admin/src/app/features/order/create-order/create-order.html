@@ -6,7 +6,9 @@
 	<app-counter-sale />
 	<div class="row">
 		<div class="col-xxl-8">
-			@if (desk.on()) {
+			@if (desk.on()) { @if (desk.paper.on()) {
+			<app-counter-paper />
+			}
 			<!-- Salesman and commission brief, pictures a1, a2, f2: who sold the bill, above who it is for. -->
 			<div class="card">
 				<div class="card-body">
@@ -126,6 +128,7 @@
 									[currency]="desk.on() ? 'INR' : draft.currency()"
 									[at]="desk.on() ? (desk.store()?.locationId ?? null) : null"
 									[atName]="desk.on() ? (desk.store()?.name ?? '') : ''"
+									[soldAlready]="desk.paper.on()"
 									(add)="addCard($event)"
 								/>
 							</div>
@@ -194,9 +197,26 @@
 									<p class="small text-danger mb-1">
 										{{ 'ord_cart_problem_' + problem | transloco }}
 									</p>
+									} @if (desk.paper.on()) {
+									<!-- The leaf's own price for the line, tax included; today's stands in the box until it is typed. -->
+									<div class="input-group mb-2">
+										<span class="input-group-text">₹</span>
+										<input
+											numbersOnly="2"
+											class="form-control text-end"
+											inputmode="decimal"
+											[id]="'cp_price_' + row.key"
+											[attr.aria-label]="'cp_price' | transloco"
+											[placeholder]="row.amount.replace('₹', '')"
+											[ngModel]="desk.paper.prices()[row.key] ?? ''"
+											(ngModelChange)="desk.paper.setPrice(row.key, $event)"
+										/>
+									</div>
 									}
 									<div>
+										@if (!desk.paper.on()) {
 										<h5>{{ row.amount }}</h5>
+										}
 										<div class="qty-box cart_qty">
 											<div class="input-group">
 												<app-button
@@ -270,7 +290,9 @@
 						</p>
 						} }
 					</div>
-					@if (desk.on()) { @if (desk.lines().length) {
+					@if (desk.on()) { @if (desk.lines().length) { @if (desk.paper.on()) {
+					<p class="help-text mt-2 mb-0">{{ 'cp_prices' | transloco }}</p>
+					}
 					<!-- Picture 12: the tax the invoice will carry, and the payment and the tax invoice at once. -->
 					<ul class="summary-total">
 						<li>
@@ -301,7 +323,8 @@
 						[disabled]="!desk.canPay()"
 						(click)="desk.takePayment()"
 					>
-						{{ 'counter_take_payment' | transloco: { amount: desk.rupees(desk.total()) } }}
+						{{ (desk.paper.on() ? 'cp_button' : 'counter_take_payment') | transloco: { amount:
+						desk.rupees(desk.total()) } }}
 					</button>
 					} } @else { @if (draft.count()) {
 					<ul class="summary-total">

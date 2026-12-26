@@ -464,6 +464,12 @@ return that could still be filed by then is open.
   paper entered while a return is being approved is either in its figures, which then differ from the draft's and stop the
   approval (`gst_return_figures_changed`), or told that the return is closed to it.
 
+A **delivery challan** of a parcel keyed late goes the way of a paper bill entered late: it keeps its day, and the first
+GSTR-1 still open takes it. That is a decision of 26 December 2026, not a law text. A challan carries no tax, so only table 13
+is concerned, and only `reportedIn` is set, on its number's line. No return is rewritten: one approved or filed keeps its
+figures, and a draft that isn't approved says that its figures changed and is prepared again. Release step
+`0148-challans-in-no-return` gave the challans issued before that rule theirs, in the same way.
+
 `PaperMonths.monthsFor` gives the two months inside the transaction that enters the paper. `PaperMonths.preview` gives the same
 answer to a screen before anything is saved, with the day the month's own GSTR-1 was filed.
 

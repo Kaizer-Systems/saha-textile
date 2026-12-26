@@ -13,6 +13,7 @@ import { AdminCustomersGateway } from '@core/admin-customers/admin-customers.gat
 import { CounterGateway } from '@core/counter/counter.gateway';
 import { OrderDraftStore } from '@core/orders/order-draft.store';
 import { OrdersGateway } from '@core/orders/orders.gateway';
+import { paperBooks } from '@core/orders/paper-books.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -116,6 +117,7 @@ function setup(options: { counter?: boolean; render?: boolean; total?: number; a
 			// The Add customer pop-up (not opened here) is part of the card.
 			{ provide: AdminCustomersGateway, useValue: {} },
 			{ provide: OrdersGateway, useValue: orders },
+			paperBooks().provider,
 			{ provide: NgbModal, useValue: modals },
 			{ provide: NotificationService, useValue: { showError: vi.fn(), showSuccess: vi.fn() } },
 			{

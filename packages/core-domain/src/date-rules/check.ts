@@ -117,6 +117,10 @@ export function withForm(bounds: DateBounds, around: DateNeighbours, yearStartMo
 	};
 }
 
+/** Whether this day is taken only with a reason (`needsReason`). No day asks for none. */
+export const asksReason = ({ needsReason }: Pick<DateBounds, 'needsReason'>, day: string): boolean =>
+	!!needsReason && !!day && day < needsReason.before;
+
 /** A day-and-time field's limits as days, for its calendar: a day is open when any moment of it is. */
 export function asDays(bounds: DateBounds): DateBounds {
 	if (bounds.grain !== 'moment') return bounds;

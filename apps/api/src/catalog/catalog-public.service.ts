@@ -211,7 +211,17 @@ export class CatalogPublicService {
 	 */
 	async page(slug: string, variant?: string | null, reach: StockReach = 'website'): Promise<CatalogProductPage> {
 		const product = await this.requireLive(slug);
-		const rows = stockFor(await this.variants.listForProduct(product.id, 'public'), reach);
+		return this.pageOf(product, await this.variants.listForProduct(product.id, 'public'), variant, reach);
+	}
+
+	/** The page model of a product and its variants, once they are read. Which ones may be read is the caller's rule. */
+	private async pageOf(
+		product: Product,
+		all: readonly ProductVariant[],
+		variant: string | null | undefined,
+		reach: StockReach,
+	): Promise<CatalogProductPage> {
+		const rows = stockFor(all, reach);
 		const read = productReadModel(product, rows, variant);
 		const groups = product.optionGroups.length ? product.optionGroups : groupsFromAttributes(product);
 		const swatchIds = groups.flatMap((group) => group.terms.flatMap((term) => term.swatchAssetId ?? []));
@@ -406,6 +416,26 @@ export class CatalogPublicService {
 		}
 		const retired = await this.products.findById(id, 'admin');
 		return retired ? { slug: retired.slug, title: localized(retired.title), page: null } : null;
+	}
+
+	/**
+	 * An item that a paper leaf sold, read as `cartRead` reads one on sale, whatever it and its variants are now: the sale
+	 * was made while it was in the shop, so an item discontinued since, or put back to a draft, is entered all the same.
+	 * Only the counter's leaf asks for it. The shop's own routes read `page`, which has live products only. A set is read
+	 * only while it is on sale: off sale its pieces can't be read with it, and it holds no stock, so it is no item to sell.
+	 */
+	async soldRead(id: string): Promise<{ slug: string; title: string; page: CatalogProductPage | null } | null> {
+		const product = await this.products.findById(id, 'admin');
+		if (!product) return null;
+		if (product.type === 'bundle') return this.cartRead(id, 'everywhere');
+		const rows = await this.variants.listForProduct(product.id, 'admin');
+		const page = await this.pageOf(
+			{ ...product, status: 'live' },
+			rows.map((row) => ({ ...row, status: 'live' as const })),
+			undefined,
+			'everywhere',
+		);
+		return { slug: page.slug, title: page.title, page };
 	}
 
 	private measurementsFor(product: Product, template: AddonTemplateRow | null) {

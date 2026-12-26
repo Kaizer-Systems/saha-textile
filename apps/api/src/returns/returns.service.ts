@@ -167,7 +167,6 @@ import { AccountsTemplatesService } from '../accounts-templates/accounts-templat
 import { codedRefusal } from '../common/coded-refusal';
 import type { DatePerson } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
-import { stamped } from '../date-rules/date-stamp';
 import { courierClaimFacts } from '../date-rules/records-money';
 import { cameBackFacts } from '../date-rules/records-order-papers';
 import { gstLaw } from '../gst/gst-law-entries';
@@ -1281,6 +1280,8 @@ export class ReturnsService {
 					source: { type: 'courierClaim', id: note.id, number: note.number },
 					idempotencyKey: `courierClaim:${note.id}`,
 					mayPostWhenClosed,
+					stamp,
+					about: { party: note.buyer.name },
 					...(bookOn ? { late: { bookOn } } : {}),
 				},
 				context,
@@ -1299,7 +1300,7 @@ export class ReturnsService {
 				'creditNote.courierClaim',
 				'creditNote',
 				id,
-				stamped({ amountINR: write.amountINR, reference: write.reference }, stamp ?? null),
+				{ amountINR: write.amountINR, reference: write.reference },
 				context,
 			);
 			return next;
@@ -2187,6 +2188,8 @@ export class ReturnsService {
 						source: { type: 'creditNoteRefund', id: note.id, number: note.number },
 						idempotencyKey: `creditNoteRefund:${note.id}:back~${round}`,
 						mayPostWhenClosed,
+						stamp,
+						about: { party: note.buyer.name, reason: write.reason },
 					},
 					context,
 					actorId,
@@ -2238,15 +2241,12 @@ export class ReturnsService {
 				write.how === 'never_left' ? 'creditNote.refund_reversed' : 'creditNote.refund_came_back',
 				'creditNote',
 				id,
-				stamped(
-					{
-						how: write.how,
-						reason: write.reason,
-						reference: refund.reference,
-						vouchers: posted.map((v) => v.number),
-					},
-					stamp ?? null,
-				),
+				{
+					how: write.how,
+					reason: write.reason,
+					reference: refund.reference,
+					vouchers: posted.map((v) => v.number),
+				},
 				context,
 			);
 			return next;

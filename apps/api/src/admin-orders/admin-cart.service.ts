@@ -168,19 +168,32 @@ export class AdminCartService {
 	/**
 	 * `at`: a counter sale at that store (part 7, locations brief §8, approved 7 Dec 2026): each line counts only the
 	 * store's own free stock. Left out, an online order (8.3): the website's free stock, at the locations that ship
-	 * online orders, as the shop counts it.
+	 * online orders, as the shop counts it. `sold`: the lines of a paper leaf, whose items may be off sale by now.
 	 */
-	async price(input: AdminCartWrite, now = new Date(), at: string | null = null): Promise<AdminCartView> {
+	async price(
+		input: AdminCartWrite,
+		now = new Date(),
+		at: string | null = null,
+		sold = false,
+	): Promise<AdminCartView> {
 		const rate = await this.rate(input.currency);
 		const { pricing } = await this.buyerZone(input.buyer);
 		// A counter reads every location's stock for what can be sold at all, then narrows it to the store below.
 		const reads = await Promise.all(
-			input.lines.map((line) => this.catalog.cartRead(line.productId, at ? 'everywhere' : 'website')),
+			input.lines.map((line) =>
+				sold
+					? this.catalog.soldRead(line.productId)
+					: this.catalog.cartRead(line.productId, at ? 'everywhere' : 'website'),
+			),
 		);
 		const priced = input.lines.map((line, index) => {
 			const page = reads[index]?.page ?? null;
-			const result = page ? priceCartLine(page, line) : null;
-			return { line, page, title: reads[index]?.title ?? '', row: result?.ok ? result.line : null };
+			const result = page ? priceCartLine(page, line, sold) : null;
+			const row = result?.ok ? result.line : null;
+			// Only what is on sale has a page: at a counter, an item with none free at any location is out of stock, and
+			// keeps its price, since a sale written on a paper leaf is entered all the same.
+			const soldOut = !!at && !!row && row.available !== null && row.available <= 0;
+			return { line, page, title: reads[index]?.title ?? '', row, soldOut };
 		});
 		if (at) await this.narrowToStore(at, priced);
 		// A set keeps its own price method; zone prices apply to products sold on their own.
@@ -235,7 +248,7 @@ export class AdminCartService {
 				setHeading: page?.bundle?.heading ?? null,
 				setOnSale: row?.setOnSale ?? false,
 			};
-			if (!row || !row.buyable) {
+			if (!row || !(row.buyable || entry.soldOut)) {
 				return {
 					...base,
 					unitPriceINR: 0,

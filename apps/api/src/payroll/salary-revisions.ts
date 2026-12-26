@@ -33,6 +33,7 @@ import {
 	gratuityProvision,
 	minimumWageShortfall,
 	monthPay,
+	payInsideMonth,
 	ptPersonOf,
 	revisedCtc,
 	statePt,
@@ -88,7 +89,7 @@ import { NotPlaceBound } from '../locations/place.decorator';
 const paise = (inr: number) => Math.round(inr * 100);
 const inr = (p: number) => p / 100;
 const HEADS: readonly WageHead[] = ['basic', 'da', 'hra', 'conveyance', 'special', 'other'];
-const paiseOf = (s: Employee['structure']): SalaryStructure => ({
+export const paiseOf = (s: Employee['structure']): SalaryStructure => ({
 	basic: paise(s.basic),
 	da: paise(s.da),
 	hra: paise(s.hra),
@@ -96,7 +97,7 @@ const paiseOf = (s: Employee['structure']): SalaryStructure => ({
 	conveyance: paise(s.conveyance),
 	other: paise(s.other),
 });
-const rupeesOf = (s: SalaryStructure): Employee['structure'] => ({
+export const rupeesOf = (s: SalaryStructure): Employee['structure'] => ({
 	basic: inr(s.basic),
 	da: inr(s.da),
 	hra: inr(s.hra),
@@ -322,8 +323,20 @@ export class SalaryRevisionsService {
 		// A revision starts after the last one (or after joining, before any): said here, so Revise pay and an
 		// increment cycle show it before Accept, and Accept refuses it as `revision_not_after_last`.
 		const lastFrom = e.salaryHistory?.at(-1)?.from ?? e.joinedOn;
+		// A day inside a month: the run pays that month whole on the new pay, so a cut can't start there.
+		const { joinedOn, leftOn } = e;
+		const inside = payInsideMonth({ from: input.from, now, next, joinedOn, leftOn, after: lastFrom });
 		const checks: SalaryRevisionPreview['checks'] = [
 			...(input.from <= lastFrom ? [{ code: 'not_after_last' as const, blocking: true, inr: 0 }] : []),
+			...(inside
+				? [
+						{
+							code: inside.cut ? ('cut_inside_month' as const) : ('rise_inside_month' as const),
+							blocking: inside.cut,
+							inr: inr(Math.abs(inside.fullPaise - inside.byDaysPaise)),
+						},
+					]
+				: []),
 			...(split.fits ? [] : [{ code: 'rest_below_zero' as const, blocking: true, inr: 0 }]),
 			...(decrease && !input.agreed
 				? [{ code: 'decrease_needs_agreement' as const, blocking: true, inr: 0 }]
@@ -368,6 +381,13 @@ export class SalaryRevisionsService {
 						}
 					: null,
 			checks,
+			insideMonth: inside && {
+				from: input.from,
+				daysBefore: inside.daysBefore,
+				fullINR: inr(inside.fullPaise),
+				byDaysINR: inr(inside.byDaysPaise),
+				starts: inside.starts,
+			},
 		};
 		return { preview, next, nextCtc, template, decrease };
 	}

@@ -8,6 +8,7 @@ import { DateRulesModule } from '../date-rules/date-rules.module';
 import { MailboxesModule } from '../mailboxes/mailboxes.module';
 import { MediaModule } from '../media/media.module';
 import { BillRegisterModule } from './bill-register';
+import { FoundPieces } from './found-pieces.service';
 import { InventorySettingsService } from './inventory-settings.service';
 import { ShopDetailsService } from './shop-details.service';
 import { CountAgainController, LateReceipts } from './late-receipts';
@@ -126,6 +127,7 @@ import { SuppliersService } from './suppliers.service';
 		PurchasingPrints,
 		StockPrints,
 		StockWriter,
+		FoundPieces,
 		StockService,
 		StockCountsService,
 		StockCountUndoService,
@@ -137,6 +139,6 @@ import { SuppliersService } from './suppliers.service';
 		InventorySettingsService,
 		ShopDetailsService,
 	],
-	exports: [ShopDetailsService, PurchaseEntriesService],
+	exports: [ShopDetailsService, PurchaseEntriesService, FoundPieces],
 })
 export class PurchasingModule {}

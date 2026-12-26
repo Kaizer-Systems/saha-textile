@@ -133,7 +133,7 @@ CGST Act s.34(2) lets a credit note lower GST until a last day. A note issued af
     | Sales returns (taxable value), GST borne on late credit notes (the CGST and SGST, or IGST, inside it) | Sundry debtors (total), rounding |
     | Stock in hand (restocked and damaged pieces at cost)                                                  | Cost of goods sold (the same)    |
 
-    A saree sold for ₹5,250 (₹5,000 and ₹250 GST) that comes back after the day: Sales returns ₹5,000, GST borne ₹250, Sundry debtors ₹5,250. The ledger is one posting rule (`CREDIT_NOTE_GST_BORNE`, role `gst_borne_on_credit_notes`), made on first use under Indirect expenses, and can be pointed at another ledger on the **Roles** page of Settings › Accounts templates.
+    A saree sold for ₹5,250 (₹5,000 and ₹250 GST) that comes back after the day: Sales returns ₹5,000, GST borne ₹250, Sundry debtors ₹5,250. The ledger is one posting rule (`CREDIT_NOTE_GST_BORNE`, role `gst_borne_on_credit_notes`), which comes with version 15 of the shared chart or is made on first use under Indirect expenses, and can be pointed at another ledger on the **Roles** page of Settings › Accounts templates.
 
 - **In no GST return.** It is in no table of GSTR-1, not in table 13, and not in GSTR-3B. A buyer registered for GST keeps the input tax it took on the invoice.
 - **Its paper.** Its own format, **Commercial credit or debit note** (`commercialNote`): the pieces at what was paid, no tax columns, and a locked line saying that GST is not reduced.

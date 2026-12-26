@@ -43,6 +43,8 @@ export class CalHeader {
 	readonly person = input('');
 	readonly view = input<CalView>('month');
 	readonly label = input('');
+	/** On a phone `label` stands under the buttons; off where the calendar below names the days shown itself. */
+	readonly labelBelow = input(true);
 	readonly seasons = input<readonly Season[]>([]);
 	/** The season picked: its id, or '' for every season. */
 	readonly season = input('');

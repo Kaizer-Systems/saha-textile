@@ -1,6 +1,14 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-import { AdminApi, billedAt, ensureShopMakesTaxInvoices, giveHsn, gstinFor, type Json } from './business-setup';
+import {
+	AdminApi,
+	billedAt,
+	ensureBooksFrom,
+	ensureShopMakesTaxInvoices,
+	giveHsn,
+	gstinFor,
+	type Json,
+} from './business-setup';
 import { withDatabase } from './database';
 import {
 	calendar,
@@ -29,6 +37,8 @@ const yesterday = indianDay(-1);
 const tomorrow = indianDay(1);
 /** The bills of these cases are of the day before yesterday, so there are days to choose from. */
 const BILLED = indianDay(-2);
+/** The last day of last month: the books of these cases are set up and take it. */
+const LAST_MONTH = indianDay(-Number(today.slice(8)));
 /** "2027" typed for "2026": a whole year on. */
 const YEAR_ON = `${Number(today.slice(0, 4)) + 1}${today.slice(4, 8)}01`;
 const BEYOND = indianDay(900);
@@ -95,6 +105,21 @@ async function bill(api: AdminApi): Promise<string> {
 	await api.ok('POST', `/admin/expense-bills/${id}/post`);
 	return id;
 }
+
+/** The bills a case stood on a day no calendar has. */
+const moved: string[] = [];
+/** Those bills with their entries and what undid them, on another day: straight in the database, since no form would. */
+const standOn = (ids: string[], date: string) =>
+	withDatabase(async (db) => {
+		await db.collection('expenseBills').updateMany({ _id: { $in: ids as never[] } }, { $set: { billDate: date } });
+		const vouchers = db.collection('journalVouchers');
+		const own = await vouchers.distinct('_id', { 'source.id': { $in: ids } });
+		const all = await vouchers.distinct('_id', {
+			$or: [{ _id: { $in: own } }, { reversalOfId: { $in: own.map(String) } }],
+		});
+		await vouchers.updateMany({ _id: { $in: all } }, { $set: { date } });
+		await db.collection('journalLines').updateMany({ voucherId: { $in: all.map(String) } }, { $set: { date } });
+	});
 
 const variantOf = (productId: string): Promise<string> =>
 	withDatabase(async (db) => String((await db.collection('productVariants').findOne({ productId }))?._id));
@@ -251,12 +276,16 @@ test.describe('The days of the books', () => {
 	test.beforeAll(async ({ browser }) => {
 		const context = await browser.newContext({ storageState: ADMIN_STATE });
 		try {
-			await ensureShopMakesTaxInvoices(new AdminApi(context.request));
+			const setup = new AdminApi(context.request);
+			await ensureShopMakesTaxInvoices(setup);
+			await ensureBooksFrom(setup, `${LAST_MONTH.slice(0, 7)}-01`);
 			await giveHsn([PRODUCT]);
 		} finally {
 			await context.close();
 		}
 	});
+	// Books that hold an entry of June can't start later: the specs after this one would not get theirs set up.
+	test.afterAll(() => standOn(moved, BILLED));
 	test.beforeEach(({ page }) => {
 		api = new AdminApi(page.request);
 	});
@@ -352,9 +381,14 @@ test.describe('The days of the books', () => {
 					},
 				],
 			});
+			// What the bill warns of (a margin under the floor) is accepted, as the page does when it is posted.
+			const { warnings } = await api.ok<{ warnings: { code: string; lineId: string | null }[] }>(
+				'GET',
+				`/admin/purchases/entries/${entry.id}/post-preview`,
+			);
 			await between();
 			return api.try('POST', `/admin/purchases/entries/${entry.id}/post`, {
-				acceptWarningCodes: [],
+				acceptWarningCodes: warnings.map((warning) => `${warning.code}:${warning.lineId ?? ''}`),
 				requestKey: `books-dates-${entry.id}`,
 			});
 		};
@@ -380,7 +414,7 @@ test.describe('The days of the books', () => {
 		await pickDay(page, box, yesterday);
 		const month = monthInWords(yesterday.slice(0, 7));
 		const said = [
-			`Books: ${dayInWords(yesterday)}, the day the goods came (${month}'s accounts are open).`,
+			`Books: ${dayInWords(yesterday).slice(5)}, the day the goods came (${month}'s accounts are open).`,
 			`GST credit: ${month}'s GSTR-3B.`,
 		];
 		await expect(places).toHaveText(said);
@@ -390,7 +424,8 @@ test.describe('The days of the books', () => {
 			.poll(async () => (await api.ok<Json>('GET', `/admin/purchases/entries/${id}`))['goodsReceivedOn'])
 			.toBe(yesterday);
 		// Posted, its own page says the same two.
-		expect((await checkAndPost(typed)).status).toBeLessThan(300);
+		const posted = await checkAndPost(typed);
+		expect(posted.status, JSON.stringify(posted.body)).toBeLessThan(300);
 		await page.goto(`${ADMIN}/purchase-entries/${id}`);
 		await expect(places).toHaveText(said);
 	});
@@ -420,6 +455,65 @@ test.describe('The days of the books', () => {
 		});
 		expect(refused.status).toBe(400);
 		expect(JSON.stringify(refused.body)).toContain('date_not_ended');
+	});
+
+	test('Accounts › Keyed late: an entry typed ten days after its day waits there until somebody presses Seen', async ({
+		page,
+	}) => {
+		const [warehouse, happened] = [await placeId(api), indianDay(-10)];
+		const journal = (what: string, date: string) =>
+			api.ok<{ id: string; number: string }>('POST', '/admin/accounts/vouchers', {
+				kind: 'receipt',
+				date,
+				narration: `${what} ${run}`,
+				idempotencyKey: `e2e-late-${what}-${run}`,
+				lines: [
+					{ ledgerId: 'led_cash', locationId: warehouse, debitPaise: 100_00, creditPaise: 0, narration: '' },
+					{
+						ledgerId: 'led_capital',
+						locationId: warehouse,
+						debitPaise: 0,
+						creditPaise: 100_00,
+						narration: '',
+					},
+				],
+			});
+		const late = await journal('late', happened);
+		const inTime = await journal('intime', yesterday);
+
+		await page.goto(`${ADMIN}/accounts/keyed-late`);
+		const search = page.locator('#role-search');
+		const row = page.locator('tbody tr', { hasText: late.number });
+		await expect(row).toContainText('10');
+		await search.fill(inTime.number);
+		await expect(page.locator('#kl_none')).toBeVisible();
+		await search.fill(late.number);
+		await expect(row).toHaveCount(1);
+		// Seen, once: it leaves the list to look at, and says by whom under Seen.
+		const answered = page.waitForResponse((r) => r.url().endsWith('/admin/accounts/keyed-late/seen'));
+		await row.getByRole('link', { name: 'Seen' }).click();
+		expect(await (await answered).json()).toEqual({ marked: 1 });
+		await expect(row).toHaveCount(0);
+		await page.locator('#kl_chip_seen').click();
+		await expect(row).toContainText('Seen by');
+
+		const list = `/admin/accounts/keyed-late?from=${happened}&to=${today}&chip=all&search=${encodeURIComponent(late.number)}`;
+		const { items } = await api.ok<{ items: Json[] }>('GET', list);
+		expect(items).toMatchObject([{ number: late.number, happenedOn: happened, daysLate: 10, status: 'seen' }]);
+		const again = await api.ok('POST', '/admin/accounts/keyed-late/seen', { ids: [items[0]?.id] });
+		expect(again).toEqual({ marked: 0 });
+		// Reversed, it is nothing to look at any more.
+		await api.ok('POST', `/admin/accounts/vouchers/${late.id}/reverse`, {
+			date: today,
+			reason: 'Entered twice by mistake',
+			idempotencyKey: `e2e-late-back-${run}`,
+		});
+		expect((await api.ok<{ items: Json[] }>('GET', list)).items).toMatchObject([{ status: 'undone' }]);
+		const backwards = await api.try('GET', `/admin/accounts/keyed-late?from=${today}&to=${yesterday}`);
+		expect([backwards.status, JSON.stringify(backwards.body)]).toEqual([
+			400,
+			expect.stringContaining('period_backwards'),
+		]);
 	});
 
 	test('A bill paid before its own day: the money is an advance until the bill’s day, and the bill is paid', async ({
@@ -463,12 +557,6 @@ test.describe('The days of the books', () => {
 		page,
 	}) => {
 		const opens = `${today.slice(0, 8)}01`;
-		const moved = indianDay(-Number(today.slice(8)));
-		const { booksStartOn } = await api.ok<{ booksStartOn: string | null }>('GET', '/admin/company');
-		test.skip(
-			!!booksStartOn && moved < booksStartOn,
-			'The books begin this month: there is none before it to lock',
-		);
 		const bank = (name: string, at: number) =>
 			api.ok('POST', '/admin/accounts/banks', {
 				kind: 'current',
@@ -483,7 +571,7 @@ test.describe('The days of the books', () => {
 		await bank(to, 1);
 		const lastMonth = (state: 'locked' | 'open') =>
 			api.ok('POST', '/admin/accounts/periods', {
-				months: [moved.slice(0, 7)],
+				months: [LAST_MONTH.slice(0, 7)],
 				parts: ['bank'],
 				state,
 				reason: 'The month is done',
@@ -502,7 +590,7 @@ test.describe('The days of the books', () => {
 		await page.locator('#bank_transfer_to').selectOption({ label: await optionOf(page, '#bank_transfer_to', to) });
 		await page.locator('#bank_transfer_amount').fill('1500');
 		await page.locator('#bank_transfer_note').fill(run);
-		await pickDay(page, box, moved);
+		await pickDay(page, box, LAST_MONTH);
 		const save = page.locator('#bank_transfer_do');
 		const ask = page.locator('.modal-content', { hasText: 'Its own month is locked' });
 		await lastMonth('locked');
@@ -510,14 +598,14 @@ test.describe('The days of the books', () => {
 			await save.click();
 			await ask.getByRole('button', { name: 'Cancel' }).click();
 			await expect(page.locator('.modal-body .alert-danger')).toContainText('Not posted: its month is locked.');
-			await expect(box).toHaveValue(dayInWords(moved));
+			await expect(box).toHaveValue(dayInWords(LAST_MONTH));
 			await expect(page.locator('#bank_transfer_amount')).toHaveValue('1500');
 			expect(await entries()).toHaveLength(0);
 
 			await save.click();
 			await ask.getByRole('button', { name: `Book it on ${dayInWords(opens).slice(5)}` }).click();
 			await expect(page.locator('.modal-content')).toHaveCount(0);
-			expect((await entries()).map((entry) => [entry['date'], entry['ownDate']])).toEqual([[opens, moved]]);
+			expect((await entries()).map((entry) => [entry['date'], entry['ownDate']])).toEqual([[opens, LAST_MONTH]]);
 		} finally {
 			await lastMonth('open');
 		}
@@ -553,15 +641,8 @@ test.describe('The days of the books', () => {
 		/** A bill as it was once saved: posted on a real day, then it and its voucher moved to 31 June. */
 		const savedOnJune31 = async () => {
 			const id = await bill(api);
-			await withDatabase(async (db) => {
-				const date = `${june}-31`;
-				await db.collection('expenseBills').updateOne({ _id: id as never }, { $set: { billDate: date } });
-				const vouchers = await db.collection('journalVouchers').find({ 'source.id': id }).toArray();
-				for (const { _id } of vouchers) {
-					await db.collection('journalVouchers').updateOne({ _id }, { $set: { date } });
-					await db.collection('journalLines').updateMany({ voucherId: String(_id) }, { $set: { date } });
-				}
-			});
+			moved.push(id);
+			await standOn([id], `${june}-31`);
 			const { number } = await api.ok<{ number: string }>('GET', `/admin/expense-bills/${id}`);
 			return { id, number };
 		};

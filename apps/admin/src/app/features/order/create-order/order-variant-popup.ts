@@ -67,7 +67,7 @@ import type { AdminProductCard, AdminVariantChoice, AdminVariantChoices } from '
 											<button
 												type="button"
 												class="btn btn-theme btn-sm"
-												[disabled]="row.price === null || row.stock === 0"
+												[disabled]="row.price === null || (row.stock === 0 && !soldAlready())"
 												(click)="modal.close(row)"
 											>
 												<i class="ri-add-line me-1"></i>
@@ -106,6 +106,8 @@ export class OrderVariantPopup {
 	readonly currency = signal('INR');
 	readonly choices = signal<AdminVariantChoices | null>(null);
 	readonly error = signal<string | null>(null);
+	/** Sold on a paper leaf already: a variant with no stock left can still be added. */
+	readonly soldAlready = signal(false);
 
 	/** `at`: a counter's store (part 7, locations brief §8): each variant's stock there. */
 	async start(
@@ -113,8 +115,10 @@ export class OrderVariantPopup {
 		currency: string,
 		businessId: string | null,
 		at: string | null = null,
+		soldAlready = false,
 	): Promise<void> {
 		this.card.set(card);
+		this.soldAlready.set(soldAlready);
 		this.currency.set(currency);
 		try {
 			this.choices.set(

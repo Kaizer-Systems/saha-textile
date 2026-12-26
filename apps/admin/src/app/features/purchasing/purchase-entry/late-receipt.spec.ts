@@ -2,10 +2,11 @@ import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { speak } from '@core/accounts/cash-short.testing';
+import { refusedDay } from '@core/date-rules/day-limits.testing';
 import { setDateLanguage } from '@core/i18n/date-language';
 import { PurchasingGateway, type PostPreview } from '@core/purchasing/purchasing.gateway';
 
@@ -51,9 +52,9 @@ const met = (over: Partial<PurchaseCountMet>): PurchaseCountMet => ({
 function shown(
 	lines: ReturnType<typeof line>[],
 	counts: PurchaseCountMet[],
-	{ lang = 'en', counted = null }: { lang?: 'en' | 'bn'; counted?: boolean | null } = {},
+	{ lang = 'en', counted = null, refused }: { lang?: 'en' | 'bn'; counted?: boolean | null; refused?: unknown } = {},
 ) {
-	const post = vi.fn(() => of({ id: 'pe_1', status: 'posted' }));
+	const post = vi.fn(() => (refused ? throwError(() => refused) : of({ id: 'pe_1', status: 'posted' })));
 	const close = vi.fn();
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
@@ -96,7 +97,8 @@ function shown(
 			[...page.querySelectorAll('tr')].map((row) =>
 				[...row.querySelectorAll('td')].map((of) => of.textContent?.replace(/\s+/g, ' ').trim()),
 			),
-		notes: () => words('[role="note"] p'),
+		notes: () => words('[role="note"] > div'),
+		paragraphs: () => words('[role="note"] p'),
 		yes: () => (page.querySelector('#post_confirm_yes') as HTMLButtonElement).click(),
 	};
 }
@@ -170,6 +172,8 @@ describe('the posting window of a bill entered after a stock count', () => {
 		]);
 		expect(some.popup.gainBack()).toBe(0);
 		expect(some.notes()).toHaveLength(3);
+		// The theme gives every paragraph its own size: the note is small, as drawn, only without one.
+		expect(some.paragraphs()).toEqual([]);
 	});
 
 	it('goods no count met say what they always said', () => {
@@ -185,5 +189,17 @@ describe('the posting window of a bill entered after a stock count', () => {
 		asked.yes();
 		await vi.waitFor(() => expect(asked.close).toHaveBeenCalledWith({ id: 'pe_1', status: 'posted' }));
 		expect(asked.post).toHaveBeenCalledWith('pe_1', expect.objectContaining({ counted: true, bookOn: null }));
+	});
+
+	it.each([
+		['en', 'You can date this back to 13 Nov 2026. For an earlier day, ask Asha, Owner.'],
+		['bn', 'আপনি 13 নভেঃ 2026 পর্যন্ত পুরোনো তারিখ দিতে পারেন। তার আগের দিনের জন্য Asha, Owner-কে বলুন।'],
+	] as const)('goods older than staff may post: who may post them, in %s', async (lang, said) => {
+		const limit = { first: '2026-11-13', last: '2026-11-20', boundary: '2026-11-13', ask: 'Asha, Owner' };
+		const refused = refusedDay('purchase.goodsReceivedOn', '2026-11-10', 'past_role_limit', limit);
+		const old = shown([line('l1', 'tant-1', 10)], [], { lang, refused });
+		await old.popup.post();
+		expect(old.popup.error()).toBe(said);
+		expect(old.close).not.toHaveBeenCalled();
 	});
 });

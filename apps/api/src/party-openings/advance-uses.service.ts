@@ -29,7 +29,6 @@ import {
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
-import { stamped } from '../date-rules/date-stamp';
 import { advanceUseFacts, billPaidFacts, entryOwedFacts } from '../date-rules/records-books';
 import { ADVANCES_TO_SUPPLIERS, SupplierPrepaymentsService } from '../expense-bills/supplier-prepayments';
 import {
@@ -59,6 +58,7 @@ interface AdvancePaper {
 	owed: DateRecordFacts;
 	leftINR: number;
 	locationId: string | null;
+	party: string;
 }
 
 /**
@@ -89,9 +89,9 @@ export class AdvanceUsesService {
 			const opening = await this.openings.get(id);
 			if (opening?.businessId !== supplierId || !isOpeningBillOwed(opening))
 				throw new NotFoundException(accountsRefusal('opening_not_found'));
-			const { number, date, locationId } = opening;
+			const { number, date, locationId, partyName: party } = opening;
 			const owed = billPaidFacts({ billDate: date });
-			return { kind, id, number, owed, leftINR: openingLeft(opening), locationId };
+			return { kind, id, number, owed, leftINR: openingLeft(opening), locationId, party };
 		}
 		const entry = await this.entries.findById(id);
 		if (entry?.supplierId !== supplierId || entry.status !== 'posted')
@@ -103,6 +103,7 @@ export class AdvanceUsesService {
 			owed: entryOwedFacts(entry),
 			leftINR: entryOutstanding(entry),
 			locationId: entry.locationId,
+			party: entry.supplierName,
 		};
 	}
 
@@ -138,6 +139,8 @@ export class AdvanceUsesService {
 					lines: advanceSetOffPosting(write.amountINR, advancesId).map((line) => ({ ...line, locationId })),
 					source: { type: 'advanceUse', id: supplierId, number: paper.number },
 					idempotencyKey: useKey(useId),
+					stamp,
+					about: { party: paper.party },
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 					// A shut month is refused in words, never moved: the paper keeps the same day as its entry.
 					late: 'never',
@@ -154,17 +157,13 @@ export class AdvanceUsesService {
 			};
 			if (paper.kind === 'openingBill') await this.openingBills.settle(paper.id, share, at, context);
 			else await this.changeEntry(paper.id, at, by, context, (entry) => withSetOff(entry, share));
-			return { number: paper.number, stamp };
+			return { number: paper.number };
 		});
 		if (made)
-			await this.log.append(
-				by,
-				'supplier.advanceUse',
-				'supplier',
-				supplierId,
-				[],
-				stamped({ number: made.number, amountINR: write.amountINR }, made.stamp),
-			);
+			await this.log.append(by, 'supplier.advanceUse', 'supplier', supplierId, [], {
+				number: made.number,
+				amountINR: write.amountINR,
+			});
 		return this.prepayments.view(supplierId);
 	}
 

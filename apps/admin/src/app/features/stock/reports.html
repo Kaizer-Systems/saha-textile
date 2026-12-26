@@ -260,12 +260,11 @@
 			>
 				{{ 'from_date' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="moves_from"
-				type="date"
-				[ngModel]="movementFrom()"
-				(ngModelChange)="movementFrom.set($event); movementPage.set(1)"
+			<app-date-box
+				boxId="moves_from"
+				field="stockReport.asOn"
+				[value]="movementFrom()"
+				(valueChange)="movementFrom.set($event); movementPage.set(1)"
 			/>
 		</div>
 		<div class="col-md-3">
@@ -275,12 +274,12 @@
 			>
 				{{ 'to_date' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="moves_to"
-				type="date"
-				[ngModel]="movementTo()"
-				(ngModelChange)="movementTo.set($event); movementPage.set(1)"
+			<app-date-box
+				boxId="moves_to"
+				field="stockReport.asOn"
+				[start]="movementFrom()"
+				[value]="movementTo()"
+				(valueChange)="movementTo.set($event); movementPage.set(1)"
 			/>
 		</div>
 		<div class="col-md-6">

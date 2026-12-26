@@ -9,7 +9,7 @@ import { CounterModule } from '../src/counter/counter.module';
 import { CounterDeskService, placeOf } from '../src/counter/counter-desk.service';
 import { refusalsInWords } from './refusals-in-words';
 
-refusalsInWords('counter_problem_', 'ret_problem_', 'cash_problem_');
+refusalsInWords('counter_problem_', 'ret_problem_', 'cash_problem_', 'pbk_problem_');
 
 /** The counter's desk (accounts brief P1): where a person sells, what a scan found, and the items priced with tax. */
 
@@ -92,6 +92,14 @@ const ORDERS: Record<string, unknown> = {
 	ord_shop: { id: 'ord_shop', channel: 'shop', shipsFromLocationId: 'loc_gar' },
 };
 
+const LEAF_PLAN = {
+	number: 'HB/0041',
+	booksOn: '2017-06-30',
+	why: null,
+	laterReturn: null,
+	repeat: null,
+};
+
 function setup(scope: { all: boolean; ids: string[]; current: string | null }) {
 	const price = vi.fn(async () => ({
 		lines: [PRICED],
@@ -103,6 +111,8 @@ function setup(scope: { all: boolean; ids: string[]; current: string | null }) {
 		totals: { taxableINR: 1190.48, cgstINR: 29.76, sgstINR: 29.76 },
 		problems: [{ sku: 'TNT', problem: 'hsn_missing' }],
 	}));
+	const openLeaf = vi.fn(async ({ day }: { day: string }) => ({ number: 'HB/0041', day }));
+	const plan = vi.fn(async () => LEAF_PLAN);
 	const facts = new Map<string, unknown>([
 		[
 			'TNT-WHT',
@@ -186,8 +196,9 @@ function setup(scope: { all: boolean; ids: string[]; current: string | null }) {
 				return entry ? { entry } : null;
 			},
 		} as never,
+		{ open: openLeaf, plan } as never,
 	);
-	return { service, price, counterPreview, renderActiveCopies, sellerOf };
+	return { service, price, counterPreview, renderActiveCopies, sellerOf, openLeaf, plan };
 }
 
 describe('where a person sells over a counter', () => {
@@ -248,6 +259,7 @@ describe('the counter’s items priced with their tax', () => {
 			{ buyer: null, currency: 'INR', lines: [{ ...lines[0], addons: [] }] },
 			expect.any(Date),
 			'loc_gar',
+			false,
 		);
 		expect(counterPreview).toHaveBeenCalledOnce();
 		expect(await service.quote({ locationId: 'loc_gar', lines: [] }, undefined)).toMatchObject({
@@ -264,6 +276,50 @@ describe('the counter’s items priced with their tax', () => {
 		);
 		const owner = setup({ all: true, ids: [], current: null });
 		await expect(owner.service.quote({ locationId: 'loc_bar', lines: [] }, undefined)).resolves.toBeTruthy();
+	});
+});
+
+describe('the counter’s items at the prices of a paper leaf', () => {
+	const typed = (priceINR?: number) => [
+		{ productId: 'p_a', variationId: null, quantity: 1, scanned: false, ...(priceINR ? { priceINR } : {}) },
+	];
+
+	it('are priced as typed before the leaf’s number and day are there', async () => {
+		const { service, counterPreview, openLeaf } = setup({ all: true, ids: [], current: null });
+		const quote = await service.quote({ locationId: 'loc_gar', lines: typed(5_250) }, undefined);
+		expect(quote.totalINR).toBe(5_250);
+		expect(quote.paper).toBeUndefined();
+		expect(openLeaf).not.toHaveBeenCalled();
+		expect(counterPreview).toHaveBeenCalledWith(
+			[expect.objectContaining({ unitPriceINR: 5_250, lineTotalINR: 5_250 })],
+			'loc_gar',
+			expect.any(String),
+		);
+	});
+
+	it('are taxed and judged as on the leaf’s day, with where the leaf goes beside them', async () => {
+		const { service, price, counterPreview, plan } = setup({ all: true, ids: [], current: null });
+		// The day before rule 46's limit came into force: the leaf's own day has none, whatever today's is.
+		const paper = { bookId: 'pb_hb', leaf: '41', day: '2017-06-30' };
+		expect(await service.quote({ locationId: 'loc_gar', lines: [], paper }, undefined)).toMatchObject({
+			totalINR: 0,
+			addressLimitINR: null,
+			paper: LEAF_PLAN,
+		});
+		// A line whose price isn't typed yet shows today's.
+		expect(await service.quote({ locationId: 'loc_gar', lines: typed(), paper }, undefined)).toMatchObject({
+			totalINR: 1_250,
+			paper: LEAF_PLAN,
+		});
+		// Its items are read as sold ones, which may be off sale by now.
+		expect(price).toHaveBeenLastCalledWith(expect.anything(), expect.any(Date), 'loc_gar', true);
+		expect(counterPreview).toHaveBeenCalledWith(expect.anything(), 'loc_gar', '2017-06-30');
+		expect(plan).toHaveBeenLastCalledWith(
+			expect.objectContaining({ number: 'HB/0041' }),
+			[expect.objectContaining({ lineTotalINR: 1_250 })],
+			1_250,
+			expect.any(Date),
+		);
 	});
 });
 

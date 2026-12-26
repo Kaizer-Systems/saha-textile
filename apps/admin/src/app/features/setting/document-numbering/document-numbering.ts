@@ -16,6 +16,8 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { translatedOptions } from '@shared/ui/select/translated-options';
 
+import { PaperBooks } from './paper-books';
+
 import type {
 	DocumentNumberingRow,
 	DocumentNumberingView,
@@ -44,7 +46,16 @@ interface SeriesLine {
  */
 @Component({
 	selector: 'app-document-numbering',
-	imports: [PageWrapper, TranslocoModule, FormsModule, Select2, NumberDirective, AdminDatePipe, NgTemplateOutlet],
+	imports: [
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		Select2,
+		NumberDirective,
+		AdminDatePipe,
+		NgTemplateOutlet,
+		PaperBooks,
+	],
 	templateUrl: './document-numbering.html',
 })
 export class DocumentNumberingSettings {

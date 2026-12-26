@@ -64,10 +64,15 @@ const order = () =>
 	});
 
 /** The real check on its own facts; everything else of the step is the least it needs. */
-function build(invoices: Partial<TaxInvoice>[] = [], atDispatch: Partial<TaxInvoice> | null = null) {
-	let stored: Order = order();
+function build(
+	invoices: Partial<TaxInvoice>[] = [],
+	atDispatch: Partial<TaxInvoice> | null = null,
+	placed: Order = order(),
+) {
+	let stored = placed;
 	const parcels: Shipment[] = [];
 	const audit: AuditLog[] = [];
+	const auditedIn: unknown[] = [];
 	const facts = new DateFactsReader(
 		{ get: async () => DateRulesSettings.parse({}) },
 		{ getProfile: async () => ({ financialYearStartMonth: 4, booksStartOn: '2025-04-01' }) as never },
@@ -103,7 +108,12 @@ function build(invoices: Partial<TaxInvoice>[] = [], atDispatch: Partial<TaxInvo
 	put(12, { withTransaction: async (work: (context: unknown) => Promise<unknown>) => work({ tx: 1 }) });
 	put(13, { release: async () => undefined, sell: async () => new Map() });
 	put(17, { enabled: async () => true, currentFor: async () => null, issueAtDispatch: async () => atDispatch });
-	put(19, { append: async (row: AuditLog) => void audit.push(row) });
+	put(19, {
+		append: async (row: AuditLog, context?: unknown) => {
+			audit.push(row);
+			auditedIn.push(context);
+		},
+	});
 	put(24, { listForOrder: async () => invoices });
 	put(42, dates);
 	const service = new AdminOrdersService(...(parts as ConstructorParameters<typeof AdminOrdersService>));
@@ -122,6 +132,7 @@ function build(invoices: Partial<TaxInvoice>[] = [], atDispatch: Partial<TaxInvo
 	return {
 		parcels,
 		status: () => stored.status,
+		auditedIn,
 		listed: () => audit.map(({ action, actorUserId, metadata }) => ({ action, by: actorUserId, ...metadata })),
 		ship: (shippedOn: string, lineIds?: string[], actor = STAFF) =>
 			service.changeStatus(
@@ -170,6 +181,17 @@ function build(invoices: Partial<TaxInvoice>[] = [], atDispatch: Partial<TaxInvo
 			),
 	};
 }
+/** What the list of late entries shows of the first parcel. */
+const late = (what: 'shipped' | 'delivered') => ({
+	what,
+	documentId: 'ord_1',
+	number: 'ST-2605-000018/P1',
+	party: 'Ananya Das',
+	amountPaise: null,
+	locationId: order().shipsFromLocationId ?? null,
+	voucherId: null,
+	reason: null,
+});
 const refusal = (code: string, path: string, more: object = {}) => ({
 	response: { issues: [expect.objectContaining({ code, path, ...more })] },
 });
@@ -206,7 +228,15 @@ describe('the day a parcel left', () => {
 				date: '2026-05-04',
 				keyedLate: 4,
 				lateKind: 'delivery',
+				late: late('shipped'),
 			},
+		]);
+		// An order from before buyers were kept names nobody.
+		const { buyer: _buyer, ...unnamed } = order();
+		const older = build([], null, unnamed);
+		await older.ship('2026-05-04');
+		expect(older.listed()).toMatchObject([
+			{ action: 'order.shipped_on', late: { ...late('shipped'), party: null } },
 		]);
 	});
 
@@ -226,10 +256,12 @@ describe('the day a parcel left', () => {
 			orderNumber: 'ST-2605-000018',
 			parcel: 'ST-2605-000018/P1',
 			invoices: 'INV/26-27/000007 (2026-05-07)',
+			later: [{ number: 'INV/26-27/000007', date: '2026-05-07' }],
 			taxINR: 47.62,
 			date: '2026-05-05',
 			keyedLate: 3,
 			lateKind: 'delivery',
+			late: late('shipped'),
 		};
 		const { ship, another, parcels, listed } = build([invoice]);
 		await ship('2026-05-05', ['a']);
@@ -243,7 +275,13 @@ describe('the day a parcel left', () => {
 		const made = { ...invoice, id: 'inv_8', number: 'INV/26-27/000008', date: '2026-05-08' };
 		const older = build([], made);
 		await older.ship('2026-05-05', ['a']);
-		expect(older.listed()).toEqual([{ ...row, invoices: 'INV/26-27/000008 (2026-05-08)' }]);
+		expect(older.listed()).toEqual([
+			{
+				...row,
+				invoices: 'INV/26-27/000008 (2026-05-08)',
+				later: [{ number: 'INV/26-27/000008', date: '2026-05-08' }],
+			},
+		]);
 		// The invoice it hands back is one of the order's own already: named once.
 		const tied = build([invoice], invoice);
 		await tied.ship('2026-05-05', ['a']);
@@ -319,5 +357,7 @@ describe('the day a parcel came', () => {
 				boundary: '2026-05-08',
 			},
 		]);
+		// Written in the step's own transaction.
+		expect(wrong.auditedIn).toEqual([{ tx: 1 }]);
 	});
 });

@@ -106,7 +106,6 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesModule } from '../date-rules/date-rules.module';
 import { DateRulesService } from '../date-rules/date-rules.service';
-import { stamped } from '../date-rules/date-stamp';
 import { billPaidFacts } from '../date-rules/records-books';
 import { gstLaw } from '../gst/gst-law-entries';
 import { GstLocations } from '../gst/gst-locations';
@@ -599,11 +598,12 @@ export class ExpenseBillsService {
 		id: string,
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
-		choice: LateDocumentChoice = { bookOn: null },
+		/** `dayListed`: its day was typed, and is listed when late, with the fee invoice the bill was made from. */
+		choice: LateDocumentChoice & { dayListed?: boolean } = { bookOn: null },
 	): Promise<ExpenseBill> {
 		const bill = await this.get(id);
 		if (bill.status !== 'draft') throw refuse('expense_bill_not_draft');
-		await checkDay(this.dates, 'expenseBill.billDate', bill.billDate, principal, { now });
+		const stamp = await checkDay(this.dates, 'expenseBill.billDate', bill.billDate, principal, { now });
 		for (const [i, line] of bill.lines.entries())
 			if (line.asset)
 				await checkDay(this.dates, 'expenseBill.assetPutToUseOn', line.asset.putToUseOn, principal, {
@@ -631,6 +631,8 @@ export class ExpenseBillsService {
 					narration: `Expense bill ${number} (${bill.billNumber})`,
 					source: { type: 'expenseBill', id: bill.id, number },
 					idempotencyKey: `expenseBill:${bill.id}`,
+					stamp: choice.dayListed ? null : stamp,
+					about: { party: bill.supplierName },
 					lines: expenseBillPosting({ ...bill, taxOnSelfInvoice: !!bill.reverseChargeRule }),
 					// A-22: a lock holder posts a bill into a month closed for staff.
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
@@ -1110,6 +1112,8 @@ export class ExpenseBillsService {
 					)),
 					source: { type: 'paymentVoucher', id: voucherId, number },
 					idempotencyKey: `paymentVoucher:${voucherId}`,
+					stamp,
+					about: { party: bill.supplierName },
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 					// The late-document rule: the voucher keeps the day the money left; a shut month's entry is booked
 					// on the first open day the person accepted.
@@ -1180,7 +1184,8 @@ export class ExpenseBillsService {
 			return { bill: saved, voucher };
 		});
 		await this.log.append(by, 'paymentVoucher.issue', 'paymentVoucher', result.voucher.id, [], {
-			...stamped({ number: result.voucher.number, against: result.bill.number ?? result.bill.billNumber }, stamp),
+			number: result.voucher.number,
+			against: result.bill.number ?? result.bill.billNumber,
 			...overLimitFacts(result.voucher.cashOverLimit),
 		});
 		return result;
@@ -1244,6 +1249,8 @@ export class ExpenseBillsService {
 					}).map(({ narration: _n, ...line }) => line),
 					source: { type: 'expenseBillCreditNote', id: noteId, number: write.number },
 					idempotencyKey: `expenseBillCreditNote:${noteId}`,
+					stamp,
+					about: { party: bill.supplierName },
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 				},
 				context,
@@ -1272,7 +1279,7 @@ export class ExpenseBillsService {
 		});
 		const saved = await noting.catch(this.register.rethrow(null));
 		await this.log.append(by, 'expenseBill.creditNote', 'expenseBill', bill.id, [], {
-			...stamped({ number: write.number }, stamp),
+			number: write.number,
 			totalINR: totals.totalINR,
 		});
 		return saved;

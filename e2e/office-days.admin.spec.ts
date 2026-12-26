@@ -6,8 +6,8 @@ import { ADMIN, ADMIN_STATE } from './support';
 
 /**
  * The date rules (Part 9) on the shop's own plans and rules: a promotional gift card's last day, a season of one year,
- * a holiday in the payroll rules, a location's hours, and the year of a tax declaration. Each is picked on its screen,
- * changed by hand in the page, and sent by a script, which is refused by name.
+ * a holiday in the payroll rules, a location's hours and the year of a tax declaration. Each is
+ * picked on its screen, changed by hand in the page, and sent by a script, which is refused by name.
  */
 
 const run = Date.now().toString(36);

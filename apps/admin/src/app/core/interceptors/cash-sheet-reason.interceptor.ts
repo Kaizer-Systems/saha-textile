@@ -3,7 +3,7 @@ import { Injectable, inject } from '@angular/core';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { CASH_SHEET_REASON_HEADER } from '@saha-textile/contracts';
+import { CASH_SHEET_REASON_HEADER } from '@saha-textile/contracts/values';
 import { Observable, catchError, from, mergeMap, throwError } from 'rxjs';
 
 import { apiIssueParams, apiIssues, rupees, shortDate } from '@core/purchasing/purchasing-format';

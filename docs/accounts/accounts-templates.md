@@ -168,7 +168,7 @@ Each `RS-TDS` entry names its deductor classes and test (`tds`). A company's kin
 
 ### Chart and layout versions
 
-`CH-COMMON` is at version 14. Each version adds to the one before:
+`CH-COMMON` is at version 15. Each version adds to the one before:
 
 | Version | Adds                                                                                                                                                                                                                                                                                                             |
 | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -185,6 +185,7 @@ Each `RS-TDS` entry names its deductor classes and test (`tds`). A company's kin
 | 12      | Gift cards outstanding under current liabilities and Gift cards lapsed under indirect incomes                                                                                                                                                                                                                    |
 | 13      | the [government corrections](./government-corrections.md) ledgers: the group Prior-period items (Tax for earlier years, GST and TDS for earlier periods), Interest on taxes, Late fees on returns, Penalties and fines, Tax paid under protest, Tax refunds due, Tax demands payable and Interest on tax refunds |
 | 14      | Electricity, Telephone and internet, Repairs and maintenance, Audit fees and Interest on loans, under indirect expenses                                                                                                                                                                                          |
+| 15      | GST borne on late credit notes, under indirect expenses: the GST in a [commercial credit note](./returns-and-credit-notes.md#a-credit-note-after-the-gst-deadline)                                                                                                                                               |
 
 Version 6 of the four balance sheets adds the note of contingent liabilities under the layout's own title
 (`contingentNote`), and version 2 of `RP-NCE-PL` and `RP-LLP-PL` and version 3 of `RP-SCH3-PL` add the Prior-period

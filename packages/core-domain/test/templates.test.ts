@@ -1,6 +1,7 @@
 import type { AccountsTemplate, ChartTemplateContent } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
+import { CREDIT_NOTE_GST_BORNE } from '../src/invoicing/credit-note-rules';
 import { defaultChart } from '../src/ledger/chart';
 import {
 	entriesOn,
@@ -8,6 +9,7 @@ import {
 	latestVersion,
 	lockState,
 	mergeCharts,
+	publishProblems,
 	starterChanges,
 	unlockedFor,
 	versionOn,
@@ -161,6 +163,20 @@ describe('accounts templates (T2)', () => {
 		]);
 	});
 
+	it('gives every kind a ledger for each role the documents post to, the GST borne on late credit notes too', () => {
+		const templates = starterTemplates('2026-12-26T00:00:00.000Z');
+		const common = latestVersion(byKey(templates, 'CH-COMMON')).content as ChartTemplateContent;
+		expect(common.ledgers.find((l) => l.roles.includes(CREDIT_NOTE_GST_BORNE.role))).toMatchObject({
+			name: CREDIT_NOTE_GST_BORNE.name,
+			groupKey: CREDIT_NOTE_GST_BORNE.groupKey,
+		});
+		for (const template of templates.filter((t) => t.kind === 'chart')) {
+			const { content } = latestVersion(template);
+			const draft = { validFrom: '2027-01-01', source: '', notes: '', content, savedAt: '', savedBy: null };
+			expect(publishProblems({ ...template, draft }, templates), template.code).toEqual([]);
+		}
+	});
+
 	it('adds missing starter templates and newer starter versions, never over a person’s own versions', () => {
 		const at = '2026-11-25T00:00:00.000Z';
 		const starters = starterTemplates(at);
@@ -208,7 +224,7 @@ describe('accounts templates (T2)', () => {
 		]);
 		expect(
 			updates.map((u) => [u.template.code, u.template.versions.map((v) => v.version), u.expectedUpdatedAt]),
-		).toEqual([['CH-COMMON', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14], 'old']]);
+		).toEqual([['CH-COMMON', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], 'old']]);
 		expect(updates[0]?.template.updatedAt).toBe(at);
 	});
 
@@ -252,7 +268,7 @@ describe('what a kind opens (AT1)', () => {
 		};
 		const opens = whatOpens([...templates, report], 'proprietorship', '2026-11-24');
 		expect(opens.charts).toEqual([
-			{ code: 'CH-COMMON', name: 'Shared chart', version: 14 },
+			{ code: 'CH-COMMON', name: 'Shared chart', version: 15 },
 			{ code: 'CH-PROP', name: "Proprietor's capital and drawings", version: 3 },
 		]);
 		expect(opens.taxRules).toEqual([

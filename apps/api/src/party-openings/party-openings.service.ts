@@ -54,7 +54,6 @@ import { CashPayments, overLimitFacts } from '../cash/cash-payments';
 import { yearStartMonthOf } from '../common/company-year';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
-import { stamped } from '../date-rules/date-stamp';
 import { billPaidFacts, openingFacts } from '../date-rules/records-books';
 import { ADVANCES_TO_SUPPLIERS } from '../expense-bills/supplier-prepayments';
 import {
@@ -507,6 +506,8 @@ export class PartyOpeningsService implements OnModuleInit {
 					})),
 					source: { type: 'paymentVoucher', id: voucherId, number },
 					idempotencyKey: `paymentVoucher:${voucherId}`,
+					stamp,
+					about: { party: opening.partyName },
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 					...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
 				},
@@ -541,7 +542,8 @@ export class PartyOpeningsService implements OnModuleInit {
 			return { opening: await this.bills.pay(voucher, at, context), voucher };
 		});
 		await this.log.append(by, 'paymentVoucher.issue', 'paymentVoucher', result.voucher.id, [], {
-			...stamped({ number: result.voucher.number, against: opening.number }, stamp),
+			number: result.voucher.number,
+			against: opening.number,
 			...overLimitFacts(result.voucher.cashOverLimit),
 		});
 		return result;

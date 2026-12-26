@@ -57,6 +57,7 @@ import { GIFT_CARD_LEDGERS } from '../gift-cards/gift-card-rules';
 import { TRANSFER_LEDGERS } from '../locations/transfer-rules';
 import { MONEY_ON_ITS_WAY_GROUP } from '../payments/payment-methods';
 import { GOV_CORRECTION_CHART_LEDGERS, PRIOR_PERIOD_GROUP } from '../gov-corrections/gov-correction-rules';
+import { CREDIT_NOTE_GST_BORNE } from '../invoicing/credit-note-rules';
 import { dayBefore } from '../days/days';
 
 /** The five kinds in Settings › Company, with each one's own chart template code. */
@@ -135,6 +136,11 @@ export const SUPPLIER_ADVANCE_LEDGERS = [
  * fault or the courier's (₹600 on a £106, ₹10,000 order), our cost.
  */
 export const MARKUP_REFUND_LEDGERS = [added('paypal_markup_refunded', 'PayPal mark-up refunded', 'indirect_expenses')];
+
+/** CH-COMMON v15: the GST in a commercial credit note, which the shop gives back and still pays: its own cost. */
+const GST_BORNE_LEDGERS = [
+	added(CREDIT_NOTE_GST_BORNE.role, CREDIT_NOTE_GST_BORNE.name, CREDIT_NOTE_GST_BORNE.groupKey),
+];
 
 /** CH-PVT and CH-OPC v2: a company pays its directors (the reverse-charge list's director's services). */
 const COMPANY_LEDGERS = [added('directors_remuneration', "Directors' remuneration", 'indirect_expenses')];
@@ -326,6 +332,8 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 		'Adds Gift cards outstanding under current liabilities (money owed on gift cards sold, with no GST until a card is used) and Gift cards lapsed under indirect incomes (an unused lot on its last day), brief "Gift cards", 7 Dec 2026; to be confirmed by the CA (round 2 B4.1–B4.2, A1.8, A2.1–A2.2).';
 	const commonExpenses =
 		'Adds Electricity, Telephone and internet, Repairs and maintenance, Audit fees and Interest on loans under indirect expenses (24 Dec 2026); to be confirmed by the CA.';
+	const gstBorne =
+		'Adds GST borne on late credit notes under indirect expenses: the GST in a credit note made after its last day, given back to the buyer and still paid by the shop (26 Dec 2026); to be confirmed by the CA.';
 	const loanInterest =
 		"Adds the ledger for interest on loans from the owners' own people, beside those loans and apart from interest on capital (24 Dec 2026); to be confirmed by the CA.";
 	const withLedgers = (body: ChartTemplateContent, more: ChartTemplateContent['ledgers']): ChartTemplateContent => ({
@@ -545,6 +553,28 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				},
 				commonExpenses,
 				'2026-12-24',
+			),
+			version(
+				15,
+				{
+					...withLedgers(common, [
+						...RCM_EXPENSE_LEDGERS,
+						...CASH_LEDGERS,
+						...TRANSFER_LEDGERS,
+						...BANK_LEDGERS,
+						...CUSTOMER_WALLET_LEDGERS,
+						...DISPUTE_LEDGERS,
+						...SUPPLIER_ADVANCE_LEDGERS,
+						...MARKUP_REFUND_LEDGERS,
+						...GIFT_CARD_LEDGERS,
+						...GOV_CORRECTION_CHART_LEDGERS,
+						...COMMON_EXPENSE_LEDGERS,
+						...GST_BORNE_LEDGERS,
+					]),
+					groups: [...common.groups, PETTY_GROUP, MONEY_ON_ITS_WAY_GROUP, PRIOR_PERIOD_GROUP],
+				},
+				gstBorne,
+				'2026-12-26',
 			),
 		]),
 		...charts.map(({ kind, chart }) => {

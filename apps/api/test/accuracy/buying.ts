@@ -7,6 +7,7 @@ import {
 	type PurchaseWarning,
 } from '@saha-textile/contracts';
 
+import type { AuthenticatedPrincipal } from '../../src/auth/session.guard';
 import { PurchaseEntriesService } from '../../src/purchasing/purchase-entries.service';
 import { key, owner, service } from './boot';
 
@@ -31,7 +32,11 @@ export interface TypedBill {
 }
 
 /** Types a supplier's bill and checks its goods, as staff do on the purchase entry's page: ready to post. */
-export async function checkedBill(app: NestFastifyApplication, bill: TypedBill): Promise<PurchaseEntry> {
+export async function checkedBill(
+	app: NestFastifyApplication,
+	bill: TypedBill,
+	who: AuthenticatedPrincipal = owner,
+): Promise<PurchaseEntry> {
 	const entries = service(app, PurchaseEntriesService);
 	const write = {
 		supplierId: bill.supplierId,
@@ -41,7 +46,7 @@ export async function checkedBill(app: NestFastifyApplication, bill: TypedBill):
 		locationId: bill.locationId,
 		lines: bill.lines.map(({ good: _good, missing: _missing, ...line }) => ({ gstRatePct: 5, ...line })),
 	};
-	const typed = await entries.create(PurchaseEntryWrite.parse(write), owner);
+	const typed = await entries.create(PurchaseEntryWrite.parse(write), who);
 	// The total printed on the paper is what the lines come to.
 	const draft = await entries.update(
 		typed.id,
@@ -51,7 +56,7 @@ export async function checkedBill(app: NestFastifyApplication, bill: TypedBill):
 			printedTotalINR: typed.totals.totalINR,
 			version: typed.version,
 		}),
-		owner,
+		who,
 	);
 	return entries.checkGoods(
 		draft.id,
@@ -69,7 +74,7 @@ export async function checkedBill(app: NestFastifyApplication, bill: TypedBill):
 				};
 			}),
 		}),
-		owner,
+		who,
 	);
 }
 

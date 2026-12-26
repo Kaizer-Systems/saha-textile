@@ -151,7 +151,7 @@ export class GstSetOffService {
 		if (draft.status !== 'approved' && draft.status !== 'filed') throw refuse('gst_set_off_not_approved');
 		if (draft.setOffVoucherId || draft.challanVoucherId) throw refuse('gst_set_off_posted');
 		if (draft.version !== write.version) throw new ConflictException(accountsRefusal('gst_draft_changed'));
-		await checkDay(this.dates, 'gstSetOff.paidOn', write.paidOn, principal, {
+		const stamp = await checkDay(this.dates, 'gstSetOff.paidOn', write.paidOn, principal, {
 			record: taxPaidFacts(draft.month),
 			now,
 		});
@@ -204,6 +204,8 @@ export class GstSetOffService {
 							narration: `GST set-off, ${what} (s.49, rule 88A)`,
 							source: { type: 'gstSetOff', id: draft.id, number: null },
 							idempotencyKey: postingKey('gstSetOff', draft),
+							// One day was typed for both: the challan's line says it, or this one's when no cash is paid.
+							stamp: cashPaise ? null : stamp,
 							mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 							...late(),
 							lines: lines(journal),
@@ -220,6 +222,7 @@ export class GstSetOffService {
 							narration: `GST challan ${write.challan} (PMT-06), ${what}`,
 							source: { type: 'gstChallan', id: draft.id, number: write.challan },
 							idempotencyKey: postingKey('gstChallan', draft),
+							stamp,
 							mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 							...late(),
 							lines: [

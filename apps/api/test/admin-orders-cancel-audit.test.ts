@@ -54,7 +54,7 @@ const order = Order.parse({
 
 const harness = (withAudit = true) => {
 	let stored: Order = order;
-	const audit = { append: vi.fn(async (_entry: unknown) => {}) };
+	const audit = { append: vi.fn(async (_entry: unknown, _context?: unknown) => {}) };
 	const service = new AdminOrdersService(
 		{
 			findById: async () => stored,
@@ -110,6 +110,8 @@ describe('an order cancelled in the audit trail', () => {
 				totalINR: 6_000,
 			},
 		});
+		// In the cancel's own transaction: neither stands without the other.
+		expect(h.audit.append.mock.calls[0]?.[1]).toEqual({ tx: 1 });
 	});
 
 	it('records an empty note when none was given', async () => {

@@ -79,7 +79,10 @@ export class CashSheetPage {
 		queryKey: CASH_KEYS.choices,
 		queryFn: () => firstValueFrom(this.gateway.choices()),
 	}));
-	readonly difference = computed(() => this.sheet.data()?.sheet.differencePaise ?? 0);
+	/** What the count found short or over when the sheet was closed. */
+	readonly atClose = computed(() => this.sheet.data()?.sheet.differencePaise ?? 0);
+	/** What of it is still to settle, once late entries of the sheet's day have explained a part. */
+	readonly difference = computed(() => this.sheet.data()?.leftPaise ?? this.atClose());
 	readonly waiting = computed(() => this.sheet.data()?.sheet.status === 'difference');
 	/** Settling a difference asks the server for Manage cash; without it the sheet is read and Resolve is not offered. */
 	readonly maySettle = computed(() => this.auth.permissions().includes('cash.manage'));

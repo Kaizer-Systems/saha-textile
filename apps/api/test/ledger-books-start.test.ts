@@ -260,7 +260,7 @@ describe('an entry older than the books reversed on its own page (V-14)', () => 
 		const { service } = build(START, undefined, {
 			vouchers: [older({ lines })],
 			locks: [{ month: '2025-03', part: 'journal', state: 'locked', by: null }],
-			filings: [{ gstRegistrationId: 'reg_wb', returnType: 'GSTR-3B', month: '2025-04' }],
+			filings: [{ gstRegistrationId: 'reg_wb', returnType: 'GSTR-3B', month: '2025-04', months: [] }],
 		});
 		vi.spyOn(service, 'chart').mockResolvedValue({ ...CHART, ledgers: [...CHART.ledgers, input] });
 		await expect(service.reverseEntry('jv_old', write('2025-03-31'), administrator)).rejects.toMatchObject(

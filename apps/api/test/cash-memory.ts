@@ -11,6 +11,8 @@ import type {
 import {
 	payeeKey,
 	rolesOf,
+	settlementsOf,
+	suspenseEnded,
 	type CashPaid,
 	type CashReceived,
 	type CashRepository,
@@ -122,6 +124,13 @@ export class MemoryCash implements CashRepository {
 	async sheetOn(boxId: string, date: string) {
 		return [...this.sheets.values()].find((s) => s.boxId === boxId && s.date === date) ?? null;
 	}
+	async lastSheetOn(boxId: string, day: string) {
+		return (
+			[...this.sheets.values()]
+				.filter((s) => s.boxId === boxId && s.date <= day)
+				.sort((a, b) => b.date.localeCompare(a.date))[0] ?? null
+		);
+	}
 	async unsettled(boxId: string) {
 		return [...this.sheets.values()]
 			.filter((s) => s.boxId === boxId && s.status === 'difference')
@@ -155,12 +164,7 @@ export class MemoryCash implements CashRepository {
 		};
 	}
 	async suspenseDue(today: string) {
-		return [...this.sheets.values()].filter(
-			(s) =>
-				s.settlement?.how === 'excess_suspense' &&
-				(s.settlement.suspenseUntil ?? '9') <= today &&
-				!s.settlement.releaseVoucherId,
-		);
+		return [...this.sheets.values()].filter((s) => settlementsOf(s).some((one) => suspenseEnded(one, today)));
 	}
 	async unfinishedIn(month: string) {
 		return [...this.sheets.values()].filter(
@@ -333,6 +337,8 @@ export class MemoryLedger {
 	superAdmins = new Set<string>(['adm_owner']);
 	refuse: string | null = null;
 	saved: unknown[] = [];
+	/** When the next voucher is made. */
+	at = AT;
 
 	onPosted(listener: Listener) {
 		this.listeners.push(listener);
@@ -360,7 +366,8 @@ export class MemoryLedger {
 			date: string;
 			narration: string;
 			lines: readonly PostLine[];
-			source: { type: string; id: string; number?: string | null };
+			/** Null for a voucher typed by hand. */
+			source: { type: string; id: string; number?: string | null } | null;
 			idempotencyKey: string;
 			/** The document's own day, when the books took its entry on a later one. */
 			ownDate?: string;
@@ -392,13 +399,51 @@ export class MemoryLedger {
 			...(request.ownDate ? { ownDate: request.ownDate } : {}),
 			narration: request.narration,
 			lines,
-			source: { number: null, ...request.source },
+			source: request.source && { number: null, ...request.source },
+			idempotencyKey: request.idempotencyKey,
 			createdBy: by,
-			createdAt: AT,
+			createdAt: this.at,
 		} as unknown as JournalVoucher;
+		return this.keep(voucher, context);
+	}
+	private async keep(voucher: JournalVoucher, context: TransactionContext, undone?: JournalVoucher) {
 		this.vouchers.push(voucher);
-		for (const listener of this.listeners) await listener(voucher, context, undefined);
+		for (const listener of this.listeners) await listener(voucher, context, undone);
 		return voucher;
+	}
+	async getVoucher(id: string) {
+		return this.vouchers.find((voucher) => voucher.id === id) ?? null;
+	}
+	/** Turns a voucher round on a day, as the real one does. */
+	async reverse(id: string, date: string, by: string | null, more: Partial<JournalVoucher> = {}) {
+		const undone = this.vouchers.find((voucher) => voucher.id === id) as JournalVoucher;
+		const n = this.vouchers.length + 1;
+		const reversal: JournalVoucher = {
+			...undone,
+			id: `jv_${n}`,
+			number: `JV/26-27/${String(n).padStart(6, '0')}`,
+			date,
+			ownDate: undefined,
+			narration: `Undone: ${undone.narration}`,
+			lines: undone.lines.map((line) => ({
+				...line,
+				debitPaise: line.creditPaise,
+				creditPaise: line.debitPaise,
+			})),
+			reversalOfId: id,
+			createdBy: by,
+			createdAt: this.at,
+			...more,
+		};
+		undone.reversedById = reversal.id;
+		return this.keep(reversal, {} as TransactionContext);
+	}
+	/** A new version of a voucher: the reversal of the old one on its own day, then the version, told with it. */
+	async edit(id: string, change: Partial<Pick<JournalVoucher, 'date' | 'narration' | 'lines'>>, by: string | null) {
+		const old = this.vouchers.find((voucher) => voucher.id === id) as JournalVoucher;
+		const reversal = await this.reverse(id, old.date, by, { replaced: true, ownDate: old.ownDate });
+		const next = { ...old, ...change, id: `jv_${this.vouchers.length + 1}`, createdBy: by, createdAt: this.at };
+		return this.keep({ ...next, reversedById: null, ownDate: undefined }, {} as TransactionContext, reversal);
 	}
 	/** Debit less credit of a ledger over every voucher. */
 	balance(ledgerId: string) {

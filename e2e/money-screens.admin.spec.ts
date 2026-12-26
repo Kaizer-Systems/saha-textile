@@ -794,6 +794,120 @@ test.describe('Money screens', () => {
 		});
 	});
 
+	test('cash of a day whose sheet is closed: what doesn’t fit asks for a reason, and the sheet says what explained it', async ({
+		page,
+		behind,
+	}) => {
+		const { id: locationId } = await warehouse(api);
+		const [till, bankName] = [`Late till ${run}`, `Late bank ${run}`];
+		const boxId = await dayTill(api, locationId, till);
+		const { ledgerId: bankId } = await api.ok<Json & { ledgerId: string }>('POST', '/admin/accounts/banks', {
+			kind: 'current',
+			ifsc: 'HDFC0001234',
+			bankName: 'HDFC Bank',
+			holder: 'K.R. Marketing',
+			number: `5021${Date.now()}`.slice(0, 14),
+			shortName: bankName,
+			locationIds: [locationId],
+		});
+		const { boxes } = await api.ok<{ boxes: Json[] }>('GET', '/admin/cash/settings');
+		const tillId = boxes.find((box) => box['id'] === boxId)?.['ledgerId'];
+
+		// Yesterday ₹2,000 lay in the till, and three ₹500 notes were counted at its close: ₹500 is short.
+		const yesterday = indianDay(-1);
+		await api.ok('POST', '/admin/accounts/vouchers', {
+			kind: 'contra',
+			date: yesterday,
+			narration: 'Taken out for the till',
+			idempotencyKey: `e2e-late-till-${run}`,
+			lines: [
+				{ ledgerId: tillId, locationId, debitPaise: 200_000, creditPaise: 0, narration: '' },
+				{ ledgerId: bankId, locationId, debitPaise: 0, creditPaise: 200_000, narration: '' },
+			],
+		});
+		const { sheet } = await api.ok<{ sheet: { id: string } }>('POST', '/admin/cash/sheets', {
+			boxId,
+			count: counted(4),
+		});
+		await api.ok('POST', `/admin/cash/sheets/${sheet.id}/count`, counted(3));
+		await api.ok('POST', `/admin/cash/sheets/${sheet.id}/count`, counted(3));
+		await api.ok('POST', `/admin/cash/sheets/${sheet.id}/submit-difference`, { confirm: true });
+		// The API opens a sheet for today only: this one is moved to the day it stands for.
+		await withDatabase((db) =>
+			db.collection('cashSheets').updateOne(
+				{ _id: sheet.id as never },
+				{
+					$set: {
+						date: yesterday,
+						openedAt: `${yesterday}T05:00:00.000Z`,
+						closedAt: `${yesterday}T15:00:00.000Z`,
+					},
+				},
+			),
+		);
+
+		const pick = async (field: Locator, name: string) => {
+			const option = field.locator('option', { hasText: name });
+			await expect(option).toHaveCount(1);
+			await field.selectOption(String(await option.getAttribute('value')));
+		};
+		const moved = async (from: string, to: string, amount: string, why: string) => {
+			await page.goto(`${ADMIN}/accounts/vouchers/new`);
+			await page.locator('#voucher_kind_contra').click();
+			await pick(page.locator('#contra_from'), from);
+			await pick(page.locator('#contra_to'), to);
+			await pickDay(page, page.locator('#voucher_date'), yesterday);
+			await page.locator('#contra_amount').fill(amount);
+			await page.locator('#contra_narration').fill(why);
+			await page.locator('#voucher_post').click();
+		};
+		const day = dayInWords(yesterday).replace(/^\w+, /, '');
+		const sent = page.waitForRequest(
+			(request) => request.method() === 'POST' && request.url().endsWith('/admin/accounts/vouchers'),
+		);
+
+		// ₹1,200 paid into the bank that day was forgotten: more than was short, so it is asked about.
+		await moved(till, bankName, '1200', 'Paid into the bank by the owner');
+		const asked = page.locator('.modal-content');
+		await expect(asked).toContainText(
+			`The cash sheet of ${day} closed ₹500 short. With this payment of ₹1,200 it would be ₹700 over.`,
+		);
+		await readsRight(page);
+		// Without a reason nothing is entered, by the page or by a script that sends the same.
+		await asked.getByRole('button', { name: 'Cancel' }).click();
+		await expect(page.locator('body')).toContainText(
+			`Not entered. The cash sheet of ${day} is closed, and this payment doesn't fit it.`,
+		);
+		const scripted = await api.try('POST', '/admin/accounts/vouchers', (await sent).postDataJSON());
+		expect([scripted.status, JSON.stringify(scripted.body)]).toEqual([
+			409,
+			expect.stringContaining('cash_sheet_shut'),
+		]);
+		await page.locator('#voucher_post').click();
+		await giveReason(page, 'The bank’s slip was in the drawer');
+		await expect(page).toHaveURL(/\/accounts\/vouchers\/(?!new)[^/]+$/);
+
+		await page.goto(`${ADMIN}/cash/sheets/${sheet.id}`);
+		await expect(page.locator('#cash_left')).toContainText('Over ₹700');
+		await expect(page.locator('#cash_difference_value')).toContainText('Short ₹500');
+		await expect(page.locator('#cash_explained')).toContainText('Paid into the bank by the owner');
+		await expect(page.locator('#cash_explained')).toContainText('The bank’s slip was in the drawer');
+		await expect(page.locator('#cash_sheet_rows')).toContainText('after the sheet was closed');
+		await readsRight(page);
+
+		// The ₹700 that had come from the bank is found too: it fits, so nothing is asked, and nothing is left.
+		await moved(bankName, till, '700', 'Change brought from the bank');
+		await expect(page).toHaveURL(/\/accounts\/vouchers\/(?!new)[^/]+$/);
+		await page.goto(`${ADMIN}/cash/sheets/${sheet.id}`);
+		await expect(page.locator('#cash_left')).toContainText('Nothing');
+		await expect(page.locator('#cash_explained')).toContainText('Change brought from the bank');
+		await readsRight(page);
+		expect(behind).toEqual({
+			errors: [],
+			refused: ['409 POST /admin/accounts/vouchers', '409 POST /admin/accounts/vouchers'],
+		});
+	});
+
 	test('a counter bill keeps its buyer’s phone: refused when it can’t be read, found by it, returned from its page', async ({
 		page,
 		behind,

@@ -829,6 +829,8 @@ const BOOKS_NAMED = {
 	payment_needs_a_bank_ledger: 'books_payment_needs_a_bank_ledger',
 	payment_choose_bank_ledger: 'books_payment_choose_bank_ledger',
 	cash_box_below_zero: 'cash_problem_cash_box_below_zero',
+	cash_sheet_shut: 'books_cash_sheet_shut_out',
+	cash_sheet_shut_ask: 'books_cash_sheet_shut_ask_out',
 	number_already_issued: 'doc_numbering_err_number_already_issued',
 	number_year_unknown: 'doc_numbering_err_number_year_unknown',
 	numbering_settings_unreadable: 'doc_numbering_err_numbering_settings_unreadable',

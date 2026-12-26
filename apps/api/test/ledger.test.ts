@@ -783,7 +783,7 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 					},
 				],
 			});
-			gst.filings.push({ gstRegistrationId: 'reg_wb', returnType: 'GSTR-3B', month: '2027-03' });
+			gst.filings.push({ gstRegistrationId: 'reg_wb', returnType: 'GSTR-3B', month: '2027-03', months: [] });
 			const bill = (late?: { bookOn: string }) =>
 				service.post(
 					{

@@ -16,6 +16,7 @@ import {
 	type AccountStatementQuery,
 	type BankLine,
 	type BookPart,
+	type CashBox,
 	type ChartOfAccounts,
 	type DateStamp,
 	type DocumentLock,
@@ -287,7 +288,7 @@ export class LedgerService {
 		/** Cash sheets a month lock waits for (T2, accounts brief O); last so older callers keep working. */
 		@Optional()
 		@Inject(CASH_REPOSITORY)
-		private readonly cash: Pick<CashRepository, 'unfinishedIn' | 'boxes' | 'sheetOn'> | null = null,
+		private readonly cash: Pick<CashRepository, 'unfinishedIn' | 'boxes' | 'sheetOn' | 'lastSheetOn'> | null = null,
 		/** Transfers still on the way a month lock waits for (T2, accounts brief N). */
 		@Optional()
 		@Inject(TRANSFER_REPOSITORY)
@@ -1173,13 +1174,27 @@ export class LedgerService {
 	 * today's cash sheet. True when the edit changes the cash a box moved on such a day.
 	 */
 	private async cashSheetClosed(previous: JournalVoucher, lines: readonly JournalLine[]): Promise<boolean> {
-		for (const box of (await this.cash?.boxes()) ?? []) {
-			if (!previous.lines.some((line) => line.ledgerId === box.ledgerId)) continue;
-			if (netOn(previous.lines, box.ledgerId) === netOn(lines, box.ledgerId)) continue;
-			const sheet = await this.cash?.sheetOn(box.id, previous.date);
-			if (sheet && sheet.status !== 'open') return true;
+		const held = await this.boxesHolding(previous);
+		return held.some((box) => netOn(previous.lines, box.ledgerId) !== netOn(lines, box.ledgerId));
+	}
+
+	/**
+	 * The cash boxes whose closed cash sheet holds an entry where it stands: its day was counted with it. One made after
+	 * its day's sheet was closed was not counted, it only explains what the count found (developer, 26 Dec 2026), so it
+	 * can be undone or edited, and the sheet follows (`LateCashEntries`).
+	 */
+	private async boxesHolding(voucher: JournalVoucher): Promise<CashBox[]> {
+		const { cash } = this;
+		if (!cash) return [];
+		const holding: CashBox[] = [];
+		for (const box of await cash.boxes()) {
+			if (!voucher.lines.some((line) => line.ledgerId === box.ledgerId)) continue;
+			const counted = await cash.lastSheetOn(box.id, voucher.ownDate ?? voucher.date);
+			if (counted?.explained?.some((row) => row.voucherId === voucher.id)) continue;
+			const sheet = await cash.sheetOn(box.id, voucher.date);
+			if (sheet && sheet.status !== 'open') holding.push(box);
 		}
-		return false;
+		return holding;
 	}
 
 	/**
@@ -1567,17 +1582,12 @@ export class LedgerService {
 		const numbers: string[] = [];
 		let bankMatched = false;
 		let cashSheetClosed = false;
-		const boxes = (await this.cash?.boxes()) ?? [];
 		for (const id of ids) {
 			const voucher = await this.books.getVoucher(id);
 			if (!voucher) continue;
 			numbers.push(voucher.number);
 			if (((await this.bankLines?.linesHolding(id)) ?? []).length) bankMatched = true;
-			for (const box of boxes) {
-				if (!voucher.lines.some((line) => line.ledgerId === box.ledgerId)) continue;
-				const sheet = await this.cash?.sheetOn(box.id, voucher.date);
-				if (sheet && sheet.status !== 'open') cashSheetClosed = true;
-			}
+			if ((await this.boxesHolding(voucher)).length) cashSheetClosed = true;
 		}
 		return { numbers, bankMatched, cashSheetClosed };
 	}

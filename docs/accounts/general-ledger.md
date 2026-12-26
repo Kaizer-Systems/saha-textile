@@ -59,7 +59,7 @@ Every voucher is numbered from the journal series (`JV/26-27/000001`) when it is
 - An entry a document posted is changed through its document (`voucher_posted_by_document`); a reversal, an opening entry or a document posting is never edited (`voucher_not_editable`); an entry already reversed can't be edited (`voucher_problem:already_reversed`).
 - Two people: the form takes the document lock (`journalVoucher`), and a save made on a version someone has since replaced is refused with `voucher_changed` (409, "reload"), also when two saves meet in the store. The same save sent again returns the version it made.
 - A bank line matched to the version is kept and pointed at the new version when the new version moves the same money on that bank's ledger; otherwise it goes back to Not matched with a note naming the entry. Both happen in the edit's transaction, after any reversal listener.
-- A change to the cash a box moved on a cash sheet day already closed is refused (`cash_sheet_closed`); the correction goes into today's cash sheet. The edit's own cash lines land in the box's open sheet, as every voucher's do.
+- A change to the cash a box moved on a cash sheet day already closed is refused (`cash_sheet_closed`); the correction goes into today's cash sheet. The edit's own cash lines land in the box's open sheet, as every voucher's do. An entry made after its day's sheet was closed was not counted with it, so it can be edited, and the sheet follows ([Cash](./cash.md#cash-entered-after-its-days-sheet-was-closed)).
 - Undoing an edit is another version. Nothing is deleted.
 
 **Tax lines on an edit.** An entry's tax lines (CGST and SGST, or IGST, input or output) stay on Edit and are never typed: the form shows them with their ledger names, read-only, and works out their figures as the charge line, the bank line's total or the date changes. The API works them out the same way (`editTaxLines` and `checkEditTax` in `packages/core-domain/src/ledger/edit-tax-lines.ts`, called from `LedgerService.edit`) and refuses any other figure (`voucher_problem:tax_lines_differ`). The rules:
@@ -330,7 +330,7 @@ Every undo runs through `LedgerService.reverseByKey`: a reversal linked to the e
 | ------------------------ | --------------------------------------------------------------------------------------------------- |
 | `undo_in_future`         | The undo is dated after today, other than the entry's own day when that is later                    |
 | `undo_bank_matched`      | An accepted bank statement line is matched to the entry: unmatch the line first                     |
-| `undo_cash_sheet_closed` | The entry moved a cash box on a day whose cash sheet is closed                                      |
+| `undo_cash_sheet_closed` | The entry moved a cash box on a day whose cash sheet is closed, and was counted with it             |
 | `undo_gst_filed`         | The entry carries GST lines of a month whose return is filed. The next document corrects it instead |
 
 A document posted again after its undo carries a run number in its keys (`postingRun` on a GST return's draft, `matchRun` on a fee invoice, `postRun` on a payroll run), so it is a new entry that still posts once. The undos of 24 December 2026:

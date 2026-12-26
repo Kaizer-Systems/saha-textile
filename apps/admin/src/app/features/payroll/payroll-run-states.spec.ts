@@ -166,11 +166,12 @@ describe('the payroll run’s States (ST1)', () => {
 		expect(el(one.fixture, '#run_schemes_off')?.textContent).toContain('payroll_schemes_off_one');
 	});
 
-	it('has no warning for an empty list, and spans the new column when there are no rows', async () => {
+	it('has no warning for an empty list, and says under the table when there are no rows', async () => {
 		const { fixture } = await opened(run({ rows: [], statesMissing: [], schemesOff: [] }));
 		expect(el(fixture, '#run_states_missing')).toBeNull();
 		expect(el(fixture, '#run_schemes_off')).toBeNull();
-		expect(el(fixture, 'tbody td[colspan]')?.getAttribute('colspan')).toBe('14');
+		expect(el(fixture, 'tbody tr')).toBeNull();
+		expect(el(fixture, '.table-responsive + p')?.textContent).toContain('payroll_run_none');
 		expect(el<HTMLButtonElement>(fixture, '#run_approve')?.disabled).toBe(true);
 	});
 });

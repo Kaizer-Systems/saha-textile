@@ -131,7 +131,7 @@ async function increments(options: Options = {}) {
 			{ provide: NotificationService, useValue: notifier },
 			{
 				provide: AuthStore,
-				useValue: { permissions: signal(options.permissions ?? ['accounts.index', 'accounts.edit']) },
+				useValue: { permissions: signal(options.permissions ?? ['payroll.index', 'payroll.edit']) },
 			},
 			{
 				provide: NgbModal,
@@ -477,7 +477,7 @@ describe('Payroll › Increments (SR3)', () => {
 	});
 
 	it('offers no Accept or plan saving to someone who may not edit', async () => {
-		const { find } = await increments({ permissions: ['accounts.index'] });
+		const { find } = await increments({ permissions: ['payroll.index'] });
 		expect([find('#inc_accept'), find('#inc_plan_save')]).toEqual([null, null]);
 	});
 

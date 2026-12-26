@@ -74,7 +74,7 @@ async function opened() {
 			{ provide: PayrollGateway, useValue: calls },
 			dayLimits('2026-12-20').provider,
 			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
-			{ provide: AuthStore, useValue: { permissions: signal(['accounts.index', 'accounts.post']) } },
+			{ provide: AuthStore, useValue: { permissions: signal(['payroll.index', 'payroll.post']) } },
 			{
 				provide: NgbModal,
 				useValue: {

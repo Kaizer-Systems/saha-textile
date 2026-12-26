@@ -4,7 +4,7 @@ wide: true
 description: The project's own words in one place, each with a short meaning and the page that explains it - the words of the catalogue, orders, the books, payroll, stock, locations, media, messages, the platform, its deployment and the Release Console.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: glossary words terms meaning definition stock-out note money receipt receipt voucher refund voucher place mark works here can only look rule set kind of business register of issued numbers payroll run payslip CTC arrears attendance lock shift PF ESI professional tax Fleet server agent frame device check tools server Mac helper rotation lease start-up task change signal layout copy set free item look swatch cut image profile version fill voucher ledger clearing held money kept stock wave part edge outbox send key
 source_of_truth:
     - AGENTS.md

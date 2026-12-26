@@ -3,7 +3,7 @@ title: Any number of copies
 description: The guard rails that keep code right with any number of copies of each part, on one server or many.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - scripts/check-single-copy.mjs
     - scripts/single-copy-allowlist.json
@@ -117,7 +117,9 @@ code adds its line there. Two tests check the list:
 
 - `test/once-per.unit.test.ts` finds each rule among the schemas' declared indexes and the guarded ones;
 - `test/once-per-indexes.persistence.test.ts` runs the release's index steps on an empty test database
-  (`RUN_DB_IT=1`) and finds each index built.
+  (`RUN_DB_IT=1`) and finds each index built;
+- `test/lookups-use-their-index.persistence.test.ts` checks that a lookup by such a key reads one row. The partial
+  filter of a new key is `IS_TEXT`, never `$type` ([why](../database/current-adapter-map.md#partial-indexes-and-the-lookups-they-answer)).
 
 A rule keyed by `_id`, such as a job lease per job name, is unique by nature and needs no line.
 

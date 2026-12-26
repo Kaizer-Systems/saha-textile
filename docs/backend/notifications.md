@@ -4,7 +4,7 @@ wide: true
 description: How the system sends email and SMS through NotificationPort - the MSG91 adapter and its stand-ins, what a send checks in order, the switches by channel and by message, one template row per message and channel, consent and hours for offers, the outbox and send-once keys, delivery reports, short links and held offer SMS.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: notifications NotificationPort MSG91 email SMS WhatsApp template DLT sender SAHAT outbox messageOutbox idempotency key send once claim kill switch plan limit communications switch group consent marketing offer promotional hours held SMS short link attachment console provider sandbox delivery report webhook undelivered MSG91_RECEIPT_TOKEN
 source_of_truth:
     - packages/core-domain/src/ports/notification.port.ts

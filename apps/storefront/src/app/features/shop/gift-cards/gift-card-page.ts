@@ -129,6 +129,11 @@ export class GiftCardPage {
 	readonly day = signal('');
 	readonly time = signal('08:00');
 	readonly today = todayInIndia();
+	/** The last day a card can be set to go, as the server's own rule has it. */
+	readonly lastDay = computed(() => {
+		const until = this.page()?.sendUntil;
+		return until ? todayInIndia(new Date(until)) : '';
+	});
 
 	readonly busy = signal(false);
 	/** Set once the shopper tried to add, so the fields say what they still need. */
@@ -219,8 +224,13 @@ export class GiftCardPage {
 			if (mobileProblem) out['mobile'] = this.transloco.translate(mobileProblem);
 			if (this.when() === 'date') {
 				const at = sendAtOf(this.day(), this.time());
+				const last = this.lastDay();
 				if (!at) out['when'] = this.transloco.translate('gc_when_needed');
 				else if (Date.parse(at) <= Date.now()) out['when'] = this.transloco.translate('gc_when_past');
+				else if (last && this.day() > last)
+					out['when'] = this.transloco.translate('gc_when_late', {
+						last: shortDay(last, this.locale, true),
+					});
 			}
 		}
 		if (!this.design()) out['design'] = this.transloco.translate('gc_no_designs');

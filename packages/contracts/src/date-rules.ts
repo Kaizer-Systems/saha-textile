@@ -188,6 +188,8 @@ export const ORDER_PAPER_DATE_FIELDS = [
 ] as const;
 /** Stock moved between locations: when it is needed, and what the carrier paid for pieces lost on the way. */
 export const TRANSFER_DATE_FIELDS = ['transfer.neededBy', 'transfer.claimReceivedOn'] as const;
+/** A gift card set to go at a moment of its buyer's choosing, picked in the shop. */
+export const GIFT_CARD_DATE_FIELDS = ['giftCard.sendAt'] as const;
 export const DATE_FIELD_IDS = [
 	...ORDER_DATE_FIELDS,
 	...SALE_EVENT_DATE_FIELDS,
@@ -197,6 +199,7 @@ export const DATE_FIELD_IDS = [
 	...PAYROLL_MONEY_DATE_FIELDS,
 	...ORDER_PAPER_DATE_FIELDS,
 	...TRANSFER_DATE_FIELDS,
+	...GIFT_CARD_DATE_FIELDS,
 ] as const;
 export const DateFieldId = z.enum(DATE_FIELD_IDS);
 export type DateFieldId = z.infer<typeof DateFieldId>;

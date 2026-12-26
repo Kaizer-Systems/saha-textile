@@ -5,6 +5,7 @@ import type { DateRecordFacts } from '@saha-textile/core-domain';
 import type { PlaceKind } from '../locations/place.decorator';
 import { BooksDateRecords } from './records-books';
 import { BusinessDateRecords } from './records-business';
+import { GiftCardDateRecords } from './records-gift-cards';
 import { MoneyDateRecords } from './records-money';
 import { OrderPaperDateRecords } from './records-order-papers';
 import { OrderDateRecords } from './records-orders';
@@ -45,6 +46,7 @@ export class DateRecords {
 		@Inject(PayrollDateRecords) payroll: Pick<PayrollDateRecords, 'readers'>,
 		@Inject(OrderPaperDateRecords) papers: Pick<OrderPaperDateRecords, 'readers'>,
 		@Inject(TransferDateRecords) transfers: Pick<TransferDateRecords, 'readers'>,
+		@Inject(GiftCardDateRecords) giftCards: Pick<GiftCardDateRecords, 'readers'>,
 	) {
 		this.byField = {
 			...orders.readers,
@@ -55,6 +57,7 @@ export class DateRecords {
 			...payroll.readers,
 			...papers.readers,
 			...transfers.readers,
+			...giftCards.readers,
 		};
 	}
 

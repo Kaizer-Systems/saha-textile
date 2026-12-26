@@ -39,6 +39,7 @@ const PAGE: ShopGiftCardPage = {
 	maxINR: 50_000,
 	validityMonths: 12,
 	validUntil: '2027-12-07',
+	sendUntil: '2027-12-07T18:29:59.999Z',
 	buyerRefundDays: 7,
 	occasions: [
 		{
@@ -114,6 +115,7 @@ describe('the gift card page (brief S1)', () => {
 		expect(page.amountProblem()).toBeNull();
 		expect(page.amountWords()).toBe('');
 		expect(page.validUntil()).toBe('');
+		expect(page.lastDay()).toBe('');
 		expect(page.designHint()).toBe('');
 		expect(page.occasion()).toBeNull();
 		expect(page.occasionId()).toBeNull();
@@ -209,6 +211,13 @@ describe('the gift card page (brief S1)', () => {
 		page.time.set('');
 		expect(page.problems()['when']).toBe('gc_when_needed');
 		page.time.set('08:00');
+		// 2062 typed for 2026: past the last day the server takes, whose box says so before anything is sent.
+		expect(page.lastDay()).toBe('2027-12-07');
+		page.day.set('2062-12-20');
+		expect(page.problems()['when']).toBe('gc_when_late(7 Dec 2027)');
+		expect(page.choice()).toBeNull();
+		page.day.set('2027-12-07');
+		expect(page.problems()).toEqual({});
 		page.day.set('2026-12-20');
 		page.pickWhen('date');
 		expect(page.day()).toBe('2026-12-20');

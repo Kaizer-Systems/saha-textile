@@ -980,6 +980,7 @@ describe('fields, names and settings', () => {
 		expect(dateRefusalCode('order.shippedOn', 'past_role_limit')).toBe('date_past_role_limit');
 		expect(dateRefusalCode('order.deliveredOn', 'before_event')).toBe('delivered_before_shipped');
 		expect(dateRefusalCode('saleEvent.startsAt', 'before_now')).toBe('date_before_now');
+		expect(dateRefusalCode('giftCard.sendAt', 'before_now')).toBe('gift_card_send_time_past');
 		for (const id of ['purchasePayment.paidOn', 'supplierAdvance.paidOn', 'tdsChallan.paidOn'] as const)
 			expect(dateRefusalCode(id, 'after_today')).toBe('paid_in_future');
 		expect(dateRefusalCode('gstSetOff.paidOn', 'after_today')).toBe('date_after_today');

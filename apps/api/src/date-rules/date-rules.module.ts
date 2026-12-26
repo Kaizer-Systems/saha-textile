@@ -15,6 +15,7 @@ import { DateRulesSettingsService } from './date-rules-settings.service';
 import { DateRulesService } from './date-rules.service';
 import { BooksDateRecords } from './records-books';
 import { BusinessDateRecords } from './records-business';
+import { GiftCardDateRecords } from './records-gift-cards';
 import { MoneyDateRecords } from './records-money';
 import { OrderPaperDateRecords } from './records-order-papers';
 import { OrderDateRecords } from './records-orders';
@@ -46,6 +47,7 @@ import { TransferDateRecords } from './records-transfers';
 		{ provide: PAYROLL_ADVANCE_REPOSITORY, useClass: MongoPayrollAdvanceRepository },
 		OrderPaperDateRecords,
 		TransferDateRecords,
+		GiftCardDateRecords,
 	],
 	exports: [DateRulesService],
 })

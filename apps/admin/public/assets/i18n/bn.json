@@ -19478,6 +19478,7 @@
 	"date_field_edocs_eInvoiceEnabledFrom": "ই-ইনভয়েস চালুর তারিখ",
 	"date_field_transfer_neededBy": "কবের মধ্যে লাগবে",
 	"date_field_transfer_claimReceivedOn": "পাওয়ার তারিখ",
+	"date_field_giftCard_sendAt": "যাওয়ার সময়",
 	"date_event_order": "অর্ডারের দিন",
 	"date_event_shipped": "পাঠানোর দিন",
 	"date_event_delivered": "ডেলিভারির দিন",

@@ -27,6 +27,7 @@ import { DateRulesService } from '../src/date-rules/date-rules.service';
 import { stamped } from '../src/date-rules/date-stamp';
 import { BooksDateRecords } from '../src/date-rules/records-books';
 import { BusinessDateRecords } from '../src/date-rules/records-business';
+import { GiftCardDateRecords } from '../src/date-rules/records-gift-cards';
 import { MoneyDateRecords } from '../src/date-rules/records-money';
 import { OrderPaperDateRecords } from '../src/date-rules/records-order-papers';
 import { deliveredOnFacts, OrderDateRecords, shippedOnFacts } from '../src/date-rules/records-orders';
@@ -206,6 +207,7 @@ function setup(
 			{ get: async (id) => (NOTES.find((note) => note.id === id) ?? null) as never },
 		),
 		new TransferDateRecords({ get: async (id) => (TRANSFERS[id] ?? null) as never }),
+		new GiftCardDateRecords(),
 	);
 	const locate = vi.fn(async (id: string) => (id === ORDER.id ? ['loc_k'] : undefined));
 	const holders = over.holders ?? {};
@@ -436,6 +438,15 @@ describe('the read a calendar makes when it opens', () => {
 				NotFoundException,
 			);
 		await expect(ask({ field: 'payroll.paidOn', record: '2026-04' })).rejects.toBeInstanceOf(ForbiddenException);
+	});
+
+	it('gives a gift card’s moment to whoever may read the cards: still ahead, up to the furthest plan', async () => {
+		const moment = { field: 'giftCard.sendAt' } as const;
+		const reader = await ask(moment, everywhere, person('customer.index'));
+		// Never a moment that was "now" a while ago: a card to go at once has no moment at all.
+		expect(reader.first).toEqual({ on: NOW.toISOString(), why: 'before_now' });
+		expect(reader.last?.why).toBe('beyond_horizon');
+		await expect(ask(moment)).rejects.toBeInstanceOf(ForbiddenException);
 	});
 
 	it('answers nobody without a right to the field’s own screen', async () => {

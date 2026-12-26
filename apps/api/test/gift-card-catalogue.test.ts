@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { GiftCardCatalogueService } from '../src/gift-cards/gift-card-catalogue.service';
 import { GiftCardCodes } from '../src/gift-cards/gift-card-codes';
+import { dateRulesCopy } from './date-rules-copy';
 import { CODE_CONFIG } from './gift-card-store';
 
 /** The gift card product: settings, occasions and their designs, the shop's page, a card in the bag. */
@@ -72,7 +73,9 @@ async function setup() {
 	// The address book's mobile lengths: the United Kingdom's numbers have 10 digits; +999 is unknown to the data.
 	const geo = { mobileLengths: vi.fn(async (code: string) => (code === '44' ? [10] : null)) };
 	const refuseMobile = vi.fn(async () => undefined);
-	const service = new GiftCardCatalogueService(store, currency as never, geo, { refuseMobile });
+	const planning = { now: {} as { horizonMonths?: number } };
+	const dates = dateRulesCopy(planning);
+	const service = new GiftCardCatalogueService(store, currency as never, geo, { refuseMobile }, dates);
 	const puja = await service.addOccasion(
 		{
 			name: { en: 'Durga Puja', bn: 'দুর্গাপূজা' },
@@ -100,6 +103,7 @@ async function setup() {
 	);
 	await service.saveDesign({ ...bare, art: { ...art, version: 1 } });
 	return {
+		planning,
 		store,
 		currency,
 		geo,
@@ -200,7 +204,12 @@ describe('the shop’s gift card page', () => {
 		const { service, plain, dhunuchi } = await setup();
 		await service.addDesign({ occasionId: plain.id, name: {}, textTone: 'light', wordsSide: 'left', live: true });
 		const page = await service.shopPage('bn', NOW);
-		expect(page).toMatchObject({ onSale: true, validUntil: '2027-10-01', buyerRefundDays: 7 });
+		expect(page).toMatchObject({
+			onSale: true,
+			validUntil: '2027-10-01',
+			sendUntil: '2027-10-01T18:29:59.999Z',
+			buyerRefundDays: 7,
+		});
 		expect(page.occasions.map((o) => [o.name, o.inSeason, o.designs.map((d) => d.name)])).toEqual([
 			['দুর্গাপূজা', true, ['ধুনুচি']],
 			['Plain', false, ['']],
@@ -229,6 +238,41 @@ describe('a gift card in the bag', () => {
 				.recipientMobile,
 		).toBeNull();
 		expect((await service.price(choice({ designId: bare.id }), 'en', NOW)).view.designName).toBe('Plain');
+	});
+
+	it('goes from now to the last day plans go to, in India, and to no other moment', async () => {
+		const { service, dhunuchi, planning } = await setup();
+		const at = async (sendAt: string) =>
+			service.price(choice({ designId: dhunuchi.id, sendAt }), 'en', NOW).then(
+				({ view }) => view.sendAt,
+				(error: { response: { issues: Record<string, unknown>[] } }) => error.response.issues[0],
+			);
+		// 1 October 2026, 10:30 in India, and a planning horizon of 12 months: until 1 October 2027 is over there.
+		expect(await at('2026-10-01T05:01:00.000Z')).toBe('2026-10-01T05:01:00.000Z');
+		expect(await at('2027-10-01T18:29:00.000Z')).toBe('2027-10-01T18:29:00.000Z');
+		const beyond = (sent: string, last: string) => ({
+			code: 'date_beyond_horizon',
+			path: 'sendAt',
+			params: expect.objectContaining({ field: 'giftCard.sendAt', sent, last }),
+		});
+		// One minute into the next day, and the year typed wrong: 2062 for 2026.
+		for (const sent of ['2027-10-01T18:30:00.000Z', '2062-12-26T02:30:00.000Z'])
+			expect(await at(sent)).toMatchObject(beyond(sent, '2027-10-01T18:29:59.999Z'));
+		expect(await at('2026-10-01T04:59:00.000Z')).toMatchObject({
+			code: 'gift_card_send_time_past',
+			path: 'sendAt',
+			params: expect.objectContaining({ why: 'before_now' }),
+		});
+		// The company's own number, read each time: a shorter horizon counts at once, on the page as in the bag.
+		planning.now = { horizonMonths: 6 };
+		expect(await at('2027-04-02T02:30:00.000Z')).toMatchObject(
+			beyond('2027-04-02T02:30:00.000Z', '2027-04-01T18:29:59.999Z'),
+		);
+		expect((await service.shopPage('en', NOW)).sendUntil).toBe('2027-04-01T18:29:59.999Z');
+		// The checkout asks again.
+		await expect(
+			service.orderCard('line_1', choice({ designId: dhunuchi.id, sendAt: '2062-12-26T02:30:00.000Z' })),
+		).rejects.toMatchObject(refusal('date_beyond_horizon'));
 	});
 
 	it('refuses a moment gone, cards off sale, a design not on show, and amounts not offered', async () => {

@@ -253,6 +253,19 @@ const TRANSFER_FIELDS = {
 	'transfer.claimReceivedOn': { ...BOOKS_MONEY, part: 'stock' },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
+/**
+ * A gift card set to go at a moment: a plan of its buyer, still ahead when it is taken. The refusal keeps the name a past
+ * one had, which the shop puts into words.
+ */
+const GIFT_CARD_FIELDS = {
+	'giftCard.sendAt': {
+		meaning: 'plan',
+		grain: 'moment',
+		ends: true,
+		codes: { before_now: 'gift_card_send_time_past' },
+	},
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
 /** Every date field and its rule. A field id with no rule here does not compile. */
 export const DATE_FIELDS = {
 	...ORDER_FIELDS,
@@ -263,6 +276,7 @@ export const DATE_FIELDS = {
 	...PAYROLL_MONEY_FIELDS,
 	...ORDER_PAPER_FIELDS,
 	...TRANSFER_FIELDS,
+	...GIFT_CARD_FIELDS,
 } as const satisfies Record<DateFieldId, DateField>;
 
 /** What a box has to know of its field before it asks for the limits: its grain, and whether it ends a range. */

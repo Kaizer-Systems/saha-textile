@@ -6,6 +6,7 @@ import { DateRecords } from '../src/date-rules/date-records';
 import { DateRulesService } from '../src/date-rules/date-rules.service';
 import { BooksDateRecords } from '../src/date-rules/records-books';
 import { BusinessDateRecords } from '../src/date-rules/records-business';
+import { GiftCardDateRecords } from '../src/date-rules/records-gift-cards';
 import { MoneyDateRecords } from '../src/date-rules/records-money';
 import { OrderPaperDateRecords } from '../src/date-rules/records-order-papers';
 import { OrderDateRecords } from '../src/date-rules/records-orders';
@@ -66,6 +67,7 @@ export function dateRulesOver(
 				{ get: async () => null },
 			),
 			new TransferDateRecords({ get: async () => null }),
+			new GiftCardDateRecords(),
 		),
 		{ of: () => ({ locate: async () => undefined, missing: () => 'That record does not exist' }) } as never,
 		{

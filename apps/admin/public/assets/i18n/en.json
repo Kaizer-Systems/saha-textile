@@ -19478,6 +19478,7 @@
 	"date_field_edocs_eInvoiceEnabledFrom": "E-invoice enabled from",
 	"date_field_transfer_neededBy": "Needed by",
 	"date_field_transfer_claimReceivedOn": "Received on",
+	"date_field_giftCard_sendAt": "Goes at",
 	"date_event_order": "the order day",
 	"date_event_shipped": "the day it shipped",
 	"date_event_delivered": "the day it was delivered",

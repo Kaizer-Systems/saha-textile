@@ -283,6 +283,12 @@ test.describe('Money screens', () => {
 				reason: 'From the attendance register',
 			});
 		await api.ok('POST', `/admin/attendance/lock/${lastMonth}`, {});
+		// ₹18,000 when she joined, ₹19,500 from the next day: the month is paid on the rise.
+		await api.ok('POST', `/admin/payroll/employees/${person}/revision`, {
+			way: { kind: 'heads', structure: { basic: 13_000, special: 6_500 } },
+			from: `${lastMonth}-02`,
+			reason: 'Agreed when she joined',
+		});
 
 		await page.goto(`${ADMIN}/payroll/runs?month=${lastMonth}`);
 		await page.locator('#run_prepare').click();
@@ -306,6 +312,46 @@ test.describe('Money screens', () => {
 		await expect(paid).toHaveCount(0);
 		await expect(bonus.locator('#run_bonus_pay')).toBeVisible();
 		expect(behind).toEqual({ errors: [], refused: [] });
+
+		await test.step('a pay the month was worked on changes only by Revise pay', async () => {
+			const kept = async () =>
+				listOf(await api.ok<Json[]>('GET', '/admin/payroll/employees')).find(
+					(row) => row['id'] === person,
+				) as Json;
+			const before = await kept();
+			await page.goto(`${ADMIN}/payroll/employees`);
+			await page.locator('tbody tr', { hasText: 'Mala Dey' }).getByTitle('Edit', { exact: true }).click();
+			const basic = page.locator('#emp_s_basic');
+			await expect(basic).toHaveValue('13000');
+			await expect(page.locator('[id^="emp_s_"]:enabled')).toHaveCount(0);
+			await expect(page.locator('#emp_template')).toHaveCount(0);
+			await readsRight(page);
+
+			// The box opened by hand in the page, or the same change sent by a script: refused, and nothing is saved.
+			await basic.evaluate((box: HTMLInputElement) => box.removeAttribute('disabled'));
+			await basic.fill('15000');
+			await page.locator('#emp_save').click();
+			await expect(page.locator('body')).toContainText('payroll is already approved on this pay');
+			const { masked: _shown, payByRevision: _said, ...record } = before;
+			const sent = await api.try('PUT', `/admin/payroll/employees/${person}`, {
+				...record,
+				structure: { ...(before['structure'] as Json), basic: 15_000 },
+			});
+			expect([sent.status, JSON.stringify(sent.body)]).toEqual([
+				400,
+				expect.stringContaining('employee_pay_by_revision'),
+			]);
+			expect(await kept()).toEqual(before);
+
+			// The way that asks for the day and the reason opens from there, for the same person.
+			await page.locator('#emp_pay_revise').click();
+			await expect(page.locator('#rev_title')).toContainText('Mala Dey');
+			await expect(page.locator('#rev_why')).toBeVisible();
+			expect(behind).toEqual({
+				errors: [],
+				refused: [`400 PUT /admin/payroll/employees/${person}`],
+			});
+		});
 	});
 
 	test('an advance in cash above the day’s limit is answered, and the CA’s report lists it', async ({

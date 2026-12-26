@@ -143,6 +143,11 @@ OrderSchema.index({ channel: 1, createdAt: -1 });
 OrderSchema.index({ paymentStatus: 1, createdAt: -1 });
 OrderSchema.index({ attention: 1, createdAt: -1 });
 OrderSchema.index({ status: 1, holdUntil: 1 }, { partialFilterExpression: { holdUntil: { $type: 'string' } } });
+/** What a sale event sold, read at its end (and at each retry). Partial: only orders with a line sold in a sale. */
+OrderSchema.index(
+	{ 'lines.pricing.saleEventId': 1 },
+	{ partialFilterExpression: { 'lines.pricing.saleEventId': { $type: 'string' } } },
+);
 /** The unpaid-order sweep: shop orders still awaiting payment, by when Pay was last pressed. */
 OrderSchema.index({ status: 1, channel: 1, lastPayAt: 1 });
 OrderSchema.index({ 'buyer.businessId': 1, createdAt: -1 });

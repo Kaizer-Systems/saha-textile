@@ -130,7 +130,8 @@ export class MongoOrderRepository implements OrderRepository {
 	async listPaidLinesInSale(saleEventId: string): Promise<PaidSaleLine[]> {
 		const docs = await OrderModel.find({
 			status: { $in: PURCHASED_STORED_ORDER_STATUSES },
-			'lines.pricing.saleEventId': saleEventId,
+			// `$type` as the partial index has it: without it MongoDB reads every paid order instead.
+			'lines.pricing.saleEventId': { $eq: saleEventId, $type: 'string' },
 		})
 			.lean<OrderDoc[]>()
 			.exec();

@@ -186,6 +186,43 @@ describe.runIf(hasMongoEnv())('small repositories: the remaining reads and write
 		});
 	});
 
+	it('finds a sale event’s orders by their own index, never by reading every paid order', async () => {
+		const sale = `${P}indexed-sale`;
+		const paid = (n: number, saleEventId: string | null) =>
+			insertRaw(OrderModel as never, {
+				_id: `${P}indexed-${n}`,
+				orderNumber: `${P}indexed-${n}`,
+				status: 'paid',
+				currency: 'INR',
+				lines: [
+					{
+						lineId: 'l',
+						title: { en: 'Saree' },
+						quantity: 1,
+						lineTotalINR: 90,
+						pricing: { regularUnitINR: 100, saleUnitINR: 90, saleEventId },
+					},
+				],
+			});
+		for (let n = 0; n < 40; n += 1) await paid(n, n < 2 ? sale : null);
+		// The indexes the connection makes in the background are all there.
+		await OrderModel.init();
+		// The plan of the query the repository itself sends.
+		const find = vi.spyOn(OrderModel, 'find');
+		expect((await new MongoOrderRepository().listPaidLinesInSale(sale)).map((row) => row.orderId)).toHaveLength(2);
+		const [filter] = find.mock.calls[0] ?? [];
+		find.mockRestore();
+		const plan = await OrderModel.find(filter as never)
+			.explain('executionStats')
+			.exec();
+		const { queryPlanner, executionStats } = plan as unknown as {
+			queryPlanner: { winningPlan: object };
+			executionStats: { totalDocsExamined: number };
+		};
+		expect(JSON.stringify(queryPlanner.winningPlan)).toContain('"indexName":"lines.pricing.saleEventId_1"');
+		expect(executionStats.totalDocsExamined).toBe(2);
+	});
+
 	it('lists products by type, shop visibility and ids, by main category and with videos', async () => {
 		const products = new MongoProductRepository();
 		await insertRaw(ProductModel as never, {

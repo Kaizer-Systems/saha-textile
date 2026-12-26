@@ -1,4 +1,4 @@
-import type { AccountsTemplate, CompanyProfile, TaxRuleSetContent } from '@saha-textile/contracts';
+import type { AccountsTemplate, CompanyProfile, RcmChoice, TaxRuleSetContent } from '@saha-textile/contracts';
 import { LIMITS_V2, LIMITS_V3, type RuleUse } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
@@ -76,11 +76,20 @@ describe('the installed rule set, entries by their own law dates (F-01)', () => 
 		expect(await service.ruleSetEntries('RS-NONE')).toEqual([]);
 		expect(await service.rulesOn('RS-NONE', '2026-01-01')).toEqual([]);
 		expect(await service.ruleOn('RS-NONE', 'x', '2026-01-01')).toBeNull();
-		expect(await service.rcmChoices('2026-01-01')).toHaveLength(4);
+		// A proprietor's list on that day, by service code: sponsorship and director's fees are for other kinds.
+		const asked = (choices: RcmChoice[]) => choices.map((choice) => [choice.code, choice.key]).sort();
+		const proprietors = [
+			['996511', 'goods_transport'],
+			['997211', 'house_rent'],
+			['997212', 'shop_rent'],
+			['998212', 'advocate_fees'],
+			['998525', 'security_services'],
+		];
+		expect(asked(await service.rcmChoices('2026-01-01'))).toEqual(proprietors);
 		const zero = serviceFor({ installs: [{ code: 'RS-TDS', version: 0 }] }).service;
 		expect(await zero.installedRuleSet('RS-TDS')).toBeNull();
 		expect(await zero.tdsSectionsOn('2026-01-01')).toEqual([]);
-		expect(await zero.rcmChoices('2026-01-01')).toHaveLength(4);
+		expect(asked(await zero.rcmChoices('2026-01-01'))).toEqual(proprietors);
 		const noRcm = serviceFor({ installs: [{ code: 'RS-RCM', version: 0 }] }).service;
 		expect(await noRcm.rcmChoices('2026-01-01')).toEqual([]);
 	});

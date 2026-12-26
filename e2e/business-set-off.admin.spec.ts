@@ -11,6 +11,7 @@ import {
 	type Json,
 } from './business-setup';
 import { withDatabase } from './database';
+import { dayCell, dayInWords, indianDay, openCalendar, pickDay, tamper } from './date-box';
 import { moveOrder, packFromNotes, placeOrder } from './order-steps';
 import { ADMIN, ADMIN_STATE } from './support';
 
@@ -183,6 +184,79 @@ test.describe('Set-off with a business that also sells to us', () => {
 		await page.goto(`${ADMIN}/businesses/${business}/edit`);
 		await expect(page.locator('body')).toContainText('Set-off between its accounts');
 		await expect(page.locator('body')).toContainText('Set-off is off for this company');
+	});
+
+	test('an agreement that lacks a part is not saved, by the form or by a script, and each part is named', async ({
+		page,
+	}) => {
+		await switchSetOff(api, true);
+		const saved = async () =>
+			(
+				await api.ok<{ setOff: Record<string, unknown>; revision: number }>(
+					'GET',
+					`/admin/businesses/${business}`,
+				)
+			).setOff;
+		await page.goto(`${ADMIN}/businesses/${business}/edit`);
+		await page.locator('#setoff_agreement').check();
+		const save = page.locator('form button[type=submit]');
+		const lacks = page.locator('.invalid-feedback:visible');
+		const [reference, day, copy] = [
+			'Type the agreement’s reference.',
+			'Pick the day the agreement was signed.',
+			'Choose the signed copy of the agreement.',
+		];
+		await expect(lacks).toHaveCount(0);
+		await save.click();
+		await expect(lacks).toHaveText([reference, day, copy]);
+		await page.locator('#setoff_reference').fill('Letter of 1 Dec');
+		await expect(lacks).toHaveText([day, copy]);
+
+		// The day comes from the calendar only: tomorrow is grey there, and a changed page gives no day.
+		const signedOn = page.locator('#setoff_signed_on');
+		await openCalendar(page, signedOn);
+		await expect(await dayCell(page, indianDay(1))).toHaveClass(/disabled/);
+		await page.keyboard.press('Escape');
+		await tamper(page, '#setoff_signed_on', dayInWords(today));
+		await save.click();
+		await expect(lacks).toHaveText([day, copy]);
+		await pickDay(page, signedOn, today);
+		await save.click();
+		await expect(lacks).toHaveText([copy]);
+		// Nothing was saved meanwhile, and nothing said so.
+		expect(await saved()).toEqual({ mode: 'never' });
+		await expect(page).toHaveURL(/\/edit$/);
+
+		// A script is refused for each part by its name, and for a day still to come.
+		const whole = {
+			mode: 'agreement',
+			reference: 'Letter of 1 Dec',
+			signedOn: today,
+			validUntil: null,
+			mediaId: 'med_e2e_letter',
+		};
+		for (const [part, code] of [
+			[{ reference: ' ' }, 'setoff_reference_required'],
+			[{ signedOn: undefined }, 'setoff_signed_on_required'],
+			[{ mediaId: undefined }, 'setoff_copy_required'],
+			[{ signedOn: indianDay(1) }, 'date_after_today'],
+		] as const) {
+			const refused = await api.try('POST', `/admin/businesses/${business}/set-off-setting`, {
+				...whole,
+				...part,
+			});
+			expect([refused.status, JSON.stringify(refused.body)]).toEqual([400, expect.stringContaining(code)]);
+		}
+		expect(await saved()).toEqual({ mode: 'never' });
+
+		await page.getByText('Choose the signed copy', { exact: true }).click();
+		await page.locator('.fm-tile:not(.is-disabled):not(.is-pending)').first().click();
+		await page.locator('#fm_pick_choose').click();
+		await expect(lacks).toHaveCount(0);
+		await save.click();
+		await expect
+			.poll(saved)
+			.toMatchObject({ mode: 'agreement', reference: 'Letter of 1 Dec', signedOn: today, validUntil: null });
 	});
 
 	test('switched on, it settles the bill and part of the order, once for two presses', async ({ page }) => {

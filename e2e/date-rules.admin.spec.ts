@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { AdminApi, ensureShopMakesTaxInvoices, giveHsnAndCost } from './business-setup';
 import { withDatabase } from './database';
-import { calendar, dayCell, dayInWords, indianDay, openCalendar, pickDay } from './date-box';
+import { calendar, dayCell, dayInWords, indianDay, openCalendar, pickDay, tamper } from './date-box';
 import { moveOrder, packFromNotes, placeOrder } from './order-steps';
 import { ADMIN, ADMIN_STATE, openDropdown } from './support';
 
@@ -22,16 +22,6 @@ interface Refusal {
 	issues: { code: string; path: (string | number)[]; params: Record<string, unknown> }[];
 }
 const issueOf = ({ body }: { body: unknown }) => (body as Refusal).issues[0];
-
-/** What someone could change with the browser's own tools: the box made typable, and filled. */
-async function tamper(page: Page, selector: string, value: string): Promise<void> {
-	await page.locator(selector).evaluate((box: HTMLInputElement, typed) => {
-		box.removeAttribute('readonly');
-		box.value = typed;
-		box.dispatchEvent(new Event('input', { bubbles: true }));
-		box.dispatchEvent(new Event('change', { bubbles: true }));
-	}, value);
-}
 
 test.describe('Date rules', () => {
 	test.describe.configure({ mode: 'serial' });

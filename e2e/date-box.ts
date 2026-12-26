@@ -53,3 +53,13 @@ export async function pickDay(page: Page, box: Locator, day: string, time?: stri
 	await expect(box).toHaveValue(time ? `${dayInWords(day)} · ${time}` : dayInWords(day));
 	await expect(calendar(page)).toHaveCount(0);
 }
+
+/** What someone could change with the browser's own tools: the box made typable, and filled. */
+export async function tamper(page: Page, selector: string, value: string): Promise<void> {
+	await page.locator(selector).evaluate((box: HTMLInputElement, typed) => {
+		box.removeAttribute('readonly');
+		box.value = typed;
+		box.dispatchEvent(new Event('input', { bubbles: true }));
+		box.dispatchEvent(new Event('change', { bubbles: true }));
+	}, value);
+}

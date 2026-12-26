@@ -166,7 +166,7 @@ On the employee form, **Apply a structure** takes a structure and an amount, and
 
 A pay typed over after a month was worked on it would count from the change's own day, and the next payslip would pay the difference for the months already paid. The list says it with each person (`payByRevision`), and `PUT /employees/:id` refuses such a change with `employee_pay_by_revision`, whoever sends it. The other boxes of the form stay open.
 
-A yearly CTC typed earlier is dropped when the heads are typed over without a new one, since it describes the earlier heads only. A draft run that holds the person is out of date after such a change, and asks to be prepared again before it is approved.
+A yearly CTC typed earlier is dropped when the heads are typed over without a new one, since it describes the old heads. A draft run that holds the person is out of date after such a change, and asks to be prepared again before it is approved.
 
 ## Revising pay
 

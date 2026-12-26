@@ -191,6 +191,20 @@ describe('the console’s date field', () => {
 		document.removeEventListener('keydown', beyond);
 	});
 
+	it('stays open while its own panel is pressed, and closes on a press beside it', async () => {
+		const { fixture, page } = await make();
+		const pressOn = async (on: Element) => {
+			for (const kind of ['pointerdown', 'mousedown']) on.dispatchEvent(new MouseEvent(kind, { bubbles: true }));
+			await settle(fixture);
+		};
+		field(page).click();
+		await settle(fixture);
+		await pressOn(calendar(page) as Element);
+		expect(calendar(page)).not.toBeNull();
+		await pressOn(document.body);
+		expect(calendar(page)).toBeNull();
+	});
+
 	it('offers nothing until the console’s API has said what day it is', async () => {
 		const { fixture, page } = await make({ today: null });
 		field(page).click();

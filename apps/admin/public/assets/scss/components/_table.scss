@@ -197,9 +197,10 @@ table .name-lines,
 
 	@for $place from 1 through $column-places {
 		// A row with a cell across several columns (a group's heading, a total) is not in step with the headings.
-		&:has(
-				> thead
-					> tr
+		// The headings are looked for from the `thead`, never from the table (`.theme-table:has(> thead …)`): the browser
+		// then looks through every row again for each cell, and a table of 400 rows takes seconds to draw.
+		> thead:has(
+				> tr
 					> th:nth-child(#{$place}):is(
 						.holds-pick,
 						.holds-picture,
@@ -210,14 +211,14 @@ table .name-lines,
 						.holds-number
 					)
 			)
-			> tbody
+			~ tbody
 			> tr:not(:has(> [colspan]))
 			> :nth-child(#{$place}) {
 			white-space: nowrap;
 		}
 
-		&:has(> thead > tr > th:nth-child(#{$place}).holds-pill)
-			> tbody
+		> thead:has(> tr > th:nth-child(#{$place}).holds-pill)
+			~ tbody
 			> tr:not(:has(> [colspan]))
 			> :nth-child(#{$place})
 			:is([class*='status-'], .badge, .btn) {
@@ -225,8 +226,8 @@ table .name-lines,
 		}
 
 		// Eight digits, beside their ₹ too.
-		&:has(> thead > tr > th:nth-child(#{$place}).holds-entry)
-			> tbody
+		> thead:has(> tr > th:nth-child(#{$place}).holds-entry)
+			~ tbody
 			> tr:not(:has(> [colspan]))
 			> :nth-child(#{$place})
 			.form-control:is([type='number'], [inputmode='decimal'], [inputmode='numeric']) {
@@ -234,16 +235,16 @@ table .name-lines,
 		}
 
 		// Broken evenly, "9:57 pm" goes under its day whole, and "ref RCPT-77" under its method.
-		&:has(> thead > tr > th:nth-child(#{$place}):is(.holds-moment, .holds-pill))
-			> tbody
+		> thead:has(> tr > th:nth-child(#{$place}):is(.holds-moment, .holds-pill))
+			~ tbody
 			> tr:not(:has(> [colspan]))
 			> :nth-child(#{$place}) {
 			text-wrap: balance;
 		}
 
 		@each $kind, $most in $column-most {
-			&:has(> thead > tr > th:nth-child(#{$place}).holds-#{$kind})
-				> tbody
+			> thead:has(> tr > th:nth-child(#{$place}).holds-#{$kind})
+				~ tbody
 				> tr:not(:has(> [colspan]))
 				> :nth-child(#{$place}) {
 				max-width: $most;
@@ -545,27 +546,34 @@ th {
 
 // Narrower gaps between the columns, so that a table of many short columns fits a desktop screen without scrolling
 // sideways: a table of nine columns or more, and one that asks for it with Bootstrap's compact class (`table-sm`).
-.theme-table.table-sm,
-.theme-table:has(> thead > tr > th:nth-child(9)) {
-	> thead > tr > th,
-	> tbody > tr > td {
-		padding-left: 9px !important;
-		padding-right: 9px !important;
-		letter-spacing: 0;
-	}
+.theme-table.table-sm > thead > tr > th,
+.theme-table.table-sm > tbody > tr > td,
+.theme-table > thead:has(> tr > th:nth-child(9)) > tr > th,
+.theme-table > thead:has(> tr > th:nth-child(9)) ~ tbody > tr > td {
+	padding-left: 9px !important;
+	padding-right: 9px !important;
+	letter-spacing: 0;
 }
 
 // Ten columns or more (a purchase register), a set's products beside their live preview and a credit note's lines beside
 // its totals, and an order's parcels with their delivery challans: closer still.
-.theme-table:has(> thead > tr > th:nth-child(10)),
+@mixin closest-columns {
+	padding-left: 5px !important;
+	padding-right: 5px !important;
+	letter-spacing: 0;
+}
+
+.theme-table > thead:has(> tr > th:nth-child(10)) > tr > th,
+.theme-table > thead:has(> tr > th:nth-child(10)) ~ tbody > tr > td {
+	@include closest-columns;
+}
+
 .theme-table.table-sm:has(app-order-parcel-challans),
 app-bundle-builder .theme-table.table,
 app-credit-note-page .theme-table.table-sm {
 	> thead > tr > th,
 	> tbody > tr > td {
-		padding-left: 5px !important;
-		padding-right: 5px !important;
-		letter-spacing: 0;
+		@include closest-columns;
 	}
 }
 
@@ -580,15 +588,15 @@ app-credit-note-page .theme-table.table-sm {
 }
 
 // Eleven columns or more (the day book, a payroll run): the words are a size smaller too, as on the home page.
-.theme-table:has(> thead > tr > th:nth-child(11)) {
-	> thead > tr > th,
-	> tbody > tr > td {
+.theme-table > thead:has(> tr > th:nth-child(11)) {
+	> tr > th,
+	~ tbody > tr > td {
 		padding-left: 4px !important;
 		padding-right: 4px !important;
 		font-size: 13px;
 	}
 
-	> thead > tr > th.holds-name {
+	> tr > th.holds-name {
 		min-width: 130px;
 	}
 }

@@ -32,7 +32,8 @@ export class FreezeWarning {
 		const [project, repo, environment] = [this.ctx.projectId(), this.ctx.repoId(), this.environment()];
 		return {
 			queryKey: ['freezes', project, repo, environment],
-			queryFn: () => this.api.freezes(project ?? '', repo ?? '', environment),
+			// Asked only once the repository is known, and with it the project.
+			queryFn: () => this.api.freezes(project as string, repo as string, environment),
 			enabled: !!this.ctx.repo()?.environments.some((e) => e.name === environment),
 			refetchInterval: 30_000,
 		};

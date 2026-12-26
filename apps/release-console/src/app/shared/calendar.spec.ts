@@ -152,6 +152,11 @@ describe('the console’s calendar', () => {
 		const { page } = calendar({ limits: { first: null, last: '2026-12-20' } });
 		expect((page.querySelector('[data-day][tabindex="0"]') as HTMLElement).dataset['day']).toBe('2026-12-20');
 	});
+
+	it('stands on the first day offered when today lies before it', () => {
+		const { page } = calendar({ limits: { first: '2027-01-04', last: null } });
+		expect((page.querySelector('[data-day][tabindex="0"]') as HTMLElement).dataset['day']).toBe('2027-01-04');
+	});
 });
 
 describe('the console’s time list', () => {

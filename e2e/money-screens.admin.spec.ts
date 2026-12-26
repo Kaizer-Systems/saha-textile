@@ -117,6 +117,8 @@ async function booksWithPayroll(api: AdminApi): Promise<void> {
 			},
 			expectedUpdatedAt: company.updatedAt,
 		});
+	// Refused when they are set up already, which is as good. A chart that is only read is no set-up yet.
+	expect([200, 409]).toContain((await api.try('POST', '/admin/accounts/templates/set-up-books')).status);
 	const needed = ['locations', 'stores', 'payroll', 'bonus'];
 	const features = await api.ok<{ rows: { key: string; on: boolean }[]; updatedAt: string | null }>(
 		'GET',

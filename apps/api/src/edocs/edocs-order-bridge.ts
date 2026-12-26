@@ -2,7 +2,9 @@ import { Inject, Injectable, Logger, type OnModuleInit, Optional } from '@nestjs
 import type { EDocumentByHandReason, EInvoiceRecord, EWayBillRecord, Order, TaxInvoice } from '@saha-textile/contracts';
 import {
 	buildEInvoiceJson,
+	eDocBuyerOf,
 	type EDocParty,
+	type EDocProblem,
 	EDocRefusedError,
 	type EDocumentOutcome,
 	eInvoiceProblems,
@@ -12,6 +14,7 @@ import {
 	istDay,
 	type LocationRepository,
 	saleFromTaxInvoice,
+	type ShippingRuleRepository,
 	type ShopDetailsRepository,
 	type TaxInvoiceRepository,
 	toGovDate,
@@ -20,7 +23,13 @@ import {
 import { ChangeSignals, type SignalledCache, SignalledValue } from '../infra/cluster/change-signals';
 import { errorText } from '../infra/cluster/cluster-config';
 import { StartupTasks } from '../infra/cluster/startup-tasks';
-import { LOCATION_REPOSITORY, SHOP_DETAILS_REPOSITORY, TAX_INVOICE_REPOSITORY } from '../infra/tokens';
+import {
+	LOCATION_REPOSITORY,
+	SHIPPING_RULE_REPOSITORY,
+	SHOP_DETAILS_REPOSITORY,
+	TAX_INVOICE_REPOSITORY,
+} from '../infra/tokens';
+import { shippingSettingsOf } from '../shipping/home-country';
 import { EDocsService } from './edocs.service';
 
 /** NIC's "duplicate IRN" answer: the invoice is already registered, so its IRN is fetched instead (AE7). */
@@ -60,6 +69,9 @@ export class EDocsOrderBridge implements OnModuleInit {
 		@Inject(SHOP_DETAILS_REPOSITORY) private readonly shop: Pick<ShopDetailsRepository, 'get'>,
 		@Optional() @Inject(StartupTasks) private readonly startup: StartupTasks | null = null,
 		@Optional() @Inject(ChangeSignals) private readonly signals: ChangeSignals | null = null,
+		/** Orders sent abroad: which address an invoice made before it kept its own was made out to. Not optional where wired. */
+		@Inject(SHIPPING_RULE_REPOSITORY)
+		private readonly shippingRules: Pick<ShippingRuleRepository, 'getSettings'> | null = null,
 	) {
 		const load = () => this.load();
 		this.loads = signals
@@ -150,8 +162,14 @@ export class EDocsOrderBridge implements OnModuleInit {
 				'part_b_needed',
 				'Part B comes from the courier booking, which is not connected yet; by hand',
 			);
+		const refused = async (problems: readonly [EDocProblem, ...EDocProblem[]]) => {
+			await log(false, problems[0], problems.join(', '));
+			return { kind: 'refused' as const, message: problems.join(', ') };
+		};
+		const parties = await this.parties(invoice, order);
+		if (!parties) return refused(['billed_address_unknown']);
 		const settings = await this.edocs.settingsFor(auto.gstin);
-		const sale = saleFromTaxInvoice(invoice, await this.parties(invoice, order));
+		const sale = saleFromTaxInvoice(invoice, parties);
 		const duty = await this.edocs.eInvoiceDuty(invoice.date);
 		const problems = eInvoiceProblems(sale, {
 			lawApplies: duty.applies,
@@ -159,11 +177,8 @@ export class EDocsOrderBridge implements OnModuleInit {
 			reportWithinDays: duty.reportWithinDays,
 			todayIst: istDay(new Date()),
 		});
-		const [problem] = problems;
-		if (problem) {
-			await log(false, problem, problems.join(', '));
-			return { kind: 'refused', message: problems.join(', ') };
-		}
+		const [problem, ...others] = problems;
+		if (problem) return refused([problem, ...others]);
 		const gateway = auto.gateway.gateway;
 		const started = Date.now();
 		let result: EInvoiceResult | null;
@@ -202,12 +217,17 @@ export class EDocsOrderBridge implements OnModuleInit {
 		return { kind: 'raised', record: record as T };
 	}
 
-	/** Seller from the invoice's location and the business's names; buyer from the order's delivery address. */
-	private async parties(invoice: TaxInvoice, order: Order): Promise<{ seller: EDocParty; buyer: EDocParty }> {
+	/**
+	 * Seller from the invoice's location and the business's names; buyer at the address the invoice is made out to (core
+	 * `eDocBuyerOf`). Null when that address isn't known.
+	 */
+	private async parties(invoice: TaxInvoice, order: Order): Promise<{ seller: EDocParty; buyer: EDocParty } | null> {
+		const named = eDocBuyerOf(invoice, order, await shippingSettingsOf(this.shippingRules));
+		if (!named) return null;
 		const [allLocations, shop] = await Promise.all([this.locations.list(), this.shop.get()]);
 		const location = allLocations.find((l) => l.id === invoice.locationId);
-		const delivery = order.addresses?.delivery;
 		return {
+			...named,
 			seller: {
 				gstin: invoice.gstin,
 				legalName: shop?.legalName || invoice.seller.name,
@@ -218,17 +238,6 @@ export class EDocsOrderBridge implements OnModuleInit {
 				stateCode: invoice.seller.stateCode,
 				phone: location?.phone || shop?.phone || null,
 				email: shop?.email || null,
-			},
-			buyer: {
-				gstin: invoice.buyer.gstin,
-				legalName: invoice.buyer.name,
-				line1: (delivery?.line1 ?? invoice.buyer.address).slice(0, 100),
-				line2: delivery?.line2 ?? null,
-				city: delivery?.city ?? 'NA',
-				pin: delivery?.postalCode ?? '',
-				stateCode: invoice.placeOfSupply,
-				phone: order.buyer?.mobile?.number ?? null,
-				email: order.buyer?.email ?? null,
 			},
 		};
 	}

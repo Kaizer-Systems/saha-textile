@@ -1,11 +1,62 @@
-import type { TaxInvoice } from '@saha-textile/contracts';
+import type { InvoiceAddress, Order, ShippingSettings, TaxInvoice } from '@saha-textile/contracts';
 
 import { OUTSIDE_INDIA_STATE } from '../company/gst-identity';
 import type { EDocLine, EDocParty, EDocSale, GovSupplyType } from '../edocs/edoc-rules';
+import { billedAddressOf } from './invoice-addresses';
 import { documentQuantity } from './tax-invoice-rules';
 
 const paise = (inr: number): number => Math.round(inr * 100);
 const rupees = (p: number): number => p / 100;
+
+/** One address as the government's system takes it, whole; a PIN typed with a space is the same PIN. */
+const partyAt = (
+	address: InvoiceAddress,
+	who: Pick<EDocParty, 'gstin' | 'legalName' | 'phone' | 'email'>,
+): EDocParty => ({
+	...who,
+	line1: address.line1,
+	line2: address.line2,
+	city: address.city,
+	pin: address.postalCode.replace(/\s+/g, ''),
+	stateCode: address.stateCode ?? '',
+});
+
+/**
+ * The address an invoice is made out to. The invoice keeps it; for one made before it did, the order still tells it by
+ * the rule the invoice was made with, and it is believed only when its State is the invoice's place of supply. Null when
+ * it isn't: which address the invoice was made out to is then not known, and never guessed.
+ */
+function billedToOf(
+	invoice: Pick<TaxInvoice, 'billedTo' | 'placeOfSupply'>,
+	order: Pick<Order, 'addresses' | 'buyer'>,
+	settings: Pick<ShippingSettings, 'abroadPolicy' | 'homeCountry'>,
+): InvoiceAddress | null {
+	if (invoice.billedTo) return invoice.billedTo;
+	const billed = billedAddressOf(order, settings);
+	return billed.status === 'found' && billed.address.stateCode === invoice.placeOfSupply ? billed.address : null;
+}
+
+/**
+ * The buyer of an order's invoice as its e-invoice and e-way bill name them: the invoice's buyer at the address it is
+ * made out to, whole. Street, place, PIN and State always come from that one address, also when the parcel goes to
+ * another State or abroad. Null when that address isn't known (`billedToOf`).
+ */
+export function eDocBuyerOf(
+	invoice: Pick<TaxInvoice, 'buyer' | 'billedTo' | 'placeOfSupply'>,
+	order: Pick<Order, 'addresses' | 'buyer'>,
+	settings: Pick<ShippingSettings, 'abroadPolicy' | 'homeCountry'>,
+): { buyer: EDocParty } | null {
+	const billed = billedToOf(invoice, order, settings);
+	if (!billed) return null;
+	return {
+		buyer: partyAt(billed, {
+			gstin: invoice.buyer.gstin,
+			legalName: invoice.buyer.name,
+			phone: order.buyer?.mobile?.number ?? null,
+			email: order.buyer?.email ?? null,
+		}),
+	};
+}
 
 /** The services code for delivery charged on an invoice (courier services, SAC 996812). */
 export const DELIVERY_SAC = '996812';

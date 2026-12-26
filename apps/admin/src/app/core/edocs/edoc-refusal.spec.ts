@@ -28,7 +28,9 @@ describe('why an e-invoice or e-way bill was refused', () => {
 		const rules = readFileSync('../../packages/core-domain/src/edocs/edoc-rules.ts', 'utf8');
 		const check = rules.split('export function eInvoiceProblems')[1]?.split('\nexport ')[0] ?? '';
 		const codes = [...check.matchAll(/problems\.push\('([a-z_]+)'\)/g)].map((match) => match[1]);
-		expect(codes).toHaveLength(12);
+		expect(codes).toHaveLength(14);
+		// The order's own check, before there is a document to check: the address of an older invoice isn't known.
+		codes.push('billed_address_unknown');
 		const [en, bn] = [words('en'), words('bn')];
 		expect(codes.filter((code) => !en[`edoc_check_${code}`] || !bn[`edoc_check_${code}`])).toEqual([]);
 	});

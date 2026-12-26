@@ -1,5 +1,7 @@
 // The calendar's own words are marked for $localize, which the app loads in main.ts.
 import '@angular/localize/init';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
@@ -15,6 +17,7 @@ import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { TdsGateway } from '@core/accounts/tds.gateway';
 import { CashGateway } from '@core/cash/cash.gateway';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { CashSheetPage } from '@features/cash/cash-sheet-page';
@@ -236,4 +239,21 @@ describe.each(SCREENS)('%s, for a day in a shut month', (_name, write, screen) =
 		await s.press();
 		expect([s.sent().length, s.said(), s.done()]).toEqual([1, DECLINED, false]);
 	});
+});
+
+it('sends each of these quietly: no "That month is locked." stands beside the question about the open day', () => {
+	TestBed.resetTestingModule();
+	TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+	const write = {} as never;
+	TestBed.inject(BanksGateway).transfer(write).subscribe();
+	TestBed.inject(GstReturnsGateway).postSetOff('gsr_1', write).subscribe();
+	TestBed.inject(TdsGateway).challan(write).subscribe();
+	TestBed.inject(CashGateway).settle('cs_1', write).subscribe();
+	const sent = TestBed.inject(HttpTestingController).match(() => true);
+	expect(sent.map(({ request }) => [request.url.split('/admin/')[1], request.context.get(QUIET_ERRORS)])).toEqual([
+		['accounts/banks/transfer', true],
+		['accounts/gst/returns/gsr_1/set-off', true],
+		['accounts/tds/challans', true],
+		['cash/sheets/cs_1/settle', true],
+	]);
 });

@@ -1,7 +1,8 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 
 import type {
 	BankAccount,
@@ -32,6 +33,9 @@ import type {
 	StatementSaveWrite,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
+
+/** The page says why it was refused in its own place (it may offer another day first), so no general message is shown. */
+const QUIET = { context: new HttpContext().set(QUIET_ERRORS, true) };
 
 export const BANK_KEYS = {
 	all: ['banks'] as const,
@@ -83,7 +87,7 @@ export class BanksGateway {
 
 	/** Brief 26 B6: money moved between two bank accounts, posted as one contra. */
 	transfer(write: BankTransferWrite): Observable<JournalVoucher> {
-		return this.http.post<JournalVoucher>(this.api('/transfer'), write);
+		return this.http.post<JournalVoucher>(this.api('/transfer'), write, QUIET);
 	}
 
 	/** B7: exactly these bank accounts are used at the location (from its form). */

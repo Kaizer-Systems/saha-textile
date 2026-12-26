@@ -95,7 +95,7 @@ Each guard runs alone under its own name and as part of `pnpm lint`. Each script
 | `pnpm check:query-fields`        | A database query filters on a field its model's schema does not declare, or cannot be read                                                                   |
 | `pnpm check:refusal-words`       | A refusal the accounts, banks, cash, date rule, gift card, GST, order, payroll, purchases, stock or TDS services can send has no words in the language files |
 | `pnpm check:date-boxes`          | A template holds a date, month or time box that can be typed into, such as `<input type="date">`                                                             |
-| `pnpm check:day-rules`           | A route that writes takes a day, a month or a moment that no date rule judges, with no reason in `scripts/day-rules.json`                                    |
+| `pnpm check:day-rules`           | A route that writes takes a day, a month or a moment that no date rule or refusal holds, with no reason in `scripts/day-rules.json`                          |
 | `pnpm check:infisical-names`     | The settings the code reads differ from the Infisical names inventory                                                                                        |
 | `pnpm check:e2e-types`           | The browser tests or their helpers have a type error                                                                                                         |
 

@@ -7,13 +7,15 @@
  * an answer for each in `scripts/day-rules.json`:
  *
  *   "routes"   the field's date rule (`"receivedOn": "payment.receivedOn"`), which judges it at once or, for a draft,
- *              when it is posted or goes live; or `"free: <reason>"`, with the reason written out under "reasons"
+ *              when it is posted or goes live; `"refused: <code>"`, when the service itself takes only one it finds or
+ *              works out and refuses any other with that code; or `"free: <reason>"`, with the reason written out under
+ *              "reasons"
  *   "toDo"     the days that have no rule yet, by the part of the code whose work it is. The list only gets shorter,
  *              and goes when it is empty
  *
  *   pnpm check:day-rules                       in `pnpm lint`: fails on a day without an answer, on an answer for a day
  *                                              or a route that is gone, on a rule that doesn't exist, that no service
- *                                              asks for or that no route names
+ *                                              asks for or that no route names, on a refusal the API doesn't have
  *   node scripts/check-day-rules.mjs --list    every route with its days and their answers
  *
  * It reads what a route takes, not what its service does with it: that the rule is asked for on this very route is the
@@ -33,6 +35,7 @@ export const REGISTER = 'scripts/day-rules.json';
 const CONTRACTS = 'packages/contracts/dist/index.js';
 const CORE_ROOT = 'packages/core-domain/src';
 const FREE = 'free: ';
+const REFUSED = 'refused: ';
 
 // ---------------------------------------------------------------------------------------------------------------
 // The days in a contract
@@ -138,6 +141,17 @@ export function routesWithDays(root, contracts) {
 // ---------------------------------------------------------------------------------------------------------------
 // The rules the API asks for
 
+/** The code of a folder, file by file, without its comments and its tests; `apart` is a folder left out. */
+function* codeIn(folder, apart = null) {
+	for (const name of readdirSync(folder)) {
+		const path = join(folder, name);
+		if (path === apart) continue;
+		if (statSync(path).isDirectory()) yield* codeIn(path, apart);
+		else if (/\.ts$/.test(name) && !/\.(?:test|spec)\.ts$/.test(name))
+			yield blankComments(readFileSync(path, 'utf8'));
+	}
+}
+
 /**
  * The rules some service asks for by name (`checkDay(rules, 'payment.receivedOn', …)`), outside the date rules
  * themselves. A form with many days hands them over in a list, each with its rule (`field: 'employee.joinedOn'`): core
@@ -145,23 +159,40 @@ export function routesWithDays(root, contracts) {
  */
 export function rulesAsked(root, rules) {
 	const asked = new Set();
-	const records = join(root, CONTROLLER_ROOT, 'date-rules');
-	const read = (folder, asks) => {
-		for (const name of readdirSync(folder)) {
-			const path = join(folder, name);
-			if (statSync(path).isDirectory()) {
-				if (path !== records) read(path, asks);
-			} else if (/\.ts$/.test(name) && !/\.(?:test|spec)\.ts$/.test(name)) {
-				const text = blankComments(readFileSync(path, 'utf8')).replace(/\|\s*'[^']*'|'[^']*'\s*\|/g, '');
-				for (const rule of rules) if (text.includes(asks(rule))) asked.add(rule);
-			}
+	const api = join(root, CONTROLLER_ROOT);
+	const records = join(api, 'date-rules');
+	const look = (code, asks) => {
+		for (const text of code) {
+			const said = text.replace(/\|\s*'[^']*'|'[^']*'\s*\|/g, '');
+			for (const rule of rules) if (said.includes(asks(rule))) asked.add(rule);
 		}
 	};
-	const named = (rule) => `'${rule}'`;
-	const handedOver = (rule) => `field: '${rule}'`;
-	read(join(root, CONTROLLER_ROOT), named);
-	for (const folder of [records, join(root, CORE_ROOT)]) read(folder, handedOver);
+	look(codeIn(api, records), (rule) => `'${rule}'`);
+	for (const folder of [records, join(root, CORE_ROOT)]) look(codeIn(folder), (rule) => `field: '${rule}'`);
 	return asked;
+}
+
+/** The codes an answer names: one, or two when each end has its own (`refused: undo_in_future or …`). */
+const codesOf = (given) => given.slice(REFUSED.length).split(' or ');
+
+/** The codes a written reason names, each in backticks. */
+const codesIn = (reason) => [...reason.matchAll(/`(\w+)`/g)].map(([, code]) => code);
+
+/** The refusals the register names, in its answers and its reasons, that the API and core really have. */
+export function refusalsKnown(root, { routes = {}, reasons = {} }) {
+	const codes = [
+		...Object.values(routes)
+			.flatMap((days) => Object.values(days))
+			.filter((given) => given.startsWith(REFUSED))
+			.flatMap(codesOf),
+		...Object.values(reasons).flatMap(codesIn),
+	];
+	const known = new Set();
+	if (codes.length)
+		for (const folder of [join(root, CONTROLLER_ROOT), join(root, CORE_ROOT)])
+			for (const text of codeIn(folder))
+				for (const code of codes) if (new RegExp(`['"\`:]${code}\\b`).test(text)) known.add(code);
+	return known;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -171,9 +202,10 @@ const some = (days) => Object.entries(days ?? {});
 
 /**
  * What is wrong between the days the routes take and the register: one sentence each.
- * `taken` route → its days; `rules` every date rule there is; `asked` those the services ask for.
+ * `taken` route → its days; `rules` every date rule there is; `asked` those the services ask for; `refusals` the codes
+ * the API answers with, of those the register names.
  */
-export function problemsIn(register, taken, rules, asked) {
+export function problemsIn(register, taken, rules, asked, refusals = new Set()) {
 	const { reasons = {}, unnamed = {}, routes = {}, toDo = {} } = register;
 	const found = [];
 	const answered = new Set();
@@ -193,6 +225,9 @@ export function problemsIn(register, taken, rules, asked) {
 				const reason = given.slice(FREE.length);
 				usedReasons.add(reason);
 				if (!reasons[reason]) found.push(`${at(route, day)}: the reason "${reason}" isn't written out`);
+			} else if (given.startsWith(REFUSED)) {
+				for (const code of codesOf(given))
+					if (!refusals.has(code)) found.push(`${at(route, day)}: the API has no refusal "${code}"`);
 			} else if (!rules.includes(given)) found.push(`${at(route, day)}: there is no date rule "${given}"`);
 			else {
 				named.add(given);
@@ -213,17 +248,21 @@ export function problemsIn(register, taken, rules, asked) {
 			found.push(`"${rule}": no route in ${REGISTER} names this date rule. Name it where its day is taken`);
 	for (const rule of Object.keys(unnamed))
 		if (!rules.includes(rule)) found.push(`"${rule}": there is no such date rule. Take it off "unnamed"`);
-	for (const reason of Object.keys(reasons))
+	for (const [reason, text] of Object.entries(reasons)) {
 		if (!usedReasons.has(reason)) found.push(`the reason "${reason}" is used by no day. Take it out`);
+		for (const code of codesIn(text))
+			if (!refusals.has(code)) found.push(`the reason "${reason}": the API has no refusal "${code}"`);
+	}
 	return found;
 }
 
-/** How many days are judged, free on purpose, and still without a rule, by whose work it is. */
+/** How many days are judged, refused by the service itself, free on purpose, and still to do, by whose work it is. */
 export function counts(register) {
 	const given = some(register.routes).flatMap(([, days]) => Object.values(days));
 	const free = given.filter((text) => text.startsWith(FREE)).length;
+	const refused = given.filter((text) => text.startsWith(REFUSED)).length;
 	const toDo = some(register.toDo).map(([who, { routes }]) => [who, Object.values(routes).flat().length]);
-	return { judged: given.length - free, free, toDo };
+	return { judged: given.length - free - refused, refused, free, toDo };
 }
 
 export async function main(argv, { root = ROOT, log = console.log, error = console.error } = {}) {
@@ -250,16 +289,16 @@ export async function main(argv, { root = ROOT, log = console.log, error = conso
 		}
 		return 0;
 	}
-	problems.push(...problemsIn(register, taken, rules, rulesAsked(root, rules)));
+	problems.push(...problemsIn(register, taken, rules, rulesAsked(root, rules), refusalsKnown(root, register)));
 	if (problems.length) {
 		error(`check-day-rules: ${problems.length} problem(s)`);
 		for (const problem of problems) error(`  ${problem}`);
 		return 1;
 	}
-	const { judged, free, toDo } = counts(register);
+	const { judged, refused, free, toDo } = counts(register);
 	const left = toDo.map(([who, days]) => `${days} ${who}`).join(', ');
 	log(
-		`check-day-rules: OK (${taken.size} routes take a day: ${judged} judged by a date rule, ${free} free on purpose${left ? `; still to do: ${left}` : ''})`,
+		`check-day-rules: OK (${taken.size} routes take a day: ${judged} judged by a date rule, ${refused} by the service itself, ${free} free on purpose${left ? `; still to do: ${left}` : ''})`,
 	);
 	return 0;
 }

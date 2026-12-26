@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { counts, daysIn, daysOf, main, problemsIn, REGISTER, rulesAsked } from './check-day-rules.mjs';
+import { counts, daysIn, daysOf, main, problemsIn, REGISTER, refusalsKnown, rulesAsked } from './check-day-rules.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./check-day-rules.mjs', import.meta.url));
 const ZOD = createRequire(new URL('../packages/contracts/package.json', import.meta.url)).resolve('zod');
@@ -124,8 +124,8 @@ describe('the register', () => {
 
 	test('every day answered: nothing to say, and the numbers', () => {
 		assert.deepEqual(say({}), []);
-		assert.deepEqual(counts(good), { judged: 1, free: 1, toDo: [['books', 1]] });
-		assert.deepEqual(counts({}), { judged: 0, free: 0, toDo: [] });
+		assert.deepEqual(counts(good), { judged: 1, refused: 0, free: 1, toDo: [['books', 1]] });
+		assert.deepEqual(counts({}), { judged: 0, refused: 0, free: 0, toDo: [] });
 	});
 
 	test('a day with no rule, no reason and no place on the list fails', () => {
@@ -142,6 +142,22 @@ describe('the register', () => {
 			'POST /gone on: this route takes no such day now. Take it off scripts/day-rules.json',
 			'POST /pay paidOn: it has two answers',
 		]);
+	});
+
+	test('a refusal the register names, in an answer or in a reason, is one the API has', () => {
+		const held = {
+			routes: { 'POST /pay': { paidOn: 'pay.on', bookOn: 'refused: too_early or too_late' } },
+			reasons: { undo: 'Refused after today (`too_late`).' },
+			toDo: { books: { work: 'The books', routes: { 'POST /undo': ['on'] } } },
+		};
+		const missing = (...codes) => problemsIn(held, taken, ['pay.on'], new Set(['pay.on']), new Set(codes));
+		assert.deepEqual(missing('too_early'), [
+			'POST /pay bookOn: the API has no refusal "too_late"',
+			'the reason "undo" is used by no day. Take it out',
+			'the reason "undo": the API has no refusal "too_late"',
+		]);
+		assert.deepEqual(missing('too_early', 'too_late'), ['the reason "undo" is used by no day. Take it out']);
+		assert.deepEqual(counts(held), { judged: 1, refused: 1, free: 0, toDo: [['books', 1]] });
 	});
 
 	test('a rule must exist, be asked for by a service and be named by a route; a reason must be written and used', () => {
@@ -206,7 +222,7 @@ export class PayController {
 	test('passes when each day of a writing route is answered, and says how many are left', async () => {
 		assert.deepEqual(await run(checkout(named)), {
 			code: 0,
-			said: 'check-day-rules: OK (1 routes take a day: 1 judged by a date rule, 0 free on purpose)',
+			said: 'check-day-rules: OK (1 routes take a day: 1 judged by a date rule, 0 by the service itself, 0 free on purpose)',
 		});
 	});
 
@@ -225,6 +241,21 @@ export class PayController {
 			assert.deepEqual([...rulesAsked(checkout(named, 'judge(days)', { [path]: days }), ['pay.on'])], ['pay.on']);
 	});
 
+	test('a refusal is looked for in the API and in core, whole, and not in a comment or a test', () => {
+		const register = {
+			routes: {
+				'POST /pay': { paidOn: 'refused: pay_late or pay_early', on: 'refused: pay_lat', at: 'free: undo' },
+			},
+			reasons: { undo: 'Refused after today (`pay_gone`).' },
+		};
+		const root = checkout(register, "// refuse('pay_early')\nrefuse('pay_late')", {
+			'packages/core-domain/src/pay/pay-days.ts': 'export const why = (on) => `pay_gone:${on}`;\n',
+			'packages/core-domain/src/pay/pay-days.test.ts': "assert.equal(why, 'pay_early');\n",
+		});
+		assert.deepEqual([...refusalsKnown(root, register)].sort(), ['pay_gone', 'pay_late']);
+		assert.equal(refusalsKnown(root, {}).size, 0);
+	});
+
 	test('lists each route’s days with their answers', async () => {
 		assert.equal((await run(checkout(named), '--list')).said, 'POST /pay\n    paidOn (day): pay.on');
 		const toDo = { routes: {}, toDo: { books: { routes: { 'POST /pay': ['paidOn'] } } } };
@@ -232,7 +263,7 @@ export class PayController {
 		assert.match((await run(checkout({ routes: {} }), '--list')).said, /paidOn \(day\): NOTHING$/);
 		assert.equal(
 			(await run(checkout({ ...toDo, unnamed: { 'pay.on': 'No route takes it yet.' } }))).said,
-			'check-day-rules: OK (1 routes take a day: 0 judged by a date rule, 0 free on purpose; still to do: 1 books)',
+			'check-day-rules: OK (1 routes take a day: 0 judged by a date rule, 0 by the service itself, 0 free on purpose; still to do: 1 books)',
 		);
 	});
 

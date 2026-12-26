@@ -9,7 +9,9 @@
 		"condition": "A day that a rule compares a sale with. Any real day is right.",
 		"unused": "The body has this field for another route. This one takes no notice of it.",
 		"listed": "One of the open days the entry itself lists. The service takes no other.",
-		"column": "The name of a column in an uploaded sheet, not a day."
+		"column": "The name of a column in an uploaded sheet, not a day.",
+		"undo": "The day an undo is dated. The ledger refuses one after today (`undo_in_future`) and one before the entry it takes back (`reverse_on_before_date`).",
+		"shown": "It only says whose page the answer shows. It is not saved."
 	},
 	"unnamed": {
 		"order.orderedOn": "Create order has no box for the order's own day yet; the rule stands ready for it."
@@ -334,6 +336,156 @@
 		"POST /admin/purchases/entries/:id/pay-with-voucher": {
 			"paidOn": "purchasePayment.paidOn",
 			"bookOn": "free: offered"
+		},
+		"POST /admin/orders/:id/payments/:paymentId/entered-wrongly": {
+			"on": "free: undo"
+		},
+		"POST /admin/businesses/:id/receipts/:receiptId/entered-wrongly": {
+			"on": "free: undo"
+		},
+		"POST /admin/accounts/assets/depreciation/:month/undo": {
+			":month": "refused: depreciation_not_posted"
+		},
+		"POST /admin/accounts/settlements/:id/undo": {
+			"on": "free: undo"
+		},
+		"POST /admin/expense-bills/:id/credit-notes/:noteId/undo": {
+			"on": "free: undo"
+		},
+		"POST /admin/expense-bills/:id/set-offs/:entryId/undo": {
+			"on": "free: undo"
+		},
+		"POST /admin/suppliers/:id/prepaid-use/:useId/undo": {
+			"on": "free: undo"
+		},
+		"POST /admin/accounts/fee-invoices/:id/unmatch": {
+			"on": "free: undo"
+		},
+		"POST /admin/accounts/gst/returns/:id/postings/undo": {
+			"on": "free: undo"
+		},
+		"POST /admin/accounts/tds/challans/:id/undo": {
+			"on": "free: undo"
+		},
+		"POST /admin/purchase-returns/:id/undo": {
+			"on": "refused: purchase_return_undo_date_range"
+		},
+		"POST /admin/transfers/:id/undo": {
+			"on": "refused: transfer_undo_date_range"
+		},
+		"POST /admin/accounts/gst/opening": {
+			"month": "free: shown"
+		},
+		"POST /admin/accounts/gst/returns/filed-outside": {
+			"month": "refused: gst_period_not_over"
+		},
+		"POST /admin/accounts/gst-filings": {
+			"month": "refused: gst_period_not_over"
+		},
+		"POST /admin/accounts/gst-filings/take-back": {
+			"month": "refused: gst_filing_not_found"
+		},
+		"POST /admin/accounts/year-close/:year/confirm": {
+			":year": "refused: year_not_over"
+		},
+		"POST /admin/accounts/year-close/:year/banks/:bankAccountId": {
+			":year": "refused: year_not_over"
+		},
+		"POST /admin/accounts/year-close/:year/stock-counts/:countId/accept": {
+			":year": "refused: year_not_over"
+		},
+		"POST /admin/accounts/year-close/:year/stock-not-counted": {
+			":year": "refused: year_not_over"
+		},
+		"POST /admin/accounts/year-close/:year/payroll-outside": {
+			":year": "refused: year_not_over",
+			"months[]": "refused: payroll_month_outside_year"
+		},
+		"POST /admin/accounts/year-close/:year/closing-entries": {
+			":year": "refused: year_not_over"
+		},
+		"POST /admin/accounts/year-close/:year/close": {
+			":year": "refused: year_not_over"
+		},
+		"POST /admin/accounts/year-close/:year/reopen": {
+			":year": "refused: year_not_closed"
+		},
+		"POST /admin/accounts/year-close/:year/reopen/answer": {
+			":year": "refused: year_reopen_no_request"
+		},
+		"POST /admin/accounts/year-close/:year/finalise": {
+			":year": "refused: year_not_closed"
+		},
+		"POST /admin/order-settings/numbering/opening-number": {
+			"year": "refused: opening_year_unknown"
+		},
+		"POST /admin/attendance/days/:employeeId/:day/approve": {
+			":day": "refused: attendance_nothing_waiting"
+		},
+		"POST /admin/attendance/days/:employeeId/:day/reject": {
+			":day": "refused: attendance_nothing_waiting"
+		},
+		"DELETE /admin/attendance/calendar/:locationId/:day": {
+			":day": "refused: calendar_day_not_found"
+		},
+		"POST /admin/attendance/penalties/:employeeId/:month/:correctionId/approve": {
+			":month": "refused: penalty_nothing_waiting"
+		},
+		"POST /admin/attendance/penalties/:employeeId/:month/:correctionId/reject": {
+			":month": "refused: penalty_nothing_waiting"
+		},
+		"DELETE /admin/attendance/me/leave/requests/:day": {
+			":day": "refused: attendance_nothing_waiting"
+		},
+		"DELETE /admin/attendance/leave/:employeeId/requests/:day": {
+			":day": "refused: attendance_nothing_waiting"
+		},
+		"POST /admin/payroll/statutory/:kind/:period/filed": {
+			":period": "refused: statutory_return_not_found"
+		},
+		"POST /admin/payroll/overpayments/:month/:employeeId": {
+			":month": "refused: payroll_overpayment_not_found"
+		},
+		"POST /admin/payroll/advances/:employeeId/:advanceId/undo": {
+			"on": "free: undo"
+		},
+		"POST /admin/payroll/employees": {
+			"openingPay[].year": "refused: opening_pay_before_books_only",
+			"openingPay[].months[].month": "refused: opening_pay_before_books_only"
+		},
+		"PUT /admin/payroll/employees/:id": {
+			"openingPay[].year": "refused: opening_pay_before_books_only",
+			"openingPay[].months[].month": "refused: opening_pay_before_books_only"
+		},
+		"POST /admin/payroll/bonus/:year/pay": {
+			":year": "refused: bonus_nothing"
+		},
+		"POST /admin/payroll/bonus/:year/undo": {
+			":year": "refused: bonus_payment_not_found",
+			"on": "free: undo"
+		},
+		"POST /admin/payroll/runs/:month": {
+			":month": "refused: payroll_attendance_not_locked"
+		},
+		"POST /admin/payroll/runs/:month/step": {
+			":month": "refused: payroll_run_not_found"
+		},
+		"POST /admin/payroll/runs/:month/posting/undo": {
+			":month": "refused: payroll_run_not_found",
+			"on": "free: undo"
+		},
+		"POST /admin/payroll/runs/:month/keep-figures": {
+			":month": "refused: payroll_run_not_found"
+		},
+		"PUT /admin/payroll/runs/:month/rows/:employeeId/edits": {
+			":month": "refused: payroll_run_not_found"
+		},
+		"POST /admin/payroll/statutory/:kind/:period/paid": {
+			":period": "refused: statutory_return_not_found"
+		},
+		"POST /admin/payroll/statutory/:kind/:period/paid/undo": {
+			":period": "refused: statutory_payment_not_found",
+			"on": "free: undo"
 		}
 	},
 	"toDo": {
@@ -345,27 +497,15 @@
 				"PUT /admin/orders/:id/e-invoice": ["ackDate"],
 				"PUT /admin/orders/:id/e-way-bill": ["generatedOn", "validUntil"],
 				"POST /admin/orders/:id/payments/:paymentId/bounced": ["returnedOn"],
-				"POST /admin/orders/:id/payments/:paymentId/entered-wrongly": ["on"],
-				"POST /admin/businesses/:id/receipts/:receiptId/entered-wrongly": ["on"],
-				"POST /admin/accounts/assets/depreciation/:month/undo": [":month"],
-				"POST /admin/accounts/settlements/:id/undo": ["on"],
 				"POST /admin/businesses/:id/set-offs/:documentId/reverse": ["on"],
 				"POST /cart/current/lines": ["giftCard.sendAt"],
 				"POST /admin/edocs/:id/e-way-bill/part-b": ["transportDocDate", "validUntil"],
 				"POST /admin/edocs/:id/e-way-bill/extend": ["transportDocDate", "validUntil"],
-				"POST /admin/expense-bills/:id/credit-notes/:noteId/undo": ["on"],
-				"POST /admin/expense-bills/:id/set-offs/:entryId/undo": ["on"],
-				"POST /admin/suppliers/:id/prepaid-use/:useId/undo": ["on"],
-				"POST /admin/accounts/fee-invoices/:id/unmatch": ["on"],
-				"POST /admin/accounts/gst/returns/:id/postings/undo": ["on"],
-				"POST /admin/accounts/tds/challans/:id/undo": ["on"],
-				"POST /admin/purchase-returns/:id/undo": ["on"],
 				"POST /admin/accounts/credit-notes/:id/refund-undo": ["on"],
 				"POST /admin/transfers": ["neededBy"],
 				"POST /admin/transfers/send": ["neededBy"],
 				"POST /admin/transfers/:id/pack": ["ewayBillMadeAt", "ewayBillValidUntil"],
 				"POST /admin/transfers/:id/e-way-bill": ["ewayBillMadeAt", "ewayBillValidUntil"],
-				"POST /admin/transfers/:id/undo": ["on"],
 				"POST /admin/transfers/:id/claim/paid": ["receivedOn"]
 			}
 		},
@@ -411,31 +551,19 @@
 				"POST /admin/accounts/gov-corrections/:id/payments": ["paidOn"],
 				"POST /admin/accounts/gov-corrections/:id/decision": ["decidedOn"],
 				"POST /admin/accounts/gst/annual/notes": ["year"],
-				"POST /admin/accounts/gst/opening": ["lastPeriod", "month"],
+				"POST /admin/accounts/gst/opening": ["lastPeriod"],
 				"POST /admin/accounts/gst/returns": ["month"],
-				"POST /admin/accounts/gst/returns/filed-outside": ["month"],
 				"POST /admin/accounts/gst/2b/decisions": ["month"],
 				"POST /admin/accounts/import": ["startOn"],
 				"POST /admin/accounts/vouchers/drafts": ["reverseOn"],
 				"PUT /admin/accounts/vouchers/drafts/:id": ["reverseOn"],
 				"PUT /admin/accounts/vouchers/:id": ["reverseOn"],
 				"POST /admin/accounts/vouchers": ["reverseOn"],
-				"POST /admin/accounts/gst-filings": ["month", "filedOn"],
-				"POST /admin/accounts/gst-filings/take-back": ["month"],
+				"POST /admin/accounts/gst-filings": ["filedOn"],
 				"POST /admin/accounts/periods": ["months[]"],
 				"POST /admin/accounts/tds/challans": ["month"],
 				"POST /admin/accounts/tds/receivable/:id/26as": ["on"],
-				"POST /admin/accounts/year-close/:year/confirm": [":year"],
-				"POST /admin/accounts/year-close/:year/banks/:bankAccountId": [":year"],
-				"POST /admin/accounts/year-close/:year/stock-counts/:countId/accept": [":year"],
-				"POST /admin/accounts/year-close/:year/stock-not-counted": [":year"],
-				"POST /admin/accounts/year-close/:year/payroll-outside": [":year", "months[]"],
-				"POST /admin/accounts/year-close/:year/closing-entries": [":year"],
-				"POST /admin/accounts/year-close/:year/close": [":year"],
-				"POST /admin/accounts/year-close/:year/reopen": [":year"],
-				"POST /admin/accounts/year-close/:year/reopen/answer": [":year"],
-				"POST /admin/accounts/year-close/:year/finalise": [":year", "on"],
-				"POST /admin/order-settings/numbering/opening-number": ["year"],
+				"POST /admin/accounts/year-close/:year/finalise": ["on"],
 				"POST /admin/businesses/:id/openings": ["date", "dueOn"],
 				"POST /admin/suppliers/:id/advance-uses": ["date"],
 				"POST /admin/purchases/entries": ["goodsReceivedOn"],
@@ -525,35 +653,24 @@
 				"POST /admin/attendance/leave/:employeeId": ["from", "to"],
 				"PUT /admin/attendance/days/:employeeId/:day": [":day", "inAt", "outAt"],
 				"POST /admin/attendance/lock/:month": [":month"],
-				"POST /admin/attendance/days/:employeeId/:day/approve": [":day"],
-				"POST /admin/attendance/days/:employeeId/:day/reject": [":day"],
 				"POST /admin/attendance/calendar/:day": [":day"],
-				"DELETE /admin/attendance/calendar/:locationId/:day": [":day"],
 				"POST /admin/attendance/everyone/:locationId/:day": [":day"],
 				"POST /admin/attendance/biometric": ["month"],
 				"POST /admin/attendance/penalties/:employeeId/:month": [":month"],
-				"POST /admin/attendance/penalties/:employeeId/:month/:correctionId/approve": [":month"],
-				"POST /admin/attendance/penalties/:employeeId/:month/:correctionId/reject": [":month"],
 				"POST /admin/payroll/increments/accept": ["from"],
 				"POST /admin/attendance/me/leave/requests": ["days[].day"],
-				"DELETE /admin/attendance/me/leave/requests/:day": [":day"],
 				"POST /admin/attendance/leave/:employeeId/requests": ["days[].day"],
-				"DELETE /admin/attendance/leave/:employeeId/requests/:day": [":day"],
 				"POST /admin/payroll/rules": ["from", "states[].minimumWages[].from", "states[].holidays[].day"],
-				"POST /admin/payroll/statutory/:kind/:period/filed": [":period", "filedOn"],
-				"POST /admin/payroll/overpayments/:month/:employeeId": [":month"],
+				"POST /admin/payroll/statutory/:kind/:period/filed": ["filedOn"],
 				"POST /admin/payroll/overpayments/settle/:employeeId": ["on"],
 				"POST /admin/payroll/advances/:employeeId": ["givenOn"],
-				"POST /admin/payroll/advances/:employeeId/:advanceId/undo": ["on"],
 				"POST /admin/payroll/employees": [
 					"joinedOn",
 					"leftOn",
 					"dateOfBirth",
 					"taxDeclarations[].year",
 					"taxDeclarations[].chosenOn",
-					"openingLeave[].asOf",
-					"openingPay[].year",
-					"openingPay[].months[].month"
+					"openingLeave[].asOf"
 				],
 				"PUT /admin/payroll/employees/:id": [
 					"joinedOn",
@@ -561,21 +678,13 @@
 					"dateOfBirth",
 					"taxDeclarations[].year",
 					"taxDeclarations[].chosenOn",
-					"openingLeave[].asOf",
-					"openingPay[].year",
-					"openingPay[].months[].month"
+					"openingLeave[].asOf"
 				],
-				"POST /admin/payroll/bonus/:year/pay": [":year", "paidOn"],
-				"POST /admin/payroll/bonus/:year/undo": [":year", "on"],
+				"POST /admin/payroll/bonus/:year/pay": ["paidOn"],
 				"PUT /admin/payroll/attendance/:month": [":month", "rows[].extraDays[].day"],
-				"POST /admin/payroll/runs/:month": [":month"],
-				"POST /admin/payroll/runs/:month/step": [":month", "paidOn"],
-				"POST /admin/payroll/runs/:month/posting/undo": [":month", "on"],
-				"POST /admin/payroll/runs/:month/keep-figures": [":month"],
-				"PUT /admin/payroll/runs/:month/rows/:employeeId/edits": [":month"],
+				"POST /admin/payroll/runs/:month/step": ["paidOn"],
 				"POST /admin/payroll/employees/:id/revision": ["from"],
-				"POST /admin/payroll/statutory/:kind/:period/paid": [":period", "paidOn"],
-				"POST /admin/payroll/statutory/:kind/:period/paid/undo": [":period", "on"]
+				"POST /admin/payroll/statutory/:kind/:period/paid": ["paidOn"]
 			}
 		}
 	}

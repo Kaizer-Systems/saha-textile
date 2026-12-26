@@ -274,16 +274,16 @@ describe('the audit report (U8)', () => {
 		expect(audit).toHaveBeenLastCalledWith({ from, to, chip: 'all', page: 1, pageSize: 500 });
 		expect(vi.mocked(downloadCsv).mock.lastCall).toEqual([
 			`audit_${from}_${to}.csv`,
-			['audit_when', 'audit_who', 'audit_document', 'audit_what', 'audit_detail'],
+			['when_india_time', 'audit_who', 'audit_document', 'audit_what', 'audit_detail'],
 			[
 				[
-					'2026-11-24T10:45:00.000Z',
+					'2026-11-24 16:15:00',
 					'Asha',
 					'invoice INV/26-27/000041',
 					'invoice.cancelled',
 					'Customer returned the order',
 				],
-				['2026-11-24T10:45:00.000Z', '', '', 'period.unlocked', ''],
+				['2026-11-24 16:15:00', '', '', 'period.unlocked', ''],
 			],
 		]);
 		page.pick('cancelled');

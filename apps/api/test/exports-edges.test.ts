@@ -1,6 +1,6 @@
 import { ExportRequest } from '@saha-textile/contracts';
 import ExcelJS from 'exceljs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DocumentsModule } from '../src/documents/documents.module';
 import {
@@ -12,6 +12,7 @@ import {
 	exportXlsx,
 	shownCell,
 } from '../src/exports/exports.service';
+import { BooksExportService } from '../src/reports/books-export';
 
 /**
  * Exports at their edges (brief 25 EX1, EX2): no filters and no totals, a date that isn't one, a title Excel can't take
@@ -52,6 +53,46 @@ describe('Excel without filters or totals', () => {
 		// No totals row after the last.
 		expect(sheet.rowCount).toBe(7);
 		expect(sheet.views[0]).toMatchObject({ state: 'frozen', ySplit: 4 });
+	});
+});
+
+describe('a day and a moment in a spreadsheet, wherever the server and the reader are', () => {
+	afterEach(() => vi.unstubAllEnvs());
+
+	it.each(['UTC', 'Asia/Kolkata', 'America/Los_Angeles', 'Pacific/Kiritimati', 'Australia/Lord_Howe'])(
+		'keeps each day, a leap day and a year’s last one among them, with the clock of %s',
+		async (zone) => {
+			vi.stubEnv('TZ', zone);
+			const days = ['2027-03-31', '2027-04-01', '2028-02-29', '2026-12-31', '2027-01-01', '2026-12-26'];
+			const book = new ExcelJS.Workbook();
+			const rows = days.map((day, i) => ({ sku: `S${i}`, day, qty: 1 }));
+			await book.xlsx.load(new Uint8Array(await exportXlsx(request({ rows }), 'K.R. Marketing')).buffer);
+			const sheet = book.worksheets[0] as ExcelJS.Worksheet;
+			// Excel keeps a day as a whole number of days with no zone; read back, each is a midnight in UTC.
+			expect(days.map((_, i) => (sheet.getCell(`B${5 + i}`).value as Date).toISOString())).toEqual(
+				days.map((day) => `${day}T00:00:00.000Z`),
+			);
+		},
+	);
+
+	it('gives the edit log’s moments as India’s day and clock, to the second', async () => {
+		const change = { entityType: null, entityId: null, detail: '' };
+		const rows = [
+			{ ...change, at: '2027-03-31T18:29:59.999Z', who: 'Asha', action: 'a' },
+			{ ...change, at: '2027-03-31T18:30:00.000Z', who: 'Rina', action: 'b' },
+		];
+		const service = new BooksExportService(
+			{} as never,
+			{ chart: async () => ({ groups: [], ledgers: [] }) } as never,
+			{ auditRows: async () => ({ rows, complete: true }) } as never,
+			{ append: async () => undefined } as never,
+		);
+		const query = { format: 'edit_log_csv', from: '2027-03-31', to: '2027-04-01' };
+		expect((await service.export(query as never, undefined)).text.split('\n')).toEqual([
+			'When (India time),Who,What,Record,Change',
+			'2027-04-01 00:00:00,Rina,b,,',
+			'2027-03-31 23:59:59,Asha,a,,',
+		]);
 	});
 });
 

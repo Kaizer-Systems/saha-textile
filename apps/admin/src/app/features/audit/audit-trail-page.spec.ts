@@ -428,18 +428,18 @@ describe('Settings › Audit trail (AU1)', () => {
 			fileName: 'audit-trail',
 			title: 'atr_title',
 			filters: [],
-			header: ['atr_when', 'atr_who', 'atr_module', 'atr_action', 'atr_record', 'atr_what'],
+			header: ['when_india_time', 'atr_who', 'atr_module', 'atr_action', 'atr_record', 'atr_what'],
 			rows: [
 				[
-					'2026-11-25T06:00:00.000Z',
+					'2026-11-25 11:30:00',
 					'Asha Das',
 					'Payroll',
 					'New version of the payroll rules',
 					'Payroll rules',
 					'pfRatePct: 12 → 10 · note: — → CA review · "New notification"',
 				],
-				['2026-11-25T06:00:00.000Z', 'wl_system', 'Login', 'Login', '', ''],
-				['2026-11-25T06:00:00.000Z', 'usr_9', 'Stock', 'Adjust', 'Variant', 'quantity: 4 → 3'],
+				['2026-11-25 11:30:00', 'wl_system', 'Login', 'Login', '', ''],
+				['2026-11-25 11:30:00', 'usr_9', 'Stock', 'Adjust', 'Variant', 'quantity: 4 → 3'],
 			],
 		});
 		expect(gateway.list).toHaveBeenLastCalledWith({ page: 1, pageSize: 200, audience: 'admin' });

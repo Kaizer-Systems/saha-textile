@@ -2,6 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { indiaStampOf } from '@saha-textile/core-domain/days';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -110,8 +111,14 @@ export class AuditPage {
 		const t = (key: string) => this.transloco.translate(key);
 		save(
 			`audit_${this.range().from}_${this.range().to}.csv`,
-			[t('audit_when'), t('audit_who'), t('audit_document'), t('audit_what'), t('audit_detail')],
-			all.rows.map((r) => [r.at, r.who, `${r.entityType ?? ''} ${r.entityId ?? ''}`.trim(), r.action, r.detail]),
+			[t('when_india_time'), t('audit_who'), t('audit_document'), t('audit_what'), t('audit_detail')],
+			all.rows.map((r) => [
+				indiaStampOf(r.at),
+				r.who,
+				`${r.entityType ?? ''} ${r.entityId ?? ''}`.trim(),
+				r.action,
+				r.detail,
+			]),
 		);
 	}
 }

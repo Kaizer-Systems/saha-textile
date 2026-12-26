@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { firstMomentAfter, firstMomentOf } from '@saha-textile/core-domain/days';
+import { firstMomentAfter, firstMomentOf, indiaStampOf } from '@saha-textile/core-domain/days';
 import { injectQuery, keepPreviousData } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -249,9 +249,16 @@ export class AuditTrailPage {
 				...(this.module() ? [{ label: t('atr_module'), value: t(`atr_module_${this.module()}`) }] : []),
 				...(this.from() || this.to() ? [{ label: t('atr_when'), value: `${this.from()} – ${this.to()}` }] : []),
 			],
-			header: [t('atr_when'), t('atr_who'), t('atr_module'), t('atr_action'), t('atr_record'), t('atr_what')],
+			header: [
+				t('when_india_time'),
+				t('atr_who'),
+				t('atr_module'),
+				t('atr_action'),
+				t('atr_record'),
+				t('atr_what'),
+			],
 			rows: all.map((e) => [
-				e.createdAt,
+				indiaStampOf(e.createdAt),
 				this.who(e),
 				this.moduleName(e),
 				this.actionName(e),

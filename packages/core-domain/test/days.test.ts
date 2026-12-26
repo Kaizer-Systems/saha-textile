@@ -13,6 +13,7 @@ import {
 	firstMomentOf,
 	lastMomentOf,
 	indiaClockOf,
+	indiaStampOf,
 	indiaMoment,
 	isRealDay,
 	istDay,
@@ -55,6 +56,8 @@ onEveryClock(() => {
 		expect(istDay(new Date(moment))).toBe(day);
 		expect(todayInIndia(new Date(moment))).toBe(day);
 		expect(indiaClockOf(moment)).toBe(clock);
+		expect(indiaStampOf(moment).slice(0, 16)).toBe(`${day} ${clock}`);
+		expect(indiaStampOf(new Date(moment))).toHaveLength(19);
 		// The moment lies in its own day and in no other.
 		const at = new Date(moment).toISOString();
 		expect(firstMomentOf(day) <= at && at < firstMomentAfter(day)).toBe(true);

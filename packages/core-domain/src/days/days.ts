@@ -38,6 +38,11 @@ export function indiaClockOf(at: Date | string): string {
 	return new Date(new Date(at).getTime() + INDIA_OFFSET_MS).toISOString().slice(11, 16);
 }
 
+/** The day and clock in India at a moment as a spreadsheet reads them, `YYYY-MM-DD HH:MM:SS`, for an exported file. */
+export function indiaStampOf(at: Date | string): string {
+	return new Date(new Date(at).getTime() + INDIA_OFFSET_MS).toISOString().slice(0, 19).replace('T', ' ');
+}
+
 /* ------------------------------------------------------------ a day in India as moments */
 
 /** The moment a clock in India reads `time` (`HH:MM`) on a day, as an ISO time. */

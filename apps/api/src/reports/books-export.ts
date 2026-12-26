@@ -18,6 +18,7 @@ import {
 	financialYearOfDay,
 	tallyXml,
 	yearFigures,
+	indiaStampOf,
 	type AuditLogRepository,
 	type CompanyRepository,
 	type GeneralLedgerRepository,
@@ -191,9 +192,9 @@ export class BooksExportService {
 			file = {
 				fileName: `edit-log-${query.from}-to-${query.to}.csv`,
 				text: csvText(
-					['When', 'Who', 'What', 'Record', 'Change'],
+					['When (India time)', 'Who', 'What', 'Record', 'Change'],
 					rows.map((r) => [
-						r.at,
+						indiaStampOf(r.at),
 						r.who,
 						r.action,
 						`${r.entityType ?? ''} ${r.entityId ?? ''}`.trim(),

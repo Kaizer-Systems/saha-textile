@@ -510,6 +510,18 @@ server {
 		proxy_read_timeout 60s;
 		proxy_pass http://api;
 	}
+	# The Export menu sends every row of a list, up to 20,000, and gets them back as a file. That route alone takes
+	# 12 MB, the same as the API's own limit for it (EXPORT_BODY_MAX_BYTES in packages/contracts/src/exports.ts).
+	# Otherwise this is `location /` above, line for line.
+	location = /admin/exports {
+		client_max_body_size 12m;
+		error_page 418 = @api_once;
+		error_page 502 503 504 = $api_failed;
+		if ($api_send_once) { return 418; }
+		include /etc/nginx/snippets/proxy.conf;
+		proxy_read_timeout 60s;
+		proxy_pass http://api;
+	}
 	# A read asked once more, from the list as it is now ($read_never_connected).
 	location @api_again {
 		error_page 502 503 504 =503 @api_unavailable;

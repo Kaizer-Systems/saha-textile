@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
-import { EXPORT_ROWS_MAX as ROWS_THE_API_TAKES } from '@saha-textile/contracts';
+import { EXPORT_ROWS_MAX } from '@saha-textile/contracts/values';
 import { describe, expect, it, vi } from 'vitest';
 
 import { shippedWords } from '@core/accounts/shipped-words.testing';
@@ -11,7 +11,7 @@ import { runtimeConfig } from '@core/config/runtime-config';
 import { saveBlob } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { EXPORT_ROWS_MAX, ExportMenu, captured, exportColumns, exportRequest, type ExportSource } from './export-menu';
+import { ExportMenu, captured, exportColumns, exportRequest, type ExportSource } from './export-menu';
 
 vi.mock('@core/purchasing/purchasing-format', async (original) => ({
 	...(await original<typeof import('@core/purchasing/purchasing-format')>()),
@@ -216,7 +216,6 @@ describe('the Export menu', () => {
 
 	it('says a list is too long for one file: over the rows one takes, or a request over the server’s size', async () => {
 		const tooLong = 'Too many entries for one file; choose a shorter period.';
-		expect(EXPORT_ROWS_MAX).toBe(ROWS_THE_API_TAKES);
 		const rows = Array.from({ length: EXPORT_ROWS_MAX + 1 }, () => ['Cash']);
 		const long = mount(() => ({ ...SOURCE, header: ['Ledger'], rows }));
 		await long.menu.run('csv');

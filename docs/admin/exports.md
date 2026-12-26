@@ -9,6 +9,7 @@ source_of_truth:
     - packages/contracts/src/exports.ts
     - apps/api/src/exports/exports.service.ts
     - apps/admin/src/app/shared/ui/export-menu/export-menu.ts
+    - apps/admin/src/app/shared/ui/export-menu/every-row.ts
 ---
 
 # Exports
@@ -41,6 +42,12 @@ A list that the server hands over a page at a time is read whole by `everyRow()`
 file. Any signed-in admin may call it, because the rows come from a screen that admin already sees. Nothing is read from the database, so an export can never show more than the screen did.
 An export the server refuses (a file name it can't use, a page that could not be read) shows "The export didn't go through. Try again." in the reader's language.
 A list of more rows than one file takes, a request over the server's size and an audit report over a period with more changes than it reads show "Too many entries for one file; choose a shorter period."
+
+The rows travel in the request, so its size is limited too, and the limits are stated together in `packages/contracts/src/exports.ts`:
+
+- The route takes a request of 12 MB (`EXPORT_BODY_MAX_BYTES`): 20,000 rows of the widest lists come to about 8 MB. It names that limit with `@RouteConfig({ bodyLimit })`, and the edge has a location of its own for `/admin/exports` with the same one ([Request lifecycle](../backend/request-lifecycle.md)). Every other address keeps the ordinary limits.
+- A PDF takes 1 MB of rows (`EXPORT_PDF_ROWS_MAX_BYTES`), about 3,000 of a wide list. The browser that draws it lays out every row at once, and the page waits in Redis until it does. A longer list is refused with the same words; CSV and Excel hold it.
+- Excel is written row by row, never as a whole workbook in memory.
 
 | Format | Made with             | Holds                                                                                                                                                                                                                        |
 | ------ | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

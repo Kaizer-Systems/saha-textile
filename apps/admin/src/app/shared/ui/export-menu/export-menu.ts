@@ -3,6 +3,7 @@ import { Component, inject, input, signal } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbDropdownModule } from '@ng-bootstrap/ng-bootstrap';
+import { EXPORT_ROWS_MAX } from '@saha-textile/contracts/values';
 import { firstValueFrom } from 'rxjs';
 
 import { refusalWords } from '@core/accounts/books-refusal';
@@ -44,12 +45,6 @@ export function captured(
 	});
 	return out;
 }
-
-/**
- * The most rows one file takes: `EXPORT_ROWS_MAX` in the contracts, repeated because this app takes only types from
- * that package; the spec fails if they ever differ.
- */
-export const EXPORT_ROWS_MAX = 20_000;
 
 /** A file asked for more rows than one file takes (413: the request itself is over the server's size). */
 const tooMany = (error: unknown): boolean => error instanceof HttpErrorResponse && error.status === 413;

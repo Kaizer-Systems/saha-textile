@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { EXPORT_ROWS_MAX } from './values';
+
 /**
  * Export any list or report (brief 25 EX1, EX2; approved 2026-11-25): the screen sends what it shows (every row its
  * filters match, the columns in view), and the API writes it as CSV, Excel or PDF. Money arrives in rupees as numbers,
@@ -17,8 +19,19 @@ export type ExportColumn = z.infer<typeof ExportColumn>;
 
 const Cell = z.union([z.string().max(2000), z.number(), z.null()]);
 
-/** The most rows one file takes; the Export menu refuses a longer list before sending it. */
-export const EXPORT_ROWS_MAX = 20_000;
+/**
+ * How large an export may be. One file takes 20,000 rows (`EXPORT_ROWS_MAX`; the Export menu refuses a longer list before
+ * sending it), and the screen sends those rows as JSON:
+ * - 20,000 rows of the widest lists (the day book and the stock list, twelve columns with long names, in Bengali) come to
+ *   about 8 MB, so the export route takes a request of 12 MB (`EXPORT_BODY_MAX_BYTES`). The API sets it on that route
+ *   alone, and the edge's own location for it allows the same (`client_max_body_size 12m` in
+ *   `docker/production/nginx/edge.conf.template` and `docker/stack/nginx/edge.conf`;
+ *   `scripts/deploy/edge-config.test.mjs` keeps the three in step);
+ * - a PDF is drawn by a browser that lays out every row at once, and its page waits in Redis until then, so a PDF takes
+ *   about 1 MB of rows (`EXPORT_PDF_ROWS_MAX_BYTES`), some 3,000 of a wide list. CSV and Excel take them all.
+ */
+export const EXPORT_BODY_MAX_BYTES = 12 * 1024 * 1024;
+export const EXPORT_PDF_ROWS_MAX_BYTES = 1024 * 1024;
 
 export const ExportRequest = z.object({
 	format: ExportFormat,

@@ -235,9 +235,9 @@ test('the edge file: an upstream per part from its lists, least busy first, kept
 	assert.doesNotMatch(TEMPLATE, /^\s*brotli\b/m);
 });
 
-test('the books import: its own location with its own request limit, the same as the API’s; the site keeps its own', () => {
+test('the books import and the exports: a location each with its own request limit, the same as the API’s; the site keeps its own', () => {
 	// The one ceiling (a 5 MB file) and the request limit that follows from it, as the contract states them.
-	const contract = ['values.ts', 'books-import.ts']
+	const contract = ['values.ts', 'books-import.ts', 'exports.ts']
 		.map((file) => readFileSync(join(ROOT, 'packages/contracts/src', file), 'utf8'))
 		.join('\n');
 	const megabytes = (name) => {
@@ -249,6 +249,7 @@ test('the books import: its own location with its own request limit, the same as
 	const body = megabytes('IMPORT_BODY_MAX_BYTES');
 	// A file's text can double when written as JSON; the request holds that and the person's choices.
 	assert.ok(body >= 2 * file + 1, `a ${file} MB file fits a ${body} MB request`);
+	const rows = megabytes('EXPORT_BODY_MAX_BYTES');
 	const stack = readFileSync(join(ROOT, 'docker/stack/nginx/edge.conf'), 'utf8');
 	for (const [name, text] of [
 		['the server template', TEMPLATE],
@@ -256,14 +257,19 @@ test('the books import: its own location with its own request limit, the same as
 	]) {
 		// The whole site's limit is untouched, and stated once.
 		assert.deepEqual(text.match(/^client_max_body_size [^;]+;/gm), ['client_max_body_size 2m;'], name);
-		// One larger limit, and only inside the import's own location.
+		// Two larger limits, and only inside the two routes' own locations.
 		assert.deepEqual(
 			text.match(/client_max_body_size [^;]+;/g)?.slice(1),
-			[`client_max_body_size ${body}m;`],
+			[`client_max_body_size ${body}m;`, `client_max_body_size ${rows}m;`],
 			name,
 		);
-		const block = /location \/admin\/accounts\/import \{([^}]*)\}/.exec(text)?.[1] ?? '';
-		assert.match(block, new RegExp(`client_max_body_size ${body}m;`), name);
+		for (const [place, limit] of [
+			['/admin/accounts/import', body],
+			['= /admin/exports', rows],
+		]) {
+			const block = new RegExp(`location ${place} \\{([^}]*)\\}`).exec(text)?.[1] ?? '';
+			assert.match(block, new RegExp(`client_max_body_size ${limit}m;`), `${name}: ${place}`);
+		}
 	}
 	// In the template the location is `location /` of the API with the limit added: the same tries, limits and target.
 	const lines = (name) =>
@@ -277,6 +283,7 @@ test('the books import: its own location with its own request limit, the same as
 			.filter((line) => !line.startsWith('client_max_body_size'));
 	assert.ok(lines('/').length >= 5);
 	assert.deepEqual(lines('/admin/accounts/import'), lines('/'));
+	assert.deepEqual(lines('= /admin/exports'), lines('/'));
 });
 
 /** The edge's list of what under /ops it lets in ($ops_closed), as the template states it: [pattern, closed] in order. */

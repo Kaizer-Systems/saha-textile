@@ -1,7 +1,14 @@
-import { ExportRequest } from '@saha-textile/contracts';
+import {
+	EXPORT_BODY_MAX_BYTES,
+	EXPORT_PDF_ROWS_MAX_BYTES,
+	EXPORT_ROWS_MAX,
+	ExportRequest,
+} from '@saha-textile/contracts';
 import ExcelJS from 'exceljs';
+import Fastify from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { bodyLimitFromRouteConfig } from '../src/common/route-body-limit';
 import { DocumentsModule } from '../src/documents/documents.module';
 import {
 	ExportsController,
@@ -53,6 +60,76 @@ describe('Excel without filters or totals', () => {
 		// No totals row after the last.
 		expect(sheet.rowCount).toBe(7);
 		expect(sheet.views[0]).toMatchObject({ state: 'frozen', ySplit: 4 });
+	});
+});
+
+describe('a list as long as one file takes', () => {
+	/** A row of the day book, the widest list: twelve columns, long names, the words of the Bengali admin. */
+	const dayBook = (i: number): Record<string, string> => {
+		const number = `PV/26-27/${String(i).padStart(6, '0')}`;
+		const cells = [
+			'কেনার পেমেন্ট ভাউচার',
+			number,
+			'2026-11-25',
+			'Maa Tara Handloom Weavers Co-operative Society Ltd.',
+			`${number}, ${number}, ${number}`,
+			`HDFCR520261125${number.slice(-6)}`,
+			'1234567.89',
+			'1234567.89',
+			'1234567.89',
+			'12.5',
+			'Ananya Chatterjee',
+			'উল্টো এন্ট্রি হয়েছে',
+		];
+		return Object.fromEntries(cells.map((cell, c) => [`c${c}`, cell]));
+	};
+	const columns = Array.from({ length: 12 }, (_, i) => ({ key: `c${i}`, label: `Heading ${i}` }));
+	const long = (rows: number, format: 'xlsx' | 'pdf' = 'xlsx') =>
+		request({ format, columns, rows: Array.from({ length: rows }, (_, i) => dayBook(i)) } as never);
+
+	it('is let in by the export route alone, with room to spare', async () => {
+		const server = Fastify();
+		server.addHook('onRoute', bodyLimitFromRouteConfig);
+		const config = Reflect.getMetadata('__fastify_route_config__', ExportsController.prototype.file) as object;
+		server.post('/admin/exports', { config }, async () => 'taken');
+		server.post('/admin/other', async () => 'taken');
+		const list = JSON.stringify(long(EXPORT_ROWS_MAX));
+		const sent = async (url: string, payload: string) =>
+			(await server.inject({ method: 'POST', url, payload, headers: { 'content-type': 'application/json' } }))
+				.statusCode;
+		expect(Buffer.byteLength(list)).toBeLessThan(EXPORT_BODY_MAX_BYTES * 0.75);
+		expect(await sent('/admin/exports', list)).toBe(200);
+		expect(await sent('/admin/other', list)).toBe(413);
+		expect(await sent('/admin/exports', JSON.stringify('x'.repeat(EXPORT_BODY_MAX_BYTES)))).toBe(413);
+		await server.close();
+	});
+
+	it('is written to Excel in full, in its order, past the pauses it is written in', async () => {
+		const book = new ExcelJS.Workbook();
+		await book.xlsx.load(new Uint8Array(await exportXlsx(long(1_200), 'K.R. Marketing')).buffer);
+		const sheet = book.worksheets[0] as ExcelJS.Worksheet;
+		expect(sheet.rowCount).toBe(4 + 1_200);
+		expect(sheet.getColumn(2).values.slice(5)).toEqual(Array.from({ length: 1_200 }, (_, i) => dayBook(i)['c1']));
+	});
+
+	it('is refused as a PDF, which is laid out whole; one that fits is drawn', async () => {
+		const renderer = { renderPdf: vi.fn(async () => new Uint8Array([1])) };
+		const audit = { append: vi.fn(async () => undefined) };
+		const service = new ExportsService(
+			{ seller: async () => ({ name: 'K.R. Marketing', lines: [] }) } as never,
+			renderer as never,
+			audit as never,
+			{ findById: async () => null } as never,
+		);
+		const over = Math.ceil(EXPORT_PDF_ROWS_MAX_BYTES / Buffer.byteLength(JSON.stringify(dayBook(1))));
+		await expect(service.file({ ...long(over, 'pdf'), area: 'accounts' }, undefined)).rejects.toMatchObject({
+			status: 413,
+			response: { issues: [expect.objectContaining({ code: 'export_too_large' })] },
+		});
+		expect(renderer.renderPdf).not.toHaveBeenCalled();
+		expect(audit.append).not.toHaveBeenCalled();
+		await service.file(long(over - 100, 'pdf'), undefined);
+		expect(renderer.renderPdf).toHaveBeenCalledOnce();
 	});
 });
 

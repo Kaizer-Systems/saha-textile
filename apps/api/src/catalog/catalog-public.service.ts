@@ -421,11 +421,13 @@ export class CatalogPublicService {
 	/**
 	 * An item that a paper leaf sold, read as `cartRead` reads one on sale, whatever it and its variants are now: the sale
 	 * was made while it was in the shop, so an item discontinued since, or put back to a draft, is entered all the same.
-	 * Only the counter's leaf asks for it. The shop's own routes read `page`, which has live products only.
+	 * Only the counter's leaf asks for it. The shop's own routes read `page`, which has live products only. A set is read
+	 * only while it is on sale: off sale its pieces can't be read with it, and it holds no stock, so it is no item to sell.
 	 */
-	async soldRead(id: string): Promise<{ slug: string; title: string; page: CatalogProductPage } | null> {
+	async soldRead(id: string): Promise<{ slug: string; title: string; page: CatalogProductPage | null } | null> {
 		const product = await this.products.findById(id, 'admin');
 		if (!product) return null;
+		if (product.type === 'bundle') return this.cartRead(id, 'everywhere');
 		const rows = await this.variants.listForProduct(product.id, 'admin');
 		const page = await this.pageOf(
 			{ ...product, status: 'live' },

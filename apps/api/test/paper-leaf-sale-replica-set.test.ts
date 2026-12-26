@@ -8,6 +8,7 @@ import {
 	LocationStockModel,
 	MongoCashRepository,
 	MongoCommissionRepository,
+	MongoProductBundleRepository,
 	MongoTransactionManager,
 	OrderModel,
 	PaperLeafModel,
@@ -32,6 +33,9 @@ import {
 	PaperBookWrite,
 	PaperLeavesQuery,
 	PeriodLockWrite,
+	ProductBundle,
+	StockAdjustmentWrite,
+	type TaxInvoice,
 } from '@saha-textile/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -50,6 +54,7 @@ import { PaperBooksService } from '../src/orders-setup/paper-books.service';
 import { PayrollService } from '../src/payroll/payroll.service';
 import { OpeningStockService } from '../src/purchasing/opening-stock.service';
 import { StockCountsService } from '../src/purchasing/stock-counts.service';
+import { StockService } from '../src/purchasing/stock.service';
 import {
 	addStaff,
 	bootOn,
@@ -563,6 +568,100 @@ describe.skipIf(!canRun())('a sale entered from a paper leaf', { timeout: 120_00
 		// The other's pieces, number and voucher went with its sale.
 		expect(await StockAdjustmentModel.find({ variantId }).lean().exec()).toMatchObject([{ quantity: 2 }]);
 		expect(await stockOf(variantId)).toEqual({ onHand: 0, reserved: 0 });
+	});
+
+	/*
+	 * A set of the tant (₹1,890) and the kurta (₹3,200), ₹5,090 bought separately, sold on two leaves for half of that,
+	 * ₹2,545: the pieces' shares are ₹945 and ₹1,600, both taxed at 5%. The first leaf is entered while the set is on
+	 * sale; the second after it was taken off, when it is entered as its pieces, each at its share. The two tax invoices
+	 * say the same of the goods.
+	 */
+	it('takes a set that is off sale as its pieces, each at its share: the same tax invoice as the set’s', async () => {
+		const [tant, kurta] = [CATALOGUE.tant, CATALOGUE.kurta];
+		const set = { productId: 'prd_acc_set', variantId: 'var_acc_set', sku: 'ACC-SET-01' };
+		const like = async (model: typeof ProductModel | typeof ProductVariantModel, id: string) =>
+			(await model.collection.findOne({ _id: id as never })) as Record<string, unknown>;
+		await ProductModel.collection.insertOne({
+			...(await like(ProductModel, tant.productId)),
+			_id: set.productId as never,
+			type: 'bundle',
+			sku: set.sku,
+			slug: 'acc-set',
+			basePriceINR: 5_090,
+		});
+		await ProductVariantModel.collection.insertOne({
+			...(await like(ProductVariantModel, tant.variantId)),
+			_id: set.variantId as never,
+			productId: set.productId,
+			sku: set.sku,
+			priceINR: 5_090,
+		} as never);
+		await new MongoProductBundleRepository().save(
+			ProductBundle.parse({
+				id: 'bnd_acc_set',
+				productId: set.productId,
+				status: 'live',
+				levels: [tant, kurta].map(({ productId, sku }) => ({
+					code: sku.toLowerCase(),
+					label: { en: sku },
+					items: [{ productId }],
+				})),
+				pricing: { methodId: 'bpm_pieces_added_up' },
+			}),
+		);
+		await service(app, StockService).adjust(
+			StockAdjustmentWrite.parse({
+				variantId: kurta.variantId,
+				action: 'add',
+				quantity: 1,
+				reasonCode: 'manual_recount_correction',
+				note: 'Found behind the shelf.',
+				locationId: storeId,
+				requestKey: key(),
+			}),
+			owner,
+		);
+		const billed = async (leaf: string, lines: object[]) => {
+			const { orderId } = await sales().sell(
+				bill(leaf, {
+					lines,
+					payments: [{ method: 'upi', amountINR: 2_545, reference: `63320000${leaf}` }],
+					expectedTotalINR: 2_545,
+				}),
+				owner,
+			);
+			const invoice = (await TaxInvoiceModel.findOne({ orderId }).lean().exec()) as unknown as TaxInvoice;
+			return {
+				totals: [invoice.taxableINR, invoice.cgstINR, invoice.sgstINR, invoice.totalINR],
+				goods: invoice.lines
+					.filter((line) => line.taxableINR > 0)
+					.map((line) => [line.sku, line.hsn, line.quantity, line.ratePercent, line.taxableINR]),
+			};
+		};
+		const whole = { productId: set.productId, quantity: 1, priceINR: 2_545 };
+		const asSet = await billed('0055', [whole]);
+		// 945 = 900 + 22.50 + 22.50; 1,600 = 1,523.80 + 38.10 + 38.10, each half rounded alike.
+		expect(asSet.goods).toEqual([
+			[tant.sku, tant.hsn, 1, 5, 900],
+			[kurta.sku, kurta.hsn, 1, 5, 1_523.8],
+		]);
+
+		// With no kurta left the set can't be made up, on sale or not; its pieces still can.
+		expect((await quote('0056', [whole])).lines[0]).toMatchObject({ problem: 'unavailable' });
+		await ProductModel.updateOne({ _id: set.productId }, { $set: { status: 'disabled' } });
+		await new MongoProductBundleRepository().save({
+			...((await new MongoProductBundleRepository().findByProductId(set.productId, 'admin')) as ProductBundle),
+			status: 'disabled',
+		});
+		expect((await quote('0056', [whole])).lines[0]).toMatchObject({ problem: 'unavailable' });
+		const asPieces = await billed('0056', [
+			{ productId: tant.productId, quantity: 1, priceINR: 945 },
+			{ productId: kurta.productId, quantity: 1, priceINR: 1_600 },
+			// What came free with the set is a line at nothing.
+			{ productId: CATALOGUE.banarasi.productId, quantity: 1, priceINR: 0 },
+		]);
+		expect(asPieces).toEqual(asSet);
+		expect(asPieces.totals).toEqual([2_423.8, 60.6, 60.6, 2_545]);
 	});
 
 	/*

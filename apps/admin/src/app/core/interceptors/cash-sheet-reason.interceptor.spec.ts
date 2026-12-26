@@ -13,7 +13,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { CASH_SHEET_REASON_HEADER } from '@saha-textile/contracts';
+import { CASH_SHEET_REASON_HEADER } from '@saha-textile/contracts/values';
 import { firstValueFrom } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 

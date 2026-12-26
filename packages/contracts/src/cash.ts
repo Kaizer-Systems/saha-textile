@@ -224,11 +224,7 @@ export const CashExplained = z.object({
 });
 export type CashExplained = z.infer<typeof CashExplained>;
 
-/**
- * The reason a person who may manage cash gives for a late entry that doesn't fit the closed sheet. It travels in a
- * header of the same request, through `encodeURIComponent`, since any document that moves cash may need it.
- */
-export const CASH_SHEET_REASON_HEADER = 'x-cash-sheet-reason';
+/** Why a late entry doesn't fit the closed sheet, from a person who may manage cash; sent in `CASH_SHEET_REASON_HEADER`. */
 export const CashSheetReason = z.string().trim().min(3).max(300);
 
 export const CashSheet = z.object({

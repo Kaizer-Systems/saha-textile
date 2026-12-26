@@ -285,7 +285,11 @@ const BOOKS_FIELDS = {
 	// Paid from the till today, whatever day is on the bill; a claim is booked on the day it is approved.
 	'petty.billDate': { ...THEIR_BILL, shut: null },
 	'expenseClaim.spentOn': { meaning: 'event', grain: 'day', claim: true, roleLimit: false, shut: null },
+	// Tax is paid for the running month too, from its first day on.
+	'tdsChallan.month': { meaning: 'period', grain: 'month', ceiling: 'now' },
 	'tdsChallan.paidOn': { ...PAID, part: 'journal' },
+	// The day the tax department's statement was seen to show it: it posts nothing.
+	'tdsReceivable.in26asOn': { meaning: 'theirdoc', grain: 'day', floor: null, shut: null },
 	'gstSetOff.paidOn': { meaning: 'event', grain: 'day', late: 'money', part: 'journal', roleLimit: false },
 	// What the portal and the auditor say: true whatever is shut in the books.
 	'gstFiling.filedOn': {

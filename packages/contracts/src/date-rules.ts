@@ -93,6 +93,8 @@ export const DateEvent = z.enum([
 	'cash_sheet',
 	/** The first day of the month whose tax a challan pays. */
 	'tax_month',
+	/** A customer deducted TDS from what they paid us. */
+	'deducted',
 	/** A customer's money was taken: the payment, or the card sales, that a payout pays. */
 	'taken',
 	/** The supplier's bill, by the day on it. */
@@ -232,7 +234,9 @@ export const BOOKS_DATE_FIELDS = [
 	'cashSheet.depositDate',
 	'petty.billDate',
 	'expenseClaim.spentOn',
+	'tdsChallan.month',
 	'tdsChallan.paidOn',
+	'tdsReceivable.in26asOn',
 	'gstSetOff.paidOn',
 	'gstFiling.filedOn',
 	'gstOpening.lastPeriod',

@@ -10,6 +10,7 @@ import type {
 	PurchaseEntry,
 	PurchaseReturn,
 	SelfInvoice,
+	TdsReceivable,
 } from '@saha-textile/contracts';
 import {
 	booksEve,
@@ -25,6 +26,7 @@ import {
 	type PurchaseEntryRepository,
 	type PurchaseReturnRepository,
 	type SelfInvoiceRepository,
+	type TdsRepository,
 } from '@saha-textile/core-domain';
 
 import {
@@ -35,6 +37,7 @@ import {
 	PURCHASE_ENTRY_REPOSITORY,
 	PURCHASE_RETURN_REPOSITORY,
 	SELF_INVOICE_REPOSITORY,
+	TDS_REPOSITORY,
 } from '../infra/tokens';
 import type { PlaceKind } from '../locations/place.decorator';
 import type { DateReader } from './date-records';
@@ -73,6 +76,11 @@ export const payoutFacts = (takenOn: readonly string[]): DateRecordFacts => ({
 /** A month's tax (its TDS, its GST) is paid from the first day of that month on. */
 export const taxPaidFacts = (month: string): DateRecordFacts => ({
 	follows: [{ event: 'tax_month', on: `${month}-01` }],
+});
+
+/** A deduction shows in our 26AS on or after the day the customer deducted it. */
+export const deductedFacts = (row: Pick<TdsReceivable, 'date'>): DateRecordFacts => ({
+	follows: [{ event: 'deducted', on: row.date }],
 });
 
 /** An asset leaves the register, or is moved out as a mistake, on or after the day it was put to use. */
@@ -199,6 +207,7 @@ export class BooksDateRecords {
 		@Inject(PURCHASE_RETURN_REPOSITORY) returns: Pick<PurchaseReturnRepository, 'findById'>,
 		@Inject(PURCHASE_ENTRY_REPOSITORY) entries: Pick<PurchaseEntryRepository, 'findById'>,
 		@Inject(PARTY_OPENING_REPOSITORY) openings: Pick<PartyOpeningRepository, 'get'>,
+		@Inject(TDS_REPOSITORY) tds: Pick<TdsRepository, 'receivable'>,
 	) {
 		/** A field its record says nothing about: what limits it beside the rules stands in the same form. */
 		const plain = (enter: PermissionCode, place: PlaceKind | null = null, ask = [enter]): DateReader => ({
@@ -307,7 +316,12 @@ export class BooksDateRecords {
 				// `about`: somebody else, whom a manager claims for; the claimant's own limit isn't the manager's.
 				read: async ({ about }) => ({ forAnother: !!about }),
 			},
+			'tdsChallan.month': plain('accounts.edit'),
 			'tdsChallan.paidOn': plain('accounts.edit'),
+			'tdsReceivable.in26asOn': {
+				...plain('accounts.edit'),
+				read: ({ record }) => by(record, (id) => tds.receivable(id), deductedFacts),
+			},
 			// The month or year each is for comes from the page it is on.
 			'gstFiling.filedOn': plain('accounts.lock'),
 			'gstOpening.lastPeriod': plain('accounts.edit'),

@@ -141,6 +141,7 @@ const BOOKS_PAPERS: Record<string, object> = {
 	pr_draft: { purchaseEntryId: 'pe_gone', sentAt: null },
 	pe_1: { billDate: '2026-04-28', goodsReceivedOn: '2026-05-01' },
 	open_1: { date: '2025-02-14' },
+	tdsr_1: { date: '2026-04-20' },
 };
 /** A store that finds one record by its id, by whatever name its method goes. */
 const kept = <M extends string>(method: M, papers: Record<string, object>) =>
@@ -261,6 +262,7 @@ function setup(
 			// A purchase entry and a bill of before the books come from two stores, whichever an advance goes on.
 			kept('findById', { pe_1: BOOKS_PAPERS['pe_1'] as object }),
 			kept('get', BOOKS_PAPERS),
+			kept('receivable', BOOKS_PAPERS),
 		),
 		new BusinessDateRecords(),
 		new PayrollDateRecords(
@@ -711,6 +713,7 @@ describe('the days of the books, as their calendars ask for them', () => {
 		'expenseBillSetOff.date': 'eb_1',
 		'expenseBillNote.date': 'eb_1',
 		'advanceUse.date': 'pe_1',
+		'tdsReceivable.in26asOn': 'tdsr_1',
 	};
 
 	it('nothing that happened, no paper and no look at the books takes a day after today', async () => {
@@ -735,7 +738,7 @@ describe('the days of the books, as their calendars ask for them', () => {
 			'govCorrection.month',
 			'depreciation.month',
 		];
-		const running = ['selfInvoice.forMonth', 'feeInvoiceList.month', 'stockReport.month'];
+		const running = ['selfInvoice.forMonth', 'feeInvoiceList.month', 'stockReport.month', 'tdsChallan.month'];
 		for (const field of BOOKS_DATE_FIELDS) {
 			const { last } = await ask({ field, record: RECORDS[field] });
 			if (open.includes(field)) expect(last, field).toBeNull();
@@ -753,6 +756,7 @@ describe('the days of the books, as their calendars ask for them', () => {
 		expect(await first('expenseBillSetOff.date')).toEqual(after('bill', '2026-05-02'));
 		expect(await first('expenseBillNote.date')).toEqual(after('bill', '2026-05-02'));
 		expect(await first('selfInvoicePayment.paidOn')).toEqual(after('supplied', '2026-05-03'));
+		expect(await first('tdsReceivable.in26asOn')).toEqual(after('deducted', '2026-04-20'));
 		// Sent back at 00:30 on the 6th in India.
 		expect(await first('purchaseReturn.settledOn')).toEqual(after('sent_back', '2026-05-06'));
 		expect(await first('purchaseReturn.noteDate')).toEqual(after('bill', '2026-04-28'));

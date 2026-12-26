@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs';
+
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
-import { NgbDate, NgbDateParserFormatter } from '@ng-bootstrap/ng-bootstrap';
+import { NgbDate } from '@ng-bootstrap/ng-bootstrap';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AuthStore } from '@core/state/auth.store';
@@ -23,7 +25,7 @@ const config = (overrides: Record<string, unknown> = {}) =>
 		...overrides,
 	}) as never;
 
-const render = (held: string[] = ['x.edit', 'x.delete'], tableConfig: unknown = config()) => {
+const render = (held: string[] = ['x.edit', 'x.delete'], tableConfig: unknown = config(), template = '') => {
 	const permissions = signal(held);
 	const status = signal(true);
 	TestBed.resetTestingModule();
@@ -33,7 +35,7 @@ const render = (held: string[] = ['x.edit', 'x.delete'], tableConfig: unknown = 
 			{ provide: LoaderStore, useValue: { status } },
 		],
 	});
-	TestBed.overrideComponent(Table, { set: { imports: [], template: '' } });
+	TestBed.overrideComponent(Table, { set: { imports: [], template } });
 	const fixture = TestBed.createComponent(Table);
 	const table = fixture.componentInstance;
 	table.tableConfig = tableConfig as never;
@@ -517,15 +519,22 @@ describe('Table dates', () => {
 		expect(table.isRange(day(7))).toBeTruthy();
 	});
 
-	it('validates typed dates', () => {
-		const { table } = render();
-		const formatter = TestBed.inject(NgbDateParserFormatter);
-		vi.spyOn(formatter, 'parse').mockReturnValueOnce({ year: 2026, month: 11, day: 5 });
-		expect(table.validateInput(null, 'ok')?.day).toBe(5);
-		vi.spyOn(formatter, 'parse').mockReturnValueOnce(null);
-		expect(table.validateInput(day(1), 'no')?.day).toBe(1);
-		vi.spyOn(formatter, 'parse').mockReturnValueOnce({ year: 2026, month: 13, day: 5 });
-		expect(table.validateInput(day(1), 'bad')?.day).toBe(1);
+	it('shows the picked days and takes nothing from the page’s HTML', () => {
+		// The boxes as the page has them, without the rest of the page.
+		const html = readFileSync('src/app/shared/ui/table/table.html', 'utf8');
+		const boxes = html.match(/<input\b[^>]*name="dp(?:From|To)Date"[^>]*>/g) as string[];
+		expect(boxes).toHaveLength(2);
+		const { fixture, table } = render(undefined, undefined, boxes.join(''));
+		table.fromDate = day(5);
+		table.toDate = day(9);
+		const root = fixture.nativeElement as HTMLElement;
+		for (const box of root.querySelectorAll('input')) {
+			expect(box.readOnly).toBe(true);
+			box.removeAttribute('readonly');
+			box.value = '2027-01-01';
+			for (const type of ['input', 'change', 'blur']) box.dispatchEvent(new Event(type, { bubbles: true }));
+		}
+		expect([table.fromDate, table.toDate]).toEqual([day(5), day(9)]);
 	});
 
 	it('clears the range', () => {

@@ -212,13 +212,11 @@
 										</div>
 										<div class="input-group custom-dt-picker">
 											<input
-												#dpFromDate
 												class="form-control"
 												placeholder="yyyy-mm-dd"
 												name="dpFromDate"
 												[value]="formatter.format(fromDate)"
 												id="end_date"
-												(input)="fromDate = validateInput(fromDate, dpFromDate.value)"
 												readonly
 											/>
 											<button
@@ -244,12 +242,10 @@
 									>
 										<div class="input-group custom-dt-picker">
 											<input
-												#dpToDate
 												class="form-control"
 												placeholder="yyyy-mm-dd"
 												name="dpToDate"
 												[value]="formatter.format(toDate)"
-												(input)="toDate = validateInput(toDate, dpToDate.value)"
 												readonly
 											/>
 											<button

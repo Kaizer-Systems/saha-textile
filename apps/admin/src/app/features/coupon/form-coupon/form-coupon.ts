@@ -6,7 +6,6 @@ import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
 import {
-	NgbCalendar,
 	NgbDate,
 	NgbDateParserFormatter,
 	NgbDateStruct,
@@ -62,7 +61,6 @@ export class FormCoupon {
 	private route = inject(ActivatedRoute);
 	private router = inject(Router);
 	private formBuilder = inject(FormBuilder);
-	private calendar = inject(NgbCalendar);
 	formatter = inject(NgbDateParserFormatter);
 	private renderer = inject(Renderer2);
 	private document = inject<Document>(DOCUMENT);
@@ -297,11 +295,6 @@ export class FormCoupon {
 			this.isInside(date) ||
 			this.isHovered(date)
 		);
-	}
-
-	validateInput(currentValue: NgbDate | null, input: string): NgbDate | null {
-		const parsed = this.formatter.parse(input);
-		return parsed && this.calendar.isValid(NgbDate.from(parsed)) ? NgbDate.from(parsed) : currentValue;
 	}
 
 	submit() {

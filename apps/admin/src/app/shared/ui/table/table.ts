@@ -16,7 +16,6 @@ import { FormControl, ReactiveFormsModule } from '@angular/forms';
 
 import { TranslocoModule } from '@jsverse/transloco';
 import {
-	NgbCalendar,
 	NgbDate,
 	NgbDateParserFormatter,
 	NgbDropdownModule,
@@ -106,7 +105,6 @@ const STORE_PREFIX = 'saha-textile:table-picks:';
 export class Table<T extends IBaseRow = IBaseRow> {
 	private document = inject<Document>(DOCUMENT);
 	private renderer = inject(Renderer2);
-	private calendar = inject(NgbCalendar);
 	formatter = inject(NgbDateParserFormatter);
 
 	readonly loader = inject(LoaderStore);
@@ -615,11 +613,6 @@ export class Table<T extends IBaseRow = IBaseRow> {
 			this.isInside(date) ||
 			this.isHovered(date)
 		);
-	}
-
-	validateInput(currentValue: NgbDate | null, input: string): NgbDate | null {
-		const parsed = this.formatter.parse(input);
-		return parsed && this.calendar.isValid(NgbDate.from(parsed)) ? NgbDate.from(parsed) : currentValue;
 	}
 
 	ngOnDestroy() {

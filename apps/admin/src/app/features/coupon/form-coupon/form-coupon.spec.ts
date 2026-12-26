@@ -1,8 +1,10 @@
+import { readFileSync } from 'node:fs';
+
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 
-import { NgbDate, NgbDateParserFormatter } from '@ng-bootstrap/ng-bootstrap';
+import { NgbDate } from '@ng-bootstrap/ng-bootstrap';
 import { BehaviorSubject, firstValueFrom, of } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -34,7 +36,7 @@ const saved = {
 	usage_per_customer: 1,
 };
 
-const render = (params: Record<string, unknown> = {}, rows: unknown[] = []) => {
+const render = (params: Record<string, unknown> = {}, rows: unknown[] = [], template = '') => {
 	const router = { navigateByUrl: vi.fn() };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
@@ -45,7 +47,7 @@ const render = (params: Record<string, unknown> = {}, rows: unknown[] = []) => {
 			{ provide: SettingStore, useValue: { setting: signal(null) } },
 		],
 	});
-	TestBed.overrideComponent(FormCoupon, { set: { imports: [], template: '' } });
+	TestBed.overrideComponent(FormCoupon, { set: { imports: [], template } });
 	const fixture = TestBed.createComponent(FormCoupon);
 	fixture.detectChanges();
 	TestBed.tick();
@@ -192,15 +194,22 @@ describe('FormCoupon dates', () => {
 		expect(page.fromDate).toBeNull();
 	});
 
-	it('validates typed dates', () => {
-		const { page } = render();
-		const formatter = TestBed.inject(NgbDateParserFormatter);
-		vi.spyOn(formatter, 'parse').mockReturnValueOnce({ year: 2026, month: 11, day: 5 });
-		expect(page.validateInput(null, 'ok')?.day).toBe(5);
-		vi.spyOn(formatter, 'parse').mockReturnValueOnce(null);
-		expect(page.validateInput(day(1), 'no')?.day).toBe(1);
-		vi.spyOn(formatter, 'parse').mockReturnValueOnce({ year: 2026, month: 13, day: 5 });
-		expect(page.validateInput(day(1), 'bad')?.day).toBe(1);
+	it('shows the picked days and takes nothing from the page’s HTML', () => {
+		// The boxes as the page has them, without the rest of the page.
+		const html = readFileSync('src/app/features/coupon/form-coupon/form-coupon.html', 'utf8');
+		const boxes = html.match(/<input\b[^>]*name="dp(?:From|To)Date"[^>]*>/g) as string[];
+		expect(boxes).toHaveLength(2);
+		const { fixture, page } = render(undefined, undefined, boxes.join(''));
+		page.fromDate = day(5);
+		page.toDate = day(9);
+		const root = fixture.nativeElement as HTMLElement;
+		for (const box of root.querySelectorAll('input')) {
+			expect(box.readOnly).toBe(true);
+			box.removeAttribute('readonly');
+			box.value = '2027-01-01';
+			for (const type of ['input', 'change', 'blur']) box.dispatchEvent(new Event(type, { bubbles: true }));
+		}
+		expect([page.fromDate, page.toDate]).toEqual([day(5), day(9)]);
 	});
 });
 

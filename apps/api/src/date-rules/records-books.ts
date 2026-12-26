@@ -8,6 +8,8 @@ import {
 	type GovCorrection,
 	type GstReturnFiling,
 	type JournalVoucher,
+	PaymentGatewayId,
+	PaymentRoutingSettings,
 	type PermissionCode,
 	type PurchaseEntry,
 	type PurchaseReturn,
@@ -30,9 +32,12 @@ import {
 	monthEnd,
 	monthPlus,
 	type PartyOpeningRepository,
+	type PaymentMethodRepository,
 	type PurchaseEntryRepository,
 	type PurchaseReturnRepository,
 	type SelfInvoiceRepository,
+	type SettlementRepository,
+	type SiteSettingsRepository,
 	type TdsRepository,
 } from '@saha-textile/core-domain';
 
@@ -43,12 +48,16 @@ import {
 	GENERAL_LEDGER_REPOSITORY,
 	GST_RETURN_REPOSITORY,
 	PARTY_OPENING_REPOSITORY,
+	PAYMENT_METHOD_REPOSITORY,
 	PURCHASE_ENTRY_REPOSITORY,
 	PURCHASE_RETURN_REPOSITORY,
 	SELF_INVOICE_REPOSITORY,
+	SETTLEMENT_REPOSITORY,
+	SITE_SETTINGS_REPOSITORY,
 	TDS_REPOSITORY,
 } from '../infra/tokens';
 import type { PlaceKind } from '../locations/place.decorator';
+import { gatewayBankFacts, methodBankFacts, methodPlaceFacts } from './bank-switch';
 import type { DateReader } from './date-records';
 
 /** A reversal is dated on or after its voucher: up to today, or on the voucher's own day when that lies ahead. */
@@ -102,6 +111,9 @@ export const soldFacts = (soldOn: string): DateRecordFacts => ({ follows: [{ eve
 
 /** A department's order comes after the period it is about. */
 export const orderedFacts = (periodLastDay: string): DateRecordFacts => periodOverFacts(periodLastDay);
+
+/** The day in India of the moment a calendar is asked for, the present one when none is said. */
+const dayAt = (now = new Date()): string => istDay(now);
 
 /** An appeal is filed on or after the day of the order it is against. */
 export const appealFacts = (orderOn: string | null): DateRecordFacts => ({
@@ -245,6 +257,9 @@ export class BooksDateRecords {
 		@Inject(TDS_REPOSITORY) tds: Pick<TdsRepository, 'receivable'>,
 		@Inject(GST_RETURN_REPOSITORY) filings: Pick<GstReturnRepository, 'list'>,
 		@Inject(AccountsTemplatesService) templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
+		@Inject(PAYMENT_METHOD_REPOSITORY) methods: Pick<PaymentMethodRepository, 'list' | 'lastTaken'>,
+		@Inject(SETTLEMENT_REPOSITORY) payouts: Pick<SettlementRepository, 'lastPaidInto'>,
+		@Inject(SITE_SETTINGS_REPOSITORY) settings: Pick<SiteSettingsRepository, 'get'>,
 	) {
 		/** A field its record says nothing about: what limits it beside the rules stands in the same form. */
 		const plain = (enter: PermissionCode, place: PlaceKind | null = null, ask = [enter]): DateReader => ({
@@ -372,7 +387,7 @@ export class BooksDateRecords {
 			},
 			'gstRegistration.lutValidTill': {
 				...plain('company.edit'),
-				read: async (_asked, now) => lutFacts(await templates.ruleSetEntries(GST_YEAR_SET), istDay(now)),
+				read: async (_asked, now) => lutFacts(await templates.ruleSetEntries(GST_YEAR_SET), dayAt(now)),
 			},
 			// The period, the order and the appeal stand in the same form, or on the page it opens from.
 			'govCorrection.month': plain('accounts.post'),
@@ -393,6 +408,35 @@ export class BooksDateRecords {
 			'booksView.asAt': { ...plain('accounts.index'), read: () => viewedBooks(books) },
 			'feeInvoiceList.month': plain('accounts.index'),
 			'inventory.booksClosedUpTo': plain('setting.edit', null, ['setting.index']),
+			// The record is the gateway.
+			'gatewayBank.from': {
+				...plain('setting.edit'),
+				read: async ({ record }, now) => {
+					const gateway = PaymentGatewayId.safeParse(record);
+					if (!gateway.success) return null;
+					const { paysInto } = PaymentRoutingSettings.parse((await settings.get('payments.routing')) ?? {});
+					return gatewayBankFacts(payouts, gateway.data, paysInto[gateway.data], dayAt(now));
+				},
+			},
+			// A new row has no record yet, and no bank before its first.
+			'paymentMethod.bankFrom': {
+				...plain('setting.edit'),
+				read: async ({ record }, now) => {
+					if (!record) return {};
+					const rows = await methods.list();
+					return rows.some(({ id }) => id === record)
+						? methodBankFacts(methods, rows, record, dayAt(now))
+						: null;
+				},
+			},
+			'paymentMethod.movesOn': {
+				...plain('setting.edit'),
+				read: async ({ record }) => {
+					const rows = await methods.list();
+					const row = rows.find(({ id }) => id === record);
+					return row ? methodPlaceFacts(methods, rows, row) : null;
+				},
+			},
 			'stockReport.asOn': plain('stock_report.index'),
 			'stockReport.month': plain('stock_report.index'),
 			'ruleData.validFrom': rules,

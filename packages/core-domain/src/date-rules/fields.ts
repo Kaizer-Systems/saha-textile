@@ -389,6 +389,10 @@ const BOOKS_FIELDS = {
 	'feeInvoiceList.month': { meaning: 'view', grain: 'month' },
 	// Purchases and stock shut together, up to the end of a month that is over; an early day shuts nothing.
 	'inventory.booksClosedUpTo': { meaning: 'period', grain: 'day', floor: null },
+	// Often after today, but also the day it truly was: what money already did says how far back it goes.
+	'gatewayBank.from': { meaning: 'plan', grain: 'day', floor: 'books' },
+	'paymentMethod.bankFrom': { meaning: 'plan', grain: 'day', floor: 'books' },
+	'paymentMethod.movesOn': { meaning: 'plan', grain: 'day', floor: 'books' },
 	// Stock can have been kept here before the books: a day with none yet shows none.
 	'stockReport.asOn': { meaning: 'view', grain: 'day', floor: null, codes: { after_today: 'report_day_in_future' } },
 	'stockReport.month': { meaning: 'view', grain: 'month', floor: null },

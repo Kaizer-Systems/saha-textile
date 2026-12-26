@@ -173,6 +173,16 @@ export const DateEvent = z.enum([
 	'afterApprovedMonth',
 	/** The first day of the version of the payroll rules a holiday stands in. */
 	'rulesStart',
+	/** Money last went into the bank that another one now takes over from. */
+	'bank_money',
+	/** The bank was last changed. */
+	'bank_changed',
+	/** The day after the bank was last changed. */
+	'after_bank_changed',
+	/** The day after the last payment a machine or a QR code took at the place it leaves. */
+	'after_payment',
+	/** It last moved to another place. */
+	'moved',
 ]);
 export type DateEvent = z.infer<typeof DateEvent>;
 
@@ -265,6 +275,9 @@ export const BOOKS_DATE_FIELDS = [
 	'booksView.asAt',
 	'feeInvoiceList.month',
 	'inventory.booksClosedUpTo',
+	'gatewayBank.from',
+	'paymentMethod.bankFrom',
+	'paymentMethod.movesOn',
 	'stockReport.asOn',
 	'stockReport.month',
 	'ruleData.validFrom',

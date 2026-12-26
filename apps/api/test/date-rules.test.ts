@@ -305,7 +305,7 @@ function setup(
 		},
 		{ findById: async (id) => ({ id, displayName: over.names?.[id] ?? id }) as never },
 	);
-	return { service, facts, reads };
+	return { service, facts, records, reads };
 }
 
 /** The issue a refusal carries, as the admin reads it. */
@@ -830,6 +830,11 @@ describe('the days of the books, as their calendars ask for them', () => {
 			last: { on: '2027-03-31' },
 			shut: [],
 		});
+		// Asked with no moment, it reads the present one.
+		const reader = setup({ law: RECORDS_LAW as Record<string, object[]> }).records.of(
+			'gstRegistration.lutValidTill',
+		);
+		expect(await reader.read({})).toEqual(await reader.read({}, new Date()));
 	});
 
 	it('the two days of a written agreement limit each other in its own form', async () => {

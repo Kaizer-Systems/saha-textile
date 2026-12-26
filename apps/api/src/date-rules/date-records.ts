@@ -30,9 +30,9 @@ export interface DateReader {
 	place: PlaceKind | null;
 	/**
 	 * The record's own days; null when there is no such record. A new record (`record` left out) has few or none. `now` is
-	 * for a day that a law's year limits.
+	 * for a day that a law's year or today limits; left out, the present moment.
 	 */
-	read(asked: DateAsked, now: Date): Promise<DateRecordFacts | null>;
+	read(asked: DateAsked, now?: Date): Promise<DateRecordFacts | null>;
 }
 
 /**

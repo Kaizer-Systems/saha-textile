@@ -326,6 +326,7 @@
 			"bookOn": "free: offered"
 		},
 		"POST /admin/attendance/biometric": {
+			"month": "attendance.month",
 			"columns.day": "free: column"
 		},
 		"POST /admin/payroll/increments/preview": {
@@ -689,6 +690,9 @@
 		"POST /admin/attendance/leave/:employeeId/requests": {
 			"days[].day": "attendance.leaveDayFor"
 		},
+		"POST /admin/attendance/lock/:month": {
+			":month": "attendance.month"
+		},
 		"PUT /admin/payroll/attendance/:month": {
 			":month": "attendance.month",
 			"rows[].extraDays[].day": "attendance.extraDay"
@@ -801,8 +805,6 @@
 				"POST /admin/payment-methods": ["firstBank.from"],
 				"POST /admin/payment-methods/:id": ["firstBank.from", "movesOn"],
 				"POST /admin/payment-methods/:id/bank": ["from"],
-				"POST /admin/attendance/lock/:month": [":month"],
-				"POST /admin/attendance/biometric": ["month"],
 				"POST /admin/payroll/rules": ["from", "states[].minimumWages[].from", "states[].holidays[].day"],
 				"POST /admin/payroll/employees": ["taxDeclarations[].year"],
 				"PUT /admin/payroll/employees/:id": ["taxDeclarations[].year"]

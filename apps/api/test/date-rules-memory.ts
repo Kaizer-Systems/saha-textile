@@ -11,6 +11,7 @@ import { OrderDateRecords } from '../src/date-rules/records-orders';
 import { PayrollDateRecords } from '../src/date-rules/records-payroll';
 import { PeopleDateRecords } from '../src/date-rules/records-people';
 import { SaleEventDateRecords } from '../src/date-rules/records-sale-events';
+import { ShopPlanDateRecords } from '../src/date-rules/records-shop-plans';
 
 /**
  * The API's own date check over books kept in memory, for the tests of a service that takes a day: the rule, its limits
@@ -58,6 +59,7 @@ export function dateRulesOver(
 				{ workingAges: async () => ({ youngest: [], adult: [], own: null }) },
 			),
 			new AttendanceDateRecords(),
+			new ShopPlanDateRecords(),
 		),
 		{ of: () => ({ locate: async () => undefined, missing: () => 'That record does not exist' }) } as never,
 		{

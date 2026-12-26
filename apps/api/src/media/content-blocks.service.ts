@@ -24,6 +24,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { mediaRefusal } from './media-refusal';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import { LanguageStore } from '../languages/language-store';
 import {
 	CONTENT_BLOCK_REPOSITORY,
@@ -48,6 +49,8 @@ export class ContentBlocksService {
 		@Inject(SITE_SETTINGS_REPOSITORY) private readonly settings: SiteSettingsRepository,
 		@Inject(STORAGE_PORT) private readonly storage: StoragePort,
 		private readonly languages: LanguageStore,
+		/** Not optional where the app wires it. */
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'checkRange'> | null = null,
 	) {}
 
 	list(query: ContentBlockListQuery): Promise<ContentBlock[]> {
@@ -91,6 +94,11 @@ export class ContentBlocksService {
 			}
 		}
 		const existing = await this.blocks.findByKey(key);
+		await this.dates?.checkRange(
+			{ from: 'banner.startsAt', to: 'banner.endsAt' },
+			{ from: input.startsAt, to: input.endsAt },
+			{ person: null, saved: existing ? { from: existing.startsAt, to: existing.endsAt } : undefined },
+		);
 		// Only the block's own pictures keep a stored version.
 		const imageVersions = Object.fromEntries(
 			Object.entries(input.imageVersions ?? {}).filter(([assetId]) => ids.includes(assetId)),

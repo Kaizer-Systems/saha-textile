@@ -115,7 +115,7 @@ Each banner form holds:
 - **Image contains text**. Off is recommended: upload a photo without text and type the heading, so it can be translated and stays readable. On means the words are part of the image, and a different image can be set per language.
 - **Heading**, **Subheading**, **Button label** and **Alt text** for each active language. When the image contains words, the alt text repeats them.
 - **Link** and **Opens another website**.
-- **Show from** and **Show until**, both in India's time.
+- **Show from** and **Show until**, both in India's time and picked in the calendar: from now on, the end after the start. A saved start that has passed may stay.
 - **Status**: **Draft**, **Live** or **Archived**.
 - **Save** and **Delete**.
 

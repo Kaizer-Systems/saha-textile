@@ -26,6 +26,8 @@ import {
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { momentAsKept } from '../date-rules/records-shop-plans';
 import { AUDIT_LOG_REPOSITORY, COUPON_REPOSITORY, PRODUCT_TAG_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { auditOrdersChange, refuseStale } from './orders-audit';
 
@@ -43,6 +45,8 @@ export class CouponsService {
 		@Optional() @Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 		/** Not optional where the app wires it. */
 		@Inject(PRODUCT_TAG_REPOSITORY) private readonly tags: Pick<ProductTagRepository, 'hold'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'checkRange'> | null = null,
 	) {}
 
 	list(query: CouponListQuery): Promise<CouponListResponse> {
@@ -61,6 +65,7 @@ export class CouponsService {
 		void _ignored;
 		const coupon = Coupon.parse({
 			...fields,
+			...(await this.days(input)),
 			id: `cpn_${randomUUID()}`,
 			usedCount: 0,
 			revision: 0,
@@ -80,7 +85,13 @@ export class CouponsService {
 				codedRefusal('revision_required', 'Send the revision you edited', 'revision'),
 			);
 		const { revision, ...fields } = input;
-		const next = Coupon.parse({ ...current, ...fields, updatedAt: new Date().toISOString(), updatedBy: actor });
+		const next = Coupon.parse({
+			...current,
+			...fields,
+			...(await this.days(input, current)),
+			updatedAt: new Date().toISOString(),
+			updatedBy: actor,
+		});
 		const saved = await refuseStale(
 			() => this.saveCode(() => this.saveMoving(next, revision, actor), next.code),
 			'Someone else saved this coupon first',
@@ -120,6 +131,23 @@ export class CouponsService {
 		}
 		await auditOrdersChange(this.audit, actor, `coupon.bulk_${input.action}`, 'coupon', null, { done, refused });
 		return { done, refused };
+	}
+
+	/**
+	 * The coupon's start and end as they are kept. Only a changed one is judged: a coupon whose start has passed is
+	 * edited, and switched off and on, with the days it has.
+	 */
+	private async days(
+		{ validFrom, validUntil }: Pick<CouponWrite, 'validFrom' | 'validUntil'>,
+		saved?: Coupon,
+	): Promise<Pick<Coupon, 'validFrom' | 'validUntil'>> {
+		const kept = { validFrom: momentAsKept(validFrom), validUntil: momentAsKept(validUntil) };
+		await this.dates?.checkRange(
+			{ from: 'coupon.validFrom', to: 'coupon.validUntil' },
+			{ from: kept.validFrom, to: kept.validUntil },
+			{ person: null, saved: saved && { from: saved.validFrom, to: saved.validUntil } },
+		);
+		return kept;
 	}
 
 	/**

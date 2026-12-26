@@ -11,6 +11,7 @@ import { OrderDateRecords } from './records-orders';
 import { PayrollDateRecords } from './records-payroll';
 import { PeopleDateRecords } from './records-people';
 import { SaleEventDateRecords } from './records-sale-events';
+import { ShopPlanDateRecords } from './records-shop-plans';
 
 /** What the calendar of a field says of the record it is open on. */
 export type DateAsked = Omit<DateBoundsQuery, 'field'>;
@@ -45,6 +46,7 @@ export class DateRecords {
 		@Inject(PayrollDateRecords) payroll: Pick<PayrollDateRecords, 'readers'>,
 		@Inject(PeopleDateRecords) people: Pick<PeopleDateRecords, 'readers'>,
 		@Inject(AttendanceDateRecords) attendance: Pick<AttendanceDateRecords, 'readers'>,
+		@Inject(ShopPlanDateRecords) shopPlans: Pick<ShopPlanDateRecords, 'readers'>,
 	) {
 		this.byField = {
 			...orders.readers,
@@ -55,6 +57,7 @@ export class DateRecords {
 			...payroll.readers,
 			...people.readers,
 			...attendance.readers,
+			...shopPlans.readers,
 		};
 	}
 

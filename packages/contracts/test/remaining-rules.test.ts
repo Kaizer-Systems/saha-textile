@@ -49,6 +49,10 @@ describe('businesses and coupons', () => {
 		const validFrom = '2026-11-01T00:00:00.000Z';
 		expect(problems(CouponWrite, { ...coupon, validFrom, validUntil: '2026-11-30T00:00:00.000Z' })).toEqual([]);
 		expect(problems(CouponWrite, { ...coupon, validFrom, validUntil: validFrom })).toEqual(['ends_before_start']);
+		// 1 November, 5:00 am in India is before 1 November, 00:00 in UTC, though its text reads later.
+		expect(problems(CouponWrite, { ...coupon, validFrom, validUntil: '2026-11-01T05:00:00+05:30' })).toEqual([
+			'ends_before_start',
+		]);
 	});
 });
 

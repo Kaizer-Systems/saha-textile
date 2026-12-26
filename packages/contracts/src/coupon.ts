@@ -126,7 +126,7 @@ export const CouponWrite = CouponFields.extend({
 	if (value.kind !== 'percentOff' && value.capINR !== null) {
 		ctx.addIssue({ code: 'custom', path: ['capINR'], message: 'cap_percent_only' });
 	}
-	if (value.validFrom && value.validUntil && value.validUntil <= value.validFrom) {
+	if (value.validFrom && value.validUntil && Date.parse(value.validUntil) <= Date.parse(value.validFrom)) {
 		ctx.addIssue({ code: 'custom', path: ['validUntil'], message: 'ends_before_start' });
 	}
 	// A business has no offer switches, so the builder hides the choice for "Chosen businesses".

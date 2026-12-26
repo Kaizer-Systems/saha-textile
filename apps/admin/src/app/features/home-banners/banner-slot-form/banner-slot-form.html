@@ -119,10 +119,11 @@
 		[label]="'banner_starts_at'"
 		[for]="slot() + '_starts'"
 	>
-		<input
-			class="form-control"
-			type="datetime-local"
-			[id]="slot() + '_starts'"
+		<app-date-box
+			field="banner.startsAt"
+			[boxId]="slot() + '_starts'"
+			[saved]="shownAt('startsAt')"
+			[end]="form.controls.endsAt.value"
 			formControlName="startsAt"
 		/>
 	</app-form-fields>
@@ -132,10 +133,11 @@
 		[label]="'banner_ends_at'"
 		[for]="slot() + '_ends'"
 	>
-		<input
-			class="form-control"
-			type="datetime-local"
-			[id]="slot() + '_ends'"
+		<app-date-box
+			field="banner.endsAt"
+			[boxId]="slot() + '_ends'"
+			[saved]="shownAt('endsAt')"
+			[start]="form.controls.startsAt.value"
 			formControlName="endsAt"
 		/>
 	</app-form-fields>

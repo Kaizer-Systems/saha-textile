@@ -1,0 +1,45 @@
+import { Injectable } from '@nestjs/common';
+import type { DateFieldId, PermissionCode, SHOP_PLAN_DATE_FIELDS } from '@saha-textile/contracts';
+import { comparable } from '@saha-textile/core-domain';
+
+import type { DateReader } from './date-records';
+
+type ShopPlanField = Extract<DateFieldId, (typeof SHOP_PLAN_DATE_FIELDS)[number]>;
+
+/**
+ * A moment as it is kept: one text for it, in UTC, however it was sent. The engine and the database compare these texts,
+ * so an end sent as `…T18:00+05:30` would otherwise hold until 6 pm in UTC.
+ */
+export const momentAsKept = (at: string | null): string | null => at && comparable(at, 'moment');
+
+/**
+ * When something of the shop runs. Its two days stand in one form, which gives each calendar the other's day, so a read
+ * here has nothing of its own to add.
+ */
+@Injectable()
+export class ShopPlanDateRecords {
+	readonly readers: Readonly<Record<ShopPlanField, DateReader>>;
+
+	constructor() {
+		const inTheForm = (enter: PermissionCode, ...ask: PermissionCode[]): DateReader => ({
+			ask: [enter, ...ask],
+			enter,
+			place: null,
+			read: async () => ({}),
+		});
+		const coupon = inTheForm('coupon.edit', 'coupon.create', 'coupon.index');
+		const zoneRule = inTheForm('price_zone.edit', 'price_zone.create', 'price_zone.index');
+		const banner = inTheForm('theme_option.edit', 'theme_option.index');
+		const bundle = inTheForm('product.edit');
+		this.readers = {
+			'coupon.validFrom': coupon,
+			'coupon.validUntil': coupon,
+			'zoneRule.validFrom': zoneRule,
+			'zoneRule.validUntil': zoneRule,
+			'banner.startsAt': banner,
+			'banner.endsAt': banner,
+			'bundle.sellsFrom': bundle,
+			'bundle.sellsUntil': bundle,
+		};
+	}
+}

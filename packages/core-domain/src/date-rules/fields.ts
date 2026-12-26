@@ -270,6 +270,21 @@ const ATTENDANCE_FIELDS = {
 	'attendance.calendarDay': { meaning: 'plan', grain: 'day', floor: null },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
+/** What runs from a moment until another, from now on; a set is sold on whole days, today among them. */
+const STARTS = { meaning: 'plan', grain: 'moment' } as const satisfies DateField;
+const ENDS = { ...STARTS, ends: true } as const satisfies DateField;
+
+const SHOP_PLAN_FIELDS = {
+	'coupon.validFrom': STARTS,
+	'coupon.validUntil': ENDS,
+	'zoneRule.validFrom': STARTS,
+	'zoneRule.validUntil': ENDS,
+	'banner.startsAt': STARTS,
+	'banner.endsAt': ENDS,
+	'bundle.sellsFrom': { ...STARTS, grain: 'day' },
+	'bundle.sellsUntil': { ...ENDS, grain: 'day' },
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
 /** Every date field and its rule. A field id with no rule here does not compile. */
 export const DATE_FIELDS = {
 	...ORDER_FIELDS,
@@ -281,6 +296,7 @@ export const DATE_FIELDS = {
 	...EMPLOYEE_FIELDS,
 	...PAY_CHANGE_FIELDS,
 	...ATTENDANCE_FIELDS,
+	...SHOP_PLAN_FIELDS,
 } as const satisfies Record<DateFieldId, DateField>;
 
 /** What a box has to know of its field before it asks for the limits: its grain, and whether it ends a range. */

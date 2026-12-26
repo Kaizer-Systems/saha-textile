@@ -12,7 +12,10 @@ import {
 } from '@saha-textile/contracts';
 import {
 	bundleChecks,
+	firstMomentOf,
 	goLiveGaps,
+	indiaMoment,
+	istDay,
 	productGallery,
 	selectionHash,
 	type MediaAssetRepository,
@@ -24,6 +27,7 @@ import {
 
 import { CatalogService } from './catalog.service';
 import { HsnRateCheck } from './hsn-rate-check.service';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import { LanguageStore } from '../languages/language-store';
 import type { BundleReader } from './bundles/bundle-reader';
 import {
@@ -65,6 +69,8 @@ export class ProductBuilderService {
 		@Optional() @Inject(BUNDLE_READER) private readonly reader: BundleReader | null = null,
 		/** Whether each variant's HSN gives a GST rate today. Not optional where the app wires it. */
 		@Inject(HsnRateCheck) private readonly hsnRates: Pick<HsnRateCheck, 'ratesToday'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'checkRange'> | null = null,
 	) {}
 
 	/** A new product starts disabled with one base row. The form finishes it. */
@@ -260,6 +266,7 @@ export class ProductBuilderService {
 			throw priceNotAllowed('pricing');
 		const next = ProductBundle.parse({
 			...body,
+			saleWindow: await this.saleWindow(body.saleWindow, existing?.saleWindow),
 			id: existing?.id ?? `bnd_${randomUUID()}`,
 			productId: product.id,
 			stock: null,
@@ -280,6 +287,27 @@ export class ProductBuilderService {
 			method: body.pricing.methodId,
 		});
 		return saved;
+	}
+
+	/**
+	 * The days a set is sold on, whole ones in India: from the first moment of one to 11:59 pm of the other. Only a day
+	 * that changed is judged.
+	 */
+	private async saleWindow(
+		sent: ProductBundle['saleWindow'],
+		saved: ProductBundle['saleWindow'] | undefined,
+	): Promise<ProductBundle['saleWindow']> {
+		const daysOf = (window: typeof saved) => ({
+			from: window?.from ? istDay(window.from) : null,
+			to: window?.to ? istDay(window.to) : null,
+		});
+		const { from, to } = daysOf(sent);
+		await this.dates?.checkRange(
+			{ from: 'bundle.sellsFrom', to: 'bundle.sellsUntil' },
+			{ from, to },
+			{ person: null, saved: daysOf(saved), paths: { from: 'saleWindow.from', to: 'saleWindow.to' } },
+		);
+		return sent && { from: from && firstMomentOf(from), to: to && indiaMoment(to, '23:59') };
 	}
 
 	private requireBundles(): ProductBundleRepository {

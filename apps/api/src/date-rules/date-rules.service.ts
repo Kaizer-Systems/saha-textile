@@ -127,6 +127,8 @@ export class DateRulesService {
 			paths?: Partial<Record<keyof DateRange, string>>;
 		},
 	): Promise<void> {
+		// Nothing of it is new: not even the order of two ends saved long ago is judged again.
+		if ((['from', 'to'] as const).every((end) => range[end] === (how.saved?.[end] ?? null))) return;
 		const now = how.now ?? new Date();
 		const limits = (id: DateFieldId) => this.limits(id, { ...how, now });
 		const found = rangeProblem(range, { from: await limits(ids.from), to: await limits(ids.to) }, how);

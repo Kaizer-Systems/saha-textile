@@ -25,6 +25,7 @@ import { dateRefused } from '../src/date-rules/date-refusal';
 import { DateRulesController } from '../src/date-rules/date-rules.controller';
 import { DateRulesService } from '../src/date-rules/date-rules.service';
 import { stamped } from '../src/date-rules/date-stamp';
+import { AttendanceDateRecords } from '../src/date-rules/records-attendance';
 import { BooksDateRecords } from '../src/date-rules/records-books';
 import { BusinessDateRecords } from '../src/date-rules/records-business';
 import { MoneyDateRecords } from '../src/date-rules/records-money';
@@ -32,6 +33,7 @@ import { deliveredOnFacts, OrderDateRecords, orderedOnFacts, shippedOnFacts } fr
 import { PayrollDateRecords } from '../src/date-rules/records-payroll';
 import { PeopleDateRecords } from '../src/date-rules/records-people';
 import { SaleEventDateRecords } from '../src/date-rules/records-sale-events';
+import { ShopPlanDateRecords } from '../src/date-rules/records-shop-plans';
 
 /** 10:25 in the morning of 8 May 2026 in India. */
 const NOW = new Date('2026-05-08T04:55:13.000Z');
@@ -160,6 +162,8 @@ function setup(
 			{ list: async (id) => ADVANCES.filter((one) => one.employeeId === id) as PayrollAdvance[] },
 			{ workingAges: async () => ({ youngest: [], adult: [], own: null }) },
 		),
+		new AttendanceDateRecords(),
+		new ShopPlanDateRecords(),
 	);
 	const locate = vi.fn(async (id: string) => (id === ORDER.id ? ['loc_k'] : undefined));
 	const holders = over.holders ?? {};

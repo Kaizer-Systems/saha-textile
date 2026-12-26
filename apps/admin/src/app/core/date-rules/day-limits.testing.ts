@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { getDebugNode } from '@angular/core';
 
 import { dateFieldOf } from '@saha-textile/core-domain/date-rules';
@@ -43,3 +44,24 @@ export function pickDay(input: Element | null | undefined, day: string) {
 	};
 	box.value.set(day);
 }
+
+/** The day in words, as the box that shows as `input` says it; and why it can't be used, below it. */
+export const saidBy = (input: Element | null | undefined) => ({
+	day: (input as HTMLInputElement | null)?.value,
+	why: input?.closest('app-date-box')?.querySelector('.invalid-feedback')?.textContent?.trim(),
+});
+
+/** What somebody changes in the page's own HTML: the box is made writable and another day is put into it. */
+export function writeInto(input: HTMLInputElement, text: string) {
+	input.removeAttribute('readonly');
+	input.value = text;
+	input.dispatchEvent(new Event('input', { bubbles: true }));
+	input.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+/** The API's refusal of a day, as the browser gets it. */
+export const refusedDay = (field: string, sent: string, why: string, more: Record<string, unknown> = {}) =>
+	new HttpErrorResponse({
+		status: 400,
+		error: { issues: [{ path: '', code: `date_${why}`, message: 'x', params: { field, sent, ...more } }] },
+	});

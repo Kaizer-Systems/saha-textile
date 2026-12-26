@@ -191,6 +191,17 @@ export const ATTENDANCE_DATE_FIELDS = [
 	'attendance.leaveDayFor',
 	'attendance.calendarDay',
 ] as const;
+/** When something of the shop runs: a coupon, a rule of a price zone, a banner, and the days a set is sold on. */
+export const SHOP_PLAN_DATE_FIELDS = [
+	'coupon.validFrom',
+	'coupon.validUntil',
+	'zoneRule.validFrom',
+	'zoneRule.validUntil',
+	'banner.startsAt',
+	'banner.endsAt',
+	'bundle.sellsFrom',
+	'bundle.sellsUntil',
+] as const;
 export const DATE_FIELD_IDS = [
 	...ORDER_DATE_FIELDS,
 	...SALE_EVENT_DATE_FIELDS,
@@ -201,6 +212,7 @@ export const DATE_FIELD_IDS = [
 	...EMPLOYEE_DATE_FIELDS,
 	...PAY_CHANGE_DATE_FIELDS,
 	...ATTENDANCE_DATE_FIELDS,
+	...SHOP_PLAN_DATE_FIELDS,
 ] as const;
 export const DateFieldId = z.enum(DATE_FIELD_IDS);
 export type DateFieldId = z.infer<typeof DateFieldId>;

@@ -684,6 +684,13 @@ describe('zones (DEC-B2B-ZONES): rules from the builder', () => {
 		expect(unit(gated({ enabled: false }), facts())).toBe(9_000);
 		expect(unit(gated({ validFrom: '2026-12-01T00:00:00Z' }), facts())).toBe(9_000);
 		expect(unit(gated({ validUntil: '2026-11-01T00:00:00Z' }), facts())).toBe(9_000);
+		// An end at 11:59 pm holds to the end of that minute, and not at midnight.
+		const endsAt1159 = gated({ validUntil: '2026-11-20T18:29:00.000Z' });
+		const priceAt = (now: string) => {
+			const { price } = zonePriceFor(endsAt1159, facts(), new Date(now));
+			return price.kind === 'priced' ? price.unitPriceINR : price.reason;
+		};
+		expect([priceAt('2026-11-20T18:29:59.999Z'), priceAt('2026-11-20T18:30:00.000Z')]).toEqual([3_000, 9_000]);
 		expect(unit(gated({ minQuantityPerLine: 5 }), facts({ quantity: 2 }))).toBe(9_000);
 		expect(unit(gated({ minQuantityPerLine: 5 }), facts({ quantity: 5 }))).toBe(3_000);
 		const subOff = {
@@ -946,6 +953,12 @@ describe('coupon engine (OD4 + stacking)', () => {
 	it('refuses by dates, channel, audience and uses', () => {
 		expect(couponRefusal(coupon({ enabled: false }), ctx)).toBe('off');
 		expect(couponRefusal(coupon({ validUntil: '2026-11-01T00:00:00Z' }), ctx)).toBe('expired');
+		// An end is good up to the moment it names; 11:59 pm stands for that whole minute.
+		const at = (validUntil: string, now: string) => couponRefusal(coupon({ validUntil }), { ...ctx, now });
+		expect(at('2026-11-20T10:00:00.000Z', '2026-11-20T09:59:59.999Z')).toBeNull();
+		expect(at('2026-11-20T10:00:00.000Z', '2026-11-20T10:00:00.000Z')).toBe('expired');
+		expect(at('2026-11-20T18:29:00.000Z', '2026-11-20T18:29:59.999Z')).toBeNull();
+		expect(at('2026-11-20T18:29:00.000Z', '2026-11-20T18:30:00.000Z')).toBe('expired');
 		expect(couponRefusal(coupon({ channels: { shop: false, admin: true } }), ctx)).toBe('wrongChannel');
 		expect(couponRefusal(coupon({ audience: { kind: 'firstOrder' } }), ctx)).toBe('firstOrderOnly');
 		expect(couponRefusal(coupon(), { ...ctx, usesByThisBuyer: 1 })).toBe('usedUpForCustomer');

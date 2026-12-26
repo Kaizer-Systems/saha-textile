@@ -452,6 +452,58 @@ describe.runIf(hasMongoEnv())('orders, businesses and settings: the remaining ca
 		expect(await coupons.delete([`${P}none`])).toEqual([]);
 	});
 
+	it('keeps a coupon that ends at 11:59 pm to the end of that minute, in the list, its counts and the pickers', async () => {
+		const coupons = new MongoCouponRepository();
+		const word = `${TAG}END`;
+		const ending = (key: string, validUntil: string) =>
+			coupons.save(
+				Coupon.parse({
+					id: `${P}${key}`,
+					code: `${word}${key.toUpperCase()}`,
+					title: key,
+					kind: 'percentOff',
+					value: 10,
+					enabled: true,
+					channels: { shop: true, admin: true },
+					validUntil,
+				}),
+				null,
+			);
+		await ending('night', '2026-12-26T18:29:00.000Z');
+		await ending('noon', '2026-12-26T06:30:00.000Z');
+		const at = async (now: string) => {
+			const moment = new Date(now);
+			const list = async (filter: string) =>
+				(await coupons.list({ filter, q: word, page: 1, pageSize: 10 } as never, moment)).items;
+			return {
+				on: (await list('on')).map((one) => one.title),
+				expired: (await list('expired')).map((one) => one.title),
+				marked: (await list('all')).filter((one) => one.expired).map((one) => one.title),
+				usable: (await coupons.listUsable('shop', moment))
+					.filter((one) => one.code.startsWith(word))
+					.map((one) => one.title),
+			};
+		};
+		expect(await at('2026-12-26T06:29:59.999Z')).toEqual({
+			on: ['night', 'noon'],
+			expired: [],
+			marked: [],
+			usable: ['night', 'noon'],
+		});
+		expect(await at('2026-12-26T18:29:59.999Z')).toEqual({
+			on: ['night'],
+			expired: ['noon'],
+			marked: ['noon'],
+			usable: ['night'],
+		});
+		expect(await at('2026-12-26T18:30:00.000Z')).toEqual({
+			on: [],
+			expired: ['night', 'noon'],
+			marked: ['night', 'noon'],
+			usable: [],
+		});
+	});
+
 	it('reads a ledger balance of nothing for a business without entries', async () => {
 		expect(await new MongoLedgerRepository().balance(`${P}nobody`, 'customer' as never)).toBe(0);
 	});

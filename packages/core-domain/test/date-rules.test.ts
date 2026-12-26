@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	asDays,
+	asksReason,
 	atGrain,
 	beside,
 	DATE_FIELDS,
@@ -441,8 +442,14 @@ describe('the latest start and the earliest end win', () => {
 			on: '2026-02-07',
 			why: 'past_claim_limit',
 		});
-		// Somebody who may enters it for another person: only the books' start is left.
-		expect(dateBounds(claim, facts(), { forAnother: true }).first?.why).toBe('before_books');
+		// Somebody who may enters it for another person: only the books' start is left, and an older day asks a reason.
+		const another = dateBounds(claim, facts(), { forAnother: true });
+		expect(another.first?.why).toBe('before_books');
+		expect(another.needsReason).toEqual({ before: '2026-02-07', days: 90 });
+		expect(['2026-02-06', '2026-02-07', ''].map((day) => asksReason(another, day))).toEqual([true, false, false]);
+		expect(asksReason(dateBounds(claim, facts()), '2026-02-06')).toBe(false);
+		// Only a claim asks one.
+		expect(dateBounds(field({ meaning: 'event' }), facts(), { forAnother: true }).needsReason).toBeUndefined();
 	});
 });
 

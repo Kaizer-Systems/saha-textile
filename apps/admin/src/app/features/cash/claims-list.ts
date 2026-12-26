@@ -5,12 +5,13 @@ import { Router, type Params } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { asksReason } from '@saha-textile/core-domain/date-rules';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { cashProblem } from '@core/cash/cash-refusal';
 import { CASH_KEYS, CashGateway } from '@core/cash/cash.gateway';
-import { escapeHtml } from '@core/purchasing/purchasing-format';
+import { escapeHtml, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { accountsHint, accountsRange } from '@features/accounts/accounts-period';
@@ -26,7 +27,7 @@ import { paiseOf } from './cash-format';
 import { CASH_PRESETS } from './cash-sheets-list';
 
 import type { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
-import type { ClaimListQuery, ExpenseClaim } from '@saha-textile/contracts';
+import type { ClaimListQuery, DateBounds, ExpenseClaim } from '@saha-textile/contracts';
 
 /** The claims list's chips (the admin repeats the contract's list; a spec holds them equal). */
 export const CLAIM_CHIPS = ['all', 'waiting', 'approved', 'paid', 'rejected'] as const;
@@ -74,6 +75,13 @@ export class CashClaimsListPage {
 	readonly amount = signal('');
 	readonly whatFor = signal('');
 	readonly spentOn = signal('');
+	/** Somebody else, whom a manager claims for: past the claim limit their claim asks a reason, one's own isn't taken. */
+	readonly another = computed(() => {
+		const staff = this.staff();
+		return staff && staff !== this.auth.user()?.id ? staff : null;
+	});
+	readonly lateReason = signal('');
+	readonly day = shortDate;
 	readonly bill = signal<FmPicked | null>(null);
 	readonly busy = signal(false);
 	private modal: NgbModalRef | null = null;
@@ -106,6 +114,14 @@ export class CashClaimsListPage {
 			!!this.whatFor().trim() &&
 			!!this.spentOn(),
 	);
+
+	/** The day chosen is older than the claim limit: the reason box shows, and the claim waits for it. */
+	asksWhy(limits: DateBounds): boolean {
+		return asksReason(limits, this.spentOn());
+	}
+	reasonMissing(limits: DateBounds): boolean {
+		return this.asksWhy(limits) && this.lateReason().trim().length < 3;
+	}
 
 	readonly tableConfig = computed((): ITableConfig<ClaimRow> => {
 		this.lang();
@@ -164,6 +180,7 @@ export class CashClaimsListPage {
 		this.amount.set('');
 		this.whatFor.set('');
 		this.spentOn.set('');
+		this.lateReason.set('');
 		this.bill.set(null);
 		this.modal = this.modals.open(template, { centered: true, size: 'lg' });
 	}
@@ -185,7 +202,8 @@ export class CashClaimsListPage {
 		if (picked?.[0]) this.bill.set(picked[0]);
 	}
 
-	async save(): Promise<void> {
+	async save(limits: DateBounds): Promise<void> {
+		if (this.reasonMissing(limits)) return;
 		this.busy.set(true);
 		try {
 			const claim = await firstValueFrom(
@@ -197,6 +215,7 @@ export class CashClaimsListPage {
 					whatFor: this.whatFor().trim(),
 					billMediaId: this.bill()?.assetId ?? null,
 					spentOn: this.spentOn(),
+					lateReason: this.asksWhy(limits) ? this.lateReason().trim() : null,
 				}),
 			);
 			this.modal?.close();

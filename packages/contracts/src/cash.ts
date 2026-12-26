@@ -625,6 +625,8 @@ export const ExpenseClaim = z.object({
 	billMediaId: Id.nullable(),
 	billName: z.string().nullable(),
 	spentOn: IsoDate,
+	/** Why it is claimed late: older than the claim limit, entered by a manager. Null or absent within the limit. */
+	lateReason: z.string().max(300).nullable().optional(),
 	status: ExpenseClaimStatus,
 	payBack: ClaimPayBack.nullable(),
 	/** Petty: the box it is paid from; bank: the bank ledger; salary: the payroll month (YYYY-MM). */
@@ -658,6 +660,8 @@ export const ExpenseClaimWrite = z.object({
 	whatFor: z.string().trim().min(1).max(300),
 	billMediaId: Id.nullable().default(null),
 	spentOn: IsoDate,
+	/** Asked of a manager who claims for somebody else for a day older than the claim limit. */
+	lateReason: z.string().trim().min(3).max(300).nullable().default(null),
 });
 export type ExpenseClaimWrite = z.infer<typeof ExpenseClaimWrite>;
 

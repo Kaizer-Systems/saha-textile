@@ -259,11 +259,13 @@ export class CounterDesk {
 
 	/**
 	 * What keeps a line from being sold here; null when nothing does. The counter sells what the store holds, and "limited"
-	 * says only that. An item sold on a paper leaf already is gone, so none left in stock doesn't stop it either.
+	 * says only that. An item sold on a paper leaf already is gone, so none left in stock doesn't stop it either; nor does
+	 * one off sale by now, which the server can only tell once it is asked with the leaf.
 	 */
 	stops(problem: AdminCartLine['problem'] | undefined): NonNullable<AdminCartLine['problem']> | null {
 		if (!problem || problem === 'limited') return null;
-		return this.paper.on() && problem === 'out_of_stock' ? null : problem;
+		if (!this.paper.on()) return problem;
+		return problem === 'out_of_stock' || (problem === 'unavailable' && !this.quote.data()?.paper) ? null : problem;
 	}
 
 	private readonly leafReady = computed(

@@ -12,6 +12,7 @@ import {
 	OrderModel,
 	PaperLeafModel,
 	PaymentModel,
+	ProductModel,
 	ProductVariantModel,
 	TaxInvoiceModel,
 } from '@saha-textile/adapters-db-mongo';
@@ -37,6 +38,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { OrderStock } from '../src/admin-orders/order-stock';
 import { CashService } from '../src/cash/cash.service';
+import { ProductsController } from '../src/catalog/products.controller';
 import { CommissionPayrollService } from '../src/commission/commission-payroll.service';
 import { runWithRequest } from '../src/common/request-context';
 import { CompanyService } from '../src/company/company.service';
@@ -562,6 +564,75 @@ describe.skipIf(!canRun())('a sale entered from a paper leaf', { timeout: 120_00
 		expect(await StockAdjustmentModel.find({ variantId }).lean().exec()).toMatchObject([{ quantity: 2 }]);
 		expect(await stockOf(variantId)).toEqual({ onHand: 0, reserved: 0 });
 	});
+
+	/*
+	 * Items taken off sale after the leaf was written, by hand. The Banarasi is discontinued, which nothing undoes; none is
+	 * on hand, so one comes in as found. ₹5,250 = 5,000 + 125 + 125. The kurta went back to a draft, with its variant
+	 * switched off and no price of its own; at ₹2,100 a garment is taxed at 5%: 2,000 + 50 + 50.
+	 */
+	it.each([
+		['a discontinued item', '0053', CATALOGUE.banarasi, 'discontinued', 5_250, 5_000],
+		['a draft with no price, its variant switched off', '0054', CATALOGUE.kurta, 'draft', 2_100, 2_000],
+	] as const)(
+		'takes %s from a leaf, and from nothing else',
+		async (_what, number, item, status, priceINR, taxableINR) => {
+			const { productId, variantId, sku } = item;
+			await ProductModel.updateOne(
+				{ _id: productId },
+				{ $set: { status, ...(status === 'draft' ? { basePriceINR: 0 } : {}) } },
+			);
+			if (status === 'draft')
+				await ProductVariantModel.updateOne({ _id: variantId }, { $set: { status: 'disabled', priceINR: 0 } });
+			// The till finds it by its SKU, which is on every tag.
+			expect(await desk().scan(sku)).toMatchObject({ productId, variationId: null });
+			const line = { productId, quantity: 1 };
+			const seen = await quote(number, [{ ...line, priceINR }]);
+			expect(seen).toMatchObject({ totalINR: priceINR, taxableINR, problems: [] });
+			expect(seen.lines[0]).toMatchObject({ sku, problem: 'out_of_stock' });
+			const sold = await sales().sell(
+				bill(number, {
+					lines: [{ ...line, priceINR }],
+					payments: [{ method: 'cash', amountINR: priceINR }],
+					expectedTotalINR: priceINR,
+				}),
+				owner,
+			);
+			expect(await TaxInvoiceModel.findOne({ orderId: sold.orderId }).lean().exec()).toMatchObject({
+				number: `HB/${number}`,
+				taxableINR,
+				lines: [{ sku, hsn: item.hsn, ratePercent: 5 }],
+			});
+			expect(await stockOf(variantId)).toEqual({ onHand: 0, reserved: 0 });
+
+			// An ordinary bill, and the shop's own page, know nothing of it.
+			const { paper: _leaf, ...plain } = bill(number);
+			const ordinary = { ...plain, lines: [CounterSaleWrite.shape.lines.element.parse(line)] };
+			expect(await refusal(sales().sell(ordinary, owner))).toMatch(/^counter_line_problem:unavailable:/);
+			const shop = service(app, ProductsController);
+			const { slug } = (await ProductModel.findById(productId).lean().exec()) as unknown as { slug: string };
+			for (const asked of [slug, productId]) {
+				await expect(shop.view(asked)).rejects.toMatchObject({ status: 404 });
+				await expect(shop.get(asked)).rejects.toMatchObject({ status: 404 });
+			}
+
+			// It can be counted, as any item can.
+			const counts = service(app, StockCountsService);
+			const { id, lines } = await counts.start(
+				{
+					scope: { kind: 'skus', categoryIds: [], variantIds: [variantId] },
+					locationId: storeId,
+					blind: false,
+					counterIds: [],
+					label: sku,
+				},
+				OWNER_ID,
+			);
+			expect(lines).toMatchObject([{ sku }]);
+			await counts.enter(id, { lines: [{ variantId, counted: 0, note: null }] }, owner);
+			await counts.finish(id, OWNER_ID);
+			expect(await counts.post(id, owner)).toMatchObject({ status: 'posted' });
+		},
+	);
 
 	/*
 	 * The salesman's commission, by hand: 5% of the leaf's ₹5,000 before tax is ₹250. It carries no GST, so November's

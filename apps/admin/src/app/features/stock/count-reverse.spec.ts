@@ -18,6 +18,9 @@ import type { StockCount } from '@saha-textile/contracts';
 
 /** A posted stock count turned round: who may, what it does, and why it was refused. */
 
+/** Only the words this test knows; any other key comes back as it was asked. */
+const WORDS: Record<string, string> = { count_problem_stock_moved_meanwhile: 'Stock moved since the count' };
+
 const h = vi.hoisted(() => ({ asked: vi.fn(), closed: false }));
 vi.mock('@features/purchasing/shared/popups', () => ({
 	askReason: async (_modals: unknown, ask: { act: (reason: string) => Promise<unknown> }) => {
@@ -63,7 +66,7 @@ async function open(options: { count?: StockCount | null; administrator?: boolea
 			{ provide: LocationsGateway, useValue: { chip: () => of(pill) } },
 			{ provide: NgbModal, useValue: {} },
 			{ provide: NotificationService, useValue: notifier },
-			{ provide: TranslocoService, useValue: { translate: (key: string) => key } },
+			{ provide: TranslocoService, useValue: { translate: (key: string) => WORDS[key] ?? key } },
 			{
 				provide: AuthStore,
 				useValue: {
@@ -125,16 +128,15 @@ describe('reversing a posted stock count', () => {
 		expect(h.asked).not.toHaveBeenCalled();
 	});
 
-	it('says in the count’s own words why the server refused, and passes on anything else as it came', async () => {
+	it('says in the count’s own words why the server refused, anything else in the server’s, and a fault in the general ones', async () => {
 		const { c, gateway } = await open();
 		const refused = (code: string) => throwError(() => ({ error: { error: { issues: [{ code }] } } })) as never;
 		gateway.reverseCount.mockReturnValueOnce(refused('stock_moved_meanwhile'));
-		await expect(c.reverse()).rejects.toEqual({ error: { message: 'count_problem_stock_moved_meanwhile' } });
+		await expect(c.reverse()).rejects.toEqual({ error: { message: 'Stock moved since the count' } });
 		gateway.reverseCount.mockReturnValueOnce(refused('something_else'));
-		await expect(c.reverse()).rejects.toMatchObject({ error: { error: { issues: [{ code: 'something_else' }] } } });
-		const down = new Error('down');
-		gateway.reverseCount.mockReturnValueOnce(throwError(() => down) as never);
-		await expect(c.reverse()).rejects.toBe(down);
+		await expect(c.reverse()).rejects.toEqual({ error: { message: 'something_else' } });
+		gateway.reverseCount.mockReturnValueOnce(throwError(() => new Error('down')) as never);
+		await expect(c.reverse()).rejects.toEqual({ error: { message: 'purchasing_action_failed' } });
 	});
 });
 

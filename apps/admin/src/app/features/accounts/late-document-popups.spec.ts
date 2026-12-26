@@ -34,7 +34,10 @@ const refusal = (code: string, params: object = {}, message = code) => ({
 });
 const shut = refusal('voucher_problem:period_locked', { bookOn: '2026-11-01' });
 /** Only the words this test knows; any other key comes back as it was asked. */
-const WORDS: Record<string, string> = { undo_problem_undo_bank_matched: 'It is matched to the bank' };
+const WORDS: Record<string, string> = {
+	undo_problem_undo_bank_matched: 'It is matched to the bank',
+	pr_problem_return_books_locked: 'The month is closed',
+};
 const transloco = {
 	translate: (key: string, params?: Record<string, unknown>) =>
 		WORDS[key] ?? (params && Object.keys(params).length ? `${key}(${Object.values(params).join('|')})` : key),
@@ -435,7 +438,7 @@ describe('a sent return written off', () => {
 		c.reason.set('lost on the way');
 		gateway.writeOffReturn.mockReturnValueOnce(throwError(() => refusal('return_books_locked')) as never);
 		await c.confirm();
-		expect(c.problem()).toBe('pr_problem_return_books_locked');
+		expect(c.problem()).toBe('The month is closed');
 		gateway.writeOffReturn.mockReturnValueOnce(throwError(() => new Error('down')) as never);
 		await c.confirm();
 		expect([c.problem(), c.busy()]).toEqual(['purchasing_action_failed', false]);

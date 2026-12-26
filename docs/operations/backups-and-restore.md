@@ -60,8 +60,8 @@ flowchart LR
 2. It reads Redis's data file with `redis-cli --rdb`.
 3. Each stream is encrypted with `age` to a public key (`BACKUP_AGE_RECIPIENT`) and uploaded straight to the backup bucket. Nothing is written to the server's disk.
 4. It writes the mark `whole` into the backup's folder, after every step above ended well. A step that fails, on either side of a pipe, ends the run there, and the copy stays without its mark.
-5. On the first day of a month (UTC) it copies that day's folder to `monthly/`, and marks that copy once its files are there.
-6. It writes the backup's stamp to `/opt/saha-textile/status/last-backup`.
+5. It writes the backup's stamp to `/opt/saha-textile/status/last-backup`.
+6. The month's first whole nightly copy is also copied to `monthly/`, on whatever day it is made, and that copy is marked once its files are there. See [The monthly copy](#the-monthly-copy).
 
 Only a marked copy counts: the restore, the check on the backup's age and the next nightly run pass an unmarked one over.
 
@@ -75,11 +75,24 @@ The server holds only the public key. It can write a backup and can never read o
 | `daily/<stamp>/redis.rdb.age`        | Redis's data file                                                                            |
 | `daily/<stamp>/database-nightly`     | A mark: tonight's database copy exists. Written only for a database of several members       |
 | `daily/<stamp>/whole`                | The mark written last: the copy is whole. It names the files saved, and holds nothing secret |
-| `monthly/<stamp>/…`                  | A copy of the folder made on the first of a month                                            |
+| `monthly/<stamp>/…`                  | The month's copy: the same files and marks as the nightly copy it was made from              |
 
 A stamp is the UTC time the backup started, such as `2026-12-16T21-00-04Z`. The bucket's lifecycle rules expire `daily/` after 30 days and `monthly/` after a year. The scripts never delete a backup.
 
 The bucket, its endpoint, its key pair and the public key are the six `/backup` settings; see [Environment variables](./environment-variables.md#backups). A production release is refused while any of them is blank.
+
+### The monthly copy
+
+Each month keeps its first whole nightly copy for a year. A night that fails, or a server that is off on the 1st, moves it to the next night that works. The month is the one in the stamp (UTC).
+
+| Case                                     | Rule                                                                                                                                                                                                                                                                                                                               |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The month has its copy                   | Nothing more is copied to `monthly/` that month. The script looks in the bucket first, and counts only copies with their `whole` mark                                                                                                                                                                                              |
+| Several servers                          | Each file is looked for by itself: the database's monthly copy does not stand for Redis's, which another server saves, so a month can hold one folder for each                                                                                                                                                                     |
+| A backup before a deploy or a move       | It becomes the month's copy on the 1st (UTC) only, when the month has none yet                                                                                                                                                                                                                                                     |
+| A restore's safety copy                  | Never becomes one                                                                                                                                                                                                                                                                                                                  |
+| The bucket cannot be listed              | The backup counts as finished. The script prints `The backup bucket could not be listed, so the monthly copy is still to be made: the next nightly backup tries again.` For a database of several members the script asks the bucket before it saves the database too, and stops there with `The backup bucket could not be read.` |
+| The copying to `monthly/` fails half-way | The nightly copy counts, and `status/last-backup` names it. The run ends as failed during `Keeping the monthly copy`, which raises the "backup failed" alert (before a deploy, it stops the deploy). The half copy has no mark, and the next nightly backup makes the month's copy                                                 |
 
 ## When backups run
 
@@ -153,7 +166,7 @@ Who: an operator with the server's admin login.
     sudo /opt/saha-textile/current/bin/backup.sh "$(readlink /opt/saha-textile/current)" now
     ```
 
-3. Expect `Backing up MongoDB`, `Backing up Redis` and `Backup finished: <stamp>`.
+3. Expect `Backing up MongoDB`, `Backing up Redis` and `Backup finished: <stamp>`, with `Keeping the monthly copy` before the last line when the month had none.
 4. Note the stamp. It is also in `status/last-backup`.
 
 The script needs the `/backup` settings in the live release. With them blank, as they may be on staging and development, it has no bucket to write to and fails.
@@ -252,7 +265,7 @@ A copy that has no `whole` mark is one of two things. Older than the first marke
 | Sessions               | As they were at the backup: they are rows of the database                                                                                                          |
 | Sealed values          | Mailbox tokens, e-document keys and employees' sealed numbers open only with the keys that sealed them. On the same environment those are the keys in its settings |
 
-### A monthly copy
+### Restoring a monthly copy
 
 `restore.sh <stamp>` looks in `daily/` first and then in `monthly/`. To name the folder, write it: `restore.sh monthly/<stamp> <age-identity-file>`.
 

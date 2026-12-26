@@ -350,7 +350,7 @@ flowchart LR
     - **Redis from its main only:** with standbys, a server whose Redis is a standby saves no Redis (`INFO replication`).
     - A server that saved nothing this time (another server saved the database, and it runs no Redis) prints so and leaves `status/last-backup` as it was.
 - **The shop database only**, not the database users, so a restore on another server keeps that server's passwords. A point-in-time dump is possible only for the whole server, so a write landing during the few seconds of the dump may be caught half-way; the next backup is whole again.
-- **Retention:** the bucket's lifecycle rules expire `daily/` after 30 days and `monthly/` after a year; the scripts never delete a backup. A Spaces key is either read-only or read, write and delete, so the server's key could delete backups, and versioning on the bucket is what undoes an accidental delete. Lifecycle rules and versioning are settings of the bucket itself: nothing in the repository sets or checks them.
+- **Retention:** the bucket's lifecycle rules expire `daily/` after 30 days and `monthly/` after a year; the scripts never delete a backup. `monthly/` gets the month's first whole nightly copy, on whatever day it is made ([The monthly copy](../operations/backups-and-restore.md#the-monthly-copy)). A Spaces key is either read-only or read, write and delete, so the server's key could delete backups, and versioning on the bucket is what undoes an accidental delete. Lifecycle rules and versioning are settings of the bucket itself: nothing in the repository sets or checks them.
 - **Search** is not backed up, because it rebuilds from MongoDB. **Media** lives in Spaces.
 - A total disk loss can lose up to a day of orders.
 

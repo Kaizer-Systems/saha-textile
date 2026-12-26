@@ -179,7 +179,8 @@ does nothing. `backup.sh` writes `/opt/saha-textile/status/last-backup` (the bac
 the next backup that works removes it. The output goes to the journal (`journalctl -u saha-textile-backup`), step names
 only. With a layout, the timer is on every server that runs MongoDB or Redis, and each backs up what it runs. A copy's
 folder in the bucket gets the mark `whole` last, after every step ended well; the restore, the check on the backup's age
-and the next nightly run count marked copies only.
+and the next nightly run count marked copies only. The month's first whole nightly copy is kept for a year too, in
+`monthly/`, on whatever day it is made.
 
 **A restore** (`bin/restore.sh`). The copy, from `daily/` or else `monthly/`, is downloaded, decrypted and read to its end
 first; until that has worked nothing is touched and the shop keeps serving. Then the restore takes the environment's lock

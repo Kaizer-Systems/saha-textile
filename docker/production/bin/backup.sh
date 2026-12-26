@@ -17,6 +17,8 @@
 # A copy counts only once it is whole: its folder's `whole` mark is written last, after every step ended well. A step
 # that fails, on either side of a pipe, ends the run there, and what it had sent stays without the mark: the restore, the
 # check on the backup's age (bin/backup-check.sh) and the next nightly run pass it over.
+#
+# The month's first whole nightly copy is kept for a year as well, in monthly/, on whatever day it is made (keep_for_year).
 source "$(dirname "${BASH_SOURCE[0]}")/env-lock.sh"
 
 RELEASE="${1:-$(readlink "$SAHA_TEXTILE_ROOT/current")}"
@@ -145,17 +147,40 @@ fi
 # Every step above ended well (one that fails ends the run): the copy counts from here.
 mark "daily/$STAMP/whole" "${SAVED[*]}"
 
-# Lifecycle rules expire each prefix by age: 30 days for daily, a year for monthly. The monthly copy's mark, too, is
-# written once its files are there.
-if [[ "$MODE" != safety && "$(date -u +%d)" == 01 ]]; then
-	say 'Keeping the monthly copy'
-	ops "$RELEASE" sh -c 'aws s3 cp "s3://$BACKUP_BUCKET/daily/$1/" "s3://$BACKUP_BUCKET/monthly/$1/" --recursive --exclude whole --endpoint-url "$BACKUP_ENDPOINT" --only-show-errors' sh "$STAMP"
-	mark "monthly/$STAMP/whole" "${SAVED[*]}"
-fi
-
-# The nightly's age is what the watch counts: a safety copy, of the database a restore is about to replace, is none.
+# The nightly's age is what the watch counts: a safety copy, of the database a restore is about to replace, is none. The
+# copy is whole here, so it counts whatever becomes of the monthly one below.
 if [[ "$MODE" != safety ]]; then
 	mkdir -p "$SAHA_TEXTILE_ROOT/status"
 	printf '%s\n' "$STAMP" >"$SAHA_TEXTILE_ROOT/status/last-backup"
+fi
+
+# True when this copy is to be the month's: a whole nightly copy, on whatever day, of a month that has none yet, so a
+# backup that failed on the 1st, or a server that was off, leaves no month without one. The month is the one in the
+# copies' own names (UTC). Each server saves only what it runs, so every part is looked for by itself, in the whole
+# monthly copies of that month: one server's copy never stands for a part only another server saves, and two servers
+# that save the database in turn keep it once. At night the server that saved the database still holds the `backup` lock
+# here, so no other one looks at the same time. A copy before a change is kept on the 1st only, by the same look; a safety
+# copy never.
+keep_for_year() {
+	local listing part
+	[[ "$MODE" == nightly || ("$MODE" != safety && "${STAMP:8:2}" == 01) ]] || return 1
+	if ! listing="$(list_copies "$RELEASE" 2>/dev/null)"; then
+		say 'The backup bucket could not be listed, so the monthly copy is still to be made: the next nightly backup tries again.'
+		return 1
+	fi
+	for part in "${SAVED[@]}"; do
+		[[ "$(whole_copies "$listing" "$part")" == *"monthly/${STAMP:0:7}-"* ]] || return 0
+	done
+	return 1
+}
+
+# Lifecycle rules expire each prefix by age: 30 days for daily, a year for monthly. The monthly copy stays as made: it is
+# never written again, and its mark, too, comes once its files are there. A copying that fails ends the run as failed, so
+# the console tells of it, and leaves no mark: the next nightly backup makes the month's copy. --copy-props none: a large
+# file is copied in parts without asking for its tags, which it has none of and Spaces does not document.
+if keep_for_year; then
+	say 'Keeping the monthly copy'
+	ops "$RELEASE" sh -c 'aws s3 cp "s3://$BACKUP_BUCKET/daily/$1/" "s3://$BACKUP_BUCKET/monthly/$1/" --recursive --exclude whole --copy-props none --endpoint-url "$BACKUP_ENDPOINT" --only-show-errors' sh "$STAMP"
+	mark "monthly/$STAMP/whole" "${SAVED[*]}"
 fi
 say "Backup finished: $STAMP"

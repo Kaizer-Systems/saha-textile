@@ -4,7 +4,7 @@ wide: true
 description: The list of countries left out of every country and phone-code list of the shop and the admin, how staff change it, what the API refuses, and what stays as it is for customers already in one.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - packages/contracts/src/countries-not-offered.ts
     - packages/core-domain/src/countries
@@ -57,12 +57,13 @@ The name and calling code are copies from the shop's country data. The timed job
 
 The shop and the admin both read it through their `GeoGateway` and build their choices with `@saha-textile/core-domain/countries`:
 
-| Helper                        | What it gives                                                                                              |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `countriesFor(lists, saved)`  | The offered countries, plus any country the record already has, each once and by name.                     |
-| `phoneCodesFor(lists, saved)` | One line for each offered country's phone code, plus the line of a saved number's code.                    |
-| `everyCountry(lists)`         | Every country, listed or not: the sign-in and forgot-password pages, and the picker on this settings page. |
-| `splitPhone(phone, lists)`    | A stored number as its code and digits, so a form opens on the right line.                                 |
+| Helper                              | What it gives                                                                                                                           |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `countriesFor(lists, saved)`        | The offered countries, plus any country the record already has, each once and by name.                                                  |
+| `phoneCodesFor(lists, saved)`       | One line for each offered country's phone code, plus the line of a saved number's code.                                                 |
+| `everyCountry(lists)`               | Every country, listed or not: the sign-in and forgot-password pages, and the picker on this settings page.                              |
+| `splitPhone(phone, lists)`          | A stored number as its code and digits, so a form opens on the right line.                                                              |
+| `phoneNumberFrom(typed, normalise)` | A phone typed as one text as its code and digits, or null when it can't be read; the counter uses it, with the forms' `normalisePhone`. |
 
 A picker that opens before the answer arrives, or without one, still holds the line of the value it already has. The answer fills in the rest when it comes.
 
@@ -80,6 +81,8 @@ The dropdowns are a convenience; the API checks every write. A listed country, o
 | An order's invoice address, changed on the order                       | The country and both numbers, unless the order's address has them already |
 | Gift card recipient                                                    | The number's country                                                      |
 | A supplier's or a business's country abroad                            | The country, unless it is saved already                                   |
+
+The phone of a counter bill's buyer isn't checked against the list; see [Counter sales](/accounts/counter).
 
 A number is matched by its own digits where countries share a code: a +7 number that starts with 6 or 7 is Kazakhstan's, any other is Russia's. A number whose country can't be told is refused only when every country of its code is on the list.
 

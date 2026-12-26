@@ -6483,6 +6483,7 @@
 	"ord_link_sent_until": "{{gateway}} · {{date}} পর্যন্ত",
 	"ord_channel_shop": "শপ",
 	"ord_channel_admin": "অ্যাডমিন",
+	"ord_channel_counter": "কাউন্টার",
 	"ord_business_chip": "ব্যবসা",
 	"ord_any_payment": "যেকোনো পেমেন্ট",
 	"ord_all_buyers": "সব ক্রেতা",

@@ -6483,6 +6483,7 @@
 	"ord_link_sent_until": "{{gateway}} · until {{date}}",
 	"ord_channel_shop": "Shop",
 	"ord_channel_admin": "Admin",
+	"ord_channel_counter": "Counter",
 	"ord_business_chip": "Business",
 	"ord_any_payment": "Any payment",
 	"ord_all_buyers": "All buyers",

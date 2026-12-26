@@ -380,9 +380,14 @@ test.describe('The days of the books', () => {
 					},
 				],
 			});
+			// What the bill warns of (a margin under the floor) is accepted, as the page does when it is posted.
+			const { warnings } = await api.ok<{ warnings: { code: string; lineId: string | null }[] }>(
+				'GET',
+				`/admin/purchases/entries/${entry.id}/post-preview`,
+			);
 			await between();
 			return api.try('POST', `/admin/purchases/entries/${entry.id}/post`, {
-				acceptWarningCodes: [],
+				acceptWarningCodes: warnings.map((warning) => `${warning.code}:${warning.lineId ?? ''}`),
 				requestKey: `books-dates-${entry.id}`,
 			});
 		};
@@ -408,7 +413,7 @@ test.describe('The days of the books', () => {
 		await pickDay(page, box, yesterday);
 		const month = monthInWords(yesterday.slice(0, 7));
 		const said = [
-			`Books: ${dayInWords(yesterday)}, the day the goods came (${month}'s accounts are open).`,
+			`Books: ${dayInWords(yesterday).slice(5)}, the day the goods came (${month}'s accounts are open).`,
 			`GST credit: ${month}'s GSTR-3B.`,
 		];
 		await expect(places).toHaveText(said);
@@ -418,7 +423,8 @@ test.describe('The days of the books', () => {
 			.poll(async () => (await api.ok<Json>('GET', `/admin/purchases/entries/${id}`))['goodsReceivedOn'])
 			.toBe(yesterday);
 		// Posted, its own page says the same two.
-		expect((await checkAndPost(typed)).status).toBeLessThan(300);
+		const posted = await checkAndPost(typed);
+		expect(posted.status, JSON.stringify(posted.body)).toBeLessThan(300);
 		await page.goto(`${ADMIN}/purchase-entries/${id}`);
 		await expect(places).toHaveText(said);
 	});

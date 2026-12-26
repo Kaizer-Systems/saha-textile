@@ -263,13 +263,13 @@
 			>
 				{{ 'ord_shipped_on' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="ship_on"
-				type="date"
-				[max]="today"
-				[ngModel]="shippedOn()"
-				(ngModelChange)="shippedOn.set($event)"
+			<app-date-box
+				boxId="ship_on"
+				field="order.shippedOn"
+				[record]="detail()?.order?.id"
+				[required]="true"
+				[filled]="true"
+				[(value)]="shippedOn"
 			/>
 		</div>
 		}
@@ -434,13 +434,14 @@
 			>
 				{{ 'ord_delivered_on' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="delivered_on"
-				type="date"
-				[max]="today"
-				[ngModel]="deliveredOn()"
-				(ngModelChange)="deliveredOn.set($event)"
+			<app-date-box
+				boxId="delivered_on"
+				field="order.deliveredOn"
+				[record]="detail()?.order?.id"
+				[row]="parcel()?.id"
+				[required]="true"
+				[filled]="true"
+				[(value)]="deliveredOn"
 			/>
 		</div>
 		<div class="col-md-7">

@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 
@@ -21,6 +21,7 @@ import {
 import { promoHappened, refundTableOf, tableWays } from '@core/accounts/refund-table';
 import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
 import { invoicesAfter, planSetOff, type SetOffPlan } from '@core/accounts/set-off';
+import { dateRefusal } from '@core/date-rules/date-refusal';
 import { dayMonth } from '@core/gift-cards/gift-card-words';
 import { money } from '@core/orders/order-format';
 import { orderProblem, orderRefusal } from '@core/orders/order-refusal';
@@ -30,6 +31,7 @@ import { rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { readPayingLedgers, type NoLedgers } from '../../accounts/cash-bank-ledgers';
 import { RefundByHandPopup } from '../../accounts/refund-by-hand-popup';
@@ -121,6 +123,7 @@ interface StepNote {
 		FormsModule,
 		TranslocoModule,
 		Select2,
+		DateBox,
 		NumberDirective,
 		SetOffChoice,
 		TitleCaseDirective,
@@ -178,8 +181,11 @@ export class OrderStatusPopup {
 	readonly courierName = signal('');
 	readonly trackingNumber = signal('');
 	readonly trackingUrl = signal('');
-	readonly shippedOn = signal(indiaToday());
-	readonly deliveredOn = signal(indiaToday());
+	/** The parcel's own days: each box starts on today by the API's clock and keeps to the days that work (Q0). */
+	readonly shippedOn = signal('');
+	readonly deliveredOn = signal('');
+	/** The one day box on the screen: Shipped on or Delivered on. */
+	private readonly dayBox = viewChild(DateBox);
 	readonly receivedBy = signal('');
 	readonly podReference = signal('');
 	readonly cancelReason = signal<NonNullable<StatusChangeWrite['cancel']>['reason']>('customerAsked');
@@ -1036,12 +1042,17 @@ export class OrderStatusPopup {
 		);
 	}
 
+	/** A day that is picked and, as far as its box knows the limits, may be saved; the API judges it again. */
+	private dayReady(day: string): boolean {
+		return !!day && !this.dayBox()?.invalid();
+	}
+
 	canSave(): boolean {
 		if (this.busy() || this.reading()) return false;
 		if (this.mode() === 'parcel')
 			return (
 				this.courierReady() &&
-				!!this.shippedOn() &&
+				this.dayReady(this.shippedOn()) &&
 				this.piecesReady() &&
 				this.exportReady() &&
 				(!this.unpaidExtra() || this.sendAnyway())
@@ -1049,7 +1060,7 @@ export class OrderStatusPopup {
 		if (this.mode() === 'updateParcel')
 			return (
 				this.courierReady() &&
-				(this.parcelTo() !== 'delivered' || !!this.deliveredOn()) &&
+				(this.parcelTo() !== 'delivered' || this.dayReady(this.deliveredOn())) &&
 				// A parcel found delivered when it was read again takes no step and no correction.
 				this.parcelOptions().length > 0 &&
 				// Nothing is picked when it opens, so Save waits for a step or a changed courier detail.
@@ -1059,8 +1070,8 @@ export class OrderStatusPopup {
 		const chosen = this.chosen();
 		if (!chosen || !this.choosable(chosen)) return false;
 		if (chosen.to === 'shipped')
-			return this.courierReady() && !!this.shippedOn() && this.piecesReady() && this.exportReady();
-		if (chosen.to === 'delivered') return !!this.deliveredOn();
+			return this.courierReady() && this.dayReady(this.shippedOn()) && this.piecesReady() && this.exportReady();
+		if (chosen.to === 'delivered') return this.dayReady(this.deliveredOn());
 		return this.refundReady();
 	}
 
@@ -1225,6 +1236,12 @@ export class OrderStatusPopup {
 		try {
 			await work();
 		} catch (error) {
+			// A day that can't be: the sent day, why, and the days that work, as the calendar says it.
+			const day = dateRefusal(error, (key, values) => this.transloco.translate(key, values ?? {}));
+			if (day) {
+				this.error.set(day);
+				return;
+			}
 			const { code } = orderRefusal(error);
 			// Owner, 23 Dec 2026: the order (or the parcel) moved on since this pop-up read it: said by name, read again.
 			if (MOVED_ON.includes(code)) {

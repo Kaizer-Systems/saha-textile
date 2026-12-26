@@ -153,7 +153,7 @@ describe('transfers and expense claims on the worklist (N2)', () => {
 	it('lists transfers asked for to those who approve them, and claims waiting to those who manage cash', async () => {
 		const { service, transfers, claims } = worklist();
 		const rows = await service.rows(approver, now);
-		const query = { from: '2020-01-01', to: '2026-11-25', search: '', page: 1, pageSize: 100 };
+		const query = { from: '2020-01-01', to: '2026-11-25', search: '', page: 1, pageSize: 200 };
 		expect(transfers.list).toHaveBeenCalledWith({ ...query, chip: 'requested' }, approver);
 		expect(claims.list).toHaveBeenCalledWith({ ...query, chip: 'waiting' }, approver);
 		expect(rows.find((r) => r.id === 'transfer_request:tr_1')).toEqual({
@@ -200,7 +200,7 @@ describe('asked by me (N1)', () => {
 		const { service, attendance, stock } = worklist();
 		const rows = await service.mine(me, now);
 		expect(attendance.myRequests).toHaveBeenCalledWith(me);
-		expect(stock.list).toHaveBeenCalledWith({ status: 'pending', page: 1, pageSize: 100 });
+		expect(stock.list).toHaveBeenCalledWith({ status: 'pending', page: 1, pageSize: 200 });
 		expect(rows.map((r) => [r.id, r.needs, r.answerable])).toEqual([
 			['leave_asked:rina_2026-11-30', 'waiting', false],
 			['leave_asked:ghost_2026-11-29', 'waiting', false],

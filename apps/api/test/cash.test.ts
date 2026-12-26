@@ -125,7 +125,7 @@ function setup(
 			if (id === 'adm_broken') throw new Error('down');
 			return PEOPLE[id] ?? null;
 		},
-		list: async () => ({ items: [...Object.values(PEOPLE), { id: 'adm_blank' }], total: 6 }),
+		list: async () => ({ items: [...Object.values(PEOPLE), { id: 'adm_blank' }], meta: { total: 6 } }),
 	};
 	const places = { list: async () => PLACES };
 	const locations = {

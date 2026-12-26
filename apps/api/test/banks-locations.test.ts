@@ -204,7 +204,7 @@ describe('switching an account off (B8)', () => {
 			search: '',
 			locationIds: null,
 			page: 1,
-			pageSize: 500,
+			pageSize: 200,
 		});
 		expect(await s.service.inUse(account('bank_sbi'))).toEqual([]);
 	});

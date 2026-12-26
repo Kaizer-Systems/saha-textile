@@ -690,13 +690,13 @@ describe('a design’s art and a sent card’s picture', () => {
 		const made = setup();
 		const pdf = await made.service.statementFile('cus_1', 'Priya', 'pdf');
 		expect(pdf).toMatchObject({ fileName: 'gift-card-statement.pdf', contentType: 'application/pdf' });
-		expect(made.store.entriesOfCustomer).toHaveBeenCalledWith('cus_1', { page: 1, pageSize: 5_000 });
+		expect(made.store.entriesOfCustomer).toHaveBeenCalledWith('cus_1', { page: 1, pageSize: 200 });
 		const xlsx = await made.service.statementFile('cus_1', 'Priya', 'xlsx', 'gc_1');
 		expect(xlsx.contentType).toContain('spreadsheetml');
 		expect(made.store.entriesOfCustomer).toHaveBeenLastCalledWith('cus_1', {
 			cardId: 'gc_1',
 			page: 1,
-			pageSize: 5_000,
+			pageSize: 200,
 		});
 	});
 });

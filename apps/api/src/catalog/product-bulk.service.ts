@@ -26,6 +26,7 @@ import {
 	PRODUCT_VARIANT_REPOSITORY,
 	SHOP_EVENT_REPOSITORY,
 } from '../infra/tokens';
+import { everyPage } from '../common/every-page';
 import { CatalogService } from './catalog.service';
 import { ProductBuilderService, slugFrom } from './product-builder.service';
 
@@ -169,8 +170,9 @@ export class ProductBulkService {
 	/** Products a draft, scheduled or running launch or sale names by itself. */
 	private async namedInEvents(): Promise<Set<string>> {
 		if (!this.events) return new Set();
-		const drafts = await this.events.list({ status: 'draft', page: 1, pageSize: 1_000 });
-		const open = [...(await this.events.listPublished()), ...drafts.items];
+		const { events } = this;
+		const drafts = await everyPage((page) => events.list({ status: 'draft', ...page }));
+		const open = [...(await events.listPublished()), ...drafts];
 		return new Set(
 			open.flatMap((event) => [
 				...event.launch.productIds,

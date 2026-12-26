@@ -72,6 +72,7 @@ import { HsnRateCheck } from '../catalog/hsn-rate-check.service';
 import { listReach } from '../locations/location-reach.guard';
 import { LocationsService } from '../locations/locations.service';
 import { WithinReach } from '../locations/place.decorator';
+import { everyPage } from '../common/every-page';
 
 const paise = (inr: number) => Math.round(inr * 100);
 
@@ -373,11 +374,14 @@ export class WorklistService {
 		if (!this.transfers) return [];
 		// Work to do, so only where the person works: without the place guard's reach the list keeps to those
 		// locations (with it, it would also show the ones they may only look at).
-		const page = await this.transfers.list(
-			{ from: WorklistService.SINCE, to: today, chip: 'requested', search: '', page: 1, pageSize: 100 },
-			principal ? { ...principal, reach: undefined } : principal,
+		const { transfers } = this;
+		const waiting = await everyPage((page) =>
+			transfers.list(
+				{ from: WorklistService.SINCE, to: today, chip: 'requested', search: '', ...page },
+				principal ? { ...principal, reach: undefined } : principal,
+			),
 		);
-		return page.items.map((t) => ({
+		return waiting.map((t) => ({
 			id: `transfer_request:${t.id}`,
 			kind: 'transfer_request',
 			needs: 'approve',
@@ -427,11 +431,11 @@ export class WorklistService {
 	/** N2: staff expense claims waiting for a decision (decided on their page, where the pay-back is chosen). */
 	private async claimRows(principal: AuthenticatedPrincipal | undefined, today: string): Promise<WorklistRow[]> {
 		if (!this.claims) return [];
-		const page = await this.claims.list(
-			{ from: WorklistService.SINCE, to: today, chip: 'waiting', search: '', page: 1, pageSize: 100 },
-			principal,
+		const { claims } = this;
+		const waiting = await everyPage((page) =>
+			claims.list({ from: WorklistService.SINCE, to: today, chip: 'waiting', search: '', ...page }, principal),
 		);
-		return page.items.map((c) => ({
+		return waiting.map((c) => ({
 			id: `expense_claim:${c.id}`,
 			kind: 'expense_claim',
 			needs: 'approve',
@@ -525,8 +529,7 @@ export class WorklistService {
 			);
 		}
 		if (may('stock.approve')) {
-			const page = await this.stock.list({ status: 'pending', page: 1, pageSize: 100 });
-			for (const a of page.items)
+			for (const a of await everyPage((page) => this.stock.list({ status: 'pending', ...page })))
 				out.push({
 					id: `stock_approval:${a.id}`,
 					kind: 'stock_approval',
@@ -673,8 +676,8 @@ export class WorklistService {
 				),
 			);
 		}
-		const stock = await this.stock.list({ status: 'pending', page: 1, pageSize: 100 });
-		for (const a of stock.items.filter((x) => x.requestedBy === me))
+		const stock = await everyPage((page) => this.stock.list({ status: 'pending', ...page }));
+		for (const a of stock.filter((x) => x.requestedBy === me))
 			out.push(
 				waiting(
 					`stock_approval:${a.id}`,

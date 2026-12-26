@@ -102,6 +102,14 @@ describe('the audit trail as a report source (AU2)', () => {
 		expect(found[3]).toMatchObject({ who: '', record: '', field: '', before: '', after: '', reason: '' });
 	});
 
+	it('holds every change of the period, past the five thousandth', async () => {
+		const pages = Array.from({ length: 27 }, (_, page) =>
+			Array.from({ length: page < 26 ? 200 : 11 }, (__, at) => entry(`p${page}_${at}`)),
+		);
+		const found = await build(pages).rows('auditLines', '2026-11-01', '2026-11-30', new Map());
+		expect(found).toHaveLength(26 * 200 + 11);
+	});
+
 	it('reads page after page up to the total, and nothing without the trail', async () => {
 		const full = Array.from({ length: 200 }, (_, i) => entry(`p${i}`));
 		const { rows: read, list } = build([full, [entry('last')]]);

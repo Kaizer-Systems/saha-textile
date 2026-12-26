@@ -88,7 +88,7 @@ function setup(
 		unmatchFeeInvoice: vi.fn(async () => !options.undoneFirst),
 		list: vi.fn(async (query: { page: number }) => ({
 			items: query.page === 1 ? (options.payouts ?? []) : [],
-			total: query.page === 1 ? 150 : 150,
+			total: 250,
 		})),
 	};
 	const suppliers = {

@@ -63,6 +63,7 @@ import {
 import { InsightsReportSources } from '../insights/insights-report-sources';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LocationsService } from '../locations/locations.service';
+import { everyPage } from '../common/every-page';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const paise = (inr: number) => Math.round(inr * 100);
@@ -367,7 +368,8 @@ export class ReportBuilderService {
 	 * do it holds only the refused tries to prove an account is theirs (`AUDIT_REPORT_SHOPPER_ACTIONS`).
 	 */
 	private async auditLines(from: string, to: string): Promise<ReportRow[]> {
-		if (!this.audit) return [];
+		const { audit } = this;
+		if (!audit) return [];
 		const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 		const names = new Map<string, string>();
 		const entries: AuditLogEntry[] = [];
@@ -376,17 +378,11 @@ export class ReportBuilderService {
 			...AUDIT_REPORT_SHOPPER_ACTIONS.map((action) => ({ audience: 'storefront' as const, action })),
 		];
 		for (const which of wanted)
-			for (let page = 1; page <= 25; page++) {
-				const found = await this.audit.list({
-					...which,
-					from: firstMomentOf(from),
-					to: firstMomentAfter(to),
-					page,
-					pageSize: 200,
-				});
-				entries.push(...found.items);
-				if (page * 200 >= found.total) break;
-			}
+			entries.push(
+				...(await everyPage((page) =>
+					audit.list({ ...which, from: firstMomentOf(from), to: firstMomentAfter(to), ...page }),
+				)),
+			);
 		const saleLive = saleTimeline(entries);
 		const rows: ReportRow[] = [];
 		for (const e of entries) {

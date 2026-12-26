@@ -56,6 +56,7 @@ import {
 	STOCK_OUT_NOTE_REPOSITORY,
 	STOCK_READ_REPOSITORY,
 } from '../infra/tokens';
+import { everyPage } from '../common/every-page';
 import { NOTHING_OFF_SHELF, type OffShelf, offShelfAt } from './off-shelf';
 import { PurchaseLocations } from './purchase-locations';
 import { PurchasingSupport, actorOf, canSeeCost, holds, missing, refuse, refuseProblem } from './purchasing-support';
@@ -708,11 +709,11 @@ export class StockService {
 			holds(principal, 'stock.approve') ? this.requests.pendingCount() : Promise.resolve(0),
 			actor ? this.requests.unseenDecisions(actor) : Promise.resolve([]),
 			holds(principal, 'purchase_order.index')
-				? this.orders.list({ filter: 'late', page: 1, pageSize: 50, today })
+				? everyPage((page) => this.orders.list({ filter: 'late', today, ...page }))
 				: Promise.resolve(null),
 			holds(principal, 'purchase.index') ? this.entries.openPayables() : Promise.resolve([]),
 			holds(principal, 'stock.index')
-				? this.holdsRepository.open({ page: 1, pageSize: 200 })
+				? everyPage((page) => this.holdsRepository.open(page))
 				: Promise.resolve(null),
 		]);
 		const limit = addDays(today, -settings.unpaidAlertDays);
@@ -733,7 +734,7 @@ export class StockService {
 				decidedByName: request.decidedByName,
 				rejectReason: request.rejectReason,
 			})),
-			lateOrders: (late?.items ?? [])
+			lateOrders: (late ?? [])
 				.filter((order) => order.createdBy === actor)
 				.map((order) => ({
 					id: order.id,
@@ -747,7 +748,7 @@ export class StockService {
 				supplierName: entry.supplierName,
 				days: daysBetween(entry.billDate, today),
 			})),
-			heldOverdue: (held?.items ?? []).filter((hold) => holdOverdue(hold.since, today, settings.heldReminderDays))
+			heldOverdue: (held ?? []).filter((hold) => holdOverdue(hold.since, today, settings.heldReminderDays))
 				.length,
 		};
 	}

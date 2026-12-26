@@ -148,11 +148,14 @@ body.dark-only {
 	}
 }
 
+// The dark amber of a warning: the banner's ground and a marked row's.
+$amber-ground: #3a2f12;
+
 // The warning banner was drawn purple-blue in dark mode, with teal links on it (1.6 : 1). It becomes
 // a dark amber banner with light amber text, so a warning still looks like a warning.
 body.dark-only {
 	.alert-warning {
-		background-color: #3a2f12 !important;
+		background-color: $amber-ground !important;
 		border-color: #5c4a1c !important;
 		color: #f2c66d !important;
 
@@ -177,10 +180,39 @@ body.dark-only {
 			color: var(--theme-ink);
 		}
 	}
+}
 
-	// A box marked green (an extra working day in the calendar) keeps its green line. The theme's dark rule for every
-	// `.border` of a page would paint the line grey, so this one names the page as that one does.
-	.page-wrapper .page-body-wrapper .page-body .alert-light.border-success {
-		border-color: rgba(var(--bs-success-rgb), var(--bs-border-opacity)) !important;
+// A line drawn in a colour says something: the step a run has reached, a piece that can't go, a line just scanned, an
+// extra working day. The theme's dark rule for every `.border` of a page painted them all grey, so these name the page
+// as that one does and come after it. The colours are the ones the same classes have in light mode.
+body.dark-only .page-wrapper .page-body-wrapper .page-body {
+	@each $name in ('primary', 'secondary', 'success', 'info', 'warning', 'danger') {
+		.border-#{$name} {
+			border-color: rgba(var(--bs-#{$name}-rgb), var(--bs-border-opacity)) !important;
+		}
+	}
+}
+
+// Rows and cells marked red, amber or green (a count that differs, a damaged or overdue piece, a line with a problem)
+// kept Bootstrap's pale ground in dark mode under dark mode's light words: an item's name was 1.1 to 1. Each has a dark
+// ground of its own meaning, also under the cursor. Links take the theme's lighter ink, which reads on a tint. The
+// calendars' cells have their own dark colours (pages/_attendance-calendar.scss).
+$row-grounds: (
+	'danger': color-mix(in srgb, var(--admin-bad) 16%, #1c2128),
+	'warning': $amber-ground,
+	'success': color-mix(in srgb, var(--admin-ok) 16%, #1c2128),
+);
+
+body.dark-only {
+	@each $name, $ground in $row-grounds {
+		.table-#{$name} {
+			--bs-table-color: #c9d1d9;
+			--bs-table-bg: #{$ground};
+			--bs-table-striped-bg: transparent;
+			--bs-table-active-bg: transparent;
+			--bs-table-hover-bg: transparent;
+			--bs-table-border-color: #1d3436;
+			--theme-ink: var(--theme-ink-on-tint);
+		}
 	}
 }

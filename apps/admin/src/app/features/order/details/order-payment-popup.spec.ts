@@ -169,7 +169,6 @@ describe('Record payment on an order', () => {
 			// Its own day's month is open, so no other day to book it on.
 			bookOn: null,
 			revision: 4,
-			bookOn: null,
 		});
 		expect(modal.close).toHaveBeenCalledWith({ id: 'ord_1', paid: true });
 

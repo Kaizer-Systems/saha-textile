@@ -209,7 +209,6 @@ describe('Record payment › From abroad', () => {
 				firaDate: '2026-12-04',
 			},
 			revision: 4,
-			bookOn: null,
 		});
 		expect(modal.close).toHaveBeenCalledWith({ id: 'ord_1' });
 	});

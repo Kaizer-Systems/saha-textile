@@ -201,7 +201,22 @@ describe('note prints (Rule 53)', () => {
 			heading: 'Billed to',
 			lines: ['Kaberi Dutta', '9 Salt Lake Sector I, Kolkata, 700064', 'West Bengal (19)'],
 		});
-		expect(extra.parties['shipTo']?.heading).toBe('Shipped to');
+		expect(extra.parties['shipTo']).toEqual({ ...extra.parties['billTo'], heading: 'Shipped to' });
+		// The invoice it adds to went to another address: that one stands under "Shipped to", the billed one stays.
+		const shippedTo = {
+			name: 'Kaberi Dutta',
+			line1: '7 Johari Bazaar',
+			line2: null,
+			city: 'Jaipur',
+			postalCode: '302003',
+			stateCode: '08',
+		};
+		const elsewhere = debitNoteData(DebitNote.parse({ ...charge, shippedTo }), seller);
+		expect(elsewhere.parties['billTo']).toEqual(extra.parties['billTo']);
+		expect(elsewhere.parties['shipTo']).toEqual({
+			heading: 'Shipped to',
+			lines: ['Kaberi Dutta', '7 Johari Bazaar, Jaipur, 302003', 'Rajasthan (08)'],
+		});
 		expect(extra.taxHeading).toBe('CGST + SGST');
 		expect(extra.rows?.[0]?.cells).toEqual({
 			index: '1',

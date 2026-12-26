@@ -20,7 +20,7 @@ import {
 import { longDate } from '../purchasing/purchase-order-document';
 import type { DocumentData, DocumentRow } from './document-data';
 import { money } from './record-prints';
-import { INVOICE_DECLARATION } from './tax-invoice-print';
+import { INVOICE_DECLARATION, shippedToLines } from './tax-invoice-print';
 
 /** Owner, 7 Dec 2026: a rupee refund put in the shop wallet because the buyer asked prints these words. */
 export const WALLET_AT_REQUEST_WORDS = 'Refunded to your shop wallet at your request';
@@ -170,7 +170,7 @@ export const debitNoteFormat = (note: Pick<DebitNote, 'kind'>): 'debitNote' | 's
 /**
  * An extra charge on an invoice already issued (a split's extra delivery, s.34(3)) as its supplementary invoice prints
  * it (picture 24): its DN number and date as the invoice's, the order, the tax invoice it adds to with that invoice's
- * date (CGST rule 53(1A)), billed and shipped to the invoice's buyer, its one line read as the charge it is ("Extra
+ * date (CGST rule 53(1A)), billed and shipped to the invoice's own addresses, its one line read as the charge it is ("Extra
  * delivery for parcel ST-…/P2"), the HSN summary with that line's SAC, the totals (a round off only when there is one)
  * and the amount in words. Everything is read from the note, which keeps the invoice's buyer, place of supply, number
  * and date as issued on purpose.
@@ -205,7 +205,9 @@ function supplementaryInvoiceData(note: DebitNote, seller: { name: string; lines
 			billTo: { heading: 'Billed to', lines: buyerLines(note.buyer) },
 			shipTo: {
 				heading: 'Shipped to',
-				lines: [note.buyer.name, note.buyer.address, gstPlaceName(note.placeOfSupply)].filter(Boolean),
+				lines: note.shippedTo
+					? shippedToLines(note.shippedTo)
+					: [note.buyer.name, note.buyer.address, gstPlaceName(note.placeOfSupply)].filter(Boolean),
 			},
 		},
 		taxHeading: note.interState ? 'IGST' : 'CGST + SGST',

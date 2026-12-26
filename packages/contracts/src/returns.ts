@@ -6,7 +6,7 @@ import { ParcelPiece, PaymentMethod, ShipmentStatus } from './order-payment';
 import { GiftCardRefundLot } from './gift-cards';
 import { IsoDate } from './purchasing';
 import { RefundPaymentWays, RefundWayPlan } from './refund-ways';
-import { TaxInvoiceLine, TaxInvoiceParty } from './tax-invoice';
+import { InvoiceAddress, TaxInvoiceLine, TaxInvoiceParty } from './tax-invoice';
 import { BuyerAsked, BuyerAskedWrite } from './wallet';
 
 /**
@@ -718,6 +718,11 @@ export const DebitNote = z
 		/** An extra charge's parcel (the split's shipment), so the same charge is never billed twice. */
 		shipmentId: Id.nullable().default(null),
 		buyer: TaxInvoiceParty,
+		/**
+		 * The parcel's address when it is not the billed one, from the invoice this adds to, for the supplementary
+		 * invoice's "Shipped to". Kept as issued on purpose, as the invoice keeps it; absent on every other note.
+		 */
+		shippedTo: InvoiceAddress.optional(),
 		placeOfSupply: z.string().regex(/^\d{2}$/),
 		interState: z.boolean(),
 		reason: z.string().trim().min(5).max(300),

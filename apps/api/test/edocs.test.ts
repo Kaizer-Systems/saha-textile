@@ -409,7 +409,13 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 		orderNumber: 'ST-2611-482207',
 		createdAt: '2026-11-22T10:00:00.000Z',
 		addresses: {
-			delivery: { fullName: 'Rang Mahal', line1: 'Linking Road', city: 'Mumbai', postalCode: '400050' },
+			delivery: {
+				fullName: 'Rang Mahal',
+				line1: 'Linking Road',
+				city: 'Mumbai',
+				postalCode: '400050',
+				gstStateCode: '27',
+			},
 		},
 	} as never;
 

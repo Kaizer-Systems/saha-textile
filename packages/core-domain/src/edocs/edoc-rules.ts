@@ -356,6 +356,11 @@ export type EDocProblem =
 	| 'doc_date_too_old'
 	| 'doc_date_in_future'
 	| 'gstin_state_mismatch'
+	| 'billed_address_pin'
+	| 'billed_address_state'
+	| 'billed_address_unknown'
+	| 'delivery_address_pin'
+	| 'delivery_address_state'
 	| 'hsn_digits'
 	| 'unit_needed_for_goods'
 	| 'too_many_items'
@@ -440,7 +445,8 @@ export function eInvoiceProblems(
 		problems.push('doc_date_too_old');
 	if (sale.date > context.todayIst) problems.push('doc_date_in_future');
 	for (const p of [sale.seller, ...(sale.supplyType.startsWith('EXP') ? [] : [sale.buyer])])
-		if (p.gstin && p.gstin.slice(0, 2) !== p.stateCode) problems.push('gstin_state_mismatch');
+		if (p.gstin && p.stateCode && p.gstin.slice(0, 2) !== p.stateCode) problems.push('gstin_state_mismatch');
+	problems.push(...addressProblems(sale));
 	if (sale.lines.length > 1000) problems.push('too_many_items');
 	if (sale.lines.some((l) => !/^(\d{4}|\d{6}|\d{8})$/.test(l.hsn))) problems.push('hsn_digits');
 	if (sale.lines.some((l) => !l.isService && (!l.unit || !(l.qty > 0)))) problems.push('unit_needed_for_goods');
@@ -459,6 +465,24 @@ export function eInvoiceProblems(
 		sale.totals.roundOffINR;
 	if (!withinGovTolerance(sale.totals.totalINR, sum)) problems.push('invoice_total_mismatch');
 	return [...new Set(problems)];
+}
+
+/** A PIN code as the schema takes it: 100000 to 999999. */
+const PIN = /^[1-9]\d{5}$/;
+
+/**
+ * What an address of the document lacks, named by the address, so staff know which one to look at. An export is sent with
+ * the codes for a place outside India instead of the buyer's own.
+ */
+function addressProblems(sale: Pick<EDocSale, 'buyer' | 'shipTo' | 'supplyType'>): EDocProblem[] {
+	const problems: EDocProblem[] = [];
+	if (!sale.supplyType.startsWith('EXP')) {
+		if (!PIN.test(sale.buyer.pin)) problems.push('billed_address_pin');
+		if (!sale.buyer.stateCode) problems.push('billed_address_state');
+	}
+	if (sale.shipTo && !PIN.test(sale.shipTo.pin)) problems.push('delivery_address_pin');
+	if (sale.shipTo && !sale.shipTo.stateCode) problems.push('delivery_address_state');
+	return problems;
 }
 
 /**
@@ -480,6 +504,7 @@ export function eWayBillProblems(
 	if (sale.totals.totalINR < context.thresholdINR && sale.documentType !== 'deliveryChallan')
 		problems.push('ewb_below_threshold');
 	if (!sale.lines.some((l) => !l.isService)) problems.push('ewb_goods_needed');
+	problems.push(...addressProblems(sale));
 	const madeWithin = entryTestedOn(context.law, 'ewaybill_generate_days', { date: 'document_date', day: sale.date });
 	if (madeWithin?.days && daysBetween(sale.date, context.todayIst) > madeWithin.days) problems.push('ewb_too_late');
 	if (sale.lines.length > 250) problems.push('ewb_too_many_items');

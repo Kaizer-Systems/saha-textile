@@ -4,7 +4,7 @@ description: Tax invoices issued when goods leave, numbered per GSTIN, with HSN 
 status: implemented
 audience: [backend, frontend, operator]
 last_verified: '2026-12-26'
-search_keywords: tax invoice dispatch shipped GSTIN series HSN GST rate CGST SGST IGST place of supply rule 48 original duplicate triplicate e-invoice IRN e-way bill accounting tab checks send tax invoice email payment reminder credit days due day
+search_keywords: tax invoice dispatch shipped to billed to address GSTIN series HSN GST rate CGST SGST IGST place of supply rule 48 original duplicate triplicate e-invoice IRN e-way bill accounting tab checks send tax invoice email payment reminder credit days due day
 source_of_truth:
     - packages/contracts/src/tax-invoice.ts
     - packages/core-domain/src/invoicing
@@ -166,6 +166,11 @@ The place of supply is the invoice address's State. Which address that is (`deci
 The first row follows section 10(1)(ca) of the IGST Act and paragraph 4 of Circular 209/3/2024-GST (26 June 2024): for a buyer with no GST number the delivery address on the invoice is the place of supply, and it may be recorded as the recipient's address. When a State can't be read from the delivery address, the billing address is used.
 
 An order sent abroad is invoiced to its Indian invoice address: the billing address when it is in India, else the delivery address in India, else the Indian address staff added or the customer gave at checkout. With none of those, issuing is refused (`invoice_problem:invoice_address_needed`) rather than reporting an export. The same State as the seller's registration means CGST and SGST, split in half; another State means IGST. The order's delivery charge goes on its first invoice, taxed at the highest rate on that invoice. A split order's extra delivery charge goes on the invoice of the parcel sent separately (`extraDeliveryINR`, taxed with that parcel's goods at their highest rate); when that parcel has no new pieces to invoice, a [debit note](./returns-and-credit-notes.md#an-extra-charge-on-an-earlier-invoice) bills it, printed as a **supplementary invoice** on its own format (Settings › Document formats › Sales › Supplementary invoice) that names this invoice and its date.
+
+**The invoice keeps both addresses.** `billedTo` is the address it is made out to, whole: name, lines, city, PIN and State. `shippedTo` is the parcel's address when that is another place in India; the same place twice, or a parcel sent abroad, leaves it out. `InvoicesService` writes both in the invoice's own transaction and nothing changes them afterwards: they are kept as issued, whatever happens to the order's addresses later. Two addresses are the same place when their lines, city and PIN match; the name and the State don't count.
+
+- The paper prints `shippedTo` under **Shipped to**, and so does a supplementary invoice for it. An invoice from before both were kept has no such lines.
+- The e-invoice and the e-way bill are built from the same two addresses; see [The two addresses](../gst-edocs/overview.md#the-two-addresses).
 
 A business buyer is billed by its name with its GSTIN printed; a business abroad gives its own tax ID instead (`taxId`), which is printed and carries no GST input credit.
 

@@ -31,6 +31,8 @@ import {
 	type JournalVoucherWrite,
 	Ledger,
 	type LedgerWrite,
+	type PeriodGrid,
+	type PeriodHeld,
 	type PeriodLock,
 	type PeriodCheck,
 	type PeriodLockWrite,
@@ -1900,15 +1902,8 @@ export class LedgerService {
 		return { ledger, from: query.from, to: query.to, openingPaise, ...ledgerStatement(openingPaise, lines) };
 	}
 
-	/** T1: every month of this financial year and the last, with each part's state. */
-	async periodGrid(today = istDay(new Date())): Promise<{
-		months: string[];
-		locks: PeriodLock[];
-		filings: GstReturnFiling[];
-		gstr3bToFile: { gstRegistrationId: string; month: string }[];
-		gstr3bToTakeBack: { gstRegistrationId: string; month: string }[];
-		reopened: { month: string; part: BookPart; byName: string; reopenedOn: string }[];
-	}> {
+	/** T1: every month of this financial year and the last, with each part's state and what holds a month shut. */
+	async periodGrid(today = istDay(new Date())): Promise<PeriodGrid> {
 		// The books year, by the company's own setting (Settings › Company, "Financial year starts in"): the month it
 		// starts in is read, never written here.
 		const profile = await this.company.getProfile();
@@ -1978,7 +1973,45 @@ export class LedgerService {
 			gstr3bToFile,
 			gstr3bToTakeBack,
 			reopened,
+			held: await this.heldMonths([...months, ...locks.map((lock) => lock.month)], filings, startMonth),
+			booksStartMonth: profile?.booksStartOn?.slice(0, 7) ?? null,
 		};
+	}
+
+	/**
+	 * Q15: the months that don't come back, among these and every month a GST return was filed for: the parts their filed
+	 * returns shut, and their year once it is closed. The facts are the ones `lockPeriods` judges a change by.
+	 */
+	private async heldMonths(
+		months: readonly string[],
+		filings: readonly GstReturnFiling[],
+		startMonth: number,
+	): Promise<PeriodHeld[]> {
+		const years = new Map(((await this.yearCloses?.list()) ?? []).map((record) => [record.year, record]));
+		const shut = filings.flatMap((filing) =>
+			filedGstMonths([filing])
+				.filter(({ parts }) => parts.length)
+				.map(({ month, parts }) => ({ month, parts, returnType: filing.returnType, filedOn: filing.filedOn })),
+		);
+		return [...new Set([...months, ...shut.map(({ month }) => month)])].sort().flatMap((month) => {
+			const year = financialYearOfDay(`${month}-01`, startMonth).label;
+			const yearStands = yearStanding(years.get(year));
+			const own = shut.filter((one) => one.month === month);
+			if (!own.length && yearStands === 'open') return [];
+			// Two GSTINs that filed the same return on the same day are named once.
+			const returns = new Map(
+				own.map(({ returnType, filedOn }) => [`${filedOn} ${returnType}`, { returnType, filedOn }]),
+			);
+			return [
+				{
+					month,
+					parts: [...new Set(own.flatMap(({ parts }) => parts))],
+					returns: [...returns].sort(([a], [b]) => a.localeCompare(b)).map(([, one]) => one),
+					year,
+					yearStanding: yearStands,
+				},
+			];
+		});
 	}
 
 	/**
@@ -2032,7 +2065,6 @@ export class LedgerService {
 		];
 	}
 
-	/** T2: close or lock chosen months and parts with a reason; reopening is logged the same way. */
 	/**
 	 * Months closed or locked on Accounts › Periods and locks: each one over, and none before the books. A month that is
 	 * shut is opened again whatever month it is.
@@ -2049,6 +2081,8 @@ export class LedgerService {
 	}
 
 	/**
+	 * T2: close or lock chosen months and parts with a reason; reopening is logged the same way.
+	 *
 	 * A-14 and the owner's rules of 23 Dec 2026 (core `lockChangeRefusal`): taking a month out of `locked`, to open or
 	 * to closed for staff, is the Administrator's alone, as opening a closed one already was; a month whose GST return
 	 * is filed never leaves `locked` for the sides that return shuts, not even for the Administrator; and a month the

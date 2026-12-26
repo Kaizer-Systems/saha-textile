@@ -207,6 +207,7 @@ describe('the demo orders run: setting the shop up', () => {
 		expect(clock.set).toHaveBeenCalledWith('2025-04-01T04:30:00.000Z');
 		const posted = api.calls.filter((call) => call.method !== 'GET').map((call) => `${call.method} ${call.path}`);
 		expect(posted).toEqual([
+			'PUT /admin/company',
 			'POST /admin/company/registrations',
 			'PUT /admin/company/features',
 			'POST /admin/locations',

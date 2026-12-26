@@ -78,16 +78,15 @@ function setup(
 	}));
 	let taken = options.numberTaken ?? 0;
 	let n = 0;
+	const price = vi.fn(async (input: { lines: unknown[] }) => ({
+		lines: [{ ...line('a', 1250), problem: options.problem ?? null }, line('b', 350, 2)].slice(
+			0,
+			input.lines.length,
+		),
+		subtotalINR: input.lines.length === 1 ? 1250 : 1950,
+	}));
 	const service = new CounterSalesService(
-		{
-			price: vi.fn(async (input: { lines: unknown[] }) => ({
-				lines: [{ ...line('a', 1250), problem: options.problem ?? null }, line('b', 350, 2)].slice(
-					0,
-					input.lines.length,
-				),
-				subtotalINR: input.lines.length === 1 ? 1250 : 1950,
-			})),
-		} as never,
+		{ price } as never,
 		{
 			reserve: vi.fn(async () => void moves.push('reserve')),
 			sell: vi.fn(async (_order: unknown, lines: { held: boolean; lineId?: string }[]) => {
@@ -177,7 +176,7 @@ function setup(
 		null,
 		(options.paper ?? null) as never,
 	);
-	return { service, saved, posted, moves, skipOrderNumber, issueAtCounter };
+	return { service, price, saved, posted, moves, skipOrderNumber, issueAtCounter };
 }
 
 /** A leaf's own rules (`CounterPaperService`), as they answer for leaf HB/0041 of 20 November with nothing missing. */
@@ -474,6 +473,14 @@ describe('a sale entered from a paper book', () => {
 			paper: { bookId: 'pb_hb', leaf: '41', day: '2026-11-20', booksOn: '2026-11-20' },
 			...patch,
 		});
+
+	it('reads its items as sold ones, on sale or not; an ordinary bill reads what is on sale', async () => {
+		const { service, price } = setup({ paper: leafRules() });
+		await service.sell(fromLeaf(), principal, NOW);
+		expect(price).toHaveBeenLastCalledWith(expect.anything(), NOW, 'loc_gar', true);
+		await service.sell(sale(), principal, NOW);
+		expect(price).toHaveBeenLastCalledWith(expect.anything(), NOW, 'loc_gar', false);
+	});
 
 	it('is made of its own day, at the leaf’s prices, with no sheet open and no receipt made out again', async () => {
 		const paper = leafRules();

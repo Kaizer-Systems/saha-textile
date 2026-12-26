@@ -554,6 +554,46 @@ describe('cart read', () => {
 		expect(await service.cartRead('prd_1')).toBeNull();
 		expect(products.findById).toHaveBeenCalledWith('prd_1', 'admin');
 	});
+
+	/** The repositories as they are: the public audience is given live rows only. */
+	const offSale = (status: 'disabled' | 'draft' | 'discontinued', over: Record<string, unknown> = {}) => {
+		const made = build();
+		const seen = (row: ProductRow) => async (_key: string, audience?: string) =>
+			audience === 'admin' ? row : null;
+		const row = product({ status, ...over });
+		made.products.findById.mockImplementation(seen(row) as never);
+		made.products.findBySlug.mockImplementation(seen(row) as never);
+		made.variants.listForProduct.mockImplementation((async (_id: string, audience?: string) =>
+			audience === 'admin' ? [variant({ status: 'disabled' })] : []) as never);
+		return made.service;
+	};
+
+	it('reads an item a paper leaf sold whatever its state now, and nothing of one that never was', async () => {
+		for (const status of ['disabled', 'draft', 'discontinued'] as const) {
+			const read = await offSale(status).soldRead('prd_1');
+			expect(read).toMatchObject({ slug: 'red-saree', title: 'Red saree', page: { id: 'prd_1' } });
+			expect(read?.page.selected?.sku).toBe(variant().sku);
+		}
+		// One kept off the shop, or made to order, is no different.
+		expect(
+			(await offSale('draft', { showOnShop: false, madeToOrder: true }).soldRead('prd_1'))?.page.madeToOrder,
+		).toBe(true);
+		const { service, products } = build();
+		products.findById.mockImplementation(async () => null);
+		expect(await service.soldRead('prd_1')).toBeNull();
+	});
+
+	it('never gives the shop such an item: its page, its gallery and the cart’s read know nothing of it', async () => {
+		for (const status of ['disabled', 'draft', 'discontinued'] as const) {
+			const service = offSale(status);
+			for (const asked of ['red-saree', 'prd_1']) {
+				await expect(service.page(asked)).rejects.toMatchObject({ status: 404 });
+				await expect(service.page(asked, null, 'everywhere')).rejects.toMatchObject({ status: 404 });
+				await expect(service.gallery(asked)).rejects.toMatchObject({ status: 404 });
+			}
+			expect((await service.cartRead('prd_1', 'everywhere'))?.page).toBeNull();
+		}
+	});
 });
 
 describe('measurements', () => {

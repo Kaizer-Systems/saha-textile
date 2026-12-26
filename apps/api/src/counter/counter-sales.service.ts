@@ -400,6 +400,7 @@ export class CounterSalesService {
 			{ buyer: null, currency: 'INR', lines: write.lines.map((l) => ({ ...l, addons: [] })) },
 			now,
 			write.locationId,
+			!!leaf,
 		);
 		// A leaf's pieces left the shop on its day: what stock says today stops nothing, and what is missing comes in first.
 		for (const { problem, sku } of priced.lines)

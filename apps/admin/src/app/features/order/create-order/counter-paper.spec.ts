@@ -100,6 +100,8 @@ function setup(
 		/** The server's answer about the leaf: its plan, or a refusal. */
 		plan?: () => Partial<CounterPaperPlan> | { refused: unknown };
 		problem?: string | null;
+		/** Off sale by now: the server takes the item only when it is asked with the leaf. */
+		offSale?: boolean;
 		params?: Record<string, string>;
 		sold?: object;
 		lang?: 'en' | 'bn';
@@ -124,7 +126,12 @@ function setup(
 			unitPriceINR: line.priceINR ?? 5_500,
 			lineTotalINR: line.priceINR ?? 5_500,
 			children: [],
-			problem: options.problem === undefined ? 'out_of_stock' : options.problem,
+			problem:
+				options.offSale && !write.paper
+					? 'unavailable'
+					: options.problem === undefined
+						? 'out_of_stock'
+						: options.problem,
 		}));
 		const total = lines.reduce((sum, line) => sum + line.lineTotalINR, 0);
 		return of({
@@ -431,6 +438,31 @@ describe('the leaf’s bill: its own prices, then how it was paid (picture 4)', 
 		await screen.flip('counter_paper');
 		expect(screen.el.textContent).toContain('Out of stock: remove it');
 		expect(screen.counter.quote.mock.lastCall?.[0].lines[0]).not.toHaveProperty('priceINR');
+		expect(button(screen).disabled).toBe(true);
+	});
+
+	it('takes an item that is off sale by now, and says nothing of it before the leaf’s number is typed', async () => {
+		const screen = setup({ offSale: true });
+		await screen.draw();
+		await screen.flip('counter_on');
+		await screen.flip('counter_paper');
+		await screen.desk.add(tant());
+		screen.desk.setSalesman(SOHINI);
+		screen.desk.paper.setPrice(screen.desk.lines()[0]!.key, '5250');
+		await screen.rest();
+		expect(screen.counter.quote.mock.lastCall?.[0]).not.toHaveProperty('paper');
+		expect(screen.el.textContent).not.toContain('No longer on sale');
+		expect(button(screen).disabled).toBe(true);
+		screen.type('cp_leaf', '41');
+		screen.desk.paper.day.set('2026-11-28');
+		await screen.rest();
+		expect(screen.counter.quote.mock.lastCall?.[0]).toMatchObject({ paper: LEAF });
+		expect(screen.el.textContent).not.toContain('No longer on sale');
+		expect(button(screen).disabled).toBe(false);
+		// Without the paper book it is what it always was.
+		await screen.flip('counter_paper');
+		await screen.rest();
+		expect(screen.el.textContent).toContain('No longer on sale: remove it.');
 		expect(button(screen).disabled).toBe(true);
 	});
 

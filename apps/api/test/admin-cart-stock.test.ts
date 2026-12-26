@@ -104,6 +104,7 @@ function setup(options: Setup = {}) {
 	const reads: Array<[string, string]> = [];
 	const catalog = {
 		cartRead: async (id: string, where: string) => (reads.push([id, where]), options.reads?.[id] ?? null),
+		soldRead: async (id: string) => (reads.push([id, 'sold']), options.reads?.[id] ?? null),
 		cardsForIds: async () => [],
 	};
 	const zones = {
@@ -464,6 +465,30 @@ describe('a counter sale’s lines, at the store (§8)', () => {
 			['unavailable', 0],
 			['unavailable', 0],
 			['unavailable', 0],
+		]);
+	});
+
+	it('reads the items of a paper leaf as sold ones, and says so only of one that is gone', async () => {
+		rows.set('p_off', row({ variationId: 'v_1', available: 0, buyable: false }));
+		const { service, reads } = setup({ reads: { p_off: { title: 'Baluchari', page: page('p_off') } }, split: [] });
+		const lines = ['p_off', 'p_gone'].map((productId) => ({
+			productId,
+			variationId: null,
+			quantity: 1,
+			addons: [],
+		}));
+		const cart = { buyer: null, currency: 'INR', lines };
+		const view = await service.price(cart, new Date(), 'loc_mad', true);
+		expect(reads).toEqual([
+			['p_off', 'sold'],
+			['p_gone', 'sold'],
+		]);
+		expect(view.lines.map(({ problem }) => problem)).toEqual(['out_of_stock', 'unavailable']);
+		// Any other sale at the counter reads what is on sale.
+		await service.price(cart, new Date(), 'loc_mad');
+		expect(reads.slice(2)).toEqual([
+			['p_off', 'everywhere'],
+			['p_gone', 'everywhere'],
 		]);
 	});
 

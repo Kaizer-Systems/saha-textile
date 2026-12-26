@@ -114,6 +114,7 @@ export class CounterDeskService {
 			{ buyer: null, currency: 'INR', lines: write.lines.map((l) => ({ ...l, addons: [] })) },
 			now,
 			write.locationId,
+			!!leaf,
 		);
 		const today = counterLines(priced.lines, now.toISOString(), null);
 		// Prices typed from a leaf count before its number and day are there too; a line without one yet shows today's.

@@ -1041,7 +1041,7 @@ describe('CustomerLedger', () => {
 			pageSize: 5,
 			q: 'x',
 			startDate: new Date('2025-12-31T18:30:00.000Z'),
-			endDate: new Date('2026-01-02T18:29:59.999Z'),
+			endDate: new Date('2026-01-02T18:30:00.000Z'),
 		});
 		page.onTableChange({ pageSize: 7 });
 		expect((page as unknown as { orderParams: () => unknown }).orderParams()).toMatchObject({

@@ -9,6 +9,7 @@ import {
 	daysBetween,
 	firstMomentAfter,
 	firstMomentOf,
+	lastMomentOf,
 	indiaClockOf,
 	indiaMoment,
 	isRealDay,
@@ -77,7 +78,8 @@ onEveryClock(() => {
 			const next = dayAfter(day);
 			expect(firstMomentAfter(day)).toBe(firstMomentOf(next));
 			expect(istDay(firstMomentOf(day))).toBe(day);
-			expect(istDay(new Date(Date.parse(firstMomentAfter(day)) - 1))).toBe(day);
+			expect(istDay(lastMomentOf(day))).toBe(day);
+			expect(Date.parse(lastMomentOf(day)) + 1).toBe(Date.parse(firstMomentAfter(day)));
 			expect(dayBefore(next)).toBe(day);
 			expect(daysBetween('2027-01-01', day)).toBe(n);
 			expect(addDays('2027-01-01', n)).toBe(day);

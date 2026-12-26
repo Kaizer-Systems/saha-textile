@@ -4,6 +4,7 @@ import { toObservable } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 
 import { TranslocoModule } from '@jsverse/transloco';
+import { firstMomentAfter, firstMomentOf } from '@saha-textile/core-domain/days';
 import { Select2Data, Select2 } from 'ng-select2-component';
 import { Observable } from 'rxjs';
 
@@ -141,8 +142,8 @@ export class CustomerLedger {
 		// Both days picked count whole, on India's clock.
 		const from = isoDay(data['start_date']);
 		const to = isoDay(data['end_date']);
-		const startDate = from ? new Date(`${from}T00:00:00.000+05:30`) : undefined;
-		const endDate = to ? new Date(`${to}T23:59:59.999+05:30`) : undefined;
+		const startDate = from ? new Date(firstMomentOf(from)) : undefined;
+		const endDate = to ? new Date(firstMomentAfter(to)) : undefined;
 
 		this.orderParams.set({ page, pageSize, q, startDate, endDate });
 	}

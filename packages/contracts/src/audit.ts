@@ -121,6 +121,7 @@ export const AuditLogListQuery = z.object({
 	entityId: Id.optional(),
 	severity: AuditSeverity.optional(),
 	audience: AuditAudience.optional(),
+	/** From this moment, and before `to`: a day's end is the first moment after it. */
 	from: IsoDateTime.optional(),
 	to: IsoDateTime.optional(),
 	page: z.coerce.number().int().positive().default(1),

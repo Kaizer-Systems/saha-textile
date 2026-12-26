@@ -28,6 +28,8 @@ import {
 	partyGst,
 	payableSetOffRows,
 	supplierSide,
+	roundMoney,
+	lastMomentOf,
 	type AdminOrderRepository,
 	type AuditLogRepository,
 	type BusinessRepository,
@@ -35,7 +37,6 @@ import {
 	type InventorySettingsRepository,
 	type LedgerRepository,
 	type PriceZoneRepository,
-	roundMoney,
 	type ShopDetailsRepository,
 	type SupplierRepository,
 	type TransactionContext,
@@ -83,7 +84,7 @@ const round2 = (amount: number): number => roundMoney(amount);
  */
 export function entryMoment(day: string, now = new Date()): string {
 	if (day === istDay(now)) return now.toISOString();
-	return new Date(`${day}T23:59:59.999+05:30`).toISOString();
+	return lastMomentOf(day);
 }
 
 /**

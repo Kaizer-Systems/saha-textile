@@ -337,9 +337,9 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 			expect(await found({ search: 'R4' })).toEqual([['r4'], 1]);
 			expect(await found({ search: 'Awaiting pay', pageSize: 1 })).toEqual([['r3'], 2]);
 			expect(await found({ search: 'nothing' })).toEqual([[], 0]);
-			// The days include both ends, and an order without a day is in none.
+			// From a moment and before another one, and an order without a day is in none.
 			expect(await found({ from: '2026-11-02T00:00:00.000Z' })).toEqual([['r4', 'r3', 'r2'], 3]);
-			expect(await found({ to: '2026-11-02T00:00:00.000Z', search: 'no-' })).toEqual([['r2', 'r1'], 2]);
+			expect(await found({ to: '2026-11-02T00:00:00.000Z', search: 'no-' })).toEqual([['r1'], 1]);
 			await OrderModel.deleteMany({ userId: buyer });
 		});
 

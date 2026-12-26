@@ -23,12 +23,14 @@ import {
 import {
 	AUDIT_REPORT_SHOPPER_ACTIONS,
 	AUDIT_REPORT_TEMPLATES,
+	firstMomentAfter,
+	firstMomentOf,
 	INSIGHT_REPORT_DATASETS,
-	type InsightReportDataset,
 	REPORT_DATASETS,
 	resolveRole,
 	runReport,
 	specProblems,
+	type InsightReportDataset,
 	type AdminUserRepository,
 	type AdminUserRoleAssignmentRepository,
 	type AuditLogRepository,
@@ -374,8 +376,8 @@ export class ReportBuilderService {
 			for (let page = 1; page <= 25; page++) {
 				const found = await this.audit.list({
 					...which,
-					from: new Date(`${from}T00:00:00+05:30`).toISOString(),
-					to: new Date(`${to}T23:59:59+05:30`).toISOString(),
+					from: firstMomentOf(from),
+					to: firstMomentAfter(to),
 					page,
 					pageSize: 200,
 				});

@@ -59,6 +59,14 @@ export function firstMomentAfter(day: string): string {
 }
 
 /**
+ * The last moment inside a day in India, for an entry that belongs at the day's end (a lapse, a receipt dated back) and
+ * for a figure "as at" that day. Never the end of a range: that is `firstMomentAfter`.
+ */
+export function lastMomentOf(day: string): string {
+	return new Date(utcOf(day) + DAY_MS - INDIA_OFFSET_MS - 1).toISOString();
+}
+
+/**
  * The instants that bound a run of India days: the first moment of `from` and the first moment after `to`, as ISO
  * times, so a stored instant is in those days when it is at or after the first and before the second.
  */

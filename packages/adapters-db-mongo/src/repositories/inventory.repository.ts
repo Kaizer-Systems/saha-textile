@@ -168,7 +168,7 @@ export class MongoInventoryRepository implements InventoryRepository {
 		if (filter.from || filter.to) {
 			query.createdAt = {
 				...(filter.from ? { $gte: new Date(filter.from) } : {}),
-				...(filter.to ? { $lte: new Date(filter.to) } : {}),
+				...(filter.to ? { $lt: new Date(filter.to) } : {}),
 			};
 		}
 

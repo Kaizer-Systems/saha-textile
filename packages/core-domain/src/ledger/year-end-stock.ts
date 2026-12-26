@@ -19,11 +19,6 @@ import { daysBetween } from '../purchasing/fiscal-year';
 /** How a warehouse's year-end stock was settled. */
 export type YearEndStockHow = 'counted_on_year_end' | 'worked_back' | 'worked_forward' | 'cycle_counts' | 'not_counted';
 
-/** The end of an IST day as an instant ("2027-03-31" → "2027-03-31T18:29:59.999Z"). */
-export function endOfIstDay(day: string): string {
-	return new Date(Date.parse(`${day}T00:00:00+05:30`) + 86_400_000 - 1).toISOString();
-}
-
 /** A count as the year end reads it. */
 export interface YearEndCountFacts {
 	scope: { kind: string };

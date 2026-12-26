@@ -295,7 +295,7 @@ describe('Settings › Audit trail (AU1)', () => {
 			action: 'payroll.rules.add',
 			actorUserId: 'usr_1',
 			from: '2026-10-31T18:30:00.000Z',
-			to: '2026-11-26T18:29:59.000Z',
+			to: '2026-11-26T18:30:00.000Z',
 		});
 		await enter(find('#au_action'), '   ');
 		await enter(find('#au_actor'), '');

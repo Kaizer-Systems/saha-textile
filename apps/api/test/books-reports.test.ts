@@ -463,7 +463,7 @@ describe('the audit report of the books (U8)', () => {
 		const report = await service.auditReport(query());
 		expect(audit.list).toHaveBeenCalledWith({
 			from: '2026-10-31T18:30:00.000Z',
-			to: '2026-11-30T18:29:59.999Z',
+			to: '2026-11-30T18:30:00.000Z',
 			page: 1,
 			pageSize: 200,
 		});

@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { firstMomentAfter, firstMomentOf } from '@saha-textile/core-domain/days';
 import { injectQuery, keepPreviousData } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -107,8 +108,8 @@ export class AuditTrailPage {
 		if (this.module()) q['module'] = this.module();
 		if (this.action().trim()) q['action'] = this.action().trim();
 		if (this.actor().trim()) q['actorUserId'] = this.actor().trim();
-		if (this.from()) q['from'] = new Date(`${this.from()}T00:00:00+05:30`).toISOString();
-		if (this.to()) q['to'] = new Date(`${this.to()}T23:59:59+05:30`).toISOString();
+		if (this.from()) q['from'] = firstMomentOf(this.from());
+		if (this.to()) q['to'] = firstMomentAfter(this.to());
 		return q;
 	});
 	readonly list = injectQuery(() => ({

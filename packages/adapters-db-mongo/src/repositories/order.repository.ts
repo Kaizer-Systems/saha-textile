@@ -32,7 +32,7 @@ const userOrdersFilter = (userId: string, query: CustomerOrderListQuery): Record
 	const words = search ? new RegExp(escapeRegex(search), 'i') : null;
 	const placed = {
 		...(query.from ? { $gte: new Date(query.from) } : {}),
-		...(query.to ? { $lte: new Date(query.to) } : {}),
+		...(query.to ? { $lt: new Date(query.to) } : {}),
 	};
 	return {
 		userId,

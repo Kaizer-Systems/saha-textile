@@ -9,16 +9,19 @@ import {
 import {
 	AGEING_BANDS,
 	istDay,
-	type PurchaseEntryRepository,
 	REORDER_LOOKBACK_DAYS,
-	type StockItemFacts,
-	type StockLayerRow,
-	type StockReadRepository,
 	addDays,
 	ageingBandOf,
 	daysBetween,
 	reorderSuggestion,
 	toPaise,
+	firstMomentAfter,
+	firstMomentOf,
+	lastMomentOf,
+	type PurchaseEntryRepository,
+	type StockItemFacts,
+	type StockLayerRow,
+	type StockReadRepository,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -30,8 +33,6 @@ import { SupplierDues } from './supplier-dues';
 const MS_DAY = 86_400_000;
 /** The widest list a report reads in one go; past it the report says it is partial. */
 const REPORT_SCOPE = 20_000;
-
-const endOfIndianDay = (day: string): string => new Date(Date.parse(`${day}T23:59:59.999+05:30`)).toISOString();
 
 /**
  * What the pieces on hand came in as, newest first: FIFO sends the oldest out first, so on-hand
@@ -241,7 +242,7 @@ export class StockReportsService {
 	async valuation(asOn: string, groupBy: 'category' | 'supplier' | 'product') {
 		const today = this.support.today();
 		if (asOn > today) throw refuse('report_day_in_future', 'Pick today or an earlier day.', 'asOn');
-		const rows = (await this.stock.valuationAsOf(endOfIndianDay(asOn))).filter((row) => row.units > 0);
+		const rows = (await this.stock.valuationAsOf(lastMomentOf(asOn))).filter((row) => row.units > 0);
 		const facts = await this.stock.items(rows.map((row) => row.variantId));
 		const last =
 			groupBy === 'supplier'
@@ -324,8 +325,8 @@ export class StockReportsService {
 			variantId,
 			source: query.source,
 			actorId: query.actorId,
-			from: query.from ? new Date(`${query.from}T00:00:00+05:30`).toISOString() : undefined,
-			to: query.to ? endOfIndianDay(query.to) : undefined,
+			from: query.from ? firstMomentOf(query.from) : undefined,
+			to: query.to ? firstMomentAfter(query.to) : undefined,
 			page: query.page,
 			pageSize: query.pageSize,
 		});

@@ -21,6 +21,7 @@ import {
 	istDay,
 	isBooksAudit,
 	supplierRowsAsAt,
+	istDayBounds,
 	type SupplierRowAsAt,
 	type AdminUserRepository,
 	type AdminUserRoleAssignmentRepository,
@@ -67,10 +68,6 @@ const BOOKS_END = '9999-12-31';
 
 type AgeingParty = { partyId: string; name: string; rows: { dueOn: string; duePaise: number }[] };
 const CHIPS: readonly AuditChip[] = ['all', 'edits', 'backdated', 'cancelled', 'unlocks', 'takeovers', 'superAdmin'];
-
-/** IST midnight of a day, as an instant. */
-const istStart = (day: string) => new Date(Date.parse(`${day}T00:00:00+05:30`)).toISOString();
-const istEnd = (day: string) => new Date(Date.parse(`${day}T23:59:59.999+05:30`)).toISOString();
 
 /**
  * Outstanding with ageing (accounts brief U5) and the audit report (U8). V-12 (audit, 12 Dec 2026): ageing is as at
@@ -257,12 +254,13 @@ export class BooksReportsService {
 	 * A caller that must hand over the whole period (the edit log export) refuses rather than hand over a part.
 	 */
 	async auditRows(period: { from: string; to: string }): Promise<{ rows: AuditReportRow[]; complete: boolean }> {
+		const [from, to] = istDayBounds(period.from, period.to);
 		const entries = [];
 		let complete = true;
 		for (let page = 1; ; page += 1) {
 			const found = await this.audit.list({
-				from: istStart(period.from),
-				to: istEnd(period.to),
+				from,
+				to,
 				page,
 				pageSize: 200,
 			});

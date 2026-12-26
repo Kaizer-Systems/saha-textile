@@ -40,19 +40,9 @@ import {
 	type ShopGiftCards,
 } from '@saha-textile/contracts';
 import {
-	type AdminOrderRepository,
-	type CompanyRepository,
-	type CustomerRepository,
 	financialYearOfDay,
-	type GeneralLedgerRepository,
 	GiftCardLineIssuedError,
-	type GiftCardRepository,
-	type GiftCardSendQueuePort,
 	GIFT_CARDS_OUTSTANDING_LEDGER_NAME,
-	type LotDraw,
-	type OrderPaymentRepository,
-	type TransactionContext,
-	type TransactionManagerPort,
 	addingPausedUntil,
 	buyerRefundAllowed,
 	giftCardOrderEnd,
@@ -81,6 +71,17 @@ import {
 	spendable,
 	spendableINR,
 	EVERY_PLACE,
+	lastMomentOf,
+	type AdminOrderRepository,
+	type CompanyRepository,
+	type CustomerRepository,
+	type GeneralLedgerRepository,
+	type GiftCardRepository,
+	type GiftCardSendQueuePort,
+	type LotDraw,
+	type OrderPaymentRepository,
+	type TransactionContext,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
@@ -124,7 +125,6 @@ const REMIND_PAGE = 200;
 const ORDER_PAGE = 200;
 
 /** The end of an Indian day, as an instant: a lapse is booked on the lot's last day. */
-const endOfIndianDay = (day: string): string => new Date(Date.parse(`${day}T23:59:59.999+05:30`)).toISOString();
 
 export interface Actor {
 	id: string | null;
@@ -1759,7 +1759,7 @@ export class GiftCardsService {
 							orderNumber: lot.source.orderNumber,
 							document: null,
 							key: `lot:${lot.id}:expired`,
-							at: endOfIndianDay(day),
+							at: lastMomentOf(day),
 						},
 						context,
 					);

@@ -86,7 +86,7 @@ export class MongoAuditLogRepository implements AuditLogRepository {
 		if (query.from || query.to) {
 			filter.createdAt = {
 				...(query.from ? { $gte: new Date(query.from) } : {}),
-				...(query.to ? { $lte: new Date(query.to) } : {}),
+				...(query.to ? { $lt: new Date(query.to) } : {}),
 			};
 		}
 
@@ -487,7 +487,7 @@ export class MongoMessageOutboxRepository implements MessageOutboxRepository, Me
 		if (filter.from || filter.to) {
 			query.createdAt = {
 				...(filter.from ? { $gte: new Date(filter.from) } : {}),
-				...(filter.to ? { $lte: new Date(filter.to) } : {}),
+				...(filter.to ? { $lt: new Date(filter.to) } : {}),
 			};
 		}
 

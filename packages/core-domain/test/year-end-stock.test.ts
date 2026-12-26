@@ -4,7 +4,6 @@ import { financialYearSpan } from '../src/ledger/year-close';
 import {
 	closingYearOfCount,
 	cycleCoverage,
-	endOfIstDay,
 	firstOpenGstMonth,
 	fullCount,
 	fullCountBasis,
@@ -129,8 +128,7 @@ describe('the GST month an input tax reversal goes into (A-27 second-pass review
 });
 
 describe('days and years read from the company’s settings', () => {
-	it('ends an India day at its last instant, and a month on its last day', () => {
-		expect(endOfIstDay('2027-03-31')).toBe('2027-03-31T18:29:59.999Z');
+	it('ends a month on its last day', () => {
 		expect([lastDayOfMonth('2027-02'), lastDayOfMonth('2028-02'), lastDayOfMonth('2027-12')]).toEqual([
 			'2027-02-28',
 			'2028-02-29',

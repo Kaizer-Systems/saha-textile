@@ -49,7 +49,7 @@ export interface PaidSaleLine {
 /** Which of a person's orders to list: a part of the number, the id or the status, and when they were placed. */
 export interface CustomerOrderListQuery extends PageQuery {
 	search?: string;
-	/** Placed from this moment, and up to that one, both included (ISO). */
+	/** Placed from this moment, and before that one: a day's end is the first moment after it (ISO). */
 	from?: string;
 	to?: string;
 }

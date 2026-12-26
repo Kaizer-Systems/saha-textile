@@ -418,7 +418,7 @@ describe('stock reports: movements', () => {
 			source: 'sale',
 			actorId: 'adm_1',
 			from: '2026-10-31T18:30:00.000Z',
-			to: '2026-11-02T18:29:59.999Z',
+			to: '2026-11-02T18:30:00.000Z',
 			page: 1,
 			pageSize: 20,
 		});

@@ -4,7 +4,7 @@ import { Clause35Query, CompanyProfile, type Clause35Report } from '@saha-textil
 import {
 	addDays,
 	clause35Rows,
-	endOfIstDay,
+	lastMomentOf,
 	entryTestedOn,
 	financialYearSpan,
 	ledgersUnderGroups,
@@ -72,8 +72,8 @@ export class TaxAuditQuantitiesService {
 		const limitINR = limit('tax_audit_turnover');
 		const lowCashLimitINR = limit('tax_audit_turnover_low_cash');
 		const variantIds = await this.stock.variantIdsInScope({ kind: 'all', categoryIds: [] });
-		const yearStart = endOfIstDay(addDays(span.from, -1));
-		const yearEnd = endOfIstDay(span.to);
+		const yearStart = lastMomentOf(addDays(span.from, -1));
+		const yearEnd = lastMomentOf(span.to);
 		// The company's own stock: moves between its locations change nothing (goods on the way are still its own).
 		const company = { except: ['transfer'] };
 		const moved = (after: string, sources: { only?: string[]; except?: string[] }) =>

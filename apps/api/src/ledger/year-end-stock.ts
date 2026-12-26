@@ -10,7 +10,7 @@ import {
 	addDays,
 	cycleCoverage,
 	daysBetween,
-	endOfIstDay,
+	lastMomentOf,
 	entryTestedOn,
 	financialYearOfDay,
 	fullCountBasis,
@@ -137,7 +137,7 @@ export class YearEndStockService {
 			this.movement.locationStock(variantIds),
 			this.events.movedBetween({
 				variantIds,
-				after: endOfIstDay(yearEnd),
+				after: lastMomentOf(yearEnd),
 				until: null,
 				locationId,
 				excludeReferenceId: null,
@@ -249,7 +249,7 @@ export class YearEndStockService {
 		const count = await this.counts.findById(countId);
 		if (!count) throw new NotFoundException(accountsRefusal('stock_count_not_found'));
 		const countedOn = istDay(count.startedAt);
-		const yearEndAt = endOfIstDay(span.to);
+		const yearEndAt = lastMomentOf(span.to);
 		const direction = countedOn > span.to ? 'back' : countedOn < span.to ? 'forward' : 'none';
 		const variantIds = count.lines.map((l) => l.variantId);
 		const countedAt = new Map(count.lines.map((l) => [l.variantId, l.countedAt ?? count.startedAt]));

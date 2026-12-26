@@ -83,7 +83,7 @@ Matching rules (`/accounts/banks/matching-rules`) lists the rules in order with 
 
 ## Bank reconciliation statement
 
-The reconciliation statement (`/accounts/banks/:id/brs`, from Reconcile) goes, as at a chosen day, from the balance in the books to the balance on the bank's statement. Reconciling starts at the account's first imported line; the steps are, each listing its items:
+The reconciliation statement (`/accounts/banks/:id/brs`, from Reconcile) goes, as at a chosen day up to today, from the balance in the books to the balance on the bank's statement. Reconciling starts at the account's first imported line; the steps are, each listing its items:
 
 | Step                                                                 | Items                                                                                                                    |
 | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |

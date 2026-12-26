@@ -208,7 +208,7 @@ A starting report cannot be changed or deleted (`report_definition_built_in`). S
 
 ## Trial balance
 
-Accounts › Reports › **Trial balance** shows each ledger's balance as at a day, debit or credit, at **Group level** or for **Every ledger**, for the whole business or one location. Zero balances are left out, and total debits equal total credits.
+Accounts › Reports › **Trial balance** shows each ledger's balance as at a day up to today ([which days](./general-ledger.md#the-days-a-person-gives-the-books)), debit or credit, at **Group level** or for **Every ledger**, for the whole business or one location. Zero balances are left out, and total debits equal total credits.
 
 The figures are the year's: income and expense ledgers show the year so far, and earlier years' profit sits in the profit and loss account. The year is the company's books year, counted from the first day that Settings › Company's **Financial year starts in** gives for the day asked. On a financial year's last day the trial balance shows the books before closing: the voucher that moves the year's profit is left out, as the closing entries are, and the answer says so (`beforeClosing`). The page then shows a line above the table: the figures are the books before closing, and the balances on Accounts › Ledgers include that voucher.
 

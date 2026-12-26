@@ -65,14 +65,14 @@ A row whose entry is not in force says so in general words, with no value.
 
 Each date field is one entry in `DATE_FIELDS` (`packages/core-domain/src/date-rules/fields.ts`). Its meaning gives its first and last day:
 
-| Meaning    | Example           | First day                               | Last day                    |
-| ---------- | ----------------- | --------------------------------------- | --------------------------- |
-| `event`    | Shipped on        | The books' start, or the day it follows | Today                       |
-| `ourdoc`   | A journal         | The books' start                        | Today                       |
-| `theirdoc` | A supplier's bill | As far back as papers are kept          | Today                       |
-| `plan`     | A sale's start    | Now                                     | The planning horizon        |
-| `period`   | A month to lock   | The books' start                        | The last month that is over |
-| `view`     | A report's range  | The day before the books start          | Today                       |
+| Meaning    | Example           | First day                                                             | Last day                    |
+| ---------- | ----------------- | --------------------------------------------------------------------- | --------------------------- |
+| `event`    | Shipped on        | The books' start, or the day it follows                               | Today                       |
+| `ourdoc`   | A journal         | The books' start                                                      | Today                       |
+| `theirdoc` | A supplier's bill | As far back as papers are kept                                        | Today                       |
+| `plan`     | A sale's start    | Now                                                                   | The planning horizon        |
+| `period`   | A month to lock   | The books' start                                                      | The last month that is over |
+| `view`     | A report's range  | The day before the books start, or the oldest entry that still stands | Today                       |
 
 `identity`, `validity` and `ruledata` have no limit of their own.
 
@@ -93,5 +93,6 @@ An unchanged day on an edit passes, whatever the limits say now. A new field is 
 ## The calendars
 
 - `app-date-box` picks a day, a day with its time, a month or a financial year. Its text can't be typed into. Times come every 15 minutes, with the saved time and the end of the day in the list too. A field marked `exact`, one that copies a real minute from another party's paper such as an e-way bill's end, has an hour and a minute in two lists instead.
+- A form's button asks the box whether its day stands (`invalid()`), and a day the API refused marks its box (`[refused]`), with the reason under it. `[filled]` starts a new entry on the day its calendar opens on.
 - `app-period-picker` picks a from and a to. With `[noEnd]` it offers **No end** for a rule that runs on, and an open range is `{ from, to: null }`.
 - Both write days in words in the reader's language ("8 May 2026"), and shut days are grey with their reason on hover. When the first days are shut, the line of limits starts at the first day that can be picked and says why: "1 Apr – 8 May 2026: from the first open day (2025-26 is closed) to today."

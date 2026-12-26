@@ -75,6 +75,8 @@ import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { payingChart } from '../cash/cash-books';
 import { codedRefusal } from '../common/coded-refusal';
 import { yearStartMonthOf } from '../common/company-year';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import { AssetSales } from '../gst/asset-sales';
 import { gstLaw } from '../gst/gst-law-entries';
 import { GstLocations } from '../gst/gst-locations';
@@ -181,6 +183,8 @@ export class AssetsService {
 		@Inject(GST_RETURN_REPOSITORY) private readonly filings: Pick<GstReturnRepository, 'list'> | null = null,
 		/** Whether a number typed for a sale's invoice or its credit note can stand. */
 		@Inject(AssetSales) private readonly numbers: Pick<AssetSales, 'numberProblem'> | null = null,
+		/** The date rules: equipment is first used, and a month is depreciated, not after today. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	/** The day the company's books start (Settings › Company), when set. */
@@ -440,6 +444,7 @@ export class AssetsService {
 		id = `fa_${randomUUID()}`,
 	): Promise<FixedAsset> {
 		this.check(write, write.costINR, write.putToUseOn);
+		await checkDay(this.dates, 'asset.putToUseOn', write.putToUseOn, principal, { now });
 		const booksStartOn = await this.booksStart();
 		const opening = this.earlier(write, write.depreciationBeforeBooksINR ?? 0, booksStartOn);
 		// V-14: an asset used before the books start is in their opening balances; its purchase is never posted again.
@@ -1306,8 +1311,8 @@ export class AssetsService {
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 	): Promise<DepreciationRun> {
+		await checkDay(this.dates, 'depreciation.month', month, principal, { now });
 		const booksStartOn = await this.booksStart();
-		if (this.beforeBooks(month, booksStartOn)) throw refuse('depreciation_before_books');
 		const { posted: already, nextKey } = await this.runOf(month);
 		if (already) throw refuse('depreciation_posted');
 		const { rows, behind, needResidual, needEarlier } = await this.rows(month, booksStartOn);

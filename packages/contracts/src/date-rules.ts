@@ -83,6 +83,16 @@ export const DateEvent = z.enum([
 	'received',
 	/** The payment dispute was opened. */
 	'dispute',
+	/** The voucher a reversal turns round was entered. */
+	'voucher',
+	/** The bank account, the loan or the deposit was opened in the books. */
+	'account_opened',
+	/** The cash was counted on its sheet. */
+	'cash_sheet',
+	/** The first day of the month whose tax a challan pays. */
+	'tax_month',
+	/** A customer's money was taken: the payment, or the card sales, that a payout pays. */
+	'taken',
 ]);
 export type DateEvent = z.infer<typeof DateEvent>;
 
@@ -101,7 +111,39 @@ export const MONEY_DATE_FIELDS = [
 	'dispute.writtenOffOn',
 	'courierClaim.receivedOn',
 ] as const;
-export const DATE_FIELD_IDS = [...ORDER_DATE_FIELDS, ...SALE_EVENT_DATE_FIELDS, ...MONEY_DATE_FIELDS] as const;
+/** The books: a voucher's own day, a supplier's bill, and money paid, moved or owed. */
+export const BOOKS_DATE_FIELDS = [
+	'voucher.date',
+	'voucherReversal.date',
+	'purchase.billDate',
+	'purchasePayment.paidOn',
+	'selfInvoicePayment.paidOn',
+	'expenseBill.billDate',
+	'expenseBill.assetPutToUseOn',
+	'expenseBillPayment.paidOn',
+	'feeInvoice.date',
+	'supplierAdvance.paidOn',
+	'partyOpeningPayment.paidOn',
+	'bankTransfer.date',
+	'bankStatement.lineDate',
+	'bankAccount.openingOn',
+	'bankAccount.maturesOn',
+	'settlement.date',
+	'settlement.salesDate',
+	'cashSheet.depositDate',
+	'petty.billDate',
+	'expenseClaim.spentOn',
+	'tdsChallan.paidOn',
+	'gstSetOff.paidOn',
+	'asset.putToUseOn',
+	'depreciation.month',
+] as const;
+export const DATE_FIELD_IDS = [
+	...ORDER_DATE_FIELDS,
+	...SALE_EVENT_DATE_FIELDS,
+	...MONEY_DATE_FIELDS,
+	...BOOKS_DATE_FIELDS,
+] as const;
 export const DateFieldId = z.enum(DATE_FIELD_IDS);
 export type DateFieldId = z.infer<typeof DateFieldId>;
 

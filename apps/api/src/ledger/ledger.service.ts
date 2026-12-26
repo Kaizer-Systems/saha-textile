@@ -17,6 +17,7 @@ import {
 	type BankLine,
 	type BookPart,
 	type ChartOfAccounts,
+	type DateStamp,
 	type DocumentLock,
 	GST_FIGURES_NEEDED,
 	GST_RETURN_LOCKS,
@@ -136,6 +137,10 @@ import { GstLocations } from '../gst/gst-locations';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { payingChart } from '../cash/cash-books';
 import { yearStartMonthOf } from '../common/company-year';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { stamped } from '../date-rules/date-stamp';
+import { reversalFacts } from '../date-rules/records-books';
 import {
 	ADJUSTMENT_REQUEST_REPOSITORY,
 	ADMIN_USER_REPOSITORY,
@@ -324,6 +329,8 @@ export class LedgerService {
 		private readonly staffAdvances: Pick<PayrollAdvanceRepository, 'onVoucher'> | null = null,
 		@Inject(EMPLOYEE_REPOSITORY)
 		private readonly employees: Pick<EmployeeRepository, 'get'> | null = null,
+		/** The date rules: a voucher typed by hand, and its reversal, is never dated after today. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	/** The name others see on a lock: display name, else e-mail, else username. */
@@ -627,6 +634,8 @@ export class LedgerService {
 			ownDate?: string;
 			/** An edit's new version: the reversal of the version it replaces, posted just before it. */
 			undone?: JournalVoucher;
+			/** The day newly keyed and how late, for the voucher's own line in the edit log. */
+			stamp?: DateStamp | null;
 		},
 		check: {
 			byHand: boolean;
@@ -720,7 +729,10 @@ export class LedgerService {
 			'journalVoucher',
 			voucher.id,
 			[],
-			{ number: voucher.number, kind: voucher.kind, totalPaise: voucher.totalPaise },
+			stamped(
+				{ number: voucher.number, kind: voucher.kind, totalPaise: voucher.totalPaise },
+				input.stamp ?? null,
+			),
 			context,
 		);
 		for (const listener of this.listeners) await listener(voucher, context, input.undone);
@@ -767,7 +779,7 @@ export class LedgerService {
 		const existing = await this.books.findVoucherByKey(request.idempotencyKey, context);
 		if (existing) return existing;
 		const chart = await this.chart();
-		const stamped = await this.stampLines(
+		const placedLines = await this.stampLines(
 			request.lines.map((line) => {
 				const ledger =
 					'role' in line.ledger
@@ -788,8 +800,8 @@ export class LedgerService {
 		const check = { byHand: false, mayPostWhenClosed, yearEndAdjustment: !!yearEndAdjustment };
 		// A-27's year-end adjustment goes into its closing year's last day by its own rule.
 		if (yearEndAdjustment || late === 'never')
-			return this.insert({ ...voucher, kind, lines: stamped }, check, by, context);
-		const placed = await this.lateDocument(request, kind, stamped, chart, mayPostWhenClosed, by);
+			return this.insert({ ...voucher, kind, lines: placedLines }, check, by, context);
+		const placed = await this.lateDocument(request, kind, placedLines, chart, mayPostWhenClosed, by);
 		const posted = await this.insert(
 			{
 				...voucher,
@@ -916,12 +928,13 @@ export class LedgerService {
 		const scope = await this.locations.scope(principal);
 		if (write.lines.some((line) => !scope.all && !scope.ids.includes(line.locationId)))
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
+		const stamp = await checkDay(this.dates, 'voucher.date', write.date, principal);
 		const lines = await this.stampLines(write.lines);
 		const mayPostWhenClosed = !!principal?.permissions.includes('accounts.lock');
 		const { draftId, ...voucher } = write;
 		return this.tx.withTransaction(async (context) => {
 			const posted = await this.insert(
-				{ ...voucher, lines },
+				{ ...voucher, lines, stamp },
 				{ byHand: true, mayPostWhenClosed },
 				principal?.userId ?? null,
 				context,
@@ -1023,6 +1036,7 @@ export class LedgerService {
 		if ([...previous.lines, ...write.lines].some((line) => !scope.all && !scope.ids.includes(line.locationId)))
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
 		await this.refuseOwedByStaff(previous);
+		const stamp = await checkDay(this.dates, 'voucher.date', write.date, principal, { saved: previous.date });
 		const workedOutLedgers = await this.editTax(previous, write);
 		const lines = await this.stampLines(write.lines);
 		if (await this.cashSheetClosed(previous, lines))
@@ -1067,6 +1081,7 @@ export class LedgerService {
 						firstVersionId: first,
 						editReason: write.reason,
 						undone: reversal,
+						stamp,
 					},
 					{ byHand: true, mayPostWhenClosed, workedOutLedgers },
 					by,
@@ -1232,7 +1247,12 @@ export class LedgerService {
 				accountsRefusal('voucher_posted_by_document', { document: original.source?.type ?? '' }),
 			);
 		if (original && !original.reversedById) await this.refuseOwedByStaff(original);
-		return this.reverse(id, write, principal);
+		const stamp =
+			original &&
+			(await checkDay(this.dates, 'voucherReversal.date', write.date, principal, {
+				record: reversalFacts(original),
+			}));
+		return this.reverse(id, write, principal, stamp);
 	}
 
 	/**
@@ -1317,6 +1337,8 @@ export class LedgerService {
 		id: string,
 		write: VoucherReverse,
 		principal: AuthenticatedPrincipal | undefined,
+		/** The day newly keyed on the voucher's own page; a document undoing its own entry has none. */
+		stamp: DateStamp | null = null,
 	): Promise<JournalVoucher> {
 		if (!principal || !(await this.isSuperAdmin(principal)))
 			throw new ForbiddenException(accountsRefusal('reverse_super_admin_only'));
@@ -1340,6 +1362,7 @@ export class LedgerService {
 						reversalOfId: original.id,
 						undoes: original.date,
 						idempotencyKey: write.idempotencyKey,
+						stamp,
 					},
 					{ byHand: false, mayPostWhenClosed: principal.permissions.includes('accounts.lock') },
 					principal.userId,
@@ -1365,7 +1388,8 @@ export class LedgerService {
 	 * return cancelled, a transfer in transit cancelled), in the document's own transaction and under the document's own
 	 * permission. The opposite lines, dated `date`, keep the original's source, so the reversal also changes only
 	 * through its document (E3); the original is marked reversed and its History says why. The same key returns the
-	 * first reversal, so a second run changes nothing.
+	 * first reversal, so a second run changes nothing. An entry already dated after today goes back on its own day,
+	 * whatever day was asked; every other entry goes back today at the latest, so none is dated ahead by an undo.
 	 */
 	async reverseForDocument(
 		id: string,
@@ -1385,12 +1409,14 @@ export class LedgerService {
 		const original = await this.books.getVoucher(id);
 		if (!original) throw new NotFoundException(accountsRefusal('voucher_not_found'));
 		if (original.reversedById) throw new BadRequestException(accountsRefusal('voucher_problem:already_reversed'));
-		if (write.date < original.date)
+		const today = istDay(new Date());
+		const date = original.date > today ? original.date : write.date > today ? today : write.date;
+		if (date < original.date)
 			throw new BadRequestException(accountsRefusal('voucher_problem:reverse_on_before_date'));
 		const reversal = await this.insert(
 			{
 				kind: original.kind,
-				date: write.date,
+				date,
 				narration: `Reversal of ${original.number}: ${write.reason}`,
 				lines: reversalLines(original),
 				source: original.source,
@@ -1456,7 +1482,7 @@ export class LedgerService {
 	/**
 	 * NB-01 (owner, 23 Dec 2026): what stops a document's own undo, by the entries it posted under these keys; null
 	 * when nothing does. One answer for every document, so each undo refuses the same things in the same words:
-	 * - `undo_in_future`: the undo is dated after today;
+	 * - `undo_in_future`: the undo is dated after today, and none of the entries lies on that very day;
 	 * - `undo_bank_matched`: an accepted bank statement line is matched to one of the entries (the money did move:
 	 *   unmatch the line first);
 	 * - `undo_cash_sheet_closed`: an entry moved a cash box on a day whose cash sheet is closed;
@@ -1468,7 +1494,6 @@ export class LedgerService {
 		on: string,
 		today = istDay(new Date()),
 	): Promise<'undo_in_future' | 'undo_bank_matched' | 'undo_cash_sheet_closed' | 'undo_gst_filed' | null> {
-		if (on > today) return 'undo_in_future';
 		const vouchers: JournalVoucher[] = [];
 		for (const key of keys) {
 			const voucher = await this.standing(await this.books.findVoucherByKey(key));
@@ -1476,6 +1501,7 @@ export class LedgerService {
 			const claim = await this.books.findVoucherByKey(claimKey(key));
 			if (claim && !claim.reversedById) vouchers.push(claim);
 		}
+		if (on > today && !vouchers.some((voucher) => voucher.date === on)) return 'undo_in_future';
 		const holds = await this.entryHolds(vouchers.map((voucher) => voucher.id));
 		if (holds.bankMatched) return 'undo_bank_matched';
 		if (holds.cashSheetClosed) return 'undo_cash_sheet_closed';

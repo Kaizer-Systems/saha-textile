@@ -55,6 +55,9 @@ import { AccountsTemplatesService } from '../accounts-templates/accounts-templat
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { stamped } from '../date-rules/date-stamp';
 import {
 	LOCATION_REPOSITORY,
 	MONEY_LANDING_REPOSITORY,
@@ -207,6 +210,8 @@ export class FeeInvoicesService {
 		 */
 		@Inject(AccountsTemplatesService)
 		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
+		/** The date rules: a provider's invoice is not dated after today. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	/**
@@ -307,6 +312,7 @@ export class FeeInvoicesService {
 
 	/** Save a fee invoice as typed, with what the payouts booked; nothing posts until Match. */
 	async create(write: FeeInvoiceWrite, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
+		const stamp = await checkDay(this.dates, 'feeInvoice.date', write.date, principal, { now });
 		const sender = await this.sender(write);
 		const supplier = sender.supplierId ? await this.suppliers.findById(sender.supplierId) : null;
 		if (!supplier) throw refuse(sender.at ? 'fee_invoice_bank_needs_supplier' : 'fee_invoice_needs_supplier');
@@ -345,10 +351,14 @@ export class FeeInvoicesService {
 		await this.store.insertFeeInvoice(invoice).catch((error: Error) => {
 			throw new ConflictException(accountsRefusal(error.message));
 		});
-		await this.log.append(invoice.createdBy, 'feeInvoice.save', 'feeInvoice', invoice.id, [], {
-			provider: invoice.provider,
-			month: invoice.month,
-		});
+		await this.log.append(
+			invoice.createdBy,
+			'feeInvoice.save',
+			'feeInvoice',
+			invoice.id,
+			[],
+			stamped({ provider: invoice.provider, month: invoice.month }, stamp),
+		);
 		return invoice;
 	}
 

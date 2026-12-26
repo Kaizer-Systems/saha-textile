@@ -89,6 +89,9 @@ import { RuleUseRegistry } from '../accounts-templates/rule-use-registry';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { isBank } from '../cash/cash-books';
 import { yearStartMonthOf } from '../common/company-year';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { taxPaidFacts } from '../date-rules/records-books';
 import {
 	COMPANY_REPOSITORY,
 	EXPENSE_BILL_REPOSITORY,
@@ -188,6 +191,8 @@ export class TdsService {
 		private readonly entriesBought: Pick<PurchaseEntryRepository, 'findById'> | null = null,
 		/** The set-offs of the payees' two accounts: each paid their bills on its own day. */
 		@Inject(LEDGER_REPOSITORY) private readonly accounts: Pick<LedgerRepository, 'setOffsOf'> | null = null,
+		/** The date rules: a challan is paid from its month on, up to today. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {
 		// The TDS sections' documents are reported to the rule-use registry once, as this copy is built: what a newer
 		// version of RS-TDS would change is then listed from the deductions themselves (the release step registers the
@@ -672,7 +677,10 @@ export class TdsService {
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 	): Promise<TdsChallan> {
-		if (write.paidOn > istDay(now)) throw refuse('paid_in_future');
+		await checkDay(this.dates, 'tdsChallan.paidOn', write.paidOn, principal, {
+			record: taxPaidFacts(write.month),
+			now,
+		});
 		const [deducted, recorded, runs, salaryCode, lines] = await Promise.all([
 			this.store.deductions(`${write.month}-01`, `${write.month}-31`),
 			this.store.challans(),

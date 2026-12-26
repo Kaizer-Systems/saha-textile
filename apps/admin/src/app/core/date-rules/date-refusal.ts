@@ -17,6 +17,8 @@ export const DATE_NAMED: Readonly<Record<string, string>> = {
 	shipped_on_before_order: 'date_refused_before_event',
 	shipped_on_after_today: 'date_refused_after_today',
 	delivered_before_shipped: 'date_refused_delivered',
+	paid_in_future: 'date_refused_after_today',
+	depreciation_before_books: 'date_refused_before_books',
 };
 const DELIVERED = DATE_NAMED['delivered_before_shipped'];
 
@@ -106,6 +108,12 @@ export function dateRefusal(error: unknown, say: Say): string | null {
 		},
 		say,
 	);
+}
+
+/** The same sentence as a word key and its value, for a page that keeps what it says as those. */
+export function dateSaid(error: unknown, say: Say): { key: string; params: Record<string, string> } | null {
+	const why = dateRefusal(error, say);
+	return why === null ? null : { key: 'date_refused_said', params: { why } };
 }
 
 /** A problem the browser found by itself, in the same words. */

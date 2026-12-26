@@ -41,6 +41,9 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { maturesFacts } from '../date-rules/records-books';
 import {
 	BANK_REPOSITORY,
 	BANK_STATEMENT_REPOSITORY,
@@ -91,6 +94,8 @@ export class BanksService {
 		@Optional()
 		@Inject(CASH_REPOSITORY)
 		private readonly cash: Pick<CashRepository, 'listClaims'> | null = null,
+		/** The date rules: a transfer and an opening balance are never dated after today. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	private manages(principal: AuthenticatedPrincipal | undefined): boolean {
@@ -202,6 +207,21 @@ export class BanksService {
 		return group.id;
 	}
 
+	/** A loan falls due, and a deposit matures, on or after the day it was opened; a day already saved stands. */
+	private async maturesAfter(
+		write: Pick<BankAccountWrite, 'maturesOn' | 'openingOn'>,
+		saved: string | null,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+	): Promise<void> {
+		if (write.maturesOn)
+			await checkDay(this.dates, 'bankAccount.maturesOn', write.maturesOn, principal, {
+				record: maturesFacts(write.openingOn),
+				saved,
+				now,
+			});
+	}
+
 	/** BA2 Save on a new account: its ledger, the account, and the opening balance on its day, in one go. */
 	async add(
 		write: BankAccountWrite,
@@ -209,6 +229,8 @@ export class BanksService {
 		now = new Date(),
 	): Promise<BankAccount> {
 		if (write.openingINR && !write.openingOn) throw refuse('bank_opening_needs_date');
+		if (write.openingOn) await checkDay(this.dates, 'bankAccount.openingOn', write.openingOn, principal, { now });
+		await this.maturesAfter(write, null, principal, now);
 		write = await this.linked(write);
 		const by = principal?.userId ?? null;
 		const groupId = await this.groupFor(write.kind);
@@ -272,6 +294,7 @@ export class BanksService {
 		if (!current) throw new NotFoundException(accountsRefusal('bank_account_not_found'));
 		if (write.openingINR !== current.openingINR || write.openingOn !== current.openingOn)
 			throw new ConflictException(accountsRefusal('bank_opening_is_posted'));
+		await this.maturesAfter(write, current.maturesOn, principal, now);
 		const { version: expected, ...fields } = write;
 		const checked = await this.linked(fields);
 		write = { ...checked, version: expected };
@@ -345,6 +368,7 @@ export class BanksService {
 		const [from, to] = await Promise.all([this.repo.get(write.fromId), this.repo.get(write.toId)]);
 		if (!from || !to) throw new NotFoundException(accountsRefusal('bank_account_not_found'));
 		if (!from.active || !to.active) throw refuse('bank_account_off');
+		await checkDay(this.dates, 'bankTransfer.date', write.date, principal);
 		const locationId = from.locationId ?? to.locationId ?? defaultStockLocation(await this.locations.list());
 		if (!locationId) throw refuse('books_need_a_location');
 		const id = `btr_${write.requestKey}`;

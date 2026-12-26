@@ -114,7 +114,13 @@ The browser reads the file. The heading row is the first row with three or more 
 
 Days and amounts are read by the same reader as bank statements. A row that cannot be read (no day, no reference, an amount that is not a number) is left out and named by its row number.
 
-Rows with the same payout reference make one payout, dated by its latest row (`payoutsOf`).
+Rows with the same payout reference make one payout, dated by its latest row (`payoutsOf`). A file is refused whole, and
+nothing of it is imported, when a new payout in it is dated:
+
+- after today, or for card sales after today (`date_after_today`);
+- before the books start (`date_before_books`): that money is in the bank's opening balance;
+- before the money it pays was taken, by the day of a row's card sales or of the payment it was matched to
+  (`date_before_event`). When the payment's own day is the wrong one, it is taken back on the order and entered again.
 
 ### How a row finds its payment
 

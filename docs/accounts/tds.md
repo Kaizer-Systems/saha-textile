@@ -246,7 +246,7 @@ The list needs three rule sets installed besides `RS-TDS-CHALLANS`, which instal
 
 The API then:
 
-1. refuses a month that is not a calendar month (`month_shape`), a day after today (`paid_in_future`), a ledger that is not a bank account (`cash_move_needs_bank`), and books with no location to post at (`books_need_a_location`);
+1. refuses a month that is not a calendar month (`month_shape`), a day after today (`paid_in_future`) or before the month of the tax (`date_before_event`), a ledger that is not a bank account (`cash_move_needs_bank`), and books with no location to post at (`books_need_a_location`);
 2. finds the row the challan pays by `month`, `code`, `line` and `payee`. A call that names no line is taken when the month and section have one row, and refused when they have several (`tds_challan_line_needed`);
 3. answers with the challan already recorded when one stands for the same row and CIN ([A challan is recorded once](#a-challan-is-recorded-once));
 4. refuses an amount above what the row still owes (`tds_challan_over_due`, with the amount owed): its deductions that stand, salary TDS included, less the challans that stand (`tdsOwedPaise`);
@@ -438,6 +438,7 @@ All routes are under `/admin/accounts/tds`.
 | `tds_challan_line_needed`          | The month and section have several rows and the challan does not say which it pays.        |
 | `tds_tan_missing`                  | A challan needs the company's TAN.                                                         |
 | `paid_in_future`                   | A challan is dated after today.                                                            |
+| `date_before_event`                | A challan is dated before the first day of its month.                                      |
 | `cash_move_needs_bank`             | The challan's **Paid from** is not a bank account.                                         |
 | `books_need_a_location`            | No location exists to post the challan at.                                                 |
 | `tds_statement_unreadable`         | The file is neither a 26AS text file nor an AIS CSV.                                       |

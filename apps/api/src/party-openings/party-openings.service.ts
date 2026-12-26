@@ -53,6 +53,9 @@ import {
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CashPayments, overLimitFacts } from '../cash/cash-payments';
 import { yearStartMonthOf } from '../common/company-year';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { stamped } from '../date-rules/date-stamp';
 import { ADVANCES_TO_SUPPLIERS } from '../expense-bills/supplier-prepayments';
 import {
 	AUDIT_LOG_REPOSITORY,
@@ -132,6 +135,8 @@ export class PartyOpeningsService implements OnModuleInit {
 		@Inject(CASH_REPOSITORY) private readonly turns: Pick<CashRepository, 'takeTurns'>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository,
+		/** The date rules: a payment is never dated after today, nor before the books. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	onModuleInit(): void {
@@ -436,9 +441,10 @@ export class PartyOpeningsService implements OnModuleInit {
 			throw stopped('opening_not_payable');
 		if (write.version !== opening.version) throw stopped('opening_changed');
 		if (roundMoney(write.amountINR - openingLeft(opening)) > 0) throw refuse('overpayment');
-		if (write.paidOn > istDay(now)) throw refuse('paid_in_future');
+		// Said first in its own words: what was paid before the books belongs to the earlier ones.
 		const { booksStartOn } = await this.booksAtStart();
 		if (booksStartOn && write.paidOn < booksStartOn) throw refuse('opening_paid_before_books', { booksStartOn });
+		const stamp = await checkDay(this.dates, 'partyOpeningPayment.paidOn', write.paidOn, principal, { now });
 		const business = await this.businesses.get(businessId);
 		const from =
 			write.mode === 'cash'
@@ -517,8 +523,7 @@ export class PartyOpeningsService implements OnModuleInit {
 			return { opening: await this.bills.pay(voucher, at, context), voucher };
 		});
 		await this.log.append(by, 'paymentVoucher.issue', 'paymentVoucher', result.voucher.id, [], {
-			number: result.voucher.number,
-			against: opening.number,
+			...stamped({ number: result.voucher.number, against: opening.number }, stamp),
 			...overLimitFacts(result.voucher.cashOverLimit),
 		});
 		return result;

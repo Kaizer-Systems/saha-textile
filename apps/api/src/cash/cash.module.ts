@@ -3,6 +3,7 @@ import { MongoPayrollAdvanceRepository } from '@saha-textile/adapters-db-mongo';
 
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { APP_CONFIG } from '../config/app-config';
+import { DateRulesModule } from '../date-rules/date-rules.module';
 import { EMPLOYEE_REPOSITORY, PAYROLL_ADVANCE_REPOSITORY } from '../infra/tokens';
 import { LedgerModule } from '../ledger/ledger.module';
 import { LocationsModule } from '../locations/locations.module';
@@ -20,7 +21,14 @@ import { StaffOwed } from './staff-owed';
 
 /** Cash boxes, sheets, petty expenses and staff claims (accounts brief O). */
 @Module({
-	imports: [AccountsTemplatesModule, LedgerModule, LocationsModule, OrdersSetupModule, BillRegisterModule],
+	imports: [
+		AccountsTemplatesModule,
+		DateRulesModule,
+		LedgerModule,
+		LocationsModule,
+		OrdersSetupModule,
+		BillRegisterModule,
+	],
 	controllers: [CashController],
 	providers: [
 		CashService,

@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { AuthModule } from '../auth/auth.module';
 import { CashModule } from '../cash/cash.module';
+import { DateRulesModule } from '../date-rules/date-rules.module';
 import { MailboxesModule } from '../mailboxes/mailboxes.module';
 import { MediaModule } from '../media/media.module';
 import { BillRegisterModule } from './bill-register';
@@ -76,6 +77,7 @@ import { SuppliersService } from './suppliers.service';
 		BillRegisterModule,
 		// The cash a payment leaves, and the limit on cash to one person in a day.
 		CashModule,
+		DateRulesModule,
 	],
 	controllers: [
 		SuppliersController,

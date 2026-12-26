@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { setDateLanguage } from '@core/i18n/date-language';
 
-import { DATE_NAMED, dateRefusal, problemText } from './date-refusal';
+import { DATE_NAMED, dateRefusal, dateSaid, problemText } from './date-refusal';
 import { dateText, dayMonthText, monthText, spanText, timeText, weekdayText, yearText } from './date-text';
 import { limitReason, limitsLine, postingText, reasonText, rowNote, type Say } from './date-words';
 import bn from '../../../../public/assets/i18n/bn.json';
@@ -289,6 +289,45 @@ describe('a refusal in words', () => {
 		expect(said({ last: '2026-05-08' })).toBe(`${passed} Choose a day up to 8 May 2026.`);
 		expect(said({ first: '2026-05-08', last: '2026-05-08' })).toBe(`${passed} Only 8 May 2026 can be chosen.`);
 		expect(said({})).toBe(passed);
+	});
+
+	it('is kept as one word key and its sentence by a page that keeps its words as keys', () => {
+		const paid = refused('paid_in_future', {
+			field: 'expenseBillPayment.paidOn',
+			sent: '2027-05-08',
+			why: 'after_today',
+			last: '2026-05-08',
+			today: '2026-05-08',
+		});
+		const { key, params } = dateSaid(paid, say) ?? { key: '', params: {} };
+		expect(say(key, params)).toBe('Paid on 8 May 2027 is after today. Choose a day up to today, 8 May 2026.');
+		expect(dateSaid(refused('cash_box_below_zero', { box: 'Till' }), say)).toBeNull();
+	});
+
+	it('names what a day of the books follows', () => {
+		const at = (field: string, event: string) =>
+			dateRefusal(
+				refused('date_before_event', {
+					...shipped,
+					field,
+					event,
+					boundary: '2026-05-04',
+				}),
+				say,
+			);
+		const days = 'Choose a day from 4 May 2026 to today, 8 May 2026.';
+		expect(at('voucherReversal.date', 'voucher')).toBe(
+			`Reversal date 2 May 2026 is before the voucher it reverses (4 May 2026). ${days}`,
+		);
+		expect(at('cashSheet.depositDate', 'cash_sheet')).toBe(
+			`Deposit date 2 May 2026 is before the cash was counted (4 May 2026). ${days}`,
+		);
+		expect(at('settlement.date', 'taken')).toBe(
+			`Payout date 2 May 2026 is before the money it pays was taken (4 May 2026). ${days}`,
+		);
+		expect(at('tdsChallan.paidOn', 'tax_month')).toBe(
+			`Paid on 2 May 2026 is before the month of this tax began (4 May 2026). ${days}`,
+		);
 	});
 
 	it('reads a reason it has no words for (a newer API) as plainly as it can', () => {

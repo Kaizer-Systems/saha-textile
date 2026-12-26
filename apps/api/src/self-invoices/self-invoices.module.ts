@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { CashModule } from '../cash/cash.module';
+import { DateRulesModule } from '../date-rules/date-rules.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { LedgerModule } from '../ledger/ledger.module';
 import { LocationsModule } from '../locations/locations.module';
@@ -20,6 +21,7 @@ import { SelfInvoicesService } from './self-invoices.service';
 		AccountsTemplatesModule,
 		// The cash a payment leaves, and the limit on cash to one person in a day.
 		CashModule,
+		DateRulesModule,
 		DocumentsModule,
 		LedgerModule,
 		LocationsModule,

@@ -62,6 +62,9 @@ import {
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CashPayments, overLimitFacts } from '../cash/cash-payments';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { stamped } from '../date-rules/date-stamp';
 import {
 	INVENTORY_COST_LAYER_REPOSITORY,
 	PAYMENT_VOUCHER_REPOSITORY,
@@ -191,6 +194,8 @@ export class PurchaseEntriesService {
 		 * service built by hand without it refuses the list.
 		 */
 		@Inject(SupplierDues) private readonly supplierDues: Pick<SupplierDues, 'open'> | null = null,
+		/** The date rules: neither a supplier's bill nor its payment is dated after today. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	private get dues(): Pick<SupplierDues, 'open'> {
@@ -666,6 +671,7 @@ export class PurchaseEntriesService {
 			step: 'post',
 		});
 		if (person) throw refuseProblem(person);
+		const billStamp = await checkDay(this.dates, 'purchase.billDate', entry.billDate, principal);
 		// Warnings never block, but posting needs whoever posts to have seen every current one.
 		const accepted = new Set(body.acceptWarningCodes);
 		const unseen = built.entry.warnings.filter((warning) => !accepted.has(warningKey(warning)));
@@ -885,7 +891,7 @@ export class PurchaseEntriesService {
 						entityType: 'purchase_entry',
 						entityId: entry.id,
 						text: `${await this.support.nameOf(actor)} posted ${number} from ${entry.supplierName} (bill ${entry.billNumber}): ${intoStock} across ${skus} SKU${skus === 1 ? '' : 's'}, cost ${formatRupees(next.totals.costIntoStockINR ?? 0)}, ${tax}.${accepted.length ? ` Accepted ${accepted.length} warning${accepted.length === 1 ? '' : 's'}: ${accepted.map((warning) => `${warning.lineId ? `${postedLines.find((line) => line.lineId === warning.lineId)?.sku ?? ''} ` : ''}${warning.detail}`).join('; ')}` : ''}${drafts.length ? ` Made ${drafts.length} return draft${drafts.length === 1 ? '' : 's'} for the supplier.` : ''}`,
-						facts: { number, units: intoStock, skus },
+						facts: stamped({ number, units: intoStock, skus }, billStamp),
 					},
 					context,
 				);
@@ -1197,8 +1203,7 @@ export class PurchaseEntriesService {
 				{ leftINR: Math.max(0, left) },
 			);
 		}
-		if (write.paidOn > this.support.today())
-			throw refuse('paid_in_future', 'A payment cannot be dated in the future.', 'paidOn');
+		const stamp = await checkDay(this.dates, 'purchasePayment.paidOn', write.paidOn, how.principal);
 		const settings = await this.support.settings();
 		const closed = booksClosedProblem([write.paidOn], settings.booksClosedUpTo);
 		if (closed) throw refuseProblem(closed, 'paidOn');
@@ -1280,7 +1285,7 @@ export class PurchaseEntriesService {
 						entityType: 'purchase_entry',
 						entityId: entry.id,
 						text: `${await this.support.nameOf(actor)} recorded ${formatRupees(write.amountINR)} paid to ${entry.supplierName} for ${entry.number} by ${modes[write.mode]}${write.reference ? `, ref ${write.reference}` : ''}.`,
-						facts: { paymentId: payment.id, ...overLimitFacts(payment.cashOverLimit) },
+						facts: stamped({ paymentId: payment.id, ...overLimitFacts(payment.cashOverLimit) }, stamp),
 					},
 					context,
 				);

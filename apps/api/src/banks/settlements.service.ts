@@ -69,6 +69,9 @@ import {
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { codedRefusal } from '../common/coded-refusal';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { payoutFacts } from '../date-rules/records-books';
 import {
 	ADMIN_ORDER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -207,6 +210,8 @@ export class SettlementsService {
 		@Optional()
 		@Inject(CREDIT_NOTE_REPOSITORY)
 		private readonly creditNotes: Pick<CreditNoteRepository, 'listForOrder'> | null = null,
+		/** The date rules: neither a payout nor a sale it pays is dated after today. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	/** Whose payout file it is: its gateway, its row in Settings › Payment methods and its name (core `payoutPayer`). */
@@ -706,6 +711,27 @@ export class SettlementsService {
 	}
 
 	/**
+	 * The day the bank got a payout: in the books, up to today, and never before the money it pays was taken (a row's
+	 * card sales, its order's payment), as far as that is known. A sale after the payout is asked about by itself first:
+	 * when it lies after today, its own day is the wrong one.
+	 */
+	private async daysOf(
+		payout: { date: string; rows: readonly SettlementRow[] },
+		payments: ReadonlyMap<string, OrderPayment>,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+	): Promise<void> {
+		const sold = [...new Set(payout.rows.flatMap((row) => row.salesDate ?? []))];
+		for (const day of sold.filter((one) => one > payout.date))
+			await checkDay(this.dates, 'settlement.salesDate', day, principal, { now });
+		const paid = payout.rows.flatMap((row) => payments.get(row.paymentId ?? '')?.receivedOn ?? []);
+		await checkDay(this.dates, 'settlement.date', payout.date, principal, {
+			record: payoutFacts([...sold, ...paid]),
+			now,
+		});
+	}
+
+	/**
 	 * Q10 Import: every payout not imported before is saved and posted, each in its own transaction. Revision 6, C2: a
 	 * card machine's payout whose batches have no card sales on their day is left out and listed, never posted. The
 	 * same file sent twice at once makes each payout once: the second finds its references held, posts nothing and is
@@ -728,9 +754,13 @@ export class SettlementsService {
 			throw refuse('location_unknown');
 		const chart = this.chartOnce();
 		const preview = await this.preview(write, chart);
-		// F1: a refund taken out of a new payout must be one made here, through the same gateway or machine.
-		for (const payout of preview.payouts) {
-			const loose = payout.already ? undefined : payout.rows.find((r) => r.refundPaise && !r.refundDocument);
+		// F1: a refund taken out of a new payout must be one made here, through the same gateway or machine. Its days are
+		// asked here too, before any payout of the file is written, and also of one that will only be listed.
+		const asked = preview.payouts.filter((p) => !p.already);
+		const payments = await this.paymentsOf(asked);
+		for (const payout of asked) {
+			await this.daysOf(payout, payments, principal, now);
+			const loose = payout.rows.find((r) => r.refundPaise && !r.refundDocument);
 			if (loose)
 				throw refuse('settlement_refund_unmatched', {
 					payoutReference: payout.payoutReference,
@@ -760,7 +790,6 @@ export class SettlementsService {
 			payer,
 			locations.find((location) => location.id === locationId)?.stateCode ?? null,
 		);
-		const payments = await this.paymentsOf(fresh);
 		for (const payout of fresh) {
 			const id = `stl_${randomUUID()}`;
 			// What was shown stays out of the books: it is worked out again whenever it is asked.

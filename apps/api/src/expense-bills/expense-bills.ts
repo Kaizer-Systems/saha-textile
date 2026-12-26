@@ -105,6 +105,10 @@ import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, meets, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { codedRefusal } from '../common/coded-refusal';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesModule } from '../date-rules/date-rules.module';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { stamped } from '../date-rules/date-stamp';
 import { gstLaw } from '../gst/gst-law-entries';
 import { GstLocations } from '../gst/gst-locations';
 import { GstModule } from '../gst/gst.module';
@@ -225,6 +229,8 @@ export class ExpenseBillsService {
 		 * provider stops the start); a service built by hand without it refuses to pay such a bill.
 		 */
 		@Inject(BillTaxDay) private readonly billTaxDay: Pick<BillTaxDay, 'follow' | 'inFiledReturn'> | null = null,
+		/** The date rules: neither the supplier's bill, its payment nor the day its equipment was first used is after today. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	private get taxDays(): Pick<BillTaxDay, 'follow' | 'inFiledReturn'> {
@@ -573,6 +579,13 @@ export class ExpenseBillsService {
 	): Promise<ExpenseBill> {
 		const bill = await this.get(id);
 		if (bill.status !== 'draft') throw refuse('expense_bill_not_draft');
+		await checkDay(this.dates, 'expenseBill.billDate', bill.billDate, principal, { now });
+		for (const [i, line] of bill.lines.entries())
+			if (line.asset)
+				await checkDay(this.dates, 'expenseBill.assetPutToUseOn', line.asset.putToUseOn, principal, {
+					now,
+					path: `lines.${i}.asset.putToUseOn`,
+				});
 		const by = principal?.userId ?? null;
 		await this.reverseChargeAnswered(bill);
 		const imported = bill.reverseCharge && !bill.reverseChargeRule ? await this.importRule(bill) : null;
@@ -1005,7 +1018,7 @@ export class ExpenseBillsService {
 		const tds = await this.tdsFor(write, bill.supplierId);
 		const tdsINR = tds?.amountINR ?? 0;
 		if (settledINR + tdsINR > billLeft(bill) + 0.005) throw refuse('overpayment');
-		if (write.paidOn > istDay(now)) throw refuse('paid_in_future');
+		const stamp = await checkDay(this.dates, 'expenseBillPayment.paidOn', write.paidOn, principal, { now });
 		if (write.paidOn < bill.billDate) throw refuse('expense_bill_paid_before_bill');
 		const from = await this.paidFrom(write, principal);
 		const by = principal?.userId ?? null;
@@ -1129,8 +1142,7 @@ export class ExpenseBillsService {
 			return { bill: saved, voucher };
 		});
 		await this.log.append(by, 'paymentVoucher.issue', 'paymentVoucher', result.voucher.id, [], {
-			number: result.voucher.number,
-			against: result.bill.number ?? result.bill.billNumber,
+			...stamped({ number: result.voucher.number, against: result.bill.number ?? result.bill.billNumber }, stamp),
 			...overLimitFacts(result.voucher.cashOverLimit),
 		});
 		return result;
@@ -1631,6 +1643,7 @@ export class SupplierPrepaymentsController {
 		GstModule,
 		BillRegisterModule,
 		CashModule,
+		DateRulesModule,
 	],
 	controllers: [ExpenseBillsController, SupplierPrepaymentsController, FeeInvoicesController],
 	providers: [BillTaxDay, ExpenseBillsService, SupplierPrepaymentsService, FeeInvoicesService],

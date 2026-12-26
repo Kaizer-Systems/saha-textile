@@ -8,6 +8,7 @@ import { ExpenseBillsController, SupplierPrepaymentsController } from '../src/ex
 import { prepaidPut, SupplierPrepaymentsService } from '../src/expense-bills/supplier-prepayments';
 import { payingCash } from './cash-memory';
 import { paidAheadOf } from './no-openings';
+import { dayChecks, dayRefusal } from './day-checks';
 
 /** Brief 26 revision 10, H3: paying a supplier before their bill, chosen per supplier (R10-D3). */
 
@@ -126,6 +127,9 @@ function setup(
 			numbers as never,
 			transactions as never,
 			log as never,
+			undefined,
+			undefined,
+			dayChecks(),
 		),
 	);
 	return { service, suppliers, bills, vouchers, ledger, log, uses };
@@ -240,6 +244,10 @@ describe('Pay in advance', () => {
 			number: 'PV/26-27/000020',
 			supplier: 'Shiprocket Pvt Ltd',
 			amountINR: 20_000,
+			// Entered on 30 November, 28 days after it was paid.
+			date: '2026-11-02',
+			keyedLate: 28,
+			lateKind: 'money',
 		});
 		const cash = await service.payAdvance('sup_msg', { ...pay, mode: 'cash' }, { role: 'cash' }, undefined, NOW);
 		expect([cash.payeeAddress, cash.paidFromLedgerId, cash.createdBy]).toEqual(['', null, null]);
@@ -272,7 +280,7 @@ describe('Pay in advance', () => {
 	it('refuses a payment dated ahead, an unknown supplier, and books with no stock location', async () => {
 		await expect(
 			setup().service.payAdvance('sup_ship', { ...pay, paidOn: '2026-12-01' }, { role: 'cash' }, principal, NOW),
-		).rejects.toThrow('paid_in_future');
+		).rejects.toMatchObject(dayRefusal('paid_in_future'));
 		await expect(setup().service.payAdvance('sup_gone', pay, { role: 'cash' }, principal, NOW)).rejects.toThrow(
 			'supplier_unknown',
 		);

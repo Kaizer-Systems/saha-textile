@@ -254,6 +254,8 @@ describe.skipIf(!canRun())('fixed assets leaving the books', () => {
 	it('moves an asset entered by mistake to its right ledger once, with its depreciation taken back', async () => {
 		const contract = await buy('Annual maintenance contract', { costINR: 36_000, residualINR: 0 });
 		// It joined after August to October were posted: November charges the four months, the others posted stay.
+		// A month is charged on its last day at the earliest.
+		vi.setSystemTime(new Date('2026-11-30T06:00:00.000Z'));
 		const run = await assets().preview('2026-11');
 		expect(run.rows).toMatchObject([{ tag: contract.tag, fromMonth: '2026-08', thisMonthPaise: 4 * 100_000 }]);
 		const before = await books.trial(TODAY);
@@ -312,6 +314,7 @@ describe.skipIf(!canRun())('fixed assets leaving the books', () => {
 		});
 		expect(await books.trial('2026-11-30')).toEqual(before);
 		// December's run and the cancel of the bill at the same moment: whichever is first, the other is refused.
+		vi.setSystemTime(new Date('2026-12-31T06:00:00.000Z'));
 		const raced = await billed('SM/2');
 		const machine = (raced.assets ?? [])[0]?.id ?? '';
 		const steps: (() => Promise<unknown>)[] = [

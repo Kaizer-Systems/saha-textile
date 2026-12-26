@@ -15,6 +15,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { TdsController } from '../src/ledger/tds.controller';
 import { TdsService, quarterBounds, quoteWithoutTurnover } from '../src/ledger/tds.service';
+import { dayChecks } from './day-checks';
 
 /**
  * TDS on payments to suppliers (brief 26 B2, B3): the sections in force from the TDS rule set, whether a payment
@@ -22,7 +23,10 @@ import { TdsService, quarterBounds, quoteWithoutTurnover } from '../src/ledger/t
  * it is reversed, TDS payable by month and section, a challan paid from the bank, and a quarter's deductions.
  */
 
-const code = (error: unknown) => (error as { response?: { message?: string } }).response?.message;
+const code = (error: unknown) => {
+	const { response } = error as { response?: { message?: string; issues?: { code: string }[] } };
+	return response?.issues?.[0]?.code ?? response?.message;
+};
 const owner = { userId: 'adm_owner', permissions: ['accounts.index', 'accounts.edit'] } as never;
 
 const entry = (
@@ -239,6 +243,7 @@ function build(
 		null,
 		// Null: a set-up of the tests with no business accounts to read.
 		options.setOffs === null ? undefined : { setOffsOf: async () => (options.setOffs ?? []) as never },
+		dayChecks(),
 	);
 	return { service, store, templates, ledger, log };
 }

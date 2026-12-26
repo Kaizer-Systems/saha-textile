@@ -63,6 +63,9 @@ import {
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { stamped } from '../date-rules/date-stamp';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { mayPostWhenClosed } from '../ledger/may-post';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
@@ -138,6 +141,8 @@ export class SelfInvoicesService {
 		 * API (a missing provider stops the start); a service built by hand without it refuses a payment in cash.
 		 */
 		@Inject(CashPayments) private readonly cashPayments: Pick<CashPayments, 'leaves' | 'answerFor'> | null = null,
+		/** The date rules: a payment is never dated after today. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	private get cash(): Pick<CashPayments, 'leaves' | 'answerFor'> {
@@ -530,6 +535,7 @@ export class SelfInvoicesService {
 		const tdsINR = tds?.amountINR ?? 0;
 		if (write.amountINR + tdsINR > invoice.taxableINR - invoice.paidINR + 0.005)
 			throw new BadRequestException(accountsRefusal('overpayment'));
+		const stamp = await checkDay(this.dates, 'selfInvoicePayment.paidOn', write.paidOn, principal, { now });
 		// Audit C4-1.11: the payment keeps the day the money left, before the self-invoice too.
 		const dayProblem = selfInvoicePaymentDayProblem({
 			paidOn: write.paidOn,
@@ -640,8 +646,7 @@ export class SelfInvoicesService {
 			{ field: 'paidINR', before: invoice.paidINR, after: result.invoice.paidINR },
 		]);
 		await this.log.append(actor, 'paymentVoucher.issue', 'paymentVoucher', result.voucher.id, [], {
-			number: result.voucher.number,
-			against: invoice.number,
+			...stamped({ number: result.voucher.number, against: invoice.number }, stamp),
 			...overLimitFacts(result.voucher.cashOverLimit),
 		});
 		return result;

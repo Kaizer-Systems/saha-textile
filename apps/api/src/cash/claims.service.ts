@@ -29,6 +29,9 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { stamped } from '../date-rules/date-stamp';
 import { CASH_REPOSITORY, LOCATION_REPOSITORY, MEDIA_ASSET_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
@@ -75,6 +78,8 @@ export class ClaimsService {
 		 * it; a service built by hand without it refuses that choice.
 		 */
 		@Inject(CashPayments) private readonly payments: Pick<CashPayments, 'answerFor'> | null = null,
+		/** The date rules: nobody claims for a day after today. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	private get register(): BillRegister {
@@ -97,6 +102,10 @@ export class ClaimsService {
 			throw new ForbiddenException(accountsRefusal('claim_for_another'));
 		const staffName = (await this.cash.names([staffUserId]))(staffUserId);
 		if (!staffName) throw refuse('staff_unknown');
+		const stamp = await checkDay(this.dates, 'expenseClaim.spentOn', write.spentOn, principal, {
+			record: { forAnother: staffUserId !== access.userId },
+			now,
+		});
 		const head = ledgersUnder(await this.ledger.chart(), 'petty_expenses').find((l) => l.id === write.headLedgerId);
 		if (!head) throw refuse('not_a_petty_head');
 		const settings = await this.cash.settings();
@@ -153,10 +162,14 @@ export class ClaimsService {
 			return row;
 		});
 		const claim = await claiming.catch(this.register.rethrow(null));
-		await this.log.append(access.userId, 'cash.claim.create', 'expenseClaim', id, [], {
-			number: claim.number,
-			amountPaise: claim.amountPaise,
-		});
+		await this.log.append(
+			access.userId,
+			'cash.claim.create',
+			'expenseClaim',
+			id,
+			[],
+			stamped({ number: claim.number, amountPaise: claim.amountPaise }, stamp),
+		);
 		return claim;
 	}
 

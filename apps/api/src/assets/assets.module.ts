@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
+import { DateRulesModule } from '../date-rules/date-rules.module';
 import { GstModule } from '../gst/gst.module';
 import { LedgerModule } from '../ledger/ledger.module';
 
@@ -13,7 +14,7 @@ import { RecurringService } from './recurring.service';
 @Module({
 	// The GST registration of an asset's location and the rates in force, for the tax on its sale, and the check of the
 	// number typed for its invoice.
-	imports: [LedgerModule, GstModule, AccountsTemplatesModule],
+	imports: [LedgerModule, GstModule, AccountsTemplatesModule, DateRulesModule],
 	controllers: [AssetsController],
 	providers: [AssetsService, AssetUndoService, RecurringService],
 	// Revision 10, H5: expense bills add their asset lines to the register.

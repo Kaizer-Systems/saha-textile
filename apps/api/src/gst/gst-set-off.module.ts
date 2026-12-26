@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
+import { DateRulesModule } from '../date-rules/date-rules.module';
 import { LedgerModule } from '../ledger/ledger.module';
 
 import { GstLapsedCreditController } from './gst-lapsed-credit.controller';
@@ -17,7 +18,7 @@ import { GstModule } from './gst.module';
  * starts from (audit V-01), whose record goes into the ledger's edit log.
  */
 @Module({
-	imports: [GstModule, LedgerModule, AccountsTemplatesModule],
+	imports: [GstModule, LedgerModule, AccountsTemplatesModule, DateRulesModule],
 	controllers: [GstSetOffController, GstLapsedCreditController, GstOpeningController],
 	providers: [GstSetOffService, GstLapsedCreditService, GstOpeningService],
 })

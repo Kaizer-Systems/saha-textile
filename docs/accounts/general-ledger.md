@@ -86,6 +86,45 @@ for any other reason, takes no number: the journal number is taken only once the
 document's own number is taken inside the same transaction, which a refused voucher undoes. A voucher typed by hand
 whose lines cancel out on every ledger at every location is refused (`moves_nothing`).
 
+### The days a person gives the books
+
+Every route that takes a day for money, a voucher or a supplier's paper asks the common date rules before anything is
+written (`checkDay`; the days are `BOOKS_DATE_FIELDS`, their limits `packages/core-domain/src/date-rules/fields.ts`). A
+script, or a page whose HTML was changed by hand, therefore gets the same answer as the screen. **None of these days is
+after today in India.** A refusal names the day sent, why it can't be used, and the days that can.
+
+| The day                                                                                                                 | From                                                                                  | Up to                          |
+| ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------ |
+| A voucher typed by hand, and its edit                                                                                   | The books' start, and an open month (checked by the ledger)                           | Today                          |
+| Its reversal                                                                                                            | The voucher's own day                                                                 | Today                          |
+| A supplier paid: a purchase entry, an expense bill, a self-invoice, an opening bill or an advance                       | The books' start; a self-invoice's, from the day of supply                            | Today                          |
+| A supplier's paper: a purchase or expense bill when it is posted, a provider's fee invoice, a bill paid from petty cash | As far back as records are kept; the ledger checks its entry against the books' start | Today                          |
+| A transfer between two banks                                                                                            | The books' start                                                                      | Today                          |
+| A payout of a gateway, a card machine or a courier                                                                      | The books' start, and the day the money it pays was taken, where that is known        | Today                          |
+| The card sales a payout is for, a line of a bank statement                                                              | Any day                                                                               | Today                          |
+| A bank account's opening balance                                                                                        | The eve of the books' start (checked by the ledger)                                   | Today                          |
+| Cash found to have been banked, for a closed cash sheet                                                                 | The day of the sheet                                                                  | Today                          |
+| A staff member's own spending                                                                                           | As many days back as the date rules allow a claim                                     | Today                          |
+| TDS and GST paid                                                                                                        | The first day of the tax's month                                                      | Today                          |
+| The day equipment was first used                                                                                        | Any day                                                                               | Today                          |
+| A month's depreciation                                                                                                  | The month the books start                                                             | The month whose last day it is |
+
+- A draft of a bill keeps any day; posting it asks the rules.
+- Somebody without `accounts.post` can date a supplier's payment, a supplier's bill or a bank transfer back only as many
+  days as the date rules allow staff (`date_past_role_limit`); the refusal names who may enter an older day.
+- A day entered later than it happened is kept with the step in the edit log: the day, and how many days late it was.
+- **An entry already dated after today**, saved before these checks, is reversed on its own day and on no other, on its own
+  page or by its document's undo, so its money goes back on the day it was booked.
+
+| Code                                                                 | When                                                       |
+| -------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `date_after_today`; `paid_in_future` for a payment to a supplier     | the day is after today                                     |
+| `date_before_books`; `opening_paid_before_books` for an opening bill | the day is before the books start                          |
+| `voucher_problem:reverse_on_before_date`                             | a reversal is dated before its voucher                     |
+| `date_before_event`                                                  | the day is before what it follows                          |
+| `date_past_role_limit`, `date_past_claim_limit`                      | the day is further back than staff, or a claim, may go     |
+| `date_not_ended`, `depreciation_before_books`                        | depreciation of a month still running, or before the books |
+
 ### Entries dated before the books start
 
 Setting the books' first day can leave entries dated before it. The opening balances hold what came before, so each one
@@ -252,7 +291,7 @@ Every undo runs through `LedgerService.reverseByKey`: a reversal linked to the e
 
 | Code                     | Meaning                                                                                             |
 | ------------------------ | --------------------------------------------------------------------------------------------------- |
-| `undo_in_future`         | The undo is dated after today                                                                       |
+| `undo_in_future`         | The undo is dated after today, other than the entry's own day when that is later                    |
 | `undo_bank_matched`      | An accepted bank statement line is matched to the entry: unmatch the line first                     |
 | `undo_cash_sheet_closed` | The entry moved a cash box on a day whose cash sheet is closed                                      |
 | `undo_gst_filed`         | The entry carries GST lines of a month whose return is filed. The next document corrects it instead |

@@ -7,6 +7,7 @@ import { employeeStoreFor } from '../payroll/employee-store';
 
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { CompanyModule } from '../company/company.module';
+import { DateRulesModule } from '../date-rules/date-rules.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { GstModule } from '../gst/gst.module';
 import { LocationsModule } from '../locations/locations.module';
@@ -36,7 +37,15 @@ import { PaymentMethodsService } from '../payment-methods/payment-methods.servic
 /** The general ledger (accounts brief Q, T, D10): later documents post through LedgerService.post. */
 @Module({
 	// GstModule: every line is stamped with the GST registration its location falls under (`GstLocations`, NB-16).
-	imports: [AccountsTemplatesModule, CompanyModule, LocationsModule, OrdersSetupModule, DocumentsModule, GstModule],
+	imports: [
+		AccountsTemplatesModule,
+		CompanyModule,
+		DateRulesModule,
+		LocationsModule,
+		OrdersSetupModule,
+		DocumentsModule,
+		GstModule,
+	],
 	controllers: [
 		LedgerController,
 		DocumentLocksController,

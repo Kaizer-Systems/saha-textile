@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { AdminOrdersModule } from '../admin-orders/admin-orders.module';
 import { AuthModule } from '../auth/auth.module';
 import { CashModule } from '../cash/cash.module';
+import { DateRulesModule } from '../date-rules/date-rules.module';
 import { ExpenseBillsModule } from '../expense-bills/expense-bills';
 import { LedgerModule } from '../ledger/ledger.module';
 import { LocationsModule } from '../locations/locations.module';
@@ -19,6 +20,7 @@ import { PartyOpeningsService } from './party-openings.service';
 		AdminOrdersModule,
 		BillRegisterModule,
 		CashModule,
+		DateRulesModule,
 		ExpenseBillsModule,
 		LedgerModule,
 		LocationsModule,

@@ -111,11 +111,93 @@ const MONEY_FIELDS = {
 	'courierClaim.receivedOn': { ...BOOKS_MONEY, part: 'journal' },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
+/** Money that left for a supplier. The refusal keeps the name these payments had for a day still to come. */
+const PAID = {
+	meaning: 'event',
+	grain: 'day',
+	late: 'money',
+	part: 'purchases',
+	codes: { after_today: 'paid_in_future' },
+} as const satisfies DateField;
+/** A supplier's own paper. */
+const THEIR_BILL = {
+	meaning: 'theirdoc',
+	grain: 'day',
+	late: 'supplierBills',
+	part: 'purchases',
+} as const satisfies DateField;
+/** The day equipment was first used: any day up to today, also one before the books (an older asset taken in). */
+const PUT_TO_USE = {
+	meaning: 'event',
+	grain: 'day',
+	floor: null,
+	roleLimit: false,
+	shut: null,
+} as const satisfies DateField;
+
+/**
+ * The books. Money, a voucher and a supplier's paper are never dated after today. A field whose route only somebody
+ * with `accounts.post` may use has no role limit: that person is the one an older day would be sent to.
+ */
+const BOOKS_FIELDS = {
+	// The ledger judges the books' start, the locks and a filed return itself, by the voucher's lines.
+	'voucher.date': {
+		meaning: 'ourdoc',
+		grain: 'day',
+		floor: null,
+		roleLimit: false,
+		shut: null,
+		late: 'journals',
+	},
+	'voucherReversal.date': {
+		meaning: 'ourdoc',
+		grain: 'day',
+		floor: null,
+		roleLimit: false,
+		shut: null,
+		late: 'journals',
+		codes: { before_event: 'voucher_problem:reverse_on_before_date' },
+	},
+	'purchase.billDate': THEIR_BILL,
+	'purchasePayment.paidOn': PAID,
+	'selfInvoicePayment.paidOn': PAID,
+	'expenseBill.billDate': THEIR_BILL,
+	'expenseBill.assetPutToUseOn': PUT_TO_USE,
+	'expenseBillPayment.paidOn': PAID,
+	'feeInvoice.date': THEIR_BILL,
+	'supplierAdvance.paidOn': PAID,
+	'partyOpeningPayment.paidOn': PAID,
+	'bankTransfer.date': { meaning: 'event', grain: 'day', late: 'money', part: 'bank' },
+	// The bank's own lines, kept as they came; what is posted for one follows the books' own months.
+	'bankStatement.lineDate': { meaning: 'theirdoc', grain: 'day', floor: null, shut: null },
+	// The books take an opening balance on their eve, or on the day an account was opened later: the ledger says so.
+	'bankAccount.openingOn': { meaning: 'identity', grain: 'day', ceiling: 'now' },
+	'bankAccount.maturesOn': { meaning: 'validity', grain: 'day' },
+	// A payout before the books is in the bank's opening balance already. Those of their first days are for earlier sales.
+	'settlement.date': { meaning: 'theirdoc', grain: 'day', floor: 'books', part: 'bank' },
+	'settlement.salesDate': { meaning: 'event', grain: 'day', floor: null, roleLimit: false, shut: null },
+	'cashSheet.depositDate': { meaning: 'event', grain: 'day', late: 'money', part: 'cash' },
+	// Paid from the till today, whatever day is on the bill; a claim is booked on the day it is approved.
+	'petty.billDate': { ...THEIR_BILL, shut: null },
+	'expenseClaim.spentOn': { meaning: 'event', grain: 'day', claim: true, roleLimit: false, shut: null },
+	'tdsChallan.paidOn': { ...PAID, part: 'journal' },
+	'gstSetOff.paidOn': { meaning: 'event', grain: 'day', late: 'money', part: 'journal', roleLimit: false },
+	'asset.putToUseOn': PUT_TO_USE,
+	// Its entry is dated the month's last day, so the running month opens on that day.
+	'depreciation.month': {
+		meaning: 'period',
+		grain: 'month',
+		ceiling: 'last_day',
+		codes: { before_books: 'depreciation_before_books' },
+	},
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
 /** Every date field and its rule. A field id with no rule here does not compile. */
 export const DATE_FIELDS = {
 	...ORDER_FIELDS,
 	...SALE_EVENT_FIELDS,
 	...MONEY_FIELDS,
+	...BOOKS_FIELDS,
 } as const satisfies Record<DateFieldId, DateField>;
 
 /** What a box has to know of its field before it asks for the limits: its grain, and whether it ends a range. */

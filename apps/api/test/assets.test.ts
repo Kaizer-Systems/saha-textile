@@ -12,6 +12,7 @@ import { AssetsModule } from '../src/assets/assets.module';
 import { AssetsService } from '../src/assets/assets.service';
 import { RecurringService } from '../src/assets/recurring.service';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
+import { DateRulesModule } from '../src/date-rules/date-rules.module';
 import { GstModule } from '../src/gst/gst.module';
 import { LedgerModule } from '../src/ledger/ledger.module';
 
@@ -520,6 +521,7 @@ describe('the asset routes and module', () => {
 			LedgerModule,
 			GstModule,
 			AccountsTemplatesModule,
+			DateRulesModule,
 		]);
 		expect(Reflect.getMetadata('providers', AssetsModule)).toEqual([
 			AssetsService,

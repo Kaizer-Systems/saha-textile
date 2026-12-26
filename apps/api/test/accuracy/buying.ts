@@ -26,14 +26,22 @@ export interface Bought {
  */
 export async function buy(
 	app: NestFastifyApplication,
-	bill: { supplierId: string; locationId: string; number: string; date: string; lines: Bought[] },
+	bill: {
+		supplierId: string;
+		locationId: string;
+		number: string;
+		date: string;
+		/** The day the goods came, when it isn't the bill's own. */
+		goodsReceivedOn?: string;
+		lines: Bought[];
+	},
 ): Promise<{ entry: PurchaseEntry; warnings: PurchaseWarning[] }> {
 	const entries = service(app, PurchaseEntriesService);
 	const write = {
 		supplierId: bill.supplierId,
 		billNumber: bill.number,
 		billDate: bill.date,
-		goodsReceivedOn: bill.date,
+		goodsReceivedOn: bill.goodsReceivedOn ?? bill.date,
 		locationId: bill.locationId,
 		lines: bill.lines.map(({ good: _good, missing: _missing, ...line }) => ({ gstRatePct: 5, ...line })),
 	};

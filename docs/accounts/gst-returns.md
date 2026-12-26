@@ -122,7 +122,7 @@ from self-invoices, credit from the imported GSTR-2B's accepted lines, credit th
 claimed in 4(A)(2) (an import of services) or 4(A)(3); the part its expense bill blocks under section 17(5), which the
 books keep in the expense's cost, is taken back in 4(B)(1), and the year's reversals for
 GSTR-9 table 7 count it too. The set-off follows
-section 49 and rule 88A, using first the credit the last approved or filed GSTR-3B before the month carried forward ([the first one](#the-first-gstr-3b) starts from the portal's own figure); Post the set-off posts the journal and the challan's payment.
+section 49 and rule 88A, using first the credit the last approved or filed GSTR-3B before the month carried forward ([the first one](#the-first-gstr-3b) starts from the portal's own figure); Post the set-off posts the journal and the challan's payment. **Paid on** is from the first day of the return's month (for a quarterly return, the quarter's last month) to today.
 
 - **Rule 37** looks at purchase entries and expense bills at the GSTIN's locations. A bill counts as paid by what
   reached the supplier and the TDS deducted from it, by an advance set against it, by a

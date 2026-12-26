@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { AssetsModule } from '../src/assets/assets.module';
+import { DateRulesModule } from '../src/date-rules/date-rules.module';
 import {
 	ExpenseBillsController,
 	ExpenseBillsModule,
@@ -23,6 +24,7 @@ import { GstModule } from '../src/gst/gst.module';
 import { BillRegisterModule } from '../src/purchasing/bill-register';
 import { OPEN_REGISTER, STILL_TAX_DAY } from './bill-register-memory';
 import { payingCash } from './cash-memory';
+import { dayChecks, dayRefusal } from './day-checks';
 
 /**
  * Purchases › Expense bills (brief 25 EB1): a registered supplier's bill for something that isn't stock, saved as a
@@ -202,6 +204,7 @@ function build(options: Options = {}) {
 			OPEN_REGISTER,
 			null,
 			STILL_TAX_DAY,
+			dayChecks(),
 		),
 	);
 	return { service, bills, ledger, numbers, transactions, company, vouchers, log, tds, keep };
@@ -590,6 +593,10 @@ describe('paying a bill (EB2)', () => {
 		expect(log.append).toHaveBeenCalledWith('adm_ca', 'paymentVoucher.issue', 'paymentVoucher', voucher.id, [], {
 			number: 'SP/26-27/000011',
 			against: 'EB/26-27/000003',
+			// Paid the day before it was entered.
+			date: '2026-11-24',
+			keyedLate: 1,
+			lateKind: 'money',
 		});
 	});
 
@@ -615,7 +622,7 @@ describe('paying a bill (EB2)', () => {
 			// Its address has only the city.
 			payeeAddress: 'Pune',
 		});
-		expect(log.append.mock.calls[0]?.[5]).toEqual({ number: 'SP/26-27/000011', against: 'KR/1123' });
+		expect(log.append.mock.calls[0]?.[5]).toMatchObject({ number: 'SP/26-27/000011', against: 'KR/1123' });
 	});
 
 	it('leaves the address blank for a supplier no longer on the books, and pays today when no day is given', async () => {
@@ -646,7 +653,9 @@ describe('paying a bill (EB2)', () => {
 		await expect(refused(POSTED(), pay({ version: 1 }))).rejects.toBeInstanceOf(ConflictException);
 		await expect(refused(POSTED(), pay({ version: 1 }))).rejects.toMatchObject(refusal('expense_bill_changed'));
 		await expect(refused(POSTED(), pay({ amountINR: 13_600.01 }))).rejects.toMatchObject(refusal('overpayment'));
-		await expect(refused(POSTED(), pay({ paidOn: '2026-11-26' }))).rejects.toMatchObject(refusal('paid_in_future'));
+		await expect(refused(POSTED(), pay({ paidOn: '2026-11-26' }))).rejects.toMatchObject(
+			dayRefusal('paid_in_future'),
+		);
 		await expect(refused(POSTED(), pay({ paidOn: '2026-11-19' }))).rejects.toMatchObject(
 			refusal('expense_bill_paid_before_bill'),
 		);
@@ -827,6 +836,7 @@ describe('the expense bill routes', () => {
 			GstModule,
 			BillRegisterModule,
 			CashModule,
+			DateRulesModule,
 		]);
 		expect(Reflect.getMetadata('controllers', ExpenseBillsModule)).toEqual([
 			ExpenseBillsController,

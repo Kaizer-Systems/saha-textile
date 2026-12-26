@@ -32,6 +32,8 @@ An asset reaches the books in one of two ways (`acquisition`):
   ledger sits under Fixed assets or a group within it, `asset_ledger_not_fixed_assets`), else in its kind's ledger.
 - **Post it here** (`post`): Asset Dr against the ledger it was paid from, dated the day it was put to use.
 
+The day it was put to use is never after today (`date_after_today`), here or on an expense bill's line.
+
 Each kind's ledger, and Accumulated depreciation, is found by the role it plays (`fixed_asset_computers`,
 `accumulated_depreciation`), never by its name, so either can be renamed. A ledger the chart lacks is made the first
 time something posts to it.
@@ -88,7 +90,8 @@ with a day of use before the books start goes in with 0, because the bill is the
   last charge (`chargedByRun`). The other months leave it out, and closing them doesn't wait for it. Sold or scrapped
   in between, it is charged for those months with its disposal.
 
-The run is one journal, dated the month's last day. Each asset keeps what every month charged it (`charges`), with the
+The run is one journal, dated the month's last day, so a month can be posted from that day on; one still running is
+refused (`date_not_ended`). Each asset keeps what every month charged it (`charges`), with the
 month whose run posted it when that is a later one (`chargedIn`). An asset that joins the register after its first
 months were posted is charged for them in the next run, and its row says from which month.
 

@@ -10,6 +10,7 @@ import { DateRecords } from './date-records';
 import { DateRulesController, DateRulesSettingsController } from './date-rules.controller';
 import { DateRulesSettingsService } from './date-rules-settings.service';
 import { DateRulesService } from './date-rules.service';
+import { BooksDateRecords } from './records-books';
 import { MoneyDateRecords } from './records-money';
 import { OrderDateRecords } from './records-orders';
 import { SaleEventDateRecords } from './records-sale-events';
@@ -22,6 +23,7 @@ import { SaleEventDateRecords } from './records-sale-events';
 	imports: [AuthModule, AccountsTemplatesModule, CompanyModule, GstModule, LocationsModule],
 	controllers: [DateRulesController, DateRulesSettingsController],
 	providers: [
+		BooksDateRecords,
 		DateFactsReader,
 		DateRecords,
 		DateRulesService,

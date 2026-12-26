@@ -70,6 +70,9 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { depositFacts } from '../date-rules/records-books';
 import {
 	ADMIN_USER_REPOSITORY,
 	BANK_REPOSITORY,
@@ -155,6 +158,8 @@ export class CashService implements OnModuleInit {
 		 * hand without it refuses that settlement instead of leaving the money unrecovered.
 		 */
 		@Inject(StaffOwed) private readonly staffOwed: Pick<StaffOwed, 'employeeOf' | 'shortage'> | null = null,
+		/** The date rules: cash banked for a closed sheet went between the sheet's day and today. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	/** B7: the bank ledgers a box's location may deposit into; none means deposits and moves are off there. */
@@ -1071,6 +1076,11 @@ export class CashService implements OnModuleInit {
 			throw new ForbiddenException(accountsRefusal('cash_owner_settles'));
 		if (sheet.status !== 'difference') throw conflict('cash_nothing_to_settle');
 		if (write.bankLedgerId) await this.bankHere(box, write.bankLedgerId);
+		if (write.depositDate)
+			await checkDay(this.dates, 'cashSheet.depositDate', write.depositDate, principal, {
+				record: depositFacts(sheet),
+				now,
+			});
 		const today = istDay(now);
 		const input = {
 			how: write.how,

@@ -26,7 +26,7 @@ journal typed by hand can't touch the input GST ledgers, so these bills are a do
 | Field                | What it holds                                                                                                                                                                                 |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Supplier             | Any supplier. One without a GSTIN can't charge GST: a line with a rate is refused (`use_self_invoice`), and the form points to a self-invoice for tax the business pays under reverse charge. |
-| Bill number and date | The supplier's own; the date can't be after today.                                                                                                                                            |
+| Bill number and date | The supplier's own; a bill dated after today can't be posted.                                                                                                                                 |
 | Billed to            | A location, and through it the GSTIN whose credit this is (`GET /admin/expense-bills/form` lists active locations with their GSTIN and whether it is on composition).                         |
 | Lines (1 to 50)      | Expense ledger (an active expense ledger open to postings), what, SAC (4, 6 or 8 digits or empty), taxable value, GST rate, and credit: Claim or Blocked under s.17(5) with its clause.       |
 
@@ -126,7 +126,8 @@ Record payment on a posted bill (`POST /admin/expense-bills/:id/pay`, `purchase.
 with the same fields as a self-invoice's payment and issues its paper with it, all or nothing: Sundry
 creditors debited, the bank (or cash) credited at the bill's location. Cash above the day's limit for one person asks
 for an exception or "paid anyway" first, and so does an advance in cash
-([Cash paid to one person](./cash.md#cash-paid-to-one-person)). A payment dated in a month shut for its part of the books is
+([Cash paid to one person](./cash.md#cash-paid-to-one-person)). **Paid on** is a day from the books' start to today
+([The days a person gives the books](./general-ledger.md#the-days-a-person-gives-the-books)). A payment dated in a month shut for its part of the books is
 refused with the first open day; the pop-up asks "Book it on _day_?" with the reason and sends it again with `bookOn`,
 and the paper keeps the day it was paid ([A late document](./general-ledger.md#a-late-document)). A bill of a micro or small supplier shows the last day the law gives to pay
 it ([Paying small suppliers in time](../admin/purchases-and-stock.md#paying-small-suppliers-in-time)). The pop-up reads the banks to pay from and the

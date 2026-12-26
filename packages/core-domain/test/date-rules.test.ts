@@ -818,12 +818,75 @@ describe('the stamp a write keeps, and where an empty box opens', () => {
 });
 
 describe('fields, names and settings', () => {
-	it('every field has a last day today: none may be dated without end', () => {
-		for (const id of Object.keys(DATE_FIELDS) as DateFieldId[])
+	it('every field has a last day today: none may be dated without end but the day a loan falls due', () => {
+		for (const id of Object.keys(DATE_FIELDS) as DateFieldId[]) {
+			const { meaning } = DATE_FIELDS[id];
 			expect([id, dateBounds(DATE_FIELDS[id], facts()).last?.on.slice(0, 4)]).toEqual([
 				id,
-				DATE_FIELDS[id].meaning === 'plan' ? '2027' : '2026',
+				meaning === 'validity' ? undefined : meaning === 'plan' ? '2027' : '2026',
 			]);
+		}
+	});
+
+	it('the books: a payment, a transfer or a supplier’s bill a day ahead is refused, a year ahead too', () => {
+		const judged = (id: DateFieldId, value: string) => dateProblem(value, dateBounds(DATE_FIELDS[id], facts()));
+		for (const id of [
+			'voucher.date',
+			'purchase.billDate',
+			'purchasePayment.paidOn',
+			'bankTransfer.date',
+			'bankStatement.lineDate',
+			'settlement.date',
+			'tdsChallan.paidOn',
+			'gstSetOff.paidOn',
+			'asset.putToUseOn',
+		] as const) {
+			expect(judged(id, '2026-05-08'), id).toBeNull();
+			for (const ahead of ['2026-05-09', '2027-05-08'])
+				expect(judged(id, ahead), id).toMatchObject({ why: 'after_today', boundary: '2026-05-08' });
+		}
+	});
+
+	it('the books: a month’s depreciation is entered from its last day on', () => {
+		const judged = (now: string) =>
+			dateProblem('2026-05', dateBounds(DATE_FIELDS['depreciation.month'], facts({ now })))?.why ?? null;
+		expect(judged('2026-05-31T18:29:59.000Z')).toBeNull();
+		expect(judged('2026-05-30T18:29:59.000Z')).toBe('not_ended');
+	});
+
+	it('the books: money may be dated in a locked month, because it is true; a transfer says where it is entered', () => {
+		const locks = [lock('2026-04')];
+		const { shut, posts } = dateBounds(DATE_FIELDS['bankTransfer.date'], facts({ locks }));
+		expect(shut).toEqual([]);
+		expect(posts).toEqual([
+			{
+				from: '2026-04-01',
+				to: '2026-04-30',
+				why: 'month_locked',
+				how: 'moved',
+				postOn: '2026-05-01',
+				claimMonth: null,
+			},
+		]);
+	});
+
+	it('the books: a sale a payout pays, and an older asset taken in, may lie before the books start', () => {
+		for (const id of ['settlement.salesDate', 'asset.putToUseOn'] as const)
+			expect(dateBounds(DATE_FIELDS[id], facts({ accountant: false })).first, id).toBeNull();
+	});
+
+	it('the books: a payout is in them, up to today, and never before the money it pays was taken', () => {
+		const first = (record = {}) =>
+			dateBounds(DATE_FIELDS['settlement.date'], facts({ booksStartOn: '2026-04-01' }), record).first;
+		expect(first()).toMatchObject({ on: '2026-04-01', why: 'before_books' });
+		const taken = (...days: string[]) => ({ follows: days.map((on) => ({ event: 'taken' as const, on })) });
+		expect(first(taken('2026-05-04', '2026-05-06', '2026-03-30'))).toMatchObject({
+			on: '2026-05-06',
+			why: 'before_event',
+			event: 'taken',
+		});
+		// Its first days pay for sales made before the books.
+		expect(first(taken('2026-03-30'))).toMatchObject({ on: '2026-04-01', why: 'before_books' });
 	});
 
 	it('a refusal keeps the field’s older name where it had one', () => {
@@ -832,6 +895,11 @@ describe('fields, names and settings', () => {
 		expect(dateRefusalCode('order.shippedOn', 'past_role_limit')).toBe('date_past_role_limit');
 		expect(dateRefusalCode('order.deliveredOn', 'before_event')).toBe('delivered_before_shipped');
 		expect(dateRefusalCode('saleEvent.startsAt', 'before_now')).toBe('date_before_now');
+		for (const id of ['purchasePayment.paidOn', 'supplierAdvance.paidOn', 'tdsChallan.paidOn'] as const)
+			expect(dateRefusalCode(id, 'after_today')).toBe('paid_in_future');
+		expect(dateRefusalCode('gstSetOff.paidOn', 'after_today')).toBe('date_after_today');
+		expect(dateRefusalCode('depreciation.month', 'before_books')).toBe('depreciation_before_books');
+		expect(dateRefusalCode('voucherReversal.date', 'before_event')).toBe('voucher_problem:reverse_on_before_date');
 	});
 
 	it('the youngest age is the company’s, never below the law’s', () => {

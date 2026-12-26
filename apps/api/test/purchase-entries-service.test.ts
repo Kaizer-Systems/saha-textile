@@ -14,6 +14,7 @@ import { SupplierDues } from '../src/purchasing/supplier-dues';
 import { payingCash } from './cash-memory';
 import { NO_OPENINGS } from './no-openings';
 import { refusalsInWords } from './refusals-in-words';
+import { dayChecks } from './day-checks';
 
 refusalsInWords('pur_problem_');
 
@@ -327,6 +328,7 @@ function setupEntries(o: Options = {}) {
 		billRegister: OPEN_REGISTER,
 		// The supplier as posting reads it, to keep on the goods receipt.
 		supplierStore: { findById: async () => SUPPLIER },
+		dates: dayChecks({ now: `${TODAY}T06:00:00.000Z` }),
 	});
 	return {
 		service,

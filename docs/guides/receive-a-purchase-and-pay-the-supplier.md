@@ -99,16 +99,17 @@ The totals at the bottom show **Lines**, **Freight**, **Taxable value**, the GST
 
 A warning does not stop the entry. Check the bill, correct the line if it was typed wrongly, and carry on if the bill is right. Each warning accepted at posting is written into the entry's activity with the name of the person who posted.
 
-| Warning                                                                                            | What it means                                                                |
-| -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| "…% dearer than last time (₹…). Check the bill."                                                   | The unit price is well above the last purchase of the same item.             |
-| "Margin …%: under your …% floor. Selling price ₹…."                                                | At this cost the item sells below the margin floor set in Settings.          |
-| "Supplier's bill says HSN …; this product uses …. Check which is right."                           | The bill and the product disagree on the HSN code.                           |
-| "Supplier's bill charges …% GST; this product carries …%. Give the reason."                        | The bill and the product disagree on the rate. The line asks for the reason. |
-| "Not on the purchase order."                                                                       | The item was not ordered.                                                    |
-| "The product is disabled: it takes stock but the shop doesn't show it."                            | The stock comes in, and shoppers do not see the product.                     |
-| "This supplier has another bill with the same total on the same day: …"                            | The bill may have been entered twice.                                        |
-| "The bill is dated in the future." / "Goods were received more than 30 days before the bill date." | One of the two dates is probably wrong.                                      |
+| Warning                                                                     | What it means                                                                |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| "…% dearer than last time (₹…). Check the bill."                            | The unit price is well above the last purchase of the same item.             |
+| "Margin …%: under your …% floor. Selling price ₹…."                         | At this cost the item sells below the margin floor set in Settings.          |
+| "Supplier's bill says HSN …; this product uses …. Check which is right."    | The bill and the product disagree on the HSN code.                           |
+| "Supplier's bill charges …% GST; this product carries …%. Give the reason." | The bill and the product disagree on the rate. The line asks for the reason. |
+| "Not on the purchase order."                                                | The item was not ordered.                                                    |
+| "The product is disabled: it takes stock but the shop doesn't show it."     | The stock comes in, and shoppers do not see the product.                     |
+| "This supplier has another bill with the same total on the same day: …"     | The bill may have been entered twice.                                        |
+| "The bill is dated in the future."                                          | The bill date is wrong. The entry is posted only once it is corrected.       |
+| "Goods were received more than 30 days before the bill date."               | One of the two dates is probably wrong.                                      |
 
 ## Step 4: Count the goods
 
@@ -139,7 +140,7 @@ On the posted entry, press **Print barcode labels**. The label sheet lists every
 1. Open the posted entry and press **Record payment**. The same button is on the supplier's page, where it asks which **Bill** to pay.
 2. The pop-up shows **Bill total**, **Paid so far** and **Left to pay**. For a micro or small supplier it also shows the last day the law gives to pay the bill.
 3. Type the **Amount**. A part payment is fine; the entry shows Part paid until the rest is in.
-4. Set **Paid on**.
+4. Set **Paid on**. It cannot be after today or before the books start.
 5. Choose **How**: **Bank transfer (NEFT / RTGS / IMPS)**, **UPI**, **Cheque** or **Cash**.
 6. Choose the bank or cash ledger it is **Paid from**.
 7. Type the **Reference**: the UTR, the UPI reference or the cheque number. Never a bank account number.

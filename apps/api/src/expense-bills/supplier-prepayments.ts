@@ -31,6 +31,9 @@ import {
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CashPayments, overLimitFacts } from '../cash/cash-payments';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { stamped } from '../date-rules/date-stamp';
 import {
 	EXPENSE_BILL_REPOSITORY,
 	LOCATION_REPOSITORY,
@@ -87,6 +90,8 @@ export class SupplierPrepaymentsService {
 		@Inject(CashPayments) private readonly cashPayments: Pick<CashPayments, 'answerFor'> | null = null,
 		/** NB-09: the day a reverse-charge bill's tax counts on follows an advance set against it; without it, refused. */
 		@Inject(BillTaxDay) private readonly billTaxDay: Pick<BillTaxDay, 'follow'> | null = null,
+		/** The date rules: an advance is never dated after today. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	/** A supplier's advance or prepaid use has no store of its own: it is booked where stock is kept by default. */
@@ -175,7 +180,7 @@ export class SupplierPrepaymentsService {
 		now = new Date(),
 	): Promise<PaymentVoucher> {
 		const supplier = await this.supplier(supplierId);
-		if (write.paidOn > istDay(now)) throw refuse('paid_in_future');
+		const stamp = await checkDay(this.dates, 'supplierAdvance.paidOn', write.paidOn, principal, { now });
 		const by = principal?.userId ?? null;
 		const advancesId = await this.ledger.ensureRoleLedger(...ADVANCES_TO_SUPPLIERS, by);
 		const locationId = await this.bookedAt();
@@ -268,9 +273,7 @@ export class SupplierPrepaymentsService {
 			return voucher;
 		}
 		await this.log.append(by, 'paymentVoucher.advance', 'paymentVoucher', voucher.id, [], {
-			number: voucher.number,
-			supplier: supplier.legalName,
-			amountINR: voucher.amountINR,
+			...stamped({ number: voucher.number, supplier: supplier.legalName, amountINR: voucher.amountINR }, stamp),
 			...overLimitFacts(voucher.cashOverLimit),
 		});
 		return voucher;

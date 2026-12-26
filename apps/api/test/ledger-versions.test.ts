@@ -10,12 +10,14 @@ import type {
 	VoucherSourceType,
 } from '@saha-textile/contracts';
 import { StaleRevisionError } from '@saha-textile/core-domain';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ReconcileService } from '../src/banks/reconcile.service';
+import type { DayChecks } from '../src/date-rules/check-day';
 import { LedgerService } from '../src/ledger/ledger.service';
 
 import { templatesFor } from './accounts-templates-memory';
+import { dayChecks, dayRefusal } from './day-checks';
 
 /**
  * Editing posted entries and their history (brief "Refunds, fees and draft entries" §4 and round 2: E1, E1b, E2,
@@ -77,6 +79,8 @@ type Options = {
 	filings?: unknown[];
 	/** The staff advance resting on an entry, by the entry's id. */
 	advances?: Record<string, { employeeId: string; amountPaise: number }>;
+	/** The date rules, as the API wires them; without them no day is judged. */
+	dates?: DayChecks;
 };
 const setup = (options: Options = {}) => {
 	const books = new MemoryBooks();
@@ -164,6 +168,7 @@ const setup = (options: Options = {}) => {
 		null as never,
 		{ onVoucher: async (id: string) => options.advances?.[id] ?? null } as never,
 		{ get: async (id: string) => (id === 'emp_rahul' ? { id, name: 'Rahul Das' } : null) } as never,
+		options.dates ?? null,
 	);
 	return { service, books, audit, saved };
 };
@@ -399,6 +404,79 @@ describe('an entry a document posted changes only through its document (E3)', ()
 			version: 2,
 			source: { type: 'bankTransfer' },
 		});
+	});
+});
+
+describe('the day of a voucher typed by hand', () => {
+	// Friday 6 November 2026, 11:30 in India.
+	const at = (day: string) => vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${day}T06:00:00.000Z`) });
+	afterEach(() => vi.useRealTimers());
+	const [TOMORROW, YEAR_ON] = ['2026-11-07', '2027-11-05'];
+
+	it('is never after today, whether it is entered, edited or reversed', async () => {
+		at('2026-11-06');
+		const { service, books, audit } = setup({ dates: dayChecks() });
+		for (const date of [TOMORROW, YEAR_ON])
+			await expect(service.postByHand(rentPaid({ date }), owner)).rejects.toMatchObject(
+				dayRefusal('date_after_today'),
+			);
+		expect(books.vouchers).toEqual([]);
+		// Yesterday's is taken, and its line in the log says it was entered a day late.
+		const paid = await service.postByHand(rentPaid({ idempotencyKey: 'day-by-hand-1' }), owner);
+		expect(audit.at(-1)?.metadata).toMatchObject({ date: '2026-11-05', keyedLate: 1, lateKind: 'journals' });
+		await expect(service.edit(paid.id, toRepairs({ date: TOMORROW }), owner)).rejects.toMatchObject(
+			dayRefusal('date_after_today'),
+		);
+		const reverse = (date: string) =>
+			service.reverseEntry(paid.id, { date, reason: 'Paid twice', idempotencyKey: `undo-${date}` }, owner);
+		await expect(reverse(TOMORROW)).rejects.toMatchObject(dayRefusal('date_after_today'));
+		await expect(reverse('2026-11-04')).rejects.toMatchObject(dayRefusal('voucher_problem:reverse_on_before_date'));
+		expect(books.vouchers).toHaveLength(1);
+		expect(await reverse('2026-11-06')).toMatchObject({ reversalOfId: paid.id, date: '2026-11-06' });
+		await expect(
+			service.reverseEntry('jv_none', { date: '2026-11-06', reason: 'x', idempotencyKey: 'undo-none' }, owner),
+		).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('already ahead of today, goes back on its own day and on no other', async () => {
+		at(YEAR_ON);
+		const made = setup({ dates: dayChecks() });
+		const ahead = await made.service.postByHand(rentPaid({ date: YEAR_ON, idempotencyKey: 'day-ahead-1' }), owner);
+		at('2026-11-06');
+		const reverse = (date: string) =>
+			made.service.reverseEntry(ahead.id, { date, reason: 'Wrong year', idempotencyKey: `undo-${date}` }, owner);
+		await expect(reverse('2026-11-06')).rejects.toMatchObject(dayRefusal('voucher_problem:reverse_on_before_date'));
+		await expect(reverse('2027-11-06')).rejects.toMatchObject(dayRefusal('date_after_today'));
+		expect(await reverse(YEAR_ON)).toMatchObject({ reversalOfId: ahead.id, date: YEAR_ON });
+	});
+
+	it('of a document’s entry ahead of today: its undo goes onto that day, and the other entries go back today', async () => {
+		at(YEAR_ON);
+		const { service, books } = setup();
+		for (const [key, date] of [
+			['doc:rent', '2026-11-05'],
+			['doc:ahead', YEAR_ON],
+		] as const)
+			await service.postByHand(rentPaid({ date, idempotencyKey: key }), owner);
+		at('2026-11-06');
+		const keys = ['doc:rent', 'doc:ahead'];
+		expect(await service.undoHold(keys, TOMORROW)).toBe('undo_in_future');
+		expect(await service.undoHold(['doc:rent'], YEAR_ON)).toBe('undo_in_future');
+		expect(await service.undoHold(keys, YEAR_ON)).toBeNull();
+		await service.undoByKeys(keys, { on: YEAR_ON, reason: 'Wrong year' }, {}, 'adm_owner');
+		const undone = (key: string) => books.vouchers.find((voucher) => voucher.idempotencyKey === `${key}:undo`);
+		expect([undone('doc:rent')?.date, undone('doc:ahead')?.date]).toEqual(['2026-11-06', YEAR_ON]);
+	});
+
+	it('of a document’s entry ahead of today, asked to go back today: it still goes back on its own day', async () => {
+		at(YEAR_ON);
+		const { service } = setup();
+		await service.postByHand(rentPaid({ date: YEAR_ON, idempotencyKey: 'doc:ahead' }), owner);
+		at('2026-11-06');
+		expect(await service.undoHold(['doc:ahead'], '2026-11-06')).toBeNull();
+		expect(
+			await service.undoByKeys(['doc:ahead'], { on: '2026-11-06', reason: 'Wrong year' }, {}, null),
+		).toMatchObject({ date: YEAR_ON });
 	});
 });
 

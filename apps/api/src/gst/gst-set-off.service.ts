@@ -13,6 +13,9 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { taxPaidFacts } from '../date-rules/records-books';
 import { BANK_REPOSITORY, GST_RETURN_DRAFT_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
@@ -49,6 +52,8 @@ export class GstSetOffService {
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		@Inject(LedgerService)
 		private readonly ledger: Pick<LedgerService, 'post' | 'ensureRoleLedger' | 'undoHold' | 'undoByKeys'>,
+		/** The date rules: GST is paid from its month on, up to today. */
+		@Inject(DateRulesService) private readonly dates: DayChecks,
 	) {}
 
 	/** The ledgers the other taxpayers' payments post to, made in the books the first time they are needed. */
@@ -143,6 +148,7 @@ export class GstSetOffService {
 		id: string,
 		write: GstSetOffPost,
 		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
 	): Promise<GstReturnDraft> {
 		const draft = await this.returns.get(id);
 		const payable = ['GSTR-3B', 'PMT-06', 'CMP-08'];
@@ -150,6 +156,10 @@ export class GstSetOffService {
 		if (draft.status !== 'approved' && draft.status !== 'filed') throw refuse('gst_set_off_not_approved');
 		if (draft.setOffVoucherId || draft.challanVoucherId) throw refuse('gst_set_off_posted');
 		if (draft.version !== write.version) throw new ConflictException(accountsRefusal('gst_draft_changed'));
+		await checkDay(this.dates, 'gstSetOff.paidOn', write.paidOn, principal, {
+			record: taxPaidFacts(draft.month),
+			now,
+		});
 		const bank = await this.banks.get(write.bankAccountId);
 		if (!bank) throw new NotFoundException(accountsRefusal('bank_account_unknown'));
 		const by = principal?.userId ?? null;

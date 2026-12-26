@@ -1,10 +1,13 @@
 import { ForbiddenException, HttpException, NotFoundException } from '@nestjs/common';
 import {
+	BOOKS_DATE_FIELDS,
+	type CashSheet,
 	type DateBoundsQuery,
 	type DateFieldId,
 	DateRulesSettings,
 	DateWhy,
 	type GstReturnFiling,
+	type JournalVoucher,
 	type Order,
 	type PeriodLock,
 	type Shipment,
@@ -20,6 +23,7 @@ import { dateRefused } from '../src/date-rules/date-refusal';
 import { DateRulesController } from '../src/date-rules/date-rules.controller';
 import { DateRulesService } from '../src/date-rules/date-rules.service';
 import { stamped } from '../src/date-rules/date-stamp';
+import { BooksDateRecords } from '../src/date-rules/records-books';
 import { MoneyDateRecords } from '../src/date-rules/records-money';
 import { deliveredOnFacts, OrderDateRecords, orderedOnFacts, shippedOnFacts } from '../src/date-rules/records-orders';
 import { SaleEventDateRecords } from '../src/date-rules/records-sale-events';
@@ -42,6 +46,8 @@ const NOTES = [
 	{ id: 'cn_2', orderId: 'ord_1', date: '2026-05-07', shipmentId: null },
 	{ id: 'cn_9', orderId: 'ord_9', date: '2026-05-07', shipmentId: null },
 ];
+/** One entered on Wednesday, one dated ahead of today before the rules refused it. */
+const VOUCHER_DAYS: Record<string, string> = { jv_1: '2026-05-06', jv_ahead: '2026-06-10' };
 const person = (...permissions: string[]): AuthenticatedPrincipal =>
 	({ userId: 'usr_1', sessionId: 's', audience: 'admin', role: 'staff', permissions }) as AuthenticatedPrincipal;
 const everywhere: PlaceReach = { see: EVERY_PLACE, act: EVERY_PLACE };
@@ -124,6 +130,10 @@ function setup(
 			{ get: async (id) => (NOTES.find((note) => note.id === id) ?? null) as never },
 			{ get: async (id) => (id === 'pdp_1' ? ({ id, openedOn: '2026-05-06' } as never) : null) },
 			{ listByOrder: async () => PARCELS as unknown as Shipment[] },
+		),
+		new BooksDateRecords(
+			{ getVoucher: async (id) => (VOUCHER_DAYS[id] ? ({ date: VOUCHER_DAYS[id] } as JournalVoucher) : null) },
+			{ sheet: async (id) => (id === 'cs_1' ? ({ date: '2026-05-05' } as CashSheet) : null) },
 		),
 	);
 	const locate = vi.fn(async (id: string) => (id === ORDER.id ? ['loc_k'] : undefined));
@@ -400,6 +410,75 @@ describe('the days of an order’s and a customer’s money', () => {
 		expect((await first('courierClaim.receivedOn', { record: 'cn_2' }))?.why).toBe('before_books');
 		await expect(first('courierClaim.receivedOn', { record: 'cn_8' })).rejects.toBeInstanceOf(NotFoundException);
 		await expect(first('courierClaim.receivedOn', {})).rejects.toBeInstanceOf(NotFoundException);
+	});
+});
+
+describe('the days of the books, as their calendars ask for them', () => {
+	const bookkeeper = person(
+		'accounts.post',
+		'accounts.edit',
+		'purchase.create',
+		'purchase.payment',
+		'cash.count',
+		'cash.manage',
+		'expense_claim.create',
+	);
+	const ask = (query: DateBoundsQuery, who = bookkeeper) => setup().service.bounds(query, who, everywhere, NOW);
+
+	it('none of them takes a day after today, but the day a loan falls due', async () => {
+		for (const field of BOOKS_DATE_FIELDS) {
+			const record = { 'voucherReversal.date': 'jv_1', 'cashSheet.depositDate': 'cs_1' }[field as string];
+			const { last } = await ask({ field, ...(record ? { record } : {}) });
+			if (field === 'bankAccount.maturesOn') expect(last, field).toBeNull();
+			// A month's entry is dated its last day, so May's opens on the 31st.
+			else if (field === 'depreciation.month')
+				expect(last, field).toMatchObject({ on: '2026-04', why: 'not_ended' });
+			else expect(last, field).toEqual({ on: '2026-05-08', why: 'after_today' });
+		}
+	});
+
+	it('a reversal goes from its voucher’s day to today, or onto the voucher’s own day ahead', async () => {
+		expect(await ask({ field: 'voucherReversal.date', record: 'jv_1' })).toMatchObject({
+			first: { on: '2026-05-06', why: 'before_event', event: 'voucher' },
+			last: { on: '2026-05-08' },
+		});
+		expect(await ask({ field: 'voucherReversal.date', record: 'jv_ahead' })).toMatchObject({
+			first: { on: '2026-06-10', event: 'voucher' },
+			last: { on: '2026-06-10' },
+		});
+	});
+
+	it('cash is banked from the day it was counted', async () => {
+		expect((await ask({ field: 'cashSheet.depositDate', record: 'cs_1' })).first).toEqual({
+			on: '2026-05-05',
+			why: 'before_event',
+			event: 'cash_sheet',
+		});
+	});
+
+	it('a record that isn’t there, or isn’t named, has no days', async () => {
+		for (const field of ['voucherReversal.date', 'cashSheet.depositDate'] as const)
+			for (const query of [{ field, record: 'nothing_1' }, { field }])
+				await expect(ask(query)).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('a claim goes 90 days back for the person themself; whom a manager claims for has no such limit', async () => {
+		expect((await ask({ field: 'expenseClaim.spentOn' })).first).toEqual({
+			on: '2026-02-07',
+			why: 'past_claim_limit',
+		});
+		expect((await ask({ field: 'expenseClaim.spentOn', about: 'usr_2' })).first).toEqual({
+			on: '2025-04-01',
+			why: 'before_books',
+		});
+	});
+
+	it('opens for either right of a bill’s own page, and for nobody else', async () => {
+		for (const right of ['expense_bill.create', 'accounts.post'])
+			expect((await ask({ field: 'expenseBill.billDate' }, person(right))).field).toBe('expenseBill.billDate');
+		await expect(ask({ field: 'expenseBill.billDate' }, person('cash.count'))).rejects.toBeInstanceOf(
+			ForbiddenException,
+		);
 	});
 });
 

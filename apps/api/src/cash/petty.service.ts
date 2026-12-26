@@ -34,6 +34,8 @@ import {
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { codedRefusal } from '../common/coded-refusal';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import { gstLaw } from '../gst/gst-law-entries';
 import { CASH_REPOSITORY, COMPANY_REPOSITORY, LOCATION_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
@@ -74,6 +76,8 @@ export class PettyService {
 		 * (a missing provider stops the start); a service built by hand without it refuses to pay instead of skipping it.
 		 */
 		@Inject(CashPayments) private readonly cashPayments: Pick<CashPayments, 'today' | 'answerFor'> | null = null,
+		/** The date rules: a supplier's bill is not dated after today. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	private get payments(): Pick<CashPayments, 'today' | 'answerFor'> {
@@ -149,6 +153,8 @@ export class PettyService {
 		const chart = await this.ledger.chart();
 		const head = ledgersUnder(chart, 'petty_expenses').find((l) => l.id === write.headLedgerId);
 		if (!head) throw refuse('not_a_petty_head');
+		if (write.gst)
+			await checkDay(this.dates, 'petty.billDate', write.gst.billDate, principal, { now, path: 'gst.billDate' });
 		const gst = write.gst ? await this.gstOf(write.gst, write.amountPaise, box.locationId, head.id) : null;
 		const today = istDay(now);
 		const id = `pc_${randomUUID()}`;

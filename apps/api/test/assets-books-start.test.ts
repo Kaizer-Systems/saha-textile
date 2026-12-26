@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AssetsController } from '../src/assets/assets.controller';
 import { AssetsService } from '../src/assets/assets.service';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
+import { dayChecks, dayRefusal } from './day-checks';
 
 /**
  * Fixed assets the books start with (FY 2025-26 audit V-14, CA round 4 K1.1 a; F-06): an asset used before the books
@@ -122,6 +123,11 @@ function build(
 		{ findVoucherByKey: async () => null } as never,
 		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }) } as never,
 		options.noCompany ? null : (company as never),
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		dayChecks({ booksStartOn: START }),
 	);
 	return { service, repo, ledger, store, company };
 }
@@ -314,7 +320,7 @@ describe('no depreciation for a month before the books start (V-14)', () => {
 		const { service, ledger } = build({ assets: [asset('a1')] });
 		expect(await service.preview('2021-10')).toMatchObject({ month: '2021-10', rows: [], totalPaise: 0 });
 		await expect(service.post('2025-03', accountant, now)).rejects.toMatchObject(
-			refusal('depreciation_before_books'),
+			dayRefusal('depreciation_before_books'),
 		);
 		expect(ledger.post).not.toHaveBeenCalled();
 	});

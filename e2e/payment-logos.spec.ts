@@ -44,6 +44,24 @@ async function started(page: Page): Promise<void> {
 	await expect(page.locator(LOGOS)).not.toHaveAttribute('ngh', /.*/);
 }
 
+/**
+ * Draws the page with its footer far below the screen. How long Home is depends on what the Page Builder's tests show on it
+ * at that moment, and on a short one the logos are near the screen from the start.
+ */
+async function footerFarDown(page: Page): Promise<void> {
+	await page.route(
+		(url) => url.pathname === '/en/',
+		async (route) => {
+			const answer = await route.fetch();
+			const html = await answer.text();
+			await route.fulfill({
+				response: answer,
+				body: html.replace('</head>', '<style>footer { margin-top: 9000px !important; }</style></head>'),
+			});
+		},
+	);
+}
+
 /** Goes to the footer and says which logos stand there with their picture loaded; a broken or waiting one spoils it. */
 async function expectLogos(page: Page, expected: string[]): Promise<void> {
 	await page.locator(LOGOS).scrollIntoViewIfNeeded();
@@ -67,6 +85,7 @@ test.describe('payment logos', () => {
 	}) => {
 		const logos = await logosOf(page);
 		const asked = await answerFiles(page);
+		await footerFarDown(page);
 		await page.goto('/en/');
 		await started(page);
 		expect(asked).toEqual([]);

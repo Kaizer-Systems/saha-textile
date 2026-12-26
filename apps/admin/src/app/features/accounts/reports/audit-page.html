@@ -79,7 +79,7 @@
 							{{ row.who || '—' }}
 						</span>
 					</td>
-					<td>{{ row.entityType ?? '' }} {{ row.entityId ?? '' }}</td>
+					<td [innerHTML]="(row.entityType ?? '') + ' ' + (row.entityId ?? '') | wholeNumbers"></td>
 					<td>{{ row.action }}</td>
 					<td [innerHTML]="row.detail || '—' | wholeNumbers"></td>
 				</tr>

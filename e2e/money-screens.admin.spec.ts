@@ -156,6 +156,30 @@ const employed = async (api: AdminApi, name: string, joinedOn: string, userId: s
 		})
 	).id as string;
 
+/** A shop's till with a day sheet of its own; the id of its box. */
+async function dayTill(api: AdminApi, locationId: string, name: string): Promise<string> {
+	const before = await api.ok<{ settings: Json; boxes: Json[] }>('GET', '/admin/cash/settings');
+	const { boxes } = await api.ok<{ boxes: (Json & { id: string })[] }>('PUT', '/admin/cash/settings', {
+		denominations: before.settings['denominations'],
+		rules: before.settings['rules'],
+		boxes: [
+			...before.boxes,
+			{
+				name,
+				locationId,
+				kind: 'day_sheet',
+				floatPaise: 0,
+				countedBy: 'cashier',
+				reviewedBy: 'location_manager',
+			},
+		],
+	});
+	return boxes.find((box) => box['name'] === name)?.id as string;
+}
+
+/** What a drawer holds, in ₹500 notes. */
+const counted = (count: number) => ({ rows: [{ valuePaise: 50_000, kind: 'note', count }] });
+
 /** A supplier's bill of `good` pieces and one damaged, checked and posted: the variant, the bill and its supplier. */
 async function bought(
 	api: AdminApi,
@@ -526,23 +550,7 @@ test.describe('Money screens', () => {
 		behind,
 	}) => {
 		const { id: locationId } = await warehouse(api);
-		const before = await api.ok<{ settings: Json; boxes: Json[] }>('GET', '/admin/cash/settings');
-		const { boxes } = await api.ok<{ boxes: (Json & { id: string })[] }>('PUT', '/admin/cash/settings', {
-			denominations: before.settings['denominations'],
-			rules: before.settings['rules'],
-			boxes: [
-				...before.boxes,
-				{
-					name: `Till ${run}`,
-					locationId,
-					kind: 'day_sheet',
-					floatPaise: 0,
-					countedBy: 'cashier',
-					reviewedBy: 'location_manager',
-				},
-			],
-		});
-		const boxId = boxes.find((box) => box['name'] === `Till ${run}`)?.id;
+		const boxId = await dayTill(api, locationId, `Till ${run}`);
 		const bank = await api.ok<Json & { ledgerId: string }>('POST', '/admin/accounts/banks', {
 			kind: 'current',
 			ifsc: 'HDFC0001234',
@@ -556,7 +564,6 @@ test.describe('Money screens', () => {
 		await employed(api, `Cashier ${run}`, `${lastMonth}-01`, userId);
 
 		// ₹2,000 comes from the bank and three ₹500 notes are counted at the close: ₹500 is short.
-		const counted = (count: number) => ({ rows: [{ valuePaise: 50_000, kind: 'note', count }] });
 		const sheet = async (path: string, data: unknown) =>
 			(await api.ok<{ sheet: Json & { id: string } }>('POST', `/admin/cash/sheets${path}`, data)).sheet;
 		const { id } = await sheet('', { boxId, count: counted(0) });
@@ -596,6 +603,59 @@ test.describe('Money screens', () => {
 				`400 PUT /admin/accounts/vouchers/${voucherId}`,
 			],
 		});
+	});
+
+	test('a counter bill keeps its buyer’s phone: refused when it can’t be read, found by it, returned from its page', async ({
+		page,
+		behind,
+	}) => {
+		const productId = 'prd_1018';
+		await giveHsnAndCost([productId], `counter-${run}`);
+		const { id: locationId } = await warehouse(api);
+		const boxId = await dayTill(api, locationId, `Counter ${run}`);
+		await api.ok('POST', '/admin/cash/sheets', { boxId, count: counted(0) });
+		await employed(api, `Sohini ${run}`, `${lastMonth}-01`);
+		const sku = await withDatabase(async (db) =>
+			String((await db.collection('productVariants').findOne({ productId }))?.['sku']),
+		);
+		// A number of this run's own, as a person says it: 98312 34567.
+		const digits = `98${String(Date.now()).slice(-8)}`;
+		const phone = `${digits.slice(0, 5)} ${digits.slice(5)}`;
+
+		await page.goto(`${ADMIN}/order/create`);
+		await page.locator('label', { has: page.locator('#counter_on') }).click();
+		await page.locator('#order_add_customer').click();
+		const popup = page.locator('.modal-content');
+		await popup.locator('#counter_customer_name').fill('Shreya Ghosh');
+		await popup.locator('#counter_customer_phone').fill(phone.slice(0, -1));
+		await popup.getByRole('button', { name: 'Submit' }).click();
+		await expect(popup).toContainText(
+			`“${phone.slice(0, -1)}” can’t be read as a phone number. Type ten digits for an Indian mobile`,
+		);
+		await popup.locator('#counter_customer_phone').fill(phone);
+		await popup.getByRole('button', { name: 'Submit' }).click();
+		await expect(popup).toHaveCount(0);
+		await choose(page, page.locator('#counter_sold_by'), `Sohini ${run}`);
+		await page.locator('#order_search').fill(sku);
+		await page.locator('#order_search').press('Enter');
+		await page.locator('#counter_take_payment').click();
+		await popup.getByRole('button', { name: /^Take ₹/ }).click();
+		await expect(popup).toHaveCount(0);
+
+		await page.goto(`${ADMIN}/order`);
+		await page.locator('#role-search').fill(phone);
+		const row = page.locator('tbody tr');
+		await expect(row).toHaveCount(1);
+		await expect(row).toContainText('Shreya Ghosh');
+		await expect(row).toContainText('Counter');
+		await readsRight(page);
+		await row.getByTitle('View').click();
+		await expect(page.locator('body')).toContainText(`+91 ${phone}`);
+		await readsRight(page);
+		await page.locator('#ret_start_open').click();
+		await expect(popup).toBeVisible();
+		await readsRight(page);
+		expect(behind).toEqual({ errors: [], refused: [] });
 	});
 
 	test('a payout file is imported, and the payout is undone', async ({ page, behind }) => {

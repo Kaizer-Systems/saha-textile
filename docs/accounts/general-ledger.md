@@ -216,6 +216,15 @@ Accounts › Periods and locks shows the super admin a **Saved before the books 
 
 The card also counts **Payments taken back, still on Customer advances**: a payment taken back after its order's invoice, whose debt sits on Customer advances with nothing owed on Customers. **Post them** owes each again on Customers ([A payment taken back after the invoice](./tax-invoices.md#a-payment-taken-back-after-the-invoice)), after the documents, because a receipt not posted yet may be what the advance is short of.
 
+A business's receipt that was taken back before the books took it is not posted, and not counted with the business receipts. **Receipt entered wrongly** leaves nothing to post. **Cheque bounced** leaves two entries, which the card counts as **TDS and bank charges of bounced cheques**:
+
+| Entry                                       | Debit          | Credit            | Dated                                          |
+| ------------------------------------------- | -------------- | ----------------- | ---------------------------------------------- |
+| The TDS the customer deducted, which stands | TDS receivable | Customers         | The receipt's own day                          |
+| The bank's charge passed on                 | Customers      | The ledger picked | The return day, or the first open day accepted |
+
+Both carry the keys the bounce itself uses (`businessReceipt:<id>:bounced:tds` and `:bounced:charge`), so whichever of the two books them, they are booked once. Each posting of a business's receipt takes the turn of that customer's account first, as the bounce does, and reads the receipt again there. A charge recorded without the ledger picked for it is listed as not posted, with why; no ledger is guessed.
+
 Anyone else holding `accounts.lock` sees that only the super admin can do this (the API refuses with `catch_up_super_admin_only`).
 
 ## Periods and locks

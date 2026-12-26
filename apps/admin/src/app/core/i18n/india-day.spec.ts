@@ -60,6 +60,16 @@ describe('the period presets of the accounts lists', () => {
 		});
 	});
 
+	it('keep 1 March in the twelve months that end on 29 February', () => {
+		expect(on('2028-02-29T06:30:00.000Z')).toEqual({
+			last_30_days: '2028-01-31 to 2028-02-29',
+			last_month: '2028-01-01 to 2028-01-31',
+			current_quarter: '2028-01-01 to 2028-02-29',
+			last_quarter: '2027-10-01 to 2027-12-31',
+			last_12_months: '2027-03-01 to 2028-02-29',
+		});
+	});
+
 	it.each(['2027-03-31T18:30:00.000Z', NIGHT, '2027-03-31T23:59:59.999Z', '2027-04-01T00:00:00.000Z'])(
 		'start the new quarter and month at midnight in India (%s)',
 		(now) => {

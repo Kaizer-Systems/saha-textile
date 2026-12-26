@@ -5,6 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
+import { addDays, dayAfter, monthEnd, monthPlus, yearBefore } from '@saha-textile/core-domain/days';
 import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
@@ -19,30 +20,25 @@ import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 import type { DashboardPeriodQuery, EWayBillEnding } from '@saha-textile/contracts';
 
 type Tab = 'active' | 'endsSoon' | 'ended' | 'cancelled';
-const iso = (d: Date) => d.toISOString().slice(0, 10);
 
 /** The date range of a period choice (the shared period picker's presets), counted from today in India. */
 export function periodRange(q: DashboardPeriodQuery, now = new Date()): { from?: string; to?: string } {
 	const today = istDay(now);
-	const [y, month, day] = today.split('-').map(Number) as [number, number, number];
-	const m = month - 1;
-	const quarterStart = m - (m % 3);
+	const month = today.slice(0, 7);
+	const quarter = monthPlus(month, -((Number(month.slice(5)) - 1) % 3));
 	switch (q.period) {
 		case 'custom':
 			return { from: q.from, to: q.to };
 		case 'last_30_days':
-			return { from: iso(new Date(Date.UTC(y, m, day - 29))), to: today };
+			return { from: addDays(today, -29), to: today };
 		case 'last_month':
-			return { from: iso(new Date(Date.UTC(y, m - 1, 1))), to: iso(new Date(Date.UTC(y, m, 0))) };
+			return { from: `${monthPlus(month, -1)}-01`, to: monthEnd(monthPlus(month, -1)) };
 		case 'current_quarter':
-			return { from: iso(new Date(Date.UTC(y, quarterStart, 1))), to: today };
+			return { from: `${quarter}-01`, to: today };
 		case 'last_quarter':
-			return {
-				from: iso(new Date(Date.UTC(y, quarterStart - 3, 1))),
-				to: iso(new Date(Date.UTC(y, quarterStart, 0))),
-			};
+			return { from: `${monthPlus(quarter, -3)}-01`, to: monthEnd(monthPlus(quarter, -1)) };
 		default:
-			return { from: iso(new Date(Date.UTC(y - 1, m, day + 1))), to: today };
+			return { from: dayAfter(yearBefore(today)), to: today };
 	}
 }
 

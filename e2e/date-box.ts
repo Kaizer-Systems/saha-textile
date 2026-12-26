@@ -8,7 +8,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 const INDIA_MS = 330 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec'];
 
 /** India's day so many days from today: `2026-05-08`. */
 export const indianDay = (ahead = 0): string =>
@@ -33,7 +33,8 @@ export async function openCalendar(page: Page, box: Locator): Promise<Locator> {
 export async function dayCell(page: Page, day: string): Promise<Locator> {
 	const cell = calendar(page).locator(`.ngb-dp-day[aria-label^="${dayInWords(day)}"]`);
 	const shown = await calendar(page).locator('.ngb-dp-day[aria-label]').first().getAttribute('aria-label');
-	const back = Date.parse(`${day}T00:00:00.000Z`) < Date.parse(`${(shown ?? '').slice(5, 16)} UTC`);
+	const first = /\d+ \w+ \d{4}/.exec(shown ?? '')?.[0];
+	const back = Date.parse(`${day}T00:00:00.000Z`) < Date.parse(`${first} UTC`);
 	for (let turned = 0; turned < 14 && !(await cell.count()); turned += 1) {
 		await calendar(page).locator('.ngb-dp-arrow button')[back ? 'first' : 'last']().click();
 	}

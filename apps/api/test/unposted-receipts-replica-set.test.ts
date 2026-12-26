@@ -129,6 +129,16 @@ describe.skipIf(!canRun())('a business’s receipt taken back', { timeout: 120_0
 		const query = { page: 1, pageSize: 200, side: 'receivable' } as const;
 		expect((await shop.businesses.statement(of(name).businessId, query)).closingINR).toBe(figures.customers);
 	};
+	const november = (state: 'locked' | 'open') =>
+		books().lockPeriods(
+			PeriodLockWrite.parse({
+				months: ['2026-11'],
+				parts: [...BookPart.options],
+				state,
+				reason: 'November is done',
+			}),
+			owner,
+		);
 	const nothing = {
 		receipts: 0,
 		purchaseEntries: 0,
@@ -370,15 +380,7 @@ describe.skipIf(!canRun())('a business’s receipt taken back', { timeout: 120_0
 		shop.today('2026-12-10');
 		await bounce('lockedFirst', { returnedOn: '2026-12-10' });
 		setUp.mockRestore();
-		await books().lockPeriods(
-			PeriodLockWrite.parse({
-				months: ['2026-11'],
-				parts: [...BookPart.options],
-				state: 'locked',
-				reason: 'November is done',
-			}),
-			owner,
-		);
+		await november('locked');
 		await bounce('locked', { returnedOn: '2026-12-10' });
 		await comesTo('locked', BOUNCED);
 		expect((await entries('locked')).map((entry) => [entry.date, entry.ownDate ?? null])).toEqual([
@@ -393,5 +395,26 @@ describe.skipIf(!canRun())('a business’s receipt taken back', { timeout: 120_0
 			date: '2026-11-10',
 			reason: 'voucher_problem:period_locked',
 		});
+	});
+
+	it('booked late, on 1 December: its cheque returned in November is measured from the day it came', async () => {
+		const late = { receivedOn: '2026-11-20', bookOn: '2026-12-01' };
+		for (const name of ['lateShut', 'lateOpened']) await paid(name, late);
+		// The receipt came on the 20th, so it can't have been returned on the 19th.
+		await expect(bounce('lateShut', { returnedOn: '2026-11-19' })).rejects.toMatchObject({
+			response: { message: 'bounce_before_receipt' },
+		});
+		// November is shut: the first open day is offered, and taken when it is accepted.
+		await expect(bounce('lateShut', { returnedOn: '2026-11-25' })).rejects.toMatchObject({
+			response: { message: 'voucher_problem:period_locked', issues: [{ params: { bookOn: '2026-12-01' } }] },
+		});
+		await bounce('lateShut', { returnedOn: '2026-11-25', bookOn: '2026-12-01' });
+		await comesTo('lateShut', BOUNCED);
+		// November opened again: the receipt still stands on 1 December, so nothing of its return is dated before it.
+		await november('open');
+		await bounce('lateOpened', { returnedOn: '2026-11-25' });
+		await comesTo('lateOpened', BOUNCED);
+		for (const name of ['lateShut', 'lateOpened'])
+			expect((await entries(name)).map((entry) => entry.date)).toEqual(Array(4).fill('2026-12-01'));
 	});
 });

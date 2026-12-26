@@ -401,8 +401,8 @@ export class ReceiptUndoService {
 		const key = businessReceiptKey(receiptId);
 		if (found.standing === 'entered_wrongly') throw refuse(TAKEN_BACK.entered_wrongly);
 		if (found.standing === 'bounced') return this.done('bounced', write.returnedOn, key, []);
-		const ownDay = istDay(new Date(found.receipt.at));
-		const receivedOn = (await this.books.voucherByKey(key))?.date ?? ownDay;
+		// The day the cheque came, also when its receipt was booked later because that month was shut.
+		const receivedOn = istDay(new Date(found.receipt.at));
 		const mayPost = !!principal?.permissions.includes('accounts.lock');
 		const asked = await this.bounceDay(write, receivedOn, 'businessReceipt', mayPost, today);
 		const totalINR = roundMoney(found.amountINR + found.tdsINR);
@@ -424,7 +424,7 @@ export class ReceiptUndoService {
 				key,
 				{
 					date: postOn,
-					reason: `Cheque bounced on ${write.returnedOn}, receipt ${receipt.number ?? ''}: ${write.reason}`,
+					reason: `Cheque bounced on ${write.returnedOn}, receipt ${receipt.number}: ${write.reason}`,
 					idempotencyKey: `${key}:bounced`,
 				},
 				context,
@@ -440,11 +440,11 @@ export class ReceiptUndoService {
 			// first open day after it when that month is shut.
 			if (original && original.totalPaise > paise(found.amountINR))
 				await this.posting.bouncedTds(receipt, found.tdsINR, onReturn, context, actor.id);
-			else if (!original && found.tdsINR && (await this.posting.takesDay(ownDay)))
+			else if (!original && found.tdsINR && (await this.posting.takesDay(receivedOn)))
 				await this.posting.bouncedTds(
 					receipt,
 					found.tdsINR,
-					{ ...at, date: ownDay, late: 'automatic' },
+					{ ...at, date: receivedOn, late: 'automatic' },
 					context,
 					actor.id,
 				);

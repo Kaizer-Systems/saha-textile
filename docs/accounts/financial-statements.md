@@ -3,7 +3,7 @@ title: Financial statements
 description: The profit and loss account for a period, the balance sheet as at a day and profit and loss by location; how their lines, notes and checks are worked out, the bank overdraft rule, and the PDF and Excel files.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: profit and loss account balance sheet statement of profit and loss notes to accounts prior-period items contingent liabilities bank overdraft overdrawn borrowings capital account balanced opening balance difference compare year before whole business location PDF Excel workbook CA signature UDIN
 source_of_truth:
     - packages/contracts/src/reports.ts
@@ -78,8 +78,10 @@ year: `2025-26`, or `2026` for a year starting in January). No statement code ho
 it come: profit and loss's opening period when no `from` is given, a balance sheet's own column start and its compared
 day (the day before the year starts), the PDF and Excel footer's "FY 2025-26" when the period is exactly that year,
 and the builder preview's P&L by location period (this financial year to today, India's day). Whether a period is a
-whole year ("for the year ended") is any twelve months to its last day. The compared column is blank when it lies
-before the books start, whatever month the year starts in.
+whole year ("for the year ended") is any twelve months to its last day. The year before starts twelve months before the
+first day and ends on the last day a year earlier, a February always at its end: 1 March 2028 to 28 February 2029 stands
+beside 1 March 2027 to 29 February 2028. The compared column is blank when it lies before the books start, whatever month
+the year starts in.
 
 **Bank overdraft rule.** A ledger under the cash in hand or bank accounts groups with a credit balance on a column's
 day is a bank overdraft, never negative money. For that column it leaves the line that reads it and is counted on

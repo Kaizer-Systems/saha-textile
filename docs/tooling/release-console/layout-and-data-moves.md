@@ -118,7 +118,7 @@ A server the layout names without a droplet is created from **Create this server
 
 ## Moving a data part
 
-The database, Redis and search move with **Move a part…**, which starts the Deploy workflow's `move` action at once or at Redis's quietest hour of the past week.
+The database, Redis and search move with **Move a part…**, which starts the Deploy workflow's `move` action at once or at Redis's quietest hour of the past week, named in India's time.
 
 - One move runs at a time, whatever its part. A Redis move waiting for its quiet hour does not start while another runs.
 - **Move a part…** greys a server that already runs the part on another version ("runs X, this branch Y").

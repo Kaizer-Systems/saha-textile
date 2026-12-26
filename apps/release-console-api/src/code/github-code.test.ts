@@ -572,8 +572,9 @@ describe('history, activity and compare', () => {
 		});
 		const asked = sent[sent.length - 1] as string;
 		expect(asked).toContain('"author":{"id":"U_1"}');
-		expect(asked).toContain('"since":"2026-11-01T00:00:00Z"');
-		expect(asked).toContain('"until":"2026-11-24T23:59:59Z"');
+		// The days are India's: from its midnight to the last second before the next.
+		expect(asked).toContain('"since":"2026-10-31T18:30:00.000Z"');
+		expect(asked).toContain('"until":"2026-11-24T18:29:59.000Z"');
 		expect(asked).toContain('"p":"a.ts"');
 		github([
 			[

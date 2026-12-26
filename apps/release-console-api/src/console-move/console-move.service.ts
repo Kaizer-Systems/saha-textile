@@ -11,19 +11,21 @@ import {
 	UnauthorizedException,
 } from '@nestjs/common';
 import {
+	MOVE_PART_BYTES,
+	consoleModeNameSchema,
+	consoleMoveBriefSchema,
+	moveCopySchema,
+	indiaClock,
+	indiaDay,
 	type ConsoleModeName,
 	type ConsoleMoveAddress,
 	type ConsoleMoveBrief,
 	type ConsoleMoveState,
 	type ConsoleMoveStatus,
-	MOVE_PART_BYTES,
 	type MoveCopy,
 	type MoveCopyFacts,
 	type MoveInDone,
 	type MoveInStarted,
-	consoleModeNameSchema,
-	consoleMoveBriefSchema,
-	moveCopySchema,
 } from '@saha-textile/release-console-contracts';
 import { z } from 'zod';
 
@@ -73,7 +75,7 @@ export const ADDRESS_TIMEOUT_MS = 5_000;
 
 /** The words the agents (and Fleet) get while this console has handed its data over. */
 export const movedOutReason = (since: string) =>
-	`This console handed its data over on ${since.slice(0, 16).replace('T', ' ')} UTC and takes no frames; the agents keep theirs for the console that brought the copy in.`;
+	`This console handed its data over on ${indiaDay(since)} ${indiaClock(since)} India time and takes no frames; the agents keep theirs for the console that brought the copy in.`;
 
 /** A stamp for file names: 20261206-093000. */
 const stamp = (at: string) => at.slice(0, 19).replace(/[-:]/g, '').replace('T', '-');

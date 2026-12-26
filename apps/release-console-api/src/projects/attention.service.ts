@@ -1,11 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import {
-	type AttentionCount,
-	type AttentionItem,
-	type OpsSwitchesView,
 	TOKEN_WARN_DAYS,
 	graceDaysLeft,
 	rotateRowsOf,
+	indiaClock,
+	type AttentionCount,
+	type AttentionItem,
+	type OpsSwitchesView,
 } from '@saha-textile/release-console-contracts';
 
 import { keyAttention, runAttention } from './attention.js';
@@ -53,7 +54,7 @@ export class AttentionService {
 					repositoryId: null,
 					kind: 'local-alert' as const,
 					title: a.title,
-					detail: `${a.detail} This Mac · since ${a.firedAt.slice(11, 16)}.`,
+					detail: `${a.detail} This Mac · since ${indiaClock(a.firedAt)}.`,
 				}))
 		);
 	}

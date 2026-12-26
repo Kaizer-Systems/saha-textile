@@ -6,6 +6,7 @@ import { BuildsFamily } from './families/shop-families';
 import { ConsoleApi } from '../data/console-api';
 import { type KitBlock, KitBlocks, type KitButton, firstCardButtons } from '../kit/blocks';
 import { usePageActions, usePageNote } from '../kit/page-action';
+import { dayTimeOf, readAt } from '../pages/format-time';
 import { Loading } from '../shared/loading';
 
 /** Every minute while open, and at once on opening (brief's refresh table). */
@@ -47,18 +48,9 @@ export class ClientsScreen {
 		refetchOnMount: 'always' as const,
 		refetchInterval: CLIENTS_REFRESH_MS,
 	}));
-	protected readonly readAt = computed(() =>
-		this.view.dataUpdatedAt()
-			? `read ${new Date(this.view.dataUpdatedAt()).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`
-			: 'reading…',
-	);
+	protected readonly readAt = computed(() => readAt(this.view.dataUpdatedAt()));
 	protected when(iso: string): string {
-		return new Date(iso).toLocaleString('en-IN', {
-			day: 'numeric',
-			month: 'short',
-			hour: '2-digit',
-			minute: '2-digit',
-		});
+		return dayTimeOf(iso);
 	}
 	private readonly again: KitButton = { t: 'Check again', primary: true, run: () => void this.view.refetch() };
 	constructor() {

@@ -3,6 +3,12 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, output, si
 import { Router } from '@angular/router';
 
 import {
+	TOOLS_ENVIRONMENT,
+	TOOLS_INFISICAL,
+	agentNameSchema,
+	secretsSourceOf,
+	indiaClock,
+	indiaWords,
 	type AgentsView,
 	type ConsoleMode,
 	type EnrolledAgent,
@@ -11,10 +17,6 @@ import {
 	type Repository,
 	type SecretsSource,
 	type ServerLink,
-	TOOLS_ENVIRONMENT,
-	TOOLS_INFISICAL,
-	agentNameSchema,
-	secretsSourceOf,
 } from '@saha-textile/release-console-contracts';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 
@@ -78,9 +80,9 @@ function envLabel(environments: { name: string; label: string }[], name: string)
 	return environments.find((e) => e.name === name)?.label ?? (name === TOOLS_ENVIRONMENT ? 'Tools' : name);
 }
 
-/** A moment's local time to the second ("10:42:07"). */
+/** India's clock at a moment, to the second ("10:42:07"). */
 function clock(iso: string): string {
-	return new Date(iso).toTimeString().slice(0, 8);
+	return indiaClock(iso, true);
 }
 
 /** The ticks and waits of the linked dialog's steps (the kit's `.step` mark, the waiting one cyan). */
@@ -720,8 +722,7 @@ export function takePinOffer(
 
 /** "7 Dec, 06:20". */
 function madeAt(iso: string): string {
-	const d = new Date(iso);
-	return `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${d.toTimeString().slice(0, 5)}`;
+	return `${indiaWords(iso, { day: 'numeric', month: 'short' })}, ${indiaClock(iso)}`;
 }
 
 /**

@@ -6,6 +6,7 @@ import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { type KitBlock, KitBlocks, type KitButton, firstCardButtons } from '../kit/blocks';
 import { usePageActions, usePageNote } from '../kit/page-action';
+import { readAt } from '../pages/format-time';
 import { Loading } from '../shared/loading';
 import { DepsFamily } from './families/deps-family';
 
@@ -58,11 +59,7 @@ export class DepsScreen {
 		const a = this.view.data();
 		return a?.state === 'ok' ? bySeverity(a.data.alerts) : [];
 	});
-	protected readonly readAt = computed(() =>
-		this.view.dataUpdatedAt()
-			? `read ${new Date(this.view.dataUpdatedAt()).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`
-			: 'reading…',
-	);
+	protected readonly readAt = computed(() => readAt(this.view.dataUpdatedAt()));
 	private readonly family = viewChild(DepsFamily);
 	private readonly again: KitButton = {
 		t: 'Check again',

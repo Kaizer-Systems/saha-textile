@@ -9,6 +9,7 @@ import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
 import { type KitBlock, KitBlocks, type KitButton } from '../kit/blocks';
 import { usePageActions } from '../kit/page-action';
+import { dayTimeOf, readAt } from '../pages/format-time';
 import { Loading } from '../shared/loading';
 
 /** "Page not found" answers are read again every 5 minutes while open (brief's refresh table). */
@@ -124,11 +125,7 @@ export class SeoScreen {
 		const r = this.result();
 		return r ? `${r.origin}${r.sitemap}` : 'every page it lists, one at a time';
 	});
-	protected readonly readAt = computed(() =>
-		this.missing.dataUpdatedAt()
-			? `read ${new Date(this.missing.dataUpdatedAt()).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`
-			: 'reading…',
-	);
+	protected readonly readAt = computed(() => readAt(this.missing.dataUpdatedAt()));
 
 	/** The stack's HTTPS port, for links to this computer's shop and admin. */
 	private readonly health = injectQuery(() => ({
@@ -143,12 +140,7 @@ export class SeoScreen {
 		return inSitemap(route, this.result());
 	}
 	protected when(iso: string): string {
-		return new Date(iso).toLocaleString('en-IN', {
-			day: 'numeric',
-			month: 'short',
-			hour: '2-digit',
-			minute: '2-digit',
-		});
+		return dayTimeOf(iso);
 	}
 
 	protected async check(): Promise<void> {

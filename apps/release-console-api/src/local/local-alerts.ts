@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import {
 	ALERT_RULES,
+	indiaClock,
 	type Alert,
 	type AlertRule,
 	type AlertRuleState,
@@ -224,7 +225,7 @@ export function findings(r: Readings): { found: Finding[]; judged: Set<AlertRule
 				subject: last.id,
 				level: 'amber',
 				title: 'The latest local run failed',
-				detail: `${last.label}${last.finishedAt ? `, ended ${last.finishedAt.slice(11, 16)}` : ''}.`,
+				detail: `${last.label}${last.finishedAt ? `, ended ${indiaClock(last.finishedAt)}` : ''}.`,
 			});
 	}
 

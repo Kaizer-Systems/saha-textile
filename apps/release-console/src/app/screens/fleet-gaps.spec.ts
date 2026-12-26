@@ -1,5 +1,13 @@
 import { TestBed } from '@angular/core/testing';
 
+import {
+	indiaClock,
+	type AgentFrame,
+	type AgentSeen,
+	type Alert,
+	type DockerSnapshot,
+	type ProductTable,
+} from '@saha-textile/release-console-contracts';
 import { describe, expect, it } from 'vitest';
 
 import { alertContainer, alertIn, lifeLines } from './fleet-alerts';
@@ -21,14 +29,6 @@ import {
 } from './fleet-source';
 import { productHex } from './product-parts';
 import { KitHex } from '../kit/hex';
-
-import type {
-	AgentFrame,
-	AgentSeen,
-	Alert,
-	DockerSnapshot,
-	ProductTable,
-} from '@saha-textile/release-console-contracts';
 
 const MIB = 1024 ** 2;
 const GIB = 1024 ** 3;
@@ -274,9 +274,7 @@ describe('Fleet’s events (D2.1) and release flags', () => {
 		expect(releaseTime('20261302-091200-4b1c9e2a')).toBeNull();
 		expect(releaseTime('staging-hotfix')).toBeNull();
 		// Its hour and minute in this computer's time, as Events' clock writes them.
-		expect(releaseTag(release)).toBe(
-			new Date('2026-12-02T09:12:00.000Z').toTimeString().slice(0, 5).replace(':', ''),
-		);
+		expect(releaseTag(release)).toBe('1442');
 		expect(releaseTag('staging-20261205-1000')).toBe('1000');
 	});
 });
@@ -326,7 +324,7 @@ describe('a server’s words from its agent (D2.3, P3, P1)', () => {
 		expect(agentsState([seen(), seen({ silent: true })], true)).toBe('live');
 		expect(agentsState([seen({ silent: true })], true)).toBe('silent');
 		expect(agentsState([seen({ lastAt: null })], true)).toBe('waiting');
-		const when = new Date(now - 300_000).toTimeString().slice(0, 5);
+		const when = indiaClock(now - 300_000);
 		expect(silentSince([seen({ lastAt: iso(600_000) }), seen({ lastAt: iso(300_000) })])).toBe(
 			`silent since ${when}`,
 		);

@@ -149,7 +149,7 @@ A product screen is one object in `apps/release-console-api/src/products`, regis
 
 A tab function receives a context with the read key, a function for the change key (asked for only by a form that changes something), the repository, the open product's `id`, the time range, the helper, the shop's operations address and the audit. A form's send answers a message and, where the vendor works on, the steps the console follows until it is finished.
 
-Vendors answer in UTC. A tab writes a time with the kit's `when` and takes a day from its `india`, which move the moment to India's time first; a day alone stays as it is.
+Vendors answer in UTC. A tab writes a time with the kit's `when` and takes a day from its `india`, which move the moment to India's time first; a day alone stays as it is. Everywhere else, in the app and in the API, a day or an hour comes from the contracts' `india-time.ts` (`indiaDay`, `indiaClock`, `indiaWords`), never from the computer's own clock. Names a machine makes (a release folder, a snapshot, an activity file) hold UTC.
 
 Reads go through the kit's cache (20 seconds per key). A form that changes something forgets the key's cached reads.
 

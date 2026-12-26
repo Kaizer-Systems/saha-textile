@@ -264,7 +264,12 @@ describe('Project settings › Connections', () => {
 		await c.save(form({ env0: 'GITHUB_TOKEN', expires: '2026-12-31' }));
 		expect(api.linkKey).toHaveBeenCalledWith(
 			'proj_1',
-			expect.objectContaining({ id: 'github-token', envNames: ['GITHUB_TOKEN'], expiresAt: expect.any(String) }),
+			expect.objectContaining({
+				id: 'github-token',
+				envNames: ['GITHUB_TOKEN'],
+				// Good through that day in India, wherever this computer is.
+				expiresAt: '2026-12-31T18:29:59.000Z',
+			}),
 			{},
 		);
 		expect(api.setSlotKeys).toHaveBeenCalledWith(

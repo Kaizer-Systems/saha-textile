@@ -103,6 +103,28 @@ describe('lists that count or sort by day', () => {
 		expect(month).not.toContain('"2027-03"');
 	});
 
+	it('count a visit at half past midnight in India in its first hour', async () => {
+		vendor([/\/deployments\?/, []]);
+		// Two visits at 00:29 there (18:59 the evening before in UTC), nine at 09:05.
+		const localRequests = () => [
+			[Date.parse('2027-03-30T18:59:00Z'), null, 0, 2],
+			[Date.parse('2027-03-30T03:35:00Z'), null, 0, 9],
+		];
+		expect(await tab('calendar', 'month', ctx({ localRequests } as unknown as Partial<ProductCtx>))).toContain(
+			'local traffic): 0:00, 9:00.',
+		);
+	});
+
+	it('writes when a container wrote a line, and says whose clock that is', async () => {
+		const helper = async (_method: string, path: string) =>
+			path.startsWith('/logs')
+				? { lines: [`${NIGHT} up`, 'plain words'] }
+				: { containers: [{ name: 'api', state: 'running' }], stats: [] };
+		const log = await tab('tail', 'scroll', ctx({ helper } as unknown as Partial<ProductCtx>));
+		expect(log).toContain('When (India)');
+		expect(log).toContain('"at":"01:30:00","line":"up"');
+	});
+
 	it('write when a file in a bucket changed', async () => {
 		vendor(
 			[

@@ -3,6 +3,7 @@ import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Router } from '@angular/router';
 
+import { indiaClock, type ConsoleMode, type Repository } from '@saha-textile/release-console-contracts';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -12,8 +13,6 @@ import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
 import { PinBoxes } from '../shared/pin-boxes';
-
-import type { ConsoleMode, Repository } from '@saha-textile/release-console-contracts';
 
 const MODE: ConsoleMode = {
 	mode: 'mac',
@@ -224,7 +223,7 @@ describe('linking a server’s agent (D2–D4, P-b, P-c)', { timeout: 20_000 }, 
 			everyMs: 2000,
 		});
 		await settle(f, () => expect(said(f)).toContain('First frame received: 1 core · 1 container.'));
-		expect(said(f)).toContain(new Date(at).toTimeString().slice(0, 8));
+		expect(said(f)).toContain(indiaClock(at, true));
 		expect(said(f)).not.toContain('which reads the key from Infisical');
 		queries.setQueryData(['agents', 'production'], {
 			agents: [{ environment: 'production', server: 'web-1', lastAt: at, frame: frame(2, 9) }],

@@ -1,5 +1,6 @@
+import { indiaDay, type DomainsView } from '@saha-textile/release-console-contracts';
+
 import type { RingCard } from './ring-cards';
-import type { DomainsView } from '@saha-textile/release-console-contracts';
 
 /**
  * The figures of the R2 pictures G-13 to G-24 (round of 7 December), worked out from what the console read: nothing
@@ -12,13 +13,13 @@ export const CERT_DAYS = 90;
 
 /** The months as the pictures write them ("Sep", not the en-GB "Sept"). */
 export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-/** "7 Dec". */
-export const dayMonth = (d: Date) => `${d.getDate()} ${MONTHS[d.getMonth()] as string}`;
-/** "28 Jan 2027". */
-export const dayMonthYear = (iso: string) => {
-	const d = new Date(iso);
-	return `${dayMonth(d)} ${d.getFullYear()}`;
+/** "7 Dec", the day in India. */
+export const dayMonth = (at: string | number) => {
+	const [, month, day] = indiaDay(at).split('-').map(Number) as [number, number, number];
+	return `${day} ${MONTHS[month - 1] as string}`;
 };
+/** "28 Jan 2027". */
+export const dayMonthYear = (iso: string) => `${dayMonth(iso)} ${indiaDay(iso).slice(0, 4)}`;
 
 /** A certificate's tone: red under a week, amber under 30 days, green otherwise. */
 export const certTone = (days: number) => (days < 7 ? 'r' : days < 30 ? 'a' : 'g');

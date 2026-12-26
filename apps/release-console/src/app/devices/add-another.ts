@@ -10,6 +10,7 @@ import {
 	viewChild,
 } from '@angular/core';
 
+import { indiaClock, type JoinStarted, type JoinView } from '@saha-textile/release-console-contracts';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { renderSVG } from 'uqr';
 
@@ -19,8 +20,6 @@ import { ConsoleApi } from '../data/console-api';
 import { KitDialog } from '../kit/dialog';
 import { Viewport } from '../kit/viewport';
 import { PIN_LENGTH, PinBoxes } from '../shared/pin-boxes';
-
-import type { JoinStarted, JoinView } from '@saha-textile/release-console-contracts';
 
 /** How often the dialog asks how far the new device is. */
 export const JOIN_POLL_MS = 2000;
@@ -36,8 +35,8 @@ export function leftWords(ms: number): string {
 	return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-/** A moment's local time to the second. */
-const clock = (iso: string) => new Date(iso).toTimeString().slice(0, 8);
+/** India's clock at a moment, to the second. */
+const clock = (iso: string) => indiaClock(iso, true);
 
 /**
  * Add another device (devices brief 2 · A-D1, A-D2; phone A-P2): a one-time link as a QR code and its short code for a

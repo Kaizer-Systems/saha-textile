@@ -81,8 +81,8 @@ describe('the copy’s database work', () => {
 				{ 'staging/a': at(9), 'staging/b': at(9), 'staging/c': at(1) },
 			),
 		).toEqual([
-			'staging/a (here 2026-12-06 10:00 UTC, in the copy 2026-12-06 09:00 UTC)',
-			'production/d (here 2026-12-06 08:00 UTC, in the copy none)',
+			'staging/a (here 2026-12-06 15:30 India time, in the copy 2026-12-06 14:30 India time)',
+			'production/d (here 2026-12-06 13:30 India time, in the copy none)',
 		]);
 		expect(newerFigures({ 'staging/a': at(10) }, {})).toEqual([{ agent: 'staging/a', here: at(10), copy: null }]);
 	});

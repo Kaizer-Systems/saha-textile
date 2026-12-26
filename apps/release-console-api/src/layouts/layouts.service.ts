@@ -641,7 +641,7 @@ export class LayoutsService implements OnModuleInit, OnModuleDestroy {
 				'layout-move-scheduled',
 				`${c.label} · ${body.part} → ${body.to} · ${g.quiet.at}`,
 			);
-			return { message: `${body.part} moves to ${body.to} at ${g.quiet.label} (UTC).`, url: null };
+			return { message: `${body.part} moves to ${body.to} at ${g.quiet.label} (India time).`, url: null };
 		}
 		await this.vendor(() =>
 			startDeploy(c.repository, c.target, c.key, c.branch, { action: 'move', part: body.part }, this.http),

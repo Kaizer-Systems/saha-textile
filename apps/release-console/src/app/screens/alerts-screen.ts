@@ -1,13 +1,12 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 
+import { indiaWords, type Alert, type AlertRule, type AlertsView } from '@saha-textile/release-console-contracts';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
 import { TROUBLE_STEPS, type Trouble } from './trouble';
 import { ConsoleApi } from '../data/console-api';
 import { type KitBlock, KitBlocks } from '../kit/blocks';
 import { Loading } from '../shared/loading';
-
-import type { Alert, AlertRule, AlertsView } from '@saha-textile/release-console-contracts';
 
 /** Each rule's icon on the Rules table. */
 export const RULE_ICONS: Record<AlertRule, string> = {
@@ -45,8 +44,7 @@ export const RULE_TROUBLE: Record<AlertRule, Trouble> = {
 	'server-kept': 'server-rotation',
 };
 
-const at = (iso: string | null) =>
-	iso ? new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+const at = (iso: string | null) => (iso ? indiaWords(iso, { dateStyle: 'medium', timeStyle: 'short' }, 'en-IN') : '—');
 const lasted = (a: Alert) => {
 	const ms = new Date(a.resolvedAt ?? Date.now()).getTime() - new Date(a.firedAt).getTime();
 	const min = Math.round(ms / 60_000);

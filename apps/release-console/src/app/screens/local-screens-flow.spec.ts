@@ -587,7 +587,7 @@ describe('Run › Live deploy (this computer)', () => {
 		expect(read(c, 'titleTone')).toBe('c');
 		expect(read(c, 'releaseLines')).toEqual(['0%', 'Local pipeline (only checks)', 'RUNNING']);
 		const log = cards(c, 'systemsBlocks')[0]?.items?.[1] as { text: string };
-		expect(log.text.split('\n')).toEqual(['10:00:01 checks started', '10:00:02 Lint', 'halfway']);
+		expect(log.text.split('\n')).toEqual(['15:30:01 checks started', '15:30:02 Lint', 'halfway']);
 		expect(read<JobLine[]>(c, 'output').map((l) => l.seq)).toEqual([1, 2]);
 		(c['raw'] as WritableSignal<boolean>).set(true);
 		expect(read<JobLine[]>(c, 'output')).toHaveLength(3);

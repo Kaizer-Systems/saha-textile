@@ -9,6 +9,7 @@ import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { type KitBlock, KitBlocks, firstCardButtons, type KitButton } from '../kit/blocks';
 import { usePageActions } from '../kit/page-action';
+import { readAt } from '../pages/format-time';
 import { Loading } from '../shared/loading';
 
 /** Once a day while open (brief 26gq3NbcbBESea6abRtsa3: billing changes about daily), and at once on opening. */
@@ -112,11 +113,7 @@ export class CostsScreen {
 		const all: Vendor[] = [r.sourceCode.vendor, ...r.edge.map((e) => e.vendor), ...r.secrets.map((x) => x.vendor)];
 		return [...new Set(all)];
 	});
-	protected readonly readAt = computed(() =>
-		this.bills.dataUpdatedAt()
-			? `read ${new Date(this.bills.dataUpdatedAt()).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`
-			: 'reading…',
-	);
+	protected readonly readAt = computed(() => readAt(this.bills.dataUpdatedAt()));
 	protected money(value: string | null): string {
 		return value === null || value === '' ? '—' : `$${value}`;
 	}

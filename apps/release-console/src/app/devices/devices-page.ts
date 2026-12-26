@@ -9,6 +9,14 @@ import {
 	viewChild,
 } from '@angular/core';
 
+import {
+	indiaClock,
+	indiaDay,
+	type CreationTicket,
+	type Device,
+	type DevicesView,
+	type PushMode,
+} from '@saha-textile/release-console-contracts';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 
 import { AddAnotherDialog } from './add-another';
@@ -22,8 +30,6 @@ import { KitDialog } from '../kit/dialog';
 import { Viewport } from '../kit/viewport';
 import { PageHead } from '../pages/page-head';
 import { PIN_LENGTH, PinBoxes } from '../shared/pin-boxes';
-
-import type { CreationTicket, Device, DevicesView, PushMode } from '@saha-textile/release-console-contracts';
 
 /** D2.8's Push column: ON · ALL, CRITICAL ONLY, or OFF, in green, amber or grey. */
 export function pushWords(d: Pick<Device, 'push'>): { t: string; tone: Tone } {
@@ -49,19 +55,8 @@ export function pushModeText(mode: PushMode, name: string, another: boolean): st
 /** D2.8's Last used: "10:00 · acknowledged A-1042", "yesterday", "2 days ago", or — when never. */
 export function lastUsed(d: Pick<Device, 'lastUsedAt' | 'lastWhat'>, now = Date.now()): string {
 	if (!d.lastUsedAt) return '—';
-	const at = new Date(d.lastUsedAt);
-	const today = new Date(now);
-	const days = Math.round(
-		(new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() -
-			new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime()) /
-			86_400_000,
-	);
-	const when =
-		days <= 0
-			? at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })
-			: days === 1
-				? 'yesterday'
-				: `${days} days ago`;
+	const days = (Date.parse(indiaDay(now)) - Date.parse(indiaDay(d.lastUsedAt))) / 86_400_000;
+	const when = days <= 0 ? indiaClock(d.lastUsedAt) : days === 1 ? 'yesterday' : `${days} days ago`;
 	return d.lastWhat ? `${when} · ${d.lastWhat}` : when;
 }
 

@@ -6,7 +6,12 @@ import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
 
 import { BadRequestException } from '@nestjs/common';
-import { type ConsoleModeName, consoleModeNameSchema } from '@saha-textile/release-console-contracts';
+import {
+	consoleModeNameSchema,
+	indiaClock,
+	indiaDay,
+	type ConsoleModeName,
+} from '@saha-textile/release-console-contracts';
 
 import { keepPeople, ownPeople, withoutSecrets } from './move-people.js';
 
@@ -183,11 +188,11 @@ export function newerFigures(here: Record<string, string | null>, copy: Record<s
 	});
 }
 
-/** The same, in words: `staging/a (here 2026-12-06 10:00 UTC, in the copy 2026-12-06 09:00 UTC)`. */
+/** The same, in words: `staging/a (here 2026-12-06 15:30 India time, in the copy 2026-12-06 14:30 India time)`. */
 export function newerHere(here: Record<string, string | null>, copy: Record<string, string | null>): string[] {
-	const utc = (at: string) => `${at.slice(0, 16).replace('T', ' ')} UTC`;
+	const when = (at: string) => `${indiaDay(at)} ${indiaClock(at)} India time`;
 	return newerFigures(here, copy).map(
-		(n) => `${n.agent} (here ${utc(n.here)}, in the copy ${n.copy === null ? 'none' : utc(n.copy)})`,
+		(n) => `${n.agent} (here ${when(n.here)}, in the copy ${n.copy === null ? 'none' : when(n.copy)})`,
 	);
 }
 

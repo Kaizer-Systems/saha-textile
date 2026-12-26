@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 
+import { indiaWords } from '@saha-textile/release-console-contracts';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
 import { formatBytes } from './format';
@@ -47,9 +48,7 @@ export class ServicesScreen {
 	protected readonly unhealthy = computed(() => this.rows().filter((s) => s.health === 'unhealthy').length);
 	protected readonly readAt = computed(() => {
 		const at = this.services.data()?.readAt;
-		return at
-			? new Date(at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-			: '—';
+		return at ? indiaWords(at, { hour: '2-digit', minute: '2-digit', second: '2-digit' }, 'en-IN') : '—';
 	});
 	/** The repository's manifest, from the open environment's branch. */
 	protected readonly branch = computed(

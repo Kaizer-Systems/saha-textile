@@ -6,9 +6,10 @@
 import {
 	DEPLOY_WORKFLOW,
 	RELEASE_TAG,
-	type ServerTarget,
 	deployFailureOf,
 	releaseTagTime,
+	indiaClock,
+	type ServerTarget,
 } from '@saha-textile/release-console-contracts';
 
 import type { Follow, ProductCtx, ProductScreen } from './kit.js';
@@ -1240,7 +1241,7 @@ export const calendarScreen: ProductScreen = {
 			const hours = new Array<number>(24).fill(0);
 			for (const [t, , , n] of ctx.localRequests(7 * 24 * 60)) {
 				// An hour of the day, 0–23: always one of the 24 slots.
-				const h = (new Date(t).getUTCHours() + 5) % 24;
+				const h = Number(indiaClock(t).slice(0, 2));
 				hours[h] = (hours[h] as number) + n;
 			}
 			const quiet = hours

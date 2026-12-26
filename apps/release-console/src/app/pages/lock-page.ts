@@ -14,6 +14,12 @@ import {
 } from '@angular/core';
 import { Router } from '@angular/router';
 
+import {
+	indiaWords,
+	type RequestTicket,
+	type SignInView,
+	type UnlockAnswer,
+} from '@saha-textile/release-console-contracts';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
 import { when } from './format-time';
@@ -31,7 +37,6 @@ import { PIN_LENGTH, PinBoxes, SHAKE } from '../shared/pin-boxes';
 import { VersionBanner } from '../shared/version-banner';
 
 import type { NamelessSession } from '../data/session';
-import type { RequestTicket, SignInView, UnlockAnswer } from '@saha-textile/release-console-contracts';
 
 const LENGTH = PIN_LENGTH;
 
@@ -539,9 +544,10 @@ export class LockPage {
 	protected readonly lockedUntil = computed(() => {
 		const until = this.lock()?.lockedUntil;
 		return until
-			? new Date(until)
-					.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })
-					.replace(/\s/g, String.fromCharCode(160))
+			? indiaWords(until, { hour: 'numeric', minute: '2-digit' }, 'en-IN').replace(
+					/\s/g,
+					String.fromCharCode(160),
+				)
 			: null;
 	});
 	protected readonly tries = computed(() => {

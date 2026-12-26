@@ -11,7 +11,7 @@ function bannerOf(newer: string | null, typed = false, hidden = false) {
 	const watch = {
 		newer: signal(newer),
 		hidden: signal(hidden),
-		loadedAt: new Date(2026, 10, 24, 15, 44).toISOString(),
+		loadedAt: new Date('2026-11-24T15:44:00+05:30').toISOString(),
 		typedNotSent: vi.fn(() => typed),
 		reload: vi.fn(),
 	};
@@ -26,11 +26,13 @@ function bannerOf(newer: string | null, typed = false, hidden = false) {
 describe('the newer-version banner', () => {
 	it('shows nothing while this tab runs the newest console, or after Not yet', () => {
 		expect(bannerOf(null).el.textContent?.trim()).toBe('');
-		expect(bannerOf(new Date(2026, 10, 24, 15, 46).toISOString(), false, true).el.textContent?.trim()).toBe('');
+		expect(bannerOf(new Date('2026-11-24T15:46:00+05:30').toISOString(), false, true).el.textContent?.trim()).toBe(
+			'',
+		);
 	});
 
 	it('says when the newer console started and reloads on Reload', () => {
-		const { el, watch, buttons } = bannerOf(new Date(2026, 10, 24, 15, 46).toISOString());
+		const { el, watch, buttons } = bannerOf(new Date('2026-11-24T15:46:00+05:30').toISOString());
 		// The kit's banner card: the info icon, no warning edge.
 		expect(el.querySelector('.card .ic')).not.toBeNull();
 		expect((el.querySelector('.card') as HTMLElement).style.borderColor).toBe('');
@@ -47,7 +49,7 @@ describe('the newer-version banner', () => {
 	});
 
 	it('turns amber while something typed is not sent, with Not yet and Reload and lose it', () => {
-		const { el, watch, buttons, fixture } = bannerOf(new Date(2026, 10, 24, 15, 46).toISOString(), true);
+		const { el, watch, buttons, fixture } = bannerOf(new Date('2026-11-24T15:46:00+05:30').toISOString(), true);
 		// The kit's amber banner: the warning icon and the amber edge.
 		expect(el.querySelector('.card .ic.a')).not.toBeNull();
 		expect((el.querySelector('.card') as HTMLElement).style.borderColor).not.toBe('');
@@ -62,6 +64,6 @@ describe('the newer-version banner', () => {
 	});
 
 	it('says a time of day as hours and minutes', () => {
-		expect(clock(new Date(2026, 10, 24, 9, 5).toISOString())).toBe('09:05');
+		expect(clock(new Date('2026-11-24T09:05:00+05:30').toISOString())).toBe('09:05');
 	});
 });

@@ -3,6 +3,7 @@ import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 
+import { indiaClock, type AgentSeen } from '@saha-textile/release-console-contracts';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { BehaviorSubject } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -14,8 +15,6 @@ import { AgentStream } from '../data/agent-stream';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
-
-import type { AgentSeen } from '@saha-textile/release-console-contracts';
 
 /**
  * Fleet on an environment that runs on several servers (D2.1's web-1, app-1, db-1; D2.2; P1), and what
@@ -334,7 +333,7 @@ describe('Fleet’s Servers card while agents are not linked or not sending (D1,
 			'RAM 90% · disk 25% · CPU 15% · up 0 min',
 			'Linked: waiting for its next frame.',
 			'Linked: waiting for its first frame.',
-			`Silent since ${new Date(iso(600_000)).toTimeString().slice(0, 8)}.`,
+			`Silent since ${indiaClock(iso(600_000), true)}.`,
 		]);
 		expect(said(f)).toContain('It starts with Production’s next deploy, which reads the key from Infisical.');
 		expect(el(f).querySelector('.xp .xlog')).toBeNull();
@@ -467,7 +466,7 @@ describe('Run › Servers › Live map on several servers (D2.2, P2)', { timeout
 
 // Each test draws a whole screen: a busy machine needs more than Vitest's 5 s.
 describe('a linked agent gone silent, the live pill and release flags (P1, D2.1, D2.2)', { timeout: 20_000 }, () => {
-	const since = new Date(now - 600_000).toTimeString().slice(0, 5);
+	const since = indiaClock(now - 600_000);
 
 	it('says a silent server’s figures, orb, map and pill are its last reading', async () => {
 		api = makeApi([agent('app-1', frame('app-1', 50, ['api-1']), { silent: true, lastAt: iso(600_000) })]);
@@ -529,7 +528,7 @@ describe('a linked agent gone silent, the live pill and release flags (P1, D2.1,
 		const made = new Date(now - 2000);
 		const stamp = made.toISOString().replace(/[-:]/g, '').slice(0, 15).replace('T', '-');
 		const release = `${stamp}-4b1c9e2a`;
-		const flag = `release ${made.toTimeString().slice(0, 5).replace(':', '')}`;
+		const flag = `release ${indiaClock(made).replace(':', '')}`;
 		const f1 = frame('app-1', 50, ['api-1']);
 		// Its containers started again a day later than it went live (a reboot): the flag stays at the release.
 		f1.containers = f1.containers.map((c) => ({ ...c, release, startedAt: iso(0) }));
@@ -560,7 +559,7 @@ describe('a linked agent gone silent, the live pill and release flags (P1, D2.1,
 			{ kind: 'pipeline', label: 'Release', status: 'running', startedAt: iso(500), finishedAt: null },
 		] as never);
 		const f = draw(FleetScreen, false, {}, [LOCAL], 'local');
-		const hhmm = new Date(now - 2000).toTimeString().slice(0, 5).replace(':', '');
+		const hhmm = indiaClock(now - 2000).replace(':', '');
 		await settle(f, () =>
 			expect(el(f).querySelector('.xrow.c2:last-child rc-k-area')?.innerHTML).toContain(`release ${hhmm}`),
 		);

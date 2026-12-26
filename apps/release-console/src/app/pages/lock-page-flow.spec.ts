@@ -272,8 +272,11 @@ describe('the sign-in’s second step: the PIN or password', () => {
 	});
 
 	it('shows the lock of that account after five, and its PIN again when the 15 minutes are over', async () => {
-		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: new Date(2026, 11, 25, 20, 40) });
-		const lockedUntil = new Date(2026, 11, 25, 20, 55).toISOString();
+		vi.useFakeTimers({
+			toFake: ['setTimeout', 'clearTimeout', 'Date'],
+			now: new Date('2026-12-25T20:40:00+05:30'),
+		});
+		const lockedUntil = new Date('2026-12-25T20:55:00+05:30').toISOString();
 		const refusal = new ApiError('Locked after too many wrong tries.', 401);
 		const t = await make({ api: { unlock: vi.fn(async () => Promise.reject(refusal)) } });
 		const drawn = async (words: string) => {

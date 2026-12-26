@@ -120,12 +120,12 @@ describe('a server’s own rules', () => {
 				subject: 'staging/app-1',
 				level: 'amber',
 				title: 'app-1’s clock is 613 ms fast',
-				detail: 'chrony’s offset at 09:59 UTC, stratum 3, normal. Alert past 500 ms either way.',
+				detail: 'chrony’s offset at 15:29 India time, stratum 3, normal. Alert past 500 ms either way.',
 			},
 		]);
 		expect(frameFindings(clock(1800, { stratum: null, leap: null }), mem, T0)[0]).toMatchObject({
 			title: 'app-1’s clock is 1,800 ms slow',
-			detail: 'chrony’s offset at 09:59 UTC. Alert past 500 ms either way.',
+			detail: 'chrony’s offset at 15:29 India time. Alert past 500 ms either way.',
 		});
 		expect(frameFindings(clock(500), mem, T0)).toEqual([]);
 		expect(frameFindings(clock(-500), mem, T0)).toEqual([]);
@@ -255,7 +255,7 @@ describe('a server’s own rules', () => {
 			subject: 'staging/app-1',
 			level: 'amber',
 			title: 'app-1’s agent is silent',
-			detail: expect.stringContaining('10:00 UTC'),
+			detail: expect.stringContaining('since 15:30 India time'),
 		});
 	});
 

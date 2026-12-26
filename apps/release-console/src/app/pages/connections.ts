@@ -11,16 +11,17 @@ import {
 
 import {
 	KEY_KINDS,
-	type KeyKind,
-	type KeyRef,
-	type Project,
-	type SlotKeys,
-	type Vendor,
 	SECRETS_HOSTING,
 	VENDOR_NAMES,
 	CONSOLE_KEYS_FOLDER,
 	envNameSchema,
 	vendorScreens,
+	indiaDayEnd,
+	type KeyKind,
+	type KeyRef,
+	type Project,
+	type SlotKeys,
+	type Vendor,
 } from '@saha-textile/release-console-contracts';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 
@@ -708,7 +709,7 @@ export class Connections {
 					kind,
 					label: KEY_KINDS[kind].label,
 					envNames: KEY_KINDS[kind].stored ? envNames : [],
-					expiresAt: expires ? new Date(`${expires}T23:59:59`).toISOString() : null,
+					expiresAt: expires ? indiaDayEnd(expires) : null,
 					note: '',
 					target,
 				},

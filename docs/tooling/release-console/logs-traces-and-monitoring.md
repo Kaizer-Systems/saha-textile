@@ -75,7 +75,7 @@ Both draw each core's busy share as bars, red from 85% and amber from 60%, besid
 
 ## Live logs
 
-**Run › Logs and traffic › Live logs** merges several containers into one stream, each in its own colour, oldest first by their own time.
+**Run › Logs and traffic › Live logs** merges several containers into one stream, each in its own colour, oldest first by their own time, which it shows in India's time. Docker stamps UTC, and a time inside a line's own words stays as the app wrote it.
 
 - **The title row** counts errors, warnings and info lines over the last hour (pressing one shows or hides that level), finds a request id, words or `/a regex/`, and pauses with the count of lines that arrived meanwhile.
 - **Lines per minute** over the hour, with errors in red.

@@ -26,7 +26,7 @@ import {
 	minute,
 	reachOf,
 	sidesOf,
-	stampUtc,
+	stamp,
 	versionWords,
 } from './move-words';
 import { ConsoleApi } from '../data/console-api';
@@ -421,7 +421,7 @@ export class MoveOutDialog implements OnInit, OnDestroy {
 							style="font-size: 12.5px; gap: 8px 16px"
 						>
 							<dt>Made by</dt>
-							<dd>{{ madeBy() }} · {{ stampUtc(f.madeAt) }}</dd>
+							<dd>{{ madeBy() }} · {{ stamp(f.madeAt) }} India time</dd>
 							<dt>Holds</dt>
 							<dd>{{ holds(f.tables) }}</dd>
 							<dt>Same version</dt>
@@ -488,7 +488,7 @@ export class BringInDialog implements OnDestroy {
 	readonly closed = output<void>();
 	readonly undo = output<void>();
 	protected readonly waitMark = WAIT_MARK;
-	protected readonly stampUtc = stampUtc;
+	protected readonly stamp = stamp;
 	protected readonly minute = minute;
 	protected readonly holds = holdsWords;
 	protected readonly version = versionWords;

@@ -1,4 +1,4 @@
-import { type AgentFrame, type AlertRule, CLOCK_ALERT_MS } from '@saha-textile/release-console-contracts';
+import { CLOCK_ALERT_MS, indiaClock, type AgentFrame, type AlertRule } from '@saha-textile/release-console-contracts';
 import { isScalerTimeFresh } from '@saha-textile/release-console-contracts/scaler';
 
 import type { Finding } from '../local/local-alerts.js';
@@ -68,7 +68,7 @@ export function frameFindings(frame: AgentFrame, mem: RuleMemory, now: number): 
 			subject: where,
 			level: 'amber',
 			title: `${frame.server}’s clock is ${Math.round(Math.abs(offset)).toLocaleString('en-IN')} ms ${offset > 0 ? 'slow' : 'fast'}`,
-			detail: `chrony’s offset at ${clock.at.slice(11, 16)} UTC${clock.stratum === null ? '' : `, stratum ${clock.stratum}`}${clock.leap ? `, ${clock.leap.toLowerCase()}` : ''}. Alert past ${CLOCK_ALERT_MS} ms either way.`,
+			detail: `chrony’s offset at ${indiaClock(clock.at)} India time${clock.stratum === null ? '' : `, stratum ${clock.stratum}`}${clock.leap ? `, ${clock.leap.toLowerCase()}` : ''}. Alert past ${CLOCK_ALERT_MS} ms either way.`,
 		});
 	}
 	for (const c of frame.containers) {
@@ -162,7 +162,7 @@ export function silentFinding(environment: string, server: string, lastAt: strin
 		// A warning, as brief D1 and D2.8 list it ("agent silent over 2 min").
 		level: 'amber',
 		title: `${server}’s agent is silent`,
-		detail: `No figures since ${lastAt.slice(11, 16)} UTC: the server, its agent or the way out to the console is down.`,
+		detail: `No figures since ${indiaClock(lastAt)} India time: the server, its agent or the way out to the console is down.`,
 	};
 }
 

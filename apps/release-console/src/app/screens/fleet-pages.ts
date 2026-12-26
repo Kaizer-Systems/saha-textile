@@ -1,13 +1,15 @@
+import {
+	indiaClock,
+	type DockerDisk,
+	type DockerSnapshot,
+	type MacSnapshot,
+	type Series,
+	type TracesList,
+} from '@saha-textile/release-console-contracts';
+
 import type { Served } from './agent-figures';
 import type { AreaSeries } from '../kit/area';
 import type { DonutPart } from '../kit/donut';
-import type {
-	DockerDisk,
-	DockerSnapshot,
-	MacSnapshot,
-	Series,
-	TracesList,
-} from '@saha-textile/release-console-contracts';
 
 /**
  * The figures of Fleet's Server, Container and Live map pages (Servers Anywhere brief D2.2–D2.4,
@@ -96,9 +98,9 @@ export function upFor(iso: string | null | undefined, now: number): string {
 	const h = Math.round(min / 60);
 	return h < 48 ? `${h} h` : `${Math.round(h / 24)} d`;
 }
-/** A moment's local time, to the second ("10:02:14"). */
+/** India's clock at a moment, to the second ("10:02:14"). */
 export function clockSeconds(iso: string): string {
-	return new Date(iso).toTimeString().slice(0, 8);
+	return indiaClock(iso, true);
 }
 
 /** A history line's values, or nothing when it was not read. */

@@ -11,6 +11,7 @@ import {
 	Injector,
 	input,
 	model,
+	type OnInit,
 	signal,
 	untracked,
 	viewChild,
@@ -154,7 +155,7 @@ const EVERY_MINUTE = HOURS.flatMap(minutesOf);
 		{ provide: NG_VALIDATORS, useExisting: forwardRef(() => DateBox), multi: true },
 	],
 })
-export class DateBox implements ControlValueAccessor, Validator {
+export class DateBox implements ControlValueAccessor, OnInit, Validator {
 	private readonly gateway = inject(DateRulesGateway);
 	private readonly transloco = inject(TranslocoService);
 	private readonly injector = inject(Injector);
@@ -184,6 +185,8 @@ export class DateBox implements ControlValueAccessor, Validator {
 	readonly label = input('');
 	readonly required = input(false);
 	readonly disabled = input(false);
+	/** The API refused this very day and the form says why beside it: the box is marked, as the form's other boxes are. */
+	readonly refused = input(false);
 	/** A new entry's box starts on the day its calendar opens on: India's today by the API's clock, or the day that fits. */
 	readonly filled = input(false);
 	readonly notes = input<(value: string) => DateRowNote | null>(() => null);
@@ -212,6 +215,8 @@ export class DateBox implements ControlValueAccessor, Validator {
 	/** Opened from the keyboard: it goes into the calendar, and again to the day the answer opens on. */
 	private entering = false;
 	private wasFilled = false;
+	/** Its inputs are set. */
+	private readonly placed = signal(false);
 	private timer: ReturnType<typeof setTimeout> | undefined;
 
 	private readonly words = toSignal(this.transloco.selectTranslation());
@@ -298,8 +303,11 @@ export class DateBox implements ControlValueAccessor, Validator {
 		const problem = this.problemOf(this.value());
 		return problem ? problemText(this.field(), problem, this.today(), this.say) : '';
 	});
-	/** For a form without Angular's own controls: the day can't be used, so the form must not be sent. */
-	readonly invalid = computed(() => !!this.refusal());
+	/**
+	 * For a form without Angular's own controls: the day can't be used, so the form must not be sent. A button drawn above
+	 * the box asks before the box has been told which date it is; nothing is judged until then.
+	 */
+	readonly invalid = computed(() => this.placed() && !!this.refusal());
 	/** Under the box: what follows from the day, when it isn't refused. */
 	protected readonly consequence = computed(() => {
 		const sent = this.sent(this.value());
@@ -467,6 +475,10 @@ export class DateBox implements ControlValueAccessor, Validator {
 			if (this.invalid() !== this.judged) untracked(() => this.checkAgain());
 		});
 		inject(DestroyRef).onDestroy(() => clearTimeout(this.timer));
+	}
+
+	ngOnInit(): void {
+		this.placed.set(true);
 	}
 
 	/* ------------------------------------------------------------ reading the limits */

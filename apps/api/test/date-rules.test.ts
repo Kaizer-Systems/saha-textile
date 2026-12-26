@@ -731,6 +731,7 @@ describe('the days of the books, as their calendars ask for them', () => {
 		'expense_claim.create',
 		'order.payment',
 		'purchase.create',
+		'purchase.index',
 		'purchase.payment',
 		'purchase_order.create',
 		'purchase_return.settle',

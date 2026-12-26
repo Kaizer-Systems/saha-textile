@@ -7,7 +7,7 @@ import { provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
-import { of } from 'rxjs';
+import { NEVER, type Observable, of } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { GST_KEYS, GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
@@ -19,7 +19,7 @@ import routes from '../edocs.routes';
 import { GstByMonthPage, financialYearMonths } from './gst-by-month-page';
 import { GST_REPORTS } from './gst-reports-page';
 
-import type { GstMonthQuery, GstMonthRow, GstYear } from '@saha-textile/contracts';
+import type { GstMonthQuery, GstMonthRow, GstYear, GstYears } from '@saha-textile/contracts';
 
 /**
  * Accounts › GST › Input and output tax by month (brief 26 B11): for one GSTIN and a range of months, each month's
@@ -57,14 +57,26 @@ afterEach(() => {
 });
 
 async function byMonth(
-	options: { registrations?: unknown[]; rows?: GstMonthRow[]; first?: string; last?: string; year?: GstYear } = {},
+	options: {
+		registrations?: unknown[];
+		rows?: GstMonthRow[];
+		first?: string;
+		last?: string;
+		year?: GstYear;
+		unread?: true;
+	} = {},
 ) {
 	TestBed.resetTestingModule();
 	const gateway = {
 		byMonth: vi.fn((_query: GstMonthQuery) => of(options.rows ?? ROWS)),
 		// GST's financial year today falls in, as the API reads it from the rule data (28 November 2026 unless given).
-		years: vi.fn(() =>
-			of({ current: options.year ?? { label: '2026-27', from: '2026-04-01', to: '2027-03-31' }, past: [] }),
+		years: vi.fn((): Observable<GstYears> =>
+			options.unread
+				? NEVER
+				: of({
+						current: options.year ?? { label: '2026-27', from: '2026-04-01', to: '2027-03-31' },
+						past: [],
+					}),
 		),
 	};
 	TestBed.configureTestingModule({
@@ -130,6 +142,12 @@ describe('the financial year’s months (B11)', () => {
 });
 
 describe('Input and output tax by month (B11)', () => {
+	it('names no month and reads nothing before the API has said which financial year runs', async () => {
+		const { page, gateway } = await byMonth({ unread: true });
+		expect([page.from(), page.to(), page.registrationId()]).toEqual(['', '', 'reg_wb']);
+		expect(gateway.byMonth).not.toHaveBeenCalled();
+	});
+
 	it('opens on this financial year’s months so far and the first GSTIN in use, and reads them', async () => {
 		const { page, gateway, el } = await byMonth();
 		expect([page.from(), page.to(), page.registrationId()]).toEqual(['2026-04', '2026-11', 'reg_wb']);

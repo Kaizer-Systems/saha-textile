@@ -11,8 +11,8 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { CashGateway } from '@core/cash/cash.gateway';
 import { shippedWords } from '@core/accounts/shipped-words.testing';
+import { CashGateway } from '@core/cash/cash.gateway';
 import { dayRules } from '@core/date-rules/day-rules.testing';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';

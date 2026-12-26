@@ -16,6 +16,7 @@ const open = async (
 	offers: (today: string) => OpeningRange | null = (today) => ({ from: '2026-04-01', to: today }),
 	provider: object = dayLimits('2026-12-26', limits).provider,
 ) => {
+	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
@@ -42,7 +43,6 @@ describe('the days a report opens on', () => {
 		expect((await open({ first })).now()).toEqual(['2026-06-30', '2026-12-26']);
 		const year = () => ({ from: '2026-04-01', to: '2027-03-31' });
 		expect((await open({ first: null }, year)).now()).toEqual(['2026-04-01', '2026-12-26']);
-		TestBed.resetTestingModule();
 		expect((await open({ last: null }, year)).now()).toEqual(['2026-04-01', '2027-03-31']);
 	});
 

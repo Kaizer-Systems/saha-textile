@@ -73,7 +73,7 @@ describe('the days a report on the books covers', () => {
 	it('goes back to an older entry that still stands', async () => {
 		expect(await refusedDay(caroStock(viewed(['2026-05-02']))('2026-05-02', '2026-12-26'))).toMatch(/was read$/);
 		expect(await refusedDay(caroStock(viewed(['2026-05-02']))('2026-05-01', '2026-12-26'))).toMatchObject({
-			code: 'date_before_books',
+			code: 'date_nothing_older',
 			first: '2026-05-02',
 		});
 	});
@@ -119,7 +119,6 @@ describe('the days of a purchase list and of the stock movements', () => {
 			path: 'to',
 			field: 'purchaseDifference.billedOn',
 			sent: '2026-12-27',
-			first: null,
 			last: '2026-12-26',
 		});
 		expect(await ask('2026-12-02', '2026-12-01')).toMatchObject({ code: 'date_before_start', path: 'to' });

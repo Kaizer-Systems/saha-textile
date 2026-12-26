@@ -323,7 +323,7 @@ export class LedgerController {
 		@Body(new ZodValidationPipe(PeriodLockWrite)) body: PeriodLockWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.ledger.lockPeriods(body, principal);
+		return this.ledger.lockByHand(body, principal);
 	}
 }
 

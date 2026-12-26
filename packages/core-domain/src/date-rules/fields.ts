@@ -303,6 +303,8 @@ const BOOKS_FIELDS = {
 	'gstOpening.lastPeriod': { meaning: 'period', grain: 'month', floor: null },
 	// A bill of before the books whose goods came after them stands in an earlier month's 2B, so the books set no first.
 	'gstr2b.month': { meaning: 'period', grain: 'month', floor: null },
+	// The running month still takes sales, so only one that is over is closed or locked.
+	'bookPeriod.month': { meaning: 'period', grain: 'month' },
 	'yearClose.finalisedOn': {
 		meaning: 'event',
 		grain: 'day',

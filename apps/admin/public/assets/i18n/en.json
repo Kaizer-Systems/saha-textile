@@ -19704,6 +19704,7 @@
 	"date_field_gstFiling_filedOn": "Filed on",
 	"date_field_gstOpening_lastPeriod": "Last month filed",
 	"date_field_gstr2b_month": "Month",
+	"date_field_bookPeriod_month": "Month",
 	"date_field_yearClose_finalisedOn": "Approved or filed on",
 	"date_field_govCorrection_month": "Month",
 	"date_field_govCorrection_orderDate": "Order date",

@@ -148,22 +148,24 @@
 		></button>
 	</div>
 	<div class="modal-body">
-		<label
-			class="form-label-title"
-			for="lock_month"
-		>
-			{{ 'accounts_month' | transloco }}
-		</label>
-		<select
-			class="form-select mb-3"
-			id="lock_month"
-			[ngModel]="lockMonth()"
-			(ngModelChange)="lockMonth.set($event)"
-		>
-			@for (m of months(); track m) {
-			<option [value]="m">{{ monthWords(m) }}</option>
-			}
-		</select>
+		<div class="mb-3">
+			<label
+				class="form-label-title"
+				for="lock_month"
+			>
+				{{ 'accounts_month' | transloco }}
+			</label>
+			<!-- A month that is shut is opened again whatever month it is. -->
+			<app-date-box
+				boxId="lock_month"
+				field="bookPeriod.month"
+				[required]="true"
+				[filled]="true"
+				[saved]="lockState() === 'open' ? lockMonth() : null"
+				[(value)]="lockMonth"
+				#lockedMonth
+			/>
+		</div>
 		<b class="d-block mb-1">{{ 'accounts_parts' | transloco }}</b>
 		<label class="form-check d-block">
 			<input
@@ -269,8 +271,14 @@
 			type="button"
 			class="btn btn-theme"
 			id="lock_confirm"
-			[disabled]="busy() || reason().trim().length < 5 || (!everything() && !chosen().size)"
-			(click)="lock()"
+			[disabled]="
+				busy() ||
+				reason().trim().length < 5 ||
+				(!everything() && !chosen().size) ||
+				!lockMonth() ||
+				lockedMonth.invalid()
+			"
+			(click)="lockedMonth.invalid() || lock()"
 		>
 			{{ (lockState() === 'open' ? 'accounts_reopen' : 'accounts_lock') | transloco }}
 		</button>

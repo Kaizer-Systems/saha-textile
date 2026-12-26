@@ -736,6 +736,7 @@ describe('the days of the books, as their calendars ask for them', () => {
 			'gstOpening.lastPeriod',
 			'gstr2b.month',
 			'govCorrection.month',
+			'bookPeriod.month',
 			'depreciation.month',
 		];
 		const running = ['selfInvoice.forMonth', 'feeInvoiceList.month', 'stockReport.month', 'tdsChallan.month'];

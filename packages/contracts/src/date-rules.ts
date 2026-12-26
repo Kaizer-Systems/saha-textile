@@ -241,6 +241,7 @@ export const BOOKS_DATE_FIELDS = [
 	'gstFiling.filedOn',
 	'gstOpening.lastPeriod',
 	'gstr2b.month',
+	'bookPeriod.month',
 	'yearClose.finalisedOn',
 	'govCorrection.month',
 	'govCorrection.orderDate',

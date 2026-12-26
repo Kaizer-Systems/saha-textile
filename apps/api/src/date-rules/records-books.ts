@@ -326,6 +326,7 @@ export class BooksDateRecords {
 			'gstFiling.filedOn': plain('accounts.lock'),
 			'gstOpening.lastPeriod': plain('accounts.edit'),
 			'gstr2b.month': plain('accounts.index'),
+			'bookPeriod.month': plain('accounts.lock'),
 			'yearClose.finalisedOn': plain('accounts.lock'),
 			// The period, the order and the appeal stand in the same form, or on the page it opens from.
 			'govCorrection.month': plain('accounts.post'),

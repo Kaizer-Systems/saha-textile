@@ -102,7 +102,7 @@ describe.each(DATES)('papers made at %s say %s', (at, printed) => {
 			lines: [],
 		};
 		const buyer = { name: 'Ananya Das', address: '', gstin: null };
-		const data = returnNoteData(entry as never, { buyer } as never, seller);
+		const data = returnNoteData(entry as never, { buyer, lines: [] } as never, seller);
 		expect([data.date, data.values['date']]).toEqual([printed, printed]);
 	});
 

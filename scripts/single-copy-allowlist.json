@@ -1428,6 +1428,16 @@
 		},
 		{
 			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",
+			"line": 133,
+			"rule": "timer",
+			"symbol": "ChromiumDocumentRenderer.inTime",
+			"text": "timer = setTimeout(() => refuse(new DocumentRenderError('document_too_slow')), this.config.timeoutMs);",
+			"fix": "F-LEASE",
+			"reason": "time limit of one print, cleared when it ends",
+			"acceptedBy": "proposed 26 Dec 2026, waiting for the lead’s yes"
+		},
+		{
+			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",
 			"line": 94,
 			"rule": "timer",
 			"symbol": "ChromiumDocumentRenderer.release",

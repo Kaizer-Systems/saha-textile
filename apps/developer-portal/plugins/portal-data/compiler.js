@@ -24,8 +24,8 @@ const VALID_SCHEMA_COLLECTION_STATES = new Set(['existing', 'planned']);
 const VALID_SCHEMA_TARGET_ACTIONS = new Set(['refactor', 'add']);
 const VALID_COMMAND_TARGET_SOURCES = new Set(['journey-pages', 'decision-gates', 'document-status']);
 const SCHEMA_NEBULA_ROUTE = '/database/schema-nebula';
-const SCHEMA_NEBULA_NODE_COUNT = 235;
-const SCHEMA_NEBULA_EXISTING_MODEL_COUNT = 219;
+const SCHEMA_NEBULA_NODE_COUNT = 236;
+const SCHEMA_NEBULA_EXISTING_MODEL_COUNT = 220;
 const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['govCorrections', 'gov-corrections.model.ts'],
 	['categoryPlacements', 'catalog-structure.model.ts'],
@@ -122,6 +122,7 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['termsAcceptances', 'marketing-consent.model.ts'],
 	['heldOfferSms', 'held-offer-sms.model.ts'],
 	['auditLogs', 'governance.model.ts'],
+	['keyedLateMarks', 'governance.model.ts'],
 	['notificationChannelSettings', 'governance.model.ts'],
 	['notificationTemplates', 'governance.model.ts'],
 	['messageOutbox', 'governance.model.ts'],

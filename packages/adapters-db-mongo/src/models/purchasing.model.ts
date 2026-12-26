@@ -385,6 +385,8 @@ const OpeningStockSchema = new Schema<AggregateDoc>(
 		number: { type: String, required: true },
 		postedAt: { type: String, required: true },
 		requestKey: { type: String, required: true },
+		// Declared so a filter on it is kept (strict queries drop undeclared paths).
+		on: { type: String, default: null },
 	},
 	{ ...loose, collection: COLLECTION_NAMES.OpeningStock },
 );

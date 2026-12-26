@@ -620,7 +620,7 @@ export class GstReturnsService {
 		);
 		if (fromBills.claimed && months.some((one) => !one.twoBImported)) throw refuse('gst_filed_2b_first');
 		const { credit, waiting } = quarterCredit(months);
-		const differs = creditNotAsFiled(fromBills.net, credit);
+		const differs = creditNotAsFiled(fromBills.net, credit, filed.reversedForGood);
 		return {
 			credit,
 			waiting: differs

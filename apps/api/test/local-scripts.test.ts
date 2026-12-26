@@ -35,6 +35,7 @@ interface Harness {
 	failStep?: string;
 	/** The release lease: held by another runner when `heldBy` is set; raised topics and the migration claimant seen. */
 	release: { heldBy?: string; bumped: string[]; claimant?: () => { holder: string; token: string } };
+	openingStockMoves: boolean[];
 	files: { read: Mock; write: Mock; mkdir: Mock };
 	sharp: { metadata: Mock };
 	queue: { close: Mock };
@@ -72,6 +73,7 @@ const h = vi.hoisted(
 			boot: { failed: [] },
 			invite: { deliver: true },
 			release: { bumped: [] },
+			openingStockMoves: [],
 		}) as unknown as Harness,
 );
 
@@ -192,6 +194,10 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		refundMoneyCheckStep: () => fakeStep('refund-money-check', false),
 		invoicedLineKeyStep: () => fakeStep('invoiced-line-key', false),
 		orderToInvoiceCheckStep: () => fakeStep('order-to-invoice-check', false),
+		openingStockDayStep: ({ move }: { move: boolean }) => {
+			h.openingStockMoves.push(move);
+			return fakeStep('opening-stock-day', false);
+		},
 	};
 });
 /** A release step that does nothing, or fails when `h.failStep` names it. */
@@ -626,7 +632,7 @@ describe('release-steps', () => {
 		expect(result.out).toContain('– gift-card-line-key: test; fine');
 		expect(result.out).toContain('– coupon-counts: test; fine');
 		expect(result.out).toContain('– accounts-templates: release local-test; fine');
-		expect(result.out).toContain('Release steps done: 2 ran, 8 had nothing to do.');
+		expect(result.out).toContain('Release steps done: 2 ran, 9 had nothing to do.');
 		expect(h.mongo.disconnect).toHaveBeenCalledOnce();
 	});
 
@@ -639,7 +645,14 @@ describe('release-steps', () => {
 		expect((await run('releaseSteps')).out).not.toContain('postal-places');
 		const result = await run('releaseSteps', ['--postal-places']);
 		expect(result.out).toContain('– postal-places: test; fine');
-		expect(result.out).toContain('Release steps done: 2 ran, 9 had nothing to do.');
+		expect(result.out).toContain('Release steps done: 2 ran, 10 had nothing to do.');
+	});
+
+	it('moves saved opening stock to its day only when a person asks for it', async () => {
+		h.openingStockMoves = [];
+		expect((await run('releaseSteps')).out).toContain('– opening-stock-day: test; fine');
+		await run('releaseSteps', ['--opening-stock-day']);
+		expect(h.openingStockMoves).toEqual([false, true]);
 	});
 
 	it('prints JSON events for the console, and can leave search out', async () => {

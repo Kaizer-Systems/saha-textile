@@ -3,6 +3,7 @@ import {
 	bankOfFeeInvoice,
 	type ChartOfAccounts,
 	type ExpenseBill,
+	type ExpenseBillCreditNote,
 	type FeeInvoice,
 	type GstLapsedBillKind,
 	type JournalVoucher,
@@ -10,6 +11,7 @@ import {
 	type PettyExpense,
 } from '@saha-textile/contracts';
 import {
+	blockedHeads,
 	branchInvoiceBill,
 	CHARGE_SOURCES,
 	defaultStockLocation,
@@ -59,8 +61,11 @@ export interface InputTaxDocument {
 	locationId: string;
 	/** The document as GSTR-2B may list it. */
 	bill: BooksBill;
-	/** What the books took on it and when (paise, all heads), by the source its vouchers name: GSTR-9's table 6. */
-	booked: { on: string; tax: number; sourceId: string }[];
+	/**
+	 * What the books took on it and when (paise, all heads), by the source its vouchers name, with the part of its tax
+	 * they kept in the cost as never credit (s.17(5)): GSTR-9's tables 6 and 7.
+	 */
+	booked: { on: string; tax: number; blocked?: TaxHeads; sourceId: string }[];
 	/** A fee invoice's own expense bill, for its charges still to be paid: one document with it, never listed beside it. */
 	owed: ExpenseBill | null;
 	/** The fee invoice itself, for rule 37. */
@@ -186,7 +191,7 @@ export class InputTaxDocuments {
 				kind: 'petty',
 				locationId: expense.locationId,
 				bill,
-				booked: [{ on: expense.date, tax: total(bill), sourceId: expense.id }],
+				booked: [{ on: expense.date, tax: total(bill), blocked: bill.blocked, sourceId: expense.id }],
 			});
 		return found.filter(
 			(one) =>
@@ -198,7 +203,7 @@ export class InputTaxDocuments {
 		);
 	}
 
-	/** Bills paid from petty cash whose GST was claimed, while their entry stands in the books. */
+	/** Bills paid from petty cash that name our GSTIN, while their entry stands in the books. */
 	private async pettyBills(from: string, to: string): Promise<{ expense: PettyExpense; bill: BooksBill }[]> {
 		const found: { expense: PettyExpense; bill: BooksBill }[] = [];
 		for (let page = 1, read = 0; ; page += 1) {
@@ -357,14 +362,22 @@ export class InputTaxDocuments {
 const standing = (voucher: Pick<JournalVoucher, 'reversedById' | 'reversalOfId'>) =>
 	!voucher.reversedById && !voucher.reversalOfId;
 
-/** An expense bill's claimable tax on its own day, less its credit notes on theirs; none under reverse charge. */
+/** An expense bill's tax on its own day, less its credit notes' on theirs; none under reverse charge. */
 function bookedOnBill(bill: ExpenseBill): InputTaxDocument['booked'] {
 	if (bill.reverseCharge) return [];
-	const tax = (of: { igstINR: number; cgstINR: number; sgstINR: number }) =>
-		Math.round((of.igstINR + of.cgstINR + of.sgstINR) * 100);
+	const tax = (of: ExpenseBill | ExpenseBillCreditNote) => Math.round((of.igstINR + of.cgstINR + of.sgstINR) * 100);
+	const blocked = (of: ExpenseBill | ExpenseBillCreditNote) => blockedHeads({ ...of, interState: bill.interState });
 	return [
-		{ on: bill.billDate, tax: tax(bill), sourceId: bill.id },
-		...(bill.creditNotes ?? []).map((note) => ({ on: note.date, tax: -tax(note), sourceId: note.id })),
+		{ on: bill.billDate, tax: tax(bill), blocked: blocked(bill), sourceId: bill.id },
+		...(bill.creditNotes ?? []).map((note) => {
+			const less = blocked(note);
+			return {
+				on: note.date,
+				tax: -tax(note),
+				blocked: { igst: 0 - less.igst, cgst: 0 - less.cgst, sgst: 0 - less.sgst },
+				sourceId: note.id,
+			};
+		}),
 	];
 }
 

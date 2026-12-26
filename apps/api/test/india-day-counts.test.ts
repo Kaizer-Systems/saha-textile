@@ -231,9 +231,10 @@ describe('the sandbox’s demo orders', () => {
 				{
 					signIn: async () => undefined,
 					call: async (_method: string, path: string) =>
-						path === '/admin/opening-stock'
-							? { status: 200, json: [{ number: 'OS/1', postedAt }] }
-							: { status: 503, json: { message: 'the opening stock is accepted' } },
+						({
+							'/admin/company': { status: 200, json: { booksStartOn: '2025-04-01', updatedAt: null } },
+							'/admin/opening-stock': { status: 200, json: [{ number: 'OS/1', postedAt }] },
+						})[path] ?? { status: 503, json: { message: 'the opening stock is accepted' } },
 				} as never,
 				{ set: () => undefined },
 			).setUp();

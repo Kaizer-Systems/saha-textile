@@ -71,6 +71,7 @@ import {
 	istDay,
 	istDayBounds,
 	normalizeBillNumber,
+	openingReceivedAt,
 	sameBillByYear,
 } from '@saha-textile/core-domain';
 import type { Model, PipelineStage, QueryFilter } from 'mongoose';
@@ -1081,6 +1082,45 @@ export class MongoAdjustmentRequestRepository implements AdjustmentRequestReposi
 
 /* ------------------------------------------------------------------ opening stock */
 
+/** A load as the writes below need it: its id, and the layers of the rows left blank. */
+export interface OpeningLoadLayers {
+	id: string;
+	blankLayerIds: string[];
+}
+
+/**
+ * Gives opening-stock loads their day, the day before the books start: on the load, its stock movements and its cost
+ * layers. The day is a copy of the books' start, and follows it in the same transaction: the caller's. One write for each
+ * collection, whatever the loads hold; only the rows left blank take one more for each load, since their goods came by
+ * that day, so their place among the pieces to sell first moves too. Draws already made stay as they are, and a layer a
+ * transfer split off keeps the day it took.
+ */
+export async function dateOpeningLoads(
+	loads: readonly OpeningLoadLayers[],
+	on: string,
+	context: TransactionContext,
+): Promise<void> {
+	const session = sessionFrom(context);
+	const ids = loads.map(({ id }) => id);
+	await OpeningStockModel.updateMany({ _id: { $in: ids } }, { $set: { on } }, { session }).exec();
+	await InventoryLedgerModel.updateMany(
+		{ referenceType: 'opening_stock', referenceId: { $in: ids } },
+		{ $set: { docDate: on } },
+		{ session },
+	).exec();
+	await InventoryCostLayerModel.updateMany(
+		{ sourceType: 'opening_stock', sourceLineId: { $in: ids } },
+		{ $set: { docDate: on } },
+		{ session },
+	).exec();
+	for (const { blankLayerIds } of loads)
+		await InventoryCostLayerModel.updateMany(
+			{ _id: { $in: blankLayerIds } },
+			{ $set: { receivedAt: new Date(openingReceivedAt(on)) } },
+			{ session },
+		).exec();
+}
+
 export class MongoOpeningStockRepository implements OpeningStockRepository {
 	async findByRequestKey(key: string): Promise<OpeningStockRecord | null> {
 		return fromDoc<OpeningStockRecord>(
@@ -1095,6 +1135,38 @@ export class MongoOpeningStockRepository implements OpeningStockRepository {
 	async list(): Promise<OpeningStockRecord[]> {
 		const docs = await OpeningStockModel.find().sort({ postedAt: -1 }).lean<AggregateDoc[]>().exec();
 		return docs.map((doc) => fromDoc<OpeningStockRecord>(doc) as OpeningStockRecord);
+	}
+
+	async receivedBetween(from: string, before: string, context?: TransactionContext): Promise<number> {
+		const between = { $gte: from, $lt: before };
+		const [found] = await OpeningStockModel.aggregate<{ rows: number }>([
+			{ $match: { on: { $ne: null }, 'rows.receivedOn': between } },
+			{ $unwind: '$rows' },
+			{ $match: { 'rows.receivedOn': between } },
+			{ $count: 'rows' },
+		])
+			.session(sessionFrom(context) ?? null)
+			.exec();
+		return found?.rows ?? 0;
+	}
+
+	async moveTo(on: string, context: TransactionContext): Promise<number> {
+		const loads = await OpeningStockModel.find(
+			{ on: { $nin: [null, on] } },
+			{ 'rows.receivedOn': 1, 'rows.layerId': 1 },
+			{ session: sessionFrom(context) },
+		)
+			.lean<Array<{ _id: string } & Pick<OpeningStockRecord, 'rows'>>>()
+			.exec();
+		await dateOpeningLoads(
+			loads.map((load) => ({
+				id: load._id,
+				blankLayerIds: load.rows.filter((row) => row.receivedOn === null).map((row) => row.layerId),
+			})),
+			on,
+			context,
+		);
+		return loads.length;
 	}
 }
 

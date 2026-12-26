@@ -20,6 +20,7 @@ import {
 	SHOP_DETAILS_REPOSITORY,
 	TEMPLATE_INSTALL_REPOSITORY,
 } from '../src/infra/tokens';
+import { OpeningStockDays } from '../src/purchasing/opening-stock-days';
 
 /**
  * F-01, DT-03, RI: the rule-set, template installs and company services as Nest builds them. Their optional parameters
@@ -49,6 +50,7 @@ describe('the rule-set and company services as Nest builds them', () => {
 				{ provide: ADMIN_USER_REPOSITORY, useValue: value('admins') },
 				{ provide: LAW_UPDATES_REPOSITORY, useValue: value('lawUpdates') },
 				{ provide: DateRulesService, useValue: value('dates') },
+				{ provide: OpeningStockDays, useValue: value('openingStock') },
 			],
 		}).compile();
 		const templates = moduleRef.get(AccountsTemplatesService) as unknown as Record<string, unknown>;
@@ -69,6 +71,10 @@ describe('the rule-set and company services as Nest builds them', () => {
 			value('roles'),
 			value('assignments'),
 		]);
-		expect([company['dates'], company['gstReturns']]).toEqual([value('dates'), value('gstReturns')]);
+		expect([company['dates'], company['gstReturns'], company['openingStock']]).toEqual([
+			value('dates'),
+			value('gstReturns'),
+			value('openingStock'),
+		]);
 	});
 });

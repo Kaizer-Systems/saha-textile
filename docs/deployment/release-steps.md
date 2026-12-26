@@ -19,6 +19,7 @@ source_of_truth:
     - packages/adapters-db-mongo/src/release/refund-money-check.ts
     - packages/adapters-db-mongo/src/release/invoiced-line-key.ts
     - packages/adapters-db-mongo/src/release/order-to-invoice-check.ts
+    - packages/adapters-db-mongo/src/release/opening-stock-day.ts
     - packages/adapters-db-mongo/src/models/guarded-indexes.ts
     - docker/production/bin/deploy.sh
     - package.json
@@ -40,6 +41,7 @@ One runner does every refresh a release needs, in order, before the new apps tak
 | Refunds tie with payments (`refund-money-check`)     | every release | Lists the orders whose refunds do not tie with their payments. Changes nothing and never stops the release (see below).                                                                                                                        |
 | One tax invoice per order line (`invoiced-line-key`) | when changed  | Builds the unique key that keeps an order line to one issued tax invoice, only once no line is on two. Lines that are get listed for a person and the release goes on without the key (see below). Never changes an invoice.                   |
 | Orders under way (`order-to-invoice-check`)          | every release | Lists the orders under way that need a person's look before they leave. Changes nothing and never stops the release (see below).                                                                                                               |
+| Opening stock’s day (`opening-stock-day`)            | once          | Counts the opening stock that still stands on the day it was keyed, and moves it to the day before the books start once a person asks for it with `--opening-stock-day` (see below).                                                           |
 | Law rule sets and templates (`accounts-templates`)   | every release | Installs new law rule sets and newer law versions that change no recorded document; leaves the others waiting for a person (see [How rule sets and templates install](../accounts/accounts-templates.md#how-rule-sets-and-templates-install)). |
 | Postal places (`postal-places`)                      | when changed  | Deploys only. Loads the order globe's postal places once per map version (see below).                                                                                                                                                          |
 | Search index (`search-index`)                        | every release | See [Search index](../backend/search-index.md#search-at-release-time).                                                                                                                                                                         |
@@ -165,6 +167,25 @@ These three steps read and report. None of them changes an order, a payment or a
 
 **Orders under way.** The step lists two kinds of order, the first 20 of each by number: paid orders with pieces that have no location to go from (assign one, and the stock-out note is made), and packed or part-shipped orders with pieces that were never on a stock-out note (those pieces are sold and invoiced as their parcel leaves).
 
+### Opening stock’s day
+
+Opening stock stands on the day before the books start: the load, its stock moves and its cost layers ([Opening stock](../admin/purchases-and-stock.md#opening-stock)). A load keyed before loads had a day of their own still stands on the day it was keyed. This step moves such loads, and only when a person asks.
+
+A release says what the step would do and changes nothing: how many loads and items move, to which day, how many items had no received day of their own, and which items have a received day after that day. It waits while Settings › Company has no day the books start, while that day is not confirmed, and once the first year of the books is closed.
+
+To move them, a person:
+
+1. Takes a backup of the database.
+2. Reads what the last run of the release steps said about the step.
+3. Runs the release steps once with `--opening-stock-day`.
+
+Each load then moves in a transaction of its own, with an `openingStock.dated` row in Governance › Audit. Its number stays.
+
+- **An item left blank** took the keying day as its received day. It gets the day before the books start, so those pieces become the oldest the shop has of the item. What was sold from them already stays as it is; only later sales see the new order.
+- **A received day typed after that day** stays as typed and is listed by SKU, the first 20 of them. Goods that came once the books had started belong on a purchase entry.
+
+A second run finds nothing to move. If someone moves the books' start while the step runs, it stops with "run the release steps again"; the loads done by then have moved with the start.
+
 ### Postal places
 
 The Insights order globe places orders with the `postalPlaces` reference. A deploy loads it from the environment's own Spaces bucket:
@@ -189,6 +210,7 @@ Options:
 - `--json` prints one JSON event per line, for tools such as the Release Console.
 - `--without-search` leaves the search step out, for a computer with no search engine running.
 - `--postal-places` adds the postal places step. Only deploys pass it, so local runs and test stacks never load the 13 MB file. On a development machine, `pnpm --filter @saha-textile/api postal-places:load` loads it from the map build.
+- `--opening-stock-day` moves opening stock keyed before loads had a day of their own. Without it the step only says what it would do. A person passes it once, after a backup.
 - `--release <id>` names the release that the law rule sets step records its installs against. Deploys pass the release folder's name (`yyyymmdd-hhmmss-<commit>`); without it the id is `local-<yyyymmdd-hhmmss>`.
 
 The runner exits with code 1 at the first failed step.

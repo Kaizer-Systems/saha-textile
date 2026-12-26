@@ -4,12 +4,13 @@ import { AccountsTemplatesModule } from '../accounts-templates/accounts-template
 import { DateRulesModule } from '../date-rules/date-rules.module';
 import { CompanyController } from './company.controller';
 import { CompanyService } from './company.service';
+import { OpeningStockDays } from '../purchasing/opening-stock-days';
 
 /** Settings › Company, Registrations and Features (accounts brief J, CT, G1–G2). */
 @Module({
 	imports: [AccountsTemplatesModule, DateRulesModule],
 	controllers: [CompanyController],
-	providers: [CompanyService],
-	exports: [CompanyService],
+	providers: [CompanyService, OpeningStockDays],
+	exports: [CompanyService, OpeningStockDays],
 })
 export class CompanyModule {}

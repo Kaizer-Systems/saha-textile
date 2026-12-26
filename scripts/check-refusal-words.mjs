@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
- * Every refusal the accounts, banks, business, cash, coupon, date rule, dispute, gift card, GST, invoice, opening balance,
- * orders, order settings, payroll, price zone, purchases, returns, set-off, stock and TDS services can send has words in
- * the admin (in the shop, where a shopper reads it), in both languages.
+ * Every refusal the accounts, banks, business, cash, coupon, date rule, dispute, expense bill, gift card, GST, Insights,
+ * invoice, location, opening balance, orders, order settings, Page Builder, payroll, price zone, purchases, returns,
+ * self-invoice, set-off, stock and TDS services can send has words in the admin (in the shop, where a shopper reads it),
+ * in both languages.
  *
  * These services refuse a step with a code (`accountsRefusal('bank_account_off')`), never a sentence; the screen turns
  * the code into a word key (`bank_problem_bank_account_off`). A code with no words reaches the person raw, or as
@@ -54,14 +55,19 @@ export const FOLDERS = [
 	'date-rules',
 	'disputes',
 	'gift-cards',
+	'expense-bills',
 	'gst',
+	'insights',
 	'invoicing',
 	'ledger',
+	'locations',
 	'orders-setup',
+	'page-builder',
 	'party-openings',
 	'payroll',
 	'purchasing',
 	'returns',
+	'self-invoices',
 ];
 const MAKERS = new Set(['accountsRefusal', 'codedRefusal', 'refusalIssue']);
 
@@ -266,6 +272,44 @@ export const SCREENS = [
 		also: 'pur_problem_',
 		named: [`${ADMIN}/core/accounts/page-refusals.ts`, 'SETUP_NAMED'],
 	},
+	// A record that isn't there or belongs to a location the person doesn't have: `placedRecordKey` on any screen without
+	// words of its own.
+	{
+		file: 'locations/place-resolvers.ts',
+		prefix: 'location_problem_',
+		named: [`${ADMIN}/shared/util/place-refusal.ts`, 'PLACED_RECORD_WORDS'],
+	},
+	{
+		file: 'locations/',
+		prefix: 'location_problem_',
+		named: [`${ADMIN}/core/accounts/page-refusals.ts`, 'LOCATIONS_NAMED'],
+	},
+	{ file: 'insights/insights-report-sources.ts', prefix: 'report_problem_' },
+	{ file: 'insights/', prefix: 'ins_problem_', named: [`${ADMIN}/core/accounts/page-refusals.ts`, 'INSIGHTS_NAMED'] },
+	{
+		file: 'page-builder/',
+		prefix: 'pb_refused_',
+		named: [`${ADMIN}/core/accounts/page-refusals.ts`, 'PAGE_BUILDER_NAMED'],
+	},
+	// The undo's own pop-up (`askUndo`): a supplier's credit note, a set-off, a prepaid use, a matched fee invoice.
+	...['undoCreditNote', 'undoSetOff', 'undoUse', 'unmatch'].map((by) => ({
+		file: 'expense-bills/',
+		by: [by],
+		prefix: 'undo_problem_',
+	})),
+	{ file: 'expense-bills/fee-invoices.ts', prefix: 'accounts_problem_' },
+	{
+		file: 'expense-bills/',
+		prefix: 'eb_problem_',
+		also: 'pur_problem_',
+		named: [`${ADMIN}/core/purchasing/purchase-refusal.ts`, 'PURCHASE_NAMED'],
+	},
+	{
+		file: 'self-invoices/',
+		prefix: 'si_problem_',
+		also: 'pur_problem_',
+		named: [`${ADMIN}/core/purchasing/purchase-refusal.ts`, 'PURCHASE_NAMED'],
+	},
 	// `purchaseRefusal` (core/purchasing/purchase-refusal.ts) on every purchases and stock page; the pop-ups that undo a
 	// step give it their own prefix.
 	{ file: 'purchasing/purchase-return-undo.service.ts', prefix: 'pr_problem_' },
@@ -319,6 +363,20 @@ export const ELSEWHERE = {
 	'ledger/tds.service.ts#markIn26as': { codes: ['tds_receivable_unknown'] },
 	'returns/refund-vouchers.service.ts#answer': { codes: ['refund_voucher_changed'] },
 	'returns/returns.service.ts#deleteDraft': { codes: ['credit_note_not_draft'] },
+	'self-invoices/self-invoices.service.ts#build': {
+		from: [`${CORE}/invoicing/self-invoice-rules.ts#selfInvoiceProblems`],
+	},
+	'self-invoices/self-invoices.service.ts#pay': {
+		from: [`${CORE}/invoicing/self-invoice-rules.ts#selfInvoicePaymentDayProblem`],
+	},
+	'self-invoices/self-invoices.service.ts#cancel': {
+		from: [`${CORE}/invoicing/self-invoice-rules.ts#selfInvoiceCancelProblems`],
+		codes: ['self_invoice_from_bill', 'self_invoice_set_off'],
+	},
+	'self-invoices/self-invoices.service.ts#cancelPaymentVoucher': {
+		from: [`${CORE}/invoicing/self-invoice-rules.ts#paymentVoucherCancelProblems`],
+		codes: ['payment_voucher_advance_used'],
+	},
 	'payroll/payroll-rules.service.ts#stillUsed': { from: [`${CORE}/payroll/rules-in-use.ts#rulesInUseCode`] },
 };
 
@@ -685,7 +743,7 @@ function main() {
 	const wrong = judged.filter((one) => one.problem);
 	if (!wrong.length) {
 		console.log(
-			`check-refusal-words: OK (${judged.length} refusals of accounts, banks, businesses, cash, coupons, disputes, gift cards, GST, invoices, order settings, orders, payroll, price zones, purchases, returns, stock and TDS, each in words)`,
+			`check-refusal-words: OK (${judged.length} refusals of accounts, banks, businesses, cash, coupons, disputes, gift cards, GST, Insights, invoices, order settings, orders, payroll, price zones, purchases, returns, stock and TDS, each in words)`,
 		);
 		return;
 	}

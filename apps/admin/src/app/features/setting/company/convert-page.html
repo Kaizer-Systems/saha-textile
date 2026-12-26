@@ -11,8 +11,8 @@
 						type="button"
 						class="btn btn-outline"
 						id="cv_preview"
-						[disabled]="busy() || !kind()"
-						(click)="load()"
+						[disabled]="busy() || !kind() || !lastMonth() || lastMonthBox.invalid()"
+						(click)="lastMonthBox.invalid() || load()"
 					>
 						{{ 'cv_preview' | transloco }}
 					</button>
@@ -52,14 +52,16 @@
 						class="form-label-title"
 						for="cv_last_day"
 					>
-						{{ 'cv_last_day' | transloco }}
+						{{ 'date_field_companyConversion_month' | transloco }}
 					</label>
-					<input
-						type="date"
-						class="form-control"
-						id="cv_last_day"
-						[ngModel]="lastDay()"
-						(ngModelChange)="lastDay.set($event); preview.set(null)"
+					<app-date-box
+						boxId="cv_last_day"
+						field="companyConversion.month"
+						[required]="true"
+						[filled]="true"
+						[(value)]="lastMonth"
+						(valueChange)="preview.set(null)"
+						#lastMonthBox
 					/>
 				</div>
 			</div>

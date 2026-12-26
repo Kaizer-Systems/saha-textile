@@ -19706,6 +19706,7 @@
 	"date_field_gstr2b_month": "Month",
 	"date_field_bookPeriod_month": "Month",
 	"date_field_yearClose_finalisedOn": "Approved or filed on",
+	"date_field_companyConversion_month": "Last month of the old books",
 	"date_field_govCorrection_month": "Month",
 	"date_field_govCorrection_orderDate": "Order date",
 	"date_field_govCorrection_appealOn": "Appeal filed on",

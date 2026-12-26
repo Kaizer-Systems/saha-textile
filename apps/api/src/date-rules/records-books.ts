@@ -328,6 +328,7 @@ export class BooksDateRecords {
 			'gstr2b.month': plain('accounts.index'),
 			'bookPeriod.month': plain('accounts.lock'),
 			'yearClose.finalisedOn': plain('accounts.lock'),
+			'companyConversion.month': plain('accounts_template.edit'),
 			// The period, the order and the appeal stand in the same form, or on the page it opens from.
 			'govCorrection.month': plain('accounts.post'),
 			'govCorrection.orderDate': plain('accounts.post'),

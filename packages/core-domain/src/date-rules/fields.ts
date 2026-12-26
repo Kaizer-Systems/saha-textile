@@ -311,6 +311,8 @@ const BOOKS_FIELDS = {
 		shut: null,
 		codes: { before_event: 'finalised_day_inside_year', after_today: 'finalised_day_in_future' },
 	},
+	// The old kind's books end with a month that is over; the new kind's open the next day (`convertProblems`).
+	'companyConversion.month': { meaning: 'period', grain: 'month' },
 	// A demand can be about a time before these books: they record it, and the old year stays as it was.
 	'govCorrection.month': { meaning: 'period', grain: 'month', floor: null },
 	'govCorrection.orderDate': {

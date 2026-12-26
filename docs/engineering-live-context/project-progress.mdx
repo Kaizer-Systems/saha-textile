@@ -5140,6 +5140,8 @@ test` **69/69** · admin build clean · `git diff --check` clean. No API or DB s
 
 - **2026-12-11** — [DONE] Locations brief §9/§9b (part 8): statements (P&L, balance sheet, P&L by location) print through Settings › Document formats with one active PDF and one active Excel format each (Excel builder mode, starter formats = approved samples, release 0024); every document prints its own location's details (seller lines by source, location email/jurisdiction/signatory, location versions, kept copy per document, Preview as, release 0025; audit D-10). Commits 0f677fb1d 5e5df6524 b165486ee f634b7e01 b5099a169 236711e71. Tests owed (owner message 50).
 
+- 2026-12-26 [DONE] **A cached build is whole.** `turbo.json` kept `dist/` in the build cache without the compiler's record of it, so a copy that went back to older code by the cache and forward again by a build kept old files in `dist/`, stored that under the new code's name, and every other copy took it from there (seen: `core-domain` without the newest exports, and a type check that failed on right code). The record (`*.tsbuildinfo`) is kept with the build now; proved both ways on `http-transport`. First build after this change: everything is built once more.
+
 ## Open owner gates (do not invent answers)
 
 Track only status here; details stay in worksheet/umbrella/owner log.

@@ -122,7 +122,11 @@ describe('filling a structure from a template (S4)', () => {
 		const { fixture, page, calls } = mount();
 		await settle(fixture);
 		(fixture.nativeElement.querySelector('#emp_add') as HTMLButtonElement).click();
+		// Heads typed by hand, or split from the month's gross, no longer give the yearly CTC on file.
+		page.patch({ ctcYearINR: 300_000 });
 		page.patchStructure('hra', 3_000);
+		expect(page.form().ctcYearINR).toBeNull();
+		page.patch({ ctcYearINR: 300_000 });
 		const apply = () =>
 			[...document.querySelectorAll('.es-test-modal button')].find((b) =>
 				b.textContent?.includes('payroll_apply_template'),
@@ -134,6 +138,7 @@ describe('filling a structure from a template (S4)', () => {
 		await page.applyTemplate();
 		expect(calls.previewStructure).toHaveBeenCalledWith({ components: TEMPLATE.components, payINR: 25_000 });
 		expect(page.form().structure).toMatchObject({ basic: 12_500, special: 12_500, hra: 3_000 });
+		expect(page.form().ctcYearINR).toBeNull();
 	});
 
 	it('does nothing when no template is picked, and names a refusal', async () => {

@@ -664,8 +664,9 @@ export class EmployeesPage {
 		this.form.update((f) => ({ ...f, ...fields }));
 	}
 
+	/** A head typed by hand: the yearly CTC on file no longer gives these heads, so it is let go. */
 	patchStructure(head: (typeof STRUCTURE_HEADS)[number], value: number): void {
-		this.form.update((f) => ({ ...f, structure: { ...f.structure, [head]: value } }));
+		this.form.update((f) => ({ ...f, structure: { ...f.structure, [head]: value }, ctcYearINR: null }));
 	}
 
 	/** The structure picked in Apply a structure, and whether it is built from the yearly CTC. */
@@ -676,7 +677,8 @@ export class EmployeesPage {
 	 * S4, SR1: fill the structure from a template on the amount typed. A structure built from the month's gross splits
 	 * the monthly pay typed. One built from the yearly CTC splits the CTC typed with the employer's PF, ESI and gratuity
 	 * inside it, for the person's own PF and ESI ticks, as Salary structures shows it and a revision works it; the
-	 * person then keeps the structure and the CTC, and a CTC the heads do not fit in is refused.
+	 * person then keeps the structure and the CTC, and a CTC the heads do not fit in is refused. A split of the month's
+	 * gross ends a CTC on file.
 	 */
 	async applyTemplate(): Promise<void> {
 		const template = this.template();
@@ -698,7 +700,7 @@ export class EmployeesPage {
 			this.form.update((f) => ({
 				...f,
 				structure: { ...f.structure, ...preview.structure },
-				...(ctc ? { templateId: template.id, ctcYearINR: this.templatePay() } : {}),
+				...(ctc ? { templateId: template.id, ctcYearINR: this.templatePay() } : { ctcYearINR: null }),
 			}));
 		} catch (error) {
 			this.notifier.showError(payrollRefusal(error, this.transloco));

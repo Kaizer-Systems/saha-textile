@@ -44,11 +44,11 @@ function desk(over: Partial<Employee>) {
 			await payroll.prepare(month, NOW);
 			await step(payroll, month, 'approved');
 		},
-		/** The form sends the whole record back, with what was typed; a CTC there is none of is left out. */
+		/** The form sends the whole record back with what was typed; heads typed by hand carry no CTC any more. */
 		type: async (typed: Partial<EmployeeEdit>) => {
-			const { id, ctcYearINR, ...rest } = await now();
-			const kept = ctcYearINR ? { ctcYearINR } : {};
-			return payroll.updateEmployee(id, EmployeeEdit.parse({ ...rest, ...kept, ...typed }), NOW, HEAD);
+			const { id, ...kept } = await now();
+			const byHand = typed.structure ? { ctcYearINR: null } : {};
+			return payroll.updateEmployee(id, EmployeeEdit.parse({ ...kept, ...byHand, ...typed }), NOW, HEAD);
 		},
 	};
 }
@@ -113,6 +113,19 @@ describe('the pay typed in the employee’s form', () => {
 			ctcYearINR: 288_000,
 			salaryHistory: [FIRST, RISE, { ...later, structure: heads(15_000, 9_000), ctcYearINR: 288_000 }],
 		});
+	});
+
+	it('keeps the CTC another structure splits its own way, and lets it go for heads sent without one', async () => {
+		const { type, now, payroll } = desk(REVISED);
+		// The same ₹2,64,000 a year, more of it Basic.
+		await type({ structure: heads(14_000, 8_000), ctcYearINR: 264_000 });
+		expect(await now()).toMatchObject({
+			ctcYearINR: 264_000,
+			salaryHistory: [FIRST, { ...RISE, structure: heads(14_000, 8_000) }],
+		});
+		const { id, ctcYearINR: _left, ...record } = await now();
+		const script = EmployeeEdit.parse({ ...record, structure: heads(14_500, 8_000) });
+		expect((await payroll.updateEmployee(id, script, NOW, HEAD)).ctcYearINR).toBeNull();
 	});
 
 	it.each([

@@ -613,7 +613,7 @@ export class PayrollService {
 	 * The pay typed in the employee's form. After a pay change an approved month has used, only Revise pay changes it
 	 * (`payChangeUsedIn`). A change no approved month has reached is put right here: its dated version takes the same
 	 * heads and CTC in the same save, so the two never say different pay, and the drafts that hold the person are saved
-	 * over the version read. Heads typed over leave a CTC they no longer give: it goes, and is worked out from them.
+	 * over the version read. Heads sent without a CTC no longer give the one on file: it goes.
 	 */
 	private async payTyped(
 		current: Employee,
@@ -622,9 +622,8 @@ export class PayrollService {
 		const heads = Object.keys(current.structure) as (keyof Employee['structure'])[];
 		const typed = heads.some((head) => write.structure[head] !== current.structure[head]);
 		const before = current.ctcYearINR ?? null;
-		const sent = write.ctcYearINR === undefined ? before : write.ctcYearINR;
-		if (!typed && sent === before) return { pay: {}, drafts: [] };
-		const ctcYearINR = sent === before ? null : sent;
+		const ctcYearINR = write.ctcYearINR === undefined ? (typed ? null : before) : write.ctcYearINR;
+		if (!typed && ctcYearINR === before) return { pay: {}, drafts: [] };
 		const [first, ...changes] = current.salaryHistory ?? [];
 		const last = changes.pop();
 		if (!first || !last) return { pay: { ctcYearINR }, drafts: [] };

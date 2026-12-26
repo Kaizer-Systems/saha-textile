@@ -177,6 +177,14 @@ function measure(name, { dir, angular, mongo, generated }) {
 					.join('\n'),
 			);
 		if (dropped) console.log(`      ${dropped} source files were dropped from the count`);
+		// A run that ended before its report (out of memory, killed, too much output) names no failed test, so
+		// how it ended and its last lines are the only trace of why.
+		if (!detail) {
+			const ended = run.error?.code ?? run.signal ?? `exit code ${run.status}`;
+			const last = output.trimEnd().split('\n').slice(-30);
+			console.log(`      no report: the test run ended with ${ended}. Its last lines:`);
+			console.log(last.map((text) => `        ${text.slice(0, 300)}`).join('\n'));
+		}
 		const reportFile = join(report, 'coverage-final.json');
 		if (detail && existsSync(reportFile)) {
 			const sourceCoverage = JSON.parse(readFileSync(reportFile, 'utf8'));

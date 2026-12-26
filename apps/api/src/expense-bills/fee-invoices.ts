@@ -340,7 +340,8 @@ export class FeeInvoicesService {
 		await this.ratedToBePaid(invoice);
 		await this.register.refuseIfSeen(await this.paperKeys(invoice), null);
 		await this.store.insertFeeInvoice(invoice).catch((error: Error) => {
-			throw new ConflictException(accountsRefusal(error.message));
+			if (error.message !== 'fee_invoice_month_taken') throw error;
+			throw new ConflictException(accountsRefusal('fee_invoice_month_taken'));
 		});
 		await this.log.append(
 			invoice.createdBy,

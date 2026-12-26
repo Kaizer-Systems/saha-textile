@@ -143,7 +143,8 @@ import { SupplierPrepaymentsService, prepaidPut } from './supplier-prepayments';
 import { actList, mustWorkAt, seenRows } from '../locations/location-reach.guard';
 import { AtPlace, EveryPlaceOnly, PlaceNamed, WithinReach } from '../locations/place.decorator';
 
-const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
+const refuse = (code: string, params?: Record<string, string | number>) =>
+	new BadRequestException(accountsRefusal(code, params));
 
 /** What a bill from abroad makes its self-invoice of: the list's rule and its lines, and the store that takes it. */
 interface ImportedSupply {
@@ -411,7 +412,8 @@ export class ExpenseBillsService {
 		const abroad = supplier.abroad ?? null;
 		const currency = write.currency ?? abroad?.currency ?? 'INR';
 		if (currency !== 'INR' && !abroad) throw refuse('expense_bill_rupees_in_india');
-		if (currency !== 'INR' && !write.rateINR) throw refuse('expense_bill_rate_needed');
+		if (currency !== 'INR' && !write.rateINR)
+			throw new BadRequestException(accountsRefusal('expense_bill_rate_needed', { currency }));
 		const typed = currency === 'INR' ? booked : inRupees(booked, Number(write.rateINR));
 		// A-03, NB-09: an answer on a line counts on a bill from a supplier in India: any line's when it has no GSTIN; when
 		// it has one, only under the rules for whoever supplies the service.
@@ -430,7 +432,14 @@ export class ExpenseBillsService {
 		const offRate = law
 			? lines.map((l) => rateNotInForce(l.gstRatePct, write.billDate, law)).find((problem) => problem !== null)
 			: undefined;
-		if (offRate) throw new BadRequestException(codedRefusal('gst_rate_not_in_force', rateNotInForceWords(offRate)));
+		if (offRate)
+			throw new BadRequestException(
+				codedRefusal('gst_rate_not_in_force', rateNotInForceWords(offRate), 'lines', {
+					rate: offRate.rate,
+					dayOn: offRate.day,
+					rates: offRate.inForce.map((pct) => `${pct}%`).join(', ') || '—',
+				}),
+			);
 		if (lines.some((l) => l.credit === 'claim' && l.gstRatePct > 0)) {
 			// NB-16: the registration that claims the credit is the one the location falls under by the one rule.
 			const claims = registrationOfLocation(location, await this.homeRegistration());
@@ -1017,7 +1026,10 @@ export class ExpenseBillsService {
 			write.foreignAmount && bill.currency && bill.currency !== 'INR'
 				? { currency: bill.currency, amount: write.foreignAmount }
 				: null;
-		if (foreign && write.tds) throw refuse('expense_bill_tds_abroad_waits');
+		if (foreign && write.tds)
+			throw new BadRequestException(
+				accountsRefusal('expense_bill_tds_abroad_waits', { currency: foreign.currency }),
+			);
 		const supplier = await this.suppliers.findById(bill.supplierId);
 		// F-12 (audit, 12 Dec 2026): every payment to a supplier abroad (whatever currency it is billed in) says how the
 		// remittance rules (s.195, rule 37BB) were met: Form 15CA, Form 15CB, or that neither was needed.
@@ -1025,7 +1037,7 @@ export class ExpenseBillsService {
 		const settledINR = foreign ? roundMoney(foreign.amount * Number(bill.rateINR)) : write.amountINR;
 		const tds = await this.tdsFor(write, bill.supplierId);
 		const tdsINR = tds?.amountINR ?? 0;
-		if (settledINR + tdsINR > billLeft(bill) + 0.005) throw refuse('overpayment');
+		if (settledINR + tdsINR > billLeft(bill) + 0.005) throw refuse('overpayment', { leftINR: billLeft(bill) });
 		const stamp = await checkDay(this.dates, 'expenseBillPayment.paidOn', write.paidOn, principal, { now });
 		if (write.paidOn < bill.billDate) throw refuse('expense_bill_paid_before_bill');
 		const from = await this.paidFrom(write, principal);

@@ -48,7 +48,8 @@ import { DocumentNumbersService } from '../orders-setup/document-numbers.service
 import { SupplierAdvances } from '../purchasing/supplier-advances';
 import { BillTaxDay } from '../self-invoices/reverse-charge-tax-day';
 
-const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
+const refuse = (code: string, params?: Record<string, string | number>) =>
+	new BadRequestException(accountsRefusal(code, params));
 /** The form's key already booked something else: the person changed the form after an answer that never came. */
 const bookedAlready = (code: string, params: Record<string, string | number>) =>
 	new ConflictException(accountsRefusal(code, params));
@@ -290,7 +291,7 @@ export class SupplierPrepaymentsService {
 		if (!bill) throw new NotFoundException(accountsRefusal('expense_bill_not_found'));
 		if (bill.status !== 'posted') throw new ConflictException(accountsRefusal('expense_bill_not_posted'));
 		if (write.version !== bill.version) throw new ConflictException(accountsRefusal('expense_bill_changed'));
-		if (write.amountINR > billLeft(bill) + 0.005) throw refuse('overpayment');
+		if (write.amountINR > billLeft(bill) + 0.005) throw refuse('overpayment', { leftINR: billLeft(bill) });
 		if (write.date > istDay(now)) throw refuse('paid_in_future');
 		if (write.date < bill.billDate) throw refuse('expense_bill_paid_before_bill');
 		const by = principal?.userId ?? null;
@@ -465,7 +466,10 @@ export class SupplierPrepaymentsService {
 			const same =
 				earlier.date === write.date && earlier.amountINR === write.amountINR && earlier.note === write.note;
 			if (!same)
-				throw bookedAlready('supplier_prepaid_already_used', { date: earlier.date, amount: earlier.amountINR });
+				throw bookedAlready('supplier_prepaid_already_used', {
+					dateOn: earlier.date,
+					amountINR: earlier.amountINR,
+				});
 			return this.view(supplierId);
 		}
 		await this.log.append(by, 'supplier.prepaidUse', 'supplier', supplierId, [], { amountINR: write.amountINR });

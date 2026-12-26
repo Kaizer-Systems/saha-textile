@@ -14,7 +14,7 @@
 		"shown": "It only says whose page the answer shows. It is not saved."
 	},
 	"unnamed": {
-		"order.orderedOn": "Create order has no box for the order's own day yet; the rule stands ready for it."
+		"counterSummary.date": "The counter's day is read, never written: `GET` asks for it, and this register lists what a write takes."
 	},
 	"routes": {
 		"POST /admin/accounts/templates/import": {
@@ -24,26 +24,58 @@
 			"updatedAt": "free: file"
 		},
 		"POST /admin/orders/checkout/coupons": {
+			"orderedOn": "free: try",
 			"payment.payment.receivedOn": "free: try",
 			"payment.payment.bookOn": "free: offered",
 			"payment.payment.abroad.firaDate": "free: try"
 		},
 		"POST /admin/orders/checkout/quote": {
+			"orderedOn": "free: try",
 			"payment.payment.receivedOn": "free: try",
 			"payment.payment.bookOn": "free: offered",
 			"payment.payment.abroad.firaDate": "free: try"
 		},
 		"POST /admin/orders": {
+			"orderedOn": "order.orderedOn",
 			"payment.payment.receivedOn": "payment.receivedOn",
 			"payment.payment.bookOn": "free: offered",
 			"payment.payment.abroad.firaDate": "free: unused"
 		},
 		"POST /admin/orders/:id/status": {
 			"shipped.shippedOn": "order.shippedOn",
-			"delivered.deliveredOn": "order.deliveredOn"
+			"delivered.deliveredOn": "order.deliveredOn",
+			"shipped.export.shippingBillDate": "shippingBill.date"
 		},
 		"POST /admin/orders/:id/parcels": {
-			"shipped.shippedOn": "order.shippedOn"
+			"shipped.shippedOn": "order.shippedOn",
+			"shipped.export.shippingBillDate": "shippingBill.date"
+		},
+		"PUT /admin/orders/:id/ship-on-or-after": {
+			"day": "order.shipOnOrAfter"
+		},
+		"PUT /admin/orders/:id/e-invoice": {
+			"ackDate": "eInvoice.ackDate"
+		},
+		"PUT /admin/orders/:id/e-way-bill": {
+			"generatedOn": "eWayBill.generatedOn",
+			"validUntil": "eWayBill.validUntil"
+		},
+		"POST /admin/edocs/:id/e-way-bill/part-b": {
+			"transportDocDate": "eWayBill.transportDocDate",
+			"validUntil": "eWayBill.partBValidUntil"
+		},
+		"POST /admin/edocs/:id/e-way-bill/extend": {
+			"transportDocDate": "eWayBill.transportDocDate",
+			"validUntil": "eWayBill.extendedUntil"
+		},
+		"PUT /admin/edocs/settings": {
+			"settings.eInvoiceEnabledFrom": "edocs.eInvoiceEnabledFrom"
+		},
+		"POST /cart/current/lines": {
+			"giftCard.sendAt": "giftCard.sendAt"
+		},
+		"POST /admin/businesses/:id/set-offs/:documentId/reverse": {
+			"on": "setOff.undoneOn"
 		},
 		"POST /admin/orders/:id/parcels/:shipmentId/status": {
 			"deliveredOn": "order.deliveredOn"
@@ -327,7 +359,11 @@
 			"date": "paypalRefund.date"
 		},
 		"POST /admin/accounts/credit-notes/:id/courier-claim": {
-			"receivedOn": "courierClaim.receivedOn"
+			"receivedOn": "courierClaim.receivedOn",
+			"bookOn": "free: offered"
+		},
+		"POST /admin/accounts/credit-notes/:id/refund-undo": {
+			"on": "refundUndo.cameBackOn"
 		},
 		"POST /admin/accounts/self-invoices/:id/pay": {
 			"paidOn": "selfInvoicePayment.paidOn",
@@ -372,6 +408,24 @@
 		},
 		"POST /admin/transfers/:id/undo": {
 			"on": "refused: transfer_undo_date_range"
+		},
+		"POST /admin/transfers": {
+			"neededBy": "transfer.neededBy"
+		},
+		"POST /admin/transfers/send": {
+			"neededBy": "transfer.neededBy"
+		},
+		"POST /admin/transfers/:id/pack": {
+			"ewayBillMadeAt": "transfer.ewayBillMadeAt",
+			"ewayBillValidUntil": "transfer.ewayBillValidUntil"
+		},
+		"POST /admin/transfers/:id/e-way-bill": {
+			"ewayBillMadeAt": "transfer.ewayBillMadeAt",
+			"ewayBillValidUntil": "transfer.ewayBillValidUntil"
+		},
+		"POST /admin/transfers/:id/claim/paid": {
+			"receivedOn": "transfer.claimReceivedOn",
+			"bookOn": "free: offered"
 		},
 		"POST /admin/accounts/gst/opening": {
 			"month": "free: shown"
@@ -506,21 +560,7 @@
 		"orders": {
 			"work": "Orders, their payments and papers, disputes, transfers, and the day a thing is taken back",
 			"routes": {
-				"POST /admin/orders/:id/status": ["shipped.export.shippingBillDate"],
-				"POST /admin/orders/:id/parcels": ["shipped.export.shippingBillDate"],
-				"PUT /admin/orders/:id/e-invoice": ["ackDate"],
-				"PUT /admin/orders/:id/e-way-bill": ["generatedOn", "validUntil"],
-				"POST /admin/orders/:id/payments/:paymentId/bounced": ["returnedOn"],
-				"POST /admin/businesses/:id/set-offs/:documentId/reverse": ["on"],
-				"POST /cart/current/lines": ["giftCard.sendAt"],
-				"POST /admin/edocs/:id/e-way-bill/part-b": ["transportDocDate", "validUntil"],
-				"POST /admin/edocs/:id/e-way-bill/extend": ["transportDocDate", "validUntil"],
-				"POST /admin/accounts/credit-notes/:id/refund-undo": ["on"],
-				"POST /admin/transfers": ["neededBy"],
-				"POST /admin/transfers/send": ["neededBy"],
-				"POST /admin/transfers/:id/pack": ["ewayBillMadeAt", "ewayBillValidUntil"],
-				"POST /admin/transfers/:id/e-way-bill": ["ewayBillMadeAt", "ewayBillValidUntil"],
-				"POST /admin/transfers/:id/claim/paid": ["receivedOn"]
+				"POST /admin/orders/:id/payments/:paymentId/bounced": ["returnedOn"]
 			}
 		},
 		"books": {
@@ -611,7 +651,6 @@
 				"PUT /admin/company/turnover": ["financialYear"],
 				"POST /admin/company/registrations": ["terms.from", "lut.validTill"],
 				"PUT /admin/company/registrations/:id": ["terms.from", "lut.validTill"],
-				"PUT /admin/edocs/settings": ["settings.eInvoiceEnabledFrom"],
 				"POST /admin/offer-sms-hours": ["from", "to"],
 				"POST /admin/payments/routing": [
 					"paysInto.ccavenue[].from",

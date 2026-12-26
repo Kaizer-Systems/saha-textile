@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import {
 	AdminApi,
+	billedAt,
 	ensureMoneyLands,
 	ensureShopMakesTaxInvoices,
 	giveHsn,
@@ -110,7 +111,7 @@ interface Bill extends Json {
 /** A posted expense bill of today, 18% GST on the amount given. */
 async function bill(api: AdminApi, supplierId: string, taxableINR: number): Promise<Bill> {
 	made += 1;
-	const form = await api.ok<{ locations: { id: string }[]; ledgers: { id: string }[] }>(
+	const form = await api.ok<{ locations: { id: string; gstin: string | null }[]; ledgers: { id: string }[] }>(
 		'GET',
 		'/admin/expense-bills/form',
 	);
@@ -118,7 +119,7 @@ async function bill(api: AdminApi, supplierId: string, taxableINR: number): Prom
 		supplierId,
 		billNumber: `T/${run}/${made}`,
 		billDate: today,
-		locationId: form.locations[0]?.id,
+		locationId: billedAt(form),
 		lines: [{ expenseLedgerId: form.ledgers[0]?.id, what: 'Loom repairs', sac: '', taxableINR, gstRatePct: 18 }],
 		note: '',
 	});
@@ -372,7 +373,10 @@ test.describe('TDS on what suppliers are paid', () => {
 
 	test('shop rent on its self-invoice, and a supplier abroad refused in words', async ({ page }) => {
 		const landlord = await supplier(api, 'Shop landlord', 'P');
-		const place = listOf(await api.ok<Json[] | { items: Json[] }>('GET', '/admin/locations'))[0];
+		// We pay the GST of this rent ourselves, so the shop's place is one under a registration.
+		const place = listOf(await api.ok<Json[] | { items: Json[] }>('GET', '/admin/locations')).find(
+			(row) => row['gstRegistrationId'],
+		);
 		const draft = await api.ok<Json & { id: string }>('POST', '/admin/accounts/self-invoices', {
 			supplierId: landlord,
 			ruleKey: 'shop_rent',

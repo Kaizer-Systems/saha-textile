@@ -4,6 +4,7 @@ import { monthPlus } from '../packages/core-domain/src/days/days';
 
 import {
 	AdminApi,
+	billedAt,
 	ensureShopMakesTaxInvoices,
 	giveHsnAndCost,
 	gstinFor,
@@ -108,7 +109,7 @@ test.describe('Set-off with a business that also sells to us', () => {
 			active: true,
 		});
 		business = made.id;
-		const form = await api.ok<{ locations: { id: string }[]; ledgers: { id: string }[] }>(
+		const form = await api.ok<{ locations: { id: string; gstin: string | null }[]; ledgers: { id: string }[] }>(
 			'GET',
 			'/admin/expense-bills/form',
 		);
@@ -116,7 +117,7 @@ test.describe('Set-off with a business that also sells to us', () => {
 			supplierId: business,
 			billNumber: `SW/${run}`,
 			billDate: today,
-			locationId: form.locations[0]?.id,
+			locationId: billedAt(form),
 			lines: [
 				{
 					expenseLedgerId: form.ledgers[0]?.id,

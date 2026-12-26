@@ -83,6 +83,12 @@ describe('RowCards', () => {
 		expect(carded()).toEqual([false, false, false, false, false]);
 	});
 
+	it('shows a file’s links as cards, though they wear the look of the Media page’s lists', async () => {
+		await start(table('fm-table fm-links') + table('fm-table'));
+		expect(carded()).toEqual([true, false]);
+		expect({ ...cell('item').dataset }).toEqual({ label: 'Item', holds: 'lead' });
+	});
+
 	it('follows what the page draws, and labels a row drawn later', async () => {
 		await start('<div id="page"></div>');
 		(document.querySelector('#page') as HTMLElement).innerHTML = table();

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { menu } from '../apps/admin/src/app/shared/data/menu';
 
@@ -100,6 +100,32 @@ test('a table too wide for a phone shows its rows as cards, and is a table again
 	await expect(table).not.toHaveClass(/\brow-cards\b/);
 	await expect(heading).toBeVisible();
 	expect(await start.evaluate((cell) => getComputedStyle(cell, '::before').content)).toBe('none');
+});
+
+test('a phone shows all of a file’s link, and its end can be changed and the link stopped there', async ({ page }) => {
+	await openPage(page, '/media/files');
+	await page.locator('tr[data-file]').first().click({ button: 'right' });
+	await page.locator('#fm_menu_share').click();
+	await page.locator('#fm_share_create').click();
+	const active = page.locator('#fm_share_links tr[data-link="active"]');
+	const link = active.first();
+	await expect(link).toBeVisible();
+	await page.setViewportSize({ width: 390, height: 900 });
+	await expect(page.locator('#fm_share_links')).toHaveClass(/\brow-cards\b/);
+	/** Nothing of these stands past the edge of the screen, where a frame that doesn't scroll would leave it. */
+	const reached = async (pieces: Locator) => {
+		for (const piece of await pieces.all()) {
+			await piece.scrollIntoViewIfNeeded();
+			await expect(piece).toBeInViewport({ ratio: 1 });
+		}
+	};
+	await reached(link.locator('td, [data-action]'));
+	await link.locator('[data-action="change-date"]').click();
+	await reached(link.locator('select2, button'));
+	const before = await active.count();
+	await link.locator('[data-action="stop"]').click();
+	await page.locator('#fm_stop_yes').click();
+	await expect(active).toHaveCount(before - 1);
 });
 
 test.describe('Every table’s columns fit what they hold', () => {

@@ -1204,7 +1204,9 @@ export class AttendanceDaysService {
 			out: at(columns.lastOut),
 		};
 		const rows: PunchRow[] = body.flatMap((cells) => {
-			const day = readDay(cells[index.day], columns.dateOrder);
+			// A day the calendar doesn't have (31/02/2026) lies in no month: its row is counted with those left out.
+			const written = String(cells[index.day] ?? '').trim();
+			const day = readDay(cells[index.day], columns.dateOrder) ?? (written && 'no such day');
 			const machineId = String(cells[index.id] ?? '').trim();
 			return day && machineId
 				? [{ machineId, day, firstIn: readTime(cells[index.in]), lastOut: readTime(cells[index.out]) }]

@@ -60,7 +60,15 @@ export function dateRulesOver(
 				noParcels,
 				{ forDocument: async () => [] },
 			),
-			new BooksDateRecords({ getVoucher: async () => null }, { sheet: async () => null }),
+			new BooksDateRecords(
+				{ getVoucher: async () => null, postedDays: async () => [] },
+				{ sheet: async () => null },
+				{ get: async () => null },
+				{ get: async () => null },
+				nothing,
+				nothing,
+				{ get: async () => null },
+			),
 			new BusinessDateRecords(),
 			new PayrollDateRecords({ get: async () => null }, { list: async () => [] }),
 			new OrderPaperDateRecords(

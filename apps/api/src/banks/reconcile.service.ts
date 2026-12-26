@@ -79,6 +79,7 @@ import {
 } from '../infra/tokens';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { codedRefusal } from '../common/coded-refusal';
+import { BooksViewDays } from '../date-rules/books-view-days';
 import { hsnRates, gstLaw } from '../gst/gst-law-entries';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
@@ -186,6 +187,8 @@ export class ReconcileService implements OnModuleInit {
 		@Optional()
 		@Inject(LocationsService)
 		private readonly scopes: Pick<LocationsService, 'scope'> | null = null,
+		/** A day only looked at: not after today, nor before the books and their oldest entry. */
+		@Inject(BooksViewDays) private readonly viewed: Pick<BooksViewDays, 'check'> | null = null,
 	) {}
 
 	/** Copy-check fix 7: hears of every voucher posted, so a reversal frees the bank lines its entry was matched to. */
@@ -634,6 +637,7 @@ export class ReconcileService implements OnModuleInit {
 	 * and only those still to match are read, so the statement holds however many lines the account has.
 	 */
 	async brs(id: string, asAt: string): Promise<Brs> {
+		await this.viewed?.check(asAt, 'asAt');
 		const account = await this.account(id);
 		const bookPaise = await this.books.balanceBefore(account.ledgerId, addDays(asAt, 1), EVERY_PLACE);
 		const first = await this.repo.earliestLine(id);

@@ -2,6 +2,7 @@ import { StaleRevisionError, type YearCloseRecord } from '@saha-textile/core-dom
 import { vi } from 'vitest';
 
 import { YearCloseService } from '../src/ledger/year-close';
+import { dayChecks } from './day-checks';
 
 /** Closing a financial year on books held in memory: every check done by default, so each test undoes only its own. */
 
@@ -242,6 +243,7 @@ export function build(options: Options = {}) {
 		{ ruleSetEntries: async (code: string) => (code === 'RS-YEARS' ? (options.yearRules ?? []) : []) } as never,
 		access as never,
 		log as never,
+		dayChecks(),
 	);
 	return {
 		service,

@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { selfInvoiceData } from '../src/documents/self-invoice-print';
 import { ExpenseBillsService } from '../src/expense-bills/expense-bills';
+import { dayChecks } from './day-checks';
 import { payingCash } from './cash-memory';
 import { refusalsInWords } from './refusals-in-words';
 
@@ -163,6 +164,7 @@ function build(
 			register as never,
 			null,
 			taxDay as never,
+			dayChecks(),
 		),
 	);
 	return { service, bills, ledger, numbers, selfInvoices };

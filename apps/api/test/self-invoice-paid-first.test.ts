@@ -3,6 +3,7 @@ import { GST_LAW, GST_LAW_SET, GST_RETURN_RULES } from '@saha-textile/core-domai
 import { describe, expect, it, vi } from 'vitest';
 
 import { SelfInvoicesService } from '../src/self-invoices/self-invoices.service';
+import { dayChecks, dayRefusal } from './day-checks';
 import { payingCash } from './cash-memory';
 import { NO_OPENINGS } from './no-openings';
 import { refusalsInWords } from './refusals-in-words';
@@ -142,6 +143,9 @@ function build(options: { rules?: readonly TaxRuleEntry[]; filed?: string[]; sta
 			{} as never,
 			{} as never,
 			NO_OPENINGS,
+			undefined,
+			undefined,
+			dayChecks(),
 		),
 	);
 	const pay = (paidOn: string, amountINR = 30_000) =>
@@ -169,8 +173,8 @@ describe('a self-invoice paid before it was made', () => {
 	});
 
 	it('refuses a day before the supply was received, or after today', async () => {
-		await expect(build().pay('2026-05-31')).rejects.toThrow('paid_before_received');
-		await expect(build().pay('2026-07-11')).rejects.toThrow('paid_in_future');
+		await expect(build().pay('2026-05-31')).rejects.toMatchObject(dayRefusal('paid_before_received'));
+		await expect(build().pay('2026-07-11')).rejects.toMatchObject(dayRefusal('paid_in_future'));
 	});
 
 	it('follows its payments: back to its own month when the early one is cancelled, never out of a filed return', async () => {

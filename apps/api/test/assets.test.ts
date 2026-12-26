@@ -19,6 +19,8 @@ import { refusalsInWords } from './refusals-in-words';
 
 refusalsInWords('assets_problem_', 'undo_problem_', 'eb_problem_');
 
+import { dayChecks, dayRefusal } from './day-checks';
+
 /** Fixed assets and their monthly depreciation (accounts brief R1–R4). */
 
 const at = '2026-12-01T06:00:00.000Z';
@@ -131,6 +133,12 @@ function build(
 		ledger as never,
 		{ findVoucherByKey: async (key: string) => options.posted?.[key] ?? null } as never,
 		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }) } as never,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		dayChecks(),
 	);
 	return { service, repo, ledger, store };
 }
@@ -316,7 +324,10 @@ describe('changing and disposing of an asset (R4)', () => {
 		const going = (over: Record<string, unknown>) =>
 			AssetDisposal.parse({ on: '2026-11-20', proceedsINR: 0, version: 3, ...over });
 		await expect(service.dispose('a1', going({ on: '2026-04-09' }), accountant, now)).rejects.toMatchObject(
-			refusal('fixed_asset_disposed_before_use'),
+			dayRefusal('fixed_asset_disposed_before_use'),
+		);
+		await expect(service.dispose('a1', going({ on: '2026-12-02' }), accountant, now)).rejects.toMatchObject(
+			dayRefusal('asset_disposal_in_future'),
 		);
 		const sold = going({ proceedsINR: 15_000, receivedInLedgerId: 'led_hdfc' });
 		expect(await service.dispose('a1', sold, accountant, now)).toMatchObject({
@@ -495,6 +506,7 @@ describe('the asset routes and module', () => {
 			c.create(body, accountant),
 			c.create(body),
 			c.update('a1', change),
+			c.disposePreview('a1', disposal, accountant),
 			c.dispose('a1', disposal, accountant),
 		]).toEqual([
 			// The register shows the assets of the locations the reader may see: with nobody signed in, none.
@@ -506,6 +518,7 @@ describe('the asset routes and module', () => {
 			['add', body, accountant],
 			['add', body, undefined],
 			['update', 'a1', change],
+			['disposalPreview', 'a1', disposal, accountant],
 			['dispose', 'a1', disposal, accountant],
 		]);
 		const perm = (m: keyof AssetsController) => new Reflector().get(PERMISSIONS_KEY, AssetsController.prototype[m]);
@@ -548,12 +561,12 @@ describe('the asset routes and module', () => {
 			c.recurringList(),
 			c.recurringCreate(entry, accountant),
 			c.recurringCreate(entry),
-			c.recurringUpdate('rec_1', change),
+			c.recurringUpdate('rec_1', change, accountant),
 		]).toEqual([
 			['list'],
 			['create', entry, accountant],
 			['create', entry, undefined],
-			['update', 'rec_1', change],
+			['update', 'rec_1', change, accountant],
 		]);
 		expect(await c.recurringDelete('rec_1')).toBeUndefined();
 		expect(recurring.remove).toHaveBeenCalledWith('rec_1');

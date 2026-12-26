@@ -21,6 +21,7 @@ import { BooksPostingService } from '../src/ledger/books-posting';
 import { LedgerService } from '../src/ledger/ledger.service';
 import { bootOn, canRun, key, OWNER_ID, owner, service, shutDown } from './accuracy/boot';
 import { ACTOR, TwoAccounts } from './accuracy/two-accounts';
+import { dayRefusal } from './day-checks';
 
 /**
  * A business's receipt taken back, on the whole API and a real database, whether or not the books had taken it. Every
@@ -442,9 +443,9 @@ describe.skipIf(!canRun())('a business’s receipt taken back', { timeout: 120_0
 		const late = { receivedOn: '2026-11-20', bookOn: '2026-12-01' };
 		for (const name of ['lateShut', 'lateOpened']) await paid(name, late);
 		// The receipt came on the 20th, so it can't have been returned on the 19th.
-		await expect(bounce('lateShut', { returnedOn: '2026-11-19' })).rejects.toMatchObject({
-			response: { message: 'bounce_before_receipt' },
-		});
+		await expect(bounce('lateShut', { returnedOn: '2026-11-19' })).rejects.toMatchObject(
+			dayRefusal('bounce_before_receipt'),
+		);
 		// November is shut: the first open day is offered, and taken when it is accepted.
 		await expect(bounce('lateShut', { returnedOn: '2026-11-25' })).rejects.toMatchObject({
 			response: { message: 'voucher_problem:period_locked', issues: [{ params: { bookOn: '2026-12-01' } }] },

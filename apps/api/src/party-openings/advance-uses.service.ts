@@ -17,6 +17,7 @@ import {
 	openingLeft,
 	withoutSetOff,
 	withSetOff,
+	type DateRecordFacts,
 	type LocationRepository,
 	type PartyOpeningRepository,
 	type PurchaseEntryRepository,
@@ -26,6 +27,10 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { stamped } from '../date-rules/date-stamp';
+import { advanceUseFacts, billPaidFacts, entryOwedFacts } from '../date-rules/records-books';
 import { ADVANCES_TO_SUPPLIERS, SupplierPrepaymentsService } from '../expense-bills/supplier-prepayments';
 import {
 	LOCATION_REPOSITORY,
@@ -50,7 +55,8 @@ interface AdvancePaper {
 	kind: AdvancePaperKind;
 	id: string;
 	number: string;
-	date: string;
+	/** The days from which something is owed on it. */
+	owed: DateRecordFacts;
 	leftINR: number;
 	locationId: string | null;
 }
@@ -74,6 +80,8 @@ export class AdvanceUsesService {
 		@Inject(SUPPLIER_REPOSITORY) private readonly suppliers: Pick<SupplierRepository, 'claimPrepayments'>,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
+		/** The date rules: the day an advance is set against a bill. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	private async paper(supplierId: string, kind: AdvancePaperKind, id: string): Promise<AdvancePaper> {
@@ -82,7 +90,8 @@ export class AdvanceUsesService {
 			if (opening?.businessId !== supplierId || !isOpeningBillOwed(opening))
 				throw new NotFoundException(accountsRefusal('opening_not_found'));
 			const { number, date, locationId } = opening;
-			return { kind, id, number, date, leftINR: openingLeft(opening), locationId };
+			const owed = billPaidFacts({ billDate: date });
+			return { kind, id, number, owed, leftINR: openingLeft(opening), locationId };
 		}
 		const entry = await this.entries.findById(id);
 		if (entry?.supplierId !== supplierId || entry.status !== 'posted')
@@ -91,8 +100,7 @@ export class AdvanceUsesService {
 			kind,
 			id,
 			number: String(entry.number),
-			// The day it entered the books: nothing was owed on it before the goods came.
-			date: entry.billDate > entry.goodsReceivedOn ? entry.billDate : entry.goodsReceivedOn,
+			owed: entryOwedFacts(entry),
 			leftINR: entryOutstanding(entry),
 			locationId: entry.locationId,
 		};
@@ -105,7 +113,6 @@ export class AdvanceUsesService {
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 	): Promise<SupplierPrepayments> {
-		if (write.date > istDay(now)) throw refuse('paid_in_future');
 		const by = principal?.userId ?? null;
 		const at = now.toISOString();
 		const useId = `adv_${write.requestKey}`;
@@ -114,7 +121,11 @@ export class AdvanceUsesService {
 			await this.suppliers.claimPrepayments(supplierId, context);
 			if (await this.ledger.voucherByKey(useKey(useId), context)) return null;
 			const paper = await this.paper(supplierId, write.kind, write.id);
-			if (write.date < paper.date) throw refuse('advance_before_bill');
+			const { advancesFrom } = await this.prepayments.view(supplierId);
+			const stamp = await checkDay(this.dates, 'advanceUse.date', write.date, principal, {
+				record: advanceUseFacts(paper.owed, advancesFrom),
+				now,
+			});
 			if (write.amountINR > paper.leftINR) throw refuse('overpayment');
 			const { heldINR } = await this.advances.of(supplierId);
 			if (write.amountINR > heldINR) throw refuse('advance_short', { heldINR });
@@ -143,13 +154,17 @@ export class AdvanceUsesService {
 			};
 			if (paper.kind === 'openingBill') await this.openingBills.settle(paper.id, share, at, context);
 			else await this.changeEntry(paper.id, at, by, context, (entry) => withSetOff(entry, share));
-			return paper;
+			return { number: paper.number, stamp };
 		});
 		if (made)
-			await this.log.append(by, 'supplier.advanceUse', 'supplier', supplierId, [], {
-				number: made.number,
-				amountINR: write.amountINR,
-			});
+			await this.log.append(
+				by,
+				'supplier.advanceUse',
+				'supplier',
+				supplierId,
+				[],
+				stamped({ number: made.number, amountINR: write.amountINR }, made.stamp),
+			);
 		return this.prepayments.view(supplierId);
 	}
 

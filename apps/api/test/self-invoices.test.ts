@@ -11,6 +11,7 @@ import {
 } from '../src/self-invoices/self-invoices.controller';
 import { SelfInvoicesModule } from '../src/self-invoices/self-invoices.module';
 import { SelfInvoicesService } from '../src/self-invoices/self-invoices.service';
+import { dayChecks, dayRefusal } from './day-checks';
 import { payingCash } from './cash-memory';
 import { NO_OPENINGS, paidAheadOf } from './no-openings';
 import { refusalsInWords } from './refusals-in-words';
@@ -71,6 +72,8 @@ function setup(
 		listed?: unknown[];
 		/** Suppliers beside the usual three, by name. */
 		more?: number;
+		/** A supplier's self-invoices come from the store. */
+		supplierInvoices?: boolean;
 	} = {},
 ) {
 	const invoices = new Map<string, SelfInvoice>();
@@ -176,7 +179,7 @@ function setup(
 				},
 				removeDraft: async (id: string) => id !== 'si_gone' && invoices.delete(id),
 				openPayables: async () => [],
-				forSupplier: async () => [],
+				forSupplier: async () => (options.supplierInvoices ? [...invoices.values()] : []),
 				issuedForGstin: async () => [],
 				list: vi.fn(
 					async (query: unknown) => ({ items: options.listed ?? [], total: 0, counts: {}, query }) as never,
@@ -246,6 +249,9 @@ function setup(
 			),
 			NO_OPENINGS,
 			NO_OPENINGS,
+			undefined,
+			undefined,
+			dayChecks(),
 		),
 	);
 	return { service, invoices, vouchers, log, post, reverseByKey, purchases, raced, ledger };
@@ -287,7 +293,7 @@ describe('a reverse-charge supply (D2)', () => {
 		expect((await service.form('2026-11-01', owner)).dueBy).toBe('2026-12-16');
 		// With no limit in force nothing is late, and nothing is "due soon".
 		const none = setup({ law: [] });
-		expect((await issueOne(none, { receivedOn: '2026-01-01' })).late).toBe(false);
+		expect((await issueOne(none, { forMonth: '2026-01', receivedOn: '2026-01-01' })).late).toBe(false);
 		const listQuery = { from: '2026-04-01', to: '2026-11-30', search: '', page: 1, pageSize: 25 };
 		expect(await none.service.list({ ...listQuery, filter: 'due_soon' }, NOW)).toMatchObject({
 			query: { dueSoonFrom: '2026-11-22' },
@@ -436,7 +442,7 @@ describe('a reverse-charge supply (D2)', () => {
 			{},
 			'adm_owner',
 		);
-		const late = await issueOne(setup(), { receivedOn: '2026-10-01' });
+		const late = await issueOne(setup(), { forMonth: '2026-10', receivedOn: '2026-10-01' });
 		expect(late.late).toBe(true);
 		await expect(s.service.issue(issued.id, issued.version, owner, NOW)).rejects.toThrow('self_invoice_not_draft');
 	});
@@ -527,6 +533,29 @@ describe('paying it: a payment voucher (D3)', () => {
 		);
 	});
 
+	it('issues a second one of the same supplier, rule and month only with the reason, which the edit log keeps', async () => {
+		const s = setup({ supplierInvoices: true });
+		const first = await issueOne(s);
+		const draft = await s.service.create(write() as never, owner, NOW);
+		await expect(s.service.issue(draft.id, 0, owner, NOW)).rejects.toMatchObject({
+			response: {
+				issues: [{ code: 'self_invoice_same_month', params: { number: first.number, month: '2026-11' } }],
+			},
+		});
+		const second = await s.service.issue(draft.id, 0, owner, NOW, 'Another van on the 18th');
+		expect(second.status).toBe('issued');
+		expect(s.log).toHaveBeenLastCalledWith('adm_owner', 'selfInvoice.issue', 'selfInvoice', draft.id, [], {
+			number: second.number,
+			late: false,
+			besides: first.number,
+			reason: 'Another van on the 18th',
+			date: second.receivedOn,
+			// Received on 1 November, issued on the 21st: later than the supplier's papers may be keyed.
+			keyedLate: 20,
+			lateKind: 'supplierBills',
+		});
+	});
+
 	it('refuses paying a draft, a stale page, more than is owed, a future date or before the supply was received', async () => {
 		const s = setup();
 		const draft = await s.service.create(write() as never, owner, NOW);
@@ -534,12 +563,16 @@ describe('paying it: a payment voucher (D3)', () => {
 			'self_invoice_not_issued',
 		);
 		const issued = await s.service.issue(draft.id, 0, owner, NOW);
-		for (const [patch, refusal] of [
-			[{ version: 0 }, 'self_invoice_changed'],
-			[{ paidOn: '2026-11-22' }, 'paid_in_future'],
-			[{ paidOn: '2026-10-31' }, 'paid_before_received'],
-		] as const) {
+		for (const [patch, refusal] of [[{ version: 0 }, 'self_invoice_changed']] as const) {
 			await expect(s.service.pay(issued.id, pay(patch) as never, owner, NOW)).rejects.toThrow(refusal);
+		}
+		for (const [paidOn, refusal] of [
+			['2026-11-22', 'paid_in_future'],
+			['2026-10-31', 'paid_before_received'],
+		] as const) {
+			await expect(s.service.pay(issued.id, pay({ paidOn }) as never, owner, NOW)).rejects.toMatchObject(
+				dayRefusal(refusal),
+			);
 		}
 		await expect(s.service.pay(issued.id, pay({ amountINR: 60_001 }) as never, owner, NOW)).rejects.toMatchObject({
 			response: { issues: [{ code: 'overpayment', params: { leftINR: 60_000 } }] },

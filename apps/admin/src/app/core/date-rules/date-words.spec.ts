@@ -33,10 +33,11 @@ afterEach(() => setDateLanguage('en'));
 /**
  * Never offered as a quick row: a day that only ever comes after the one picked, a birth, on which nobody joins, and the
  * first day a pay change could start, which says nothing of when it should, and the day an agreement was signed, since none
- * ends on it, and an e-way bill's own times.
+ * ends on it, an e-way bill's own times, and the day before the books start.
  */
 const NO_ROW = new Set<DateEvent>([
 	'agreementSigned',
+	'books_eve',
 	'ewb_made',
 	'ewb_over',
 	'birth',
@@ -65,9 +66,9 @@ describe('every date has its words', () => {
 			expect(keys.filter((key) => !words[key])).toEqual([]);
 			expect([...NO_ROW].filter((event) => words[`date_quick_${event}`])).toEqual([]);
 		}
-		// "{{event}}ের আগে" reads right only behind a word that ends in দিন.
+		// "{{event}}ের আগে" reads right behind a day (দিন) or a month (মাস), and behind little else.
 		for (const event of DateEvent.options)
-			expect((bn as Record<string, string>)[`date_event_${event}`]).toMatch(/দিন$/);
+			expect((bn as Record<string, string>)[`date_event_${event}`]).toMatch(/(দিন|মাস)$/);
 	});
 });
 

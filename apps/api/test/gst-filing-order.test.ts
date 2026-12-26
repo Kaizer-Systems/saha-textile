@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerService } from '../src/ledger/ledger.service';
 
+import { dayChecks } from './day-checks';
+
 /**
  * Accounts › GST returns › Mark filed takes a GSTIN's periods of a return in order (audit 2 C-18), and only once they are
  * over; a filing marked by mistake is taken back by an Administrator, the latest first.
@@ -73,6 +75,9 @@ function build(
 			find: async (_id: string, _returnType: string, month: string) =>
 				status(month) ? { status: status(month) } : null,
 		} as never,
+		undefined,
+		undefined,
+		dayChecks(),
 	);
 	return { service, gstReturns, audit };
 }
@@ -113,7 +118,8 @@ describe('marking a GST return filed in period order (C-18)', () => {
 			const { service, gstReturns } = build(asked[0] === '2026-12' ? before : before.slice(0, -1));
 			const answer = await service.markFiled(write(...asked), owner, NOW).then(
 				() => null,
-				(error: { response: { message: string } }) => error.response.message,
+				(error: { response: { message: string; issues?: { code: string }[] } }) =>
+					error.response.issues?.[0]?.code ?? error.response.message,
 			);
 			expect(gstReturns.insert).toHaveBeenCalledTimes(answer ? 0 : 1);
 			return answer;

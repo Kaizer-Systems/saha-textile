@@ -198,7 +198,7 @@ describe.skipIf(!canRun())('fixed assets leaving the books', () => {
 		const part = Math.round((MONTH * 12) / 30);
 		const taken = 3 * MONTH + part;
 		const write = saleOn('2026-11-12', await again(computer.id));
-		expect(await assets().disposalPreview(computer.id, write)).toMatchObject({
+		expect(await assets().disposalPreview(computer.id, write, owner)).toMatchObject({
 			depreciationPaise: part,
 			bookValuePaise: rs(100_000) - taken,
 			receivedPaise: rs(47_200),

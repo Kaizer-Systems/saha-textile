@@ -116,6 +116,9 @@ import {
 	TRANSFER_REPOSITORY,
 	YEAR_CLOSE_REPOSITORY,
 } from '../infra/tokens';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { periodOverFacts } from '../date-rules/records-books';
 import { API_TAGS } from '../openapi-tags';
 import { accountsRefusal } from './accounts-refusal';
 import { LedgerService } from './ledger.service';
@@ -223,6 +226,8 @@ export class YearCloseService {
 		@Optional()
 		@Inject(AUDIT_LOG_REPOSITORY)
 		private readonly audit: Pick<AuditLogRepository, 'append'> | null = null,
+		/** The date rules: a year is signed off after its last day and by today. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	/** A year's days and months by the company's "Financial year starts in" (owner lock: no April in code). */
@@ -871,13 +876,13 @@ export class YearCloseService {
 		if (!principal || !(await this.ledger.isSuperAdmin(principal)))
 			throw new ForbiddenException(accountsRefusal('year_finalise_administrator_only'));
 		const record = this.record(year, await this.store.get(year));
-		const why = finaliseRefusal({
-			standing: yearStanding(record),
-			on: write.on,
-			yearEnd: (await this.span(year)).to,
-			today: istDay(now),
-		});
+		const why = finaliseRefusal({ standing: yearStanding(record) });
 		if (why) throw refuse(why);
+		await checkDay(this.dates, 'yearClose.finalisedOn', write.on, principal, {
+			now,
+			record: periodOverFacts((await this.span(year)).to),
+			path: 'on',
+		});
 		const byName = await this.ledger.nameOf(principal.userId);
 		const at = now.toISOString();
 		const waiting = reopenRequestStands(record.reopenRequest, istDay(now)) ? record.reopenRequest : null;

@@ -666,7 +666,7 @@ describe('paying a bill (EB2)', () => {
 			dayRefusal('paid_in_future'),
 		);
 		await expect(refused(POSTED(), pay({ paidOn: '2026-11-19' }))).rejects.toMatchObject(
-			refusal('expense_bill_paid_before_bill'),
+			dayRefusal('expense_bill_paid_before_bill'),
 		);
 		// Paid on the bill's own day: allowed.
 		expect((await refused(POSTED(), pay({ paidOn: '2026-11-20' }))).voucher.date).toBe('2026-11-20');

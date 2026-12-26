@@ -14,6 +14,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { Gstr2bController } from '../src/gst/gstr2b.controller';
 import { Gstr2bService } from '../src/gst/gstr2b.service';
+import { dayChecks, dayRefusal } from './day-checks';
 import { inputTaxDocuments } from './input-tax-documents';
 
 /** GSTR-2B against our purchases (accounts brief G5): import, match to our bills, record what was done on IMS. */
@@ -277,6 +278,7 @@ function build(
 					: [...GST_LAW.entries, ...LAW_YEARS.entries],
 		} as never,
 		{ of: async () => options.credits ?? [] },
+		dayChecks(),
 	);
 	return { service, imports, entries, store, transfers };
 }
@@ -579,6 +581,20 @@ describe('importing the 2B file (G5)', () => {
 		await expect(
 			service.import({ gstRegistrationId: 'reg_gone', file: twoBFile() }, undefined, now),
 		).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('reads the file of a month that is over, one of before the books too: a bill in it may have goods that came since', async () => {
+		const { service, store } = build({ imports: [] });
+		// `now` is in December: its own 2B isn't made yet.
+		for (const [rtnprd, month] of [
+			['122026', '2026-12'],
+			['112027', '2027-11'],
+		] as const) {
+			await expect(importAs(service, twoBFile({ rtnprd }))).rejects.toMatchObject(dayRefusal('date_not_ended'));
+			expect(store.has(`reg_wb|${month}`)).toBe(false);
+		}
+		await importAs(service, twoBFile({ rtnprd: '032020' }));
+		expect(store.has('reg_wb|2020-03')).toBe(true);
 	});
 
 	it('imports again over the same month, keeping what was recorded for lines still in the file', async () => {

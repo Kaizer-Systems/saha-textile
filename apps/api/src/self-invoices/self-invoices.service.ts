@@ -46,7 +46,6 @@ import {
 	roundMoney,
 	selfInvoiceCancelProblems,
 	selfInvoiceDeadline,
-	selfInvoicePaymentDayProblem,
 	sameSupplySelfInvoice,
 	selfInvoicePosting,
 	selfInvoiceProblems,
@@ -66,6 +65,7 @@ import { codedRefusal } from '../common/coded-refusal';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { stamped } from '../date-rules/date-stamp';
+import { suppliedMonthFacts, supplyPaidFacts } from '../date-rules/records-books';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { mayPostWhenClosed } from '../ledger/may-post';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
@@ -331,8 +331,6 @@ export class SelfInvoicesService {
 		const [problem] = selfInvoiceProblems({
 			supplierGstin: supplier.gstin,
 			choice,
-			receivedOn: write.receivedOn,
-			today: istDay(now),
 		});
 		if (problem || !choice) throw new BadRequestException(accountsRefusal(String(problem)));
 		// A registered supplier supplies from the State of its GSTIN; any other from its own.
@@ -447,6 +445,11 @@ export class SelfInvoicesService {
 		const draft = await this.draft(id, version);
 		const actor = actorOf(principal);
 		const date = istDay(now);
+		const stamp = await checkDay(this.dates, 'selfInvoice.receivedOn', draft.receivedOn, principal, { now });
+		await checkDay(this.dates, 'selfInvoice.forMonth', draft.forMonth, principal, {
+			now,
+			record: suppliedMonthFacts(draft.receivedOn),
+		});
 		// Rule 47A by the day the supply was received (RS-GST); no limit in force: never late.
 		const dueBy = selfInvoiceDeadline(draft.receivedOn, (await this.rule47A())(draft.receivedOn)?.days ?? null);
 		let same: SelfInvoice | null = null;
@@ -504,11 +507,21 @@ export class SelfInvoicesService {
 			return this.saveOrConflict(next, draft.version, context);
 		});
 		const besides = same as SelfInvoice | null;
-		await this.log.append(actor, 'selfInvoice.issue', 'selfInvoice', id, [], {
-			number: issued.number,
-			late: issued.late,
-			...(besides ? { besides: selfInvoiceName(besides), reason: sameMonthReason } : {}),
-		});
+		await this.log.append(
+			actor,
+			'selfInvoice.issue',
+			'selfInvoice',
+			id,
+			[],
+			stamped(
+				{
+					number: issued.number,
+					late: issued.late,
+					...(besides ? { besides: selfInvoiceName(besides), reason: sameMonthReason } : {}),
+				},
+				stamp,
+			),
+		);
 		return issued;
 	}
 
@@ -536,14 +549,11 @@ export class SelfInvoicesService {
 			throw new BadRequestException(
 				accountsRefusal('overpayment', { leftINR: roundMoney(invoice.taxableINR - invoice.paidINR) }),
 			);
-		const stamp = await checkDay(this.dates, 'selfInvoicePayment.paidOn', write.paidOn, principal, { now });
 		// Audit C4-1.11: the payment keeps the day the money left, before the self-invoice too.
-		const dayProblem = selfInvoicePaymentDayProblem({
-			paidOn: write.paidOn,
-			receivedOn: invoice.receivedOn,
-			today: istDay(now),
+		const stamp = await checkDay(this.dates, 'selfInvoicePayment.paidOn', write.paidOn, principal, {
+			record: supplyPaidFacts(invoice),
+			now,
 		});
-		if (dayProblem) throw new BadRequestException(accountsRefusal(dayProblem));
 		const issuedOn = invoice.date as string;
 		const from = await this.paidFrom(write, principal);
 		const actor = actorOf(principal);

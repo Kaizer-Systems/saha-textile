@@ -29,6 +29,7 @@ import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { yearStartMonthOf } from '../common/company-year';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { BooksViewDays } from '../date-rules/books-view-days';
 import {
 	AUDIT_LOG_REPOSITORY,
 	COMPANY_REPOSITORY,
@@ -66,6 +67,8 @@ export class BooksExportService {
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getProfile'> | null = null,
+		/** A day only looked at: not after today, nor before the books and their oldest entry. */
+		@Inject(BooksViewDays) private readonly viewed: Pick<BooksViewDays, 'check'> | null = null,
 	) {}
 
 	/** The books year a day falls in, by the company's own setting (Settings › Company); no month is written here. */
@@ -109,6 +112,7 @@ export class BooksExportService {
 		query: TrialBalanceQuery,
 		principal: AuthenticatedPrincipal | undefined,
 	): Promise<TrialBalanceView> {
+		await this.viewed?.check(query.on, 'on');
 		const only = query.locationId ? [query.locationId] : [];
 		const figures = await this.trialFigures(query.on, principal, only, await this.ledger.chart());
 		return { on: query.on, ...figures };

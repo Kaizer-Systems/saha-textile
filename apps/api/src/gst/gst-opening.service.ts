@@ -11,6 +11,9 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { beforeReturnFacts } from '../date-rules/records-books';
 import {
 	ADMIN_USER_REPOSITORY,
 	COMPANY_REPOSITORY,
@@ -37,6 +40,8 @@ export class GstOpeningService {
 		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById'>,
 		@Inject(EditLogService) private readonly log: Pick<EditLogService, 'append'>,
 		@Inject(GST_RETURN_REPOSITORY) private readonly filings: Pick<GstReturnRepository, 'list'>,
+		/** The date rules: the last return filed elsewhere is for a month that is over. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	private async registration(id: string) {
@@ -86,6 +91,12 @@ export class GstOpeningService {
 		const registration = await this.registration(write.gstRegistrationId);
 		if ((await this.approved(registration.id)).length)
 			throw new BadRequestException(accountsRefusal('gst_opening_used'));
+		if (write.basis === 'last_return' && write.lastPeriod)
+			await checkDay(this.dates, 'gstOpening.lastPeriod', write.lastPeriod, principal, {
+				now,
+				record: beforeReturnFacts(write.month),
+				path: 'lastPeriod',
+			});
 		const by = principal?.userId ?? null;
 		const user = by ? await this.admins.findById(by).catch(() => null) : null;
 		const at = now.toISOString();

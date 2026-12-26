@@ -4,6 +4,7 @@ import { vi } from 'vitest';
 
 import { AssetUndoService } from '../src/assets/asset-undo.service';
 import { AssetsService } from '../src/assets/assets.service';
+import { dayChecks } from './day-checks';
 
 /** The asset register over an in-memory store, with a ledger that remembers what was posted and turned round. */
 
@@ -220,6 +221,10 @@ export function assetWorld(world: AssetWorld = {}) {
 		rules && ({ ruleSetEntries: async (id: string) => rules[id] ?? [] } as never),
 		world.filings === null ? null : ({ list: async () => world.filings ?? [] } as never),
 		{ numberProblem: async () => world.numberProblem ?? null } as never,
+		// The days' own rule, over books that start where the world's do.
+		dayChecks({
+			booksStartOn: (world.profile as { booksStartOn?: string } | null | undefined)?.booksStartOn ?? null,
+		}),
 	);
 	const undo = new AssetUndoService(
 		repo as never,

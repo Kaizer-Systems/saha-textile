@@ -97,8 +97,6 @@ export const DateEvent = z.enum([
 	'bill',
 	/** What is paid for was received: a self-invoice's service or goods, the goods of a purchase entry. */
 	'supplied',
-	/** Money was first paid ahead to the supplier. */
-	'advance',
 	/** The day after a voucher's own: the first its planned reversal can have. */
 	'after_voucher',
 	/** The last day of the month a provider's fee invoice bills. */
@@ -121,8 +119,6 @@ export const DateEvent = z.enum([
 	'decided',
 	/** The day before the books start: the last day of a balance they open with. */
 	'books_eve',
-	/** The day of a set-off between a business's two accounts. */
-	'set_off',
 	/** The day a written agreement was signed. */
 	'agreementSigned',
 	/** The first and the last day of the month a salary is for. */
@@ -134,7 +130,10 @@ export const DateEvent = z.enum([
 	'returnStart',
 	'returnEnd',
 	'joining',
-	/** The day the oldest staff advance still owed was given; for a joining day, the first one given. */
+	/**
+	 * The day the oldest staff advance still owed was given; for a joining day, the first one given. For a bill, the day
+	 * money was first paid ahead to its supplier.
+	 */
 	'advance',
 	/** The tax invoice an e-invoice or an e-way bill is for. */
 	'invoice',

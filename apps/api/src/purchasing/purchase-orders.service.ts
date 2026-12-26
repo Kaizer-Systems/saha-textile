@@ -44,6 +44,8 @@ import {
 } from '../infra/tokens';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { purchaseOrderData } from '../documents/purchase-order';
 import { hsnRates } from '../gst/gst-law-entries';
@@ -79,6 +81,8 @@ export class PurchaseOrdersService {
 		/** The GST rates of HSN codes, for the estimate. A service built by hand estimates without them. */
 		@Inject(AccountsTemplatesService)
 		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
+		/** The date rules: the day the goods are wanted by. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	private withLate(order: PurchaseOrder, today: string): PurchaseOrder {
@@ -230,8 +234,9 @@ export class PurchaseOrdersService {
 				supplier: supplier.legalName,
 			});
 		const today = this.support.today();
-		if (write.expectedBy < today)
-			throw refuse('expected_in_past', 'The expected day cannot be in the past.', 'expectedBy');
+		await checkDay(this.dates, 'purchaseOrder.expectedBy', write.expectedBy, principal ?? undefined, {
+			path: 'expectedBy',
+		});
 		const place = await this.deliverTo(write.deliverToLocationId, principal);
 		const lines = await this.lines(supplier.id, write, null);
 		const now = new Date().toISOString();
@@ -316,6 +321,10 @@ export class PurchaseOrdersService {
 				'An order keeps its supplier: copy it as a new draft instead.',
 				'supplierId',
 			);
+		await checkDay(this.dates, 'purchaseOrder.expectedBy', write.expectedBy, principal ?? undefined, {
+			saved: order.expectedBy,
+			path: 'expectedBy',
+		});
 		const supplier = await this.suppliers.findById(order.supplierId);
 		const place = await this.deliverTo(write.deliverToLocationId, principal);
 		const lines = await this.lines(order.supplierId, write, order);

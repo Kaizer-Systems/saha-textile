@@ -81,6 +81,7 @@ import { StockService } from '../src/purchasing/stock.service';
 import { SupplierDues } from '../src/purchasing/supplier-dues';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
 import { SupplierBills } from '../src/purchasing/supplier-bills';
+import { dayChecks } from './day-checks';
 import { MAIN, purchasePlaces } from './purchase-places-memory';
 import { hsnRateTemplates } from './hsn-rates-memory';
 import { NO_OPENINGS } from './no-openings';
@@ -287,6 +288,16 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		noBooks,
 		bills,
 		outbox,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		dayChecks(),
 	);
 	// The papers of its payments, from the same store the payment vouchers' own page reads; what suppliers are owed;
 	// the supplier kept on a posted entry; and the one register of supplier papers, which refuses a bill seen before.

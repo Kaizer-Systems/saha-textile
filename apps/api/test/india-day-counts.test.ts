@@ -10,6 +10,8 @@ import { DEMO_ORDERS_WINDOW } from '../src/sandbox/demo-orders-plan';
 import { DemoOrdersRun } from '../src/sandbox/demo-orders-run';
 import { demoOrdersProblems } from '../src/sandbox/demo-orders-tool';
 
+import { dayChecks, dayRefusal } from './day-checks';
+
 /**
  * Checks and counts by day use the day in India of a stored time: 18:30 UTC is midnight there, so 20:30 UTC on
  * 31 March is 02:00 on 1 April.
@@ -45,19 +47,18 @@ describe('a purchase return', () => {
 			{} as never,
 			{} as never,
 			{} as never,
+			undefined,
+			undefined,
+			dayChecks({ now: '2027-04-10T06:00:00.000Z' }),
 		);
 		return service.settle('pr_1', { how: 'write_off', amountINR: 100, date } as never, 'adm_1');
 	};
 
 	it('sent at 02:00 on 1 April can’t be settled on 31 March, the day before it was sent', async () => {
-		await expect(settle(EARLY_APRIL, '2027-03-31')).rejects.toMatchObject({
-			response: { message: 'settled_before_sent' },
-		});
+		await expect(settle(EARLY_APRIL, '2027-03-31')).rejects.toMatchObject(dayRefusal('settled_before_sent'));
 		await expect(settle(EARLY_APRIL, '2027-04-01')).rejects.toThrow('the date is accepted');
 		await expect(settle(LATE_MARCH, '2027-03-31')).rejects.toThrow('the date is accepted');
-		await expect(settle(LATE_MARCH, '2027-03-30')).rejects.toMatchObject({
-			response: { message: 'settled_before_sent' },
-		});
+		await expect(settle(LATE_MARCH, '2027-03-30')).rejects.toMatchObject(dayRefusal('settled_before_sent'));
 	});
 });
 
@@ -83,6 +84,11 @@ describe('a purchase order copied as a new draft', () => {
 			{} as never,
 			{ today: () => '2027-06-10' } as never,
 			{} as never,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			dayChecks({ now: '2027-06-10T06:00:00.000Z' }),
 		);
 		const create = vi.spyOn(service, 'create').mockResolvedValue({} as never);
 		await service.copy('po_1', 'adm_1');
@@ -136,6 +142,7 @@ describe('stock ages', () => {
 				{} as never,
 				{ today: () => '2027-06-30', thumbnails: async () => new Map() } as never,
 				{} as never,
+				dayChecks(),
 			);
 			const report = await service.ageing({ page: 1, pageSize: 20 }, owner);
 			return [report.rows[0]?.oldestPieceDays, report.bands.findIndex((band) => band.units > 0)];

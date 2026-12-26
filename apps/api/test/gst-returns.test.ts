@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesModule } from '../src/accounts-templates/accounts-templates.module';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
+import { DateRulesModule } from '../src/date-rules/date-rules.module';
 import { AssetSales } from '../src/gst/asset-sales';
 import { GstByMonthController } from '../src/gst/gst-by-month.controller';
 import { GstByMonthService } from '../src/gst/gst-by-month.service';
@@ -1212,6 +1213,6 @@ describe('the GST return routes', () => {
 			GstHsnRatesController,
 		]);
 		// Due dates come from the rule sets the templates library keeps.
-		expect(Reflect.getMetadata('imports', GstModule)).toEqual([AccountsTemplatesModule]);
+		expect(Reflect.getMetadata('imports', GstModule)).toEqual([AccountsTemplatesModule, DateRulesModule]);
 	});
 });

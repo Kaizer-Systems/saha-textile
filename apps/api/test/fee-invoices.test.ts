@@ -11,6 +11,8 @@ import { refusalsInWords } from './refusals-in-words';
 
 refusalsInWords('accounts_problem_', 'undo_problem_');
 
+import { dayChecks, dayRefusal } from './day-checks';
+
 /** Brief 26 revision 10, H8: a provider's monthly fee invoice, matched to what its payouts booked. */
 
 const NOW = new Date('2026-12-05T06:30:00.000Z');
@@ -81,7 +83,7 @@ function setup(
 	const inserted: FeeInvoice[] = [];
 	const saved: FeeInvoice[] = [];
 	const store = {
-		feeInvoices: vi.fn(async () => ['fee']),
+		feeInvoices: vi.fn(async (_month?: string) => ['fee']),
 		feeInvoice: vi.fn(async () => (options.stored === undefined ? null : options.stored)),
 		insertFeeInvoice: vi.fn(async (invoice: FeeInvoice) => {
 			if (options.insertFails) throw new Error(options.insertFails);
@@ -182,6 +184,7 @@ function setup(
 		register as never,
 		inputTax as never,
 		RATES as never,
+		dayChecks(),
 	);
 	return { service, store, ledger, books, methods, bills, log, register, inputTax, inserted, saved };
 }
@@ -222,6 +225,9 @@ describe('a month and what its payouts booked', () => {
 		// The gateways' group isn't a provider; each gateway's own row is.
 		await expect(service.booked('pm_gw', '2026-11')).rejects.toThrow('fee_invoice_not_a_provider');
 		expect(await service.list('2026-11')).toEqual(['fee']);
+		expect(await service.list()).toEqual(['fee']);
+		expect(store.feeInvoices.mock.calls).toEqual([['2026-11'], [undefined]]);
+		await expect(service.list('2099-01')).rejects.toMatchObject(dayRefusal('date_after_today'));
 	});
 });
 
@@ -244,6 +250,9 @@ describe('saving a fee invoice', () => {
 		expect(log.append).toHaveBeenCalledWith('adm_1', 'feeInvoice.save', 'feeInvoice', saved.id, [], {
 			provider: 'Pine Labs',
 			month: '2026-11',
+			date: '2026-12-05',
+			keyedLate: 0,
+			lateKind: 'supplierBills',
 		});
 		const ours = await setup({ supplierState: '19' }).service.create(write(), undefined, NOW);
 		expect([ours.interState, ours.createdBy]).toEqual([false, null]);

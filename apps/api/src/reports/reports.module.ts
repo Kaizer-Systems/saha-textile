@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { CashModule } from '../cash/cash.module';
 import { CompanyModule } from '../company/company.module';
+import { DateRulesModule } from '../date-rules/date-rules.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { STATEMENT_PRINTER } from '../documents/statement-printer';
 import { InsightsModule } from '../insights/insights.module';
@@ -30,6 +31,7 @@ import { StatementsService } from './statements.service';
 		AccountsTemplatesModule,
 		CashModule,
 		CompanyModule,
+		DateRulesModule,
 		LocationsModule,
 		InsightsModule,
 		DocumentsModule,

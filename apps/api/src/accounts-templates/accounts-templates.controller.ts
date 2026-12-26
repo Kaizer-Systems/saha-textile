@@ -16,6 +16,7 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { AccountsTemplatesService } from './accounts-templates.service';
+import { RuleDataDays } from './rule-data-days';
 import { TemplateInstallsService } from './template-installs.service';
 import { NotPlaceBound } from '../locations/place.decorator';
 
@@ -32,6 +33,7 @@ export class AccountsTemplatesController {
 	constructor(
 		private readonly templates: AccountsTemplatesService,
 		private readonly installs: TemplateInstallsService,
+		private readonly days: RuleDataDays = new RuleDataDays(null),
 	) {}
 
 	@Get()
@@ -114,18 +116,23 @@ export class AccountsTemplatesController {
 		operationId: 'importAccountsTemplate',
 		summary: 'Import a template saved from another deployment',
 	})
-	importTemplate(@Body(new ZodValidationPipe(AccountsTemplate)) body: AccountsTemplate) {
+	async importTemplate(
+		@Body(new ZodValidationPipe(AccountsTemplate)) body: AccountsTemplate,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		await this.days.ofTemplate(body, principal);
 		return this.templates.importTemplate(body);
 	}
 
 	@Put(':code/draft')
 	@RequirePermissions('accounts_template.edit')
 	@ApiOperation({ operationId: 'saveAccountsTemplateDraft', summary: 'Save the builder draft' })
-	saveDraft(
+	async saveDraft(
 		@Param('code') code: string,
 		@Body(new ZodValidationPipe(TemplateDraftWrite)) body: TemplateDraftWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
+		await this.days.ofDraft(body, principal);
 		return this.templates.saveDraft(code, body, principal?.userId ?? null);
 	}
 

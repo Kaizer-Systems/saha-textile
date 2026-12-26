@@ -187,17 +187,25 @@ describe.skipIf(!canRun())('fixed assets sold with GST, in the returns', () => {
 		const asset = await buy('Billing computer');
 		sold.home = asset.id;
 		const told = (number: string) =>
-			refusal(assets().disposalPreview(asset.id, sale(asset, '2026-10-10', 40_000, { invoiceNumber: number })));
+			refusal(
+				assets().disposalPreview(asset.id, sale(asset, '2026-10-10', 40_000, { invoiceNumber: number }), owner),
+			);
 		expect(await told('NIL')).toBe('asset_number_shape');
 		expect(
-			await refusal(assets().disposalPreview(asset.id, sale(asset, '2026-10-10', 40_000, { hsn: '8471' }))),
+			await refusal(
+				assets().disposalPreview(asset.id, sale(asset, '2026-10-10', 40_000, { hsn: '8471' }), owner),
+			),
 		).toBe('asset_sale_hsn_digits');
 		expect(
 			await refusal(
-				assets().disposalPreview(asset.id, {
-					...sale(asset, '2026-10-10', 40_000, { invoiceNumber: 'AS/1' }),
-					extraGst: { cgstINR: 0, sgstINR: 0, igstINR: 500 },
-				}),
+				assets().disposalPreview(
+					asset.id,
+					{
+						...sale(asset, '2026-10-10', 40_000, { invoiceNumber: 'AS/1' }),
+						extraGst: { cgstINR: 0, sgstINR: 0, igstINR: 500 },
+					},
+					owner,
+				),
 			),
 		).toBe('asset_extra_tax_head');
 		expect(await told('TI/26-27/000900')).toBe('asset_number_own_series');

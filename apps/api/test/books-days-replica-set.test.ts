@@ -298,7 +298,7 @@ describe.skipIf(!canRun())('the days of the books', { timeout: 90_000 }, () => {
 			name: 'a payment on a self-invoice',
 			source: 'paymentVoucher',
 			late: 'paid_in_future',
-			early: { on: BEFORE_BOOKS, code: 'date_before_books' },
+			early: { on: '2026-11-04', code: 'paid_before_received', params: { boundary: BILLED } },
 			ready: async () => {
 				const invoices = at(SelfInvoicesController);
 				const draft = await invoices.create(
@@ -328,7 +328,7 @@ describe.skipIf(!canRun())('the days of the books', { timeout: 90_000 }, () => {
 			name: 'a payment on an expense bill',
 			source: 'paymentVoucher',
 			late: 'paid_in_future',
-			early: { on: BEFORE_BOOKS, code: 'date_before_books' },
+			early: { on: '2026-11-04', code: 'expense_bill_paid_before_bill', params: { boundary: BILLED } },
 			ready: async () => {
 				const { id, version } = await shop.bill(await supplier(), 1_000, BILLED);
 				return (paidOn) =>
@@ -360,7 +360,7 @@ describe.skipIf(!canRun())('the days of the books', { timeout: 90_000 }, () => {
 					at(FeeInvoicesController).create(
 						FeeInvoiceWrite.parse({
 							methodRowId: row.id,
-							month: '2026-11',
+							month: '2026-10',
 							number: `FEE/${key().slice(0, 8)}`,
 							date,
 							lines: [

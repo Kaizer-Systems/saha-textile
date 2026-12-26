@@ -58,6 +58,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { stamped } from '../date-rules/date-stamp';
+import { billedMonthFacts } from '../date-rules/records-books';
 import {
 	LOCATION_REPOSITORY,
 	MONEY_LANDING_REPOSITORY,
@@ -241,7 +242,9 @@ export class FeeInvoicesService {
 		});
 	}
 
-	list(month?: string): Promise<FeeInvoice[]> {
+	async list(month?: string): Promise<FeeInvoice[]> {
+		// Nobody's rights limit a month that is only looked at.
+		if (month) await this.dates?.check('feeInvoiceList.month', month, { person: null });
 		return this.store.feeInvoices(month);
 	}
 
@@ -303,7 +306,11 @@ export class FeeInvoicesService {
 
 	/** Save a fee invoice as typed, with what the payouts booked; nothing posts until Match. */
 	async create(write: FeeInvoiceWrite, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
-		const stamp = await checkDay(this.dates, 'feeInvoice.date', write.date, principal, { now });
+		await checkDay(this.dates, 'feeInvoice.month', write.month, principal, { now });
+		const stamp = await checkDay(this.dates, 'feeInvoice.date', write.date, principal, {
+			now,
+			record: billedMonthFacts(write.month),
+		});
 		const sender = await this.sender(write);
 		const supplier = sender.supplierId ? await this.suppliers.findById(sender.supplierId) : null;
 		if (!supplier) throw refuse(sender.at ? 'fee_invoice_bank_needs_supplier' : 'fee_invoice_needs_supplier');

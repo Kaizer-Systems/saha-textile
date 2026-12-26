@@ -329,6 +329,7 @@ function service(
 		bills?: unknown[];
 		orders?: unknown[];
 		worked?: ReadonlyMap<string, number>;
+		/** None for a service built by hand: the API always has them. */
 	} = {},
 ) {
 	const parts = {
@@ -550,6 +551,18 @@ describe('recording and undoing a set-off', () => {
 		expect(await again(98, 2)).toHaveLength(1);
 		const other = await again(97, 3).catch((error: ConflictException) => error.getResponse());
 		expect(other).toMatchObject({ issues: [{ code: 'setoff_already_recorded', params: { amountINR: 98 } }] });
+	});
+
+	it('is made on a day up to today, under an agreement signed by that day', async () => {
+		const own = (signedOn: string) => ({
+			...(WRITE as object),
+			basis: { kind: 'oneOff', reference: 'Letter 7', signedOn, mediaId: 'med_1' },
+		});
+		const refused = (write: object) => code(service().made.record('biz_1', write as never, ACTOR, NOW));
+		expect(await refused({ ...(WRITE as object), on: '2026-11-21' })).toBe('setoff_on_after_today');
+		expect(await refused({ ...own('2026-11-19'), on: '2026-11-18' })).toBe('date_after_event');
+		// Signed that very day: what is refused next is that nothing was picked.
+		expect(await refused({ ...own('2026-11-18'), on: '2026-11-18' })).not.toMatch(/^(date|setoff_on)_/);
 	});
 
 	it('refuses while the books are not set up, or have nowhere to post it', async () => {

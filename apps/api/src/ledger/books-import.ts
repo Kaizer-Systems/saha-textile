@@ -51,6 +51,8 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { CompanyService } from '../company/company.service';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import { API_TAGS } from '../openapi-tags';
 import { accountsRefusal } from './accounts-refusal';
 import { LedgerService } from './ledger.service';
@@ -100,6 +102,7 @@ export class BooksImportService {
 		private readonly ledger: Pick<LedgerService, 'chart' | 'addLedger' | 'post' | 'reverse'>,
 		/** DT-03: the opening balances and Settings › Company name one books start day. */
 		@Inject(CompanyService) private readonly company: Pick<CompanyService, 'startBooksFor'>,
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	private read(input: Pick<ImportInput, 'source' | 'text'>): ImportedLedger[] {
@@ -138,6 +141,7 @@ export class BooksImportService {
 
 	/** W3 Bring in: new ledgers made, then one opening journal in one transaction. */
 	async bringIn(write: ImportBringIn, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
+		await checkDay(this.dates, 'booksImport.startOn', write.startOn, principal, { now, path: 'startOn' });
 		const rows = this.read(write);
 		const chart = await this.ledger.chart();
 		const matches = applyChoices(matchLedgers(rows, chart), write.choices);

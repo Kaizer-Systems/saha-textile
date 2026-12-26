@@ -217,6 +217,8 @@ describe('the audit report (U8)', () => {
 			'Customer returned the order',
 		]);
 		expect(cells(rows[1])).toEqual([whenText('2026-11-24T10:45:00.000Z'), '—', '', 'period.unlocked', '—']);
+		// The document's number stays on one line, however narrow its column is.
+		expect(rows[0]?.querySelector('td:nth-child(3) .text-nowrap')?.textContent).toBe('INV/26-27/000041');
 	});
 
 	it('goes back to page one on a new kind, period or search, and searches only for words typed', async () => {

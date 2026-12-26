@@ -1,12 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-import {
-	AdminApi,
-	ensureSahaTextileShipping,
-	ensureShopMakesTaxInvoices,
-	giveHsnAndCost,
-	UPI_METHOD,
-} from './business-setup';
+import { AdminApi, ensureSahaTextileShipping, ensureShopMakesTaxInvoices, giveHsnAndCost } from './business-setup';
+import { takeByUpi } from './order-steps';
 import { ADMIN, ADMIN_STATE, API_URL, openDropdown, typeInPicker } from './support';
 
 /**
@@ -132,8 +127,8 @@ test.describe('Orders: create, take payment and move along (oc01, ck01–ck05, o
 		await checkoutFor(page, buyer);
 
 		// ck03: UPI by hand in rupees; Place stays off until the customer's reference is typed. The card is the UPI
-		// method of Settings › Payment methods, offered at the shop's location.
-		await page.locator(`#pay_${UPI_METHOD}`).check();
+		// method of Settings › Payment methods, offered where the payment is taken.
+		await takeByUpi(page);
 		await expect(page.locator('#pay_amount_ck')).not.toHaveValue('');
 		const place = page.locator('button.payment-btn');
 		await expect(place).toBeDisabled();

@@ -824,7 +824,7 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 			);
 		expect(await refused(made(PAID))).toMatchObject({
 			code: 'date_before_start',
-			params: { field: 'eWayBill.validUntil', sent: PAID, boundary: SENT },
+			params: { field: 'eWayBill.validUntil', sent: PAID, boundary: SENT, event: 'ewb_made' },
 		});
 		await made(TOMORROW);
 		expect((await orders.findById(id))?.eWayBill?.validUntil).toBe(end(TOMORROW));

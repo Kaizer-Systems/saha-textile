@@ -53,7 +53,7 @@
 								(change)="setSeasonName(season, $any($event.target).value)"
 							/>
 						</td>
-						<td>
+						<td style="min-width: 210px">
 							<app-date-box
 								field="insightSeason.from"
 								[boxId]="'ins_season_from_' + $index"
@@ -66,7 +66,7 @@
 								(valueChange)="setSeason(season.id, { from: $event })"
 							/>
 						</td>
-						<td>
+						<td style="min-width: 210px">
 							<app-date-box
 								field="insightSeason.to"
 								[boxId]="'ins_season_to_' + $index"

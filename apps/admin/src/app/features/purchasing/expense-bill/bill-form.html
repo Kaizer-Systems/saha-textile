@@ -177,7 +177,7 @@
 	<div class="card">
 		<div class="card-body theme-form theme-form-2">
 			<div class="row g-3 mb-3">
-				<div class="col-md-4">
+				<div class="col-md-6 col-xxl-4">
 					<label
 						class="form-label-title"
 						for="eb_supplier"
@@ -202,7 +202,7 @@
 					</p>
 					}
 				</div>
-				<div class="col-md-4">
+				<div class="col-md-6 col-xxl-4">
 					<label
 						class="form-label-title"
 						for="eb_bill_no"
@@ -237,7 +237,7 @@
 						</div>
 					</div>
 				</div>
-				<div class="col-md-4">
+				<div class="col-md-6 col-xxl-4">
 					<label
 						class="form-label-title"
 						for="eb_location"
@@ -312,7 +312,7 @@
 					<tbody>
 						@for (line of lines(); track $index; let i = $index) {
 						<tr>
-							<td>
+							<td style="min-width: 210px">
 								<!-- Revision 10, H5: a line is an expense or equipment (a fixed asset). -->
 								<select
 									class="form-select mb-1"
@@ -882,7 +882,7 @@
 			<div class="row g-2">
 				<!-- Brief 26 revision 10, H2: a bill from abroad is paid in its currency, the rupees charged typed beside it. -->
 				@if (payForeign()) {
-				<div class="col-md-4">
+				<div class="col-md-6">
 					<label
 						class="form-label-title"
 						for="eb_pay_foreign"
@@ -903,7 +903,7 @@
 					</div>
 				</div>
 				}
-				<div class="col-md-4">
+				<div class="col-md-6">
 					<label
 						class="form-label-title"
 						for="eb_pay_amount"
@@ -923,7 +923,7 @@
 						/>
 					</div>
 				</div>
-				<div class="col-md-4">
+				<div class="col-md-6">
 					<label
 						class="form-label-title"
 						for="eb_pay_paid_on"
@@ -940,7 +940,7 @@
 						#payDay
 					/>
 				</div>
-				<div class="col-md-4">
+				<div class="col-md-6">
 					<label
 						class="form-label-title"
 						for="eb_pay_mode"

@@ -211,30 +211,33 @@
 				</div>
 				<div class="inbox-field">
 					<span>{{ 'inbox_search_within' | transloco }}</span>
-					<div class="d-flex gap-2">
-						<select
-							class="form-select"
-							id="inbox_search_within"
-							[attr.aria-label]="'inbox_search_within' | transloco"
-							(change)="setSearchField('within', $any($event.target).value)"
-						>
-							@for (option of withinOptions; track option) {
-							<option
-								[value]="option"
-								[selected]="f.within === option"
+					<div class="row g-2">
+						<div class="col-sm-5 col-lg-12 col-xxl-5">
+							<select
+								class="form-select"
+								id="inbox_search_within"
+								[attr.aria-label]="'inbox_search_within' | transloco"
+								(change)="setSearchField('within', $any($event.target).value)"
 							>
-								{{ 'inbox_within_' + option | transloco }}
-							</option>
-							}
-						</select>
-						<app-date-box
-							class="flex-grow-1"
-							boxId="inbox_search_date"
-							field="inboxSearch.date"
-							[label]="'inbox_search_date' | transloco"
-							[value]="f.date"
-							(valueChange)="setSearchField('date', $event)"
-						/>
+								@for (option of withinOptions; track option) {
+								<option
+									[value]="option"
+									[selected]="f.within === option"
+								>
+									{{ 'inbox_within_' + option | transloco }}
+								</option>
+								}
+							</select>
+						</div>
+						<div class="col-sm-7 col-lg-12 col-xxl-7">
+							<app-date-box
+								boxId="inbox_search_date"
+								field="inboxSearch.date"
+								[label]="'inbox_search_date' | transloco"
+								[value]="f.date"
+								(valueChange)="setSearchField('date', $event)"
+							/>
+						</div>
 					</div>
 				</div>
 				<label

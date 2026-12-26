@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { toLatinDigits } from './phone-text';
 import { LIST_IDS_MAX } from './values';
 
 /**
@@ -60,9 +61,7 @@ export type I18nString = z.infer<typeof I18nString>;
 export const LocalizedText = z.record(z.string(), z.string());
 export type LocalizedText = z.infer<typeof LocalizedText>;
 
-/** Bengali digits (০–৯) as English digits, so a PIN code or phone typed on a Bengali keyboard works (BN-3). */
-export const toLatinDigits = (value: string): string =>
-	value.replace(/[\u09E6-\u09EF]/g, (digit) => String(digit.charCodeAt(0) - 0x09e6));
+export { toLatinDigits };
 
 /**
  * Text as it is stored: one Unicode form, trimmed, repeated spaces collapsed, and invisible

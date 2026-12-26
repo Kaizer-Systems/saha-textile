@@ -6,6 +6,7 @@
  * so a page gets the value alone. A schema never belongs here.
  */
 export { PERMISSION_CODES, PERMISSIONS_NOT_IN_USE } from './permission-codes';
+export { normalisePhone } from './phone-text';
 
 /** The most records one list read is asked for by their ids. */
 export const LIST_IDS_MAX = 50;

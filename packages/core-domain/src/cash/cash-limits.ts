@@ -3,6 +3,7 @@
  * store takes a turn on the ledger, the payee or the buyer inside the transaction and reads the figures there, so two
  * payments or two receipts at once are judged one after the other.
  */
+import type { OrderBuyer } from '@saha-textile/contracts';
 
 /* ------------------------------------------------------------------ cash leaving a box */
 
@@ -100,20 +101,20 @@ export interface CashBuyer {
 	gstin: string | null;
 	/** A business account's PAN, when it has one and no GSTIN; read from the GSTIN otherwise. */
 	pan?: string | null;
-	/** As an order keeps it (its country's calling code and the number), or as typed at a till. */
+	/** As an order keeps it: its country's calling code and the number, or a till's text that can't be read as one. */
 	mobile: string | { countryCallingCode: string; number: string } | null;
 }
 
 /** An order's buyer as the cash limit knows them. */
 export function cashBuyerOf(order: {
 	userId?: string | null;
-	buyer?: Partial<Pick<CashBuyer, 'customerId' | 'businessId' | 'gstin' | 'mobile'>> | null;
+	buyer?: Partial<Pick<OrderBuyer, 'customerId' | 'businessId' | 'gstin' | 'mobile' | 'mobileAsTyped'>> | null;
 }): CashBuyer {
 	return {
 		customerId: order.buyer?.customerId ?? order.userId ?? null,
 		businessId: order.buyer?.businessId ?? null,
 		gstin: order.buyer?.gstin ?? null,
-		mobile: order.buyer?.mobile ?? null,
+		mobile: order.buyer?.mobile ?? order.buyer?.mobileAsTyped ?? null,
 	};
 }
 

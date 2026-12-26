@@ -305,6 +305,12 @@ export const OrderBuyer = z.object({
 	name: z.string().min(1),
 	email: z.string().nullable().default(null),
 	mobile: PhoneNumber.nullable().default(null),
+	/**
+	 * A phone that can't be read as a number, as it was typed; `mobile` is then null. Only on a counter bill of before
+	 * the till checked its phone, or of a business whose own record holds such a phone. Staff see it as it stands; no
+	 * message goes to it.
+	 */
+	mobileAsTyped: z.string().optional(),
 	gstin: z.string().nullable().default(null),
 	/** A shop order placed as a business (OD7): the name the invoice bills; null for a person. */
 	businessName: z.string().nullable().default(null),

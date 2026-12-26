@@ -178,7 +178,7 @@ export class CashPettyPopup {
 			const paid = await this.payOrSayWhy(write);
 			if (paid) this.modal.close(paid);
 		} catch (error) {
-			this.problem.set(cashProblem(error));
+			this.problem.set(cashProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
@@ -210,7 +210,7 @@ export class CashPettyPopup {
 				confirm: 'petty_same_confirm',
 				act: (reason) =>
 					send({ sameAgainReason: reason }).catch((again: unknown) => {
-						const known = cashProblem(again);
+						const known = cashProblem(again, this.transloco);
 						throw { error: { message: this.transloco.translate(known.key, known.params) } };
 					}),
 			})) as PettyExpense | null;

@@ -3,13 +3,15 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
 import { booksRefusalKey, refusalCode, type RefusalWords } from '@core/accounts/books-refusal';
+import { dateSaid } from '@core/date-rules/date-refusal';
 import { LocationsGateway, worksAtRows } from '@core/locations/locations.gateway';
+import { apiIssueParams } from '@core/purchasing/purchasing-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
@@ -69,6 +71,11 @@ export function bankRefusal(code: string, values: Readonly<Record<string, string
 	return (key === 'bank_problem_failed' ? booksRefusalKey(code, values) : null) ?? { key, params: {} };
 }
 
+/** A failed bank call in words: a day that may not be used says which days work; else as `bankRefusal`. */
+export const bankProblem = (error: unknown, transloco: Pick<TranslocoService, 'translate'>): RefusalWords =>
+	dateSaid(error, (key, params) => transloco.translate(key, params)) ??
+	bankRefusal(refusalCode(error), apiIssueParams(error));
+
 /** Brief 26 B8: `bank_account_in_use:<reason>,…`, the reasons an account can't be switched off, each a word key. */
 export function bankInUseKeys(code: string): string[] {
 	return code.startsWith('bank_account_in_use:')
@@ -124,6 +131,7 @@ export class BankFormPage {
 	private readonly locationsGateway = inject(LocationsGateway);
 	private readonly route = inject(ActivatedRoute);
 	private readonly router = inject(Router);
+	private readonly transloco = inject(TranslocoService);
 	private readonly queries = inject(QueryClient);
 
 	readonly kinds = BANK_KINDS;
@@ -142,7 +150,7 @@ export class BankFormPage {
 	readonly version = signal(0);
 	readonly upiText = signal('');
 	readonly busy = signal(false);
-	readonly problem = signal<string | null>(null);
+	readonly problem = signal<RefusalWords | null>(null);
 	readonly credit = computed(() => ['cash_credit', 'overdraft', 'credit_card'].includes(this.form().kind));
 	readonly deposit = computed(() => this.form().kind === 'fixed_deposit');
 	readonly ready = computed(() => {
@@ -228,9 +236,8 @@ export class BankFormPage {
 			await this.queries.invalidateQueries({ queryKey: BANK_KEYS.all });
 			await this.router.navigate(['/accounts/banks', saved.id]);
 		} catch (error) {
-			const code = refusalCode(error);
-			this.inUse.set(bankInUseKeys(code));
-			this.problem.set(bankRefusal(code).key);
+			this.inUse.set(bankInUseKeys(refusalCode(error)));
+			this.problem.set(bankProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

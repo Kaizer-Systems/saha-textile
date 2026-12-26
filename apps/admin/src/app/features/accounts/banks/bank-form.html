@@ -265,7 +265,7 @@
 			class="alert alert-danger mt-3 mb-0"
 			role="alert"
 		>
-			{{ p | transloco }} @if (inUse().length) {
+			{{ p.key | transloco: p.params }} @if (inUse().length) {
 			<ul class="mt-1 mb-0">
 				@for (reason of inUse(); track reason) {
 				<li>{{ reason | transloco }}</li>

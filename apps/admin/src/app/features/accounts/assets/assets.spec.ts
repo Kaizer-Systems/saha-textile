@@ -8,12 +8,14 @@ import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { NEVER, of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ASSET_KEYS, AssetsGateway } from '@core/accounts/assets.gateway';
+import { refused, speak } from '@core/accounts/cash-short.testing';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { CompanyGateway } from '@core/company/company.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -285,6 +287,9 @@ const enter = (control: HTMLElement | null, value: string) => {
 	box.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
 };
 
+/** Whatever language a case spoke, the next one reads dates in English. */
+afterEach(() => setDateLanguage('en'));
+
 describe('the assets gateway', () => {
 	it('names its keys and calls each route', () => {
 		expect([ASSET_KEYS.all, ASSET_KEYS.list, ASSET_KEYS.categories]).toEqual([
@@ -465,6 +470,28 @@ describe('the month’s depreciation (R3)', () => {
 		const reader = mount(DepreciationPage, { preview: vi.fn(() => of(RUN)) }, { permissions: ['accounts.index'] });
 		await settle(reader.fixture);
 		expect(el(reader.fixture, '#dep_post')).toBeNull();
+	});
+
+	it.each(['en', 'bn'] as const)('says why a month still running is refused, in %s', async (lang) => {
+		const post = vi.fn(() =>
+			throwError(() =>
+				refused('date_not_ended', {
+					field: 'depreciation.month',
+					sent: '2026-11',
+					boundary: '2026-10',
+					last: '2026-10',
+				}),
+			),
+		);
+		const { page, notifier } = mount(DepreciationPage, { post });
+		speak(lang);
+		await page.post();
+		expect(notifier.showError).toHaveBeenLastCalledWith(
+			{
+				en: 'Depreciation of November 2026: that month or year is not over yet. Choose a month up to October 2026.',
+				bn: 'অবচয়ের মাস নভেম্বর 2026: ওই মাস বা বছর এখনও শেষ হয়নি। অক্টোবর 2026 বা তার আগের একটি মাস বেছে নিন।',
+			}[lang],
+		);
 	});
 
 	it('names a refused post, or says it failed', async () => {

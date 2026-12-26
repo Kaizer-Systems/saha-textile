@@ -197,7 +197,7 @@ export class CashClaimsListPage {
 			await this.queryClient.invalidateQueries({ queryKey: CASH_KEYS.all });
 			void this.router.navigate(['/cash/claims', claim.id]);
 		} catch (error) {
-			const problem = cashProblem(error);
+			const problem = cashProblem(error, this.transloco);
 			this.notifier.showError(this.transloco.translate(problem.key, problem.params));
 		} finally {
 			this.busy.set(false);

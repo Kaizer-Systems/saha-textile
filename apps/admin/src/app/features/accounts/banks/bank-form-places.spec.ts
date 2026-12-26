@@ -139,7 +139,7 @@ describe('switching off an account still in use (B8)', () => {
 		await page.save();
 		fixture.detectChanges();
 		expect([page.problem(), page.inUse(), page.busy()]).toEqual([
-			'bank_problem_in_use',
+			{ key: 'bank_problem_in_use', params: {} },
 			['bank_in_use_linked', 'bank_in_use_lands'],
 			false,
 		]);
@@ -151,7 +151,7 @@ describe('switching off an account still in use (B8)', () => {
 		]);
 		await page.save();
 		fixture.detectChanges();
-		expect([page.problem(), page.inUse()]).toEqual(['bank_problem_bank_account_off', []]);
+		expect([page.problem(), page.inUse()]).toEqual([{ key: 'bank_problem_bank_account_off', params: {} }, []]);
 		expect(el.querySelector('.alert-danger ul')).toBeNull();
 	});
 });

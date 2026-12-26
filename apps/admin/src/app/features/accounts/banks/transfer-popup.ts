@@ -1,16 +1,15 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { BanksGateway } from '@core/accounts/banks.gateway';
-import { refusalCode } from '@core/accounts/books-refusal';
 import { apiIssueParams, requestKey } from '@core/purchasing/purchasing-format';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
-import { bankRefusal } from './bank-form';
+import { bankProblem } from './bank-form';
 
 import type { BankAccountRow } from '@saha-textile/contracts';
 
@@ -29,6 +28,7 @@ const indiaToday = (now = new Date()) => new Date(now.getTime() + 330 * 60_000).
 export class BankTransferPopup {
 	readonly modal = inject(NgbActiveModal);
 	private readonly gateway = inject(BanksGateway);
+	private readonly transloco = inject(TranslocoService);
 
 	readonly accounts = signal<BankAccountRow[]>([]);
 	readonly fromId = signal('');
@@ -77,9 +77,8 @@ export class BankTransferPopup {
 			);
 			this.modal.close(true);
 		} catch (error) {
-			const values = apiIssueParams(error);
-			const { key, params } = bankRefusal(refusalCode(error), values);
-			this.problemValues.set({ ...values, ...params });
+			const { key, params } = bankProblem(error, this.transloco);
+			this.problemValues.set({ ...apiIssueParams(error), ...params });
 			this.problem.set(key);
 		} finally {
 			this.busy.set(false);

@@ -4,22 +4,32 @@ import { ApplicationRef, TemplateRef, signal, type EmbeddedViewRef, type Type } 
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 
-import { TranslocoTestingModule } from '@jsverse/transloco';
+import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { speak } from '@core/accounts/cash-short.testing';
 import { GST_KEYS, GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { CompanyGateway } from '@core/company/company.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { DAY_REFUSED_SAID, dayRefused } from '@core/date-rules/day-refused.testing';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { saveBlob } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker } from '@features/media/file-manager/fm-picker';
 
-import { GST_CHIPS, GST_STATUS_PILL, GstReturnsPage, gstProblem, returnLink } from './gst-returns-page';
+import {
+	GST_CHIPS,
+	GST_STATUS_PILL,
+	GstReturnsPage,
+	gstProblem,
+	gstProblemWords,
+	returnLink,
+} from './gst-returns-page';
 import { GST_STEPS, Gstr1Page, signedRupees, stepIcon } from './gstr1-page';
 
 vi.mock('@core/purchasing/purchasing-format', async (original) => ({
@@ -134,6 +144,9 @@ const el = (fixture: { nativeElement: HTMLElement }, selector: string) =>
 	fixture.nativeElement.querySelector(selector) as HTMLElement | null;
 const modal = (selector: string) => document.querySelector(`.gst-test-modal ${selector}`) as HTMLElement | null;
 
+/** Whatever language a case spoke, the next one reads dates in English. */
+afterEach(() => setDateLanguage('en'));
+
 describe('the GST returns gateway', () => {
 	it('names its query keys and calls each route', () => {
 		const query = { gstRegistrationId: 'r1', chip: 'filed' } as const;
@@ -200,6 +213,15 @@ describe('the GSTR-9 gateway', () => {
 });
 
 describe('a GST refusal in words', () => {
+	it.each(['en', 'bn'] as const)('says why a payment’s day is refused, and which days work, in %s', (lang) => {
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({ imports: [TranslocoTestingModule.forRoot({ langs: { en: {} } })] });
+		const words = speak(lang);
+		expect(
+			gstProblemWords(dayRefused('gstSetOff.paidOn', 'paid_in_future'), TestBed.inject(TranslocoService)),
+		).toBe(`${words['date_field_gstSetOff_paidOn']} ${DAY_REFUSED_SAID[lang]}`);
+	});
+
 	it('gives each known refusal its own words, without the gst_ start, and any other the general words', () => {
 		expect(gstProblem(refusal('gst_return_approver_only'))).toBe('gst_problem_return_approver_only');
 		expect(gstProblem(refusal('gst_due_dates_not_installed'))).toBe('gst_problem_due_dates_not_installed');

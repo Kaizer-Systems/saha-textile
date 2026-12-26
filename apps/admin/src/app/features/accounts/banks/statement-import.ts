@@ -9,6 +9,7 @@ import { firstValueFrom, map } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
 import { refusalCode, type RefusalWords } from '@core/accounts/books-refusal';
+import { dateSaid } from '@core/date-rules/date-refusal';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -252,7 +253,8 @@ export class StatementImportPage {
 			await this.queries.invalidateQueries({ queryKey: BANK_KEYS.all });
 			void this.router.navigate(['/accounts/banks', this.id()]);
 		} catch (error) {
-			this.problem.set(statementProblem(refusalCode(error)));
+			const day = dateSaid(error, (key, params) => this.transloco.translate(key, params));
+			this.problem.set(day ?? statementProblem(refusalCode(error)));
 		} finally {
 			this.busy.set(false);
 		}

@@ -13,6 +13,7 @@ import { firstValueFrom, map } from 'rxjs';
 import { booksRefusalKey } from '@core/accounts/books-refusal';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { SELF_INVOICE_KEYS, SelfInvoicesGateway, selfInvoiceProblemKey } from '@core/accounts/self-invoices.gateway';
+import { dateRefusal } from '@core/date-rules/date-refusal';
 import { dateWords } from '@core/i18n/date-language';
 import { apiIssueParams, apiProblem, openPdf } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
@@ -204,6 +205,8 @@ export class SelfInvoicePage {
 	private translateProblem(error: unknown): string {
 		// A day offered and declined: why the payment's own month could not take it.
 		if (error instanceof BookOnDeclined) return this.transloco.translate(error.message);
+		const day = dateRefusal(error, (key, params) => this.transloco.translate(key, params));
+		if (day) return day;
 		const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
 		const known = selfInvoiceProblemKey(message) ?? booksRefusalKey(message, apiIssueParams(error));
 		return known ? this.transloco.translate(known.key, known.params) : message;

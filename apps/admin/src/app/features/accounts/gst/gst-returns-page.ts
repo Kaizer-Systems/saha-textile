@@ -9,6 +9,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { GST_KEYS, GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
+import { dateRefusal } from '@core/date-rules/date-refusal';
 import { apiIssueParams, apiProblem, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -139,13 +140,16 @@ export function gstProblem(error: unknown): string {
 }
 
 /**
- * A failed GST call in the reader's words. A refusal that names a period ("April 2026 comes first") has the month
- * written out in the reader's language; one about figures that don't add up names both amounts (sent in paise).
+ * A failed GST call in the reader's words. A day that may not be used says which days work. A refusal that names a
+ * period ("April 2026 comes first") has the month written out in the reader's language; one about figures that don't
+ * add up names both amounts (sent in paise).
  */
 export function gstProblemWords(
 	error: unknown,
 	transloco: Pick<TranslocoService, 'translate' | 'getActiveLang'>,
 ): string {
+	const day = dateRefusal(error, (key, params) => transloco.translate(key, params));
+	if (day) return day;
 	const { used, paid } = apiIssueParams(error);
 	return gstRefusalWords(apiProblem(error, ''), transloco, {
 		...(typeof used === 'number' ? { used: rupees(used) } : {}),

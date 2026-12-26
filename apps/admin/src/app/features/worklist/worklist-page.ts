@@ -238,7 +238,7 @@ export class WorklistPage {
 	/** Why a ✓ or a ✕ was refused, in the words of the screen the row comes from. */
 	private refusal(r: WorklistRow, error: unknown): string {
 		const { key, params } = this.isCashOut(r)
-			? cashProblem(error)
+			? cashProblem(error, this.transloco)
 			: refusalWords(error, 'payroll_problem_', (word, values) => this.transloco.translate(word, values));
 		return this.transloco.translate(key, params);
 	}

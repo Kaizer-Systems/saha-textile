@@ -7,9 +7,12 @@ import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { StatementDateFormat } from '@saha-textile/contracts';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { BanksGateway } from '@core/accounts/banks.gateway';
+import { speak } from '@core/accounts/cash-short.testing';
+import { DAY_REFUSED_SAID, dayRefused } from '@core/date-rules/day-refused.testing';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -76,6 +79,9 @@ const previewLine = (patch: Record<string, unknown> = {}) => ({
 	already: false,
 	...patch,
 });
+
+/** Whatever language a case spoke, the next one reads dates in English. */
+afterEach(() => setDateLanguage('en'));
 
 describe('matching a statement’s columns (BA5)', () => {
 	it('guesses each column from the bank’s headings, once each, and the date format from a sample', () => {
@@ -434,6 +440,28 @@ describe('matching the columns and checking the lines (BA5, BA6)', () => {
 			params: { amount: '₹0.00' },
 		});
 		expect(page.day('2026-11-25')).toBe('25 Nov 2026');
+	});
+
+	it.each(['en', 'bn'] as const)('says why a line’s day is refused, in %s', async (lang) => {
+		const { fixture, page } = mountPage(StatementImportPage, {
+			one: vi.fn(() => of(undefined)),
+			layouts: vi.fn(() => of([layout()])),
+			preview: vi.fn(() => of({ lines: [previewLine()], problems: [] })),
+			saveLines: vi.fn(() => throwError(() => dayRefused('bankStatement.lineDate'))),
+		}).create();
+		TestBed.inject(StatementImportState).read.set({
+			bankAccountId: 'bank_1',
+			fileName: 'statement',
+			rows: HDFC_ROWS,
+			layoutId: 'lay_1',
+		});
+		await settle(fixture);
+		const words = speak(lang);
+		await page.save();
+		await settle(fixture);
+		expect((fixture.nativeElement as HTMLElement).querySelector('.alert-danger')?.textContent?.trim()).toBe(
+			`${words['date_field_bankStatement_lineDate']} ${DAY_REFUSED_SAID[lang]}`,
+		);
 	});
 
 	it('names an unsaved file’s layout after its type, and a file with no account name plainly', async () => {

@@ -1,9 +1,16 @@
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { speak } from '@core/accounts/cash-short.testing';
+import { setDateLanguage } from '@core/i18n/date-language';
+import { DAY_REFUSED_SAID, dayRefused } from '@core/date-rules/day-refused.testing';
 
 import { ErrorService } from './error.service';
+
+/** Whatever language a case spoke, the next one reads dates in English. */
+afterEach(() => setDateLanguage('en'));
 
 /** A step the books refused shows in words in the error notice (Postings and Convert brief AP2). */
 describe('the error notice for a books refusal', () => {
@@ -61,6 +68,15 @@ describe('the error notice for a books refusal', () => {
 			'Less cash than the bill.',
 			'Someone saved this bill just now.',
 		]);
+	});
+
+	it.each(['en', 'bn'] as const)('says why a day is refused, and which days work, in %s', (lang) => {
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({ imports: [TranslocoTestingModule.forRoot({ langs: { en: {} } })] });
+		const words = speak(lang);
+		expect(
+			TestBed.inject(ErrorService).getClientErrorMessage(dayRefused('purchasePayment.paidOn', 'paid_in_future')),
+		).toBe(`${words['date_field_purchasePayment_paidOn']} ${DAY_REFUSED_SAID[lang]}`);
 	});
 
 	it('names a country we don’t offer in the page’s language', () => {

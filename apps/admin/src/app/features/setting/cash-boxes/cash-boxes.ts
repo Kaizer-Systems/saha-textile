@@ -135,7 +135,7 @@ export class CashBoxesSettings {
 			this.notifier.showSuccess(this.transloco.translate('cash_settings_saved'));
 			await this.queryClient.invalidateQueries({ queryKey: CASH_KEYS.all });
 		} catch (error) {
-			const problem = cashProblem(error);
+			const problem = cashProblem(error, this.transloco);
 			this.notifier.showError(this.transloco.translate(problem.key, problem.params));
 		} finally {
 			this.busy.set(false);

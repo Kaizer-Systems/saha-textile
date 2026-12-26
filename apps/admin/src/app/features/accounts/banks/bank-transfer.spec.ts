@@ -11,7 +11,10 @@ import { Subject, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
+import { speak } from '@core/accounts/cash-short.testing';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { DAY_REFUSED_SAID, dayRefused } from '@core/date-rules/day-refused.testing';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { AuthStore } from '@core/state/auth.store';
 
 import { BanksListPage } from './banks-list';
@@ -75,6 +78,9 @@ function popup(transfer: () => unknown = () => of({ id: 'jv_1' })) {
 	};
 	return { fixture, transfer: fixture.componentInstance, modal, gateway, el, find, options, enter };
 }
+
+/** Whatever language a case spoke, the next one reads dates in English. */
+afterEach(() => setDateLanguage('en'));
 
 describe('the transfer pop-up (B6)', () => {
 	it('dates it today in India, offers the accounts in use, and never the paying one to receive', async () => {
@@ -185,6 +191,20 @@ describe('the transfer pop-up (B6)', () => {
 		// The retry carries the first press's key.
 		const keys = gateway.transfer.mock.calls.map((call) => (call as unknown[])[0]) as { requestKey: string }[];
 		expect(keys[1]?.requestKey).toBe(keys[0]?.requestKey);
+	});
+
+	it.each(['en', 'bn'] as const)('says why a day is refused, and which days work, in %s', async (lang) => {
+		const { fixture, transfer, modal, el } = popup(() => throwError(() => dayRefused('bankTransfer.date')));
+		const words = speak(lang);
+		transfer.start(ACCOUNTS, 'b1');
+		transfer.toId.set('b2');
+		transfer.amount.set(50);
+		await transfer.transfer();
+		fixture.detectChanges();
+		expect(el.querySelector('.alert-danger')?.textContent?.trim()).toBe(
+			`${words['date_field_bankTransfer_date']} ${DAY_REFUSED_SAID[lang]}`,
+		);
+		expect([modal.close.mock.calls, transfer.busy()]).toEqual([[], false]);
 	});
 
 	it('closes without a transfer from the cross or Cancel', () => {

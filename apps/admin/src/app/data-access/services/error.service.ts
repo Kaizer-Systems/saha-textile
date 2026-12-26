@@ -8,6 +8,7 @@ import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { booksWords } from '@core/accounts/books-refusal';
 import { cashRefusalKey } from '@core/cash/cash-refusal';
 import { counterRefusalKey } from '@core/counter/counter-refusal';
+import { dateRefusal } from '@core/date-rules/date-refusal';
 import { giftCardRefusal } from '@core/gift-cards/gift-card-refusal';
 import { orderCallWords } from '@core/orders/order-refusal';
 import { billSeenKey } from '@core/purchasing/bill-seen';
@@ -75,6 +76,9 @@ export class ErrorService {
 			return transloco?.translate('no_internet_connection') ?? 'No internet connection.';
 		}
 
+		// A day that may not be used says why, and which days work.
+		const day = transloco && dateRefusal(error, (key, params) => transloco.translate(key, params));
+		if (day) return day;
 		// A refusal with one set of words for every screen (a location the person can only look at, a figure that
 		// needs every location, a product price or live state they may not change) is shown in the reader's language.
 		const coded = codedRefusalKey(error);

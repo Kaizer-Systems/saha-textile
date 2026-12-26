@@ -18,6 +18,7 @@ import { firstValueFrom, map } from 'rxjs';
 import { AssetsGateway } from '@core/accounts/assets.gateway';
 import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { dateRefusal } from '@core/date-rules/date-refusal';
 import {
 	EXPENSE_BILL_KEYS,
 	ExpenseBillsGateway,
@@ -618,10 +619,12 @@ export class ExpenseBillFormPage {
 		}
 	}
 
-	/** A refusal in words: the bill's own, the books', or the message as it came. */
+	/** A refusal in words: a day that may not be used, the bill's own, the books', or the message as it came. */
 	problem(error: unknown): string {
 		// A day offered and declined: why the payment's own month could not take it.
 		if (error instanceof BookOnDeclined) return this.transloco.translate(error.message);
+		const day = dateRefusal(error, (key, params) => this.transloco.translate(key, params));
+		if (day) return day;
 		const message = apiProblem(error, this.transloco.translate('purchasing_action_failed'));
 		const known = expenseBillProblemKey(message, apiIssueParams(error));
 		return known ? this.transloco.translate(known.key, { ...apiIssueParams(error), ...known.params }) : message;

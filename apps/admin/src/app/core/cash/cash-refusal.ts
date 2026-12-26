@@ -1,6 +1,9 @@
 import { booksRefusalKey, refusalCode } from '@core/accounts/books-refusal';
+import { dateSaid } from '@core/date-rules/date-refusal';
 import { billSeenKey } from '@core/purchasing/bill-seen';
 import { apiIssueParams, apiProblem, rupees } from '@core/purchasing/purchasing-format';
+
+import type { TranslocoService } from '@jsverse/transloco';
 
 /** A refusal as a word key and the values its words name. */
 interface CashWords {
@@ -126,10 +129,13 @@ export function cashProblemKey(message: string, values: Readonly<Record<string, 
 }
 
 /**
- * The words for a refused cash request as it came back. A refusal says its code in its message; one whose message is a
- * sentence (a GST rate not in force) is found by the code beside it.
+ * The words for a refused cash request as it came back: a day that may not be used says which days work. Any other
+ * refusal says its code in its message; one whose message is a sentence (a GST rate not in force) is found by the code
+ * beside it.
  */
-export function cashProblem(error: unknown): CashWords {
+export function cashProblem(error: unknown, transloco: Pick<TranslocoService, 'translate'>): CashWords {
+	const day = dateSaid(error, (key, params) => transloco.translate(key, params));
+	if (day) return day;
 	const code = refusalCode(error);
 	return cashProblemKey(CASH_CODES.has(code) ? code : apiProblem(error, 'cash_failed'), apiIssueParams(error));
 }

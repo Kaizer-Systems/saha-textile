@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { dayRefused } from '@core/date-rules/day-refused.testing';
+
 import {
 	booksRefusalKey,
 	booksWords,
@@ -54,12 +56,21 @@ const WORDS: Record<string, string> = {
 	tds_problem_tds_challan_over_due: 'No more than {{owed}} is owed.',
 	accounts_draft_changed: 'Someone else saved this draft.',
 	accounts_refused_group_unknown: 'That group no longer exists.',
+	date_refused_after_today: '{{field}} {{sent}} is after today.',
+	date_instead_up_to: 'Choose a day up to {{last}}.',
+	date_today_on: 'today, {{day}}',
 };
 /** The words as Transloco gives them: a key with none comes back as itself. */
 const translate = (key: string, params: Record<string, string> = {}) =>
 	(WORDS[key] ?? key).replace(/{{(\w+)}}/g, (_all, name: string) => params[name] ?? '');
 
 describe('a refused step in words (R2-12)', () => {
+	it('says which days work when it was the day that was refused, whatever words the screen has for its code', () => {
+		const error = dayRefused('tdsChallan.paidOn', 'paid_in_future');
+		const why = 'date_field_tdsChallan_paidOn 26 Dec 2027 is after today. Choose a day up to today, 26 Dec 2026.';
+		expect(refusalWords(error, 'tds_problem_', translate)).toEqual({ key: 'date_refused_said', params: { why } });
+	});
+
 	it('reads the code of a refusal and of a request check, and says failed for anything else', () => {
 		expect(refusalCode(refused('settlement_empty'))).toBe('settlement_empty');
 		expect(refusalCode(checked('settlement_store_needed'))).toBe('settlement_store_needed');

@@ -7,10 +7,13 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { Select2 } from 'ng-select2-component';
 import { NEVER, of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AssetsGateway } from '@core/accounts/assets.gateway';
+import { speak } from '@core/accounts/cash-short.testing';
 import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
+import { DAY_REFUSED_SAID, dayRefused } from '@core/date-rules/day-refused.testing';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -270,6 +273,9 @@ async function filled() {
 	await settle(fixture);
 	return harness;
 }
+
+/** Whatever language a case spoke, the next one reads dates in English. */
+afterEach(() => setDateLanguage('en'));
 
 describe('an expense line as the form holds it, and as the API takes it (EB1)', () => {
 	it('starts empty with no rate (owner lock 12 Dec 2026: none in code) and the credit claimed', () => {
@@ -547,6 +553,16 @@ describe('a new expense bill (EB1)', () => {
 		await page.save();
 		expect(notifier.showError).toHaveBeenLastCalledWith('purchasing_action_failed');
 		expect(page.busy()).toBe(false);
+	});
+
+	it.each(['en', 'bn'] as const)('says why the bill’s day is refused, and which days work, in %s', async (lang) => {
+		const create = vi.fn(() => throwError(() => dayRefused('expenseBill.billDate')));
+		const { page, notifier } = await opened({ gateway: { create } });
+		const words = speak(lang);
+		await page.save();
+		expect(notifier.showError).toHaveBeenLastCalledWith(
+			`${words['date_field_expenseBill_billDate']} ${DAY_REFUSED_SAID[lang]}`,
+		);
 	});
 
 	it('offers neither Post nor Cancel to someone who may not post, and is not ready for someone who may not edit', async () => {

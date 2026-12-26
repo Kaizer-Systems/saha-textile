@@ -6,10 +6,13 @@ import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { speak } from '@core/accounts/cash-short.testing';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
+import { DAY_REFUSED_SAID, dayRefused } from '@core/date-rules/day-refused.testing';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -126,6 +129,9 @@ function setup(
 	const fixture = TestBed.createComponent(SelfInvoicePage);
 	return { fixture, page: fixture.componentInstance, gateway, chart, notifier, opened, asked };
 }
+
+/** Whatever language a case spoke, the next one reads dates in English. */
+afterEach(() => setDateLanguage('en'));
 
 describe('an issued self-invoice (D3)', () => {
 	it('shows the day it was made on, what is owed, and offers Pay and Cancel to the right people', async () => {
@@ -266,6 +272,18 @@ describe('an issued self-invoice (D3)', () => {
 			expect(notifier.showError).toHaveBeenCalledWith(expect.stringContaining(shown));
 			expect(page.busy()).toBe(false);
 		}
+	});
+
+	it.each(['en', 'bn'] as const)('says why a payment’s day is refused, and which days work, in %s', async (lang) => {
+		const { page, gateway, notifier } = setup();
+		const words = speak(lang);
+		gateway.pay.mockReturnValue(
+			throwError(() => dayRefused('selfInvoicePayment.paidOn', 'paid_in_future')) as never,
+		);
+		await page.pay(invoice() as never);
+		expect(notifier.showError).toHaveBeenCalledWith(
+			`${words['date_field_selfInvoicePayment_paidOn']} ${DAY_REFUSED_SAID[lang]}`,
+		);
 	});
 
 	it('cancels through the reason popup, with the refusal in words', async () => {

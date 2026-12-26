@@ -1,3 +1,4 @@
+import { dateSaid } from '@core/date-rules/date-refusal';
 import {
 	apiIssueParams,
 	apiIssues,
@@ -118,10 +119,11 @@ export function apiSentence(error: unknown, failed: string): string {
 }
 
 /**
- * A refused step in the reader's words: the screen's own (`<prefix><code>`, or the key `named` gives the code), else the
- * books' (a locked month, no ledger for a role, cash that is not there), else `failed`. The values a refusal carries
- * are written as the screens write theirs (`refusalValues`). A code is never shown: `pnpm check:refusal-words` keeps the
- * words of every code the accounts services can send.
+ * A refused step in the reader's words: a day that may not be used, with the days that work; else the screen's own
+ * (`<prefix><code>`, or the key `named` gives the code), else the books' (a locked month, no ledger for a role, cash
+ * that is not there), else `failed`. The values a refusal carries are written as the screens write theirs
+ * (`refusalValues`). A code is never shown: `pnpm check:refusal-words` keeps the words of every code the accounts
+ * services can send.
  */
 export function refusalWords(
 	error: unknown,
@@ -129,6 +131,8 @@ export function refusalWords(
 	translate: (key: string, params?: Record<string, string>) => string,
 	{ named = {}, failed = `${prefix}failed` }: { named?: Readonly<Record<string, string>>; failed?: string } = {},
 ): RefusalWords {
+	const day = dateSaid(error, translate);
+	if (day) return day;
 	const full = refusalCode(error);
 	if (full === 'failed') return { key: failed, params: {} };
 	const values = apiIssueParams(error);

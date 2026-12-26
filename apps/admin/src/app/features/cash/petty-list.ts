@@ -165,7 +165,7 @@ export class CashPettyListPage {
 	}
 
 	private fail(error: unknown): void {
-		const problem = cashProblem(error);
+		const problem = cashProblem(error, this.transloco);
 		this.notifier.showError(this.transloco.translate(problem.key, problem.params));
 	}
 }

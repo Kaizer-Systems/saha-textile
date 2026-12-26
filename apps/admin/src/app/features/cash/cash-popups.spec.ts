@@ -6,11 +6,14 @@ import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { speak } from '@core/accounts/cash-short.testing';
 import { cashProblemKey } from '@core/cash/cash-refusal';
 import { CashGateway } from '@core/cash/cash.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { setDateLanguage } from '@core/i18n/date-language';
+import { DAY_REFUSED_SAID, dayRefused } from '@core/date-rules/day-refused.testing';
 
 import {
 	ALL_SETTLEMENTS,
@@ -47,6 +50,9 @@ const translocoModule = () =>
 		translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 		preloadLangs: true,
 	});
+
+/** Whatever language a case spoke, the next one reads dates in English. */
+afterEach(() => setDateLanguage('en'));
 
 describe('the cash gateway', () => {
 	it('calls each cash route with its body and query', () => {
@@ -273,6 +279,23 @@ describe('the petty expense pop-up (O4)', () => {
 		});
 		expect(popup.problem()).toEqual({ key: 'cash_problem_cash_limit_exceeded', params: {} });
 		expect(popup.busy()).toBe(false);
+	});
+
+	it.each(['en', 'bn'] as const)('says why a bill’s day is refused, and which days work, in %s', async (lang) => {
+		const { fixture, popup, active } = petty(
+			undefined,
+			throwError(() => dayRefused('petty.billDate')),
+		);
+		const words = speak(lang);
+		fill(popup);
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(popup.ready()).toBe(true));
+		await popup.pay();
+		fixture.detectChanges();
+		expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+			`${words['date_field_petty_billDate']} ${DAY_REFUSED_SAID[lang]}`,
+		);
+		expect(active.close).not.toHaveBeenCalled();
 	});
 
 	it('asks why the same payment is made again, and says in words why that was refused', async () => {

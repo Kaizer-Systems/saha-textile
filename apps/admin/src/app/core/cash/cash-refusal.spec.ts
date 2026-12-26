@@ -3,13 +3,20 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { DAY_REFUSED_SAID, dayRefused } from '@core/date-rules/day-refused.testing';
+
 import { CASH_CODES, CASH_NAMED, cashProblem, cashProblemKey, cashRefusalKey } from './cash-refusal';
+
+import type { TranslocoService } from '@jsverse/transloco';
 
 const words = (lang: 'en' | 'bn') =>
 	JSON.parse(readFileSync(resolve(__dirname, `../../../../public/assets/i18n/${lang}.json`), 'utf8')) as Record<
 		string,
 		string
 	>;
+
+/** Each word as its own key. */
+const transloco = { translate: ((key: string) => key) as TranslocoService['translate'] };
 
 /** A refused request as the API answers it. */
 const refusal = (code: string, message = code, params?: Record<string, string | number>) => ({
@@ -59,18 +66,33 @@ describe('the words of a cash refusal', () => {
 		});
 	});
 
+	it('says which days work when it was the day that was refused', () => {
+		const said = words('en');
+		const translate = ((key: string, params: Record<string, string> = {}) =>
+			(said[key] ?? key).replace(
+				/{{(\w+)}}/g,
+				(_all, name: string) => params[name] ?? '',
+			)) as TranslocoService['translate'];
+		expect(cashProblem(dayRefused('petty.billDate'), { translate })).toEqual({
+			key: 'date_refused_said',
+			params: { why: `${said['date_field_petty_billDate']} ${DAY_REFUSED_SAID.en}` },
+		});
+	});
+
 	it('reads the request: its code, the code beside a sentence, else what the API said', () => {
-		expect(cashProblem(refusal('cash_box_below_zero', undefined, { box: 'Till', shortINR: 300 }))).toMatchObject({
+		expect(
+			cashProblem(refusal('cash_box_below_zero', undefined, { box: 'Till', shortINR: 300 }), transloco),
+		).toMatchObject({
 			key: 'cash_problem_cash_box_below_zero_by',
 			params: { box: 'Till', short: '₹300' },
 		});
-		expect(cashProblem(refusal('gst_rate_not_in_force', '18% is not a GST rate in force')).key).toBe(
+		expect(cashProblem(refusal('gst_rate_not_in_force', '18% is not a GST rate in force'), transloco).key).toBe(
 			'cash_problem_gst_rate_not_in_force',
 		);
-		expect(cashProblem(refusal('too_small', 'Type an amount'))).toEqual({
+		expect(cashProblem(refusal('too_small', 'Type an amount'), transloco)).toEqual({
 			key: 'cash_failed',
 			params: { code: 'Type an amount' },
 		});
-		expect(cashProblem(new Error('down')).key).toBe('something_went_wrong_please_try_again');
+		expect(cashProblem(new Error('down'), transloco).key).toBe('something_went_wrong_please_try_again');
 	});
 });

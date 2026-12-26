@@ -243,7 +243,7 @@ export class CashTodayPage {
 			await this.refresh(null);
 			return result;
 		} catch (error) {
-			const problem = cashProblem(error);
+			const problem = cashProblem(error, this.transloco);
 			this.notifier.showError(this.transloco.translate(problem.key, problem.params));
 			return null;
 		} finally {

@@ -240,7 +240,7 @@ A March bill posted in April is therefore in the 31 March value, as it is in the
 
 ## Settings › Purchases and stock
 
-`GET` and `POST /admin/settings/inventory`. The page holds:
+`GET` and `POST /admin/settings/inventory`. A save carries the `updatedAt` it was read with (`expectedUpdatedAt`) and is refused `stale_version`, naming who saved first and when, once someone else has saved. Every change is a sentence in the audit log. The page holds:
 
 | Setting                | Who may change it | Notes                                                                                                                                            |
 | ---------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |

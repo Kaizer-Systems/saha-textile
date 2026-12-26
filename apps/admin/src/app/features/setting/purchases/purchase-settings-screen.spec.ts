@@ -75,6 +75,7 @@ const settings = (over: Record<string, unknown> = {}) => ({
 	defaultDeliverToLocationId: null,
 	business: { legalName: 'Roy Textiles' },
 	canChangeSteps: true,
+	updatedAt: '2026-12-26T04:00:00.000Z',
 	stepRoleLabels: { role_gone: 'Old buyer' },
 	...over,
 });
@@ -216,7 +217,12 @@ describe('Settings › Purchases and stock screen (x02)', () => {
 		await c.save();
 		expect((h.asked[1] as { body: string }).body).toBe('books_reopen_body_all');
 		expect(gateway.saveSettings).toHaveBeenCalledWith(
-			expect.objectContaining({ priceChangeWarnPct: 12, booksClosedUpTo: null }),
+			// Sent with the copy it was read from, so a save over someone else's change is refused.
+			expect.objectContaining({
+				priceChangeWarnPct: 12,
+				booksClosedUpTo: null,
+				expectedUpdatedAt: '2026-12-26T04:00:00.000Z',
+			}),
 		);
 		expect(queryClient.setQueryData).toHaveBeenCalled();
 		expect(notifier.showSuccess).toHaveBeenCalledWith('settings_saved');

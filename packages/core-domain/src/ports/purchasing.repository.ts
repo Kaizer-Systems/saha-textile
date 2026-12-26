@@ -502,11 +502,15 @@ export interface NumberAllocatorPort {
 
 export interface InventorySettingsRepository {
 	get(): Promise<InventorySettings>;
-	/** Writes what it is given; a field left out keeps what is stored. */
-	save(settings: InventorySettings): Promise<void>;
+	/**
+	 * Writes what it is given; a field left out keeps what is stored. Only over the copy the editor read (null: never
+	 * saved), else throws `StaleVersionError` naming the newer one.
+	 */
+	save(settings: InventorySettings, expectedUpdatedAt: string | null): Promise<void>;
 	/**
 	 * Sets only how far a full count may be worked back or forward to the year's end, whatever else of the settings is
-	 * being saved at the same moment; null goes back to the law data's distance.
+	 * being saved at the same moment; null goes back to the law data's distance. The settings' own stamp stays: the page
+	 * that saves them doesn't show this number, so a copy of it read before is not out of date.
 	 */
 	setCountRollDays(days: number | null, context?: TransactionContext): Promise<void>;
 }

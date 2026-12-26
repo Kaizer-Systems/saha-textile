@@ -110,13 +110,15 @@ describe('Settings › Purchases and stock: the default deliver-to location', ()
 			nameOf: async () => 'Rina',
 			findRole: async () => null,
 			roleLabels: async () => ({}),
+			guardStale: async (work: () => Promise<void>) => work(),
 		};
 		const service = new InventorySettingsService(
 			repository as never,
 			support as never,
 			locations ? { list: async () => locations as never } : null,
 		);
-		return { service, settings, support, repository };
+		const read = { ...settings, expectedUpdatedAt: settings.updatedAt };
+		return { service, settings: read, support, repository };
 	}
 
 	it('saves a location that holds stock and says so by name; refuses an office or one gone', async () => {

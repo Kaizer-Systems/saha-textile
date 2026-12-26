@@ -3,7 +3,7 @@ title: Backups and restore
 description: What each store holds, how it is backed up and how to get it back, with the nightly backup, the copy before a production deploy, the restore procedure and the restore drill.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: backup restore recovery mongodump mongorestore age encrypted spaces bucket daily monthly nightly timer last-backup last-backup-failed redis rdb meilisearch rebuild restore drill disaster recovery whole mark safety copy half-way pause resume db:copy spaces:copy snapshot
 source_of_truth:
     - docker/production/bin/backup.sh

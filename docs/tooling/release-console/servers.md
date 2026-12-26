@@ -137,6 +137,7 @@ Each layout server also has its own first boot from the command line, `pnpm layo
 
 - Docker and cloudflared come from their vendors' apt repositories, with sources in deb822 form (`docker.sources`, `cloudflared.sources`).
 - SSH listens on `127.0.0.1` and the private address only.
+- chrony keeps the clock, on UTC, and what it says is written to `status/clock.json` every minute. A server made without it gets it from its next deploy ([The server's clock](../../deployment/production-topology.md#the-servers-clock)).
 - Every server that runs MongoDB turns Transparent Huge Pages on at each boot before Docker starts, as MongoDB 8.0 and later ask (`enabled always`, `defrag defer+madvise`, `max_ptes_none 0`). It also sets `vm.swappiness 1`, zone reclaim off and a 16 KiB readahead. Redis turns THP off for its own process.
 - Production backs up every night at 02:30 IST (`saha-textile-backup.timer`). A failure writes `status/last-backup-failed`, which the server's agent reports and the console pushes.
 - After every start of the server `saha-textile-boot.service` brings every part of the live release back and checks it. A part that is not back is written to `status/last-boot-failed`, which the agent reports and the console pushes ([After a server restarts](../../deployment/deploy-and-recovery.md#after-a-server-restarts)).

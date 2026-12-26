@@ -3,7 +3,7 @@ title: Environment variables
 description: Reference of every setting the API, worker, storefront server, browser apps, deploy scripts, Release Console and developer tools read, with what each is for, who reads it and whether a deploy may run without it.
 status: implemented
 audience: [operator, backend, frontend]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: environment variables settings env reference api.env release.env NODE_ENV DEPLOY_ENV JWT CSRF MONGODB REDIS MEILISEARCH SPACES MSG91 CCAVENUE PAYPAL OPS_TOKEN SHOP_SERVER_TOKEN ST_PAGE_QUEUE config.json backup.env required optional default
 source_of_truth:
     - apps/api/src/config/app-config.ts
@@ -458,13 +458,14 @@ The repository variable `SPEED_GATE_ENFORCE` makes the CI speed gate fail below 
 
 The deploy writes `agent/env/agent.env` for a server that has an agent key.
 
-| Name                                             | Purpose                                                                                 | Default                                                        |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `CONSOLE_URL`                                    | The console's address, from `AGENT_CONSOLE_URL`                                         | Required                                                       |
-| `AGENT_SERVER`, `AGENT_ENVIRONMENT`              | The server's and the environment's names                                                | Required                                                       |
-| `AGENT_KEY`                                      | The key the agent signs its frames with                                                 | Required                                                       |
-| `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` | The server's Access service token                                                       | Unset                                                          |
-| `DISK_PATH`, `STATUS_DIR`, `BACKLOG_DIR`         | Where the agent reads the disk and the status files, and keeps frames it could not send | `/host/disk`, `/host/status`, `/var/lib/release-console-agent` |
+| Name                                             | Purpose                                                                                                                    | Default                                                        |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `CONSOLE_URL`                                    | The console's address, from `AGENT_CONSOLE_URL`                                                                            | Required                                                       |
+| `AGENT_SERVER`, `AGENT_ENVIRONMENT`              | The server's and the environment's names                                                                                   | Required                                                       |
+| `AGENT_KEY`                                      | The key the agent signs its frames with                                                                                    | Required                                                       |
+| `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` | The server's Access service token                                                                                          | Unset                                                          |
+| `AGENT_STATUS_DIR`                               | The server's own status folder that Compose mounts for the agent. `receive-console.sh` sets it on the console's own server | `/opt/saha-textile/status`                                     |
+| `DISK_PATH`, `STATUS_DIR`, `BACKLOG_DIR`         | Where the agent reads the disk and the status files, and keeps frames it could not send                                    | `/host/disk`, `/host/status`, `/var/lib/release-console-agent` |
 
 ## The Release Console
 

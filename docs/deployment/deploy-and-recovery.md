@@ -3,7 +3,7 @@ title: Deploy and recovery
 description: Release folders, the side-by-side deploy, rollback, first run, secrets, backups, restore and monitoring.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - docker/production/README.md
     - docker/production/bin/lib.sh
@@ -51,7 +51,7 @@ This page describes an environment on one server, the arrangement used when the 
 ├── certs/                 Origin Certificate, Origin CA root, origin pull certificate
 ├── data-secrets/          the six files the database, Redis and search containers read
 ├── edge/                  the files the running Nginx reads
-└── status/              last-backup, last-backup-failed after a failed nightly backup, last-boot-failed while a part is not back after a restart
+└── status/              last-backup, last-backup-failed after a failed nightly backup, last-boot-failed while a part is not back after a restart, clock.json every minute
 ```
 
 Each release keeps its own secrets and public config, so a rollback returns to the settings that release ran with. The newest three releases and their images stay on disk. `data-secrets/` sits beside the releases, because the database, Redis and search containers keep running from one release to the next and Compose never re-reads a running container's mounts.
@@ -73,28 +73,29 @@ No other account can read any of them. `pnpm production:proof` runs as the devel
 The deploy workflow ships the release folder through the Cloudflare tunnel to the `deploy` user, whose key can run only `bin/receive-release.sh`. That script signs in to GHCR with the job's own token, runs `bin/deploy.sh <release-folder>` and signs out. `deploy.sh` runs these steps, and every step is safe to repeat.
 
 1. Check the release: images pinned by digest, every required name present, certificates in place, the CCAvenue host allowed by the storefront's CSP, and an `https://` CDN address. The same checks run alone with `bin/deploy.sh --check-only <release-folder>`, which starts nothing.
-2. Compare the six data-service files with the server's `data-secrets/`. The first deploy copies them. A later release that carries different ones is refused before anything changes, unless it was started with rotation.
-3. In production, take an encrypted backup (`bin/backup.sh <live release> now`).
-4. Pull the images by digest.
-5. Render the public `config.json` files. The admin's `mapsUrl` is the environment's `SPACES_CDN_URL` followed by `/maps/order-atlas`, where the order globe's map files are.
-6. Start MongoDB, Redis and Meilisearch, which a deploy never restarts.
-7. When the release rotates secrets, change each running service (see Rotation below).
-8. Start the replica set once, and keep the API's database user in step with its password.
-9. Make the API's search key on the search server when it is missing: the key with the fixed id the release names (`SEARCH_KEY_UID`), whose value the release already gave the API (it follows from the id and the master key), so it is never stored as a separate secret and every search copy accepts it.
-10. Run the [release steps](./release-steps.md), `node dist/release-steps.js --postal-places`, from the new release's image while the old release keeps serving. The first failed check stops the deploy here, before the switch:
+2. On the server, hold its memory to the size the layout plans it at, and check its clock: put in place what keeps it where that is missing, warn past 500 ms, and stop past 5 seconds or, on a new server, until a time server has answered ([The server's clock](./production-topology.md#the-servers-clock)). A layout's servers all do this in the first wave, before any of them starts a data service.
+3. Compare the six data-service files with the server's `data-secrets/`. The first deploy copies them. A later release that carries different ones is refused before anything changes, unless it was started with rotation.
+4. In production, take an encrypted backup (`bin/backup.sh <live release> now`).
+5. Pull the images by digest.
+6. Render the public `config.json` files. The admin's `mapsUrl` is the environment's `SPACES_CDN_URL` followed by `/maps/order-atlas`, where the order globe's map files are.
+7. Start MongoDB, Redis and Meilisearch, which a deploy never restarts.
+8. When the release rotates secrets, change each running service (see Rotation below).
+9. Start the replica set once, and keep the API's database user in step with its password.
+10. Make the API's search key on the search server when it is missing: the key with the fixed id the release names (`SEARCH_KEY_UID`), whose value the release already gave the API (it follows from the id and the master key), so it is never stored as a separate secret and every search copy accepts it.
+11. Run the [release steps](./release-steps.md), `node dist/release-steps.js --postal-places`, from the new release's image while the old release keeps serving. The first failed check stops the deploy here, before the switch:
     - **System roles and permissions:** first-run setup adds the administrator role, currencies and notification templates when missing and leaves existing rows alone. Then a check confirms that the Administrator role holds every permission code.
     - **Database indexes:** compared with the models and rebuilt where they differ.
     - **Data migrations:** each listed migration runs once and is recorded in `releaseMigrations`.
     - **Postal places:** the order globe's postal places are loaded from the environment's bucket once per map version (see [Postal places](./release-steps.md#postal-places)). With no map files in the bucket, this step is skipped and the release goes ahead.
     - **Search index:** settings and search words are applied. The index is built only when the search version rises: `products_v<N>` is built beside the live one, the deploy waits on the engine's own progress, and changes saved during the build are replayed into it. If search is down and the version is unchanged, this step is skipped and the release goes ahead; product changes wait in the search change queue until search returns.
-11. Install the release's certificates, when it carries any, keeping the server's own copies until the release is live.
-12. Swap the apps side by side.
-13. Install the back-in-a-moment pages, with the shop's name and logo.
-14. Check that MongoDB and Redis are up (search may read `degraded`), that both `config.json` files parse and name the right API, and that the admin's `config.json` names this environment's map files.
-15. Bring the `deploy` and `observer` users' commands (`bin/receive-release.sh`, `bin/observe.sh`) up to date when the release changes them, then mark the release as current.
-16. Start or update the Release Console's server agent from `agent/`, or stop it when the release carries none. This step never fails a deploy: a problem with the agent is one `WARNING:` line naming settings only, and the release stays live. `--check-only` checks `agent/` the same way.
-17. Bring the server's scaler up to date: its scaling rules from the layout (`scaler/host/layout.json`), its settings file readable by its own user, and its host helper (`saha-textile-scaler-host.service`) started again on the release's script. This step never fails a deploy: a problem is one `WARNING:` line.
-18. Bring the reboot check up to date: `/usr/local/sbin/saha-textile-reboot-check` and its 10-minute timer, which hand the decision to the live release's `bin/reboot-check.sh` (see [Hosting topology](./production-topology.md#droplet-hardening)). The same goes for `/usr/local/sbin/saha-textile-boot` and its unit, which bring the parts back after a restart ([After a server restarts](#after-a-server-restarts)). This step never fails a deploy either.
+12. Install the release's certificates, when it carries any, keeping the server's own copies until the release is live.
+13. Swap the apps side by side.
+14. Install the back-in-a-moment pages, with the shop's name and logo.
+15. Check that MongoDB and Redis are up (search may read `degraded`), that both `config.json` files parse and name the right API, and that the admin's `config.json` names this environment's map files.
+16. Bring the `deploy` and `observer` users' commands (`bin/receive-release.sh`, `bin/observe.sh`) up to date when the release changes them, then mark the release as current.
+17. Start or update the Release Console's server agent from `agent/`, or stop it when the release carries none. This step never fails a deploy: a problem with the agent is one `WARNING:` line naming settings only, and the release stays live. `--check-only` checks `agent/` the same way.
+18. Bring the server's scaler up to date: its scaling rules from the layout (`scaler/host/layout.json`), its settings file readable by its own user, and its host helper (`saha-textile-scaler-host.service`) started again on the release's script. This step never fails a deploy: a problem is one `WARNING:` line.
+19. Bring the reboot check up to date: `/usr/local/sbin/saha-textile-reboot-check` and its 10-minute timer, which hand the decision to the live release's `bin/reboot-check.sh` (see [Hosting topology](./production-topology.md#droplet-hardening)). The same goes for `/usr/local/sbin/saha-textile-boot` and its unit, which bring the parts back after a restart ([After a server restarts](#after-a-server-restarts)). This step never fails a deploy either.
 
 ### Side-by-side swap
 

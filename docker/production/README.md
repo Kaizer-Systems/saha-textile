@@ -113,6 +113,10 @@ bin/restore.sh search                     # the search index only
 Each deploy also brings `/opt/saha-textile/bin/receive-release.sh` and `observe.sh` up to date from
 its release, so a server made earlier learns new requests.
 
+Before anything is pulled or started, a deploy checks the server's clock (`check_clock` in `bin/lib.sh`): it installs or
+starts chrony and its minute's report (`status/clock.json`) where they are missing, never restarts a chrony that runs,
+warns past 500 ms, and stops past 5 seconds. A new server waits for its first answer from a time server.
+
 **Restarting a container from the Release Console** (owner, 7 Dec 2026). The console's Restart on a server starts the
 Deploy workflow's `restart` action (`environment`, `server`, `container`, and `request`, the console's own id for it,
 in the run's name) on the environment's own branch, after the device check. Restarts have their own concurrency group,

@@ -180,7 +180,17 @@ Infisical `saha-textile-tools · prod · /tools` holds `CONSOLE_ORIGIN` (https),
 
 ### Making the tools server
 
-The console makes this server and fills the `tools` environment in one Create: DigitalOcean › Droplets › Create droplet, the **tools** choice ([Servers](./servers.md#the-tools-server)). From the command line, `pnpm console:first-boot -- --out <file>` writes its user data: admin and deploy users, SSH only through the server's own tunnel, Docker, 2 GiB of swap, UFW with nothing open, and the DigitalOcean volume `saha-textile-release-console-data` mounted for the console's data.
+The console makes this server and fills the `tools` environment in one Create: DigitalOcean › Droplets › Create droplet, the **tools** choice ([Servers](./servers.md#the-tools-server)). From the command line, `pnpm console:first-boot -- --out <file>` writes its user data: admin and deploy users, SSH only through the server's own tunnel, Docker, 2 GiB of swap, UFW with nothing open, a clock kept by chrony, and the DigitalOcean volume `saha-textile-release-console-data` mounted for the console's data.
+
+First boot installs `receive-console.sh`, and a deploy never replaces it: the deploy key may run that script, not change it. When the script changes, the admin user copies it to the server and installs it once:
+
+```bash
+sudo install -m 0755 -o root -g root receive-console.sh /opt/saha-textile-release-console/bin/receive-console.sh
+```
+
+### Its clock
+
+First boot installs chrony and a timer that writes what chrony says to `/opt/saha-textile-release-console/status/clock.json` every minute, which this server's agent sends to the console. After each `start` of the console, `receive-console.sh` puts back what is missing and says when the clock is over 500 ms off, or not known. It never stops the console for it, because the console is where the clock is seen. The rules are the shop servers' own ([The server's clock](../../deployment/production-topology.md#the-servers-clock)).
 
 ## Moving the console between the server and the Mac
 

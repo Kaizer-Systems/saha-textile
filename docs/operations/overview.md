@@ -3,7 +3,7 @@ title: Operations overview
 description: Available operational tools, background jobs and the runbooks that cover them.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - docker/mongo/docker-compose.yml
     - scripts/mongo-up.sh

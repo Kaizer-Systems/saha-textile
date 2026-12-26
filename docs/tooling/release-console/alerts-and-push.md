@@ -50,16 +50,16 @@ The console checks these on every 5-second reading while it runs. They are not c
 
 These are judged from each server's agent's frames ([The server agent](./server-agent.md)).
 
-| Rule                   | Label                  | Fires when                                                                                             | Level               |
-| ---------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------ | ------------------- |
-| `container-restarting` | Container restarting   | A container restarts. The alert stays open for 10 minutes after the last restart                       | Red                 |
-| `container-unhealthy`  | Container unhealthy    | A container fails its health check for over 1 minute                                                   | Amber               |
-| `container-memory`     | Container memory       | A container uses over 90% of its memory limit. A container with no limit is not judged                 | Amber; red over 97% |
-| `server-disk`          | Server disk filling    | Over 85% used                                                                                          | Amber; red over 95% |
-| `server-clock`         | Server clock off       | chrony finds the clock over 500 ms slow or fast                                                        | Amber               |
-| `agent-silent`         | Agent silent           | An agent that sent before sends nothing for over 2 minutes                                             | Amber               |
-| `server-out`           | Server out of rotation | Two watchers see a server fail for 30 s and take its addresses out of Cloudflare. Ends when it is back | Amber               |
-| `server-kept`          | Unwell server kept in  | Two watchers see a server fail, but it holds a name's last address and stays in                        | Amber               |
+| Rule                   | Label                  | Fires when                                                                                                                                                                                                                                                                    | Level               |
+| ---------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| `container-restarting` | Container restarting   | A container restarts. The alert stays open for 10 minutes after the last restart                                                                                                                                                                                              | Red                 |
+| `container-unhealthy`  | Container unhealthy    | A container fails its health check for over 1 minute                                                                                                                                                                                                                          | Amber               |
+| `container-memory`     | Container memory       | A container uses over 90% of its memory limit. A container with no limit is not judged                                                                                                                                                                                        | Amber; red over 97% |
+| `server-disk`          | Server disk filling    | Over 85% used                                                                                                                                                                                                                                                                 | Amber; red over 95% |
+| `server-clock`         | Server clock off       | The clock is over 500 ms slow or fast, or nobody can say: chrony does not answer or follows no time server, or its report is missing or over 5 minutes old, for 3 minutes. A server whose agent is too old to send its clock is named as not reported yet, and raises nothing | Amber               |
+| `agent-silent`         | Agent silent           | An agent that sent before sends nothing for over 2 minutes                                                                                                                                                                                                                    | Amber               |
+| `server-out`           | Server out of rotation | Two watchers see a server fail for 30 s and take its addresses out of Cloudflare. Ends when it is back                                                                                                                                                                        | Amber               |
+| `server-kept`          | Unwell server kept in  | Two watchers see a server fail, but it holds a name's last address and stays in                                                                                                                                                                                               | Amber               |
 
 A server alert's subject is `<environment>/<server>` or `<environment>/<server>/<container>`.
 
@@ -161,7 +161,7 @@ Quiet hours start as 23:00–07:00 Kolkata time and change with **Change quiet h
 | `disk`                 | Warning  | A disk is over 85%                                                                                                      |
 | `unhealthy`            | Warning  | A container has been unhealthy for over 1 minute                                                                        |
 | `agent-silent`         | Warning  | An agent has been silent for over 2 minutes                                                                             |
-| `clock`                | Warning  | A server's clock is over 500 ms off                                                                                     |
+| `clock`                | Warning  | A server's clock is over 500 ms off, or not known                                                                       |
 | `server-out`           | Warning  | A server was taken out of Cloudflare's rotation by its watchers                                                         |
 | `server-kept`          | Warning  | An unwell server was kept in the rotation as a name's last address                                                      |
 | `certificate`          | Warning  | A Cloudflare certificate is within 14 days of its end                                                                   |

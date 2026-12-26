@@ -294,6 +294,9 @@ export function classifyOpeningRow(input: {
 	return 'ready';
 }
 
+/** A load being posted and the books' start being moved take this turn, so neither goes by what the other is changing. */
+export const OPENING_STOCK_TURN = 'openingStock';
+
 /** The moment a load's pieces count as received: noon in India on the day they came. */
 export const openingReceivedAt = (day: string): string => indiaMoment(day, '12:00');
 

@@ -4,6 +4,7 @@ import {
 	type CashRepository,
 	type CompanyRepository,
 	financialYearOfDay,
+	OPENING_STOCK_TURN,
 	type OpeningStockRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
@@ -21,9 +22,6 @@ import {
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { refuse } from './purchasing-refusals';
-
-/** A load being posted and the books' start being moved take this turn, so neither goes by what the other is changing. */
-const OPENING_STOCK_TURN = 'openingStock';
 
 /**
  * The day opening stock stands on: the day before the books start (owner, 26 Dec 2026). A load reads the start that is

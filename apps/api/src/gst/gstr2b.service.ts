@@ -46,6 +46,8 @@ import {
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import {
 	ADMIN_USER_REPOSITORY,
 	COMPANY_REPOSITORY,
@@ -121,6 +123,8 @@ export class Gstr2bService {
 		@Inject(AccountsTemplatesService) private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
 		/** What each approved GSTR-3B really claimed, bill by bill: where every match starts from. */
 		@Inject(CreditReturns) private readonly credits: Pick<CreditReturns, 'of'>,
+		/** The date rules: a 2B is for a month that is over. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	private async registration(id: string) {
@@ -341,6 +345,7 @@ export class Gstr2bService {
 			throw refuse((error as Error).message);
 		}
 		if (parsed.gstin !== registration.gstin) throw refuse('gstr2b_other_gstin');
+		await checkDay(this.dates, 'gstr2b.month', parsed.month, principal, { now, path: 'month' });
 		if (await this.locked(registration.id, parsed.month)) throw refuse('gstr2b_month_filed');
 		const existing = await this.imports.find(registration.id, parsed.month);
 		const keys = new Set(parsed.lines.map((l) => l.key));

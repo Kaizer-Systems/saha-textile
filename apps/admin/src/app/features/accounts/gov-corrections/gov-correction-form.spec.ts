@@ -1,11 +1,16 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { GovCorrectionsGateway } from '@core/accounts/gov-corrections.gateway';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 
 import { GovCorrectionFormPopup } from './gov-correction-form';
@@ -31,7 +36,8 @@ const correction = (over: Record<string, unknown> = {}) =>
 		...over,
 	}) as never;
 
-function setup(options: { locations?: unknown[]; fail?: string } = {}) {
+/** `today` draws the form itself, with the calendars of that day. */
+function setup(options: { locations?: unknown[]; fail?: string; today?: string } = {}) {
 	const close = vi.fn();
 	const fail = () => throwError(() => ({ error: { error: { message: options.fail } } }));
 	const gateway = {
@@ -42,6 +48,7 @@ function setup(options: { locations?: unknown[]; fail?: string } = {}) {
 	TestBed.configureTestingModule({
 		imports: [GovCorrectionFormPopup, TranslocoTestingModule.forRoot({ langs: { en: {} } })],
 		providers: [
+			dayRules(options.today ?? istDay(new Date())).provider,
 			{ provide: NgbActiveModal, useValue: { close, dismiss: vi.fn() } },
 			{ provide: GovCorrectionsGateway, useValue: gateway },
 			{
@@ -59,9 +66,9 @@ function setup(options: { locations?: unknown[]; fail?: string } = {}) {
 			},
 		],
 	});
-	TestBed.overrideComponent(GovCorrectionFormPopup, { set: { template: '' } });
-	const popup = TestBed.createComponent(GovCorrectionFormPopup).componentInstance;
-	return { popup, gateway, close };
+	if (!options.today) TestBed.overrideComponent(GovCorrectionFormPopup, { set: { template: '' } });
+	const fixture = TestBed.createComponent(GovCorrectionFormPopup);
+	return { fixture, popup: fixture.componentInstance, gateway, close };
 }
 
 describe('the correction form', () => {
@@ -132,6 +139,46 @@ describe('the correction form', () => {
 		expect(popup.canSave()).toBe(false);
 	});
 
+	it('takes an order from the day its period is over on, and an appeal from the order’s day on', async () => {
+		const { popup } = setup();
+		await popup.start();
+		const over = () => popup.periodOver();
+		expect(over()).toEqual([{ event: 'period_over', on: null }]);
+		popup.month.set('2026-10');
+		expect(over()).toEqual([{ event: 'period_over', on: '2026-11-01' }]);
+		popup.periodKind.set('quarter');
+		popup.year.set('2026-27');
+		popup.quarter.set(2);
+		expect(over()).toEqual([{ event: 'period_over', on: '2026-10-01' }]);
+		popup.periodKind.set('year');
+		expect(over()).toEqual([{ event: 'period_over', on: '2027-04-01' }]);
+		expect(popup.ordered()).toEqual([{ event: 'assessed', on: null }]);
+		popup.orderDate.set('2026-11-12');
+		expect(popup.ordered()).toEqual([{ event: 'assessed', on: '2026-11-12' }]);
+	});
+
+	it('is not saved while one of its days is outside its calendar', async () => {
+		const { fixture, popup } = setup({ today: '2026-12-26' });
+		await popup.start(correction());
+		const settled = async () => {
+			for (let turn = 0; turn < 3; turn += 1) {
+				fixture.detectChanges();
+				await fixture.whenStable();
+			}
+		};
+		await settled();
+		const day = async (box: string, value: string) => {
+			pickDay((fixture.nativeElement as HTMLElement).querySelector(box), value);
+			await settled();
+			return popup.canSave();
+		};
+		// The year 2023-24 was over on 1 April 2024; the appeal follows the order.
+		expect(await day('#govc_form_order_date', '2024-03-31')).toBe(false);
+		expect(await day('#govc_form_order_date', '2026-11-12')).toBe(true);
+		expect(await day('#govc_form_appeal_on', '2026-11-11')).toBe(false);
+		expect(await day('#govc_form_appeal_on', '2026-11-12')).toBe(true);
+	});
+
 	it('opens a correction to change it, and saves it with the version read', async () => {
 		const { popup, gateway } = setup();
 		await popup.start(correction());
@@ -163,6 +210,7 @@ describe('the correction form', () => {
 				returnType: 'GSTR-1',
 			}),
 		);
+		expect(month.popup.savedMonth()).toBe('2025-10');
 		expect([month.popup.month(), month.popup.status(), month.popup.orderDate(), month.popup.returnType()]).toEqual([
 			'2025-10',
 			'open',
@@ -171,7 +219,7 @@ describe('the correction form', () => {
 		]);
 		const quarter = setup();
 		await quarter.popup.start(correction({ period: { kind: 'quarter', year: '2026-27', quarter: 3 } }));
-		expect(quarter.popup.quarter()).toBe(3);
+		expect([quarter.popup.quarter(), quarter.popup.savedMonth()]).toEqual([3, null]);
 	});
 
 	it('shows a refusal in its own words, or as it came, and does nothing when not ready', async () => {

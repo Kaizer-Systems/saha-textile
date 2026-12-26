@@ -1,11 +1,11 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { dayBefore, todayInIndia } from '@saha-textile/core-domain/days';
+import { dayBefore } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
@@ -21,6 +21,7 @@ import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { AssetLeaving } from './asset-leaving';
 import { assetProblem } from './asset-problem';
@@ -73,6 +74,7 @@ export function monthlySlm(costINR: number, residualINR: number, lifeMonths: num
 	selector: 'app-asset-form',
 	imports: [
 		AssetLeaving,
+		DateBox,
 		NumberDirective,
 		PageWrapper,
 		Select2,
@@ -134,7 +136,8 @@ export class AssetFormPage {
 	readonly categoryKey = signal('furniture');
 	readonly locationId = signal('');
 	readonly cost = signal(0);
-	readonly putToUseOn = signal(todayInIndia());
+	readonly putToUseOn = signal('');
+	readonly inUseBox = viewChild(DateBox);
 	readonly method = signal<'slm' | 'wdv'>('slm');
 	readonly lifeMonths = signal(120);
 	readonly residual = signal(0);

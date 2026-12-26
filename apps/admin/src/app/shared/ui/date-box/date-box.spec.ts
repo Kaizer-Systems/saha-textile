@@ -1,6 +1,6 @@
 // The calendar's own words are marked for $localize, which the app loads in main.ts.
 import '@angular/localize/init';
-import { ApplicationRef, Component, signal } from '@angular/core';
+import { ApplicationRef, Component, signal, viewChild } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { By } from '@angular/platform-browser';
@@ -292,6 +292,17 @@ describe('a day in a form', () => {
 		expect(box.getAttribute('aria-describedby')).toBe('ship_on_note');
 		expect(box.getAttribute('aria-label')).toBe('Shipped on');
 		expect(root.querySelector('.is-invalid')).not.toBeNull();
+	});
+
+	it('is marked for a day the API refused, whose reason the form gives beside it, until the form lets it go', () => {
+		const { answer, note, box, fixture, draw } = setup({ value: '2026-05-05', record: 'ord_1', refused: true });
+		const marked = () => [box.classList.contains('is-invalid'), box.getAttribute('aria-invalid')];
+		answer(shippedOn());
+		// The day is inside the limits: the box has no sentence of its own, and stops nothing by itself.
+		expect([marked(), note(), fixture.componentInstance.invalid()]).toEqual([[true, 'true'], '', false]);
+		fixture.componentRef.setInput('refused', false);
+		draw();
+		expect(marked()).toEqual([false, null]);
 	});
 
 	it('goes by India’s day from the API, not this computer’s clock', () => {
@@ -979,6 +990,34 @@ describe('in a reactive form', () => {
 		fixture.detectChanges();
 		expect(box.disabled).toBe(true);
 	});
+});
+
+/** A pop-up whose button stands above its box, opened on a day it already holds. */
+@Component({
+	imports: [DateBox],
+	template: `
+		<button [disabled]="box()?.invalid()"></button>
+		<app-date-box
+			field="order.shippedOn"
+			record="ord_1"
+			[(value)]="day"
+		/>
+	`,
+})
+class ButtonFirst {
+	readonly day = signal('2026-05-09');
+	readonly box = viewChild(DateBox);
+}
+
+it('a button above the box may ask at once whether its day stands: nothing is judged before the box is set up', () => {
+	testing([ButtonFirst]);
+	const fixture = TestBed.createComponent(ButtonFirst);
+	fixture.detectChanges();
+	const button = fixture.nativeElement.querySelector('button') as HTMLButtonElement;
+	expect(button.disabled).toBe(false);
+	answers[0]?.next(shippedOn());
+	fixture.detectChanges();
+	expect(button.disabled).toBe(true);
 });
 
 it('two boxes on one page keep their own calendar words', () => {

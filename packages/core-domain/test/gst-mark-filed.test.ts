@@ -11,21 +11,16 @@ describe('marking a period filed', () => {
 	const july = {
 		returnType: 'GSTR-3B',
 		month: '2026-07',
-		filedOn: '2026-08-20',
 		today: '2026-08-20',
 		booksStartMonth: '2026-07',
 		termsOn: regular('monthly'),
 		filings: [],
 	};
 
-	it('is right once the month is over, on a day between its end and today', () => {
+	it('is right once the month is over; the day it was filed is judged by its own date rule', () => {
 		expect(markFiledProblem(july)).toBeNull();
-		expect(markFiledProblem({ ...july, filedOn: '2026-08-01' })).toBeNull();
-		expect(markFiledProblem({ ...july, filedOn: '2026-07-31' })).toBe('gst_filed_before_period_end');
-		expect(markFiledProblem({ ...july, filedOn: '2026-08-21' })).toBe('gst_filed_in_future');
-		expect(markFiledProblem({ ...july, filedOn: '2026-07-31', today: '2026-07-31' })).toBe(
-			'gst_period_not_over:2026-07',
-		);
+		expect(markFiledProblem({ ...july, today: '2026-08-01' })).toBeNull();
+		expect(markFiledProblem({ ...july, today: '2026-07-31' })).toBe('gst_period_not_over:2026-07');
 	});
 
 	it('is not for a return the GSTIN does not file, a yearly one apart', () => {
@@ -35,7 +30,6 @@ describe('marking a period filed', () => {
 				...july,
 				returnType: 'GSTR-9',
 				month: '2027-03',
-				filedOn: '2027-12-01',
 				today: '2027-12-01',
 			}),
 		).toBeNull();
@@ -44,7 +38,6 @@ describe('marking a period filed', () => {
 				...july,
 				returnType: 'GSTR-4',
 				month: '2027-03',
-				filedOn: '2027-06-01',
 				today: '2027-06-01',
 			}),
 		).toBeNull();
@@ -53,17 +46,16 @@ describe('marking a period filed', () => {
 	});
 
 	it('files a quarterly return under its quarter’s last month', () => {
-		const quarter = { ...july, termsOn: regular('qrmp'), filedOn: '2026-10-20', today: '2026-10-20' };
+		const quarter = { ...july, termsOn: regular('qrmp'), today: '2026-10-20' };
 		expect(filingMonthOf('GSTR-3B', '2026-07', 'qrmp')).toBe('2026-09');
 		expect(filingMonthOf('GSTR-3B', '2026-07', 'monthly')).toBe('2026-07');
 		expect(markFiledProblem(quarter)).toBe('gst_filing_quarter_month:2026-09');
 		expect(markFiledProblem({ ...quarter, month: '2026-09' })).toBeNull();
 	});
 
-	it('takes a PMT-06 paid while its month runs, never before it', () => {
-		const paid = { ...july, returnType: 'PMT-06', termsOn: regular('qrmp') };
-		expect(markFiledProblem({ ...paid, filedOn: '2026-07-25' })).toBeNull();
-		expect(markFiledProblem({ ...paid, filedOn: '2026-06-30' })).toBe('gst_filed_before_period_end');
+	it('takes a PMT-06 paid while its month still runs', () => {
+		const paid = { ...july, returnType: 'PMT-06', termsOn: regular('qrmp'), today: '2026-07-25' };
+		expect(markFiledProblem(paid)).toBeNull();
 	});
 
 	it('names the earlier period that comes first', () => {

@@ -324,13 +324,12 @@
 						>
 							{{ 'rs_due_period' | transloco }}
 						</label>
-						<input
-							class="form-control"
-							id="rs_due_period"
-							type="month"
+						<app-date-box
+							boxId="rs_due_period"
+							field="ruleData.duePeriod"
 							[disabled]="!canEdit()"
-							[ngModel]="d.period ?? ''"
-							(ngModelChange)="patchDue({ period: $event || null })"
+							[value]="d.period ?? ''"
+							(valueChange)="patchDue({ period: $event || null })"
 						/>
 					</div>
 					} @if (list() === 'reverseCharge') {
@@ -421,13 +420,13 @@
 						>
 							{{ 'rs_from' | transloco }}
 						</label>
-						<input
-							type="date"
-							class="form-control"
-							id="rs_from_input"
+						<app-date-box
+							boxId="rs_from_input"
+							field="ruleData.from"
+							[required]="true"
 							[disabled]="!canEdit()"
-							[ngModel]="e.from"
-							(ngModelChange)="patch({ from: $event })"
+							[value]="e.from"
+							(valueChange)="patch({ from: $event })"
 						/>
 					</div>
 					<div class="col-md-3">
@@ -437,13 +436,12 @@
 						>
 							{{ 'rs_to' | transloco }}
 						</label>
-						<input
-							type="date"
-							class="form-control"
-							id="rs_to"
+						<app-date-box
+							boxId="rs_to"
+							field="ruleData.to"
 							[disabled]="!canEdit()"
-							[ngModel]="e.to ?? ''"
-							(ngModelChange)="patch({ to: $event || null })"
+							[value]="e.to ?? ''"
+							(valueChange)="patch({ to: $event || null })"
 						/>
 					</div>
 					<div class="col-md-6">
@@ -487,13 +485,13 @@
 					>
 						{{ 'tb_valid_from' | transloco }}
 					</label>
-					<input
-						type="date"
-						class="form-control"
-						id="rs_valid_from"
+					<app-date-box
+						boxId="rs_valid_from"
+						field="ruleData.validFrom"
+						[required]="true"
 						[disabled]="!canEdit()"
-						[ngModel]="validFrom()"
-						(ngModelChange)="validFrom.set($event); dirty.set(true)"
+						[value]="validFrom()"
+						(valueChange)="validFrom.set($event); dirty.set(true)"
 					/>
 				</div>
 				<div class="col-md-8">

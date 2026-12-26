@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChildren } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -16,8 +16,10 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import type { BankAccountKind, BankAccountWrite } from '@saha-textile/contracts';
+import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
 const BANK_CODES = new Set([
 	'bank_account_exists',
@@ -123,7 +125,15 @@ const blank = (): BankAccountWrite => ({
  */
 @Component({
 	selector: 'app-bank-form',
-	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, AdvancedDropdown, TitleCaseDirective],
+	imports: [
+		DateBox,
+		NumberDirective,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		AdvancedDropdown,
+		TitleCaseDirective,
+	],
 	templateUrl: './bank-form.html',
 })
 export class BankFormPage {
@@ -153,6 +163,11 @@ export class BankFormPage {
 	readonly problem = signal<RefusalWords | null>(null);
 	readonly credit = computed(() => ['cash_credit', 'overdraft', 'credit_card'].includes(this.form().kind));
 	readonly deposit = computed(() => this.form().kind === 'fixed_deposit');
+	private readonly dayBoxes = viewChildren(DateBox);
+	/** The day it matures as saved: it stays, whatever the limits say now. */
+	readonly maturesSaved = signal<string | null>(null);
+	/** A loan is due, and a deposit matures, on or after the day it was opened. */
+	readonly opened = computed((): DateThing[] => [{ event: 'account_opened', on: this.form().openingOn }]);
 	readonly ready = computed(() => {
 		const f = this.form();
 		return (
@@ -162,6 +177,7 @@ export class BankFormPage {
 			/^[0-9A-Z]{6,20}$/.test(f.number) &&
 			f.shortName.trim().length >= 2 &&
 			(!f.openingINR || !!f.openingOn) &&
+			!this.dayBoxes().some((box) => box.invalid()) &&
 			!this.busy()
 		);
 	});
@@ -193,6 +209,7 @@ export class BankFormPage {
 			upiIds: a.upiIds,
 			active: a.active,
 		});
+		this.maturesSaved.set(a.maturesOn);
 		this.version.set(a.version);
 		this.upiText.set(a.upiIds.join(', '));
 	}

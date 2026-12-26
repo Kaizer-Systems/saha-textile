@@ -1,9 +1,12 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +16,7 @@ import { cashProblemKey } from '@core/cash/cash-refusal';
 import { CashGateway } from '@core/cash/cash.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { DAY_REFUSED_SAID, dayRefused } from '@core/date-rules/day-refused.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { setDateLanguage } from '@core/i18n/date-language';
 
 import {
@@ -57,7 +61,9 @@ afterEach(() => setDateLanguage('en'));
 describe('the cash gateway', () => {
 	it('calls each cash route with its body and query', () => {
 		TestBed.resetTestingModule();
-		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		TestBed.configureTestingModule({
+			providers: [provideHttpClient(), provideHttpClientTesting()],
+		});
 		const gateway = TestBed.inject(CashGateway);
 		const http = TestBed.inject(HttpTestingController);
 		const api = `${runtimeConfig.apiUrl}/admin/cash/`;
@@ -132,7 +138,7 @@ describe('the count pop-up (O2, O5, O6)', () => {
 		TestBed.resetTestingModule();
 		TestBed.configureTestingModule({
 			imports: [CashCountPopup, translocoModule()],
-			providers: [{ provide: NgbActiveModal, useValue: active }],
+			providers: [dayRules(istDay(new Date())).provider, { provide: NgbActiveModal, useValue: active }],
 		});
 		const fixture = TestBed.createComponent(CashCountPopup);
 		vi.unstubAllGlobals();
@@ -204,6 +210,7 @@ describe('the petty expense pop-up (O4)', () => {
 		TestBed.configureTestingModule({
 			imports: [CashPettyPopup, translocoModule()],
 			providers: [
+				dayRules(istDay(new Date())).provider,
 				provideTanStackQuery(new QueryClient()),
 				{ provide: NgbActiveModal, useValue: active },
 				{ provide: NgbModal, useValue: modals },
@@ -347,6 +354,7 @@ describe('the move pop-up', () => {
 		TestBed.configureTestingModule({
 			imports: [CashMovePopup, translocoModule()],
 			providers: [
+				dayRules(istDay(new Date())).provider,
 				{ provide: NgbActiveModal, useValue: active },
 				{ provide: CashGateway, useValue: gateway },
 			],

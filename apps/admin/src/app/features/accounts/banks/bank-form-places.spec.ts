@@ -1,14 +1,18 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BanksGateway } from '@core/accounts/banks.gateway';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 
@@ -45,6 +49,7 @@ async function bankForm(gateway: Record<string, unknown> = {}, places: unknown =
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
 			{ provide: BanksGateway, useValue: gateway },

@@ -15,14 +15,12 @@
 				{{ 'assets_tie_eve' | transloco: { day: day(e) } }}
 			</button>
 			}
-			<input
-				class="form-control w-auto"
-				id="tie_on"
-				type="date"
-				[max]="today"
-				[attr.aria-label]="'date' | transloco"
-				[ngModel]="on()"
-				(ngModelChange)="on.set($event)"
+			<app-date-box
+				boxId="tie_on"
+				field="booksView.asAt"
+				[label]="'date' | transloco"
+				[required]="true"
+				[(value)]="on"
 			/>
 		</div>
 	</div>

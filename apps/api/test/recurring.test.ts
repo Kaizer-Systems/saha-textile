@@ -3,6 +3,7 @@ import type { RecurringEntry, RecurringEntryWrite } from '@saha-textile/contract
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { RECURRING_SWEEP_MS, RecurringService } from '../src/assets/recurring.service';
+import { dayChecks, dayRefusal } from './day-checks';
 import { clusterHarness } from './cluster-harness';
 import { refusalsInWords } from './refusals-in-words';
 
@@ -94,7 +95,7 @@ function build(options: { entries?: RecurringEntry[]; saveFails?: unknown } = {}
 	/** One API copy: its own timed-job registry over the shared stores. */
 	const make = () => {
 		cluster = clusterHarness(`copy-${++copies}`);
-		return new RecurringService(repo as never, ledger as never, tx as never, cluster.jobs);
+		return new RecurringService(repo as never, ledger as never, tx as never, cluster.jobs, dayChecks());
 	};
 	const service = make();
 	return { service, make, repo, ledger, store, keys, tx, cluster: () => cluster };
@@ -144,7 +145,7 @@ describe('keeping recurring entries (R5)', () => {
 		const { service, repo } = build({ entries: [entry('rec_1')] });
 		expect((await service.list()).map((e) => e.id)).toEqual(['rec_1']);
 		const added = await service.create(
-			write({ endOn: '2027-03-31' }),
+			write({ startOn: '2026-12-01', endOn: '2027-03-31' }),
 			{ userId: 'adm_acc', permissions: [] } as never,
 			now,
 		);
@@ -160,7 +161,27 @@ describe('keeping recurring entries (R5)', () => {
 			version: 0,
 		});
 		expect(added.id).toMatch(/^rec_/);
-		expect((await service.create(write(), undefined)).createdBy).toBeNull();
+		expect((await service.create(write({ startOn: '2026-11-28' }), undefined, now)).createdBy).toBeNull();
+	});
+
+	it('starts today or later and within the plan, ends within it too, and keeps a start already saved', async () => {
+		const { service, repo } = build({ entries: [entry('rec_1')] });
+		const added = (over: Partial<RecurringEntryWrite>) => service.create(write(over), undefined, now);
+		await expect(added({ startOn: '2026-11-27' })).rejects.toMatchObject(dayRefusal('date_before_now'));
+		await expect(added({ startOn: '2027-11-29' })).rejects.toMatchObject(dayRefusal('date_beyond_horizon'));
+		await expect(added({ startOn: '2026-11-28', endOn: '2027-11-29' })).rejects.toMatchObject(
+			dayRefusal('date_beyond_horizon'),
+		);
+		expect(repo.insert).not.toHaveBeenCalled();
+		// Its start of 10 November is over: it stays as it is, and can't be put on another day that is over.
+		const edited = (over: Partial<RecurringEntryWrite>) =>
+			service.update('rec_1', { ...write(over), version: 2 }, undefined, now);
+		await expect(edited({ startOn: '2026-11-11' })).rejects.toMatchObject(dayRefusal('date_before_now'));
+		expect(repo.save).not.toHaveBeenCalled();
+		expect(await edited({ endOn: '2027-11-28' })).toMatchObject({ startOn: '2026-11-10', endOn: '2027-11-28' });
+		// An end on a day gone by stops the entry.
+		const stopped = { ...write({ endOn: '2026-11-27' }), version: 3 };
+		expect(await service.update('rec_1', stopped, undefined, now)).toMatchObject({ endOn: '2026-11-27' });
 	});
 
 	it('refuses one that ends before it starts', async () => {
@@ -170,22 +191,28 @@ describe('keeping recurring entries (R5)', () => {
 	});
 
 	it('picks the next day again from today or a later start, over the version read', async () => {
-		const { service } = build({ entries: [entry('rec_1')] });
+		const { service } = build({ entries: [entry('rec_1', { startOn: '2026-01-01' })] });
 		const fromToday = await service.update(
 			'rec_1',
 			{ ...write({ every: 'monthEnd', startOn: '2026-01-01' }), version: 2 },
+			undefined,
 			now,
 		);
 		expect(fromToday).toMatchObject({ every: 'monthEnd', nextOn: '2026-11-30', updatedAt: at, version: 3 });
-		const fromStart = await service.update('rec_1', { ...write({ startOn: '2027-01-15' }), version: 3 });
+		const fromStart = await service.update(
+			'rec_1',
+			{ ...write({ startOn: '2027-01-15' }), version: 3 },
+			undefined,
+			now,
+		);
 		expect(fromStart).toMatchObject({ nextOn: '2027-02-05', version: 4 });
-		const stale = service.update('rec_1', { ...write(), version: 2 }, now);
+		const stale = service.update('rec_1', { ...write({ startOn: '2027-01-15' }), version: 2 }, undefined, now);
 		await expect(stale).rejects.toBeInstanceOf(ConflictException);
 		await expect(stale).rejects.toMatchObject(refusal('recurring_entry_changed'));
 		await expect(
-			service.update('rec_1', { ...write({ endOn: '2026-01-01' }), version: 4 }, now),
+			service.update('rec_1', { ...write({ endOn: '2026-01-01' }), version: 4 }, undefined, now),
 		).rejects.toMatchObject(refusal('recurring_ends_before_start'));
-		const missing = service.update('rec_9', { ...write(), version: 0 }, now);
+		const missing = service.update('rec_9', { ...write(), version: 0 }, undefined, now);
 		await expect(missing).rejects.toBeInstanceOf(NotFoundException);
 		await expect(missing).rejects.toMatchObject(refusal('recurring_entry_not_found'));
 	});
@@ -195,7 +222,7 @@ describe('keeping recurring entries (R5)', () => {
 		const { service, ledger, store } = build({ entries: [entry('rec_1', { nextOn: '2026-12-05' })] });
 		expect(await service.makeDue(day)).toBe(1);
 		// The same day the amount is corrected: December's draft exists, so January's day comes next.
-		const edited = await service.update('rec_1', { ...write({ day: 5 }), version: 3 }, day);
+		const edited = await service.update('rec_1', { ...write({ day: 5 }), version: 3 }, undefined, day);
 		expect(edited).toMatchObject({ lastMadeOn: '2026-12-05', nextOn: '2027-01-05', missedOn: [] });
 		expect(await service.makeDue(new Date('2026-12-31T06:00:00.000Z'))).toBe(0);
 		expect(await service.makeDue(new Date('2027-01-05T06:00:00.000Z'))).toBe(1);
@@ -212,7 +239,7 @@ describe('keeping recurring entries (R5)', () => {
 		const { service, ledger, store } = build({
 			entries: [entry('rec_1', { nextOn: '2026-12-05', lastMadeOn: '2026-11-05' })],
 		});
-		const edited = await service.update('rec_1', { ...write(), version: 2 }, day);
+		const edited = await service.update('rec_1', { ...write(), version: 2 }, undefined, day);
 		expect(edited).toMatchObject({
 			nextOn: '2027-03-05',
 			missedOn: ['2026-12-05', '2027-01-05', '2027-02-05'],
@@ -266,6 +293,7 @@ describe('keeping recurring entries (R5)', () => {
 			build({ entries: [entry('rec_1')], saveFails: diskFull }).service.update(
 				'rec_1',
 				{ ...write(), version: 2 },
+				undefined,
 				now,
 			),
 		).rejects.toBe(diskFull);
@@ -274,6 +302,7 @@ describe('keeping recurring entries (R5)', () => {
 			build({ entries: [entry('rec_1')], saveFails: odd }).service.update(
 				'rec_1',
 				{ ...write(), version: 2 },
+				undefined,
 				now,
 			),
 		).rejects.toBe(odd);

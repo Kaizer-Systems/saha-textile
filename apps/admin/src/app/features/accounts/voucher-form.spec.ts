@@ -1,14 +1,17 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { todayInIndia } from '@saha-textile/core-domain/days';
+import { istDay, todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -79,6 +82,7 @@ function setup(
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideRouter([]),
 			provideTanStackQuery(new QueryClient()),
 			{

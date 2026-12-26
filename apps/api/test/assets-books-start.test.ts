@@ -177,7 +177,7 @@ describe('an asset used before the books start (V-14, K1.1 a)', () => {
 		expect(await asked.preview('2025-04')).toMatchObject({ rows: [], needEarlier: ['FA-silent'] });
 		await expect(asked.post('2025-04', accountant, now)).rejects.toMatchObject(needed);
 		const sale = AssetDisposal.parse({ on: '2025-04-20', proceedsINR: 0, version: 0 });
-		await expect(asked.disposalPreview('silent', sale, now)).rejects.toMatchObject(needed);
+		await expect(asked.disposalPreview('silent', sale, accountant, now)).rejects.toMatchObject(needed);
 		const mistake = AssetCorrection.parse({ on: '2025-04-20', ledgerId: 'x', reason: 'A contract', version: 0 });
 		await expect(asked.correct('silent', mistake, accountant, now)).rejects.toMatchObject(needed);
 		const { costINR: _cost, putToUseOn: _day, acquisition: _how, ...fields } = write();

@@ -792,7 +792,7 @@ describe('business page (bz03, bz04, so04)', () => {
 			{ id: 'biz_1', name: 'Roy Textiles' },
 			'receivable',
 			5_000,
-			[{ kind: 'order', id: 'o1', number: 'ST-7', from: null, leftINR: 1_500 }],
+			[{ kind: 'order', id: 'o1', number: 'ST-7', leftINR: 1_500 }],
 		);
 		expect(told.showSuccess).toHaveBeenCalledWith('ahead_done_receivable');
 		const used = ledgerRow({

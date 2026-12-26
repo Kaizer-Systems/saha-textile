@@ -82,12 +82,13 @@
 			>
 				{{ 'date' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				type="date"
-				id="bank_transfer_date"
-				[ngModel]="date()"
-				(ngModelChange)="date.set($event)"
+			<app-date-box
+				boxId="bank_transfer_date"
+				field="bankTransfer.date"
+				[record]="fromId()"
+				[required]="true"
+				[filled]="true"
+				[(value)]="date"
 			/>
 		</div>
 		<div class="col-md-6">

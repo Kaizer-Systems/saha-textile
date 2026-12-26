@@ -34,6 +34,7 @@ import { CashPayments, overLimitFacts } from '../cash/cash-payments';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { stamped } from '../date-rules/date-stamp';
+import { prepaidUseFacts, setOffFacts } from '../date-rules/records-books';
 import {
 	EXPENSE_BILL_REPOSITORY,
 	LOCATION_REPOSITORY,
@@ -55,6 +56,7 @@ const bookedAlready = (code: string, params: Record<string, string | number>) =>
 	new ConflictException(accountsRefusal(code, params));
 /** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
 const round2 = (value: number): number => roundMoney(value);
+const firstDay = (days: readonly string[]): string | null => [...days].sort()[0] ?? null;
 
 /** The ledgers revision 10 adds (CH-COMMON v10), made at first use on books set up before it. */
 export const ADVANCES_TO_SUPPLIERS = ['advances_to_suppliers', 'Advances to suppliers', 'loans_and_advances'] as const;
@@ -125,6 +127,7 @@ export class SupplierPrepaymentsService {
 		);
 		const prepaid = chart.ledgers.find((l) => l.active && rolesOf(l).includes('prepaid_expenses')) ?? null;
 		const put = prepaid ? prepaidPut(bills, prepaid.id) : 0;
+		const recharges = bills.filter((bill) => bill.lines.some((line) => line.expenseLedgerId === prepaid?.id));
 		const used = (supplier.prepaidUses ?? []).reduce((sum, u) => sum + u.amountINR, 0);
 		return {
 			advanceHeldINR: ahead.heldINR,
@@ -136,9 +139,13 @@ export class SupplierPrepaymentsService {
 				status: v.status,
 			})),
 			setOffs: setOffs.sort((a, b) => a.date.localeCompare(b.date)),
+			advancesFrom: ahead.openings.some(isOpeningAdvancePaid)
+				? null
+				: firstDay(advances.filter((v) => v.status !== 'cancelled').map((v) => v.date)),
 			openingINR: round2(ahead.openings.filter(isOpeningAdvancePaid).reduce((sum, o) => sum + o.amountINR, 0)),
 			prepaidLedgerId: prepaid?.id ?? null,
 			prepaidINR: round2(put - used),
+			prepaidFrom: firstDay(recharges.map((bill) => bill.billDate)),
 			used: supplier.prepaidUses ?? [],
 			uses: [
 				...ahead.entries.map((entry) => ({ kind: 'purchaseEntry' as const, paper: entry })),
@@ -292,8 +299,11 @@ export class SupplierPrepaymentsService {
 		if (bill.status !== 'posted') throw new ConflictException(accountsRefusal('expense_bill_not_posted'));
 		if (write.version !== bill.version) throw new ConflictException(accountsRefusal('expense_bill_changed'));
 		if (write.amountINR > billLeft(bill) + 0.005) throw refuse('overpayment', { leftINR: billLeft(bill) });
-		if (write.date > istDay(now)) throw refuse('paid_in_future');
-		if (write.date < bill.billDate) throw refuse('expense_bill_paid_before_bill');
+		const { advancesFrom } = await this.view(bill.supplierId);
+		const stamp = await checkDay(this.dates, 'expenseBillSetOff.date', write.date, principal, {
+			record: setOffFacts(bill, advancesFrom),
+			now,
+		});
 		const by = principal?.userId ?? null;
 		const advancesId = await this.ledger.ensureRoleLedger(...ADVANCES_TO_SUPPLIERS, by);
 		const { billTaxDay } = this;
@@ -333,10 +343,14 @@ export class SupplierPrepaymentsService {
 			await billTaxDay?.follow(kept, {}, { at, by }, context);
 			return kept;
 		});
-		await this.log.append(by, 'expenseBill.setOff', 'expenseBill', bill.id, [], {
-			number: bill.number,
-			amountINR: write.amountINR,
-		});
+		await this.log.append(
+			by,
+			'expenseBill.setOff',
+			'expenseBill',
+			bill.id,
+			[],
+			stamped({ number: bill.number, amountINR: write.amountINR }, stamp),
+		);
 		return saved;
 	}
 
@@ -429,7 +443,11 @@ export class SupplierPrepaymentsService {
 	): Promise<SupplierPrepayments> {
 		const supplier = await this.supplier(supplierId);
 		if (supplier.rechargeStyle !== 'prepaid' || !supplier.usedUpLedgerId) throw refuse('supplier_not_prepaid');
-		if (write.date > istDay(now)) throw refuse('paid_in_future');
+		const { prepaidFrom } = await this.view(supplierId);
+		const stamp = await checkDay(this.dates, 'supplierPrepaidUse.date', write.date, principal, {
+			record: prepaidUseFacts(prepaidFrom),
+			now,
+		});
 		const by = principal?.userId ?? null;
 		const locationId = await this.bookedAt();
 		const id = `ppu_${write.requestKey}`;
@@ -472,7 +490,14 @@ export class SupplierPrepaymentsService {
 				});
 			return this.view(supplierId);
 		}
-		await this.log.append(by, 'supplier.prepaidUse', 'supplier', supplierId, [], { amountINR: write.amountINR });
+		await this.log.append(
+			by,
+			'supplier.prepaidUse',
+			'supplier',
+			supplierId,
+			[],
+			stamped({ amountINR: write.amountINR }, stamp),
+		);
 		return this.view(supplierId);
 	}
 

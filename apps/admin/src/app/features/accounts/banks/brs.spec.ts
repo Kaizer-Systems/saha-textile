@@ -1,12 +1,16 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BanksGateway } from '@core/accounts/banks.gateway';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 
 import { BrsPage } from './brs-page';
 
@@ -55,6 +59,7 @@ function mount(brs: ReturnType<typeof statement>, id = 'bank_1') {
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(new QueryClient()),
 			provideRouter([]),
 			{ provide: BanksGateway, useValue: gateway },

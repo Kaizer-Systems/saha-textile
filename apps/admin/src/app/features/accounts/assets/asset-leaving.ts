@@ -6,7 +6,6 @@ import { RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { GST_STATES } from '@saha-textile/core-domain/company';
-import { todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
@@ -23,11 +22,14 @@ import { rupees } from '@features/accounts/ledger-helpers';
 import { askConfirm } from '@features/purchasing/shared/popups';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { translatedOptions } from '@shared/ui/select/translated-options';
 
 import { assetProblem } from './asset-problem';
 
 import type { AssetDisposalInput, ChartOfAccounts, FixedAsset } from '@saha-textile/contracts';
+import type { DateThing } from '@saha-textile/core-domain/date-rules';
+
 /** The GST choice for a sale without GST: no rate, so no tax invoice. */
 const NO_GST = '';
 
@@ -52,6 +54,7 @@ export function costLedgers(chart: ChartOfAccounts | undefined): { value: string
 @Component({
 	selector: 'app-asset-leaving',
 	imports: [
+		DateBox,
 		FormsModule,
 		HasPermissionDirective,
 		NgTemplateOutlet,
@@ -73,12 +76,13 @@ export class AssetLeaving {
 
 	readonly asset = input.required<FixedAsset>();
 	readonly money = rupees;
-	get today(): string {
-		return todayInIndia();
-	}
 	readonly busy = signal(false);
 
-	readonly on = signal(this.today);
+	/** It leaves, or is moved out, on or after the day it was put to use; the credit note comes after the sale. */
+	readonly inUse = computed((): DateThing[] => [{ event: 'put_to_use', on: this.asset().putToUseOn }]);
+	readonly sold = computed((): DateThing[] => [{ event: 'sold', on: this.asset().disposedOn }]);
+
+	readonly on = signal('');
 	readonly price = signal(0);
 	readonly receivedIn = signal('');
 	readonly gstRate = signal<string>(NO_GST);
@@ -93,10 +97,10 @@ export class AssetLeaving {
 	readonly voucherNumber = signal('');
 
 	readonly noteNumber = signal('');
-	readonly noteOn = signal(this.today);
+	readonly noteOn = signal('');
 	readonly noteWhy = signal('');
 
-	readonly mistakeOn = signal(this.today);
+	readonly mistakeOn = signal('');
 	readonly mistakeLedger = signal('');
 	readonly mistakeWhy = signal('');
 

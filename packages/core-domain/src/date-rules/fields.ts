@@ -150,6 +150,13 @@ const PUT_TO_USE = {
 	roleLimit: false,
 	shut: null,
 } as const satisfies DateField;
+/** An asset leaving the register: posted on its own day while that is open, else on the first open day. */
+const ASSET_ENTRY = {
+	meaning: 'event',
+	grain: 'day',
+	late: 'journals',
+	part: 'journal',
+} as const satisfies DateField;
 
 /**
  * The books. Money, a voucher and a supplier's paper are never dated after today. A field whose route only somebody
@@ -165,6 +172,13 @@ const BOOKS_FIELDS = {
 		shut: null,
 		late: 'journals',
 	},
+	// The day the entry turns itself round: a plan, though one that may already be due when the voucher is keyed late.
+	'voucher.reverseOn': {
+		meaning: 'plan',
+		grain: 'day',
+		floor: null,
+		codes: { before_event: 'voucher_problem:reverse_on_before_date' },
+	},
 	'voucherReversal.date': {
 		meaning: 'ourdoc',
 		grain: 'day',
@@ -174,14 +188,88 @@ const BOOKS_FIELDS = {
 		late: 'journals',
 		codes: { before_event: 'voucher_problem:reverse_on_before_date' },
 	},
-	'purchase.billDate': THEIR_BILL,
+	// A bill may come long after its goods: the day the goods came says whether it was keyed late.
+	'purchase.billDate': { meaning: 'theirdoc', grain: 'day', part: 'purchases' },
+	'purchase.goodsReceivedOn': {
+		meaning: 'event',
+		grain: 'day',
+		late: 'supplierBills',
+		part: 'purchases',
+		codes: { after_today: 'received_in_future' },
+	},
 	'purchasePayment.paidOn': PAID,
-	'selfInvoicePayment.paidOn': PAID,
+	'purchaseOrder.expectedBy': { meaning: 'plan', grain: 'day', codes: { before_now: 'expected_in_past' } },
+	'purchaseReturn.settledOn': {
+		meaning: 'ourdoc',
+		grain: 'day',
+		late: 'supplierBills',
+		part: 'purchases',
+		codes: { before_event: 'settled_before_sent', after_today: 'settled_in_future' },
+	},
+	'purchaseReturn.noteDate': {
+		meaning: 'theirdoc',
+		grain: 'day',
+		floor: null,
+		shut: null,
+		codes: { after_today: 'note_date_in_future' },
+	},
+	'selfInvoice.receivedOn': {
+		meaning: 'event',
+		grain: 'day',
+		late: 'supplierBills',
+		part: 'purchases',
+		codes: { after_today: 'received_in_future' },
+	},
+	// The month the supply is for: never one after the day it was received.
+	'selfInvoice.forMonth': { meaning: 'period', grain: 'month', ceiling: 'now' },
+	// Money paid ahead of the supply, or of the bill, is an advance to the supplier.
+	'selfInvoicePayment.paidOn': { ...PAID, codes: { ...PAID.codes, before_event: 'paid_before_received' } },
 	'expenseBill.billDate': THEIR_BILL,
 	'expenseBill.assetPutToUseOn': PUT_TO_USE,
-	'expenseBillPayment.paidOn': PAID,
+	'expenseBillPayment.paidOn': { ...PAID, codes: { ...PAID.codes, before_event: 'expense_bill_paid_before_bill' } },
+	'expenseBillSetOff.date': PAID,
+	'expenseBillNote.date': {
+		...THEIR_BILL,
+		floor: null,
+		codes: { before_event: 'expense_bill_note_before_bill', after_today: 'paid_in_future' },
+	},
+	// A provider bills a month from its last day on.
+	'feeInvoice.month': { meaning: 'period', grain: 'month', ceiling: 'last_day' },
 	'feeInvoice.date': THEIR_BILL,
 	'supplierAdvance.paidOn': PAID,
+	'supplierPrepaidUse.date': PAID,
+	// The paper it settles keeps the entry's own day, so a shut month can't be chosen.
+	'advanceUse.date': {
+		...PAID,
+		shut: 'refuses',
+		codes: { ...PAID.codes, before_event: 'advance_before_bill' },
+	},
+	'businessSetOff.on': {
+		meaning: 'ourdoc',
+		grain: 'day',
+		late: 'journals',
+		part: 'journal',
+		codes: { after_today: 'setoff_on_after_today' },
+	},
+	// A cheque that came and went back before the books start is in their opening balances: its day is true all the same.
+	'businessReceipt.returnedOn': {
+		meaning: 'event',
+		grain: 'day',
+		floor: null,
+		part: 'money',
+		codes: { before_event: 'bounce_before_receipt', after_today: 'bounce_in_future' },
+	},
+	// A balance the books opened with stands on their eve, whatever is locked since. Our own old invoice may be of any day.
+	'partyOpening.billDate': { meaning: 'theirdoc', grain: 'day', shut: null },
+	'partyOpening.date': { meaning: 'theirdoc', grain: 'day', floor: null, shut: null },
+	// Agreed with the other side long ago, and often gone by: only the bill's own day limits it.
+	'partyOpening.dueOn': {
+		meaning: 'plan',
+		grain: 'day',
+		floor: null,
+		ceiling: null,
+		codes: { before_event: 'opening_due_before_bill' },
+	},
 	'partyOpeningPayment.paidOn': PAID,
 	'bankTransfer.date': { meaning: 'event', grain: 'day', late: 'money', part: 'bank' },
 	// The bank's own lines, kept as they came; what is posted for one follows the books' own months.
@@ -198,7 +286,80 @@ const BOOKS_FIELDS = {
 	'expenseClaim.spentOn': { meaning: 'event', grain: 'day', claim: true, roleLimit: false, shut: null },
 	'tdsChallan.paidOn': { ...PAID, part: 'journal' },
 	'gstSetOff.paidOn': { meaning: 'event', grain: 'day', late: 'money', part: 'journal', roleLimit: false },
+	// What the portal and the auditor say: true whatever is shut in the books.
+	'gstFiling.filedOn': {
+		meaning: 'event',
+		grain: 'day',
+		floor: null,
+		shut: null,
+		codes: { before_event: 'gst_filed_before_period_end', after_today: 'gst_filed_in_future' },
+	},
+	// Filed elsewhere, before the books: no first month.
+	'gstOpening.lastPeriod': { meaning: 'period', grain: 'month', floor: null },
+	// A bill of before the books whose goods came after them stands in an earlier month's 2B, so the books set no first.
+	'gstr2b.month': { meaning: 'period', grain: 'month', floor: null },
+	'yearClose.finalisedOn': {
+		meaning: 'event',
+		grain: 'day',
+		shut: null,
+		codes: { before_event: 'finalised_day_inside_year', after_today: 'finalised_day_in_future' },
+	},
+	// A demand can be about a time before these books: they record it, and the old year stays as it was.
+	'govCorrection.month': { meaning: 'period', grain: 'month', floor: null },
+	'govCorrection.orderDate': {
+		meaning: 'theirdoc',
+		grain: 'day',
+		floor: null,
+		shut: null,
+		codes: { after_today: 'gc_order_in_future' },
+	},
+	'govCorrection.appealOn': {
+		meaning: 'event',
+		grain: 'day',
+		floor: null,
+		shut: null,
+		codes: { before_event: 'gc_appeal_before_order', after_today: 'gc_appeal_in_future' },
+	},
+	// Its entry is dated the day itself, so a shut month can't be chosen.
+	'govCorrection.paidOn': {
+		meaning: 'event',
+		grain: 'day',
+		late: 'money',
+		part: 'journal',
+		shut: 'refuses',
+		codes: { after_today: 'gc_paid_in_future' },
+	},
+	// Nothing kept and nothing paid posts nothing: the books say whether an entry can go into the month.
+	'govCorrection.decidedOn': {
+		meaning: 'event',
+		grain: 'day',
+		shut: null,
+		codes: { before_event: 'gc_decided_before_appeal', after_today: 'gc_decided_in_future' },
+	},
 	'asset.putToUseOn': PUT_TO_USE,
+	'assetDisposal.on': {
+		...ASSET_ENTRY,
+		codes: {
+			before_event: 'fixed_asset_disposed_before_use',
+			before_books: 'asset_disposal_before_books',
+			after_today: 'asset_disposal_in_future',
+		},
+	},
+	'assetSaleNote.on': {
+		...ASSET_ENTRY,
+		codes: { before_event: 'asset_note_before_sale', after_today: 'asset_disposal_in_future' },
+	},
+	'assetCorrection.on': {
+		...ASSET_ENTRY,
+		codes: { before_event: 'asset_correction_before_use', after_today: 'asset_disposal_in_future' },
+	},
+	// The policy for what is put to use from that day on: a day gone by has assets charged under the one before it.
+	'assetFirstMonth.from': {
+		meaning: 'validity',
+		grain: 'day',
+		floor: 'now',
+		codes: { before_now: 'asset_first_month_past' },
+	},
 	// Its entry is dated the month's last day, so the running month opens on that day.
 	'depreciation.month': {
 		meaning: 'period',
@@ -206,6 +367,22 @@ const BOOKS_FIELDS = {
 		ceiling: 'last_day',
 		codes: { before_books: 'depreciation_before_books' },
 	},
+	'recurring.startOn': { meaning: 'plan', grain: 'day' },
+	// An end may be set to a day gone by: the entry has then stopped.
+	'recurring.endOn': { meaning: 'plan', grain: 'day', floor: null },
+	// What stands in the books already says how far it can move (`booksStartMoveProblem`).
+	'booksImport.startOn': { meaning: 'identity', grain: 'day' },
+	// Balances looked at on a day.
+	'booksView.asAt': { meaning: 'view', grain: 'day' },
+	'feeInvoiceList.month': { meaning: 'view', grain: 'month' },
+	// Stock can have been kept here before the books: a day with none yet shows none.
+	'stockReport.asOn': { meaning: 'view', grain: 'day', floor: null, codes: { after_today: 'report_day_in_future' } },
+	'stockReport.month': { meaning: 'view', grain: 'month', floor: null },
+	// The law's own days, past and still to come: only entries for one thing may not overlap.
+	'ruleData.validFrom': { meaning: 'ruledata', grain: 'day' },
+	'ruleData.from': { meaning: 'ruledata', grain: 'day' },
+	'ruleData.to': { meaning: 'ruledata', grain: 'day' },
+	'ruleData.duePeriod': { meaning: 'ruledata', grain: 'month' },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
 /**

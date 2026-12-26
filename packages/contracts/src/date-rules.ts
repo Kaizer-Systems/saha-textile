@@ -93,6 +93,32 @@ export const DateEvent = z.enum([
 	'tax_month',
 	/** A customer's money was taken: the payment, or the card sales, that a payout pays. */
 	'taken',
+	/** The supplier's bill, by the day on it. */
+	'bill',
+	/** What is paid for was received: a self-invoice's service or goods, the goods of a purchase entry. */
+	'supplied',
+	/** The day after a voucher's own: the first its planned reversal can have. */
+	'after_voucher',
+	/** The last day of the month a provider's fee invoice bills. */
+	'billed_month',
+	/** The day after the last day of what is filed or signed off: a return's month or quarter, a financial year. */
+	'period_over',
+	/** The month before the one a GST return is for. */
+	'before_return',
+	/** An asset was put to use. */
+	'put_to_use',
+	/** An asset was sold. */
+	'sold',
+	/** The goods went back to the supplier. */
+	'sent_back',
+	/** An order of the department was made. */
+	'assessed',
+	/** The appeal against it was filed. */
+	'appealed',
+	/** The appeal was decided. */
+	'decided',
+	/** The day before the books start: the last day of a balance they open with. */
+	'books_eve',
 	/** The day a written agreement was signed. */
 	'agreementSigned',
 	/** The first and the last day of the month a salary is for. */
@@ -104,7 +130,10 @@ export const DateEvent = z.enum([
 	'returnStart',
 	'returnEnd',
 	'joining',
-	/** The day the oldest staff advance still owed was given; for a joining day, the first one given. */
+	/**
+	 * The day the oldest staff advance still owed was given; for a joining day, the first one given. For a bill, the day
+	 * money was first paid ahead to its supplier.
+	 */
 	'advance',
 	/** The tax invoice an e-invoice or an e-way bill is for. */
 	'invoice',
@@ -154,15 +183,32 @@ export const MONEY_DATE_FIELDS = [
 /** The books: a voucher's own day, a supplier's bill, and money paid, moved or owed. */
 export const BOOKS_DATE_FIELDS = [
 	'voucher.date',
+	'voucher.reverseOn',
 	'voucherReversal.date',
 	'purchase.billDate',
+	'purchase.goodsReceivedOn',
 	'purchasePayment.paidOn',
+	'purchaseOrder.expectedBy',
+	'purchaseReturn.settledOn',
+	'purchaseReturn.noteDate',
+	'selfInvoice.receivedOn',
+	'selfInvoice.forMonth',
 	'selfInvoicePayment.paidOn',
 	'expenseBill.billDate',
 	'expenseBill.assetPutToUseOn',
 	'expenseBillPayment.paidOn',
+	'expenseBillSetOff.date',
+	'expenseBillNote.date',
+	'feeInvoice.month',
 	'feeInvoice.date',
 	'supplierAdvance.paidOn',
+	'supplierPrepaidUse.date',
+	'advanceUse.date',
+	'businessSetOff.on',
+	'businessReceipt.returnedOn',
+	'partyOpening.billDate',
+	'partyOpening.date',
+	'partyOpening.dueOn',
 	'partyOpeningPayment.paidOn',
 	'bankTransfer.date',
 	'bankStatement.lineDate',
@@ -175,8 +221,32 @@ export const BOOKS_DATE_FIELDS = [
 	'expenseClaim.spentOn',
 	'tdsChallan.paidOn',
 	'gstSetOff.paidOn',
+	'gstFiling.filedOn',
+	'gstOpening.lastPeriod',
+	'gstr2b.month',
+	'yearClose.finalisedOn',
+	'govCorrection.month',
+	'govCorrection.orderDate',
+	'govCorrection.appealOn',
+	'govCorrection.paidOn',
+	'govCorrection.decidedOn',
 	'asset.putToUseOn',
+	'assetDisposal.on',
+	'assetSaleNote.on',
+	'assetCorrection.on',
+	'assetFirstMonth.from',
 	'depreciation.month',
+	'recurring.startOn',
+	'recurring.endOn',
+	'booksImport.startOn',
+	'booksView.asAt',
+	'feeInvoiceList.month',
+	'stockReport.asOn',
+	'stockReport.month',
+	'ruleData.validFrom',
+	'ruleData.from',
+	'ruleData.to',
+	'ruleData.duePeriod',
 ] as const;
 /** The written agreement a business's set-offs stand on: the day it was signed, and the last day it holds. */
 export const AGREEMENT_DATE_FIELDS = ['businessAgreement.signedOn', 'businessAgreement.validUntil'] as const;

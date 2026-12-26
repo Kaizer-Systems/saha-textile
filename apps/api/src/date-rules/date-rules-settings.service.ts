@@ -34,7 +34,7 @@ import { AccountsTemplatesService } from '../accounts-templates/accounts-templat
 import { adminNames } from '../common/admin-names';
 import { codedRefusal } from '../common/coded-refusal';
 import { yearStartMonthOf } from '../common/company-year';
-import { CompanyService } from '../company/company.service';
+import { BooksStartReader } from '../company/books-start';
 import {
 	ADMIN_USER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -67,7 +67,7 @@ export class DateRulesSettingsService {
 		@Inject(INVENTORY_SETTINGS_REPOSITORY)
 		private readonly stock: Pick<InventorySettingsRepository, 'get' | 'setCountRollDays'>,
 		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'getProfile'>,
-		@Inject(CompanyService) private readonly books: Pick<CompanyService, 'booksStart'>,
+		@Inject(BooksStartReader) private readonly books: Pick<BooksStartReader, 'booksStart'>,
 		@Inject(AccountsTemplatesService)
 		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
 		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById'>,

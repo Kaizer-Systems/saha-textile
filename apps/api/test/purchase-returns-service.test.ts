@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { DocumentNumbersService } from '../src/orders-setup/document-numbers.service';
 import { PurchaseReturnsService } from '../src/purchasing/purchase-returns.service';
 import type { PurchaseLocations } from '../src/purchasing/purchase-locations';
+import { dayChecks } from './day-checks';
 import { AGARTALA, HOME, MAIN, purchasePlaces } from './purchase-places-memory';
 import { refusalsInWords } from './refusals-in-words';
 
@@ -255,6 +256,7 @@ function setup(o: Options = {}) {
 					},
 				} as never),
 		{ findById: async (id: string) => (id === SUPPLIER.id ? SUPPLIER : null) } as never,
+		dayChecks({ now: `${TODAY}T06:00:00.000Z` }),
 	);
 	return { service, books, audit, saves, entrySaves, holdSaves, moves, removed, outbox, listed, returns, counters };
 }

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
+import { DateRulesModule } from '../date-rules/date-rules.module';
 
 import { AssetSales } from './asset-sales';
 import { CreditReturns } from './credit-returns';
@@ -22,7 +23,7 @@ import { OpeningGstCredit } from './opening-gst-credit';
 
 /** GST returns from the books and GSTR-2B against our purchases (accounts brief G). */
 @Module({
-	imports: [AccountsTemplatesModule],
+	imports: [AccountsTemplatesModule, DateRulesModule],
 	controllers: [
 		GstReturnsController,
 		Gstr2bController,

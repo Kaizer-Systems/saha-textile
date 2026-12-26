@@ -484,7 +484,6 @@ describe('entries', () => {
 });
 
 describe('refusals and status', () => {
-	const today = '2026-12-19';
 	const write = (over: Partial<Parameters<typeof correctionProblems>[0]> = {}) => {
 		const { id, number, payments, decision, version, createdAt, createdBy, updatedAt, updatedBy, ...rest } =
 			sample();
@@ -493,39 +492,28 @@ describe('refusals and status', () => {
 	};
 
 	it('records a correction only as the law and the order allow', () => {
-		expect(correctionProblems(write(), today)).toEqual([]);
-		expect(correctionProblems(write({ form: 'drc03' }), today)).toEqual(['gc_form_tax', 'gc_appeal_needs_order']);
-		expect(correctionProblems(write({ order: null }), today)).toEqual(['gc_order_needed']);
-		expect(
-			correctionProblems(
-				write({ order: { date: '2026-12-20', reference: '' }, appeal: { filedOn: '2026-12-21', note: '' } }),
-				today,
-			),
-		).toEqual(['gc_order_in_future', 'gc_appeal_in_future']);
-		expect(correctionProblems(write({ demand: ZERO }), today)).toEqual(['gc_demand_empty']);
-		expect(correctionProblems(write({ appeal: null }), today)).toEqual(['gc_appeal_needed']);
-		expect(correctionProblems(write({ appeal: { filedOn: '2026-11-01', note: '' } }), today)).toEqual([
-			'gc_appeal_before_order',
-		]);
-		expect(
-			correctionProblems(write({ status: 'open', appeal: null, form: 'revised_itr', order: null }), today),
-		).toEqual([]);
+		expect(correctionProblems(write())).toEqual([]);
+		expect(correctionProblems(write({ form: 'drc03' }))).toEqual(['gc_form_tax', 'gc_appeal_needs_order']);
+		expect(correctionProblems(write({ order: null }))).toEqual(['gc_order_needed']);
+		expect(correctionProblems(write({ demand: ZERO }))).toEqual(['gc_demand_empty']);
+		expect(correctionProblems(write({ appeal: null }))).toEqual(['gc_appeal_needed']);
+		expect(correctionProblems(write({ status: 'open', appeal: null, form: 'revised_itr', order: null }))).toEqual(
+			[],
+		);
 	});
 
 	it('changes one only where its payments and decision allow', () => {
 		const before = protested();
-		expect(correctionProblems(write(), today, before)).toEqual([]);
-		expect(correctionProblems(write(), today, decided(ZERO))).toContain('gc_decided');
-		expect(correctionProblems(write({ locationId: 'loc_far' }), today, before)).toEqual(['gc_location_posted']);
-		expect(correctionProblems(write({ tax: 'tds' }), today, before)).toEqual(['gc_tax_posted']);
-		expect(correctionProblems(write({ demand: split(1_000_000, 4_320_000, 0, 6_000_000) }), today, before)).toEqual(
-			['gc_demand_below_paid'],
-		);
-		expect(correctionProblems(write({ status: 'open', appeal: null }), today, before)).toEqual([
-			'gc_appeal_protest_held',
+		expect(correctionProblems(write(), before)).toEqual([]);
+		expect(correctionProblems(write(), decided(ZERO))).toContain('gc_decided');
+		expect(correctionProblems(write({ locationId: 'loc_far' }), before)).toEqual(['gc_location_posted']);
+		expect(correctionProblems(write({ tax: 'tds' }), before)).toEqual(['gc_tax_posted']);
+		expect(correctionProblems(write({ demand: split(1_000_000, 4_320_000, 0, 6_000_000) }), before)).toEqual([
+			'gc_demand_below_paid',
 		]);
-		expect(correctionProblems(write({ locationId: 'loc_far', tax: 'tds' }), today, sample())).toEqual([]);
-		expect(correctionProblems(write({ status: 'open' }), today, sample())).toEqual([]);
+		expect(correctionProblems(write({ status: 'open', appeal: null }), before)).toEqual(['gc_appeal_protest_held']);
+		expect(correctionProblems(write({ locationId: 'loc_far', tax: 'tds' }), sample())).toEqual([]);
+		expect(correctionProblems(write({ status: 'open' }), sample())).toEqual([]);
 	});
 
 	it('reads paid once the demand is met, and closed once a decision is settled', () => {
@@ -541,76 +529,40 @@ describe('refusals and status', () => {
 	it('refuses a payment that does not fit where the correction stands', () => {
 		const pay = (over: Partial<Parameters<typeof paymentProblems>[1]> = {}) => ({
 			kind: 'protest' as const,
-			paidOn: '2026-12-06',
 			split: split(100),
 			refundInterestPaise: 0,
 			...over,
 		});
-		expect(paymentProblems(protested(), pay(), today)).toEqual([]);
-		expect(paymentProblems(protested({ status: 'closed' }), pay(), today)).toEqual([
+		expect(paymentProblems(protested(), pay())).toEqual([]);
+		expect(paymentProblems(protested({ status: 'closed' }), pay())).toEqual([
 			'gc_closed',
 			'gc_protest_needs_appeal',
 		]);
-		expect(paymentProblems(protested(), pay({ paidOn: '2026-12-20' }), today)).toEqual(['gc_paid_in_future']);
-		expect(paymentProblems(protested(), pay({ split: ZERO }), today)).toEqual(['gc_payment_empty']);
-		expect(paymentProblems(protested(), pay({ split: split(12_000_000) }), today)).toEqual(['gc_over_demand']);
+		expect(paymentProblems(protested(), pay({ split: ZERO }))).toEqual(['gc_payment_empty']);
+		expect(paymentProblems(protested(), pay({ split: split(12_000_000) }))).toEqual(['gc_over_demand']);
 		const open = sample({ status: 'open', appeal: null });
-		expect(paymentProblems(open, pay({ kind: 'settle', split: open.demand }), today)).toEqual([]);
-		expect(paymentProblems(open, pay({ kind: 'settle', split: split(0, 0, 1) }), today)).toEqual([
-			'gc_over_demand',
-		]);
+		expect(paymentProblems(open, pay({ kind: 'settle', split: open.demand }))).toEqual([]);
+		expect(paymentProblems(open, pay({ kind: 'settle', split: split(0, 0, 1) }))).toEqual(['gc_over_demand']);
 		const owes = decided(split(12_000_000, 4_320_000));
-		expect(
-			paymentProblems(
-				owes,
-				pay({ kind: 'settle', paidOn: '2027-02-11', split: split(11_856_000) }),
-				'2027-03-01',
-			),
-		).toEqual([]);
-		expect(
-			paymentProblems(
-				owes,
-				pay({ kind: 'settle', paidOn: '2027-02-09', split: split(11_856_001) }),
-				'2027-03-01',
-			),
-		).toEqual(['gc_paid_before_decision', 'gc_over_payable']);
-		expect(paymentProblems(owes, pay({ paidOn: '2027-02-11' }), '2027-03-01')).toEqual(['gc_protest_needs_appeal']);
-		expect(paymentProblems(owes, pay({ kind: 'refund', paidOn: '2027-02-11' }), '2027-03-01')).toEqual([
-			'gc_no_refund_due',
-			'gc_over_refund',
-		]);
+		expect(paymentProblems(owes, pay({ kind: 'settle', split: split(11_856_000) }))).toEqual([]);
+		expect(paymentProblems(owes, pay({ kind: 'settle', split: split(11_856_001) }))).toEqual(['gc_over_payable']);
+		expect(paymentProblems(owes, pay())).toEqual(['gc_protest_needs_appeal']);
+		expect(paymentProblems(owes, pay({ kind: 'refund' }))).toEqual(['gc_no_refund_due', 'gc_over_refund']);
 		const back = decided(split(1_000_000));
-		expect(
-			paymentProblems(
-				back,
-				pay({ kind: 'refund', paidOn: '2027-02-11', split: ZERO, refundInterestPaise: 9 }),
-				'2027-03-01',
-			),
-		).toEqual([]);
-		expect(paymentProblems(open, pay({ kind: 'refund' }), today)).toEqual(['gc_no_refund_due', 'gc_over_refund']);
+		expect(paymentProblems(back, pay({ kind: 'refund', split: ZERO, refundInterestPaise: 9 }))).toEqual([]);
+		expect(paymentProblems(open, pay({ kind: 'refund' }))).toEqual(['gc_no_refund_due', 'gc_over_refund']);
 	});
 
-	it('records a decision only on an appeal, on or after its filing, keeping no more than was disputed', () => {
+	it('records a decision only on an appeal, keeping no more than was disputed', () => {
 		const decide = (over: Partial<Parameters<typeof decisionProblems>[1]> = {}) => ({
 			outcome: 'partly' as const,
-			decidedOn: '2026-12-10',
 			upheld: split(100),
 			...over,
 		});
-		expect(decisionProblems(protested(), decide(), today)).toEqual([]);
-		expect(decisionProblems(decided(ZERO), decide(), today)).toEqual(['gc_not_under_appeal']);
-		expect(decisionProblems(sample({ status: 'open', appeal: null }), decide(), today)).toEqual([
-			'gc_not_under_appeal',
-		]);
-		expect(decisionProblems(protested(), decide({ decidedOn: '2026-12-20' }), today)).toEqual([
-			'gc_decided_in_future',
-		]);
-		expect(decisionProblems(protested(), decide({ decidedOn: '2026-12-01' }), today)).toEqual([
-			'gc_decided_before_appeal',
-		]);
-		expect(decisionProblems(protested(), decide({ upheld: split(0, 0, 1) }), today)).toEqual([
-			'gc_upheld_over_demand',
-		]);
-		expect(decisionProblems(protested(), decide({ outcome: 'upheld', upheld: split(0, 0, 1) }), today)).toEqual([]);
+		expect(decisionProblems(protested(), decide())).toEqual([]);
+		expect(decisionProblems(decided(ZERO), decide())).toEqual(['gc_not_under_appeal']);
+		expect(decisionProblems(sample({ status: 'open', appeal: null }), decide())).toEqual(['gc_not_under_appeal']);
+		expect(decisionProblems(protested(), decide({ upheld: split(0, 0, 1) }))).toEqual(['gc_upheld_over_demand']);
+		expect(decisionProblems(protested(), decide({ outcome: 'upheld', upheld: split(0, 0, 1) }))).toEqual([]);
 	});
 });

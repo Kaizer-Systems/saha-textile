@@ -66,8 +66,9 @@ export class AssetsController {
 	recurringUpdate(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(RecurringEntryEdit)) body: RecurringEntryEdit,
+		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.recurring.update(id, body);
+		return this.recurring.update(id, body, principal);
 	}
 
 	@EveryPlaceOnly('act')
@@ -247,8 +248,12 @@ export class AssetsController {
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.post')
 	@ApiOperation({ operationId: 'assetsDisposePreview', summary: 'What a disposal comes to, before it is posted' })
-	disposePreview(@Param('id') id: string, @Body(new ZodValidationPipe(AssetDisposal)) body: AssetDisposal) {
-		return this.assets.disposalPreview(id, body);
+	disposePreview(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(AssetDisposal)) body: AssetDisposal,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.assets.disposalPreview(id, body, principal);
 	}
 
 	@AtPlace('fixedAsset', 'act')

@@ -198,6 +198,8 @@ A typed date is a slip nobody sees: 2027 for 2026 is saved like any other day. S
 - **At the API** every route that takes the day calls `DateRulesService.check` (or `checkRange`) with the same record facts the calendar was given, so a script, an import and a page meet the same limits.
 - **In `scripts/day-rules.json`** every day a writing route takes has its answer: the date rule that judges it (`<rule> or <rule>` when what is sent decides which); `refused:` and the service's own refusal, when it takes only one it finds or works out (`refused: payroll_run_not_found` for the month of a payroll run); or `free:` and the reason why none applies (a try that saves nothing, a day the API itself offered). `pnpm check:day-rules` finds the days in the contracts by itself and fails on one without an answer, so a new route can't forget its check. It reads what a route takes, not what its service does: that the rule is asked there is the service's own test. A draft's day names the rule its posting asks. The days still without a rule stand under `toDo`, by the part of the code whose work they are; that list only gets shorter.
 
+A page's test gives its boxes the real rule of each field with `dayRules(today)`, and picks a day with `pickDay`, both in `apps/admin/src/app/core/date-rules`; an API test gives a service it builds by hand the same rules with `dayChecks()` (`apps/api/test/day-checks.ts`).
+
 The apps share the rules, never a screen: `pnpm check:date-boxes` keeps `<input type="date">` and its kin out, and refuses an import of one app's code from another.
 
 ## Names

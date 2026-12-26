@@ -4,7 +4,7 @@ import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
-import { todayInIndia } from '@saha-textile/core-domain/days';
+import { dayAfter, monthEnd, todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -17,12 +17,14 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { CatchUpCard } from './catch-up-card';
 import { gstProblem, gstProblemWords } from './gst/gst-returns-page';
 import { askTakeBackFiling } from './gst/mark-filed-popup';
 
 import type { BookPart, GstRegistration, PeriodLock, PeriodState, VoucherAttachment } from '@saha-textile/contracts';
+import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
 /** T1's columns: "Cash and bank" is one column over the two parts. */
 export const PERIOD_COLUMNS: { key: string; parts: BookPart[] }[] = [
@@ -61,7 +63,7 @@ export function columnState(locks: readonly PeriodLock[], month: string, parts: 
  */
 @Component({
 	selector: 'app-periods',
-	imports: [PageWrapper, TranslocoModule, FormsModule, CatchUpCard, RouterLink, AdminDatePipe],
+	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, CatchUpCard, RouterLink, AdminDatePipe],
 	templateUrl: './periods.html',
 })
 export class PeriodsPage {
@@ -131,7 +133,11 @@ export class PeriodsPage {
 	readonly fileMonth = signal('');
 	readonly fileRegistration = signal('');
 	readonly arn = signal('');
-	readonly filedOn = signal(todayInIndia());
+	readonly filedOn = signal('');
+	/** A return is filed from the day after its month on. */
+	readonly periodOver = computed((): DateThing[] => [
+		{ event: 'period_over', on: this.fileMonth() ? dayAfter(monthEnd(this.fileMonth())) : null },
+	]);
 	readonly acknowledgement = signal<VoucherAttachment | null>(null);
 	readonly filing = signal(false);
 	private fileModal: NgbModalRef | null = null;
@@ -171,6 +177,7 @@ export class PeriodsPage {
 		this.fileMonth.set(month);
 		this.fileRegistration.set(first.id);
 		this.arn.set('');
+		this.filedOn.set('');
 		this.acknowledgement.set(null);
 		this.fileModal = this.modals.open(template, { centered: true });
 	}

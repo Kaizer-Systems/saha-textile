@@ -14,6 +14,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LedgerModule } from '../src/ledger/ledger.module';
 import { LedgerService } from '../src/ledger/ledger.service';
 
+import { dayChecks } from './day-checks';
 import { templatesFor } from './accounts-templates-memory';
 
 class MemoryBooks {
@@ -232,6 +233,9 @@ const setup = (
 				) ?? null,
 			listForRegistration: async () => approvedReturns,
 		} as never,
+		undefined,
+		undefined,
+		dayChecks(),
 	);
 	return { service, books, audit, gst, templates, getLocks: () => locks };
 };

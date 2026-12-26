@@ -1,9 +1,8 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { todayInIndia } from '@saha-textile/core-domain/days';
 import { firstValueFrom } from 'rxjs';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
@@ -15,8 +14,10 @@ import { askingOverLimit } from '@features/accounts/cash-over-limit';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PAYMENT_MODES, parseRupees } from '@features/purchasing/shared/payment-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import type { Ledger, PaymentMode } from '@saha-textile/contracts';
+import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
 /** Which of the supplier page's two steps the pop-up is for. */
 export type PrepayStep = 'advance' | 'use';
@@ -28,7 +29,7 @@ export type PrepayStep = 'advance' | 'use';
  */
 @Component({
 	selector: 'app-supplier-prepay-popup',
-	imports: [NumberDirective, FormsModule, TranslocoModule],
+	imports: [DateBox, NumberDirective, FormsModule, TranslocoModule],
 	template: `
 		<div class="modal-header">
 			<h5 class="mb-0">{{ 'supplier_prepay_title_' + step() | transloco: { name: name() } }}</h5>
@@ -72,13 +73,13 @@ export type PrepayStep = 'advance' | 'use';
 					>
 						{{ 'date' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="prepay_date"
-						type="date"
-						[max]="today"
-						[ngModel]="date()"
-						(ngModelChange)="date.set($event)"
+					<app-date-box
+						boxId="prepay_date"
+						[field]="step() === 'advance' ? 'supplierAdvance.paidOn' : 'supplierPrepaidUse.date'"
+						[follows]="follows()"
+						[required]="true"
+						[filled]="true"
+						[(value)]="date"
 					/>
 				</div>
 				@if (step() === 'advance') {
@@ -192,16 +193,16 @@ export class SupplierPrepayPopup {
 	private readonly transloco = inject(TranslocoService);
 
 	readonly modes = PAYMENT_MODES;
-	get today(): string {
-		return todayInIndia();
-	}
 	readonly step = signal<PrepayStep>('advance');
 	readonly supplierId = signal('');
 	readonly name = signal('');
 	/** "Used this month": what is still prepaid, the most that can be moved. */
 	readonly left = signal(0);
 	readonly amount = signal('');
-	readonly date = signal(todayInIndia());
+	readonly date = signal('');
+	private readonly dayBox = viewChild(DateBox);
+	/** "Used this month": nothing is used before the first recharge's bill. */
+	readonly follows = signal<readonly DateThing[]>([]);
 	readonly mode = signal<PaymentMode>('bank_transfer');
 	readonly paidFrom = signal('');
 	readonly reference = signal('');
@@ -221,11 +222,17 @@ export class SupplierPrepayPopup {
 	readonly amountValue = computed(() => parseRupees(this.amount()));
 	readonly inr = (value: number) => rupees(Math.round(value * 100));
 
-	async start(step: PrepayStep, supplier: { id: string; name: string }, left = 0): Promise<void> {
+	async start(
+		step: PrepayStep,
+		supplier: { id: string; name: string },
+		left = 0,
+		prepaidFrom: string | null = null,
+	): Promise<void> {
 		this.step.set(step);
 		this.supplierId.set(supplier.id);
 		this.name.set(supplier.name);
 		this.left.set(left);
+		this.follows.set(step === 'use' ? [{ event: 'bill', on: prepaidFrom }] : []);
 		if (step === 'use') this.amount.set(left > 0 ? String(left) : '');
 		if (step === 'advance') {
 			const chart = await firstValueFrom(this.ledgers.chart()).catch(() => undefined);
@@ -238,7 +245,7 @@ export class SupplierPrepayPopup {
 
 	canSave(): boolean {
 		const value = this.amountValue();
-		if (this.busy() || value === null || value <= 0 || !this.date()) return false;
+		if (this.busy() || value === null || value <= 0 || !this.date() || this.dayBox()?.invalid()) return false;
 		if (this.step() === 'use') return value <= this.left() + 0.005;
 		return !this.choosesFrom() || !!this.from();
 	}

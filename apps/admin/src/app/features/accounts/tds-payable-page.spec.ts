@@ -1,15 +1,20 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { ApplicationRef, TemplateRef, signal, type EmbeddedViewRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { NEVER, Subject, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { TDS_KEYS, TdsGateway } from '@core/accounts/tds.gateway';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { menu } from '@shared/data/menu';
@@ -264,6 +269,7 @@ async function payable(options: Options = {}) {
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideRouter([]),
 			provideTanStackQuery(queries),
 			{ provide: TdsGateway, useValue: gateway },
@@ -418,7 +424,8 @@ describe('TDS payable (B3)', () => {
 		await enter('#tds_challan_cin', ' 0510308 28112026 00007 ');
 		expect([page.ready(), save()]).toEqual([true, false]);
 		await enter('#tds_challan_bank', 'led_sbi');
-		await enter('#tds_challan_on', '2026-11-27');
+		pickDay(modal('#tds_challan_on'), '2026-11-27');
+		await settle();
 		await enter('#tds_challan_amount', '1500');
 		expect(page.challan()).toMatchObject({ amount: 1500, paidOn: '2026-11-27', bank: 'led_sbi' });
 		for (const fields of [{ amount: '0' }, { amount: 'lots' }, { paidOn: '' }, { bank: '' }]) {

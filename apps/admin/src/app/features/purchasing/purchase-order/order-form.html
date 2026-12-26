@@ -68,13 +68,13 @@
 					[labelClass]="'form-label-title col-sm-3 mb-0'"
 					[gridClass]="'col-sm-9'"
 				>
-					<input
-						class="form-control"
-						id="po_expected"
-						type="date"
-						[min]="today"
-						[ngModel]="expectedBy()"
-						(ngModelChange)="expectedBy.set($event); changed()"
+					<app-date-box
+						boxId="po_expected"
+						field="purchaseOrder.expectedBy"
+						[required]="true"
+						[saved]="order()?.expectedBy"
+						[value]="expectedBy()"
+						(valueChange)="expectedBy.set($event); changed()"
 					/>
 					<p class="help-text">{{ 'po_expected_help' | transloco }}</p>
 				</app-form-fields>

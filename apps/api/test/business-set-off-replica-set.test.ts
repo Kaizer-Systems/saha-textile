@@ -233,7 +233,7 @@ describe.skipIf(!canRun())('set-off between a business’s two accounts', { time
 		const books = service(app, LedgerService);
 		const months = { months: ['2026-06'], parts: [...BookPart.options], reason: 'June is done' };
 		await books.lockPeriods(PeriodLockWrite.parse({ ...months, state: 'locked' }), owner);
-		expect(await refusal(shop.record(biz, 100, { on: '2026-06-21' }))).toContain('period_locked');
+		expect(await refusal(shop.record(biz, 100, { on: '2026-06-21' }))).toBe('date_month_locked');
 		expect(await refusal(shop.undo(biz, row, '2026-06-25'))).toBe('date_month_locked');
 		const june = await shop.trial('2026-06-31');
 		await shop.undo(biz, row, '2026-11-20');
@@ -254,7 +254,7 @@ describe.skipIf(!canRun())('set-off between a business’s two accounts', { time
 			basis: { kind: 'oneOff', reference: 'Letter 2', signedOn, mediaId: 'med_2' },
 		});
 		expect(await refusal(shop.record(biz, 100, { on: '2026-11-15', ...oneOff('2026-11-16') }))).toBe(
-			'setoff_agreementNotYetSigned',
+			'date_after_event',
 		);
 		const row = await shop.record(biz, 100, oneOff('2026-11-16'));
 		expect(row.agreement).toEqual({ reference: 'Letter 2', signedOn: '2026-11-16', mediaId: 'med_2' });

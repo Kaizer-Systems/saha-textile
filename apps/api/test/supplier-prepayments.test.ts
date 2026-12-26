@@ -70,6 +70,8 @@ function setup(
 		suppliers?: Record<string, Supplier>;
 		bills?: ExpenseBill[];
 		vouchers?: PaymentVoucher[];
+		/** What stood with the supplier when the books started. */
+		openings?: object[];
 		chart?: typeof CHART;
 		noLocation?: boolean;
 		/** The entries turned round before: by hand on their page (`reversed`), or by an undo (`undone`: its key). */
@@ -125,7 +127,7 @@ function setup(
 			suppliers as never,
 			bills as never,
 			vouchers as never,
-			paidAheadOf(vouchers, bills),
+			paidAheadOf(vouchers, bills, options.openings),
 			locations as never,
 			ledger as never,
 			numbers as never,
@@ -174,6 +176,9 @@ describe('the supplier page’s money paid before their bills', () => {
 			used: [],
 			openingINR: 0,
 			uses: [],
+			// The first day of money that still counts: a bill is set against it, and a recharge used, from then on.
+			advancesFrom: '2026-11-02',
+			prepaidFrom: null,
 		});
 		const prepaid = setup({
 			bills: [
@@ -190,6 +195,24 @@ describe('the supplier page’s money paid before their bills', () => {
 		});
 		expect(await prepaid.service.view('sup_msg')).toMatchObject({ prepaidLedgerId: null, prepaidINR: -1_000 });
 		await expect(setup().service.view('sup_gone')).rejects.toThrow('supplier_unknown');
+		// Money of before the books is of no day a bill could come before; a recharge is used from its first bill on.
+		const recharge = [
+			{ expenseLedgerId: 'led_prepaid', taxableINR: 100, gstRatePct: 18, credit: 'claim' },
+		] as never;
+		const older = setup({
+			vouchers: [advance('a1', 20_000)],
+			openings: [{ side: 'payable', kind: 'advance', status: 'standing', amountINR: 500 }],
+			bills: [
+				bill({ id: 'eb_1', billDate: '2026-11-20', lines: recharge }),
+				bill({ id: 'eb_2', billDate: '2026-11-05', lines: recharge }),
+				bill({ id: 'eb_3', billDate: '2026-11-01' }),
+			],
+		});
+		expect(await older.service.view('sup_ship')).toMatchObject({
+			openingINR: 500,
+			advancesFrom: null,
+			prepaidFrom: '2026-11-05',
+		});
 	});
 
 	it('counts an advance from before the books, lists set-offs by their day, and names each other use of the money', async () => {
@@ -411,6 +434,9 @@ describe('Set against the advance', () => {
 		expect(log.append).toHaveBeenCalledWith('adm_1', 'expenseBill.setOff', 'expenseBill', 'eb_1', [], {
 			number: 'EB/26-27/000041',
 			amountINR: 16_520,
+			date: '2026-11-30',
+			keyedLate: 0,
+			lateKind: 'money',
 		});
 		// A bill set against before keeps its earlier set-offs; an unnumbered bill's own number is used.
 		const again = setup({
@@ -445,8 +471,8 @@ describe('Set against the advance', () => {
 		await expect(attempt({ status: 'draft' })).rejects.toThrow('expense_bill_not_posted');
 		await expect(attempt({}, { version: 1 })).rejects.toThrow('expense_bill_changed');
 		await expect(attempt({}, { amountINR: 16_521 })).rejects.toThrow('overpayment');
-		await expect(attempt({}, { date: '2026-12-01' })).rejects.toThrow('paid_in_future');
-		await expect(attempt({}, { date: '2026-11-24' })).rejects.toThrow('expense_bill_paid_before_bill');
+		await expect(attempt({}, { date: '2026-12-01' })).rejects.toMatchObject(dayRefusal('paid_in_future'));
+		await expect(attempt({}, { date: '2026-11-24' })).rejects.toMatchObject(dayRefusal('date_before_event'));
 		await expect(attempt({ selfInvoiceId: 'si_1' })).rejects.toThrow('self_invoices_unavailable');
 		await expect(attempt({}, { amountINR: 16_000 }).catch(() => null)).resolves.not.toBeNull();
 		const short = setup({ vouchers: [advance('a1', 50)], bills: [bill()] });
@@ -613,6 +639,9 @@ describe('Used this month', () => {
 		]);
 		expect(log.append).toHaveBeenCalledWith('adm_1', 'supplier.prepaidUse', 'supplier', 'sup_msg', [], {
 			amountINR: 3_250,
+			date: '2026-11-30',
+			keyedLate: 0,
+			lateKind: 'money',
 		});
 		expect(view.prepaidLedgerId).toBe('led_prepaid');
 		// No note, no prepaid uses before, and nobody signed in.
@@ -667,7 +696,7 @@ describe('Used this month', () => {
 		await expect(noLedger.service.useUp('sup_msg', use, principal, NOW)).rejects.toThrow('supplier_not_prepaid');
 		await expect(
 			setup(recharge).service.useUp('sup_msg', { ...use, date: '2026-12-01' }, principal, NOW),
-		).rejects.toThrow('paid_in_future');
+		).rejects.toMatchObject(dayRefusal('paid_in_future'));
 		await expect(
 			setup(recharge).service.useUp('sup_msg', { ...use, amountINR: 9_001 }, principal, NOW),
 		).rejects.toThrow('supplier_prepaid_short');

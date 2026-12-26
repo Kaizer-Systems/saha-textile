@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { StockReportsService } from '../src/purchasing/stock-reports.service';
 import { SupplierDues } from '../src/purchasing/supplier-dues';
+import { dayChecks, dayRefusal } from './day-checks';
 import { NO_OPENINGS } from './no-openings';
 import { refusalsInWords } from './refusals-in-words';
 
@@ -71,6 +72,7 @@ function build(
 				{ balances: async () => new Map() } as never,
 				NO_OPENINGS,
 			),
+			dayChecks({ now: '2026-11-24T06:00:00.000Z' }),
 		),
 		stock,
 		entries,
@@ -297,9 +299,9 @@ describe('stock reports: value on a day (i09)', () => {
 
 	it('refuses a day after today', async () => {
 		const { service } = build();
-		await expect(service.valuation('2026-11-25', 'category')).rejects.toMatchObject({
-			response: { message: 'report_day_in_future' },
-		});
+		await expect(service.valuation('2026-11-25', 'category')).rejects.toMatchObject(
+			dayRefusal('report_day_in_future'),
+		);
 	});
 
 	it('groups by category, with "No category" for items without one, metres priced per metre', async () => {

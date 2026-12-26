@@ -55,6 +55,7 @@ import { yearStartMonthOf } from '../common/company-year';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { stamped } from '../date-rules/date-stamp';
+import { billPaidFacts, openingFacts } from '../date-rules/records-books';
 import { ADVANCES_TO_SUPPLIERS } from '../expense-bills/supplier-prepayments';
 import {
 	AUDIT_LOG_REPOSITORY,
@@ -223,6 +224,24 @@ export class PartyOpeningsService implements OnModuleInit {
 		const business = await this.businesses.get(businessId);
 		const booksStartOn = await this.startOf();
 		this.check(business, write, booksStartOn);
+		// A supplier's bill is a paper kept as long as the law says; money paid ahead and our own old invoice are of any day.
+		const supplierBill = write.side === 'payable' && write.kind === 'bill';
+		await checkDay(
+			this.dates,
+			supplierBill ? 'partyOpening.billDate' : 'partyOpening.date',
+			write.date,
+			principal,
+			{
+				record: openingFacts(booksStartOn),
+				now,
+			},
+		);
+		if (write.kind === 'bill' && write.dueOn)
+			await checkDay(this.dates, 'partyOpening.dueOn', write.dueOn, principal, {
+				record: billPaidFacts({ billDate: write.date }),
+				now,
+				path: 'dueOn',
+			});
 		const id = `open_${write.requestKey}`;
 		const by = principal?.userId ?? null;
 		const at = now.toISOString();

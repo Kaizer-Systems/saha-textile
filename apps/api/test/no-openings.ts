@@ -9,11 +9,15 @@ export const NO_OPENINGS = {
 	settledBy: async () => [],
 } as never;
 
-/** What was paid to a supplier ahead, from the vouchers and expense bills a test keeps. */
-export const paidAheadOf = (vouchers: unknown, expenseBills: unknown): SupplierAdvances =>
+/** What was paid to a supplier ahead, from the vouchers and expense bills a test keeps, and what stood before the books. */
+export const paidAheadOf = (
+	vouchers: unknown,
+	expenseBills: unknown,
+	openings: readonly object[] = [],
+): SupplierAdvances =>
 	new SupplierAdvances(
 		vouchers as never,
 		expenseBills as never,
 		{ forSupplier: async () => [] } as never,
-		NO_OPENINGS,
+		{ ...(NO_OPENINGS as object), forBusiness: async () => openings } as never,
 	);

@@ -87,14 +87,14 @@
 			<span class="theme-color required-dot ms-2">*</span>
 		</label>
 		<div class="col-sm-9">
-			<input
-				class="form-control"
-				id="settle_note_date"
-				type="date"
-				[max]="today"
-				[ngModel]="noteDate()"
-				(ngModelChange)="noteDate.set($event)"
-				(change)="readNote()"
+			<app-date-box
+				boxId="settle_note_date"
+				field="purchaseReturn.noteDate"
+				[record]="doc()?.id"
+				[required]="true"
+				[filled]="true"
+				[value]="noteDate()"
+				(valueChange)="noteDate.set($event); readNote()"
 			/>
 		</div>
 	</div>
@@ -135,13 +135,13 @@
 			<span class="theme-color required-dot ms-2">*</span>
 		</label>
 		<div class="col-sm-9">
-			<input
-				class="form-control"
-				id="settle_date"
-				type="date"
-				[max]="today"
-				[ngModel]="date()"
-				(ngModelChange)="date.set($event)"
+			<app-date-box
+				boxId="settle_date"
+				field="purchaseReturn.settledOn"
+				[record]="doc()?.id"
+				[required]="true"
+				[filled]="true"
+				[(value)]="date"
 			/>
 		</div>
 	</div>

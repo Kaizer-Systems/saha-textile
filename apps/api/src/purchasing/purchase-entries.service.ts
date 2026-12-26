@@ -671,7 +671,8 @@ export class PurchaseEntriesService {
 			step: 'post',
 		});
 		if (person) throw refuseProblem(person);
-		const billStamp = await checkDay(this.dates, 'purchase.billDate', entry.billDate, principal);
+		await checkDay(this.dates, 'purchase.billDate', entry.billDate, principal);
+		const stamp = await checkDay(this.dates, 'purchase.goodsReceivedOn', entry.goodsReceivedOn, principal);
 		// Warnings never block, but posting needs whoever posts to have seen every current one.
 		const accepted = new Set(body.acceptWarningCodes);
 		const unseen = built.entry.warnings.filter((warning) => !accepted.has(warningKey(warning)));
@@ -891,7 +892,7 @@ export class PurchaseEntriesService {
 						entityType: 'purchase_entry',
 						entityId: entry.id,
 						text: `${await this.support.nameOf(actor)} posted ${number} from ${entry.supplierName} (bill ${entry.billNumber}): ${intoStock} across ${skus} SKU${skus === 1 ? '' : 's'}, cost ${formatRupees(next.totals.costIntoStockINR ?? 0)}, ${tax}.${accepted.length ? ` Accepted ${accepted.length} warning${accepted.length === 1 ? '' : 's'}: ${accepted.map((warning) => `${warning.lineId ? `${postedLines.find((line) => line.lineId === warning.lineId)?.sku ?? ''} ` : ''}${warning.detail}`).join('; ')}` : ''}${drafts.length ? ` Made ${drafts.length} return draft${drafts.length === 1 ? '' : 's'} for the supplier.` : ''}`,
-						facts: stamped({ number, units: intoStock, skus }, billStamp),
+						facts: stamped({ number, units: intoStock, skus }, stamp),
 					},
 					context,
 				);

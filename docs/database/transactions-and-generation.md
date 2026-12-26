@@ -122,7 +122,7 @@ Document numbers come from `DocumentNumbersService`, the one allocator. Nothing 
 - A paper has one date: the date it prints as its date is the date that decides the year of its number. Which day that is, is the paper's `date` entry in the same table (`PAPER_KINDS`): `own`, the document's own date (a tax invoice, a credit or debit note, a delivery challan, a self-invoice, a journal, a bill), or `issued`, the India day the paper is issued (a receipt voucher, a refund voucher, a payment voucher, a money receipt, a supplier payment; rules 50 to 52 ask for the date of issue).
 - Every caller hands the allocator the document's own date, for a money paper the day the money was received or paid as typed, and the allocator applies the table (`paperDay`), so changing a paper's date is a change of its one entry. A receipt or a payment entered later than the money moved prints the day it is issued, with "received on" or "paid on" beside it (`moneyMovedDay`).
 - A parcel's delivery challan is dated the day the parcel left, which the server keeps between the order's day and today, and never before the tax invoice whose pieces it carries; a supplementary invoice is dated the day it is made. A shipped day typed earlier than the invoice therefore cannot back-date either paper or its number's year.
-- A business set-off's journal is dated and numbered by the day typed for it, which is refused when it is after today (`setoff_on_after_today`).
+- A business set-off's journal is dated and numbered by the day picked for it, which is refused when it is after today (`setoff_on_after_today`).
 
 ### Counters and the register
 

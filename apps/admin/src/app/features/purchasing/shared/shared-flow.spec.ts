@@ -516,30 +516,36 @@ describe('bills from before the books started, and money paid ahead', () => {
 		const saved = deps(started, Promise.resolve({ advanceHeldINR: 0 }), () =>
 			of({ items: [entry('a', '2026-11-20', 2_100, null), entry('p', '2026-11-01', 0)], total: 2 }),
 		);
-		await expect(setAgainstAdvance(supplier, 5_000, saved)).resolves.toBe(true);
+		await expect(setAgainstAdvance(supplier, { heldINR: 5_000, from: '2026-11-01' }, saved)).resolves.toBe(true);
 		expect(started[0]).toEqual([
 			supplier,
 			'payable',
 			5_000,
 			[
-				{ kind: 'openingBill', id: '1', number: 'NT/1', from: '2026-04-01', leftINR: 27_200 },
-				{ kind: 'openingBill', id: '2', number: 'NT/2', from: '2026-04-01', leftINR: 27_200 },
-				{ kind: 'purchaseEntry', id: 'a', number: '', from: '2026-11-02', leftINR: 2_100 },
+				{ kind: 'openingBill', id: '1', number: 'NT/1', leftINR: 27_200 },
+				{ kind: 'openingBill', id: '2', number: 'NT/2', leftINR: 27_200 },
+				{ kind: 'purchaseEntry', id: 'a', number: '', leftINR: 2_100 },
 			],
+			// The day money was first paid ahead: its use is dated from there.
+			'2026-11-01',
 		]);
 		await expect(
-			setAgainstAdvance(supplier, 5_000, deps(started, Promise.reject(new Error('closed')), all)),
+			setAgainstAdvance(
+				supplier,
+				{ heldINR: 5_000, from: '2026-11-01' },
+				deps(started, Promise.reject(new Error('closed')), all),
+			),
 		).resolves.toBe(false);
 		const none = {
 			...deps(started, Promise.resolve(null), () => of({ items: [], total: 0 })),
 			openings: { list: () => of({ items: [], booksStartOn: null }) } as never,
 		};
-		await expect(setAgainstAdvance(supplier, 5_000, none)).resolves.toBe(false);
+		await expect(setAgainstAdvance(supplier, { heldINR: 5_000, from: '2026-11-01' }, none)).resolves.toBe(false);
 		expect((none.notifier as { showSuccess: ReturnType<typeof vi.fn> }).showSuccess).toHaveBeenCalledWith(
 			'ahead_no_bill',
 		);
 		const down = deps(started, Promise.resolve(null), () => throwError(() => new Error('down')));
-		await expect(setAgainstAdvance(supplier, 5_000, down)).resolves.toBe(false);
+		await expect(setAgainstAdvance(supplier, { heldINR: 5_000, from: '2026-11-01' }, down)).resolves.toBe(false);
 		// The global notice has said why a read failed.
 		expect(down.notifier.showError).not.toHaveBeenCalled();
 		expect(started).toHaveLength(2);
@@ -557,7 +563,11 @@ describe('bills from before the books started, and money paid ahead', () => {
 		const closed = () => deps(started, Promise.reject(new Error('closed')), entries as never);
 		const nothingEarlier = { list: () => of({ items: [], booksStartOn: null }) } as never;
 		await recordSupplierPayment('sup_1', { ...closed(), openings: nothingEarlier });
-		await setAgainstAdvance({ id: 'sup_1', name: 'Nila' }, 5_000, { ...closed(), openings: nothingEarlier });
+		await setAgainstAdvance(
+			{ id: 'sup_1', name: 'Nila' },
+			{ heldINR: 5_000, from: null },
+			{ ...closed(), openings: nothingEarlier },
+		);
 		const oldestFirst = rows.map(({ id }) => id).reverse();
 		expect((started[0]?.[0] as { id: string }[]).map(({ id }) => id)).toEqual(oldestFirst);
 		expect((started[1]?.[3] as { id: string }[]).map(({ id }) => id)).toEqual(oldestFirst);
@@ -570,7 +580,9 @@ describe('bills from before the books started, and money paid ahead', () => {
 			of({ items: [entry('a', '2026-11-20', 2_100)], total: 2 }),
 		);
 		await recordSupplierPayment('sup_1', changing);
-		await expect(setAgainstAdvance({ id: 'sup_1', name: 'Nila' }, 5_000, changing)).resolves.toBe(false);
+		await expect(
+			setAgainstAdvance({ id: 'sup_1', name: 'Nila' }, { heldINR: 5_000, from: null }, changing),
+		).resolves.toBe(false);
 		expect(changing.notifier.showError.mock.calls).toEqual([
 			['purchasing_action_failed'],
 			['purchasing_action_failed'],

@@ -1,9 +1,12 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { ApplicationRef, CUSTOM_ELEMENTS_SCHEMA, TemplateRef, signal, type EmbeddedViewRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { Select2 } from 'ng-select2-component';
 import { of, throwError } from 'rxjs';
@@ -13,6 +16,8 @@ import { AssetsGateway } from '@core/accounts/assets.gateway';
 import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { shippedWords } from '@core/accounts/shipped-words.testing';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
@@ -147,6 +152,7 @@ function mount(
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
 			{
@@ -325,9 +331,15 @@ describe('paying an expense bill (EB2)', () => {
 		await enter(popup, modal('#eb_pay_amount'), 'lots');
 		expect([page.amountValue(), page.settles(), page.canConfirm()]).toEqual([null, false, false]);
 		await enter(popup, modal('#eb_pay_amount'), '20000');
-		await enter(popup, modal('#eb_pay_paid_on'), '');
+		page.paidOn.set('');
 		expect(page.canConfirm()).toBe(false);
-		await enter(popup, modal('#eb_pay_paid_on'), '2026-11-24');
+		// A day after today is refused under its box, and holds the button.
+		pickDay(modal('#eb_pay_paid_on'), '2027-11-24');
+		popup.view.detectChanges();
+		expect((modal('#eb_pay_confirm') as HTMLButtonElement).disabled).toBe(true);
+		pickDay(modal('#eb_pay_paid_on'), '2026-11-24');
+		popup.view.detectChanges();
+		expect((modal('#eb_pay_confirm') as HTMLButtonElement).disabled).toBe(false);
 		page.busy.set(true);
 		expect(page.canConfirm()).toBe(false);
 	});
@@ -338,7 +350,7 @@ describe('paying an expense bill (EB2)', () => {
 		await settle(fixture);
 		const popup = popups[0] as Popup;
 		await enter(popup, modal('#eb_pay_amount'), '20000');
-		await enter(popup, modal('#eb_pay_paid_on'), '2026-11-24');
+		pickDay(modal('#eb_pay_paid_on'), '2026-11-24');
 		await enter(popup, modal('#eb_pay_reference'), '  NEFT 77 ');
 		await enter(popup, modal('#eb_pay_from'), 'hdfc');
 		(modal('#eb_pay_confirm') as HTMLButtonElement).click();

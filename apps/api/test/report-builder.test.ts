@@ -9,6 +9,7 @@ import { AccountsTemplatesModule } from '../src/accounts-templates/accounts-temp
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { CashModule } from '../src/cash/cash.module';
 import { CompanyModule } from '../src/company/company.module';
+import { DateRulesModule } from '../src/date-rules/date-rules.module';
 import { DocumentsModule } from '../src/documents/documents.module';
 import { InsightsModule } from '../src/insights/insights.module';
 import { LedgerModule } from '../src/ledger/ledger.module';
@@ -677,6 +678,7 @@ describe('the report routes and module', () => {
 			CashModule,
 			// A-27: CARO's applicability and Form 3CD's turnover read the company (its confirmed turnover).
 			CompanyModule,
+			DateRulesModule,
 			LocationsModule,
 			// Business Insights B3: the sales, stock, purchase and shipment sources.
 			InsightsModule,

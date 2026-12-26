@@ -14,7 +14,6 @@ import type {
 	ReturnCreditNoteUse,
 } from '@saha-textile/contracts';
 import {
-	istDay,
 	type PurchaseEntryRepository,
 	type PurchaseReturnRepository,
 	roundMoney,
@@ -57,6 +56,9 @@ import {
 	SUPPLIER_REPOSITORY,
 } from '../infra/tokens';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { sentBackFacts, supplierNoteFacts } from '../date-rules/records-books';
 import { BooksPostingService } from '../ledger/books-posting';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { PurchaseLocations } from './purchase-locations';
@@ -123,6 +125,8 @@ export class PurchaseReturnsService {
 		 * missing provider stops the start); only a service built by hand can lack it, and sending then refuses.
 		 */
 		@Inject(SUPPLIER_REPOSITORY) private readonly supplierStore: Pick<SupplierRepository, 'findById'> | null = null,
+		/** The date rules: the day a return is settled, and the day on the supplier's credit note. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	private get suppliers(): Pick<SupplierRepository, 'findById'> {
@@ -697,7 +701,12 @@ export class PurchaseReturnsService {
 	}
 
 	/** r04: their credit note, a refund, a later bill, or written off; a part settlement leaves the rest open. */
-	async settle(id: string, body: PurchaseReturnSettle, actor: string | null): Promise<PurchaseReturn> {
+	async settle(
+		id: string,
+		body: PurchaseReturnSettle,
+		actor: string | null,
+		principal?: AuthenticatedPrincipal,
+	): Promise<PurchaseReturn> {
 		const doc = await this.load(id);
 		if (doc.status !== 'sent')
 			throw doc.status === 'draft'
@@ -712,15 +721,14 @@ export class PurchaseReturnsService {
 			});
 		}
 		if (body.amountINR <= 0) throw refuse('amount_positive', 'The amount must be more than ₹0.', 'amountINR');
-		if (body.date > this.support.today())
-			throw refuse('settled_in_future', 'A settlement cannot be dated in the future.', 'date');
-		if (doc.sentAt && body.date < istDay(doc.sentAt)) {
-			throw refuse('settled_before_sent', 'A settlement cannot come before the return was sent.', 'date');
-		}
+		await checkDay(this.dates, 'purchaseReturn.settledOn', body.date, principal, {
+			record: sentBackFacts(doc),
+			path: 'date',
+		});
 		const settings = await this.support.settings();
 		const closed = booksClosedProblem([body.date], settings.booksClosedUpTo);
 		if (closed) throw refuseProblem(closed, 'date');
-		const credit = await this.creditNoteOf(doc, body);
+		const credit = await this.creditNoteOf(doc, body, principal);
 		const receivedInLedgerId =
 			body.how === 'refund' ? await this.books.supplierBank(body.receivedInLedgerId) : null;
 		const now = new Date().toISOString();
@@ -774,8 +782,9 @@ export class PurchaseReturnsService {
 	 * another way, or the note has no number. The years its key needs are rule data, read before the transaction.
 	 */
 	private async creditNoteOf(
-		doc: Pick<PurchaseReturn, 'supplierId'>,
+		doc: Pick<PurchaseReturn, 'supplierId' | 'purchaseEntryId'>,
 		body: Pick<PurchaseReturnSettle, 'how' | 'reference' | 'date' | 'noteDate'>,
+		principal: AuthenticatedPrincipal | undefined,
 	): Promise<{
 		key: string;
 		number: string;
@@ -784,8 +793,10 @@ export class PurchaseReturnsService {
 	} | null> {
 		if (body.how !== 'credit_note' || !body.reference) return null;
 		const date = body.noteDate ?? body.date;
-		if (date > this.support.today())
-			throw refuse('note_date_in_future', 'A credit note cannot be dated in the future.', 'noteDate');
+		await checkDay(this.dates, 'purchaseReturn.noteDate', date, principal, {
+			record: supplierNoteFacts(await this.entries.findById(doc.purchaseEntryId)),
+			path: 'noteDate',
+		});
 		const years = await this.documentNumbers.years();
 		const keyOf = (number: string, on: string) =>
 			returnCreditNoteKey({ supplierId: doc.supplierId, number, date: on }, years);
@@ -876,14 +887,17 @@ export class PurchaseReturnsService {
 	}
 
 	/** What a supplier's credit note already settles, for the return about to be settled with it. */
-	async creditNoteUse(id: string, query: ReturnCreditNoteQuery): Promise<ReturnCreditNoteUse> {
+	async creditNoteUse(
+		id: string,
+		query: ReturnCreditNoteQuery,
+		principal?: AuthenticatedPrincipal,
+	): Promise<ReturnCreditNoteUse> {
 		const doc = await this.load(id);
-		const credit = await this.creditNoteOf(doc, {
-			how: 'credit_note',
-			reference: query.number,
-			date: query.date,
-			noteDate: query.date,
-		});
+		const credit = await this.creditNoteOf(
+			doc,
+			{ how: 'credit_note', reference: query.number, date: query.date, noteDate: query.date },
+			principal,
+		);
 		if (!credit) return { number: query.number, totalINR: null, usedINR: 0, leftINR: null, returns: [] };
 		const [kept, shares] = await Promise.all([
 			this.returns.creditNote(credit.key),

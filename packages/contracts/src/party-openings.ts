@@ -71,8 +71,6 @@ export const PartyOpeningWrite = z
 	.superRefine((value, ctx) => {
 		if (value.kind === 'bill' && !value.dueOn)
 			ctx.addIssue({ code: 'custom', path: ['dueOn'], message: 'opening_due_day_needed' });
-		if (value.dueOn && value.dueOn < value.date)
-			ctx.addIssue({ code: 'custom', path: ['dueOn'], message: 'opening_due_before_bill' });
 	});
 export type PartyOpeningWrite = z.infer<typeof PartyOpeningWrite>;
 

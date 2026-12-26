@@ -151,12 +151,14 @@
 					>
 						{{ 'cash_spent_on' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="claim_spent_on"
-						type="date"
-						[ngModel]="spentOn()"
-						(ngModelChange)="spentOn.set($event)"
+					<app-date-box
+						boxId="claim_spent_on"
+						field="expenseClaim.spentOn"
+						[about]="staff() || null"
+						[required]="true"
+						[filled]="true"
+						[(value)]="spentOn"
+						#spentDay
 					/>
 				</div>
 				<div class="col-md-6">
@@ -212,8 +214,8 @@
 				type="button"
 				class="btn btn-theme"
 				id="claim_save"
-				[disabled]="!ready() || busy()"
-				(click)="save()"
+				[disabled]="!ready() || spentDay.invalid() || busy()"
+				(click)="spentDay.invalid() || save()"
 			>
 				{{ 'cash_send_claim' | transloco }}
 			</button>

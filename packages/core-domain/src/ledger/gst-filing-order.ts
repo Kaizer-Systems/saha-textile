@@ -60,21 +60,20 @@ export const filingMonthOf = (returnType: string, month: string, scheme: 'monthl
  * - `gst_return_not_for_this_gstin`: the GSTIN doesn't file this return in that month (its kind or its scheme);
  * - `gst_filing_quarter_month:<month>`: a quarterly return is filed under its quarter's last month;
  * - `gst_period_not_over:<month>`: the month, or the quarter that ends with it, is still running;
- * - `gst_filed_before_period_end`, `gst_filed_in_future`: the filing's day. A return is filed after its period's last day
- *   and never after today; a PMT-06 is a payment, which can be made while its month runs;
  * - `gst_earlier_period_unfiled:<month>`: an earlier period of the same return comes first.
+ *
+ * The filing's own day is judged by the date rules (`gstFiling.filedOn`).
  */
 export function markFiledProblem(input: {
 	returnType: string;
 	month: string;
-	filedOn: string;
 	today: string;
 	booksStartMonth: string | null;
 	termsOn: TermsOn;
 	/** The GSTIN's filings. */
 	filings: readonly FiledPeriod[];
 }): string | null {
-	const { returnType, month, filedOn, today } = input;
+	const { returnType, month, today } = input;
 	const terms = input.termsOn(month);
 	const yearly = returnType === 'GSTR-4' || returnType === 'GSTR-9';
 	if (terms && !yearly && !returnsFor(terms.kind, terms.scheme).some((type) => type === returnType))
@@ -83,8 +82,6 @@ export function markFiledProblem(input: {
 	if (last !== month) return `gst_filing_quarter_month:${last}`;
 	const end = monthEnd(month);
 	if (today <= end) return `gst_period_not_over:${month}`;
-	if (filedOn > today) return 'gst_filed_in_future';
-	if (returnType === 'PMT-06' ? filedOn < `${month}-01` : filedOn <= end) return 'gst_filed_before_period_end';
 	const earlier = earlierUnfiledPeriod(input);
 	return earlier ? `gst_earlier_period_unfiled:${earlier}` : null;
 }

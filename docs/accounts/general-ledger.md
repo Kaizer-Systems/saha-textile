@@ -93,21 +93,46 @@ written (`checkDay`; the days are `BOOKS_DATE_FIELDS`, their limits `packages/co
 script, or a page whose HTML was changed by hand, therefore gets the same answer as the screen. **None of these days is
 after today in India.** A refusal names the day sent, why it can't be used, and the days that can.
 
-| The day                                                                                                                 | From                                                                                  | Up to                          |
-| ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------ |
-| A voucher typed by hand, and its edit                                                                                   | The books' start, and an open month (checked by the ledger)                           | Today                          |
-| Its reversal                                                                                                            | The voucher's own day                                                                 | Today                          |
-| A supplier paid: a purchase entry, an expense bill, a self-invoice, an opening bill or an advance                       | The books' start; a self-invoice's, from the day of supply                            | Today                          |
-| A supplier's paper: a purchase or expense bill when it is posted, a provider's fee invoice, a bill paid from petty cash | As far back as records are kept; the ledger checks its entry against the books' start | Today                          |
-| A transfer between two banks                                                                                            | The books' start                                                                      | Today                          |
-| A payout of a gateway, a card machine or a courier                                                                      | The books' start, and the day the money it pays was taken, where that is known        | Today                          |
-| The card sales a payout is for, a line of a bank statement                                                              | Any day                                                                               | Today                          |
-| A bank account's opening balance                                                                                        | The eve of the books' start (checked by the ledger)                                   | Today                          |
-| Cash found to have been banked, for a closed cash sheet                                                                 | The day of the sheet                                                                  | Today                          |
-| A staff member's own spending                                                                                           | As many days back as the date rules allow a claim                                     | Today                          |
-| TDS and GST paid                                                                                                        | The first day of the tax's month                                                      | Today                          |
-| The day equipment was first used                                                                                        | Any day                                                                               | Today                          |
-| A month's depreciation                                                                                                  | The month the books start                                                             | The month whose last day it is |
+| The day                                                                                                                 | From                                                                                                   | Up to                                     |
+| ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
+| A voucher typed by hand, and its edit                                                                                   | The books' start, and an open month (checked by the ledger)                                            | Today                                     |
+| Its reversal                                                                                                            | The voucher's own day                                                                                  | Today                                     |
+| A supplier paid: a purchase entry, an expense bill, a self-invoice, an opening bill or an advance                       | The books' start; an expense bill's, from the bill's own day; a self-invoice's, from the day of supply | Today                                     |
+| Goods received on a purchase entry, or a supply a self-invoice is for                                                   | The books' start                                                                                       | Today                                     |
+| The supplier's credit note on an expense bill or on goods sent back                                                     | The bill's own day                                                                                     | Today                                     |
+| A return to the supplier settled                                                                                        | The day the goods went back                                                                            | Today                                     |
+| An advance put on a bill                                                                                                | The day the bill is owed from, and the day money was first paid ahead                                  | Today                                     |
+| A recharge used                                                                                                         | The first bill for one                                                                                 | Today                                     |
+| A set-off with a business; the signing of its one-off agreement                                                         | The books' start; any day                                                                              | Today; the set-off's own day              |
+| A cheque that came back                                                                                                 | The day it was received                                                                                | Today                                     |
+| An opening bill or balance of a customer or a supplier                                                                  | Any day; a supplier's bill as far back as records are kept                                             | The day before the books start            |
+| A supplier's paper: a purchase or expense bill when it is posted, a provider's fee invoice, a bill paid from petty cash | As far back as records are kept; the ledger checks its entry against the books' start                  | Today                                     |
+| A transfer between two banks                                                                                            | The books' start                                                                                       | Today                                     |
+| A payout of a gateway, a card machine or a courier                                                                      | The books' start, and the day the money it pays was taken, where that is known                         | Today                                     |
+| The card sales a payout is for, a line of a bank statement                                                              | Any day                                                                                                | Today                                     |
+| A bank account's opening balance                                                                                        | The eve of the books' start (checked by the ledger)                                                    | Today                                     |
+| Cash found to have been banked, for a closed cash sheet                                                                 | The day of the sheet                                                                                   | Today                                     |
+| A staff member's own spending                                                                                           | As many days back as the date rules allow a claim                                                      | Today                                     |
+| TDS and GST paid                                                                                                        | The first day of the tax's month                                                                       | Today                                     |
+| The day equipment was first used                                                                                        | Any day                                                                                                | Today                                     |
+| An asset sold, scrapped or moved out; the credit note for its sale                                                      | The day it was put to use; the day it was sold                                                         | Today                                     |
+| A GST return marked filed                                                                                               | The day after its period; a PMT-06, the first day of its month                                         | Today                                     |
+| A year signed off                                                                                                       | The day after its last day                                                                             | Today                                     |
+| A government correction's order, appeal, payment and decision                                                           | The day after its period; the order; the order, and the decision for what that left; the appeal        | Today                                     |
+| Balances looked at: a trial balance, the bank reconciliation, the asset register against the books                      | The day before the books start, or the oldest entry that still stands                                  | Today                                     |
+| A month's depreciation, or the month of a provider's fee invoice                                                        | The month the books start                                                                              | The month whose last day it is            |
+| The month a GSTR-2B or a government correction is for                                                                   | Any month                                                                                              | The last month that is over               |
+| The last GST return filed elsewhere                                                                                     | Any month                                                                                              | The month before the first one filed here |
+| The month a self-invoice is for                                                                                         | The month the books start                                                                              | The month of its supply                   |
+
+Plans are the exception, since they are for a day still to come:
+
+| The plan                                         | From                  | Up to                                                            |
+| ------------------------------------------------ | --------------------- | ---------------------------------------------------------------- |
+| The day a voucher turns itself round             | The day after its own | The planning horizon of the [date rules](../admin/date-rules.md) |
+| The day goods are wanted by, on a purchase order | Today                 | The planning horizon                                             |
+| A recurring entry's start, and its end           | Today; its start      | The planning horizon                                             |
+| The first month's depreciation policy            | Today                 | No last day                                                      |
 
 - A draft of a bill keeps any day; posting it asks the rules.
 - Somebody without `accounts.post` can date a supplier's payment, a supplier's bill or a bank transfer back only as many
@@ -116,14 +141,16 @@ after today in India.** A refusal names the day sent, why it can't be used, and 
 - **An entry already dated after today**, saved before these checks, is reversed on its own day and on no other, on its own
   page or by its document's undo, so its money goes back on the day it was booked.
 
-| Code                                                                 | When                                                       |
-| -------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `date_after_today`; `paid_in_future` for a payment to a supplier     | the day is after today                                     |
-| `date_before_books`; `opening_paid_before_books` for an opening bill | the day is before the books start                          |
-| `voucher_problem:reverse_on_before_date`                             | a reversal is dated before its voucher                     |
-| `date_before_event`                                                  | the day is before what it follows                          |
-| `date_past_role_limit`, `date_past_claim_limit`                      | the day is further back than staff, or a claim, may go     |
-| `date_not_ended`, `depreciation_before_books`                        | depreciation of a month still running, or before the books |
+| Code                                                                 | When                                                                                                                  |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `date_after_today`; `paid_in_future` for a payment to a supplier     | the day is after today                                                                                                |
+| `date_before_books`; `opening_paid_before_books` for an opening bill | the day is before the books start                                                                                     |
+| `voucher_problem:reverse_on_before_date`                             | a reversal, or the day a voucher turns itself round, comes before the voucher                                         |
+| `date_before_event`                                                  | the day is before what it follows; some days keep an older code of their own, such as `expense_bill_paid_before_bill` |
+| `date_after_event`                                                   | the day is after what it may not pass                                                                                 |
+| `date_beyond_horizon`                                                | a plan lies further ahead than the planning horizon                                                                   |
+| `date_past_role_limit`, `date_past_claim_limit`                      | the day is further back than staff, or a claim, may go                                                                |
+| `date_not_ended`, `depreciation_before_books`                        | depreciation of a month still running, or before the books                                                            |
 
 ### Entries dated before the books start
 

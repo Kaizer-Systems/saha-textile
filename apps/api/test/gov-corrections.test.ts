@@ -8,6 +8,8 @@ import { GovCorrectionsController } from '../src/gov-corrections/gov-corrections
 import { GovCorrectionsModule } from '../src/gov-corrections/gov-corrections.module';
 import { GovCorrectionsService } from '../src/gov-corrections/gov-corrections.service';
 
+import { dayChecks, dayRefusal } from './day-checks';
+
 /**
  * Accounts › Government corrections (brief "Refunds, fees and draft entries" round 3, E7/E9/E10, approved 19 Dec 2026):
  * recording, changing, paying (demand, protest, what the decision left, a refund) and deciding, each posting saved
@@ -177,6 +179,7 @@ function setup(
 				p?.userId === 'adm_limited' ? { all: false, ids: ['loc_far'] } : { all: true, ids: [] },
 		} as never,
 		editLog as never,
+		dayChecks(),
 	);
 	const actions = () => audit.append.mock.calls.map(([row]) => (row as { action: string }).action);
 	return { service, store, register, audit, ledger, chart, years, actions };
@@ -387,6 +390,40 @@ describe('changing a correction', () => {
 		});
 	});
 
+	it('is about a month that is over, and keeps the one it has; its order and its appeal follow in their days', async () => {
+		const { service } = setup();
+		const month = (value: string, over: Record<string, unknown> = {}) =>
+			write({
+				tax: 'gst',
+				form: 'drc03',
+				status: 'correction_filed',
+				period: { kind: 'month', month: value },
+				returnType: 'GSTR-1',
+				...over,
+			}) as never;
+		// NOW is in December: its month is still running.
+		await expect(service.record(month('2026-12'), owner, NOW)).rejects.toMatchObject(dayRefusal('date_not_ended'));
+		const row = await service.record(month('2025-10'), owner, NOW);
+		await expect(service.edit(row.id, month('2026-12', { version: 0 }), owner, NOW)).rejects.toMatchObject(
+			dayRefusal('date_not_ended'),
+		);
+		expect(await service.edit(row.id, month('2025-10', { version: 0 }), owner, NOW)).toMatchObject({
+			period: { month: '2025-10' },
+			version: 1,
+		});
+		// FY 2023-24 is ordered about once it is over, and appealed against from the order's day on.
+		const ordered = (order: string, filedOn: string) =>
+			service.record(
+				write({ order: { date: order, reference: 'DIN on file' }, appeal: { filedOn, note: '' } }) as never,
+				owner,
+				NOW,
+			);
+		await expect(ordered('2024-03-31', '2024-05-01')).rejects.toMatchObject(dayRefusal('date_before_event'));
+		await expect(ordered('2026-12-20', '2026-12-20')).rejects.toMatchObject(dayRefusal('gc_order_in_future'));
+		await expect(ordered('2026-11-12', '2026-11-11')).rejects.toMatchObject(dayRefusal('gc_appeal_before_order'));
+		await expect(ordered('2026-11-12', '2026-12-20')).rejects.toMatchObject(dayRefusal('gc_appeal_in_future'));
+	});
+
 	it('turns a save that lost a race into a conflict', async () => {
 		const { service, register } = setup();
 		const row = await service.record(write() as never, owner, NOW);
@@ -542,9 +579,7 @@ describe('adding a payment', () => {
 			ConflictException,
 		);
 		await expect(service.pay(row.id, protest({ paidOn: '2026-12-20' }) as never, owner, NOW)).rejects.toMatchObject(
-			{
-				response: refusal('gc_paid_in_future'),
-			},
+			dayRefusal('gc_paid_in_future'),
 		);
 		await expect(service.pay(row.id, protest() as never, limited, NOW)).rejects.toBeInstanceOf(ForbiddenException);
 	});
@@ -678,9 +713,7 @@ describe('recording the decision', () => {
 		).rejects.toBeInstanceOf(ConflictException);
 		await expect(
 			service.decide(row.id, { outcome: 'won', decidedOn: '2026-12-01', version: 0 } as never, owner, NOW),
-		).rejects.toMatchObject({
-			response: refusal('gc_decided_before_appeal'),
-		});
+		).rejects.toMatchObject(dayRefusal('gc_decided_before_appeal'));
 		await expect(
 			service.decide(row.id, { outcome: 'won', decidedOn: '2026-12-15', version: 0 } as never, limited, NOW),
 		).rejects.toBeInstanceOf(ForbiddenException);

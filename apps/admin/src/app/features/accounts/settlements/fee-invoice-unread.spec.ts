@@ -1,13 +1,17 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { SettlementsGateway } from '@core/accounts/settlements.gateway';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 
 import { FeeInvoicePopup } from './fee-invoice-popup';
@@ -39,6 +43,7 @@ function setup() {
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			{ provide: NgbActiveModal, useValue: { close: vi.fn(), dismiss: vi.fn() } },
 			{ provide: SettlementsGateway, useValue: gateway },
 			{ provide: PaymentMethodsGateway, useValue: gateway },
@@ -82,6 +87,8 @@ describe('a fee invoice when a read fails', () => {
 	it('says what our books hold could not be read, instead of showing nothing', async () => {
 		const { popup, gateway, text } = setup();
 		await popup.start();
+		// The month's box fills in its month.
+		text();
 		gateway.feeBooked.mockReturnValueOnce(down() as never);
 		await popup.pick('bank:led_hdfc');
 		expect([popup.booked(), text().includes('fee_booked_unread')]).toEqual([null, true]);

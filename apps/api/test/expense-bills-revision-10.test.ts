@@ -6,6 +6,7 @@ import { expenseBillTotals } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ExpenseBillsService, prepaidLedgers } from '../src/expense-bills/expense-bills';
+import { dayChecks, dayRefusal } from './day-checks';
 import { OPEN_REGISTER, STILL_TAX_DAY } from './bill-register-memory';
 import { refusalsInWords } from './refusals-in-words';
 
@@ -134,6 +135,7 @@ function build(
 		OPEN_REGISTER,
 		null,
 		STILL_TAX_DAY,
+		dayChecks(),
 	);
 	return { service, bills, ledger, log, assets };
 }
@@ -239,6 +241,10 @@ describe('H4: the supplier’s credit and debit notes', () => {
 		expect(log.append).toHaveBeenCalledWith('adm_ca', 'expenseBill.creditNote', 'expenseBill', 'eb_1', [], {
 			number: 'CN/2026/0912',
 			totalINR: 1_180,
+			// Dated the 12th and keyed on the 30th.
+			date: '2026-11-12',
+			keyedLate: 18,
+			lateKind: 'supplierBills',
 		});
 		// A second note on a bill credited before adds to it; an unnumbered bill's own number is used.
 		const again = build({
@@ -254,8 +260,10 @@ describe('H4: the supplier’s credit and debit notes', () => {
 		await expect(attempt(bill({ status: 'draft' }))).rejects.toThrow('expense_bill_not_posted');
 		await expect(attempt(bill(), { version: 1 })).rejects.toThrow('expense_bill_changed');
 		await expect(attempt(bill({ reverseCharge: true }))).rejects.toThrow('expense_bill_note_reverse_charge');
-		await expect(attempt(bill(), { date: '2026-12-01' })).rejects.toThrow('paid_in_future');
-		await expect(attempt(bill(), { date: '2026-11-02' })).rejects.toThrow('expense_bill_note_before_bill');
+		await expect(attempt(bill(), { date: '2026-12-01' })).rejects.toMatchObject(dayRefusal('paid_in_future'));
+		await expect(attempt(bill(), { date: '2026-11-02' })).rejects.toMatchObject(
+			dayRefusal('expense_bill_note_before_bill'),
+		);
 		await expect(attempt(bill(), { lines: [{ line: 7, taxableINR: 1 }] })).rejects.toThrow(
 			'expense_bill_note_line_unknown',
 		);

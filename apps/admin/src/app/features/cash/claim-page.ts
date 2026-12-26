@@ -10,6 +10,7 @@ import { firstValueFrom, map } from 'rxjs';
 
 import { cashProblem } from '@core/cash/cash-refusal';
 import { CASH_KEYS, CashGateway } from '@core/cash/cash.gateway';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askingOverLimit } from '@features/accounts/cash-over-limit';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -48,6 +49,7 @@ export class CashClaimPage {
 	);
 	readonly pill = CLAIM_PILL;
 	readonly inr = (paise: number) => rupees(paise);
+	readonly day = shortDate;
 	readonly payBack = signal<ClaimPayBack>('salary');
 	readonly boxId = signal('');
 	readonly bankId = signal('');

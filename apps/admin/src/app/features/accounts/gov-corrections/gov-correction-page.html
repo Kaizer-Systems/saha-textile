@@ -276,13 +276,14 @@
 					>
 						{{ (payKind() === 'refund' ? 'govc_received_on' : 'govc_paid_on') | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="govc_pay_on"
-						type="date"
-						[max]="today"
-						[ngModel]="paidOn()"
-						(ngModelChange)="paidOn.set($event)"
+					<app-date-box
+						boxId="govc_pay_on"
+						field="govCorrection.paidOn"
+						[follows]="demanded(c)"
+						[required]="true"
+						[filled]="true"
+						[(value)]="paidOn"
+						#payDay
 					/>
 				</div>
 				@if (payOneAmount()) {
@@ -420,8 +421,8 @@
 				type="button"
 				class="btn btn-theme"
 				id="govc_pay_confirm"
-				[disabled]="!canConfirmPay()"
-				(click)="pay(c)"
+				[disabled]="!canConfirmPay() || payDay.invalid()"
+				(click)="payDay.invalid() || pay(c)"
 			>
 				{{ 'govc_add_payment' | transloco }}
 			</button>
@@ -468,13 +469,14 @@
 					>
 						{{ 'govc_decided_on' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="govc_decide_on"
-						type="date"
-						[max]="today"
-						[ngModel]="decidedOn()"
-						(ngModelChange)="decidedOn.set($event)"
+					<app-date-box
+						boxId="govc_decide_on"
+						field="govCorrection.decidedOn"
+						[follows]="appealed(c)"
+						[required]="true"
+						[filled]="true"
+						[(value)]="decidedOn"
+						#decideDay
 					/>
 				</div>
 				<div class="col-md-4">
@@ -555,8 +557,8 @@
 				type="button"
 				class="btn btn-theme"
 				id="govc_decide_confirm"
-				[disabled]="!canConfirmDecision()"
-				(click)="decide(c)"
+				[disabled]="!canConfirmDecision() || decideDay.invalid()"
+				(click)="decideDay.invalid() || decide(c)"
 			>
 				{{ 'govc_record_decision' | transloco }}
 			</button>

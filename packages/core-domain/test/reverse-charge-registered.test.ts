@@ -244,8 +244,6 @@ describe('the paper it takes (CA round 2, D6.4), by the rule data alone', () => 
 		selfInvoiceProblems({
 			supplierGstin,
 			choice: rcmChoiceOf(entry, { code: 'RS-RCM', version: 3 }),
-			receivedOn: DAY,
-			today: DAY,
 		});
 	it('a self-invoice as the list stands, the supplier’s own bill once it says so, always ours with no GSTIN', () => {
 		expect(supplierBillStandsIn(transport.reverseCharge ?? {}, GSTIN)).toBe(false);

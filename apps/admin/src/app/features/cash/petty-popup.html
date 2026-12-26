@@ -198,12 +198,12 @@
 			>
 				{{ 'cash_bill_date' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="petty_bill_date"
-				type="date"
-				[ngModel]="billDate()"
-				(ngModelChange)="billDate.set($event)"
+			<app-date-box
+				boxId="petty_bill_date"
+				field="petty.billDate"
+				[record]="box()?.id"
+				[required]="true"
+				[(value)]="billDate"
 			/>
 		</div>
 		<div class="col-12">

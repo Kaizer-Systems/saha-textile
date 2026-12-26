@@ -47,13 +47,13 @@
 				>
 					{{ 'assets_first_month_from' | transloco }}
 				</label>
-				<input
-					class="form-control"
-					id="first_month_from"
-					type="date"
-					[min]="today"
-					[ngModel]="from()"
-					(ngModelChange)="from.set($event)"
+				<app-date-box
+					boxId="first_month_from"
+					field="assetFirstMonth.from"
+					[required]="true"
+					[filled]="true"
+					[(value)]="from"
+					#fromDay
 				/>
 			</div>
 			<div class="col-md-3">
@@ -61,8 +61,8 @@
 					type="button"
 					class="btn btn-outline"
 					id="first_month_save"
-					[disabled]="busy() || !from() || from() < today"
-					(click)="save()"
+					[disabled]="busy() || !from() || fromDay.invalid()"
+					(click)="fromDay.invalid() || save()"
 				>
 					{{ 'save' | transloco }}
 				</button>

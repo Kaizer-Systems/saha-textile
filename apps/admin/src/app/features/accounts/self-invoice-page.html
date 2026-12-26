@@ -297,14 +297,14 @@
 					>
 						{{ 'paid_on' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="si_pay_paid_on"
-						type="date"
-						[min]="v.date ?? ''"
-						[max]="today"
-						[ngModel]="paidOn()"
-						(ngModelChange)="paidOn.set($event)"
+					<app-date-box
+						boxId="si_pay_paid_on"
+						field="selfInvoicePayment.paidOn"
+						[record]="v.id"
+						[required]="true"
+						[filled]="true"
+						[(value)]="paidOn"
+						#payDay
 					/>
 				</div>
 				<div class="col-md-4">
@@ -419,8 +419,8 @@
 				type="button"
 				class="btn btn-theme"
 				id="si_pay_confirm"
-				[disabled]="!canConfirm()"
-				(click)="pay(v)"
+				[disabled]="!canConfirm() || payDay.invalid()"
+				(click)="payDay.invalid() || pay(v)"
 			>
 				{{ 'si_pay_confirm' | transloco }}
 			</button>

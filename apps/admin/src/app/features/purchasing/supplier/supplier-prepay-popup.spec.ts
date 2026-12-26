@@ -1,12 +1,17 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { shippedWords } from '@core/accounts/shipped-words.testing';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 
 import { SupplierPrepayPopup } from './supplier-prepay-popup';
@@ -44,6 +49,7 @@ function setup(options: { banks?: number; chart?: 'fails'; fail?: string } = {})
 			}),
 		],
 		providers: [
+			dayRules(TODAY).provider,
 			{ provide: NgbActiveModal, useValue: modal },
 			{ provide: ExpenseBillsGateway, useValue: gateway },
 			{
@@ -59,6 +65,7 @@ function setup(options: { banks?: number; chart?: 'fails'; fail?: string } = {})
 	return { fixture, popup: fixture.componentInstance, gateway, modal, element: fixture.nativeElement as HTMLElement };
 }
 
+const TODAY = istDay(new Date());
 const MSG91 = { id: 'sup_9', name: 'MSG91' };
 
 describe('paying a supplier before the bill', () => {
@@ -74,9 +81,10 @@ describe('paying a supplier before the bill', () => {
 		popup.reference.set(' NEFT 9 ');
 		expect(popup.canSave()).toBe(true);
 		await popup.save();
+		// The day its box filled in.
 		expect(gateway.payAdvance).toHaveBeenCalledWith('sup_9', {
 			amountINR: 20_000,
-			paidOn: popup.today,
+			paidOn: TODAY,
 			mode: 'bank_transfer',
 			reference: 'NEFT 9',
 			paidFromLedgerId: 'led_1',
@@ -100,6 +108,7 @@ describe('paying a supplier before the bill', () => {
 	it('needs no bank picked with one bank or none, and none when the books can’t be read', async () => {
 		const one = setup({ banks: 1 });
 		await one.popup.start('advance', MSG91);
+		one.fixture.detectChanges();
 		one.popup.amount.set('100');
 		expect(one.popup.canSave()).toBe(true);
 		const down = setup({ chart: 'fails' });
@@ -111,9 +120,15 @@ describe('paying a supplier before the bill', () => {
 
 	it('moves what was used of a recharge, never more than is still prepaid', async () => {
 		const { fixture, popup, gateway, element } = setup();
-		await popup.start('use', MSG91, 3_250);
+		await popup.start('use', MSG91, 3_250, '2026-12-01');
 		fixture.detectChanges();
 		expect([popup.amount(), popup.banks()]).toEqual(['3250', []]);
+		// Nothing is used before the first recharge's bill.
+		pickDay(element.querySelector('#prepay_date'), '2026-11-30');
+		fixture.detectChanges();
+		expect(popup.canSave()).toBe(false);
+		pickDay(element.querySelector('#prepay_date'), TODAY);
+		fixture.detectChanges();
 		// Rupees shown as rupees (the paise formatter is given paise).
 		expect(popup.inr(3_250)).toBe('₹3,250.00');
 		expect(element.textContent).toContain('supplier_prepay_help_use');
@@ -121,7 +136,7 @@ describe('paying a supplier before the bill', () => {
 		await popup.save();
 		expect(gateway.useUp).toHaveBeenCalledWith('sup_9', {
 			amountINR: 3_250,
-			date: popup.today,
+			date: TODAY,
 			note: 'November SMS',
 			requestKey: expect.stringMatching(/^supplier-prepay-[\w-]{36}$/),
 		});
@@ -153,6 +168,7 @@ describe('paying a supplier before the bill', () => {
 		expect(popup.busy()).toBe(false);
 		const other = setup({ fail: 'Network down' });
 		await other.popup.start('advance', MSG91);
+		other.fixture.detectChanges();
 		other.popup.amount.set('10');
 		other.popup.mode.set('cash');
 		await other.popup.save();

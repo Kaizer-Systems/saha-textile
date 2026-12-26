@@ -8,7 +8,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { CASH_KEYS, CashGateway } from '@core/cash/cash.gateway';
-import { escapeHtml } from '@core/purchasing/purchasing-format';
+import { escapeHtml, shortDate } from '@core/purchasing/purchasing-format';
 import { accountsHint, accountsRange } from '@features/accounts/accounts-period';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -104,7 +104,7 @@ export class CashSheetsListPage {
 			data: (page?.items ?? []).map((row) => ({
 				...row,
 				row,
-				dateText: row.date,
+				dateText: shortDate(row.date),
 				boxText: escapeHtml(`${row.boxName} · ${row.locationName}`),
 				openingText: money(row.openingPaise),
 				inText: money(row.inPaise),

@@ -16,12 +16,11 @@
 			>
 				{{ 'bank_brs_as_at' | transloco }}
 			</label>
-			<input
-				class="form-control w-auto"
-				id="bank_brs_as_at"
-				type="date"
-				[ngModel]="asAt()"
-				(ngModelChange)="asAt.set($event)"
+			<app-date-box
+				boxId="bank_brs_as_at"
+				field="booksView.asAt"
+				[required]="true"
+				[(value)]="asAt"
 			/>
 			<button
 				type="button"

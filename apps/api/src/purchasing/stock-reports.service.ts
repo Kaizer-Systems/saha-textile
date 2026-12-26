@@ -25,6 +25,8 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import type { DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import { PURCHASE_ENTRY_REPOSITORY, STOCK_READ_REPOSITORY } from '../infra/tokens';
 import { PurchaseOrdersService } from './purchase-orders.service';
 import { PurchasingSupport, actorOf, canSeeCost, refuse } from './purchasing-support';
@@ -65,6 +67,8 @@ export class StockReportsService {
 		private readonly orders: PurchaseOrdersService,
 		private readonly support: PurchasingSupport,
 		@Inject(SupplierDues) private readonly dues: Pick<SupplierDues, 'open'>,
+		/** The date rules: a day the stock is looked at on. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	private async everything(): Promise<StockItemFacts[]> {
@@ -240,8 +244,7 @@ export class StockReportsService {
 
 	/** i09: value at cost on any day, from history and the layers as they stood, so a closed year never changes. */
 	async valuation(asOn: string, groupBy: 'category' | 'supplier' | 'product') {
-		const today = this.support.today();
-		if (asOn > today) throw refuse('report_day_in_future', 'Pick today or an earlier day.', 'asOn');
+		await this.dates?.check('stockReport.asOn', asOn, { person: null });
 		const rows = (await this.stock.valuationAsOf(lastMomentOf(asOn))).filter((row) => row.units > 0);
 		const facts = await this.stock.items(rows.map((row) => row.variantId));
 		const last =

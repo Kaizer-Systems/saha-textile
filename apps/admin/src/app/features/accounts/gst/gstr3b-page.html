@@ -519,12 +519,14 @@
 					>
 						{{ 'gstr3b_paid_on' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="gst_paid_on"
-						type="date"
-						[ngModel]="paidOn()"
-						(ngModelChange)="paidOn.set($event)"
+					<app-date-box
+						boxId="gst_paid_on"
+						field="gstSetOff.paidOn"
+						[follows]="taxMonth()"
+						[required]="true"
+						[filled]="true"
+						[(value)]="paidOn"
+						#paidDay
 					/>
 				</div>
 			</div>
@@ -554,8 +556,8 @@
 				type="button"
 				class="btn btn-theme"
 				id="gst_post_confirm"
-				[disabled]="busy() || !payFrom() || challan().trim().length < 6"
-				(click)="postSetOff(d)"
+				[disabled]="busy() || !payFrom() || !paidOn() || paidDay.invalid() || challan().trim().length < 6"
+				(click)="paidDay.invalid() || postSetOff(d)"
 			>
 				{{ 'gstr3b_post_set_off' | transloco }}
 			</button>
@@ -681,12 +683,12 @@
 			>
 				{{ 'gstr3b_opening_last_period' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="gst_opening_period"
-				type="month"
-				[ngModel]="openingPeriod()"
-				(ngModelChange)="openingPeriod.set($event)"
+			<app-date-box
+				boxId="gst_opening_period"
+				field="gstOpening.lastPeriod"
+				[precedes]="beforeReturn()"
+				[required]="true"
+				[(value)]="openingPeriod"
 			/>
 			<b class="d-block small mt-3">{{ 'gstr3b_opening_credit' | transloco }}</b>
 			<div class="row g-3">

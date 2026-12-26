@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -15,6 +15,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { bankRefusal } from './bank-form';
 import {
@@ -47,7 +48,7 @@ export function statementProblem(code: string): RefusalWords {
  */
 @Component({
 	selector: 'app-statement-import',
-	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [DateBox, NumberDirective, PageWrapper, TranslocoModule, FormsModule, RouterLink],
 	templateUrl: './statement-import.html',
 })
 export class StatementImportPage {
@@ -108,6 +109,8 @@ export class StatementImportPage {
 	readonly openingPaise = signal(0);
 	readonly closingPaise = signal(0);
 	readonly editing = signal<number | null>(null);
+	/** The day of the line being corrected. */
+	readonly lineDay = viewChild(DateBox);
 	readonly computedPaise = computed(() => this.openingPaise() + linesNet(this.lines()));
 	readonly matches = computed(() => this.computedPaise() === this.closingPaise());
 	readonly already = computed(() => this.lines().filter((line) => line.already).length);

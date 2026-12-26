@@ -109,6 +109,7 @@ import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesModule } from '../date-rules/date-rules.module';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { stamped } from '../date-rules/date-stamp';
+import { billPaidFacts } from '../date-rules/records-books';
 import { gstLaw } from '../gst/gst-law-entries';
 import { GstLocations } from '../gst/gst-locations';
 import { GstModule } from '../gst/gst.module';
@@ -1038,8 +1039,10 @@ export class ExpenseBillsService {
 		const tds = await this.tdsFor(write, bill.supplierId);
 		const tdsINR = tds?.amountINR ?? 0;
 		if (settledINR + tdsINR > billLeft(bill) + 0.005) throw refuse('overpayment', { leftINR: billLeft(bill) });
-		const stamp = await checkDay(this.dates, 'expenseBillPayment.paidOn', write.paidOn, principal, { now });
-		if (write.paidOn < bill.billDate) throw refuse('expense_bill_paid_before_bill');
+		const stamp = await checkDay(this.dates, 'expenseBillPayment.paidOn', write.paidOn, principal, {
+			record: billPaidFacts(bill),
+			now,
+		});
 		const from = await this.paidFrom(write, principal);
 		const by = principal?.userId ?? null;
 		const at = now.toISOString();
@@ -1184,8 +1187,10 @@ export class ExpenseBillsService {
 		if (bill.status !== 'posted') throw new ConflictException(accountsRefusal('expense_bill_not_posted'));
 		if (write.version !== bill.version) throw new ConflictException(accountsRefusal('expense_bill_changed'));
 		if (bill.reverseCharge) throw refuse('expense_bill_note_reverse_charge');
-		if (write.date > istDay(now)) throw refuse('paid_in_future');
-		if (write.date < bill.billDate) throw refuse('expense_bill_note_before_bill');
+		const stamp = await checkDay(this.dates, 'expenseBillNote.date', write.date, principal, {
+			now,
+			record: billPaidFacts(bill),
+		});
 		const lines = creditNoteLines(bill.lines, bill.creditNotes ?? [], write.lines);
 		if (typeof lines === 'string') throw refuse(lines);
 		const totals = expenseBillTotals(lines, bill.interState);
@@ -1252,7 +1257,7 @@ export class ExpenseBillsService {
 		});
 		const saved = await noting.catch(this.register.rethrow(null));
 		await this.log.append(by, 'expenseBill.creditNote', 'expenseBill', bill.id, [], {
-			number: write.number,
+			...stamped({ number: write.number }, stamp),
 			totalINR: totals.totalINR,
 		});
 		return saved;

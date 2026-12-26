@@ -1,13 +1,17 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -213,6 +217,7 @@ function setup(options: Options = {}) {
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			{
 				provide: ActivatedRoute,
 				useValue: {
@@ -249,7 +254,13 @@ function setup(options: Options = {}) {
 	TestBed.overrideComponent(EntryForm, { set: { imports: [], template: '' } });
 	const fixture = TestBed.createComponent(EntryForm);
 	fixture.detectChanges();
-	return { page: fixture.componentInstance, fixture, gateway, modals, instance, router, notifier, queries };
+	// The page is not drawn here, so its two boxes can't fill in today for a new entry.
+	const page = fixture.componentInstance;
+	if (page.isNew) {
+		page.billDate.set(istDay(new Date()));
+		page.goodsReceivedOn.set(istDay(new Date()));
+	}
+	return { page, fixture, gateway, modals, instance, router, notifier, queries };
 }
 
 const settle = async () => {

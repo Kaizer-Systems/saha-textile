@@ -95,13 +95,13 @@
 			<span class="theme-color required-dot ms-2">*</span>
 		</label>
 		<div class="col-sm-9">
-			<input
-				class="form-control"
-				id="payment_paid_on"
-				type="date"
-				[max]="today"
-				[ngModel]="paidOn()"
-				(ngModelChange)="paidOn.set($event)"
+			<app-date-box
+				boxId="payment_paid_on"
+				[field]="paidOnField()"
+				[record]="bill()?.id"
+				[required]="true"
+				[filled]="true"
+				[(value)]="paidOn"
 			/>
 		</div>
 	</div>

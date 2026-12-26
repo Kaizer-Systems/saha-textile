@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { CUSTOM_ELEMENTS_SCHEMA, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
@@ -5,6 +7,7 @@ import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -12,6 +15,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -77,6 +81,7 @@ function popup(bills: readonly PayableBill[], billId: string | null = null) {
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			{ provide: NgbActiveModal, useValue: { close, dismiss: vi.fn() } },
 			{ provide: NgbModal, useValue: { open: vi.fn() } },
 			{ provide: SelfInvoicesGateway, useValue: { payPurchaseEntry } },
@@ -215,6 +220,7 @@ describe('the payee and the bill before GST, handed to the pop-up (B2)', () => {
 		TestBed.configureTestingModule({
 			imports: [EntryView, TranslocoTestingModule.forRoot({ langs: { en: {} } })],
 			providers: [
+				dayRules(istDay(new Date())).provider,
 				provideTanStackQuery(new QueryClient()),
 				{ provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ id: 'pe_31' }) } } },
 				{ provide: Router, useValue: { navigate: vi.fn() } },

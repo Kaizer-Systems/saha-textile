@@ -144,7 +144,7 @@
 				type="button"
 				class="btn btn-theme"
 				id="bank_review_save"
-				[disabled]="busy() || !matches() || !lines().length"
+				[disabled]="busy() || !matches() || !lines().length || lineDay()?.invalid()"
 				(click)="save()"
 			>
 				{{ 'bank_review_save' | transloco }}
@@ -236,12 +236,13 @@
 				>
 					@if (editing() === i) {
 					<td>
-						<input
-							class="form-control form-control-sm"
-							type="date"
-							[attr.aria-label]="'date' | transloco"
-							[ngModel]="line.date"
-							(ngModelChange)="setCell(i, 'date', $event)"
+						<app-date-box
+							field="bankStatement.lineDate"
+							[record]="id()"
+							[label]="'date' | transloco"
+							[required]="true"
+							[value]="line.date"
+							(valueChange)="setCell(i, 'date', $event)"
 						/>
 					</td>
 					<td>

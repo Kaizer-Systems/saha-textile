@@ -75,8 +75,10 @@ import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { payingChart } from '../cash/cash-books';
 import { codedRefusal } from '../common/coded-refusal';
 import { yearStartMonthOf } from '../common/company-year';
+import { BooksViewDays } from '../date-rules/books-view-days';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
+import { inUseFacts, soldFacts } from '../date-rules/records-books';
 import { AssetSales } from '../gst/asset-sales';
 import { gstLaw } from '../gst/gst-law-entries';
 import { GstLocations } from '../gst/gst-locations';
@@ -185,6 +187,8 @@ export class AssetsService {
 		@Inject(AssetSales) private readonly numbers: Pick<AssetSales, 'numberProblem'> | null = null,
 		/** The date rules: equipment is first used, and a month is depreciated, not after today. */
 		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
+		/** A day only looked at: not after today, nor before the books and their oldest entry. */
+		@Inject(BooksViewDays) private readonly viewed: Pick<BooksViewDays, 'check'> | null = null,
 	) {}
 
 	/** The day the company's books start (Settings › Company), when set. */
@@ -285,6 +289,7 @@ export class AssetsService {
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 	): Promise<AssetLedgerTie> {
+		if (on) await this.viewed?.check(on, 'on', now);
 		const day = on ?? istDay(now);
 		const [chart, assets, booksStartOn] = await Promise.all([
 			this.ledger.chart(),
@@ -660,15 +665,22 @@ export class AssetsService {
 	}
 
 	/** Everything a disposal will post, or why it can't: nothing is written here. */
-	private async disposalPlan(current: FixedAsset, write: AssetDisposal, now: Date): Promise<DisposalPlan> {
+	private async disposalPlan(
+		current: FixedAsset,
+		write: AssetDisposal,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+	): Promise<DisposalPlan> {
 		if (current.status === 'cancelled') throw refuse('fixed_asset_cancelled');
 		// An asset marked disposed while a disposal posted nothing has no entry yet; it is posted now.
 		if (current.disposal) throw refuse('fixed_asset_disposed');
-		if (write.on < current.putToUseOn) throw refuse('fixed_asset_disposed_before_use');
-		if (write.on > istDay(now)) throw refuse('asset_disposal_in_future');
+		await checkDay(this.dates, 'assetDisposal.on', write.on, principal, {
+			now,
+			record: inUseFacts(current),
+			path: 'on',
+		});
 		if (lacksResidual(current)) throw refuse('asset_wdv_needs_residual', { tag: current.tag });
 		const booksStartOn = await this.booksStart();
-		if (booksStartOn && write.on < booksStartOn) throw refuse('asset_disposal_before_books');
 		if (lacksEarlier(current, booksStartOn))
 			throw refuse('asset_earlier_depreciation_needed', { tag: current.tag });
 		const { yearStart, firstMonth } = await this.terms();
@@ -707,8 +719,13 @@ export class AssetsService {
 	}
 
 	/** What a disposal comes to before it is posted: depreciation to the day, book value, GST, profit or loss. */
-	async disposalPreview(id: string, write: AssetDisposal, now = new Date()): Promise<AssetDisposalFigures> {
-		return (await this.disposalPlan(await this.get(id), write, now)).figures;
+	async disposalPreview(
+		id: string,
+		write: AssetDisposal,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<AssetDisposalFigures> {
+		return (await this.disposalPlan(await this.get(id), write, principal, now)).figures;
 	}
 
 	/** A write two people sent at once: the voucher's key or the asset's version lets one through. */
@@ -736,7 +753,7 @@ export class AssetsService {
 		now = new Date(),
 	): Promise<FixedAsset> {
 		const current = await this.get(id);
-		const plan = await this.disposalPlan(current, write, now);
+		const plan = await this.disposalPlan(current, write, principal, now);
 		const by = principal?.userId ?? null;
 		const run = current.disposalRuns + 1;
 		const accumulatedLedgerId = await this.ledgerUnderFixedAssets(ACCUMULATED_DEPRECIATION, by);
@@ -984,8 +1001,11 @@ export class AssetsService {
 			!current.disposedOn
 		)
 			throw refuse('asset_note_no_sale');
-		if (write.on < current.disposedOn) throw refuse('asset_note_before_sale');
-		if (write.on > istDay(now)) throw refuse('asset_disposal_in_future');
+		await checkDay(this.dates, 'assetSaleNote.on', write.on, principal, {
+			now,
+			record: soldFacts(current.disposedOn),
+			path: 'on',
+		});
 		const lastDay = await this.noteDeadline(current.disposedOn, entry.gstRegistrationId);
 		if (lastDay && (write.bookOn ?? write.on) > lastDay) throw refuse('asset_note_too_late', { date: lastDay });
 		await this.numberStands(entry.gstRegistrationId, 'creditNote', write.number, write.on);
@@ -1057,8 +1077,11 @@ export class AssetsService {
 		const current = await this.get(id);
 		if (current.status === 'cancelled') throw refuse('fixed_asset_cancelled');
 		if (current.status === 'disposed') throw refuse('fixed_asset_disposed');
-		if (write.on < current.putToUseOn) throw refuse('asset_correction_before_use');
-		if (write.on > istDay(now)) throw refuse('asset_disposal_in_future');
+		await checkDay(this.dates, 'assetCorrection.on', write.on, principal, {
+			now,
+			record: inUseFacts(current),
+			path: 'on',
+		});
 		// Depreciation of the earlier books is part of their closed years: nothing here can take it back.
 		if (current.depreciationBeforeBooksINR) throw refuse('asset_correction_before_books');
 		if (lacksEarlier(current, await this.booksStart()))

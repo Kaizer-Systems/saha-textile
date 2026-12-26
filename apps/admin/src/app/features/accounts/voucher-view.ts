@@ -1,10 +1,9 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -18,6 +17,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { HistoryList } from './history-list';
 import { rupees } from './ledger-helpers';
@@ -132,7 +132,16 @@ export function documentLink(source: { type: string; id: string } | null): strin
  */
 @Component({
 	selector: 'app-voucher-view',
-	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, FormsModule, RouterLink, AdminDatePipe, HistoryList],
+	imports: [
+		AdminDatePipe,
+		DateBox,
+		FormsModule,
+		HistoryList,
+		PageWrapper,
+		RouterLink,
+		TranslocoModule,
+		WholeNumbersPipe,
+	],
 	templateUrl: './voucher-view.html',
 })
 export class VoucherViewPage {
@@ -149,7 +158,8 @@ export class VoucherViewPage {
 	/** The API turns an entry round for an Administrator only, so Reverse shows to nobody else. */
 	readonly canReverse = computed(() => this.canPost() && this.auth.administrator());
 	readonly reversing = signal(false);
-	readonly reverseDate = signal(todayInIndia());
+	readonly reverseDate = signal('');
+	readonly reverseBox = viewChild(DateBox);
 	readonly reason = signal('');
 	readonly busy = signal(false);
 	private readonly key = `rev-${crypto.randomUUID()}`;
@@ -209,9 +219,9 @@ export class VoucherViewPage {
 		return shortDate(date);
 	}
 
-	/** Opens the reversal: on the books' eve for an entry older than the books, today for any other. */
+	/** Opens the reversal: on the books' eve for an entry older than the books; the box fills in today for any other. */
 	startReversal(): void {
-		this.reverseDate.set(this.eve() ?? todayInIndia());
+		this.reverseDate.set(this.eve() ?? '');
 		this.reversing.set(true);
 	}
 

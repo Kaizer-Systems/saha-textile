@@ -69,13 +69,9 @@ describe('asking to reopen a year', () => {
 });
 
 describe('marking a year finalised', () => {
-	it('is done once, on a closed year, on a day after its last one that has come', () => {
-		const mark = { standing: 'closed' as const, on: '2027-09-20', yearEnd: '2027-03-31', today: '2027-09-20' };
-		expect(finaliseRefusal(mark)).toBeNull();
-		expect(finaliseRefusal({ ...mark, standing: 'open' })).toBe('year_not_closed');
-		expect(finaliseRefusal({ ...mark, standing: 'finalised' })).toBe('year_finalised');
-		expect(finaliseRefusal({ ...mark, on: '2027-09-21' })).toBe('finalised_day_in_future');
-		expect(finaliseRefusal({ ...mark, on: '2027-03-31' })).toBe('finalised_day_inside_year');
-		expect(finaliseRefusal({ ...mark, on: '2027-04-01' })).toBeNull();
+	it('is done once, on a closed year; its day is judged by the date rules', () => {
+		expect(finaliseRefusal({ standing: 'closed' })).toBeNull();
+		expect(finaliseRefusal({ standing: 'open' })).toBe('year_not_closed');
+		expect(finaliseRefusal({ standing: 'finalised' })).toBe('year_finalised');
 	});
 });

@@ -1,4 +1,4 @@
-import type { DateBounds, DateFieldId, MONEY_DATE_FIELDS, PeriodLock } from '@saha-textile/contracts';
+import type { DateBounds, DateEvent, DateFieldId, MONEY_DATE_FIELDS, PeriodLock } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -6,8 +6,10 @@ import {
 	atGrain,
 	beside,
 	DATE_FIELDS,
+	DATE_MEANING_RULES,
 	type DateFacts,
 	type DateField,
+	type DateRecordFacts,
 	dateBounds,
 	dateFieldOf,
 	dateProblem,
@@ -972,17 +974,151 @@ describe('payroll’s money', () => {
 });
 
 describe('fields, names and settings', () => {
-	it('every field has a last day today: only an e-way bill’s own end, a loan’s and a law’s own hours are dated without one', () => {
+	it('what happened ends today and what is planned a year ahead; only what is listed here has no last day', () => {
+		const noLast: DateFieldId[] = [];
 		for (const id of Object.keys(DATE_FIELDS) as DateFieldId[]) {
-			const { meaning, ceiling } = dateFieldOf(id);
+			const { meaning, ceiling = DATE_MEANING_RULES[meaning].ceiling } = dateFieldOf(id);
+			const last = dateBounds(DATE_FIELDS[id], facts()).last?.on.slice(0, 4);
 			// A plan ends with the horizon, and so do a joining, a leaving and a pay change, which may lie ahead.
-			const ahead = ceiling === 'horizon' || (meaning === 'plan' && ceiling !== null);
-			const open = ceiling === null || meaning === 'validity' || meaning === 'ruledata';
-			expect([id, dateBounds(DATE_FIELDS[id], facts()).last?.on.slice(0, 4)]).toEqual([
-				id,
-				ahead ? '2027' : open ? undefined : '2026',
-			]);
+			if (last) expect([id, last]).toEqual([id, ceiling === 'horizon' ? '2027' : '2026']);
+			else noLast.push(id);
 		}
+		// Until when something holds, a day agreed with the other side, the books' own first day, a portal paper's own
+		// end, and the law's days and hours.
+		expect(noLast.sort()).toEqual([
+			'assetFirstMonth.from',
+			'bankAccount.maturesOn',
+			'booksImport.startOn',
+			'businessAgreement.validUntil',
+			'eWayBill.extendedUntil',
+			'eWayBill.partBValidUntil',
+			'eWayBill.validUntil',
+			'edocs.eInvoiceEnabledFrom',
+			'partyOpening.dueOn',
+			'ruleData.duePeriod',
+			'ruleData.from',
+			'ruleData.to',
+			'ruleData.validFrom',
+			'smsHours.from',
+			'smsHours.to',
+			'smsHours.tryDay',
+			'transfer.ewayBillValidUntil',
+		]);
+	});
+
+	/** Refused on 8 May 2026 in the words of `code`, with the books begun on 1 April 2025. */
+	const refusal = (id: DateFieldId, value: string, record: DateRecordFacts = {}, over: Partial<DateFacts> = {}) => {
+		const problem = dateProblem(value, dateBounds(DATE_FIELDS[id], facts(over), record));
+		return problem && [problem.why, dateRefusalCode(id, problem.why)];
+	};
+	const after = (event: DateEvent, on: string): DateRecordFacts => ({ follows: [{ event, on }] });
+
+	it('the books: each day a screen or a route takes is refused after today, under the name it already had', () => {
+		const ahead: [DateFieldId, string][] = [
+			['purchase.goodsReceivedOn', 'received_in_future'],
+			['purchaseReturn.settledOn', 'settled_in_future'],
+			['purchaseReturn.noteDate', 'note_date_in_future'],
+			['selfInvoice.receivedOn', 'received_in_future'],
+			['selfInvoicePayment.paidOn', 'paid_in_future'],
+			['expenseBillPayment.paidOn', 'paid_in_future'],
+			['expenseBillSetOff.date', 'paid_in_future'],
+			['expenseBillNote.date', 'paid_in_future'],
+			['supplierPrepaidUse.date', 'paid_in_future'],
+			['advanceUse.date', 'paid_in_future'],
+			['businessSetOff.on', 'setoff_on_after_today'],
+			['businessReceipt.returnedOn', 'bounce_in_future'],
+			['businessAgreement.signedOn', 'date_after_today'],
+			['partyOpening.billDate', 'date_after_today'],
+			['partyOpening.date', 'date_after_today'],
+			['gstFiling.filedOn', 'gst_filed_in_future'],
+			['yearClose.finalisedOn', 'finalised_day_in_future'],
+			['govCorrection.orderDate', 'gc_order_in_future'],
+			['govCorrection.appealOn', 'gc_appeal_in_future'],
+			['govCorrection.paidOn', 'gc_paid_in_future'],
+			['govCorrection.decidedOn', 'gc_decided_in_future'],
+			['assetDisposal.on', 'asset_disposal_in_future'],
+			['assetSaleNote.on', 'asset_disposal_in_future'],
+			['assetCorrection.on', 'asset_disposal_in_future'],
+			['booksView.asAt', 'date_after_today'],
+			['stockReport.asOn', 'report_day_in_future'],
+		];
+		for (const [id, code] of ahead) {
+			expect(refusal(id, '2026-05-08'), id).toBeNull();
+			for (const day of ['2026-05-09', '2027-05-08']) expect(refusal(id, day), id).toEqual(['after_today', code]);
+		}
+	});
+
+	it('the books: what comes first in a paper’s own life comes first here, on the same day at the earliest', () => {
+		const order: [DateFieldId, DateEvent, string][] = [
+			['voucher.reverseOn', 'after_voucher', 'voucher_problem:reverse_on_before_date'],
+			['purchaseReturn.settledOn', 'sent_back', 'settled_before_sent'],
+			['purchaseReturn.noteDate', 'bill', 'date_before_event'],
+			['selfInvoicePayment.paidOn', 'supplied', 'paid_before_received'],
+			['expenseBillPayment.paidOn', 'bill', 'expense_bill_paid_before_bill'],
+			['expenseBillNote.date', 'bill', 'expense_bill_note_before_bill'],
+			['advanceUse.date', 'advance', 'advance_before_bill'],
+			['partyOpening.dueOn', 'bill', 'opening_due_before_bill'],
+			['businessReceipt.returnedOn', 'received', 'bounce_before_receipt'],
+			['gstFiling.filedOn', 'period_over', 'gst_filed_before_period_end'],
+			['yearClose.finalisedOn', 'period_over', 'finalised_day_inside_year'],
+			['govCorrection.orderDate', 'period_over', 'date_before_event'],
+			['govCorrection.appealOn', 'assessed', 'gc_appeal_before_order'],
+			['govCorrection.paidOn', 'decided', 'date_before_event'],
+			['govCorrection.decidedOn', 'appealed', 'gc_decided_before_appeal'],
+			['assetDisposal.on', 'put_to_use', 'fixed_asset_disposed_before_use'],
+			['assetSaleNote.on', 'sold', 'asset_note_before_sale'],
+			['assetCorrection.on', 'put_to_use', 'asset_correction_before_use'],
+		];
+		for (const [id, event, code] of order) {
+			const record = after(event, '2026-05-06');
+			expect(refusal(id, '2026-05-06', record), id).toBeNull();
+			expect(refusal(id, '2026-05-05', record), id).toEqual(['before_event', code]);
+		}
+	});
+
+	it('the books: a true day from before them is taken where their own opening balances already hold it', () => {
+		for (const id of [
+			'purchaseReturn.noteDate',
+			'expenseBillNote.date',
+			'businessReceipt.returnedOn',
+			'businessAgreement.signedOn',
+			'partyOpening.date',
+			'partyOpening.dueOn',
+			'gstFiling.filedOn',
+			'govCorrection.orderDate',
+			'govCorrection.appealOn',
+			'stockReport.asOn',
+		] as const)
+			expect(refusal(id, '2025-03-31'), id).toBeNull();
+		// The 2B of March 2025 lists a bill whose goods came in April.
+		for (const id of ['gstOpening.lastPeriod', 'gstr2b.month', 'govCorrection.month', 'stockReport.month'] as const)
+			expect(refusal(id, '2025-03'), id).toBeNull();
+		expect(refusal('assetDisposal.on', '2025-03-31')).toEqual(['before_books', 'asset_disposal_before_books']);
+	});
+
+	it('the books: a shut month moves an entry on, but refuses one that must carry its own day', () => {
+		const locks = (['bank', 'purchases', 'journal'] as const).map((part) => lock('2026-04', 'locked', { part }));
+		expect(refusal('assetDisposal.on', '2026-04-30', {}, { locks })).toBeNull();
+		expect(refusal('purchaseReturn.noteDate', '2026-04-30', {}, { locks })).toBeNull();
+		for (const id of ['advanceUse.date', 'govCorrection.paidOn'] as const)
+			expect(refusal(id, '2026-04-30', {}, { locks })?.[0], id).toBe('month_locked');
+	});
+
+	it('the books: a provider bills a month from its last day on, and a supply is for a month up to its own', () => {
+		expect(refusal('feeInvoice.month', '2026-05')).toEqual(['not_ended', 'date_not_ended']);
+		expect(refusal('feeInvoice.month', '2026-05', {}, { now: '2026-05-31T04:30:00.000Z' })).toBeNull();
+		const supplied: DateRecordFacts = { precedes: [{ event: 'supplied', on: '2026-04-20' }] };
+		expect(refusal('selfInvoice.forMonth', '2026-04', supplied)).toBeNull();
+		expect(refusal('selfInvoice.forMonth', '2026-05', supplied)?.[0]).toBe('after_event');
+	});
+
+	it('the books: a policy starts from today on, an order comes from today on, and a balance is looked at from the eve', () => {
+		expect(refusal('assetFirstMonth.from', '2026-05-08')).toBeNull();
+		expect(refusal('assetFirstMonth.from', '2026-05-07')).toEqual(['before_now', 'asset_first_month_past']);
+		expect(refusal('purchaseOrder.expectedBy', '2026-05-07')).toEqual(['before_now', 'expected_in_past']);
+		expect(refusal('booksView.asAt', '2025-03-31')).toBeNull();
+		expect(refusal('booksView.asAt', '2025-03-30')?.[0]).toBe('before_books');
+		expect(refusal('booksView.asAt', '2024-12-31', { oldestOn: '2024-12-31' })).toBeNull();
 	});
 
 	it('the books: a payment, a transfer or a supplier’s bill a day ahead is refused, a year ahead too', () => {

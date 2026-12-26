@@ -1,10 +1,10 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChildren } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { bankInvoiceOf, bankOfFeeInvoice } from '@saha-textile/contracts/values';
-import { todayInIndia } from '@saha-textile/core-domain/days';
+import { monthEnd } from '@saha-textile/core-domain/days';
 import { firstValueFrom } from 'rxjs';
 
 import { refusalWords } from '@core/accounts/books-refusal';
@@ -18,6 +18,7 @@ import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import type {
 	FeeChargeHow,
@@ -26,6 +27,7 @@ import type {
 	PaymentMethodRowView,
 	SupplierListRow,
 } from '@saha-textile/contracts';
+import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
 /** One line as typed: amounts stay text until read. */
 export interface FeeLineForm {
@@ -61,7 +63,7 @@ export function feeProviders(rows: readonly PaymentMethodRowView[]): PaymentMeth
  */
 @Component({
 	selector: 'app-fee-invoice-popup',
-	imports: [NumberDirective, FormsModule, TranslocoModule],
+	imports: [DateBox, NumberDirective, FormsModule, TranslocoModule],
 	templateUrl: './fee-invoice-popup.html',
 })
 export class FeeInvoicePopup {
@@ -73,9 +75,6 @@ export class FeeInvoicePopup {
 	private readonly transloco = inject(TranslocoService);
 
 	readonly hows: readonly FeeChargeHow[] = ['keptFromPayouts', 'debitedFromBank', 'toBePaid'];
-	get today(): string {
-		return todayInIndia();
-	}
 	readonly providers = signal<PaymentMethodRowView[]>([]);
 	readonly banks = signal<Ledger[]>([]);
 	readonly methodRowId = signal('');
@@ -84,9 +83,14 @@ export class FeeInvoicePopup {
 	readonly bankInvoiceOf = bankInvoiceOf;
 	readonly suppliers = signal<SupplierListRow[]>([]);
 	readonly supplierId = signal('');
-	readonly month = signal(this.today.slice(0, 7));
+	readonly month = signal('');
 	readonly number = signal('');
-	readonly date = signal(this.today);
+	readonly date = signal('');
+	private readonly dayBoxes = viewChildren(DateBox);
+	/** An invoice for a month is dated on that month's last day or after it. */
+	readonly billed = computed((): DateThing[] => [
+		{ event: 'billed_month', on: this.month() ? monthEnd(this.month()) : null },
+	]);
 	readonly lines = signal<FeeLineForm[]>([blankLine()]);
 	readonly booked = signal<FeeInvoiceBooked | null>(null);
 	/** What could not be read is said where it is missing: an empty list or no figure would say something else. */
@@ -178,6 +182,7 @@ export class FeeInvoicePopup {
 			!!this.month() &&
 			!!this.number().trim() &&
 			!!this.date() &&
+			!this.dayBoxes().some((box) => box.invalid()) &&
 			this.lines().every(
 				(line) =>
 					!!line.what.trim() &&

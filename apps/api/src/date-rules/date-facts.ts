@@ -19,7 +19,7 @@ import {
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { yearStartMonthOf } from '../common/company-year';
-import { CompanyService } from '../company/company.service';
+import { BooksStartReader } from '../company/books-start';
 import {
 	COMPANY_REPOSITORY,
 	DATE_RULES_REPOSITORY,
@@ -41,7 +41,7 @@ export class DateFactsReader {
 	constructor(
 		@Inject(DATE_RULES_REPOSITORY) private readonly settings: Pick<DateRulesRepository, 'get'>,
 		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'getProfile'>,
-		@Inject(CompanyService) private readonly books: Pick<CompanyService, 'booksStart'>,
+		@Inject(BooksStartReader) private readonly books: Pick<BooksStartReader, 'booksStart'>,
 		@Inject(PERIOD_LOCK_REPOSITORY) private readonly locks: Pick<PeriodLockRepository, 'list'>,
 		@Inject(GST_RETURN_REPOSITORY) private readonly filings: Pick<GstReturnRepository, 'list'>,
 		@Inject(YEAR_CLOSE_REPOSITORY) private readonly years: Pick<YearCloseRepository, 'list'>,

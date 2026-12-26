@@ -498,7 +498,6 @@ export class GstReturnsService {
 		const problem = markFiledProblem({
 			returnType,
 			month,
-			filedOn: today,
 			today,
 			booksStartMonth: profile?.booksStartOn?.slice(0, 7) ?? null,
 			termsOn: (m) => termsOn(registration, `${m}-01`),
@@ -662,7 +661,6 @@ export class GstReturnsService {
 					markFiledProblem({
 						returnType: draft.returnType,
 						month: draft.month,
-						filedOn: today,
 						today,
 						booksStartMonth: profile?.booksStartOn?.slice(0, 7) ?? null,
 						termsOn: (month) => termsOn(registration, `${month}-01`),

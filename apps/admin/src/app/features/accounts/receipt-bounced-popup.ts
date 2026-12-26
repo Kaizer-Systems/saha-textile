@@ -1,17 +1,19 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { todayInIndia } from '@saha-textile/core-domain/days';
 import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 
+import { dateRefusal } from '@core/date-rules/date-refusal';
 import { apiIssueParams, apiIssues } from '@core/purchasing/purchasing-format';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { askBookOn, bookOnOffer } from './book-on';
 import { undoProblemKey } from './document-undo';
 
 import type { ReceiptBounced } from '@saha-textile/contracts';
+import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
 /** What "Cheque bounced" sends: the bank's return day, why, the day accepted when that month is shut, and a charge. */
 export type ReceiptBouncedInput = Pick<ReceiptBounced, 'returnedOn' | 'reason'> & {
@@ -37,7 +39,7 @@ export interface BouncedAsk {
  */
 @Component({
 	selector: 'app-receipt-bounced-popup',
-	imports: [TranslocoModule, Select2, NumberDirective],
+	imports: [TranslocoModule, Select2, DateBox, NumberDirective],
 	template: `
 		@if (ask(); as asking) {
 			<div class="modal-header">
@@ -62,14 +64,13 @@ export interface BouncedAsk {
 						<span class="theme-color required-dot ms-2">*</span>
 					</label>
 					<div class="col-sm-9">
-						<input
-							class="form-control"
-							id="bounced_on"
-							type="date"
-							[min]="asking.receivedOn"
-							[max]="today"
-							[value]="returnedOn()"
-							(input)="returnedOn.set($any($event.target).value)"
+						<app-date-box
+							boxId="bounced_on"
+							field="businessReceipt.returnedOn"
+							[follows]="received()"
+							[required]="true"
+							[filled]="true"
+							[(value)]="returnedOn"
 						/>
 						<p class="help-text">{{ 'bounced_returned_on_help' | transloco }}</p>
 					</div>
@@ -189,11 +190,11 @@ export class ReceiptBouncedPopup {
 	private readonly transloco = inject(TranslocoService);
 
 	readonly ask = signal<BouncedAsk | null>(null);
-	/** Today in India: a cheque is never returned after it. */
-	get today(): string {
-		return todayInIndia();
-	}
-	readonly returnedOn = signal(this.today);
+	/** The day the bank returned it; the box fills in today. */
+	readonly returnedOn = signal('');
+	/** It comes back on or after the day it was received. */
+	readonly received = computed((): DateThing[] => [{ event: 'received', on: this.ask()?.receivedOn ?? null }]);
+	private readonly returnedBox = viewChild(DateBox);
 	readonly reason = signal('');
 	readonly charging = signal(false);
 	readonly charge = signal('');
@@ -219,9 +220,7 @@ export class ReceiptBouncedPopup {
 	}
 
 	canConfirm(): boolean {
-		const ask = this.ask();
-		const day = this.returnedOn();
-		const dayFits = !!ask && !!day && day >= ask.receivedOn && day <= this.today;
+		const dayFits = !!this.ask() && !!this.returnedOn() && !this.returnedBox()?.invalid();
 		const chargeFits = !this.charging() || !!this.chargeOf();
 		return dayFits && chargeFits && this.reason().trim().length >= 3 && !this.busy();
 	}
@@ -243,7 +242,9 @@ export class ReceiptBouncedPopup {
 				this.modal.close((await send(day)) ?? true);
 			} catch (error) {
 				const key = undoProblemKey(apiIssues(error)[0]?.code ?? 'failed');
-				const words = this.transloco.translate(key, apiIssueParams(error));
+				const words =
+					dateRefusal(error, (word, params) => this.transloco.translate(word, params)) ??
+					this.transloco.translate(key, apiIssueParams(error));
 				this.error.set(words === key ? this.transloco.translate('undo_problem_failed') : words);
 			}
 		} finally {

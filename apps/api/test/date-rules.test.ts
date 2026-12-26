@@ -1,7 +1,7 @@
 import { ForbiddenException, HttpException, NotFoundException } from '@nestjs/common';
 import {
+	AGREEMENT_DATE_FIELDS,
 	BOOKS_DATE_FIELDS,
-	type CashSheet,
 	type DateBoundsQuery,
 	type DateFieldId,
 	DateRulesSettings,
@@ -14,7 +14,14 @@ import {
 	type PeriodLock,
 	type Shipment,
 } from '@saha-textile/contracts';
-import { DATE_FIELDS, type DateField, type DateProblem, EVERY_PLACE, type PlaceReach } from '@saha-textile/core-domain';
+import {
+	DATE_FIELDS,
+	type DateField,
+	type DateProblem,
+	EVERY_PLACE,
+	type PlaceReach,
+	type PostedDays,
+} from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AuthenticatedPrincipal } from '../src/auth/session.guard';
@@ -26,8 +33,31 @@ import { DateRulesController } from '../src/date-rules/date-rules.controller';
 import { DateRulesService } from '../src/date-rules/date-rules.service';
 import { stamped } from '../src/date-rules/date-stamp';
 import { AttendanceDateRecords } from '../src/date-rules/records-attendance';
-import { BooksDateRecords } from '../src/date-rules/records-books';
-import { BusinessDateRecords } from '../src/date-rules/records-business';
+import { BooksViewDays } from '../src/date-rules/books-view-days';
+import {
+	advanceUseFacts,
+	appealFacts,
+	beforeReturnFacts,
+	billPaidFacts,
+	BooksDateRecords,
+	decidedFacts,
+	demandPaidFacts,
+	entryOwedFacts,
+	inUseFacts,
+	openingFacts,
+	orderedFacts,
+	periodOverFacts,
+	prepaidUseFacts,
+	receivedFacts,
+	reverseOnFacts,
+	sentBackFacts,
+	setOffFacts,
+	signedFacts,
+	soldFacts,
+	suppliedMonthFacts,
+	supplierNoteFacts,
+} from '../src/date-rules/records-books';
+import { agreementEnd, BusinessDateRecords } from '../src/date-rules/records-business';
 import { GiftCardDateRecords } from '../src/date-rules/records-gift-cards';
 import { MoneyDateRecords } from '../src/date-rules/records-money';
 import { OrderPaperDateRecords } from '../src/date-rules/records-order-papers';
@@ -99,6 +129,20 @@ const EWAY_BILLS: Record<string, object> = {
 	edoc_1: { id: 'edoc_1', generatedAt: '2026-05-06T11:01:00.000Z', validUntil: '2026-05-08T18:29:00.000Z' },
 	edoc_new: { id: 'edoc_new', generatedAt: null, validUntil: null },
 };
+/** What the books' records say, by id: each reader takes the days it asks for. */
+const BOOKS_PAPERS: Record<string, object> = {
+	cs_1: { date: '2026-05-05' },
+	eb_1: { billDate: '2026-05-02' },
+	si_1: { receivedOn: '2026-05-03' },
+	// Sent back at half past midnight in India, still the day before in London.
+	pr_1: { purchaseEntryId: 'pe_1', sentAt: '2026-05-05T19:00:00.000Z' },
+	pr_draft: { purchaseEntryId: 'pe_gone', sentAt: null },
+	pe_1: { billDate: '2026-04-28', goodsReceivedOn: '2026-05-01' },
+	open_1: { date: '2025-02-14' },
+};
+/** A store that finds one record by its id, by whatever name its method goes. */
+const kept = <M extends string>(method: M, papers: Record<string, object>) =>
+	({ [method]: async (id: string) => papers[id] ?? null }) as Record<M, (id: string) => Promise<never>>;
 const person = (...permissions: string[]): AuthenticatedPrincipal =>
 	({ userId: 'usr_1', sessionId: 's', audience: 'admin', role: 'staff', permissions }) as AuthenticatedPrincipal;
 const everywhere: PlaceReach = { see: EVERY_PLACE, act: EVERY_PLACE };
@@ -158,6 +202,7 @@ function setup(
 		names?: Record<string, string>;
 		payments?: object[];
 		invoices?: object[];
+		posted?: string[];
 	} = {},
 ) {
 	const reads: string[] = [];
@@ -197,8 +242,17 @@ function setup(
 			{ forDocument: async (id) => (SET_OFFS[id] ?? []) as never },
 		),
 		new BooksDateRecords(
-			{ getVoucher: async (id) => (VOUCHER_DAYS[id] ? ({ date: VOUCHER_DAYS[id] } as JournalVoucher) : null) },
-			{ sheet: async (id) => (id === 'cs_1' ? ({ date: '2026-05-05' } as CashSheet) : null) },
+			{
+				getVoucher: async (id) => (VOUCHER_DAYS[id] ? ({ date: VOUCHER_DAYS[id] } as JournalVoucher) : null),
+				postedDays: async () => (over.posted ?? []).map((first) => ({ first }) as PostedDays),
+			},
+			kept('sheet', BOOKS_PAPERS),
+			kept('get', BOOKS_PAPERS),
+			kept('get', BOOKS_PAPERS),
+			kept('findById', BOOKS_PAPERS),
+			// A purchase entry and a bill of before the books come from two stores, whichever an advance goes on.
+			kept('findById', { pe_1: BOOKS_PAPERS['pe_1'] as object }),
+			kept('get', BOOKS_PAPERS),
 		),
 		new BusinessDateRecords(),
 		new PayrollDateRecords(
@@ -598,24 +652,103 @@ describe('the days of the books, as their calendars ask for them', () => {
 	const bookkeeper = person(
 		'accounts.post',
 		'accounts.edit',
-		'purchase.create',
-		'purchase.payment',
+		'accounts.lock',
+		'accounts.index',
+		'accounts_template.edit',
+		'business.settle',
 		'cash.count',
 		'cash.manage',
+		'company.edit',
 		'expense_claim.create',
+		'order.payment',
+		'purchase.create',
+		'purchase.payment',
+		'purchase_order.create',
+		'purchase_return.settle',
+		'stock_report.index',
 	);
-	const ask = (query: DateBoundsQuery, who = bookkeeper) => setup().service.bounds(query, who, everywhere, NOW);
+	const ask = (query: DateBoundsQuery, who = bookkeeper, over: Parameters<typeof setup>[0] = {}) =>
+		setup(over).service.bounds(query, who, everywhere, NOW);
+	/** The record of a field whose limits lie in it. */
+	const RECORDS: Partial<Record<DateFieldId, string>> = {
+		'voucherReversal.date': 'jv_1',
+		'cashSheet.depositDate': 'cs_1',
+		'purchaseReturn.settledOn': 'pr_1',
+		'purchaseReturn.noteDate': 'pr_1',
+		'selfInvoicePayment.paidOn': 'si_1',
+		'expenseBillPayment.paidOn': 'eb_1',
+		'expenseBillSetOff.date': 'eb_1',
+		'expenseBillNote.date': 'eb_1',
+		'advanceUse.date': 'pe_1',
+	};
 
-	it('none of them takes a day after today, but the day a loan falls due', async () => {
+	it('nothing that happened, no paper and no look at the books takes a day after today', async () => {
+		// The law's own days, a day agreed with somebody else, and the day the books start.
+		const open = [
+			'bankAccount.maturesOn',
+			'partyOpening.dueOn',
+			'assetFirstMonth.from',
+			'booksImport.startOn',
+			'ruleData.validFrom',
+			'ruleData.from',
+			'ruleData.to',
+			'ruleData.duePeriod',
+		];
+		// Plans, up to the twelve months the shop looks ahead.
+		const plans = ['voucher.reverseOn', 'purchaseOrder.expectedBy', 'recurring.startOn', 'recurring.endOn'];
+		// A month that has to be over first: on 8 May that is April.
+		const over = [
+			'feeInvoice.month',
+			'gstOpening.lastPeriod',
+			'gstr2b.month',
+			'govCorrection.month',
+			'depreciation.month',
+		];
+		const running = ['selfInvoice.forMonth', 'feeInvoiceList.month', 'stockReport.month'];
 		for (const field of BOOKS_DATE_FIELDS) {
-			const record = { 'voucherReversal.date': 'jv_1', 'cashSheet.depositDate': 'cs_1' }[field as string];
-			const { last } = await ask({ field, ...(record ? { record } : {}) });
-			if (field === 'bankAccount.maturesOn') expect(last, field).toBeNull();
-			// A month's entry is dated its last day, so May's opens on the 31st.
-			else if (field === 'depreciation.month')
-				expect(last, field).toMatchObject({ on: '2026-04', why: 'not_ended' });
+			const { last } = await ask({ field, record: RECORDS[field] });
+			if (open.includes(field)) expect(last, field).toBeNull();
+			else if (plans.includes(field)) expect(last, field).toEqual({ on: '2027-05-08', why: 'beyond_horizon' });
+			else if (over.includes(field)) expect(last, field).toMatchObject({ on: '2026-04', why: 'not_ended' });
+			else if (running.includes(field)) expect(last, field).toEqual({ on: '2026-05', why: 'after_today' });
 			else expect(last, field).toEqual({ on: '2026-05-08', why: 'after_today' });
 		}
+	});
+
+	it('a payment, a settlement and a note follow the paper they are for', async () => {
+		const first = async (field: DateFieldId, record = RECORDS[field]) => (await ask({ field, record })).first;
+		const after = (event: string, on: string) => ({ on, why: 'before_event', event });
+		expect(await first('expenseBillPayment.paidOn')).toEqual(after('bill', '2026-05-02'));
+		expect(await first('expenseBillSetOff.date')).toEqual(after('bill', '2026-05-02'));
+		expect(await first('expenseBillNote.date')).toEqual(after('bill', '2026-05-02'));
+		expect(await first('selfInvoicePayment.paidOn')).toEqual(after('supplied', '2026-05-03'));
+		// Sent back at 00:30 on the 6th in India.
+		expect(await first('purchaseReturn.settledOn')).toEqual(after('sent_back', '2026-05-06'));
+		expect(await first('purchaseReturn.noteDate')).toEqual(after('bill', '2026-04-28'));
+		// A return not sent yet, whose entry is gone: only the books' own first day is left.
+		expect((await first('purchaseReturn.settledOn', 'pr_draft'))?.why).toBe('before_books');
+		expect(await first('purchaseReturn.noteDate', 'pr_draft')).toBeNull();
+		// An advance goes on a purchase entry once its goods are here, or on an old bill of any day.
+		expect(await first('advanceUse.date')).toEqual(after('supplied', '2026-05-01'));
+		expect((await first('advanceUse.date', 'open_1'))?.why).toBe('before_books');
+	});
+
+	it('balances can be looked at back to the books’ eve, or to the oldest entry that still stands', async () => {
+		const first = async (posted: string[]) =>
+			(await ask({ field: 'booksView.asAt' }, bookkeeper, { posted })).first?.on;
+		expect(await first([])).toBe('2025-03-31');
+		expect(await first(['2026-04-02', '2025-12-01'])).toBe('2025-03-31');
+		expect(await first(['2026-04-02', '2024-11-30'])).toBe('2024-11-30');
+	});
+
+	it('the two days of a written agreement limit each other in its own form', async () => {
+		for (const field of AGREEMENT_DATE_FIELDS) {
+			const { first, last } = await ask({ field });
+			expect(first, field).toBeNull();
+			if (field === 'businessAgreement.signedOn') expect(last).toEqual({ on: '2026-05-08', why: 'after_today' });
+			else expect(last).toBeNull();
+		}
+		expect(agreementEnd('2026-04-01').follows).toEqual([{ event: 'agreementSigned', on: '2026-04-01' }]);
 	});
 
 	it('a reversal goes from its voucher’s day to today, or onto the voucher’s own day ahead', async () => {
@@ -638,7 +771,7 @@ describe('the days of the books, as their calendars ask for them', () => {
 	});
 
 	it('a record that isn’t there, or isn’t named, has no days', async () => {
-		for (const field of ['voucherReversal.date', 'cashSheet.depositDate'] as const)
+		for (const field of Object.keys(RECORDS) as DateFieldId[])
 			for (const query of [{ field, record: 'nothing_1' }, { field }])
 				await expect(ask(query)).rejects.toBeInstanceOf(NotFoundException);
 	});
@@ -831,6 +964,95 @@ describe('the papers of an order, a refund that came back and the counter’s da
 
 	it('the counter’s day goes back to the day before the books', async () => {
 		expect(await first('counterSummary.date', {})).toEqual({ on: '2025-03-31', why: 'before_books' });
+	});
+});
+
+describe('what a step of the books follows, or may not pass', () => {
+	const follows = (event: string, on: string | null) => ({ follows: [{ event, on }] });
+	const precedes = (event: string, on: string | null) => ({ precedes: [{ event, on }] });
+
+	it.each([
+		['an entry that turns itself round, the day after its own', reverseOnFacts('2026-04-30'), 'after_voucher'],
+		['a return filed, the day after its period', periodOverFacts('2026-04-30'), 'period_over'],
+		['an order of the department, the day after the period it is about', orderedFacts('2026-04-30'), 'period_over'],
+	])('%s', (_what, facts, event) => {
+		expect(facts).toEqual(follows(event, '2026-05-01'));
+	});
+
+	it.each([
+		['an asset leaving, the day it was put to use', inUseFacts({ putToUseOn: '2026-04-10' }), 'put_to_use'],
+		['the credit note for a sold asset, the sale', soldFacts('2026-04-10'), 'sold'],
+		['an appeal, the order it is against', appealFacts('2026-04-10'), 'assessed'],
+		['a decision, the appeal', decidedFacts({ appeal: { filedOn: '2026-04-10' } } as never), 'appealed'],
+		['a payment, its bill', billPaidFacts({ billDate: '2026-04-10' }), 'bill'],
+		['a cheque coming back, the day it was received', receivedFacts('2026-04-10'), 'received'],
+		['the use of a recharge, the first bill for one', prepaidUseFacts('2026-04-10'), 'bill'],
+		['the supplier’s credit note, their bill', supplierNoteFacts({ billDate: '2026-04-10' }), 'bill'],
+		// 00:30 in India on the 10th is still the 9th in London.
+		['a settlement, the day the goods went back', sentBackFacts({ sentAt: '2026-04-09T19:00:00Z' }), 'sent_back'],
+	])('%s', (_what, facts, event) => {
+		expect(facts).toEqual(follows(event, '2026-04-10'));
+	});
+
+	it.each([
+		[
+			'the last return filed elsewhere, the first one here',
+			beforeReturnFacts('2026-01'),
+			'before_return',
+			'2025-12',
+		],
+		['the month a self-invoice is for, its supply', suppliedMonthFacts('2026-04-10'), 'supplied', '2026-04-10'],
+		['an opening balance, the books’ first day', openingFacts('2026-04-01'), 'books_eve', '2026-03-31'],
+		['the signing of a one-off agreement, the set-off', signedFacts('2026-04-10'), 'set_off', '2026-04-10'],
+	])('%s', (_what, facts, event, on) => {
+		expect(facts).toEqual(precedes(event, on));
+	});
+
+	it('a demand is paid after the order, and what the decision left after the decision', () => {
+		const paid = (order: string | null, decided: string | null) =>
+			demandPaidFacts({
+				order: order && { date: order },
+				decision: decided && { decidedOn: decided },
+			} as never).follows?.map(({ on }) => on);
+		expect(paid('2026-03-05', '2026-04-10')).toEqual(['2026-03-05', '2026-04-10']);
+		expect(paid(null, null)).toEqual([null, null]);
+		expect(decidedFacts({ appeal: null } as never)).toEqual(follows('appealed', null));
+	});
+
+	it('an advance goes on a bill after both: the bill is owed, and money was paid ahead', () => {
+		const events = (facts: { follows?: readonly object[] }) => facts.follows;
+		expect(events(setOffFacts({ billDate: '2026-04-10' }, '2026-04-02'))).toEqual([
+			{ event: 'bill', on: '2026-04-10' },
+			{ event: 'advance', on: '2026-04-02' },
+		]);
+		const owed = entryOwedFacts({ billDate: '2026-04-10', goodsReceivedOn: '2026-04-12' });
+		expect(events(advanceUseFacts(owed, '2026-04-02'))).toEqual([
+			{ event: 'bill', on: '2026-04-10' },
+			{ event: 'supplied', on: '2026-04-12' },
+			{ event: 'advance', on: '2026-04-02' },
+		]);
+		expect(events(advanceUseFacts({}, null))).toEqual([{ event: 'advance', on: null }]);
+	});
+});
+
+describe('a day the books are only looked at on', () => {
+	const days = (posted: string[] = []) =>
+		new BooksViewDays(setup().service, {
+			postedDays: async () => posted.map((first) => ({ first }) as PostedDays),
+		});
+
+	it('is refused after today and before anything stands, for anybody, by the name the route gives it', async () => {
+		await expect(days().check('2026-05-08', 'asAt', NOW)).resolves.toBeUndefined();
+		expect(await refusal(days().check('2026-05-09', 'asAt', NOW))).toMatchObject({
+			code: 'date_after_today',
+			path: 'asAt',
+			params: { field: 'booksView.asAt', boundary: '2026-05-08' },
+		});
+		expect(await refusal(days().check('2025-03-30', 'day', NOW))).toMatchObject({ code: 'date_before_books' });
+		// An entry of that day still stands, so it can be looked at.
+		await expect(days(['2025-03-30']).check('2025-03-30', 'day', NOW)).resolves.toBeUndefined();
+		// By the server's own clock when no moment is given.
+		expect(await refusal(days().check('9999-01-01', 'day'))).toMatchObject({ code: 'date_after_today' });
 	});
 });
 

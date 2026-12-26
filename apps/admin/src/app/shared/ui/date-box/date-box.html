@@ -14,9 +14,9 @@
 			autocomplete="off"
 			ngbDropdownAnchor
 			[attr.id]="boxId() || null"
-			[class.is-invalid]="refusal()"
+			[class.is-invalid]="refusal() || refused()"
 			[attr.aria-label]="label() || null"
-			[attr.aria-invalid]="refusal() ? true : null"
+			[attr.aria-invalid]="refusal() || refused() ? true : null"
 			[attr.aria-describedby]="boxId() && (refusal() || consequence()) ? boxId() + '_note' : null"
 			[placeholder]="hint()"
 			[disabled]="off()"

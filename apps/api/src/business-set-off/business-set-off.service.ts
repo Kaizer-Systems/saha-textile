@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
 	LedgerEntry,
 	TdsReceivable,
 	type Business,
+	type DateStamp,
 	type SetOffChoices,
 	type SetOffLeftOut,
 	type SetOffWrite,
@@ -33,8 +34,10 @@ import {
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { Actor } from '../admin-orders/admin-orders.service';
 import { codedRefusal } from '../common/coded-refusal';
+import type { DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { stamped } from '../date-rules/date-stamp';
+import { signedFacts } from '../date-rules/records-books';
 import { setOffUndoFacts } from '../date-rules/records-money';
 import {
 	AUDIT_LOG_REPOSITORY,
@@ -115,7 +118,8 @@ export class BusinessSetOffService {
 		@Inject(CASH_REPOSITORY) private readonly turns: Pick<CashRepository, 'takeTurns'>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository,
-		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'>,
+		/** The date rules: the set-off's own day, the day its one-off agreement was signed, and the day it is undone. */
+		@Inject(DateRulesService) private readonly dates: DayChecks,
 	) {}
 
 	/** Both sides read one after the other, so they may join the caller's transaction. */
@@ -164,21 +168,32 @@ export class BusinessSetOffService {
 		};
 	}
 
-	/** What must hold before any set-off of this business can be recorded, whatever it settles. */
-	private async allowed(business: Business, on: string, now: Date): Promise<void> {
+	/** What must hold before any set-off of this business can be recorded, whatever it settles; answers its day's stamp. */
+	private async allowed(
+		business: Business,
+		{ basis }: SetOffWrite,
+		on: string,
+		actor: Actor,
+		now: Date,
+	): Promise<DateStamp | null> {
 		if (!(await this.allowedNow()))
 			throw refuse('switched_off', 'Set-off is switched off. Settle each side by a payment.');
-		// The day dates the journal and decides the year of its number, so it is never after today in India.
-		if (on > istDay(now))
-			throw new BadRequestException(
-				codedRefusal('setoff_on_after_today', 'A set-off cannot be dated after today', 'on'),
-			);
+		// The day dates the journal and decides the year of its number: never after today in India, nor in a shut month.
+		const judged = { person: actor.dates ?? null, now };
+		const stamp = await this.dates.check('businessSetOff.on', on, judged);
+		if (basis.kind === 'oneOff')
+			await this.dates.check('businessAgreement.signedOn', basis.signedOn, {
+				...judged,
+				record: signedFacts(on),
+				path: 'basis.signedOn',
+			});
 		// A payment to or from another country is reported to the bank (Forms 15CA and 15CB, the export's own remittance):
 		// netting the two would leave both without one, so each side is settled by its payment.
 		if (business.abroad)
 			throw refuse('abroad', 'A business abroad settles each side by a payment, never by a set-off');
 		if (!(await this.templates.booksSetUp()))
 			throw refuse('books_not_set_up', 'The books are not set up yet, so a set-off has nowhere to go');
+		return stamp;
 	}
 
 	/**
@@ -285,7 +300,7 @@ export class BusinessSetOffService {
 	/** Records a set-off: its entry, every paper it settles and the account's row, together or not at all. */
 	async record(id: string, input: SetOffWrite, actor: Actor, now = new Date()): Promise<LedgerEntry[]> {
 		const on = input.on ?? istDay(now);
-		await this.allowed(await this.businesses.get(id), on, now);
+		const stamp = await this.allowed(await this.businesses.get(id), input, on, actor, now);
 		const tds = input.tds ? await this.tds.prepare(input.tds, id, on) : null;
 		const tdsINR = tds?.amountINR ?? 0;
 		// A paper with no location of its own is booked where the company's other entries without one are.
@@ -423,13 +438,23 @@ export class BusinessSetOffService {
 			return { rows: [row], already: false };
 		});
 		if (!already)
-			await auditOrdersChange(this.audit, actor.id, 'business.setoff', 'business', id, {
-				amountINR: input.amountINR,
-				tdsINR,
-				tdsDeductedINR: theirTdsOf(input),
-				number: (rows as [LedgerEntry])[0].documentNumber,
-				date: on,
-			});
+			await auditOrdersChange(
+				this.audit,
+				actor.id,
+				'business.setoff',
+				'business',
+				id,
+				stamped(
+					{
+						amountINR: input.amountINR,
+						tdsINR,
+						tdsDeductedINR: theirTdsOf(input),
+						number: (rows as [LedgerEntry])[0].documentNumber,
+						date: on,
+					},
+					stamp,
+				),
+			);
 		return rows;
 	}
 

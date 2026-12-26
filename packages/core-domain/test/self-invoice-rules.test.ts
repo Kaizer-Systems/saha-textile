@@ -72,17 +72,12 @@ describe('self-invoices (D2, D3)', () => {
 		});
 	});
 
-	it('refuses a supplier with a GSTIN, a "What" not on the list, and a supply received in the future', () => {
-		const ok = { supplierGstin: null, choice: rent, receivedOn: '2026-11-01', today: '2026-11-21' };
-		expect(selfInvoiceProblems(ok)).toEqual([]);
-		expect(
-			selfInvoiceProblems({
-				supplierGstin: '19AAAAA0000A1Z5',
-				choice: null,
-				receivedOn: '2026-11-22',
-				today: '2026-11-21',
-			}),
-		).toEqual(['supplier_has_gstin', 'not_on_reverse_charge_list', 'received_in_future']);
+	it('refuses a supplier with a GSTIN, and a "What" not on the list', () => {
+		expect(selfInvoiceProblems({ supplierGstin: null, choice: rent })).toEqual([]);
+		expect(selfInvoiceProblems({ supplierGstin: '19AAAAA0000A1Z5', choice: null })).toEqual([
+			'supplier_has_gstin',
+			'not_on_reverse_charge_list',
+		]);
 	});
 
 	it('posts the expense and the input tax against the supplier and the reverse-charge tax payable', () => {

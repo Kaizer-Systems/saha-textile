@@ -51,7 +51,8 @@ A correction holds:
 | Where it stands | open, correction filed, under appeal (with the day the appeal was filed and a note) or closed                     |
 
 A filed form fixes its tax (`gc_form_tax` otherwise), an order needs its date (`gc_order_needed`) and only an order can
-be appealed (`gc_appeal_needs_order`); dates after today are refused. **Paid** is set by the payments, never by hand:
+be appealed (`gc_appeal_needs_order`). The order is dated after the period it is about, the appeal on or after the order,
+and neither after today. **Paid** is set by the payments, never by hand:
 it reads "Paid · DRC-03" once the demand is met.
 
 Edit changes a correction until its decision is recorded (`gc_decided`). Once anything has posted its location and its
@@ -101,7 +102,7 @@ tax, interest, late fee and penalty, and the interest on its refund, go to Drawi
 its own.
 
 A payment is refused when the correction is closed (`gc_closed`), dated after today (`gc_paid_in_future`), empty
-(`gc_payment_empty`), dated before the decision it follows (`gc_paid_before_decision`), or larger than what is left of
+(`gc_payment_empty`), dated before the order or the decision it follows (`date_before_event`), or larger than what is left of
 a part (`gc_over_demand`), of what the decision left (`gc_over_payable`) or of the refund due (`gc_over_refund`). A
 payment under protest needs the appeal filed and still undecided (`gc_protest_needs_appeal`), a refund a decision that
 sends money back (`gc_no_refund_due`). The bank is the one chosen, or the books' only one

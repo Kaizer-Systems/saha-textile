@@ -9,8 +9,10 @@ import {
 import { LAW_YEARS, StaleVersionError, type CompanyRepository } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
+import { BooksStartReader } from '../src/company/books-start';
 import { CompanyController } from '../src/company/company.controller';
 import { CompanyService } from '../src/company/company.service';
+import { dayChecks, dayRefusal } from './day-checks';
 
 /**
  * DT-03 books start (never empty; a proposed day set at once and confirmed once; never after the earliest posted
@@ -87,9 +89,60 @@ const setup = (vouchers: Posted[] = [], saved: Partial<CompanyProfile> | null = 
 		assignments,
 		null,
 		{ isAdministrator: async (userId: string | null | undefined) => userId === 'usr_super' },
+		dayChecks(),
 	);
 	return { repo, rows, service };
 };
+
+describe('how an asset’s first month of use is charged, from a day on (V-14)', () => {
+	const NOW = new Date('2026-12-05T06:00:00.000Z');
+	/** A choice as the page sends it: over the company profile it was opened on. */
+	const from = (
+		day: string,
+		{ profile }: Pick<MemoryCompany, 'profile'>,
+		basis: 'by_days' | 'full_month' = 'by_days',
+	) => ({ from: day, basis, expectedUpdatedAt: profile?.updatedAt ?? null });
+
+	it('is chosen for today or a later day, once per day, and the change is logged', async () => {
+		const { service, repo, rows } = setup();
+		await expect(service.saveAssetFirstMonth(from('2026-12-04', repo), 'usr_acc', true, NOW)).rejects.toMatchObject(
+			dayRefusal('asset_first_month_past'),
+		);
+		expect(repo.profile?.assetFirstMonth ?? []).toEqual([]);
+		await service.saveAssetFirstMonth(from('2027-04-01', repo, 'full_month'), 'usr_acc', true, NOW);
+		await service.saveAssetFirstMonth(from('2026-12-05', repo, 'full_month'), 'usr_acc', true, NOW);
+		const kept = await service.saveAssetFirstMonth(from('2026-12-05', repo), 'usr_acc', true, NOW);
+		expect(kept.map(({ from: day, basis, by }) => [day, basis, by])).toEqual([
+			['2026-12-05', 'by_days', 'usr_acc'],
+			['2027-04-01', 'full_month', 'usr_acc'],
+		]);
+		expect(repo.profile?.assetFirstMonth).toEqual(kept);
+		expect(rows.map(({ action }) => action)).toEqual(Array(3).fill('company.asset_first_month'));
+	});
+
+	it('needs the right to change the company, and a company saved once', async () => {
+		const { service, repo } = setup();
+		await expect(service.saveAssetFirstMonth(from('2026-12-05', repo), 'usr_acc', false, NOW)).rejects.toThrow(
+			'company_edit_needed',
+		);
+		await expect(
+			setup([], null).service.saveAssetFirstMonth(from('2026-12-05', { profile: null }), 'usr_acc', true, NOW),
+		).rejects.toThrow('company_profile_needed');
+	});
+});
+
+describe('the books start, as the date rules read it', () => {
+	it('is the same answer Settings › Company gives, whether the day is set or worked out from the books', async () => {
+		const posted: Posted[] = [
+			{ date: '2025-03-31', kind: 'opening' },
+			{ date: '2025-04-03', kind: 'document' },
+		];
+		for (const saved of [{}, { booksStartOn: '2025-04-02' }]) {
+			const { service, repo } = setup(posted, saved);
+			expect(await new BooksStartReader(repo, ledger(posted)).booksStart()).toEqual(await service.booksStart());
+		}
+	});
+});
 
 describe('the books start day (DT-03)', () => {
 	it('proposes the day after the opening balances, and sets it at once for a posting, logged', async () => {

@@ -17,14 +17,28 @@
 		"counterSummary.date": "The counter's day is read, never written: `GET` asks for it, and this register lists what a write takes.",
 		"inboxSearch.date": "Only a page that shows things takes it, in its address. No writing route sends it.",
 		"smsHours.tryDay": "Only the box asks for it: a try, or a filter, that stays on the screen. No writing route sends it.",
-		"payChange.joinedBefore": "Only the box asks for it: a try, or a filter, that stays on the screen. No writing route sends it."
+		"payChange.joinedBefore": "Only the box asks for it: a try, or a filter, that stays on the screen. No writing route sends it.",
+		"booksView.asAt": "A balance is looked at on it, in the address of a page. No writing route sends it.",
+		"feeInvoiceList.month": "The list of fee invoices is read by it, in its address. No writing route sends it.",
+		"gstr2b.month": "The month stands inside the portal's own 2B file: the service reads it there and judges it as the file comes in.",
+		"stockReport.asOn": "The stock reports are read on it, in their address. No writing route sends it.",
+		"stockReport.month": "The stock reports are read by it, in their address. No writing route sends it."
 	},
 	"routes": {
 		"POST /admin/accounts/templates/import": {
 			"versions[].publishedAt": "free: file",
 			"draft.savedAt": "free: file",
 			"createdAt": "free: file",
-			"updatedAt": "free: file"
+			"updatedAt": "free: file",
+			"versions[].validFrom": "ruleData.validFrom",
+			"versions[].content.entries[].from": "ruleData.from",
+			"versions[].content.entries[].to": "ruleData.to",
+			"versions[].content.entries[].due.period": "ruleData.duePeriod",
+			"draft.content.entries[].from": "ruleData.from",
+			"draft.content.entries[].to": "ruleData.to",
+			"draft.content.entries[].due.period": "ruleData.duePeriod",
+			"draft.validFrom": "ruleData.validFrom",
+			"versions[].validTo": "ruleData.to"
 		},
 		"POST /admin/orders/checkout/coupons": {
 			"orderedOn": "free: try",
@@ -101,10 +115,12 @@
 			"bookOn": "free: offered"
 		},
 		"POST /admin/orders/:id/payments/:paymentId/bounced": {
-			"bookOn": "free: offered"
+			"bookOn": "free: offered",
+			"returnedOn": "businessReceipt.returnedOn"
 		},
 		"POST /admin/businesses/:id/receipts/:receiptId/bounced": {
-			"bookOn": "free: offered"
+			"bookOn": "free: offered",
+			"returnedOn": "businessReceipt.returnedOn"
 		},
 		"POST /admin/accounts/assets/recurring/:id/missed": {
 			"day": "free: listed"
@@ -116,17 +132,20 @@
 			"putToUseOn": "asset.putToUseOn"
 		},
 		"POST /admin/accounts/assets/:id/dispose": {
-			"bookOn": "free: offered"
+			"bookOn": "free: offered",
+			"on": "assetDisposal.on"
 		},
 		"POST /admin/accounts/assets/:id/dispose/preview": {
 			"on": "free: try",
 			"bookOn": "free: offered"
 		},
 		"POST /admin/accounts/assets/:id/dispose/credit-note": {
-			"bookOn": "free: offered"
+			"bookOn": "free: offered",
+			"on": "assetSaleNote.on"
 		},
 		"POST /admin/accounts/assets/:id/correct": {
-			"bookOn": "free: offered"
+			"bookOn": "free: offered",
+			"on": "assetCorrection.on"
 		},
 		"POST /auth/storefront/signup/finalise": {
 			"offersWording.date": "free: version"
@@ -264,7 +283,8 @@
 			"bookOn": "free: offered"
 		},
 		"POST /admin/accounts/fee-invoices": {
-			"date": "feeInvoice.date"
+			"date": "feeInvoice.date",
+			"month": "feeInvoice.month"
 		},
 		"POST /admin/accounts/gst/returns/:id/set-off": {
 			"paidOn": "gstSetOff.paidOn"
@@ -281,16 +301,20 @@
 			"startOn": "free: try"
 		},
 		"POST /admin/accounts/vouchers/drafts": {
-			"date": "voucher.date"
+			"date": "voucher.date",
+			"reverseOn": "voucher.reverseOn"
 		},
 		"PUT /admin/accounts/vouchers/drafts/:id": {
-			"date": "voucher.date"
+			"date": "voucher.date",
+			"reverseOn": "voucher.reverseOn"
 		},
 		"PUT /admin/accounts/vouchers/:id": {
-			"date": "voucher.date"
+			"date": "voucher.date",
+			"reverseOn": "voucher.reverseOn"
 		},
 		"POST /admin/accounts/vouchers": {
-			"date": "voucher.date"
+			"date": "voucher.date",
+			"reverseOn": "voucher.reverseOn"
 		},
 		"POST /admin/accounts/vouchers/:id/reverse": {
 			"date": "voucherReversal.date"
@@ -336,10 +360,12 @@
 			"from": "free: try"
 		},
 		"POST /admin/purchases/entries": {
-			"billDate": "purchase.billDate"
+			"billDate": "purchase.billDate",
+			"goodsReceivedOn": "purchase.goodsReceivedOn"
 		},
 		"PUT /admin/purchases/entries/:id": {
-			"billDate": "purchase.billDate"
+			"billDate": "purchase.billDate",
+			"goodsReceivedOn": "purchase.goodsReceivedOn"
 		},
 		"POST /admin/purchases/entries/:id/post": {
 			"bookOn": "free: offered"
@@ -436,13 +462,15 @@
 			"bookOn": "free: offered"
 		},
 		"POST /admin/accounts/gst/opening": {
-			"month": "free: shown"
+			"month": "free: shown",
+			"lastPeriod": "gstOpening.lastPeriod"
 		},
 		"POST /admin/accounts/gst/returns/filed-outside": {
 			"month": "refused: gst_period_not_over"
 		},
 		"POST /admin/accounts/gst-filings": {
-			"month": "refused: gst_period_not_over"
+			"month": "refused: gst_period_not_over",
+			"filedOn": "gstFiling.filedOn"
 		},
 		"POST /admin/accounts/gst-filings/take-back": {
 			"month": "refused: gst_filing_not_found"
@@ -476,7 +504,8 @@
 			":year": "refused: year_reopen_no_request"
 		},
 		"POST /admin/accounts/year-close/:year/finalise": {
-			":year": "refused: year_not_closed"
+			":year": "refused: year_not_closed",
+			"on": "yearClose.finalisedOn"
 		},
 		"POST /admin/order-settings/numbering/opening-number": {
 			"year": "refused: opening_year_unknown"
@@ -699,81 +728,98 @@
 		},
 		"POST /admin/payroll/employees/:id/revision": {
 			"from": "payChange.from"
+		},
+		"PUT /admin/accounts/templates/:code/draft": {
+			"content.entries[].from": "ruleData.from",
+			"content.entries[].to": "ruleData.to",
+			"content.entries[].due.period": "ruleData.duePeriod",
+			"validFrom": "ruleData.validFrom"
+		},
+		"POST /admin/accounts/assets/recurring": {
+			"startOn": "recurring.startOn",
+			"endOn": "recurring.endOn"
+		},
+		"PUT /admin/accounts/assets/recurring/:id": {
+			"startOn": "recurring.startOn",
+			"endOn": "recurring.endOn"
+		},
+		"POST /admin/businesses/:id/set-offs": {
+			"basis.signedOn": "businessAgreement.signedOn",
+			"on": "businessSetOff.on"
+		},
+		"PUT /admin/company/asset-first-month": {
+			"from": "assetFirstMonth.from"
+		},
+		"POST /admin/expense-bills/:id/credit-notes": {
+			"date": "expenseBillNote.date"
+		},
+		"POST /admin/expense-bills/:id/set-off": {
+			"date": "expenseBillSetOff.date"
+		},
+		"POST /admin/suppliers/:id/prepaid-use": {
+			"date": "supplierPrepaidUse.date"
+		},
+		"POST /admin/accounts/gov-corrections": {
+			"period.month": "govCorrection.month",
+			"order.date": "govCorrection.orderDate",
+			"appeal.filedOn": "govCorrection.appealOn"
+		},
+		"PUT /admin/accounts/gov-corrections/:id": {
+			"period.month": "govCorrection.month",
+			"order.date": "govCorrection.orderDate",
+			"appeal.filedOn": "govCorrection.appealOn"
+		},
+		"POST /admin/accounts/gov-corrections/:id/payments": {
+			"paidOn": "govCorrection.paidOn"
+		},
+		"POST /admin/accounts/gov-corrections/:id/decision": {
+			"decidedOn": "govCorrection.decidedOn"
+		},
+		"POST /admin/accounts/gst/2b/decisions": {
+			"month": "free: version"
+		},
+		"POST /admin/accounts/import": {
+			"startOn": "booksImport.startOn"
+		},
+		"POST /admin/businesses/:id/openings": {
+			"date": "partyOpening.billDate or partyOpening.date",
+			"dueOn": "partyOpening.dueOn"
+		},
+		"POST /admin/suppliers/:id/advance-uses": {
+			"date": "advanceUse.date"
+		},
+		"POST /admin/purchase-orders": {
+			"expectedBy": "purchaseOrder.expectedBy"
+		},
+		"PUT /admin/purchase-orders/:id": {
+			"expectedBy": "purchaseOrder.expectedBy"
+		},
+		"POST /admin/purchase-returns/:id/settle": {
+			"date": "purchaseReturn.settledOn",
+			"noteDate": "purchaseReturn.noteDate"
+		},
+		"POST /admin/accounts/self-invoices": {
+			"forMonth": "selfInvoice.forMonth",
+			"receivedOn": "selfInvoice.receivedOn"
+		},
+		"PUT /admin/accounts/self-invoices/:id": {
+			"forMonth": "selfInvoice.forMonth",
+			"receivedOn": "selfInvoice.receivedOn"
 		}
 	},
 	"toDo": {
-		"orders": {
-			"work": "Orders, their payments and papers, disputes, transfers, and the day a thing is taken back",
-			"routes": {
-				"POST /admin/orders/:id/payments/:paymentId/bounced": ["returnedOn"]
-			}
-		},
 		"books": {
 			"work": "The books, purchases, suppliers, tax returns, assets and stock",
 			"routes": {
-				"POST /admin/accounts/templates/import": [
-					"versions[].validFrom",
-					"versions[].validTo",
-					"versions[].content.entries[].from",
-					"versions[].content.entries[].to",
-					"versions[].content.entries[].due.period",
-					"draft.content.entries[].from",
-					"draft.content.entries[].to",
-					"draft.content.entries[].due.period",
-					"draft.validFrom"
-				],
-				"PUT /admin/accounts/templates/:code/draft": [
-					"content.entries[].from",
-					"content.entries[].to",
-					"content.entries[].due.period",
-					"validFrom"
-				],
-				"POST /admin/businesses/:id/receipts/:receiptId/bounced": ["returnedOn"],
-				"POST /admin/accounts/assets/recurring": ["startOn", "endOn"],
-				"PUT /admin/accounts/assets/recurring/:id": ["startOn", "endOn"],
-				"POST /admin/accounts/assets/:id/dispose": ["on"],
-				"POST /admin/accounts/assets/:id/dispose/credit-note": ["on"],
-				"POST /admin/accounts/assets/:id/correct": ["on"],
-				"POST /admin/businesses/:id/set-offs": ["basis.signedOn", "on"],
-				"PUT /admin/company/asset-first-month": ["from"],
-				"POST /admin/expense-bills/:id/credit-notes": ["date"],
-				"POST /admin/expense-bills/:id/set-off": ["date"],
-				"POST /admin/suppliers/:id/prepaid-use": ["date"],
-				"POST /admin/accounts/fee-invoices": ["month"],
-				"POST /admin/accounts/gov-corrections": ["period.year", "period.month", "order.date", "appeal.filedOn"],
-				"PUT /admin/accounts/gov-corrections/:id": [
-					"period.year",
-					"period.month",
-					"order.date",
-					"appeal.filedOn"
-				],
-				"POST /admin/accounts/gov-corrections/:id/payments": ["paidOn"],
-				"POST /admin/accounts/gov-corrections/:id/decision": ["decidedOn"],
+				"POST /admin/accounts/gov-corrections": ["period.year"],
+				"PUT /admin/accounts/gov-corrections/:id": ["period.year"],
 				"POST /admin/accounts/gst/annual/notes": ["year"],
-				"POST /admin/accounts/gst/opening": ["lastPeriod"],
 				"POST /admin/accounts/gst/returns": ["month"],
-				"POST /admin/accounts/gst/2b/decisions": ["month"],
-				"POST /admin/accounts/import": ["startOn"],
-				"POST /admin/accounts/vouchers/drafts": ["reverseOn"],
-				"PUT /admin/accounts/vouchers/drafts/:id": ["reverseOn"],
-				"PUT /admin/accounts/vouchers/:id": ["reverseOn"],
-				"POST /admin/accounts/vouchers": ["reverseOn"],
-				"POST /admin/accounts/gst-filings": ["filedOn"],
 				"POST /admin/accounts/periods": ["months[]"],
 				"POST /admin/accounts/tds/challans": ["month"],
 				"POST /admin/accounts/tds/receivable/:id/26as": ["on"],
-				"POST /admin/accounts/year-close/:year/finalise": ["on"],
-				"POST /admin/businesses/:id/openings": ["date", "dueOn"],
-				"POST /admin/suppliers/:id/advance-uses": ["date"],
-				"POST /admin/purchases/entries": ["goodsReceivedOn"],
-				"PUT /admin/purchases/entries/:id": ["goodsReceivedOn"],
-				"POST /admin/purchase-orders": ["expectedBy"],
-				"PUT /admin/purchase-orders/:id": ["expectedBy"],
-				"POST /admin/purchase-returns/:id/settle": ["date", "noteDate"],
 				"POST /admin/opening-stock": ["rows[].receivedOn"],
-				"POST /admin/settings/inventory": ["booksClosedUpTo"],
-				"POST /admin/accounts/self-invoices": ["forMonth", "receivedOn"],
-				"PUT /admin/accounts/self-invoices/:id": ["forMonth", "receivedOn"]
+				"POST /admin/settings/inventory": ["booksClosedUpTo"]
 			}
 		},
 		"people": {

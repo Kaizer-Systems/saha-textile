@@ -1,10 +1,8 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { todayInIndia } from '@saha-textile/core-domain/days';
-import { istDay } from '@saha-textile/core-domain/purchasing';
 import { firstValueFrom } from 'rxjs';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
@@ -20,10 +18,11 @@ import { TdsDeduct, amountBeside, tdsWriteOf, type TdsPicked, type TdsWait } fro
 import { openingProblem } from '@features/business/opening-words';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { PayByLawNotice } from './pay-by-law';
 
-import type { Ledger, PaymentMode } from '@saha-textile/contracts';
+import type { DateFieldId, Ledger, PaymentMode } from '@saha-textile/contracts';
 
 /** A posted bill that still has something to pay, as the popup lists it. */
 export interface PayableBill {
@@ -71,7 +70,7 @@ export function parseRupees(text: string): number | null {
 @Component({
 	selector: 'app-payment-popup',
 	templateUrl: './payment-popup.html',
-	imports: [NumberDirective, FormsModule, PayByLawNotice, RupeesPipe, TranslocoModule, TdsDeduct],
+	imports: [DateBox, NumberDirective, FormsModule, PayByLawNotice, RupeesPipe, TranslocoModule, TdsDeduct],
 })
 export class PaymentPopup {
 	readonly modal = inject(NgbActiveModal);
@@ -88,7 +87,14 @@ export class PaymentPopup {
 	readonly amount = signal('');
 	/** The amount a person typed for this bill; null while it is the one the pop-up filled in. */
 	private readonly typed = signal<number | null>(null);
-	readonly paidOn = signal(istDay(new Date()));
+	readonly paidOn = signal('');
+	/** Which bill is paid says which days its payment may have: an expense bill's go from the bill's own day. */
+	readonly paidOnField = computed((): DateFieldId => {
+		const bill = this.bill();
+		if (bill?.opening) return 'partyOpeningPayment.paidOn';
+		return bill?.expenseBillVersion === undefined ? 'purchasePayment.paidOn' : 'expenseBillPayment.paidOn';
+	});
+	private readonly dayBox = viewChild(DateBox);
 	readonly mode = signal<PaymentMode>('bank_transfer');
 	readonly reference = signal('');
 	readonly proof = signal<FmPicked | null>(null);
@@ -98,9 +104,6 @@ export class PaymentPopup {
 	readonly error = signal<string | null>(null);
 	readonly saving = signal(false);
 	readonly modes = PAYMENT_MODES;
-	get today(): string {
-		return todayInIndia();
-	}
 
 	/** Only a purchase entry's payment keeps a proof file. */
 	readonly takesProof = computed(() => {
@@ -197,6 +200,7 @@ export class PaymentPopup {
 			this.amountValue() !== null &&
 			!this.amountProblem() &&
 			!!this.paidOn() &&
+			!this.dayBox()?.invalid() &&
 			(!this.choosesFrom() || !!this.from())
 		);
 	}

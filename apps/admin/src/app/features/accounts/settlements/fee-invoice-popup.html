@@ -70,12 +70,13 @@
 			>
 				{{ 'fee_month' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="fee_month"
-				type="month"
-				[ngModel]="month()"
-				(ngModelChange)="month.set($event); readBooked()"
+			<app-date-box
+				boxId="fee_month"
+				field="feeInvoice.month"
+				[required]="true"
+				[filled]="true"
+				[value]="month()"
+				(valueChange)="month.set($event); readBooked()"
 			/>
 		</div>
 		<div class="col-md-6">
@@ -100,13 +101,13 @@
 			>
 				{{ 'date' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="fee_date"
-				type="date"
-				[max]="today"
-				[ngModel]="date()"
-				(ngModelChange)="date.set($event)"
+			<app-date-box
+				boxId="fee_date"
+				field="feeInvoice.date"
+				[follows]="billed()"
+				[required]="true"
+				[filled]="true"
+				[(value)]="date"
 			/>
 		</div>
 	</div>

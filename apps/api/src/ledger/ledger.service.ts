@@ -103,6 +103,7 @@ import {
 	yearStanding,
 	type YearCloseRepository,
 	ledgerClass,
+	monthEnd,
 	monthOf,
 	monthsBetween,
 	monthTakes,
@@ -140,7 +141,7 @@ import { yearStartMonthOf } from '../common/company-year';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { stamped } from '../date-rules/date-stamp';
-import { reversalFacts } from '../date-rules/records-books';
+import { periodOverFacts, reversalFacts, reverseOnFacts, taxPaidFacts } from '../date-rules/records-books';
 import {
 	ADJUSTMENT_REQUEST_REPOSITORY,
 	ADMIN_USER_REPOSITORY,
@@ -933,6 +934,7 @@ export class LedgerService {
 		if (write.lines.some((line) => !scope.all && !scope.ids.includes(line.locationId)))
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
 		const stamp = await checkDay(this.dates, 'voucher.date', write.date, principal);
+		await this.checkReverseOn(write, principal);
 		const lines = await this.stampLines(write.lines);
 		const mayPostWhenClosed = !!principal?.permissions.includes('accounts.lock');
 		const { draftId, ...voucher } = write;
@@ -1041,6 +1043,7 @@ export class LedgerService {
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
 		await this.refuseOwedByStaff(previous);
 		const stamp = await checkDay(this.dates, 'voucher.date', write.date, principal, { saved: previous.date });
+		await this.checkReverseOn(write, principal, previous.reverseOn);
 		const workedOutLedgers = await this.editTax(previous, write);
 		const lines = await this.stampLines(write.lines);
 		if (await this.cashSheetClosed(previous, lines))
@@ -1260,6 +1263,19 @@ export class LedgerService {
 				record: reversalFacts(original),
 			}));
 		return this.reverse(id, write, principal, stamp);
+	}
+
+	/** The day a voucher turns itself round: later than its own, and no further ahead than the company plans. */
+	private async checkReverseOn(
+		write: Pick<JournalVoucherWrite, 'date' | 'reverseOn'>,
+		principal: AuthenticatedPrincipal | undefined,
+		saved: string | null = null,
+	): Promise<void> {
+		if (write.reverseOn)
+			await checkDay(this.dates, 'voucher.reverseOn', write.reverseOn, principal, {
+				record: reverseOnFacts(write.date),
+				saved,
+			});
 	}
 
 	/**
@@ -1923,7 +1939,6 @@ export class LedgerService {
 					return !markFiledProblem({
 						returnType: 'GSTR-3B',
 						month,
-						filedOn: today,
 						today,
 						booksStartMonth: profile?.booksStartOn?.slice(0, 7) ?? null,
 						termsOn: (m) => termsOn(registration, `${m}-01`),
@@ -2129,13 +2144,17 @@ export class LedgerService {
 		const problem = markFiledProblem({
 			returnType: write.returnType,
 			month: write.month,
-			filedOn: write.filedOn,
 			today: istDay(now),
 			booksStartMonth: profile?.booksStartOn?.slice(0, 7) ?? null,
 			termsOn: (month) => termsOn(registration, `${month}-01`),
 			filings: filings.filter((f) => f.gstRegistrationId === registration.id),
 		});
 		if (problem) throw new BadRequestException(accountsRefusal(problem));
+		// A PMT-06 is a payment, made while its month runs or after it.
+		const stamp = await checkDay(this.dates, 'gstFiling.filedOn', write.filedOn, principal, {
+			now,
+			record: write.returnType === 'PMT-06' ? taxPaidFacts(write.month) : periodOverFacts(monthEnd(write.month)),
+		});
 		const figuresOf = GST_FIGURES_NEEDED.find((type) => type === write.returnType);
 		if (figuresOf) {
 			const draft = await this.gstDrafts?.find(registration.id, figuresOf, write.month);
@@ -2159,12 +2178,17 @@ export class LedgerService {
 				throw new ConflictException(accountsRefusal('gst_already_filed'));
 			throw error;
 		}
-		await this.log(principal?.userId ?? null, 'accounts.gst.filed', 'gstReturn', null, [], {
-			gstin: filing.gstin,
-			returnType: filing.returnType,
-			month: filing.month,
-			arn: filing.arn,
-		});
+		await this.log(
+			principal?.userId ?? null,
+			'accounts.gst.filed',
+			'gstReturn',
+			null,
+			[],
+			stamped(
+				{ gstin: filing.gstin, returnType: filing.returnType, month: filing.month, arn: filing.arn },
+				stamp,
+			),
+		);
 		return filing;
 	}
 

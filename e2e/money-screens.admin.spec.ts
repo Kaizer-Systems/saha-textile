@@ -11,7 +11,7 @@ import {
 	type Json,
 } from './business-setup';
 import { withDatabase } from './database';
-import { calendar, dayCell, dayInWords, indianDay, openCalendar, pickDay, tamper, turnTo } from './date-box';
+import { calendar, dayCell, dayInWords, indianDay, openCalendar, pickDay, pickMonth, tamper, turnTo } from './date-box';
 import { moveOrder, packFromNotes, paidByCheque, placeOrder } from './order-steps';
 import { pastTheScreen } from './phone-width';
 import { ADMIN, openDropdown } from './support';
@@ -646,7 +646,7 @@ test.describe('Money screens', () => {
 		};
 
 		await page.goto(`${ADMIN}/accounts/gst/2b`);
-		await page.locator('#gstr2b_month').fill(lastMonth);
+		await pickMonth(page, page.locator('#gstr2b_month'), lastMonth);
 		await page.locator('#gstr2b_file').setInputFiles({
 			name: 'gstr2b.json',
 			mimeType: 'application/json',

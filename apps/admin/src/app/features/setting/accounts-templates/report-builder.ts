@@ -14,6 +14,7 @@ import { apiIssues, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { templateWords } from './accounts-templates-page';
@@ -56,7 +57,7 @@ const KINDS: readonly ReportSource['kind'][] = ['role', 'group', 'ledger', 'rest
  */
 @Component({
 	selector: 'app-report-builder',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, NgTemplateOutlet],
+	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, RouterLink, NgTemplateOutlet],
 	templateUrl: './report-builder.html',
 })
 export class ReportBuilderPage {

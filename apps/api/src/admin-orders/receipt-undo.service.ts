@@ -8,7 +8,6 @@ import {
 	type ReceiptUndone,
 } from '@saha-textile/contracts';
 import {
-	bounceDayRefusal,
 	bouncedNote,
 	istDay,
 	paymentUndoRefusal,
@@ -25,6 +24,9 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { receivedFacts } from '../date-rules/records-books';
 import {
 	LEDGER_REPOSITORY,
 	ORDER_PAYMENT_REPOSITORY,
@@ -116,6 +118,8 @@ export class ReceiptUndoService {
 		>,
 		@Inject(OpeningBills) private readonly openings: Pick<OpeningBills, 'settledBy' | 'settle' | 'unsettle'>,
 		@Inject(AccountMoneyService) private readonly accountMoney: Pick<AccountMoneyService, 'takeTurn' | 'usedOf'>,
+		/** The date rules: the day the bank returned a cheque. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	/** The day a bounce's entries are dated: the return day, or the first open day the person accepted. */
@@ -123,12 +127,15 @@ export class ReceiptUndoService {
 		write: ReceiptBounced,
 		receivedOn: string,
 		sourceType: 'businessReceipt' | 'orderPayment',
-		mayPostWhenClosed: boolean,
-		today: string,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
 	): Promise<string> {
-		const badDay = bounceDayRefusal(write.returnedOn, receivedOn, today);
-		if (badDay) throw refuse(badDay);
-		const { postOn, why } = await this.books.lateDayFor(write.returnedOn, sourceType, mayPostWhenClosed, today);
+		await checkDay(this.dates, 'businessReceipt.returnedOn', write.returnedOn, principal, {
+			record: receivedFacts(receivedOn),
+			now,
+		});
+		const mayPost = !!principal?.permissions.includes('accounts.lock');
+		const { postOn, why } = await this.books.lateDayFor(write.returnedOn, sourceType, mayPost, istDay(now));
 		if (!why) return write.returnedOn;
 		// The return day's month is shut: offered once, taken only when the person sends that same day back.
 		if (!postOn || write.bookOn !== postOn)
@@ -404,14 +411,13 @@ export class ReceiptUndoService {
 		now = new Date(),
 	): Promise<ReceiptUndone> {
 		const found = await this.receiptOf(businessId, receiptId);
-		const today = istDay(now);
 		const key = businessReceiptKey(receiptId);
 		if (found.standing === 'entered_wrongly') throw refuse(TAKEN_BACK.entered_wrongly);
 		if (found.standing === 'bounced') return this.done('bounced', write.returnedOn, key, []);
 		// The day the cheque came, also when its receipt was booked later because that month was shut.
 		const receivedOn = istDay(new Date(found.receipt.at));
 		const mayPost = !!principal?.permissions.includes('accounts.lock');
-		const asked = await this.bounceDay(write, receivedOn, 'businessReceipt', mayPost, today);
+		const asked = await this.bounceDay(write, receivedOn, 'businessReceipt', principal, now);
 		const totalINR = roundMoney(found.amountINR + found.tdsINR);
 		const charge = write.charge;
 		if (charge) {
@@ -682,7 +688,7 @@ export class ReceiptUndoService {
 		if (write.charge) throw refuse('bounce_charge_needs_account');
 		const mayPost = !!principal?.permissions.includes('accounts.lock');
 		const receivedOn = payment.receivedOn ?? istDay(new Date(payment.recordedAt));
-		const postOn = await this.bounceDay(write, receivedOn, 'orderPayment', mayPost, istDay(now));
+		const postOn = await this.bounceDay(write, receivedOn, 'orderPayment', principal, now);
 		return this.orderPaymentUndone(
 			orderId,
 			paymentId,

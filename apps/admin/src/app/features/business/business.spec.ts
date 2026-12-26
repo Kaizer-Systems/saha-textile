@@ -1,14 +1,18 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BusinessesGateway } from '@core/business/businesses.gateway';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -123,6 +127,7 @@ describe('business form (bz02)', () => {
 		TestBed.resetTestingModule();
 		TestBed.configureTestingModule({
 			providers: [
+				dayRules(istDay(new Date())).provider,
 				{ provide: BusinessesGateway, useValue: gateway },
 				{
 					provide: PurchasingGateway,
@@ -211,6 +216,7 @@ describe('change standing (bz05)', () => {
 		TestBed.resetTestingModule();
 		TestBed.configureTestingModule({
 			providers: [
+				dayRules(istDay(new Date())).provider,
 				{ provide: BusinessesGateway, useValue: gateway },
 				{ provide: NgbActiveModal, useValue: modal },
 				{ provide: TranslocoService, useValue: { translate: (key: string) => key } },
@@ -263,6 +269,7 @@ describe('record a receipt (bz06)', () => {
 		TestBed.resetTestingModule();
 		TestBed.configureTestingModule({
 			providers: [
+				dayRules(istDay(new Date())).provider,
 				{ provide: BusinessesGateway, useValue: gateway },
 				{ provide: NgbActiveModal, useValue: modal },
 				{ provide: TranslocoService, useValue: { translate: (key: string) => key } },

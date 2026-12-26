@@ -7,6 +7,8 @@ import { OpeningBills } from '../src/party-openings/opening-bills';
 import { AdvanceUsesController, PartyOpeningsController } from '../src/party-openings/party-openings.controller';
 import { PartyOpeningsService } from '../src/party-openings/party-openings.service';
 
+import { dayChecks, dayRefusal } from './day-checks';
+
 /**
  * What the opening balances' services do when a step meets something the whole-API suite can't stage: nobody signed in,
  * no location or bank, a paper changed at the same moment. The money cases are in `party-openings-replica-set.test.ts`.
@@ -110,6 +112,7 @@ describe('a supplier’s advance set against a bill', () => {
 			{ claimPrepayments: async () => undefined } as never,
 			{ list: kept.locations } as never,
 			transactions as never,
+			dayChecks(),
 		);
 		return { kept, service };
 	};
@@ -324,6 +327,7 @@ describe('entering, undoing and paying an opening balance', () => {
 			{ takeTurns: async () => undefined } as never,
 			transactions as never,
 			{ append: kept.record, record: kept.record } as never,
+			dayChecks(),
 		);
 		return { kept, service };
 	};
@@ -356,6 +360,15 @@ describe('entering, undoing and paying an opening balance', () => {
 			});
 			expect(await code(service.add('biz_1', write, undefined, NOW))).toBe('opening_needs_books_start');
 		}
+	});
+
+	it('falls due on the bill’s own day at the earliest; money paid ahead has no due day', async () => {
+		const { service } = made();
+		const due = (dueOn: string | null, over: object = {}) =>
+			service.add('biz_1', { ...write, dueOn, ...over }, undefined, NOW);
+		await expect(due('2026-02-09')).rejects.toMatchObject(dayRefusal('opening_due_before_bill'));
+		expect(await due('2026-02-10')).toMatchObject({ dueOn: '2026-02-10' });
+		expect(await due('2026-02-09', { kind: 'advance' })).toMatchObject({ dueOn: null });
 	});
 
 	it('is entered by the system when no one is signed in, and needs a place to be booked at', async () => {

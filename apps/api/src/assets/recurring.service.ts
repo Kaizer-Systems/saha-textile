@@ -29,6 +29,8 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import { defineJob, ScheduledJobs } from '../infra/cluster';
 import { RECURRING_ENTRY_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
@@ -63,6 +65,8 @@ export class RecurringService implements OnModuleInit {
 		@Inject(LedgerService) private readonly ledger: Pick<LedgerService, 'saveDraft'>,
 		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
 		private readonly jobs: ScheduledJobs,
+		/** The date rules: when an entry starts and ends. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	onModuleInit(): void {
@@ -83,13 +87,31 @@ export class RecurringService implements OnModuleInit {
 		return this.entries.list();
 	}
 
-	private check(write: RecurringEntryWrite) {
+	/** An entry starts today or later and ends on or after its start; a day already saved stays. */
+	private async check(
+		write: RecurringEntryWrite,
+		saved: Pick<RecurringEntry, 'startOn' | 'endOn'> | null,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+	): Promise<void> {
 		if (write.endOn && write.endOn < write.startOn)
 			throw new BadRequestException(accountsRefusal('recurring_ends_before_start'));
+		await checkDay(this.dates, 'recurring.startOn', write.startOn, principal, {
+			now,
+			saved: saved?.startOn,
+			path: 'startOn',
+		});
+		if (write.endOn)
+			await checkDay(this.dates, 'recurring.endOn', write.endOn, principal, {
+				now,
+				saved: saved?.endOn,
+				record: { start: write.startOn },
+				path: 'endOn',
+			});
 	}
 
 	async create(write: RecurringEntryWrite, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
-		this.check(write);
+		await this.check(write, null, principal, now);
 		const entry: RecurringEntry = {
 			...write,
 			id: `rec_${randomUUID()}`,
@@ -126,10 +148,15 @@ export class RecurringService implements OnModuleInit {
 	 * A change picks the next day again, from the later of today and the start and never a day whose draft was made. The
 	 * days that were due under the entry as it stood, and have no draft, are kept as missed.
 	 */
-	async update(id: string, edit: RecurringEntryEdit, now = new Date()): Promise<RecurringEntry> {
+	async update(
+		id: string,
+		edit: RecurringEntryEdit,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<RecurringEntry> {
 		const current = await this.get(id);
 		const { version, ...write } = edit;
-		this.check(write);
+		await this.check(write, current, principal, now);
 		const today = istDay(now);
 		return this.save(
 			{

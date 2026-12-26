@@ -17,7 +17,7 @@
 			type="button"
 			class="btn btn-theme"
 			id="asset_save"
-			[disabled]="busy() || (!!id() && asset.data()?.status !== 'active') || name().trim().length < 2 || !locationId() || cost() <= 0 || (method() === 'wdv' && residual() <= 0) || (acquisition() === 'post' && !ledgerId())"
+			[disabled]="busy() || !putToUseOn() || inUseBox()?.invalid() || (!!id() && asset.data()?.status !== 'active') || name().trim().length < 2 || !locationId() || cost() <= 0 || (method() === 'wdv' && residual() <= 0) || (acquisition() === 'post' && !ledgerId())"
 			(click)="save()"
 		>
 			{{ 'assets_save' | transloco }}
@@ -108,13 +108,14 @@
 							>
 								{{ 'assets_col_in_use' | transloco }}
 							</label>
-							<input
-								class="form-control"
-								id="asset_in_use"
-								type="date"
+							<app-date-box
+								boxId="asset_in_use"
+								field="asset.putToUseOn"
+								[required]="true"
 								[disabled]="!!id()"
-								[ngModel]="putToUseOn()"
-								(ngModelChange)="putToUseOn.set($event)"
+								[filled]="!id()"
+								[saved]="asset.data()?.putToUseOn"
+								[(value)]="putToUseOn"
 							/>
 						</div>
 						<div class="col-md-12">

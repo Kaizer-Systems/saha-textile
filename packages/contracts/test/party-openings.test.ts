@@ -21,9 +21,8 @@ describe('an opening balance', () => {
 		expect(problems({ kind: 'advance', dueOn: null })).toEqual([]);
 	});
 
-	it('needs the due day of a bill, never before the bill', () => {
+	it('needs the due day of a bill', () => {
 		expect(problems({ dueOn: null })).toEqual(['opening_due_day_needed']);
-		expect(problems({ dueOn: '2026-02-09' })).toEqual(['opening_due_before_bill']);
 	});
 
 	it('refuses nothing owed, more than two decimals and no number', () => {

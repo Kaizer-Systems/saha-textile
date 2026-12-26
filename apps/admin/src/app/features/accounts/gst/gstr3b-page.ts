@@ -5,7 +5,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
-import { todayInIndia } from '@saha-textile/core-domain/days';
+import { monthPlus } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
@@ -23,6 +23,7 @@ import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { openFiledOutside } from './filed-outside-popup';
 import {
@@ -46,6 +47,7 @@ import type {
 	GstTaxHeads,
 	Gstr3bAdjustment,
 } from '@saha-textile/contracts';
+import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
 type Adjustable = Gstr3bAdjustment['table'];
 
@@ -160,7 +162,16 @@ const asTyped = (t: GstTaxHeads | null | undefined): typeof NO_HEADS =>
  */
 @Component({
 	selector: 'app-gstr3b-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, NumberDirective, RouterLink, Select2],
+	imports: [
+		DateBox,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		HasPermissionDirective,
+		NumberDirective,
+		RouterLink,
+		Select2,
+	],
 	templateUrl: './gstr3b-page.html',
 })
 export class Gstr3bPage {
@@ -428,6 +439,11 @@ export class Gstr3bPage {
 		box.set({ ...box(), [head]: String(value ?? '') });
 	}
 
+	/** The last return filed elsewhere is for a month before this one. */
+	readonly beforeReturn = computed((): DateThing[] => {
+		const month = this.draft.data()?.month;
+		return [{ event: 'before_return', on: month ? monthPlus(month, -1) : null }];
+	});
 	readonly openingReady = computed(
 		() =>
 			this.openingBasis() === 'none' ||
@@ -465,7 +481,11 @@ export class Gstr3bPage {
 		enabled: this.postOpen(),
 	}));
 	readonly payFrom = signal('');
-	readonly paidOn = signal(todayInIndia());
+	readonly paidOn = signal('');
+	/** The tax is paid from the first day of the return's month on (a quarterly return's is the quarter's last). */
+	readonly taxMonth = computed((): DateThing[] => [
+		{ event: 'tax_month', on: this.draft.data() && `${this.draft.data()?.month}-01` },
+	]);
 	readonly challan = signal('');
 	private postModal: NgbModalRef | null = null;
 	/** Posting waits for the CA's approval and happens once. */
@@ -480,6 +500,7 @@ export class Gstr3bPage {
 	});
 	openPost(template: TemplateRef<unknown>): void {
 		this.postOpen.set(true);
+		this.paidOn.set('');
 		this.challan.set('');
 		this.postModal = this.modals.open(template, { centered: true });
 	}

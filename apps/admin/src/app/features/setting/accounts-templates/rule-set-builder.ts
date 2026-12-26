@@ -13,6 +13,7 @@ import { apiIssues, rupees, shortDate } from '@core/purchasing/purchasing-format
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { templateWords } from './accounts-templates-page';
@@ -30,7 +31,7 @@ const ROLE = /^[a-z][a-z0-9_]{1,59}$/;
  */
 @Component({
 	selector: 'app-rule-set-builder',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, RouterLink],
 	templateUrl: './rule-set-builder.html',
 })
 export class RuleSetBuilderPage {

@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { GstOpeningService } from '../src/gst/gst-opening.service';
 import { OpeningGstCredit } from '../src/gst/opening-gst-credit';
 
+import { dayChecks, dayRefusal } from './day-checks';
+
 /** Audit V-01: the first GSTR-3B the books work out uses the input-tax credit brought into them. */
 const chart = {
 	ledgers: [
@@ -166,10 +168,11 @@ describe('recording it', () => {
 			{ findById: options.person ?? (async () => ({ displayName: 'Asha' })) } as never,
 			{ append } as never,
 			{ list: async () => [{ gstRegistrationId: 'reg_wb', returnType: 'GSTR-3B', month: '2025-04' }] } as never,
+			dayChecks(),
 		);
 		return { service, append, kept: () => kept };
 	}
-	const by = { userId: 'adm_acc' } as never;
+	const by = { userId: 'adm_acc', permissions: ['accounts.post'] } as never;
 
 	it('keeps what was typed with who and when, shows it beside the books, and logs it', async () => {
 		const { service, append, kept } = opening();
@@ -215,6 +218,21 @@ describe('recording it', () => {
 	it('passes any other failure to save on', async () => {
 		const down = new Error('the database is away');
 		await expect(opening([], {}, { saveFails: down }).service.record(write, by)).rejects.toBe(down);
+	});
+
+	it('names a last return of before the first one filed here, or none at all', async () => {
+		const at = new Date(record.at);
+		const told = opening();
+		for (const lastPeriod of ['2025-04', '2025-09'])
+			await expect(told.service.record({ ...write, lastPeriod }, by, at)).rejects.toMatchObject(
+				dayRefusal('date_after_event'),
+			);
+		expect(told.kept().openingCredit).toBeUndefined();
+		const none = { ...write, basis: 'none' as const, lastPeriod: null, credit: NIL, toReclaim: NIL };
+		expect((await opening().service.record(none, by, at)).record).toMatchObject({
+			basis: 'none',
+			lastPeriod: null,
+		});
 	});
 
 	it('two people recording at the same moment leave one record; once a 3B is approved it can’t change', async () => {

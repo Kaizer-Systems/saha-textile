@@ -1,12 +1,16 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of } from 'rxjs';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { SettlementsGateway } from '@core/accounts/settlements.gateway';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -23,6 +27,7 @@ it.each([
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(new QueryClient()),
 			{ provide: SettlementsGateway, useValue: { list: () => of({ items: [] }) } },
 			{ provide: LocationsGateway, useValue: { list: () => of([]) } },

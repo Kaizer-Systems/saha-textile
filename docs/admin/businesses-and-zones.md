@@ -119,7 +119,7 @@ One form sends one key with every press, so a bill sent twice is entered once. T
 
 **A customer's.** Money on their account and on no order (what a receipt left over, or an opening advance) is shown as **On account, on no order** under **As customer**. **Use money on account** (`business.settle`) puts it on their orders with an invoice and on opening bills, oldest first or on the one picked. Nothing moves in the books: Sundry debtors already holds the money. The account shows a row of nought naming what it was put on, with **Take the money back off**. A receipt can't be taken back while money it left over is on an order.
 
-**Ours, with a supplier.** The supplier's page shows what the supplier holds of ours. **Set against a bill** (`accounts.edit`) puts it on a purchase entry or an opening bill, from the day typed: Sundry creditors debited, Advances to suppliers credited. Each use is listed under **Advance held**, with its undo. An expense bill is settled from an advance on its own page.
+**Ours, with a supplier.** The supplier's page shows what the supplier holds of ours. **Set against a bill** (`accounts.edit`) puts it on a purchase entry or an opening bill, on a day from the one the bill is owed and money was first paid ahead, up to today: Sundry creditors debited, Advances to suppliers credited. Each use is listed under **Advance held**, with its undo. An expense bill is settled from an advance on its own page.
 
 ### Set-off
 

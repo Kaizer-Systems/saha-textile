@@ -21,6 +21,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PluralPipe, translateCount } from '@shared/pipes/language.pipes';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 
 import { DraftProductPopup } from './draft-product-popup';
@@ -83,6 +84,7 @@ export function freightRate(lines: readonly EntryFormLine[]): number {
 	templateUrl: './entry-form.html',
 	imports: [
 		NumberDirective,
+		DateBox,
 		FormFields,
 		FormsModule,
 		HasPermissionDirective,
@@ -116,8 +118,10 @@ export class EntryForm {
 	readonly supplierId = signal('');
 	readonly purchaseOrderId = signal<string | null>(null);
 	readonly billNumber = signal('');
-	readonly billDate = signal(this.today);
-	readonly goodsReceivedOn = signal(this.today);
+	/** A new entry's two boxes fill in today; a draft keeps its own days, which posting judges. */
+	readonly isNew = !this.route.snapshot.paramMap.get('id');
+	readonly billDate = signal('');
+	readonly goodsReceivedOn = signal('');
 	/** §1 Received at: from the order's Deliver to, else the header's location, else the reader's first. */
 	readonly locationId = signal('');
 	readonly places = injectPurchasePlaces();

@@ -16,6 +16,7 @@ import {
 	SALE,
 	sold,
 } from './api-books-assets';
+import { dayRefusal } from './day-checks';
 
 /** Assets leaving the register: sold or scrapped, taken back, corrected, or gone with the bill that brought them. */
 
@@ -26,17 +27,17 @@ const sale = (over: Record<string, unknown> = {}, invoice: Record<string, unknow
 
 describe('what stops a disposal before anything is posted', () => {
 	const told = (world: Parameters<typeof assetWorld>[0], write = going()) =>
-		assetWorld(world).service.disposalPreview('a1', write, NOW);
+		assetWorld(world).service.disposalPreview('a1', write, owner, NOW);
 
 	it('refuses an asset out of the register, a day to come, one before the books, and one with no rate to go on', async () => {
 		await expect(told({ assets: [asset('a1', { status: 'cancelled' })] })).rejects.toMatchObject(
 			refused('fixed_asset_cancelled'),
 		);
 		await expect(told({ assets: [asset('a1')] }, going({ on: '2026-12-02' }))).rejects.toMatchObject(
-			refused('asset_disposal_in_future'),
+			dayRefusal('asset_disposal_in_future'),
 		);
 		await expect(told({ assets: [asset('a1')], profile: { booksStartOn: '2026-12-01' } })).rejects.toMatchObject(
-			refused('asset_disposal_before_books'),
+			dayRefusal('asset_disposal_before_books'),
 		);
 		await expect(told({ assets: [asset('a1', { method: 'wdv' })] })).rejects.toMatchObject({
 			response: {
@@ -124,7 +125,9 @@ describe('what stops a disposal before anything is posted', () => {
 	it('refuses GST for a service built without the places and rules it is worked out from', async () => {
 		const { repo, ledger, books } = assetWorld({ assets: [asset('a1')] });
 		const bare = new AssetsService(repo as never, ledger as never, books as never, {} as never);
-		await expect(bare.disposalPreview('a1', sale(), NOW)).rejects.toMatchObject(refused('asset_sale_no_gstin'));
+		await expect(bare.disposalPreview('a1', sale(), owner, NOW)).rejects.toMatchObject(
+			refused('asset_sale_no_gstin'),
+		);
 	});
 });
 
@@ -288,10 +291,10 @@ describe('taking a sold asset back with a credit note', () => {
 			).rejects.toMatchObject(refused('asset_note_no_sale'));
 		await expect(
 			assetWorld({ assets: [sold('a1')] }).service.creditNote('a1', note({ on: '2026-12-02' }), owner, NOW),
-		).rejects.toMatchObject(refused('asset_disposal_in_future'));
+		).rejects.toMatchObject(dayRefusal('asset_disposal_in_future'));
 		await expect(
 			assetWorld({ assets: [sold('a1')] }).service.creditNote('a1', note({ on: '2026-11-19' }), owner, NOW),
-		).rejects.toMatchObject(refused('asset_note_before_sale'));
+		).rejects.toMatchObject(dayRefusal('asset_note_before_sale'));
 	});
 
 	it('refuses one after the last day it can lower tax, which the year’s annual return brings nearer', async () => {
@@ -338,10 +341,10 @@ describe('an asset entered by mistake (A-19)', () => {
 		);
 		await expect(told(sold('a1'))).rejects.toMatchObject(refused('fixed_asset_disposed'));
 		await expect(told(asset('a1'), correction({ on: '2026-04-09' }))).rejects.toMatchObject(
-			refused('asset_correction_before_use'),
+			dayRefusal('asset_correction_before_use'),
 		);
 		await expect(told(asset('a1'), correction({ on: '2026-12-02' }))).rejects.toMatchObject(
-			refused('asset_disposal_in_future'),
+			dayRefusal('asset_disposal_in_future'),
 		);
 		await expect(told(asset('a1', { depreciationBeforeBooksINR: 500 }))).rejects.toMatchObject(
 			refused('asset_correction_before_books'),

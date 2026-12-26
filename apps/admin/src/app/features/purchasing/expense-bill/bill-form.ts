@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal, untracked, type TemplateRef } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked, viewChildren, type TemplateRef } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -41,6 +41,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { AttachmentsBox } from '@shared/ui/attachments-box/attachments-box';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import type {
 	AttachmentLink,
@@ -176,6 +177,7 @@ export function expenseLineWrite(
 		NumberDirective,
 		AttachmentsBox,
 		BillParcels,
+		DateBox,
 		PageWrapper,
 		PayByLawNotice,
 		TranslocoModule,
@@ -220,7 +222,9 @@ export class ExpenseBillFormPage {
 	}));
 	readonly supplierId = signal('');
 	readonly billNumber = signal('');
-	readonly billDate = signal(this.today);
+	readonly billDate = signal('');
+	/** The bill's day and the day each piece of equipment was first used; the pop-ups check their own. */
+	private readonly dayBoxes = viewChildren(DateBox);
 	readonly locationId = signal('');
 	readonly note = signal('');
 	readonly lines = signal<ExpenseFormLine[]>([blankExpenseLine()]);
@@ -441,7 +445,7 @@ export class ExpenseBillFormPage {
 			!!this.supplier() &&
 			!!this.billNumber().trim() &&
 			!!this.billDate() &&
-			this.billDate() <= this.today &&
+			!this.dayBoxes().some((box) => box.invalid()) &&
 			!!this.location() &&
 			this.linesReady() &&
 			this.rateReady(),
@@ -561,7 +565,7 @@ export class ExpenseBillFormPage {
 		return this.run(async () => {
 			const amountINR = this.setOffAmount();
 			const paid = await firstValueFrom(
-				this.gateway.setOff(bill.id, { amountINR, date: this.paidOn() || this.today, version: bill.version }),
+				this.gateway.setOff(bill.id, { amountINR, date: this.paidOn(), version: bill.version }),
 			);
 			this.advanceHeld.update((held) => Math.round((held - amountINR) * 100) / 100);
 			await this.settle(paid);
@@ -711,7 +715,7 @@ export class ExpenseBillFormPage {
 	/* Pay (the self-invoice page's pop-up, as purchase bills are paid): a payment voucher is issued with it. */
 	readonly modes = PAYMENT_MODES;
 	readonly amount = signal('');
-	readonly paidOn = signal(this.today);
+	readonly paidOn = signal('');
 	readonly mode = signal<PaymentMode>('bank_transfer');
 	readonly reference = signal('');
 	readonly paidFrom = signal('');
@@ -776,7 +780,7 @@ export class ExpenseBillFormPage {
 
 	openCreditNote(template: TemplateRef<unknown>): void {
 		this.cnNumber.set('');
-		this.cnDate.set(this.today);
+		this.cnDate.set('');
 		this.cnTake.set(this.lineLeft().map(() => ''));
 		this.modal = this.modals.open(template, { centered: true, size: 'lg' });
 	}
@@ -897,7 +901,7 @@ export class ExpenseBillFormPage {
 		if (!bill) return;
 		this.amount.set(String(this.owed()));
 		this.typed.set(null);
-		this.paidOn.set(this.today);
+		this.paidOn.set('');
 		this.mode.set('bank_transfer');
 		this.reference.set('');
 		this.paidFrom.set('');

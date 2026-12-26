@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { PurchaseOrdersService } from '../src/purchasing/purchase-orders.service';
 import type { PurchaseLocations } from '../src/purchasing/purchase-locations';
+import { dayChecks, dayRefusal } from './day-checks';
 import { AGARTALA, MAIN, purchasePlaces } from './purchase-places-memory';
 import { refusalsInWords } from './refusals-in-words';
 
@@ -155,6 +156,8 @@ function build(parts: Parts = {}) {
 		(parts.inbox ?? null) as never,
 		(parts.renderer ?? null) as never,
 		(parts.formats ?? null) as never,
+		undefined,
+		dayChecks({ now: `${TODAY}T06:00:00.000Z` }),
 	);
 	return { service, orders, support, document };
 }
@@ -189,7 +192,7 @@ describe('purchase orders: making one', () => {
 		).rejects.toMatchObject({ response: { message: 'supplier_inactive' } });
 		await expect(
 			build().service.create(write({ expectedBy: '2026-11-23' }) as never, 'adm_1'),
-		).rejects.toMatchObject({ response: { message: 'expected_in_past' } });
+		).rejects.toMatchObject(dayRefusal('expected_in_past'));
 	});
 
 	it('refuses lines for items that are gone, bundles and discontinued items', async () => {

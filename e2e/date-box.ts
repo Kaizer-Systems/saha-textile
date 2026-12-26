@@ -57,6 +57,26 @@ export async function turnTo(page: Page, day: string): Promise<void> {
 		.selectOption(String(Number(day.slice(5, 7))));
 }
 
+/** A month as its box and its list name it: "November 2026". */
+export const monthInWords = (month: string): string =>
+	new Date(`${month}-01T00:00:00.000Z`).toLocaleDateString('en-GB', {
+		month: 'long',
+		year: 'numeric',
+		timeZone: 'UTC',
+	});
+
+/** One month of the open list. */
+export const monthRow = (page: Page, month: string): Locator =>
+	calendar(page).locator('button.dropdown-item', { hasText: monthInWords(month) });
+
+/** Picks a month in the box's list. */
+export async function pickMonth(page: Page, box: Locator, month: string): Promise<void> {
+	await openCalendar(page, box);
+	await monthRow(page, month).click();
+	await expect(box).toHaveValue(monthInWords(month));
+	await expect(calendar(page)).toHaveCount(0);
+}
+
 /** Picks a day in the box's calendar, and a time where it has one ("4:15 pm"). */
 export async function pickDay(page: Page, box: Locator, day: string, time?: string): Promise<void> {
 	const picked = time ? `${dayInWords(day)} · ${time}` : dayInWords(day);

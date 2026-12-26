@@ -164,8 +164,9 @@ export class PurchaseReturnsController {
 	creditNote(
 		@Param('id') id: string,
 		@Query(new ZodValidationPipe(ReturnCreditNoteQuery)) query: ReturnCreditNoteQuery,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.returns.creditNoteUse(id, query);
+		return this.returns.creditNoteUse(id, query, principal);
 	}
 
 	@AtPlace('purchaseReturn', 'act')
@@ -182,6 +183,6 @@ export class PurchaseReturnsController {
 		@Body(new ZodValidationPipe(PurchaseReturnSettle)) body: PurchaseReturnSettle,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.returns.settle(id, body, actorOf(principal));
+		return this.returns.settle(id, body, actorOf(principal), principal);
 	}
 }

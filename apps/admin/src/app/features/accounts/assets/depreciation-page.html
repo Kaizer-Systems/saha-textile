@@ -8,13 +8,13 @@
 			<small class="text-muted">{{ 'assets_depreciation_sub' | transloco }}</small>
 		</div>
 		<div class="d-flex align-items-center gap-2">
-			<input
-				class="form-control w-auto"
-				id="dep_month"
-				type="month"
-				[attr.aria-label]="'gstr2b_month' | transloco"
-				[ngModel]="month()"
-				(ngModelChange)="month.set($event)"
+			<app-date-box
+				boxId="dep_month"
+				field="depreciation.month"
+				[label]="'gstr2b_month' | transloco"
+				[required]="true"
+				[filled]="true"
+				[(value)]="month"
 			/>
 			@if (run.data(); as r) { @if (!r.voucherId && r.rows.length) {
 			<button
@@ -22,7 +22,7 @@
 				type="button"
 				class="btn btn-theme"
 				id="dep_post"
-				[disabled]="busy()"
+				[disabled]="busy() || monthBox()?.invalid()"
 				(click)="post()"
 			>
 				{{ 'assets_post' | transloco }}

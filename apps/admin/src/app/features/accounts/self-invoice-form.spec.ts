@@ -1,14 +1,21 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { speak } from '@core/accounts/cash-short.testing';
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
 import { shippedWords } from '@core/accounts/shipped-words.testing';
+import { DAY_REFUSED_SAID, dayRefused } from '@core/date-rules/day-refused.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -109,6 +116,7 @@ function setup(
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(new QueryClient()),
 			{
 				provide: ActivatedRoute,
@@ -152,12 +160,14 @@ describe('a reverse-charge supply (D2)', () => {
 		page.taxable.set('60,000');
 		expect([page.placeName(), page.interState(), page.halfRate()]).toEqual(['West Bengal (19)', false, 9]);
 		expect(page.tax()).toMatchObject({ cgstINR: 5_400, sgstINR: 5_400, taxINR: 10_800 });
-		expect(page.ready()).toBe(true);
+		// A new one opens on today, and on the latest month a supply can be for.
+		const today = istDay(new Date());
+		expect([page.receivedOn(), page.forMonth(), page.ready()]).toEqual([today, today.slice(0, 7), true]);
 		page.supplierId.set('sup_far');
 		expect([page.interState(), page.tax().igstINR]).toEqual([true, 10_800]);
 		page.receivedOn.set('2026-11-01');
 		expect(page.clock().by).toBe('2026-12-01');
-		expect(page.clock().left).toBe(Math.round((Date.parse('2026-12-01') - Date.parse(page.today)) / 86_400_000));
+		expect(page.clock().left).toBe(Math.round((Date.parse('2026-12-01') - Date.parse(today)) / 86_400_000));
 		// Received while no rule 47A limit was in force: the API gives no last day, and no clock shows.
 		const noLimit = setup({ dueBy: null });
 		await noLimit.settle();
@@ -220,6 +230,17 @@ describe('a reverse-charge supply (D2)', () => {
 			expect(refused.notifier.showError).toHaveBeenCalledWith(shown);
 			expect(refused.page.busy()).toBe(false);
 		}
+		// A day the API refuses is said in the reader's words, never in its own English.
+		const { page: other, gateway: api, notifier } = setup({ id: 'si_1' });
+		for (const lang of ['en', 'bn'] as const) {
+			const words = speak(lang);
+			api.save.mockReturnValueOnce(throwError(() => dayRefused('selfInvoice.receivedOn')) as never);
+			await other.save();
+			expect(notifier.showError).toHaveBeenLastCalledWith(
+				`${words['date_field_selfInvoice_receivedOn']} ${DAY_REFUSED_SAID[lang]}`,
+			);
+		}
+		setDateLanguage('en');
 	});
 });
 

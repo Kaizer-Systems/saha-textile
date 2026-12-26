@@ -19,8 +19,9 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
-import { gstProblem } from './gst-returns-page';
+import { gstProblemWords } from './gst-returns-page';
 
 import type { GstTaxHeads, Gstr2bChip, Gstr2bResult, Gstr2bRow } from '@saha-textile/contracts';
 
@@ -58,7 +59,15 @@ export function creditText(tax: GstTaxHeads): string {
  */
 @Component({
 	selector: 'app-gstr2b-page',
-	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, NumberDirective],
+	imports: [
+		DateBox,
+		WholeNumbersPipe,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		HasPermissionDirective,
+		NumberDirective,
+	],
 	templateUrl: './gstr2b-page.html',
 })
 export class Gstr2bPage {
@@ -231,7 +240,7 @@ export class Gstr2bPage {
 			await this.queries.invalidateQueries({ queryKey: GST_KEYS.all });
 			return true;
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(gstProblem(error)));
+			this.notifier.showError(gstProblemWords(error, this.transloco));
 			return false;
 		} finally {
 			this.busy.set(false);

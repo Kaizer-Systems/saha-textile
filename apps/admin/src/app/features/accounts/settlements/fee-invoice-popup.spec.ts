@@ -1,13 +1,17 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { dayAfter, istDay, monthPlus } from '@saha-textile/core-domain/days';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { SettlementsGateway } from '@core/accounts/settlements.gateway';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 
 import { FeeInvoicePopup, feeProviders } from './fee-invoice-popup';
@@ -37,6 +41,8 @@ const CHART = {
 	ledgers: [{ id: 'led_hdfc', name: 'HDFC current', groupId: 'g_bank', active: true }],
 };
 
+const TODAY = istDay(new Date());
+
 function setup(
 	options: { view?: 'fails'; chart?: 'fails'; booked?: 'fails'; suppliers?: 'fails'; save?: unknown } = {},
 ) {
@@ -60,6 +66,7 @@ function setup(
 	TestBed.configureTestingModule({
 		imports: [FeeInvoicePopup, TranslocoTestingModule.forRoot({ langs: { en: {} } })],
 		providers: [
+			dayRules(TODAY).provider,
 			{ provide: NgbActiveModal, useValue: modal },
 			{ provide: SettlementsGateway, useValue: settlements },
 			{
@@ -92,6 +99,9 @@ describe('a bank’s own invoice', () => {
 	it('asks who the bank is, takes every line as taken from the account, and is saved under it', async () => {
 		const { fixture, popup, settlements, element } = setup();
 		await popup.start();
+		fixture.detectChanges();
+		// The latest month that is over, or this one on its last day; and today for the invoice's own day.
+		expect([popup.month(), popup.date()]).toEqual([monthPlus(dayAfter(TODAY).slice(0, 7), -1), TODAY]);
 		await popup.pick('bank:led_hdfc');
 		popup.number.set('HDFC/11/9');
 		popup.setLine(0, { what: 'NEFT charges', taxable: '1,000', gst: '180' });
@@ -194,10 +204,12 @@ describe('a provider’s monthly fee invoice', () => {
 	it('is ready with a provider, month, number, date and every line read; a bank only for charges debited from it', async () => {
 		const { fixture, popup, settlements, modal, element } = setup();
 		await popup.start();
-		expect(popup.ready()).toBe(false);
 		popup.methodRowId.set('pine');
 		popup.number.set(' PL/11/2026 ');
 		popup.setLine(0, { what: ' MDR ', taxable: '1,000', gst: '180' });
+		expect(popup.ready()).toBe(false);
+		// The two days are filled in by their boxes.
+		fixture.detectChanges();
 		expect(popup.ready()).toBe(true);
 		popup.addLine();
 		expect(popup.ready()).toBe(false);
@@ -241,6 +253,7 @@ describe('a provider’s monthly fee invoice', () => {
 		const ready = async (save: unknown) => {
 			const made = setup({ save });
 			await made.popup.start();
+			made.fixture.detectChanges();
 			made.popup.methodRowId.set('ccavenue');
 			made.popup.number.set('CC-11');
 			made.popup.setLine(0, { what: 'Gateway charges', taxable: '50' });

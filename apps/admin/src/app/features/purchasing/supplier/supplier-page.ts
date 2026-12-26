@@ -176,6 +176,7 @@ export class SupplierPage {
 			step,
 			{ id: supplier.id, name: supplier.shortName || supplier.legalName },
 			this.prepayments.data()?.prepaidINR ?? 0,
+			this.prepayments.data()?.prepaidFrom ?? null,
 		);
 		const done: unknown = await popup.result.catch(() => null);
 		if (!done) return;
@@ -211,7 +212,10 @@ export class SupplierPage {
 		if (!supplier) return;
 		const done = await setAgainstAdvance(
 			{ id: supplier.id, name: supplier.shortName || supplier.legalName },
-			this.prepayments.data()?.advanceHeldINR ?? 0,
+			{
+				heldINR: this.prepayments.data()?.advanceHeldINR ?? 0,
+				from: this.prepayments.data()?.advancesFrom ?? null,
+			},
 			{
 				gateway: this.gateway,
 				openings: this.openings,

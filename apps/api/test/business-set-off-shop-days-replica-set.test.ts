@@ -64,7 +64,7 @@ describe.skipIf(!canRun())('a shop’s days around a set-off', { timeout: 90_000
 		const biz = await business({}, { signedOn: '2026-03-01' });
 		await shop.bill(biz, 1_000, '2026-04-01');
 		await shop.order('first', biz, 1_180);
-		expect(await refusal(shop.record(biz, 100, { on: '2026-03-31' }))).toMatch(/^setoff_|^voucher_problem:/);
+		expect(await refusal(shop.record(biz, 100, { on: '2026-03-31' }))).toBe('date_before_books');
 		const row = await shop.record(biz, 1_180, { on: '2026-04-01' });
 		expect(await agree('2026-04-01')).toMatchObject({ [biz]: { owesUs: 0, weOwe: 0 } });
 		await shop.undo(biz, row, '2026-04-01');
@@ -333,7 +333,7 @@ describe.skipIf(!canRun())('a shop’s days around a set-off', { timeout: 90_000
 			owner,
 		);
 		const year = await shop.trial('2027-03-31');
-		expect(await refusal(shop.record(biz, 100, { on: '2027-03-31' }))).toContain('period_locked');
+		expect(await refusal(shop.record(biz, 100, { on: '2027-03-31' }))).toBe('date_month_locked');
 		expect(await refusal(shop.undo(biz, row, '2027-03-31'))).toContain('period_locked');
 		await shop.undo(biz, row, '2027-04-05');
 		await shop.record(biz, 680, { on: '2027-04-01' });

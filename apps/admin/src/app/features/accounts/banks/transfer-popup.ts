@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -8,13 +8,11 @@ import { firstValueFrom } from 'rxjs';
 import { BanksGateway } from '@core/accounts/banks.gateway';
 import { apiIssueParams, requestKey } from '@core/purchasing/purchasing-format';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { bankProblem } from './bank-form';
 
 import type { BankAccountRow } from '@saha-textile/contracts';
-
-/** The India date today, as the date box takes it. */
-const indiaToday = (now = new Date()) => new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 
 /**
  * Transfer between bank accounts (brief 26 B6): money moved from one of the business's accounts to another, posted
@@ -23,7 +21,7 @@ const indiaToday = (now = new Date()) => new Date(now.getTime() + 330 * 60_000).
 @Component({
 	selector: 'app-bank-transfer-popup',
 	templateUrl: './transfer-popup.html',
-	imports: [NumberDirective, TranslocoModule, FormsModule],
+	imports: [DateBox, NumberDirective, TranslocoModule, FormsModule],
 })
 export class BankTransferPopup {
 	readonly modal = inject(NgbActiveModal);
@@ -34,7 +32,8 @@ export class BankTransferPopup {
 	readonly fromId = signal('');
 	readonly toId = signal('');
 	readonly amount = signal<number | null>(null);
-	readonly date = signal(indiaToday());
+	readonly date = signal('');
+	private readonly dayBox = viewChild(DateBox);
 	readonly reference = signal('');
 	readonly note = signal('');
 	readonly busy = signal(false);
@@ -50,6 +49,7 @@ export class BankTransferPopup {
 			this.fromId() !== this.toId() &&
 			(this.amount() ?? 0) > 0 &&
 			!!this.date() &&
+			!this.dayBox()?.invalid() &&
 			!this.busy(),
 	);
 

@@ -26,6 +26,7 @@ import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { yearStartMonthOf } from '../common/company-year';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { BooksViewDays } from '../date-rules/books-view-days';
 import { COMPANY_REPOSITORY } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
 import { accountsRefusal } from './accounts-refusal';
@@ -46,6 +47,8 @@ export class ReportPreviewService {
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getProfile'> | null = null,
+		/** A day only looked at: not after today, nor before the books and their oldest entry. */
+		@Inject(BooksViewDays) private readonly viewed: Pick<BooksViewDays, 'check'> | null = null,
 	) {}
 
 	async preview(
@@ -57,6 +60,7 @@ export class ReportPreviewService {
 		const template = await this.templates.get(code);
 		const content = template.draft?.content ?? (template.versions.length ? latestVersion(template).content : null);
 		if (content?.kind !== 'report') throw new BadRequestException(accountsRefusal('template_not_a_report'));
+		if (query.asAt) await this.viewed?.check(query.asAt, 'asAt');
 		const asAt = query.asAt ?? today;
 		// The books year the day falls in and the one before it, by the company's own setting; no month is written here.
 		const startMonth = yearStartMonthOf((await this.company?.getProfile()) ?? null);

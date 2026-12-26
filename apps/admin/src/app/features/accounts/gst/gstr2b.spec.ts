@@ -1,14 +1,20 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { CompanyGateway } from '@core/company/company.gateway';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRefused } from '@core/date-rules/day-refused.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -85,6 +91,7 @@ function mount(gst: Record<string, unknown>, options: { permissions?: string[]; 
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(queries),
 			provideRouter([]),
 			{ provide: GstReturnsGateway, useValue: gst },
@@ -114,9 +121,7 @@ const file = (text: string, size = text.length) =>
 /** Opens the page on October 2026, as a person picking the month would. */
 async function onOctober(harness: ReturnType<typeof mount>) {
 	await settle(harness.fixture);
-	const month = el(harness.fixture, '#gstr2b_month') as HTMLInputElement;
-	month.value = '2026-10';
-	month.dispatchEvent(new Event('input'));
+	pickDay(el(harness.fixture, '#gstr2b_month'), '2026-10');
 	await settle(harness.fixture);
 }
 
@@ -341,5 +346,15 @@ describe('importing the portal’s 2B file', () => {
 		await harness.page.read(file('{}'));
 		expect(harness.notifier.showError).toHaveBeenCalledWith('gst_problem_gstr2b_other_gstin');
 		expect(harness.page.month()).toBe('2026-10');
+	});
+
+	it('says in words why a file for a month still to come is not taken', async () => {
+		const harness = mount({
+			twoB: vi.fn(() => of(view())),
+			import2b: vi.fn(() => throwError(() => dayRefused('gstr2b.month'))),
+		});
+		await onOctober(harness);
+		await harness.page.read(file('{}'));
+		expect(harness.notifier.showError).toHaveBeenCalledWith('date_refused_other date_instead_up_to');
 	});
 });

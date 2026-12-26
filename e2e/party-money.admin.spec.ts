@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { addDays, monthPlus } from '../packages/core-domain/src/days/days';
 
 import { AdminApi, ensureShopMakesTaxInvoices, gstinFor, indianToday, type Json } from './business-setup';
+import { pickDay } from './date-box';
 import { pastTheScreen } from './phone-width';
 import { ADMIN, openDropdown } from './support';
 import { wordKeysOn } from './word-keys';
@@ -141,12 +142,12 @@ async function addOpening(
 	await pop.locator('#opening_kind').selectOption(what.kind);
 	await expect(pop.locator('#opening_confirm')).toBeDisabled();
 	await pop.locator('#opening_number').fill(what.number);
-	await pop.locator('#opening_date').fill(what.date);
+	await pickDay(page, pop.locator('#opening_date'), what.date);
 	await pop.locator('#opening_amount').fill(what.amount);
 	// A bill also needs the day it is due; money paid ahead has none.
 	if (what.kind === 'bill') {
 		await expect(pop.locator('#opening_confirm')).toBeDisabled();
-		await pop.locator('#opening_due').fill(start);
+		await pickDay(page, pop.locator('#opening_due'), start);
 	}
 	await pop.locator('#opening_confirm').dblclick();
 	await closed(page);

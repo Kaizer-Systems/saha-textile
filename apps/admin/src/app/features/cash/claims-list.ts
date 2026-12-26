@@ -5,7 +5,6 @@ import { Router, type Params } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
-import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -19,6 +18,7 @@ import { rupees } from '@features/accounts/ledger-helpers';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
 import { Table } from '@shared/ui/table/table';
 
@@ -48,7 +48,7 @@ type ClaimRow = ExpenseClaim & { locationName: string; [key: string]: unknown };
  */
 @Component({
 	selector: 'app-cash-claims-list',
-	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, Table, PeriodPicker],
+	imports: [DateBox, NumberDirective, PageWrapper, TranslocoModule, FormsModule, Table, PeriodPicker],
 	templateUrl: './claims-list.html',
 })
 export class CashClaimsListPage {
@@ -73,7 +73,7 @@ export class CashClaimsListPage {
 	readonly head = signal('');
 	readonly amount = signal('');
 	readonly whatFor = signal('');
-	readonly spentOn = signal(istDay(new Date()));
+	readonly spentOn = signal('');
 	readonly bill = signal<FmPicked | null>(null);
 	readonly busy = signal(false);
 	private modal: NgbModalRef | null = null;
@@ -99,7 +99,12 @@ export class CashClaimsListPage {
 	}));
 	readonly counts = computed(() => this.list.data()?.counts);
 	readonly ready = computed(
-		() => !!this.location() && !!this.head() && paiseOf(this.amount()) !== null && !!this.whatFor().trim(),
+		() =>
+			!!this.location() &&
+			!!this.head() &&
+			paiseOf(this.amount()) !== null &&
+			!!this.whatFor().trim() &&
+			!!this.spentOn(),
 	);
 
 	readonly tableConfig = computed((): ITableConfig<ClaimRow> => {
@@ -158,6 +163,7 @@ export class CashClaimsListPage {
 		this.head.set('');
 		this.amount.set('');
 		this.whatFor.set('');
+		this.spentOn.set('');
 		this.bill.set(null);
 		this.modal = this.modals.open(template, { centered: true, size: 'lg' });
 	}

@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { BooksImportController, BooksImportService, applyChoices, readFile } from '../src/ledger/books-import';
 import { LedgerModule } from '../src/ledger/ledger.module';
+import { dayChecks, dayRefusal } from './day-checks';
 
 /** Bringing books in from Tally or a trial balance (accounts brief I1, W1–W3), and undoing it. */
 
@@ -81,6 +82,7 @@ function build(options: { saved?: Record<string, unknown>[]; total?: number } = 
 		audit as never,
 		ledger as never,
 		company,
+		dayChecks(),
 	);
 	return { service, store, books, ledger, audit, transactions, saved, company };
 }
@@ -300,6 +302,16 @@ describe('bringing the books in (W3)', () => {
 		const odd = build();
 		odd.store.save.mockRejectedValueOnce('closed');
 		await expect(odd.service.bringIn(bringIn(), owner, now)).rejects.toBe('closed');
+	});
+
+	it('asks the start day’s own rule before anything is made', async () => {
+		const { service, company, ledger, saved } = build();
+		await expect(service.bringIn(bringIn({ startOn: '2026-02-30' }), owner)).rejects.toMatchObject(
+			dayRefusal('date_not_a_day'),
+		);
+		expect(company.startBooksFor).not.toHaveBeenCalled();
+		expect(ledger.addLedger).not.toHaveBeenCalled();
+		expect(saved.size).toBe(0);
 	});
 
 	it('refuses a new ledger in a group the chart doesn’t have', async () => {

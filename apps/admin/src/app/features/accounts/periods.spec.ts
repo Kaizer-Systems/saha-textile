@@ -1,10 +1,12 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { todayInIndia } from '@saha-textile/core-domain/days';
+import { istDay, todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { NEVER, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -12,6 +14,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BooksCatchUpGateway } from '@core/accounts/books-catch-up.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { CompanyGateway } from '@core/company/company.gateway';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -88,6 +91,7 @@ function setup(
 	TestBed.configureTestingModule({
 		imports: [PeriodsPage, TranslocoTestingModule.forRoot({ langs: { en: {} } })],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideRouter([]),
 			provideTanStackQuery(new QueryClient()),
 			{ provide: LedgerGateway, useValue: gateway },
@@ -161,7 +165,9 @@ describe('Accounts › Periods and locks', () => {
 		fixture.detectChanges();
 		await vi.waitFor(() => expect(page.activeRegistrations()).toHaveLength(2));
 		await vi.waitFor(() => expect(page.grid.data()).toBeTruthy());
+		expect(page.periodOver()).toEqual([{ event: 'period_over', on: null }]);
 		page.openFile(template, '2026-04');
+		expect(page.periodOver()).toEqual([{ event: 'period_over', on: '2026-05-01' }]);
 		expect(page.fileRegistration()).toBe('reg_tr');
 		expect(page.fileGstin()).toBe('16ABCDE1234F1Z5');
 		await page.attachAck();

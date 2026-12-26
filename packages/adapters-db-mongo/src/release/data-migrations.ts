@@ -35,6 +35,7 @@ import { holdOrdersOfOpenDisputes } from '../migrations/dispute-holds';
 import { bringAccountsToTheirOrdersMoney } from '../migrations/account-money-catch-up';
 import { upgradeDocumentFormatsForSignatures } from '../migrations/document-formats-signatures';
 import { addPaymentVoucherTdsFields } from '../migrations/payment-voucher-tds-fields';
+import { takePayPalShareOutOfPolicies } from '../migrations/paypal-refund-words';
 import { cancelVouchersOfReversedPayments } from '../migrations/payment-vouchers-of-reversed-payments';
 import { givePayrollExpenseRoles } from '../migrations/payroll-expense-roles';
 import {
@@ -857,5 +858,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Counter bills (26 Dec 2026): the till saved the buyer’s phone as the text that was typed, where an order keeps the country’s code and the number, so the bill’s order page stopped drawing, a search found it by the word "undefined" and not by its phone, and its e-invoice left the phone out. The till saves the number now. This step reads the phone of each bill saved before the same way and puts its search words right. A phone that can’t be read as a number stays as typed, and its bill is named by its order number for a person to look at. Nothing else of an order changes: no amount, invoice, voucher, customer or month. Nothing is sent. Safe to run twice: a phone kept as a number is left alone',
 		half: 'expand',
 		up: () => readCounterPhonesAsNumbers(),
+	},
+	{
+		id: '0146-policies-without-paypal-share',
+		description:
+			'Refund & Returns and Shipping Policy (26 Dec 2026): their lines about orders paid through PayPal say what a customer gets back, and no longer name the 6% in PayPal prices. A cancel by choice still gives back the order’s price in rupees, and a cancel by the shop, or a fault of the shop or the courier, everything paid: no refund changes. Only a line that still reads as step 0019 wrote it is replaced, in English and in Bengali, so a page staff have edited keeps their words, and one that still names a 6% is named here for a person to read. The version replaced is kept. Safe to run twice: a line already replaced is not there to replace',
+		half: 'expand',
+		up: () => takePayPalShareOutOfPolicies(),
 	},
 ];

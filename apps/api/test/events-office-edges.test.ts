@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { EventCatalog } from '../src/events/event-catalog';
 import { EventsAdminService } from '../src/events/events-admin.service';
 import { LanguageStore } from '../src/languages/language-store';
+import { dateRulesCopy } from './date-rules-copy';
 
 /** An event that names tags: each is held while it is written, so a tag deleted at that moment is never kept. */
 
@@ -50,6 +51,7 @@ const harness = (heldTags: readonly string[]) => {
 		{} as never,
 		{} as never,
 		{} as never,
+		dateRulesCopy(),
 		null,
 		null,
 		tags as never,

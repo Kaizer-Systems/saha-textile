@@ -219,8 +219,7 @@ describe('a record that does not exist', () => {
 	it.each(PLACE_KINDS.map((kind) => [kind]))('%s: belongs nowhere, and has its own not-found words', async (kind) => {
 		const resolver = resolvers().of(kind);
 		expect(await resolver.locate('gone', {})).toBeUndefined();
-		const missing = resolver.missing();
-		const words = typeof missing === 'string' ? missing : missing.issues[0]?.code;
-		expect(words).toMatch(/not found$|_not_found$|_missing$/);
+		const missing = resolver.missing() as { issues: { code: string }[] };
+		expect(missing.issues[0]?.code).toMatch(/not found$|_not_found$|_missing$/);
 	});
 });

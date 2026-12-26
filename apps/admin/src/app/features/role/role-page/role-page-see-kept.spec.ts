@@ -49,7 +49,12 @@ describe('saving a role people hold, with a See taken out', () => {
 				{ provide: AdminRolesGateway, useValue: { seeKept } },
 				{
 					provide: AdminUsersGateway,
-					useValue: { roles: () => of([role]), people: () => of({ items: [person], meta: { total: 1 } }) },
+					useValue: {
+						roles: () => of([role]),
+						// Two pages of one person each: everyone who holds the role is named.
+						people: ({ page }: { page: number }) =>
+							of({ items: [{ ...person, id: `u${page}` }], meta: { total: 2 } }),
+					},
 				},
 				{ provide: LocationsGateway, useValue: {} },
 				{ provide: Router, useValue: { navigateByUrl: vi.fn() } },
@@ -84,6 +89,7 @@ describe('saving a role people hold, with a See taken out', () => {
 			await new Promise((done) => setTimeout(done, 5));
 		}
 		const page = fixture.componentInstance;
+		expect([page.holderCount(), page.holdersQuery.data()?.map(({ id }) => id)]).toEqual([2, ['u1', 'u2']]);
 		const tick = page
 			.modules()
 			.flatMap((module) => module.ticks)

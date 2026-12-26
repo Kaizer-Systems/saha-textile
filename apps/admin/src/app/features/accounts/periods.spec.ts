@@ -2,7 +2,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
-import { TranslocoTestingModule } from '@jsverse/transloco';
+import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
@@ -16,6 +16,8 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { PeriodsPage, columnState } from './periods';
+
+import type { GstRegistration } from '@saha-textile/contracts';
 
 /** Accounts › Periods and locks (accounts brief T1, T2, G8), with the "Post them" card under it (AP3). */
 
@@ -191,6 +193,10 @@ describe('Accounts › Periods and locks', () => {
 
 		for (const [fail, words] of [
 			[{ error: { error: { message: 'gst_already_filed' } } }, 'accounts_gst_already_filed'],
+			[
+				{ error: { error: { message: 'gst_earlier_period_unfiled:2026-04' } } },
+				'gst_problem_earlier_period_unfiled',
+			],
 			[new Error('down'), 'accounts_gst_file_failed'],
 		] as const) {
 			const failing = setup({ fail });
@@ -220,6 +226,28 @@ describe('Accounts › Periods and locks', () => {
 		await vi.waitFor(() => expect(accountant.page.toTakeBack('2026-04')).toHaveLength(1));
 		accountant.fixture.detectChanges();
 		expect(accountant.fixture.nativeElement.querySelector('[id^="periods_take_back_"]')).toBeNull();
+	});
+
+	it('leaves the filing as it is when taking it back is declined', async () => {
+		const { page, notifier, modals } = setup({ administrator: true, picked: 'dismissed' });
+		// A registration read before its GSTIN is asked about all the same, its number left empty.
+		const registration = { id: 'reg_wb', gstin: null } as unknown as Pick<GstRegistration, 'id' | 'gstin'>;
+		await page.takeBackFiling(registration, '2026-04');
+		expect(modals.open).toHaveBeenCalledTimes(1);
+		expect(notifier.showSuccess).not.toHaveBeenCalled();
+	});
+
+	it('names who reopened a part today, on that part and month only', async () => {
+		const again = { month: '2026-04', part: 'bank', byName: 'Asha', reopenedOn: '2026-05-02' };
+		const { fixture, page } = setup({ grid: { ...grid, reopened: [again] } });
+		expect(page.reopened('2026-04', ['bank'])).toBeNull();
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.grid.data()).toBeTruthy());
+		expect([
+			page.reopened('2026-04', ['cash', 'bank']),
+			page.reopened('2026-04', ['sales']),
+			page.reopened('2026-05', ['bank']),
+		]).toEqual([again, null, null]);
 	});
 
 	it('opens Lock a month on a chosen month, this month, the first, or none', async () => {
@@ -285,5 +313,36 @@ describe('Accounts › Periods and locks', () => {
 			expect(failing.notifier.showError).toHaveBeenCalledWith(expect.stringContaining(words));
 			expect(failing.page.busy()).toBe(false);
 		}
+	});
+
+	it('names the month and the part a refused lock is about, and reads the locks again when another person changed one', async () => {
+		const refused = (code: string, params: object) => ({
+			error: { error: { message: code, issues: [{ code, message: code, params }] } },
+		});
+		const shown = async (code: string, params: object) => {
+			const { fixture, page, gateway, notifier } = setup({ fail: refused(code, params) });
+			const said: [string, Record<string, unknown> | undefined][] = [];
+			fixture.detectChanges();
+			await vi.waitFor(() => expect(page.grid.data()).toBeTruthy());
+			vi.spyOn(TestBed.inject(TranslocoService), 'translate').mockImplementation(((
+				key: string,
+				params: never,
+			) => {
+				said.push([key, params]);
+				return key;
+			}) as never);
+			await page.lock();
+			expect(notifier.showError).toHaveBeenCalledTimes(1);
+			return { said, reads: gateway.periods.mock.calls.length };
+		};
+		const filed = await shown('reopen_gst_filed', { month: '2026-04', part: 'sales' });
+		expect(filed.said).toContainEqual([
+			'accounts_reopen_gst_filed',
+			{ month: 'April 2026', part: 'accounts_part_sales' },
+		]);
+		expect(filed.reads).toBe(1);
+		const changed = await shown('period_lock_changed', {});
+		expect(changed.said).toContainEqual(['accounts_period_lock_changed', { month: '', part: 'accounts_part_' }]);
+		expect(changed.reads).toBe(2);
 	});
 });

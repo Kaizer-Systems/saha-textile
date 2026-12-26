@@ -21,7 +21,10 @@ import type { Observable } from 'rxjs';
 
 const base = `${environment.apiUrl}/admin/document-formats`;
 const id = (value: string) => encodeURIComponent(value);
-/** These screens say what went wrong themselves (F03's note, the builder's notes), so the global toast stays quiet. */
+/**
+ * These screens say what went wrong themselves, in the refusal's own words (`DOCUMENT_FORMATS_PAGES`), so the general
+ * notice stays quiet and nothing is said twice.
+ */
 const quiet = () => new HttpContext().set(QUIET_ERRORS, true);
 
 /** Settings › Document formats and the format builder (bundle builder brief F01–F05, approved 2026-11-22). */
@@ -34,11 +37,11 @@ export class DocumentFormatService {
 	}
 
 	one(formatId: string): Observable<DocumentFormat> {
-		return this.http.get<DocumentFormat>(`${base}/${id(formatId)}`);
+		return this.http.get<DocumentFormat>(`${base}/${id(formatId)}`, { context: quiet() });
 	}
 
 	create(body: DocumentFormatCreate): Observable<DocumentFormat> {
-		return this.http.post<DocumentFormat>(base, body);
+		return this.http.post<DocumentFormat>(base, body, { context: quiet() });
 	}
 
 	save(formatId: string, body: DocumentFormatWrite): Observable<DocumentFormat> {
@@ -46,16 +49,20 @@ export class DocumentFormatService {
 	}
 
 	duplicate(formatId: string): Observable<DocumentFormat> {
-		return this.http.post<DocumentFormat>(`${base}/${id(formatId)}/duplicate`, {});
+		return this.http.post<DocumentFormat>(`${base}/${id(formatId)}/duplicate`, {}, { context: quiet() });
 	}
 
 	/** Brief 26 N12: delete a format not in use, when its document keeps another. */
 	remove(formatId: string): Observable<{ done: true }> {
-		return this.http.delete<{ done: true }>(`${base}/${id(formatId)}`);
+		return this.http.delete<{ done: true }>(`${base}/${id(formatId)}`, { context: quiet() });
 	}
 
 	switchOn(formatId: string): Observable<DocumentFormatSwitchResult> {
-		return this.http.post<DocumentFormatSwitchResult>(`${base}/${id(formatId)}/switch-on`, {});
+		return this.http.post<DocumentFormatSwitchResult>(
+			`${base}/${id(formatId)}/switch-on`,
+			{},
+			{ context: quiet() },
+		);
 	}
 
 	/** Always refused by the server with the reason (F03); the page shows it. */
@@ -70,7 +77,7 @@ export class DocumentFormatService {
 
 	/** The saved format's example as a PDF (eye and download buttons). */
 	pdf(formatId: string): Observable<Blob> {
-		return this.http.get(`${base}/${id(formatId)}/pdf`, { responseType: 'blob' });
+		return this.http.get(`${base}/${id(formatId)}/pdf`, { responseType: 'blob', context: quiet() });
 	}
 
 	/** PD6: signatures saved for formats, and whether this person may change them (a super admin). */
@@ -80,16 +87,16 @@ export class DocumentFormatService {
 
 	/** PD6: saves the picker's cut, a 900 × 300 PNG, as a signature (a super admin). */
 	saveSignature(body: DocumentSignatureUpload): Observable<DocumentSignatureView> {
-		return this.http.post<DocumentSignatureView>(`${base}/signatures`, body);
+		return this.http.post<DocumentSignatureView>(`${base}/signatures`, body, { context: quiet() });
 	}
 
 	/** PD6: stamps a saved signature on a format's signature block, or takes it off (null). */
 	useSignature(formatId: string, body: DocumentSignatureUse): Observable<DocumentFormat> {
-		return this.http.put<DocumentFormat>(`${base}/${id(formatId)}/signature`, body);
+		return this.http.put<DocumentFormat>(`${base}/${id(formatId)}/signature`, body, { context: quiet() });
 	}
 
 	/** Preview PDF in the builder: unsaved blocks. */
 	draftPdf(formatId: string, body: DocumentFormatPreview): Observable<Blob> {
-		return this.http.post(`${base}/${id(formatId)}/pdf`, body, { responseType: 'blob' });
+		return this.http.post(`${base}/${id(formatId)}/pdf`, body, { responseType: 'blob', context: quiet() });
 	}
 }

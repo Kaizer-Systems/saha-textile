@@ -18,6 +18,7 @@ import {
 	SHIPMENT_REPOSITORY,
 } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
+import { accountsRefusal } from '../ledger/accounts-refusal';
 import { longDate } from '../purchasing/purchase-order-document';
 import { deliveryChallanData } from './delivery-challan-print';
 import { DocumentFormatsService } from './document-formats.service';
@@ -47,12 +48,12 @@ export class OrderDocumentsController {
 	})
 	async deliveryChallan(@Param('id') id: string, @Param('challanId') challanId: string, @Res() reply: FastifyReply) {
 		const order = await this.orders.findById(id);
-		if (!order) throw new NotFoundException({ code: 'order_not_found' });
+		if (!order) throw new NotFoundException(accountsRefusal('order_not_found'));
 		const shipment = (await this.shipments.listByOrder(order.id)).find((parcel) =>
 			parcel.challans.some((challan) => challan.id === challanId),
 		);
 		const challan = shipment?.challans.find((row) => row.id === challanId);
-		if (!shipment || !challan) throw new NotFoundException({ code: 'delivery_challan_not_found' });
+		if (!shipment || !challan) throw new NotFoundException(accountsRefusal('delivery_challan_not_found'));
 		// Order to Invoice brief, papers note 23: the place the parcel left from heads it, never the printer's.
 		const seller = await this.formats.sellerOf({
 			doc: 'deliveryChallan',
@@ -81,9 +82,9 @@ export class OrderDocumentsController {
 	})
 	async receipt(@Param('id') id: string, @Param('paymentId') paymentId: string, @Res() reply: FastifyReply) {
 		const order = await this.orders.findById(id);
-		if (!order) throw new NotFoundException({ code: 'order_not_found' });
+		if (!order) throw new NotFoundException(accountsRefusal('order_not_found'));
 		const payment = (await this.payments.listByOrder(order.id)).find((row) => row.id === paymentId);
-		if (!payment?.receiptNumber) throw new NotFoundException({ code: 'receipt_not_issued' });
+		if (!payment?.receiptNumber) throw new NotFoundException(accountsRefusal('receipt_not_issued'));
 		// Locations brief §9b: the order's ship-from location (a counter sale's store), never the printer's.
 		const seller = await this.formats.sellerOf({
 			doc: 'receipt',
@@ -117,7 +118,7 @@ export class OrderDocumentsController {
 	})
 	async packingSlip(@Param('id') id: string, @Res() reply: FastifyReply) {
 		const order = await this.orders.findById(id);
-		if (!order) throw new NotFoundException({ code: 'order_not_found' });
+		if (!order) throw new NotFoundException(accountsRefusal('order_not_found'));
 		const settings = await this.numbering.get();
 		// One parcel per order today; a split order will number each of its parcels.
 		const parcelNo = renderChildNumber(order.orderNumber, settings.parcel, 1);

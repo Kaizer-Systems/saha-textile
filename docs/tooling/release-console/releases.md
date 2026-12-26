@@ -4,14 +4,16 @@ description: How Ship › Release works in the Release Console; Live deploy on t
 status: implemented
 audience: [operator, backend]
 last_verified: '2026-12-26'
-search_keywords: release console live deploy deploy.yml local pipeline approve reject rollback deploy an older version release tag waves allow blank may-deploy-blank reachable origin pulls what changed release calendar approvals ship page
+search_keywords: release console release freeze warning sale event live deploy deploy.yml local pipeline approve reject rollback deploy an older version release tag waves allow blank may-deploy-blank reachable origin pulls what changed release calendar approvals ship page
 source_of_truth:
     - apps/release-console/src/app/screens/server-deploy-screen.ts
     - apps/release-console/src/app/screens/local-screens.ts
     - apps/release-console/src/app/screens/deploy-waves.ts
     - apps/release-console/src/app/screens/changes-screen.ts
     - apps/release-console/src/app/shell/ship-cards.ts
+    - apps/release-console/src/app/shared/freeze-warning.ts
     - apps/release-console-api/src/projects/server-deploy.controller.ts
+    - apps/release-console-api/src/projects/freezes.ts
     - apps/release-console-api/src/servers/servers.controller.ts
     - apps/release-console-api/src/products/ship.ts
     - packages/release-console-contracts/src/server-deploy.ts
@@ -188,6 +190,18 @@ A restart's GitHub deployment record is never taken for a release: the release l
 
 **Ship › Plan › Release calendar** on a desktop shows the month as day tiles, with the current day lit. The phone keeps the list. Each freeze holds one environment or every one, and each day lists its releases by environment from GitHub's deployments. Months and days are India's: a release made at 01:30 stands on the day that has just begun.
 
+### A release freeze
+
+**Add a freeze** takes a start and an end, each a day and a time picked in the console's calendar, the environment it holds (or every environment) and why. The start is today or later. "24:00" is the end of that day.
+
+While a freeze is on, a release into the place it holds says so first, until when and why, for example "Production is frozen until Mon, 28 Dec 2026, 24:00: Sale event. You can still go on." The warning holds nothing back:
+
+- **Live deploy** shows it above everything else, for an environment on this computer and for one on a server. It appears and goes by itself while the page is open, within half a minute.
+- **Rollback**, **Pipelines** › Start a run and **Approvals** show it on their forms.
+- On the console's own server, the table shown before a deploy, a rollback or an approval has a line for each freeze.
+
+A freeze is on from its first minute up to its end, by the console's own clock in India's time. It is kept in the console it was added in: the console on the Mac and the one on its server do not know each other's freezes.
+
 ## Limitations
 
 - Release impact compares releases made on this computer only. A server environment's release is not compared.
@@ -219,6 +233,7 @@ Deploys share the concurrency group `deploy-<environment>`; restarts have their 
 | GET    | `/api/projects/:p/repos/:r/server-deploy/:env`                      | A server environment's deploy: its target and branch, what its GitHub environment lacks (variables and secrets by name), the newest `deploy.yml` run with its jobs and steps, and the runs before it |
 | POST   | `/api/projects/:p/repos/:r/server-deploy/:env`                      | Starts `deploy.yml` on the target's branch after the device check (a rollback with `action: rollback`); audited                                                                                      |
 | POST   | `/api/projects/:p/repos/:r/server-deploy/:env/review`               | Approves or rejects the deploy job waiting on its GitHub environment: `{ pin, runId, approve }`; audited                                                                                             |
+| GET    | `/api/projects/:p/repos/:r/freezes/:env`                            | The release freezes that are on for the environment now: until when and why                                                                                                                          |
 | GET    | `/api/projects/:p/repos/:r/releases`                                | What changed: each environment's branch compared with the next one's                                                                                                                                 |
 | GET    | `/api/projects/:p/repos/:r/cloud/:slot/droplet-jobs/reachable/:env` | The reachable check, check by check                                                                                                                                                                  |
 | POST   | `…/droplet-jobs/reachable/:env/fix`                                 | **Turn origin pulls on again**, after the device check                                                                                                                                               |

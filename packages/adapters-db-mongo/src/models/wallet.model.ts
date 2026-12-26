@@ -19,7 +19,7 @@ const WalletEntrySchema = new Schema<AggregateDoc>(
 	{ ...loose, collection: COLLECTION_NAMES.WalletEntry },
 );
 WalletEntrySchema.index({ key: 1 }, { unique: true });
-WalletEntrySchema.index({ customerId: 1, at: -1 });
+WalletEntrySchema.index({ customerId: 1, at: -1, _id: -1 });
 WalletEntrySchema.index({ orderId: 1 });
 export const WalletEntryModel: Model<AggregateDoc> =
 	(models.WalletEntry as Model<AggregateDoc>) ?? model<AggregateDoc>('WalletEntry', WalletEntrySchema);

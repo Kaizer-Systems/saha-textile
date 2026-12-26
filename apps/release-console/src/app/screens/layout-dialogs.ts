@@ -11,7 +11,8 @@ import {
 	viewChild,
 } from '@angular/core';
 
-import { todayInIndia } from './calendar-tiles';
+import { todayInIndia } from '@saha-textile/release-console-contracts';
+
 import { PART_WORDS, acceptedLayout, understand } from './layout-model';
 import { KitDialog } from '../kit/dialog';
 import { KitIconDirective } from '../kit/ic';

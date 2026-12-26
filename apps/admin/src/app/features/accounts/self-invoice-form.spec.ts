@@ -8,12 +8,29 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
+import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { SelfInvoiceFormPage } from './self-invoice-form';
 
-/** D2: record a reverse-charge supply. */
+/** The words the admin ships for a refusal; every other key comes back as itself. */
+const REFUSED = shippedWords('en', /^(si|pur)_problem_/);
+
+const h = vi.hoisted(() => ({ reason: 'A second shop' as string | null, asked: vi.fn() }));
+vi.mock('@features/purchasing/shared/popups', async (original) => ({
+	...(await original<typeof import('@features/purchasing/shared/popups')>()),
+	askReason: async (_modals: unknown, ask: { act: (reason: string) => Promise<unknown> }) => {
+		h.asked(ask);
+		return h.reason === null ? null : ask.act(h.reason);
+	},
+}));
+
+/** D2: record a reverse-charge supply, at the location that received it (audit A-02). */
+
+const BARASAT = { id: 'loc_bar', name: 'Barasat warehouse', shortCode: 'BAR' };
+const AGARTALA = { id: 'loc_aga', name: 'Agartala shop', shortCode: 'AGA' };
 
 const rent = {
 	templateCode: 'RS-RCM',
@@ -39,7 +56,9 @@ const draft = {
 	id: 'si_1',
 	version: 3,
 	status: 'draft',
+	locationId: 'loc_bar',
 	supplierId: 'sup_bose',
+	supplierName: 'Bose Properties',
 	rule: rent,
 	forMonth: '2026-11',
 	receivedOn: '2026-11-01',
@@ -47,7 +66,18 @@ const draft = {
 };
 
 function setup(
-	options: { id?: string; fail?: string | null; permissions?: string[]; place?: string; dueBy?: string | null } = {},
+	options: {
+		id?: string;
+		fail?: string | null;
+		permissions?: string[];
+		place?: string;
+		dueBy?: string | null;
+		/** The locations the person works at and can only look at; one of the first when left out. */
+		worksAt?: object[];
+		looksAt?: object[];
+		draft?: object;
+		form?: object;
+	} = {},
 ) {
 	const notifier = { showError: vi.fn(), showSuccess: vi.fn() };
 	const router = { navigate: vi.fn(async () => true) };
@@ -56,18 +86,28 @@ function setup(
 		form: vi.fn(() =>
 			of({
 				...form,
+				...options.form,
 				placeOfSupply: options.place ?? '19',
 				dueBy: 'dueBy' in options ? options.dueBy : form.dueBy,
 			}),
 		),
-		get: vi.fn(() => of(draft)),
+		get: vi.fn(() => of({ ...draft, ...options.draft })),
 		create: vi.fn(() => (options.fail ? fail() : of({ ...draft, id: 'si_new', version: 0 }))),
 		save: vi.fn(() => (options.fail ? fail() : of({ ...draft, version: 4 }))),
-		issue: vi.fn(() => of({ ...draft, id: 'si_1', number: 'SI/26-27/000002', status: 'issued' })),
+		issue: vi.fn((..._args: unknown[]) =>
+			of({ ...draft, id: 'si_1', number: 'SI/26-27/000002', status: 'issued' } as unknown),
+		),
 	};
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
-		imports: [SelfInvoiceFormPage, TranslocoTestingModule.forRoot({ langs: { en: {} } })],
+		imports: [
+			SelfInvoiceFormPage,
+			TranslocoTestingModule.forRoot({
+				langs: { en: REFUSED },
+				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+				preloadLangs: true,
+			}),
+		],
 		providers: [
 			provideTanStackQuery(new QueryClient()),
 			{
@@ -76,20 +116,37 @@ function setup(
 			},
 			{ provide: Router, useValue: router },
 			{ provide: SelfInvoicesGateway, useValue: gateway },
+			{
+				provide: LocationsGateway,
+				useValue: {
+					chip: () =>
+						of({ choices: options.worksAt ?? [BARASAT], lookOnly: options.looksAt ?? [], current: null }),
+				},
+			},
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: AuthStore, useValue: { permissions: signal(options.permissions ?? ['accounts.post']) } },
 		],
 	});
 	const fixture = TestBed.createComponent(SelfInvoiceFormPage);
-	return { fixture, page: fixture.componentInstance, gateway, notifier, router };
+	const settle = async () => {
+		for (let i = 0; i < 5; i += 1) {
+			fixture.detectChanges();
+			await new Promise((done) => setTimeout(done, 0));
+		}
+	};
+	return { fixture, page: fixture.componentInstance, gateway, notifier, router, settle };
 }
+
+const refusal = (code: string, params: object = {}) =>
+	throwError(() => ({ error: { error: { message: code, issues: [{ code, message: code, params }] } } }));
 
 describe('a reverse-charge supply (D2)', () => {
 	it('works out the tax as typed, within the State or from another, and the 30-day clock', async () => {
-		const { fixture, page } = setup();
+		const { page, gateway, settle } = setup();
 		expect([page.placeName(), page.choice(), page.ready()]).toEqual(['—', null, false]);
-		fixture.detectChanges();
-		await vi.waitFor(() => expect(page.options.data()).toBeTruthy());
+		await settle();
+		// The only location the person works at decides the State; nobody is asked for it.
+		expect(gateway.form).toHaveBeenLastCalledWith(page.today, 'loc_bar');
 		page.supplierId.set('sup_bose');
 		page.ruleKey.set('shop_rent');
 		page.taxable.set('60,000');
@@ -103,10 +160,8 @@ describe('a reverse-charge supply (D2)', () => {
 		expect(page.clock().left).toBe(Math.round((Date.parse('2026-12-01') - Date.parse(page.today)) / 86_400_000));
 		// Received while no rule 47A limit was in force: the API gives no last day, and no clock shows.
 		const noLimit = setup({ dueBy: null });
-		noLimit.fixture.detectChanges();
-		await vi.waitFor(() => expect(noLimit.page.options.data()).toBeTruthy());
+		await noLimit.settle();
 		expect(noLimit.page.clock()).toEqual({ by: null, left: 0 });
-		noLimit.fixture.detectChanges();
 		expect(noLimit.fixture.nativeElement.querySelector('#si_clock')).toBeNull();
 		// A taxable value that doesn't read as rupees holds the form back.
 		noLimit.page.supplierId.set('sup_bose');
@@ -117,13 +172,14 @@ describe('a reverse-charge supply (D2)', () => {
 		page.taxable.set('abc');
 		expect([page.tax().taxINR, page.ready()]).toEqual([0, false]);
 		const unknown = setup({ place: '00' });
-		unknown.fixture.detectChanges();
-		await vi.waitFor(() => expect(unknown.page.placeName()).toBe('00 (00)'));
+		await unknown.settle();
+		expect(unknown.page.placeName()).toBe('00 (00)');
 		expect(setup({ permissions: [] }).page.canPost()).toBe(false);
 	});
 
 	it('saves a new draft and opens it, then issues it and opens the self-invoice', async () => {
-		const { page, gateway, router, notifier } = setup();
+		const { page, gateway, router, notifier, settle } = setup();
+		await settle();
 		page.supplierId.set('sup_bose');
 		page.ruleKey.set('shop_rent');
 		page.taxable.set('60000');
@@ -133,6 +189,7 @@ describe('a reverse-charge supply (D2)', () => {
 				supplierId: 'sup_bose',
 				ruleKey: 'shop_rent',
 				taxableINR: 60_000,
+				locationId: 'loc_bar',
 				version: null,
 			}),
 		);
@@ -144,9 +201,9 @@ describe('a reverse-charge supply (D2)', () => {
 	});
 
 	it('opens a draft with its own values, saves it by version, and says why a save was refused', async () => {
-		const { fixture, page, gateway, router } = setup({ id: 'si_1' });
-		fixture.detectChanges();
-		await vi.waitFor(() => expect(page.taxable()).toBe('60000'));
+		const { page, gateway, router, settle } = setup({ id: 'si_1' });
+		await settle();
+		expect(page.taxable()).toBe('60000');
 		expect([page.supplierId(), page.ruleKey(), page.forMonth()]).toEqual(['sup_bose', 'shop_rent', '2026-11']);
 		await page.save();
 		expect(gateway.save).toHaveBeenCalledWith('si_1', expect.objectContaining({ version: 3 }));
@@ -155,13 +212,141 @@ describe('a reverse-charge supply (D2)', () => {
 		await page.save();
 		expect(gateway.save).toHaveBeenLastCalledWith('si_1', expect.objectContaining({ taxableINR: 0, version: 4 }));
 		for (const [fail, shown] of [
-			['supplier_has_gstin', 'si_problem_supplier_has_gstin'],
+			['supplier_has_gstin', REFUSED['si_problem_supplier_has_gstin']],
 			['Network down', 'Network down'],
 		]) {
 			const refused = setup({ fail });
 			await refused.page.save();
-			expect(refused.notifier.showError).toHaveBeenCalledWith(expect.stringContaining(shown));
+			expect(refused.notifier.showError).toHaveBeenCalledWith(shown);
 			expect(refused.page.busy()).toBe(false);
 		}
+	});
+});
+
+describe('where a reverse-charge supply was received (audit A-02)', () => {
+	/** The locations offered, without the id the select gives each one it draws. */
+	const offered = (page: SelfInvoiceFormPage) =>
+		(page.locationOptions() as { value: string; label: string }[]).map(({ value, label }) => ({ value, label }));
+
+	it('is asked of someone who works at two locations, and nothing is worked out until they say', async () => {
+		const { page, gateway, settle } = setup({ worksAt: [BARASAT, AGARTALA] });
+		await settle();
+		expect([page.locationId(), gateway.form.mock.calls.length, page.placeName()]).toEqual(['', 0, '—']);
+		expect(offered(page)).toEqual([
+			{ value: 'loc_bar', label: 'Barasat warehouse (BAR)' },
+			{ value: 'loc_aga', label: 'Agartala shop (AGA)' },
+		]);
+		page.pickLocation({ value: 'loc_aga' } as never);
+		await settle();
+		expect(gateway.form).toHaveBeenLastCalledWith(page.today, 'loc_aga');
+		page.supplierId.set('sup_bose');
+		page.ruleKey.set('shop_rent');
+		page.taxable.set('100');
+		expect(page.ready()).toBe(true);
+		page.pickLocation({ value: '' } as never);
+		expect([page.locationId(), page.ready()]).toEqual(['', false]);
+		page.pickLocation({ value: 7 } as never);
+		expect(page.locationId()).toBe('');
+	});
+
+	it('keeps a draft at its own location, named even when the person can only look at it', async () => {
+		const looked = setup({ id: 'si_1', worksAt: [BARASAT], looksAt: [AGARTALA], draft: { locationId: 'loc_aga' } });
+		await looked.settle();
+		expect(offered(looked.page)).toEqual([
+			{ value: 'loc_bar', label: 'Barasat warehouse (BAR)' },
+			{ value: 'loc_aga', label: 'Agartala shop' },
+		]);
+		const closed = setup({ id: 'si_1', draft: { locationId: 'loc_gone' } });
+		await closed.settle();
+		expect(offered(closed.page)).toContainEqual({ value: 'loc_gone', label: 'loc_gone' });
+	});
+
+	it('says in words that the server keeps the change to those who work there', async () => {
+		const { page, gateway, notifier, settle } = setup();
+		await settle();
+		gateway.create.mockReturnValueOnce(refusal('location_out_of_scope') as never);
+		await page.save();
+		expect(notifier.showError).toHaveBeenCalledWith(
+			expect.stringContaining('location_problem_location_out_of_scope'),
+		);
+	});
+});
+
+describe('what a supplier can supply (NB-09)', () => {
+	it('offers one registered for GST only what we pay the GST on whoever supplies it', async () => {
+		const legal = { ...rent, key: 'legal', supplier: 'any', registeredPaper: 'self_invoice' };
+		const freight = { ...rent, key: 'freight', supplier: 'any', registeredPaper: 'supplier_bill' };
+		const { page, settle } = setup({
+			form: {
+				suppliers: [...form.suppliers, { id: 'sup_law', name: 'Law LLP', stateCode: '19', registered: true }],
+				choices: [{ ...rent, supplier: 'unregistered' }, legal, freight],
+			},
+		});
+		await settle();
+		page.chooseSupplier('sup_bose');
+		page.ruleKey.set('shop_rent');
+		expect(page.choices().map((c) => c.key)).toEqual(['shop_rent', 'legal', 'freight']);
+		page.chooseSupplier('sup_far');
+		expect(page.ruleKey()).toBe('shop_rent');
+		page.chooseSupplier('sup_law');
+		expect([page.choices().map((c) => c.key), page.ruleKey()]).toEqual([['legal'], '']);
+	});
+});
+
+describe('a second self-invoice of the same supplier, service and month', () => {
+	const same = () => refusal('self_invoice_same_month', { number: 'SI/26-27/000001' }) as never;
+
+	it('names the first one and is issued with the reason given', async () => {
+		h.reason = 'A second shop';
+		h.asked.mockClear();
+		const { page, gateway, router, notifier, settle } = setup({ id: 'si_1' });
+		await settle();
+		gateway.issue.mockReturnValueOnce(same());
+		await page.issue();
+		expect(h.asked).toHaveBeenCalledWith(
+			expect.objectContaining({
+				title: 'si_same_title',
+				params: {
+					number: 'SI/26-27/000001',
+					supplier: 'Bose Properties',
+					what: rent.name,
+					month: 'November 2026',
+				},
+			}),
+		);
+		expect(gateway.issue).toHaveBeenLastCalledWith('si_1', 4, 'A second shop');
+		expect(notifier.showSuccess).toHaveBeenCalledTimes(1);
+		expect(router.navigate).toHaveBeenLastCalledWith(['/accounts/self-invoices', 'si_1']);
+		// Refused again: the pop-up is given the refusal's own words.
+		const { act } = h.asked.mock.calls[0]?.[0] as { act: (reason: string) => Promise<unknown> };
+		gateway.issue.mockReturnValueOnce(refusal('month_locked') as never);
+		await expect(act('again')).rejects.toEqual({
+			error: { message: REFUSED['si_problem_month_locked'] },
+		});
+	});
+
+	it('stays a saved draft when no reason is given: a new one opens as its draft, an open one stays', async () => {
+		h.reason = null;
+		const fresh = setup();
+		await fresh.settle();
+		fresh.gateway.issue.mockReturnValueOnce(same());
+		await fresh.page.issue();
+		expect(fresh.router.navigate).toHaveBeenCalledWith(['/accounts/self-invoices', 'si_new', 'edit']);
+		expect(fresh.notifier.showSuccess).not.toHaveBeenCalled();
+		const open = setup({ id: 'si_1' });
+		await open.settle();
+		open.gateway.issue.mockReturnValueOnce(same());
+		await open.page.issue();
+		expect(open.router.navigate).not.toHaveBeenCalled();
+	});
+
+	it('is not asked about when the issue is refused for another reason', async () => {
+		h.asked.mockClear();
+		const { page, gateway, notifier, settle } = setup({ id: 'si_1' });
+		await settle();
+		gateway.issue.mockReturnValueOnce(refusal('month_locked') as never);
+		await page.issue();
+		expect(h.asked).not.toHaveBeenCalled();
+		expect(notifier.showError).toHaveBeenCalledWith(REFUSED['si_problem_month_locked']);
 	});
 });

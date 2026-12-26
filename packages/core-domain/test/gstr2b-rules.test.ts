@@ -7,6 +7,7 @@ import {
 	claimFrom2b,
 	countResults,
 	defaultAction,
+	noteKey,
 	settledInvoiceKeys,
 	parseGstr2b,
 	reconcile2b,
@@ -494,5 +495,43 @@ describe('bills an earlier 2B settled (audit 2 C-15)', () => {
 			`${RANG}|invoice|G2|2026-27`,
 			`${RANG}|invoice|G1|2026-27`,
 		]);
+	});
+});
+
+describe('rows that say no effect of their own', () => {
+	const heads = (igst: number, half: number) => ({ taxable: 10_000, igst, cgst: half, sgst: half });
+	const row = (over: Partial<Gstr2bRow>): Gstr2bRow =>
+		({
+			key: 'k',
+			kind: 'invoice',
+			result: 'different',
+			action: 'accept',
+			reverseCharge: false,
+			itcAvailable: true,
+			twoB: heads(0, 250),
+			books: heads(0, 200),
+			...over,
+		}) as Gstr2bRow;
+
+	it('claim the lower of 2B and our bill, a credit note off, a debit note more, and nothing without a bill', () => {
+		expect(claimFrom2b([row({})])).toEqual({ igst: 0, cgst: 200, sgst: 200 });
+		const note = row({ result: 'note', kind: 'credit', twoB: heads(90, 0), books: null });
+		expect(claimFrom2b([note])).toEqual({ igst: -90, cgst: 0, sgst: 0 });
+		expect(claimFrom2b([{ ...note, kind: 'debit' }]).igst).toBe(90);
+		expect(claimFrom2b([row({ result: 'only_2b', books: null })])).toEqual({ igst: 0, cgst: 0, sgst: 0 });
+	});
+
+	it('claim nothing on reverse charge, not available, not accepted, or with nothing in 2B', () => {
+		const none = [{ reverseCharge: true }, { itcAvailable: false }, { action: 'pending' as const }, { twoB: null }];
+		expect(claimFrom2b(none.map(row))).toEqual({ igst: 0, cgst: 0, sgst: 0 });
+	});
+});
+
+describe('a supplier’s note by its number and year', () => {
+	it('has no year before GST', () => {
+		expect(noteKey('19aakfr1234m1z5', 'CN/1', '2016-05-01', LAW_YEARS.entries)).toBe('19AAKFR1234M1Z5|note|CN1|');
+		expect(noteKey('19AAKFR1234M1Z5', 'cn-1', '2026-05-01', LAW_YEARS.entries)).toBe(
+			'19AAKFR1234M1Z5|note|CN1|2026-27',
+		);
 	});
 });

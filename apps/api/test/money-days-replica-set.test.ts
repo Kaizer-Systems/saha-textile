@@ -11,6 +11,7 @@ import {
 	MongoAdminOrderRepository,
 	MongoCreditNoteRepository,
 	MongoGstReturnRepository,
+	MongoInventoryCostLayerRepository,
 	MongoOrderPaymentRepository,
 	MongoProductRepository,
 	MongoProductVariantRepository,
@@ -187,6 +188,19 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 			reserved: 0,
 			updatedAt: `${ORDERED}T06:00:00.000Z`,
 		} as never);
+		// What the pieces cost: a parcel leaves only with pieces whose cost is on file.
+		await new MongoInventoryCostLayerRepository().createLayer({
+			id: 'lay_1',
+			variantId: 'v_1',
+			purchaseInvoiceId: null,
+			sourceType: 'opening_stock',
+			sourceLineId: null,
+			sourceNumber: 'OS/1',
+			unitCostINR: 1_200,
+			quantityReceived: 100,
+			quantityRemaining: 100,
+			receivedAt: '2026-04-01T06:00:00.000Z',
+		});
 		await CustomerModel.create({
 			_id: 'cus_1',
 			email: 'priya@example.test',
@@ -606,6 +620,7 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 			ready: async () => {
 				const id = await placed();
 				await credited(id, {
+					kind: 'goods_returned',
 					reason: 'Did not suit',
 					refund: {
 						status: 'paid',
@@ -735,6 +750,8 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 		return error.getResponse?.().issues?.[0] ?? { code: error.message, params: {} };
 	};
 	const vouchers = () => JournalVoucherModel.countDocuments({});
+	/** The orders of a day, asked of the database itself: the model drops a filter on a field it doesn't declare. */
+	const ordersOf = (orderedOn: string) => OrderModel.collection.countDocuments({ orderedOn });
 
 	describe.each(ROUTES)('$name', ({ first, event, source, ready }) => {
 		it('is never after today, nor a year on by a slip', async () => {
@@ -914,10 +931,11 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 			expect(order.history[0]?.at.slice(0, 10)).toBe(TODAY);
 			// Read back from the database, and on the order list.
 			expect(await orders.findById(order.id)).toMatchObject({ orderedOn: ORDERED, createdAt: order.createdAt });
-			const listed = await at(AdminOrdersController).list(
-				OrderListQuery.parse({ q: order.orderNumber }) as never,
-				owner,
-			);
+			const everywhere = { every: true, ids: [] };
+			const listed = await at(AdminOrdersController).list(OrderListQuery.parse({ q: order.orderNumber }), {
+				...owner,
+				reach: { see: everywhere, act: everywhere },
+			});
 			expect(listed.items).toMatchObject([{ id: order.id, orderedOn: ORDERED, createdAt: order.createdAt }]);
 			const rows = await AuditLogModel.find({ action: 'order.ordered_on', entityId: order.id }).lean();
 			expect(rows.map(({ metadata }) => metadata)).toEqual([
@@ -925,7 +943,7 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 			]);
 			// Its tax invoice is of the day it is made, never of the order's.
 			await shop.invoice(order.id);
-			const sold = await JournalVoucherModel.find({ 'source.type': 'invoice' }).sort({ createdAt: -1 }).lean();
+			const sold = await JournalVoucherModel.find({ 'source.type': 'taxInvoice' }).sort({ createdAt: -1 }).lean();
 			expect(sold[0]?.date).toBe(TODAY);
 			await shop.trial(TODAY);
 		});
@@ -1017,7 +1035,7 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 						issues: [{ params: { bookOn: FIRST_OPEN } }],
 					},
 				});
-				expect(await OrderModel.countDocuments({ orderedOn: TAKEN })).toBe(0);
+				expect(await ordersOf(TAKEN)).toBe(0);
 				const { order } = await sent(FIRST_OPEN);
 				expect(await orders.findById(order.id)).toMatchObject({
 					orderedOn: TAKEN,
@@ -1040,11 +1058,11 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 	});
 
 	it('the payment of a new order in a shut month is booked on the day accepted: one order, one payment', async () => {
-		// Taken and paid on 28 October, partly from the wallet; keyed on 10 November, when October's receipts are locked.
+		// Taken and paid on 28 October, partly from the wallet; keyed on 10 November, when October's money is locked.
 		const [TAKEN, FIRST_OPEN] = ['2026-10-28', '2026-11-01'];
 		const october = (state: 'locked' | 'open') =>
 			at(LedgerService).lockPeriods(
-				PeriodLockWrite.parse({ months: ['2026-10'], parts: ['receipts'], state, reason: 'October is done' }),
+				PeriodLockWrite.parse({ months: ['2026-10'], parts: ['money'], state, reason: 'October is done' }),
 				owner,
 			);
 		shop.today(TODAY);
@@ -1065,11 +1083,12 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 			create({
 				orderedOn: TAKEN,
 				useWallet: true,
+				expected: { total: 2_100, walletTakes: 600 },
 				idempotencyKey,
 				payment: { ...paid, payment: { ...paid.payment, amountINR: 1_500, bookOn } },
 			});
 		const count = async () => ({
-			orders: await OrderModel.countDocuments({ orderedOn: TAKEN }),
+			orders: await ordersOf(TAKEN),
 			payments: await PaymentModel.countDocuments({ receivedOn: TAKEN }),
 			vouchers: await vouchers(),
 			wallet: await new MongoWalletRepository().balance('cus_1'),

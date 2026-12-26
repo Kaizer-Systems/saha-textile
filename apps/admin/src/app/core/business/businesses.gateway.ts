@@ -105,6 +105,7 @@ export class BusinessesGateway {
 	documentPdf(id: string, documentId: string): Observable<Blob> {
 		return this.http.get(this.api(`/${this.id(id)}/documents/${this.id(documentId)}/pdf`), {
 			responseType: 'blob',
+			...PAGE_EXPLAINS_ERRORS,
 		});
 	}
 

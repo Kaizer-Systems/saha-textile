@@ -27,6 +27,7 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		MongoCompanyRepository: store('company'),
 		MongoLawUpdatesRepository: store('lawUpdates'),
 		MongoPeriodLockRepository: store('periods'),
+		MongoTdsRepository: store('tds'),
 		MongoTemplateInstallRepository: store('installs'),
 	};
 });
@@ -79,7 +80,10 @@ describe('the law rule sets release step (RI)', () => {
 
 	it('is wired to the API’s own database, with the rule-use sources the areas register', async () => {
 		made.classes = [];
-		expect(releaseRuleUseSources()).toEqual([]);
+		// TDS names the deductions a newer version would touch, read from its own store.
+		expect(releaseRuleUseSources().map((source) => source.sets)).toEqual([['RS-TDS']]);
+		expect([...made.classes].sort()).toEqual(['company', 'installs', 'tds', 'templates']);
+		made.classes = [];
 		const step = templateInstallsReleaseStep(RELEASE, [{ sets: ['RS-RCM'], usesOf: async () => [] }]);
 		expect(step.key).toBe('accounts-templates');
 		expect([...made.classes].sort()).toEqual([

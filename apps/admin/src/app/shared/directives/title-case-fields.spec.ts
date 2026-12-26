@@ -17,7 +17,6 @@ const ADDRESS = 'address';
 const FIELDS: Record<string, [string, typeof NAME | typeof ADDRESS][]> = {
 	'features/payroll/employees-page.html': [['id="emp_name"', NAME]],
 	'features/account/account.html': [['formControlName="displayName"', NAME]],
-	'features/auth/accept-invite/accept-invite.html': [['formControlName="displayName"', NAME]],
 	'features/purchasing/supplier/supplier-form.html': [
 		['id="supplier_legal_name"', NAME],
 		['id="supplier_short_name"', NAME],

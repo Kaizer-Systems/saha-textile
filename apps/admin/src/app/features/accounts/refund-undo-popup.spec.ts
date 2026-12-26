@@ -10,6 +10,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ReturnsGateway } from '@core/accounts/returns.gateway';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 
@@ -107,7 +108,7 @@ function mount(gateway: Record<string, unknown>) {
 		imports: [
 			RefundUndoPopup,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: shippedWords('en', /^(cn_undo_problem|date)_/) },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -175,6 +176,17 @@ describe('Reverse this refund (B7-ED5)', () => {
 			reason: 'REF-CN2 was typed here by mistake; that transfer was for another refund.',
 		});
 		expect(active.close).toHaveBeenCalled();
+	});
+
+	it('counts what the note gave back until the checks have their own figure, and nothing before a note', async () => {
+		const down = { refundUndoChecks: vi.fn(() => throwError(() => new Error('down'))), undoRefund: vi.fn() };
+		const { page } = mount(down);
+		expect(page.movedINR()).toBe(0);
+		await page.start(note({ refundedINR: 2_100 }), '', [CASH]).catch(() => undefined);
+		expect(page.movedINR()).toBe(2_100);
+		const read = mount({ refundUndoChecks: vi.fn(() => of(checks({ amountINR: 1_900 }))), undoRefund: vi.fn() });
+		await read.page.start(note({ refundedINR: 2_100 }), '', [CASH]);
+		expect(read.page.movedINR()).toBe(1_900);
 	});
 
 	it('"The buyer returned the money" asks the day on the calendar, the ledger and the UTR', async () => {
@@ -282,9 +294,13 @@ describe('Reverse this refund (B7-ED5)', () => {
 		page.into.set('led_hdfc');
 		page.reason.set('A good reason');
 		await page.confirm();
-		expect(page.problem()).toBe('cn_undo_problem_bank_matched');
+		expect(page.problem()).toBe(
+			'A bank statement line shows it left, so it did go out: record the money coming back instead.',
+		);
 		await page.confirm();
-		expect(page.problem()).toMatch(/^date_/);
+		expect(page.problem()).toBe(
+			'Date it came back 23 Dec 2026 is after today. Choose a day from 1 Dec 2026 to 22 Dec 2026.',
+		);
 		await page.confirm();
 		expect(page.problem()).toBe('cn_undo_failed');
 		// A set-off row in place of the gift card's; nothing offered keeps the answer picked.

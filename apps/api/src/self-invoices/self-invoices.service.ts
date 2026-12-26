@@ -91,7 +91,8 @@ import { TdsService } from '../ledger/tds.service';
 import { LocationsService } from '../locations/locations.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { PurchaseEntriesService } from '../purchasing/purchase-entries.service';
-import { followBillPayments, taxDayOf } from './reverse-charge-tax-day';
+import { everyPage } from '../common/every-page';
+import { changedMeanwhile, followBillPayments, taxDayOf } from './reverse-charge-tax-day';
 
 const actorOf = (principal: AuthenticatedPrincipal | undefined): string | null => principal?.userId ?? null;
 const addressOf = (supplier: { address: { line: string; city: string; pin: string } }) =>
@@ -159,7 +160,7 @@ export class SelfInvoicesService {
 
 	async get(id: string): Promise<SelfInvoice> {
 		const invoice = await this.invoices.get(id);
-		if (!invoice) throw new NotFoundException('self_invoice_not_found');
+		if (!invoice) throw new NotFoundException(accountsRefusal('self_invoice_not_found'));
 		return invoice;
 	}
 
@@ -185,7 +186,7 @@ export class SelfInvoicesService {
 
 	async paymentVoucher(id: string): Promise<PaymentVoucher> {
 		const voucher = await this.vouchers.get(id);
-		if (!voucher) throw new NotFoundException('payment_voucher_not_found');
+		if (!voucher) throw new NotFoundException(accountsRefusal('payment_voucher_not_found'));
 		return voucher;
 	}
 
@@ -291,16 +292,16 @@ export class SelfInvoicesService {
 		principal: AuthenticatedPrincipal | undefined,
 		locationId: string | null = null,
 	): Promise<SelfInvoiceForm> {
-		const [{ state }, page, choices, ruleOf] = await Promise.all([
+		const [{ state }, suppliers, choices, ruleOf] = await Promise.all([
 			this.where(principal, locationId),
-			this.suppliers.list({ filter: 'all', page: 1, pageSize: 500 }, new Map()),
+			everyPage((page) => this.suppliers.list({ filter: 'all', ...page }, new Map())),
 			this.templates.rcmChoices(receivedOn),
 			this.rule47A(),
 		]);
 		const offered = (gstin: string | null) =>
 			!gstin || choices.some((c) => reverseChargeCovers(c, gstin) && !supplierBillStandsIn(c, gstin));
 		return {
-			suppliers: page.items
+			suppliers: suppliers
 				.filter((s) => s.active && offered(s.gstin))
 				.map((s) => ({
 					id: s.id,
@@ -323,7 +324,7 @@ export class SelfInvoicesService {
 		now: Date,
 	): Promise<SelfInvoice> {
 		const supplier = await this.suppliers.findById(write.supplierId);
-		if (!supplier) throw new NotFoundException('supplier_not_found');
+		if (!supplier) throw new NotFoundException(accountsRefusal('supplier_not_found'));
 		// A new one names its location; a draft keeps its own unless the save names another the person works at.
 		const where = await this.where(principal, write.locationId ?? base?.locationId, !base);
 		const choice = (await this.templates.rcmChoices(write.receivedOn)).find((c) => c.key === write.ruleKey) ?? null;
@@ -398,9 +399,7 @@ export class SelfInvoicesService {
 		expected: number,
 		context?: TransactionContext,
 	): Promise<SelfInvoice> {
-		return this.invoices.save(invoice, expected, context).catch((error: Error) => {
-			throw new ConflictException(accountsRefusal(error.message));
-		});
+		return this.invoices.save(invoice, expected, context).catch(changedMeanwhile);
 	}
 
 	async save(id: string, write: SelfInvoiceWrite, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
@@ -534,7 +533,9 @@ export class SelfInvoicesService {
 		const tds = await this.tdsFor(write, invoice.supplierId);
 		const tdsINR = tds?.amountINR ?? 0;
 		if (write.amountINR + tdsINR > invoice.taxableINR - invoice.paidINR + 0.005)
-			throw new BadRequestException(accountsRefusal('overpayment'));
+			throw new BadRequestException(
+				accountsRefusal('overpayment', { leftINR: roundMoney(invoice.taxableINR - invoice.paidINR) }),
+			);
 		const stamp = await checkDay(this.dates, 'selfInvoicePayment.paidOn', write.paidOn, principal, { now });
 		// Audit C4-1.11: the payment keeps the day the money left, before the self-invoice too.
 		const dayProblem = selfInvoicePaymentDayProblem({
@@ -869,7 +870,7 @@ export class SelfInvoicesService {
 							actor,
 						);
 						const next = { ...cancelled, reversalVoucherId: posted?.id ?? null };
-						await this.vouchers.cancel(next, context);
+						await this.vouchers.cancel(next, context).catch(changedMeanwhile);
 						// B2: its TDS leaves with it.
 						await this.tds?.reverse(invoice ? 'selfInvoicePayment' : 'expenseBillPayment', id, context);
 						if (voucher.against.kind === 'supplierAdvance') return next;

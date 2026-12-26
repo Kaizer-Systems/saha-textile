@@ -369,6 +369,16 @@ describe('what the shop draws (shop layout)', () => {
 		});
 	});
 
+	it('names no tag of a row by tag: tags are for staff only', () => {
+		const byTag = titled('tagged', 'product_row', both, {
+			source: 'tag',
+			sourceIds: ['tag_puja'],
+			cards: 12,
+			leaveOutSoldOut: true,
+		});
+		expect(shopSections([byTag], context())[0]).toMatchObject({ source: 'tag', sourceIds: [] });
+	});
+
 	it('names the next moment a section or picture starts or ends, for the cache', () => {
 		expect(nextContentChangeAt(sections, new Date('2026-11-20T00:00:00Z'))?.toISOString()).toBe(
 			'2026-12-01T00:00:00.000Z',

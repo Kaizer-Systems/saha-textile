@@ -8,6 +8,9 @@ import { DateRulesService } from '../src/date-rules/date-rules.service';
 import { CreditNotesController } from '../src/returns/returns.controller';
 import { ReturnsService } from '../src/returns/returns.service';
 import { WalletService } from '../src/wallet/wallet.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('cn_undo_problem_', 'ret_problem_');
 
 /**
  * B7-ED5 (brief "Refunds, fees and draft entries", round 7): Reverse this refund on a credit note. CN/25-26/000002 as
@@ -119,6 +122,8 @@ function setup(o: Options = {}) {
 	const walletMoves: Record<string, unknown>[] = [];
 	const takenBack: Record<string, unknown>[] = [];
 	const savedPayments: Record<string, unknown>[] = [];
+	/** The payments' caps this undo gave back. */
+	const released: [string, number][] = [];
 	const service = new ReturnsService(
 		{
 			findById: async () => ({
@@ -188,6 +193,7 @@ function setup(o: Options = {}) {
 				{ id: 'pay_old' },
 			],
 			save: async (payment: Record<string, unknown>) => void savedPayments.push(payment),
+			releaseRefund: async (id: string, paise: number) => void released.push([id, paise]),
 		} as never,
 		{ append: async (row: Record<string, unknown>) => (accounts.push(row), row) } as never,
 		{} as never,
@@ -215,7 +221,19 @@ function setup(o: Options = {}) {
 	const saveReturn = vi
 		.spyOn(service as unknown as { saveReturn: () => Promise<unknown> }, 'saveReturn')
 		.mockImplementation(async () => ({}));
-	return { service, notes, reversed, posted, accounts, audit, walletMoves, saveReturn, takenBack, savedPayments };
+	return {
+		service,
+		notes,
+		reversed,
+		posted,
+		accounts,
+		audit,
+		walletMoves,
+		saveReturn,
+		takenBack,
+		savedPayments,
+		released,
+	};
 }
 
 const write = (patch: Record<string, unknown> = {}) =>
@@ -229,6 +247,20 @@ const write = (patch: Record<string, unknown> = {}) =>
 	}) as never;
 
 describe('Reverse this refund on a credit note (B7-ED5)', () => {
+	it('gives the undone refund’s claims back to their payments, so the next refund can take them again (RR-02)', async () => {
+		const claims = [
+			{ paymentId: 'pay_card', paise: 200_000, gatewayReference: null },
+			{ paymentId: 'pay_old', paise: 50_000, gatewayReference: null },
+		];
+		const s = setup({ note: noteOf({ refund: paid({ claims }) }) });
+		const next = await s.service.undoRefund('cn_2', write(), 'adm_owner', NOW);
+		expect(next.refund?.status).toBe('due');
+		expect(s.released).toEqual([
+			['pay_card', 200_000],
+			['pay_old', 50_000],
+		]);
+	});
+
 	it('checks a refund paid by bank transfer: both answers offered, its entry named, the books open', async () => {
 		const s = setup();
 		expect(await s.service.refundUndoChecks('cn_2', undefined, NOW)).toEqual({

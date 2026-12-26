@@ -300,6 +300,8 @@ describe('ProductService catalogue', () => {
 		expect(http.get.mock.lastCall?.[1]).toEqual({ params: {} });
 		service().getCatalogProducts({ search: 'silk', page: 2, pageSize: 10 });
 		expect(http.get.mock.lastCall?.[1]).toEqual({ params: { search: 'silk', page: '2', pageSize: '10' } });
+		service().getCatalogProducts({ ids: ['p1', 'p2'] });
+		expect(http.get.mock.lastCall?.[1]).toEqual({ params: { ids: 'p1,p2' } });
 	});
 
 	it('reads, saves and retires a product, escaping its id', () => {

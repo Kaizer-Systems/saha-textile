@@ -171,8 +171,8 @@ export function gstr3bFiledOutside(
 	const inRupees: TaxHeads = { igst: whole(due.igst), cgst: whole(due.cgst), sgst: whole(due.sgst) };
 	const exact = creditUsed(due, from, filed.cash);
 	const paid = exact.problem === null ? exact : creditUsed(inRupees, from, filed.cash);
-	// The refusal names the exact figures, as typed.
-	if (paid.problem !== null) return { ...paid, ...(exact.problem === null ? {} : exact) };
+	// The refusal names the exact figures, as typed: the rounded ones are only tried when those are refused too.
+	if (paid.problem !== null) return exact as FiledRefusal;
 	const { liability, igstUsed, cgstUsed, sgstUsed } = paid;
 	const [year, month] = input.month.split('-');
 	const row = (table: Gstr3bResult['summary'][number]['table'], tax: number, taxable = 0) => ({

@@ -227,7 +227,7 @@ The report builder in Accounts › Reports reads the Insights summaries as well 
 
 A saved report that names none of the three reads as a plain grouped list: `aggregates` defaults to sums, `buckets` to no date groups and `pivot` to no Columns field. `report-shape.ts` holds the pure helpers (`bucketOf`, `summarise`, `pivotValues`).
 
-Saved charts, boards and notes live in `insightCharts`, `insightBoards` and `insightNotes`; settings in `insightSettings`. Each save carries a revision, and a save over someone else's newer change is refused with "Someone else saved this first".
+Saved charts, boards and notes live in `insightCharts`, `insightBoards` and `insightNotes`; settings in `insightSettings`. Each save carries a revision, and a save over someone else's newer change is refused with "Someone else saved this first". Every refusal of these pages is said in the reader's language, on the page that asked (`pageProblem` with `INSIGHTS_PAGES`).
 
 ## Settings › Insights
 

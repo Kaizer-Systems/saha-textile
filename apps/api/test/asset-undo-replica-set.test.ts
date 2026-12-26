@@ -23,6 +23,9 @@ import { COMPANY_REPOSITORY, TRANSACTION_MANAGER } from '../src/infra/tokens';
 import { LedgerService } from '../src/ledger/ledger.service';
 import { LocationsService } from '../src/locations/locations.service';
 import { Books, bootOn, canRun, OWNER_ID, owner, refusal, rs, service, shutDown } from './accuracy/boot';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('assets_problem_', 'undo_problem_', 'eb_problem_');
 
 /**
  * What the asset register posted, taken back on the real books: entries older than the books (V-14), a month's

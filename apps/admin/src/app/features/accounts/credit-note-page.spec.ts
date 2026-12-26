@@ -107,6 +107,8 @@ function setup(
 			| 'down';
 		/** W24: what the set-off read answers (nothing owed by default), or 'down' when it fails. */
 		setOff?: SetOffView | 'down';
+		/** The chart of accounts can't be read. */
+		chartDown?: boolean;
 		/** B7-ED5: what the refund's entry reads, and what the Reverse this refund pop-up closes with. */
 		voucher?: unknown;
 		undone?: unknown;
@@ -216,7 +218,10 @@ function setup(
 		],
 		providers: [
 			provideRouter([]),
-			provideTanStackQuery(new QueryClient()),
+			// A read that fails is not asked again, so its words show at once.
+			provideTanStackQuery(
+				new QueryClient(options.chartDown ? { defaultOptions: { queries: { retry: false } } } : {}),
+			),
 			{
 				provide: ActivatedRoute,
 				useValue: { paramMap: of(convertToParamMap(options.id === null ? {} : { id: options.id ?? 'cn_1' })) },
@@ -245,7 +250,10 @@ function setup(
 			{ provide: NotificationService, useValue: notifier },
 			{
 				provide: LedgerGateway,
-				useValue: { chart: () => of(chart), voucher: () => of(options.voucher ?? null) },
+				useValue: {
+					chart: () => (options.chartDown ? throwError(() => new Error('down')) : of(chart)),
+					voucher: () => of(options.voucher ?? null),
+				},
 			},
 			{
 				provide: AuthStore,
@@ -263,6 +271,34 @@ function setup(
 }
 
 describe('a credit note’s page (B4, B5, B8, B9)', () => {
+	it('says what the note changed: only lowered what is owed, kept on the buyer’s account, or a refund due', async () => {
+		const read = async (current: CreditNoteView) => {
+			const { fixture, page } = setup({ current });
+			expect(page.effect()).toEqual({ state: 'due', amountINR: 0 });
+			fixture.detectChanges();
+			await vi.waitFor(() => expect(page.note.data()).toBeTruthy());
+			return page.effect();
+		};
+		const due = { status: 'due' } as never;
+		const owing = note({ status: 'issued', refund: due, totalINR: 1_200, refundableINR: 0 });
+		expect(await read(owing)).toEqual({ state: 'lowered', amountINR: 1_200 });
+		const kept = note({ refundTo: 'customer_account' as never, totalINR: 900 });
+		expect(await read(kept)).toEqual({ state: 'kept', amountINR: 900 });
+		expect(await read(note({ totalINR: 700 }))).toEqual({ state: 'due', amountINR: 700 });
+	});
+
+	it('says why a way back has no account: may not read them, could not be read, or none is set up', async () => {
+		const refunding = { current: note({ status: 'issued', refund: { status: 'due' } as never, totalINR: 500 }) };
+		expect(setup({ ...refunding, permissions: ['orders.index'] }).page.noLedgers()).toBe('not_allowed');
+		const reading = setup(refunding);
+		expect(reading.page.noLedgers()).toBeNull();
+		reading.fixture.detectChanges();
+		await vi.waitFor(() => expect(reading.page.noLedgers()).toBe('none'));
+		const down = setup({ ...refunding, chartDown: true });
+		down.fixture.detectChanges();
+		await vi.waitFor(() => expect(down.page.noLedgers()).toBe('failed'));
+	});
+
 	it('loads the note and works out what the page shows', async () => {
 		const { fixture, page } = setup({ permissions: ['accounts.index', 'accounts.post', 'refund.action'] });
 		expect([page.draft(), page.goodsKind(), page.taxHeads()]).toEqual([false, true, ['CGST', 'SGST']]);
@@ -542,11 +578,12 @@ describe('a credit note’s page (B4, B5, B8, B9)', () => {
 		const due = note({ status: 'issued', refund: { status: 'due' } as never });
 		const refused = setup({ current: due, split: { walletINR: 6_680, restINR: 0 } });
 		refused.gateway.refund.mockReturnValueOnce(
-			throwError(() => ({ error: { error: { message: 'refund_way_not_offered' } } })) as never,
+			throwError(() => ({ error: { error: { message: 'refund_payment_way_missing' } } })) as never,
 		);
+		const words = speak('en');
 		await refused.page.openRefund('refund' as never, due);
 		await refused.page.refund(due);
-		expect(refused.notifier.showError).toHaveBeenCalledWith('rf_problem_refund_way_not_offered');
+		expect(refused.notifier.showError).toHaveBeenCalledWith(words['rf_problem_refund_payment_way_missing']);
 		expect(refused.page.busy()).toBe(false);
 	});
 

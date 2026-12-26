@@ -1,9 +1,18 @@
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import { type CreditNote, type DebitNote, type OrderReturn, TaxInvoice } from '@saha-textile/contracts';
-import { GST_LAW, LAW_YEARS } from '@saha-textile/core-domain';
+import {
+	type CreditNote,
+	type DebitNote,
+	FaultReturnReason,
+	type OrderReturn,
+	TaxInvoice,
+} from '@saha-textile/contracts';
+import { FAULT_RETURN_REASONS, GST_LAW, LAW_YEARS, StockMovementRefusedError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ReturnsService } from '../src/returns/returns.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('cn_undo_problem_', 'ord_problem_', 'ret_problem_', 'rf_problem_');
 
 /** Returns, credit notes and debit notes end to end, with in-memory stores (accounts brief B1–B11). */
 
@@ -102,11 +111,20 @@ interface Options {
 	insertFails?: boolean;
 	/** Order to Invoice brief, picture 17: the order's stock-out notes (no note store when left out). */
 	stockOutNotes?: unknown[];
+	/** What the gateway's own refund list says of our refund (RR-03); 'throw' when it does not answer. */
+	listed?: 'completed' | 'failed' | 'review' | 'none' | 'throw';
+	/** The payment's cap has no room for this refund: another copy took it meanwhile. */
+	noRoom?: boolean;
+	/** Where the order was delivered. */
+	country?: string;
+	/** Stock refuses the pieces, or cannot be written. */
+	moveFails?: Error;
 }
 
 function setup(options: Options = {}) {
 	const invoices = options.invoices ?? [invoice()];
 	const returns: OrderReturn[] = [];
+	let returnsDown = false;
 	const notes: CreditNote[] = [];
 	const setOffs: Array<[number, string]> = [];
 	const debits: DebitNote[] = [];
@@ -124,10 +142,21 @@ function setup(options: Options = {}) {
 	const walletMoves: unknown[] = [];
 	const logged: { action: string; entityType: string; diffs: unknown[]; metadata: Record<string, unknown> }[] = [];
 	let n = 0;
-	const answer = async (input: unknown) => (
-		options.refundCalls?.push(input),
-		{ outcome: options.gateway?.outcome ?? 'accepted', refusalCode: options.gateway?.refusalCode ?? null }
-	);
+	const answer = async (input: unknown) => {
+		options.refundCalls?.push(input);
+		asked.push(input as (typeof asked)[number]);
+		if (options.gateway?.outcome === 'throw') throw new Error('timeout');
+		return { outcome: options.gateway?.outcome ?? 'accepted', refusalCode: options.gateway?.refusalCode ?? null };
+	};
+	/** Every refund the gateway heard of, and the claims given back to their payments. */
+	const asked: { refundReference: string; amountMinor: number }[] = [];
+	const released: [string, number][] = [];
+	const fetchRefunds = async () => {
+		if (options.listed === 'throw') throw new Error('timeout');
+		return options.listed === undefined || options.listed === 'none'
+			? []
+			: asked.map((row) => ({ ...row, state: options.listed, auditRecord: {} }));
+	};
 	const service = new ReturnsService(
 		{
 			findById: async (id: string) =>
@@ -140,6 +169,7 @@ function setup(options: Options = {}) {
 								? { currencyRecord: { markupPercent: options.markupPercent } }
 								: {}),
 							...(options.business ? { placedWith: 'onAccount' } : {}),
+							...(options.country ? { addresses: { delivery: { country: options.country } } } : {}),
 							buyer: options.business
 								? { kind: 'business', businessId: 'biz_1' }
 								: options.customerId
@@ -194,6 +224,7 @@ function setup(options: Options = {}) {
 			get: async (id: string) => returns.find((r) => r.id === id) ?? null,
 			listForOrder: async () => [...returns],
 			save: async (r: OrderReturn, expected: string) => {
+				if (returnsDown) throw new Error('db_down');
 				const i = returns.findIndex((x) => x.id === r.id);
 				if (returns[i]?.updatedAt !== expected) throw new Error('return_changed');
 				returns[i] = r;
@@ -228,7 +259,11 @@ function setup(options: Options = {}) {
 			listForOrder: async () => [...debits],
 		} as never,
 		{
-			move: async (m: (typeof moves)[number]) => (moves.push(m), { ledgerId: 'l', onHandAfter: 0, heldAfter: 0 }),
+			move: async (m: (typeof moves)[number]) => {
+				if (options.moveFails) throw options.moveFails;
+				moves.push(m);
+				return { ledgerId: 'l', onHandAfter: 0, heldAfter: 0 };
+			},
 			consumeLayer: async (id: string, _quantity: number, _context: unknown, on?: string | null) => {
 				consumed.push(id);
 				layerDays.drawn.push(on);
@@ -276,15 +311,15 @@ function setup(options: Options = {}) {
 		{
 			listByOrder: async () => options.payments ?? [],
 			save: async () => undefined,
-			claimRefund: async () => true,
-			releaseRefund: async () => undefined,
+			claimRefund: async () => !options.noRoom,
+			releaseRefund: async (id: string, paise: number) => void released.push([id, paise]),
 		} as never,
 		{ append: async (entry: (typeof entries)[number]) => (entries.push(entry), entry) } as never,
 		{ listForOrder: async () => options.refunds ?? [] } as never,
 		options.gateway === null
 			? null
 			: ({
-					inr: { gateway: 'ccavenue', refundPayment: answer },
+					inr: { gateway: 'ccavenue', refundPayment: answer, fetchRefunds },
 					paypal: options.paypal ? { gateway: 'paypal', refundPayment: answer } : null,
 				} as never),
 		options.wallet ? ({ move: async (input: unknown) => (walletMoves.push(input), input) } as never) : null,
@@ -306,6 +341,8 @@ function setup(options: Options = {}) {
 		options.stockOutNotes ? ({ forOrder: async () => options.stockOutNotes } as never) : null,
 	);
 	return {
+		/** From now on the store of returns fails. */
+		returnsDown: () => void (returnsDown = true),
 		service,
 		returns,
 		notes,
@@ -321,6 +358,8 @@ function setup(options: Options = {}) {
 		entries,
 		walletMoves,
 		setOffs,
+		asked,
+		released,
 	};
 }
 
@@ -615,6 +654,22 @@ describe('the order’s returns card and starting a return (B1, B2)', () => {
 				NOW,
 			),
 		).rejects.toThrow('return_line_unknown');
+	});
+});
+
+describe('an order delivered abroad (Settings › Orders, Returns from abroad)', () => {
+	it('says no return is taken from there, and refuses one, while the setting is off', async () => {
+		const made = setup({ country: 'US' });
+		expect((await made.service.view('ord_1', '2026-11-25')).noReturnFromAbroad).toEqual({
+			deliveryCountry: 'US',
+			homeCountry: 'IN',
+		});
+		await expect(
+			made.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 1 }]), 'adm_1', NOW),
+		).rejects.toThrow('return_delivered_abroad');
+		expect(made.returns).toEqual([]);
+		const home = setup({ country: 'IN' });
+		expect((await home.service.view('ord_1', '2026-11-25')).noReturnFromAbroad).toBeUndefined();
 	});
 });
 
@@ -995,6 +1050,25 @@ describe('issuing a credit note (B4 → B5)', () => {
 		expect(made.logged.some((r) => r.action === 'returns.withdraw')).toBe(false);
 	});
 
+	it('tells the second of two people on one return that it changed; a fault of the store stays a fault', async () => {
+		const made = setup();
+		const asked = await made.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 1 }]), 'adm_1', NOW);
+		const later = (seconds: number) => new Date(NOW.getTime() + seconds * 1000);
+		const both = await Promise.allSettled([
+			made.service.step(asked.id, { to: 'received' }, 'adm_1', later(1)),
+			made.service.step(asked.id, { to: 'pickup_booked' }, 'adm_2', later(2)),
+		]);
+		expect(both.map((one) => one.status)).toEqual(['fulfilled', 'rejected']);
+		const { reason } = both[1] as PromiseRejectedResult;
+		expect(reason).toBeInstanceOf(ConflictException);
+		expect((reason as ConflictException).getResponse()).toMatchObject({ issues: [{ code: 'return_changed' }] });
+		expect((await made.service.getReturn(asked.id)).status).toBe('received');
+		made.returnsDown();
+		await expect(
+			made.service.check(asked.id, { lines: [{ lineId: 'a', outcome: 'restock', note: '' }] }, 'adm_1', later(3)),
+		).rejects.toThrow('db_down');
+	});
+
 	it('refuses an issued note, a stale version, a lost note, more than the invoice, and a piece with no stock record', async () => {
 		const made = setup();
 		const { draft } = await checkedDraft(made);
@@ -1025,6 +1099,121 @@ describe('issuing a credit note (B4 → B5)', () => {
 		await missing.service.check(asked.id, { lines: [{ lineId: 'z', outcome: 'restock', note: '' }] }, 'adm_1', NOW);
 		const ghost = await missing.service.fromReturn(asked.id, 'adm_1', NOW);
 		await expect(missing.service.issue(ghost.id, 0, null, NOW)).rejects.toThrow('order_line_missing:BAN-3');
+	});
+});
+
+describe('pieces invoiced and cancelled before they left (OS-03, OS-04, NA-30)', () => {
+	const notSent = (patch: Record<string, unknown> = {}) => ({
+		invoiceId: 'ti_1',
+		pieces: [{ lineId: 'a', quantity: 1 }],
+		delivery: false,
+		refundTo: 'original_payment' as const,
+		...patch,
+	});
+
+	it('drafts a “not sent” note for the pieces at their recorded cost, and they are no longer the buyer’s to return', async () => {
+		const made = setup();
+		const note = await made.service.notSent('ord_1', notSent(), 'adm_1', NOW);
+		expect(note).toMatchObject({ kind: 'not_sent', status: 'draft', invoiceId: 'ti_1', totalINR: 4_680 });
+		expect(note.lines).toEqual([expect.objectContaining({ lineId: 'a', quantity: 1, unitCostINR: 3_120 })]);
+		expect(made.logged.at(-1)).toMatchObject({ action: 'creditNote.draft', metadata: { kind: 'not_sent' } });
+		const bought = async () =>
+			(await made.service.view('ord_1', '2026-11-25')).returnable.find((row) => row.lineId === 'a')?.bought;
+		expect(await bought()).toBe(1);
+		// Cancelled, or undone by a debit note, it takes nothing out of what was bought.
+		made.notes[0] = { ...note, status: 'cancelled' };
+		expect(await bought()).toBe(2);
+		made.notes[0] = { ...note, debitNoteId: 'dn_1' };
+		expect(await bought()).toBe(2);
+	});
+
+	it('credits the invoice’s delivery once: a later note takes only what an earlier one left of it', async () => {
+		const shipped = invoice({
+			shippingINR: 120,
+			taxableINR: 13_485.72,
+			cgstINR: 337.14,
+			sgstINR: 337.14,
+			totalINR: 14_160,
+		});
+		const made = setup({ invoices: [shipped] });
+		const first = await made.service.notSent('ord_1', notSent({ delivery: true }), null, NOW);
+		expect(first.lines.filter((line) => line.delivery).map((line) => line.totalINR)).toEqual([120]);
+		await made.service.issue(first.id, 0, null, NOW);
+		const second = await made.service.notSent(
+			'ord_1',
+			notSent({ delivery: true, pieces: [{ lineId: 'b', quantity: 1 }] }),
+			null,
+			NOW,
+		);
+		expect(second.lines.filter((line) => line.delivery)).toEqual([]);
+	});
+
+	it('refuses an invoice of another order, or one no longer in force', async () => {
+		const made = setup();
+		await expect(made.service.notSent('ord_2', notSent(), null, NOW)).rejects.toThrow(
+			'credit_note_problem:nothing_to_credit',
+		);
+		const cancelled = setup({ invoices: [{ ...invoice(), status: 'cancelled' } as TaxInvoice] });
+		await expect(cancelled.service.notSent('ord_1', notSent(), null, NOW)).rejects.toThrow(
+			'credit_note_problem:nothing_to_credit',
+		);
+	});
+
+	it('takes a piece whose line has left the order at no cost, never as sold out of stock', async () => {
+		const gone = { ...invoice().lines[0]!, lineId: 'gone', sku: 'OLD-1' };
+		const made = setup({ invoices: [invoice({ lines: [gone] })] });
+		const note = await made.service.notSent(
+			'ord_1',
+			notSent({ pieces: [{ lineId: 'gone', quantity: 1 }] }),
+			null,
+			NOW,
+		);
+		expect(note.lines[0]).toMatchObject({ lineId: 'gone', unitCostINR: null });
+	});
+
+	it('issues, never deletes, a draft for pieces that have left the order already', async () => {
+		const made = setup();
+		const draft = await made.service.priceAdjustment(
+			'ord_1',
+			{
+				lines: [{ lineId: 'a', lowerByINR: 4_680, piecesCancelled: 1 }],
+				reason: 'Pieces cancelled before they left',
+				refundTo: 'original_payment',
+			},
+			null,
+			NOW,
+		);
+		await expect(made.service.deleteDraft(draft.id, null)).rejects.toThrow(
+			'credit_note_draft_for_cancelled_pieces',
+		);
+		expect(made.notes).toHaveLength(1);
+	});
+});
+
+describe('two people at the same return (B-13)', () => {
+	it('undoes the second draft when the return moved on meanwhile, and passes on any other failure', async () => {
+		for (const [message, code] of [
+			['return_changed', 'return_changed'],
+			['db_down', 'db_down'],
+		] as const) {
+			const made = setup();
+			const asked = await made.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 1 }]), null, NOW);
+			await made.service.step(asked.id, { to: 'received' }, null, NOW);
+			await made.service.check(asked.id, { lines: [{ lineId: 'a', outcome: 'restock', note: '' }] }, null, NOW);
+			const store = (made.service as unknown as { returns: { save: () => Promise<void> } }).returns;
+			store.save = async () => {
+				throw new Error(message);
+			};
+			await expect(made.service.fromReturn(asked.id, null, NOW)).rejects.toThrow(code);
+		}
+	});
+
+	it('leaves the return linked to its own note when a stray second draft is deleted', async () => {
+		const made = setup();
+		const { asked, draft } = await checkedDraft(made);
+		made.notes.push({ ...draft, id: 'cn_stray' });
+		await made.service.deleteDraft('cn_stray', null);
+		expect(made.returns.find((row) => row.id === asked.id)?.creditNoteId).toBe(draft.id);
 	});
 });
 
@@ -1131,6 +1320,41 @@ describe('undoing an issued credit note (B8, B9)', () => {
 				)
 			).lines,
 		).toHaveLength(1);
+	});
+
+	it('says which pieces are gone when stock refuses, and passes on a store that is down', async () => {
+		for (const [error, code] of [
+			[new StockMovementRefusedError('insufficient_stock'), 'credit_note_pieces_gone:BAN-3'],
+			[new Error('db_down'), 'db_down'],
+		] as const) {
+			const options: Options = {};
+			const made = setup(options);
+			const { draft } = await checkedDraft(made);
+			const issued = await made.service.issue(draft.id, 0, null, NOW);
+			options.moveFails = error;
+			await expect(made.service.debitNote(issued.id, { reason: 'Undo the return' }, null, NOW)).rejects.toThrow(
+				code,
+			);
+		}
+	});
+
+	it('refuses a cancel when the refund was paid between the checks and the cancel', async () => {
+		const made = setup();
+		const { draft } = await checkedDraft(made);
+		const issued = await made.service.issue(draft.id, 0, null, NOW);
+		const store = (made.service as unknown as { notes: { get: (id: string, context?: unknown) => unknown } }).notes;
+		const read = store.get;
+		const paid = { ...issued, refund: { ...issued.refund, status: 'paid', method: 'gateway' } };
+		store.get = async (id, context) => (context ? paid : read(id));
+		await expect(made.service.cancel(issued.id, { reason: 'Wrong invoice' }, superAdmin, NOW)).rejects.toThrow(
+			'credit_note_cancel_refused',
+		);
+		// One kept on the buyer's account gave nothing back outside it, so it can still be cancelled.
+		const kept = { ...issued, refund: { ...issued.refund, status: 'kept', method: null } };
+		store.get = async (id, context) => (context ? kept : read(id));
+		expect((await made.service.cancel(issued.id, { reason: 'Wrong invoice' }, superAdmin, NOW)).status).toBe(
+			'cancelled',
+		);
 	});
 
 	it('can’t take pieces out when the order line has gone', async () => {
@@ -1564,6 +1788,120 @@ describe('Refund now (B5)', () => {
 		}
 	});
 
+	describe('a faulty piece the buyer keeps (owner, 30 Nov Q8)', () => {
+		const paypal = {
+			id: 'pm_gbp',
+			method: 'gateway',
+			gateway: { id: 'paypal', reference: 'CAP-9' },
+			state: 'received',
+			currency: 'GBP',
+			amount: 49.61,
+			amountINR: 4_680,
+		};
+		const options = { payments: [paypal], paypal: true, customerId: 'cus_1', wallet: true, markupPercent: 6 };
+		const keeps = (pieces: { lineId: string; quantity: number }[]) => ({
+			lines: [],
+			fault: { reason: 'damaged_on_arrival' as const, pieces },
+			reason: 'A defect',
+			refundTo: 'original_payment' as const,
+		});
+
+		it('takes the reasons a return gives everything back for, and no others', () => {
+			expect(FaultReturnReason.options).toEqual(FAULT_RETURN_REASONS);
+		});
+
+		it('gives back all the buyer paid for it, the 6% included, and moves no stock', async () => {
+			const made = setup(options);
+			const draft = await made.service.priceAdjustment(
+				'ord_1',
+				keeps([{ lineId: 'a', quantity: 1 }]),
+				'adm_1',
+				NOW,
+			);
+			expect(draft).toMatchObject({
+				kind: 'price_adjustment',
+				fault: 'damaged_on_arrival',
+				reason: 'A defect',
+				returnId: null,
+				totalINR: 4_680,
+			});
+			expect(draft.lines.map((l) => [l.lineId, l.quantity, l.piecesKept, l.totalINR])).toEqual([
+				['a', 1, 1, 4_680],
+			]);
+			expect(made.logged.at(-1)?.metadata).toEqual({ kind: 'price_adjustment', fault: 'damaged_on_arrival' });
+			const moves = made.moves.length;
+			const note = await made.service.issue(draft.id, 0, null, NOW);
+			expect(made.moves).toHaveLength(moves);
+			expect(await made.service.refundSplit(note.id)).toMatchObject({
+				walletINR: 4_680,
+				restINR: 0,
+				markupINR: 280.8,
+				markupPercent: 6,
+				markupWhy: 'damaged_on_arrival',
+			});
+			const refunded = await made.service.refund(note.id, { how: 'wallet', buyerAsked: null }, 'adm_1', NOW);
+			expect(refunded.refund).toMatchObject({ method: 'wallet', amount: 4_680, markupINR: 280.8 });
+			expect(made.posted.at(-1)?.lines).toEqual([
+				expect.objectContaining({ ledger: { role: 'debtors_control' }, debitPaise: 468_000 }),
+				expect.objectContaining({ ledger: { id: 'led_markup' }, debitPaise: 28_080 }),
+				expect.objectContaining({ ledger: { id: 'led_wallet' }, creditPaise: 496_080 }),
+			]);
+		});
+
+		it('keeps the 6% when the price was agreed lower for another reason', async () => {
+			const made = setup(options);
+			const cut = await made.service.priceAdjustment(
+				'ord_1',
+				{ lines: [{ lineId: 'a', lowerByINR: 300 }], reason: 'A small flaw', refundTo: 'original_payment' },
+				'adm_1',
+				NOW,
+			);
+			expect(cut.fault).toBeUndefined();
+			await made.service.issue(cut.id, 0, null, NOW);
+			expect(await made.service.refundSplit(cut.id)).toMatchObject({
+				markupINR: 0,
+				markupPercent: 6,
+				markupWhy: 'price_adjustment',
+			});
+		});
+
+		it('never gives the same piece back twice, by another note or by a return', async () => {
+			const made = setup(options);
+			await made.service.priceAdjustment('ord_1', keeps([{ lineId: 'a', quantity: 1 }]), null, NOW);
+			// The draft already counts: one piece of the line is left.
+			expect((await made.service.view('ord_1', '2026-11-25')).returnable[0]?.bought).toBe(1);
+			await expect(
+				made.service.priceAdjustment('ord_1', keeps([{ lineId: 'a', quantity: 2 }]), null, NOW),
+			).rejects.toThrow('credit_note_problem:too_many_pieces');
+			await expect(
+				made.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 2 }]), 'adm_1', NOW),
+			).rejects.toThrow('return_too_many');
+			const { draft } = await checkedDraft(made);
+			expect(draft.totalINR).toBe(4_680);
+			await expect(
+				made.service.priceAdjustment('ord_1', keeps([{ lineId: 'a', quantity: 1 }]), null, NOW),
+			).rejects.toThrow('credit_note_problem:too_many_pieces');
+		});
+
+		it('takes pieces of one invoice only, as a credit note quotes one', async () => {
+			const second = invoice({ id: 'inv_2', number: 'TI/26-27/000002' });
+			second.lines = second.lines.slice(1).map((line) => ({ ...line, lineId: 'd' }));
+			const made = setup({ ...options, invoices: [invoice(), second] });
+			const both = [
+				{ lineId: 'a', quantity: 1 },
+				{ lineId: 'd', quantity: 1 },
+			];
+			await expect(made.service.priceAdjustment('ord_1', keeps(both), null, NOW)).rejects.toThrow(
+				'credit_note_problem:one_invoice_only',
+			);
+			await expect(
+				made.service.priceAdjustment('ord_1', keeps([{ lineId: 'gone', quantity: 1 }]), null, NOW),
+			).rejects.toThrow('credit_note_problem:nothing_to_credit');
+			const note = await made.service.priceAdjustment('ord_1', keeps([both[1]!]), null, NOW);
+			expect([note.invoiceId, note.totalINR]).toEqual(['inv_2', 4_680]);
+		});
+	});
+
 	it('gives the PayPal mark-up back with a return that wasn’t the customer’s choice, and keeps it otherwise (CA A2.10)', async () => {
 		const pounds = {
 			id: 'pm_gbp',
@@ -1858,6 +2196,42 @@ describe('Refund now (B5)', () => {
 		await expect(
 			none.service.refund((await issuedFrom(none)).note.id, { how: 'set_off', rest: null }, 'adm_1', NOW),
 		).rejects.toThrow('set_off_unavailable');
+	});
+
+	it('keeps the part set off earlier on a note whose rest is refunded in PayPal (W11, W24)', async () => {
+		const made = setup({ owed: 1_000 });
+		const { note } = await issuedFrom(made);
+		// ₹1,000 is set off, then the rest finds no such bank ledger: the note stays due with its part set off.
+		const rest = { how: 'by_hand' as const, method: 'upi' as const, ledgerId: 'led_none', reference: 'UTR000004' };
+		await expect(made.service.refund(note.id, { how: 'set_off', rest }, 'adm_1', NOW)).rejects.toThrow();
+		const due = await made.service.creditNote(note.id);
+		expect(due.refund).toMatchObject({ status: 'due', setOffINR: 1_000 });
+		const restINR = Math.round((note.totalINR - 1_000) * 100) / 100;
+		const paid = await made.service.paidElsewhere(
+			due,
+			{
+				status: 'paid',
+				paidAt: NOW.toISOString(),
+				paidBy: 'adm_1',
+				method: 'paypal',
+				reference: '8AB12345CD678901F',
+				voucherId: 'jv_8',
+				paymentId: 'pay_1',
+				currency: 'GBP',
+				amount: 40,
+				wallet: null,
+				buyerAsked: null,
+			},
+			{ way: 'paypal', amountINR: restINR },
+			'adm_1',
+			NOW,
+			{} as never,
+		);
+		expect(paid.refund).toMatchObject({ status: 'paid', method: 'paypal', setOffINR: 1_000 });
+		expect(paid.refund?.gaveBack).toEqual([
+			expect.objectContaining({ way: 'set_off', amountINR: 1_000 }),
+			expect.objectContaining({ way: 'paypal', amountINR: restINR }),
+		]);
 	});
 
 	it('keeps on the account the share an earlier set-off paid, and pays out only real money (W24)', async () => {
@@ -2169,6 +2543,14 @@ describe('a parcel the courier lost or damaged (CA D14, D14.2)', () => {
 		expect(note.reason).toBe('Parcel damaged by the courier · Box crushed');
 		await made.service.issue(note.id, 0, null, NOW);
 		expect(made.moves.every((m) => (m as { heldDelta: number }).heldDelta > 0)).toBe(true);
+	});
+
+	it('refuses a lost-parcel note for a parcel the buyer received', async () => {
+		const made = setup();
+		await expect(
+			made.service.lostInTransit('ord_1', 'shp_1', { cause: 'lost', outcome: 'write_off', note: '' }, null, NOW),
+		).rejects.toThrow('credit_note_parcel_delivered_not_lost');
+		expect(made.notes).toEqual([]);
 	});
 
 	it('refuses a lost-parcel note where the parcel already came back undelivered', async () => {
@@ -2935,6 +3317,23 @@ describe('Refund now with one instruction per payment (brief "Refunds, fees and 
 		);
 	});
 
+	it('records a refund the gateway already held, and stops where its list does not say it was made', async () => {
+		const gatewayWay = each([{ paymentId: 'pm_on', way: { how: 'gateway' } }]);
+		for (const [listed, answer] of [
+			['completed', null],
+			['failed', 'credit_note_refund_refused:gateway'],
+			['none', 'credit_note_refund_refused:gateway'],
+			['review', 'credit_note_refund_gateway_unanswered'],
+			['throw', 'credit_note_refund_gateway_unanswered'],
+		] as const) {
+			const made = setup({ payments: [online('pm_on', 4_680)], gateway: { outcome: 'duplicate' }, listed });
+			const { note } = await issued(made);
+			const refund = made.service.refund(note.id, gatewayWay, null, NOW);
+			if (!answer) expect((await refund).refund).toMatchObject({ status: 'paid', parts: [{ how: 'gateway' }] });
+			else await expect(refund).rejects.toThrow(answer);
+		}
+	});
+
 	it('sends a note with nothing but the wallet’s share to the wallet', async () => {
 		const paypal = pay('pm_usd', 'gateway', 4_680, {
 			gateway: { id: 'paypal', reference: 'CAP-9' },
@@ -2951,5 +3350,143 @@ describe('Refund now with one instruction per payment (brief "Refunds, fees and 
 		);
 		expect(refunded.refund?.method).toBe('wallet');
 		expect(refunded.refund?.parts).toBeUndefined();
+	});
+});
+
+describe('Refund now while the gateway has not answered an earlier one (RR-03)', () => {
+	const online = {
+		id: 'pm_on',
+		method: 'gateway',
+		gateway: { id: 'ccavenue', reference: 'CCA-1' },
+		state: 'received',
+		currency: 'INR',
+		amount: 4_680,
+		amountINR: 4_680,
+		receiptNumber: 'RC/1',
+	};
+	const byHand = { how: 'by_hand', method: 'bank_transfer', ledgerId: 'led_cash', reference: 'NEFT0003' } as const;
+	/** An issued note whose first Refund now got no answer: it reads "being sent", its payment claimed. */
+	const unanswered = async (listed?: Options['listed']) => {
+		const options: Options = { payments: [online], gateway: { outcome: 'throw' }, listed };
+		const made = setup(options);
+		const { draft } = await checkedDraft(made);
+		const note = await made.service.issue(draft.id, 0, null, NOW);
+		await expect(made.service.refund(note.id, { how: 'gateway' }, 'adm_1', NOW)).rejects.toThrow('timeout');
+		expect(made.notes[0]?.refund?.sending).toMatchObject({
+			by: 'adm_1',
+			claims: [{ paymentId: 'pm_on', paise: 468_000 }],
+		});
+		options.gateway = { outcome: 'accepted' };
+		return { made, options, id: note.id };
+	};
+
+	it('goes on with the same request: the same reference, claimed once', async () => {
+		const { made, id } = await unanswered();
+		const done = await made.service.refund(id, { how: 'gateway' }, 'adm_1', NOW);
+		expect(done.refund).toMatchObject({ status: 'paid', method: 'gateway' });
+		expect(new Set(made.asked.map((row) => row.refundReference)).size).toBe(1);
+		expect(made.released).toEqual([]);
+	});
+
+	it('takes another way only when the gateway’s list says no refund was made, and gives the claim back first', async () => {
+		for (const listed of ['none', 'failed'] as const) {
+			const { made, id } = await unanswered(listed);
+			const done = await made.service.refund(id, byHand, 'adm_1', NOW);
+			expect(done.refund).toMatchObject({ status: 'paid', method: 'bank_transfer', reference: 'NEFT0003' });
+			expect(done.refund?.sending ?? null).toBeNull();
+			expect(made.released).toEqual([['pm_on', 468_000]]);
+		}
+	});
+
+	it('refuses another way while the gateway cannot say, is still deciding, or made the refund', async () => {
+		for (const [listed, code] of [
+			['throw', 'credit_note_refund_gateway_unanswered'],
+			['review', 'credit_note_refund_gateway_unanswered'],
+			['completed', 'credit_note_refund_gateway_refunded'],
+		] as const) {
+			const { made, id } = await unanswered(listed);
+			await expect(made.service.refund(id, byHand, 'adm_1', NOW)).rejects.toThrow(code);
+			expect(made.notes[0]?.refund?.sending).toBeTruthy();
+			expect(made.released).toEqual([]);
+		}
+		// The payment is gone, or names no gateway to ask: that is no answer either.
+		for (const payments of [[], [{ ...online, gateway: null }], [{ ...online, gateway: { id: 'ccavenue' } }]]) {
+			const { made, options, id } = await unanswered('none');
+			options.payments = payments;
+			await expect(made.service.refund(id, byHand, 'adm_1', NOW)).rejects.toThrow(
+				'credit_note_refund_gateway_unanswered',
+			);
+		}
+	});
+
+	it('lets a new request keep the refunded part on its gateway, payment by payment', async () => {
+		const stay = { how: 'each', payments: [{ paymentId: 'pm_on', way: { how: 'gateway' } }] } as never;
+		const { made, options, id } = await unanswered('completed');
+		options.gateway = { outcome: 'duplicate' };
+		expect((await made.service.refund(id, stay, 'adm_1', NOW)).refund?.status).toBe('paid');
+		const moved = await unanswered('completed');
+		const cash = {
+			how: 'each',
+			payments: [{ paymentId: 'pm_on', way: { how: 'cash', ledgerId: 'led_cash', reference: 'Till 3' } }],
+		} as never;
+		await expect(moved.made.service.refund(moved.id, cash, 'adm_1', NOW)).rejects.toThrow(
+			'credit_note_refund_gateway_refunded',
+		);
+	});
+
+	it('gives a wallet share started with the gateway back too when another way is taken', async () => {
+		const { made, id } = await unanswered('none');
+		const note = made.notes[0]!;
+		const sending = note.refund!.sending!;
+		made.notes[0] = {
+			...note,
+			refund: {
+				...note.refund!,
+				sending: {
+					...sending,
+					claims: [{ paymentId: 'pm_w', paise: 10_000, gatewayReference: null }, ...sending.claims],
+				},
+			},
+		};
+		await made.service.refund(id, byHand, 'adm_1', NOW);
+		expect(made.released).toEqual([
+			['pm_w', 10_000],
+			['pm_on', 468_000],
+		]);
+	});
+
+	it('records what the gateway already held, and says so when its list does not settle it', async () => {
+		for (const [listed, answer] of [
+			['completed', null],
+			['failed', 'credit_note_refund_refused:gateway'],
+			['none', 'credit_note_refund_refused:gateway'],
+			['review', 'credit_note_refund_gateway_unanswered'],
+			['throw', 'credit_note_refund_gateway_unanswered'],
+		] as const) {
+			const made = setup({ payments: [online], gateway: { outcome: 'duplicate' }, listed });
+			const { draft } = await checkedDraft(made);
+			const note = await made.service.issue(draft.id, 0, null, NOW);
+			const refund = made.service.refund(note.id, { how: 'gateway' }, null, NOW);
+			if (!answer) expect((await refund).refund?.status).toBe('paid');
+			else await expect(refund).rejects.toThrow(answer);
+		}
+	});
+
+	it('refuses when the payment’s cap was taken by another copy, sending nothing', async () => {
+		const made = setup({ payments: [online], noRoom: true });
+		const { draft } = await checkedDraft(made);
+		const note = await made.service.issue(draft.id, 0, null, NOW);
+		await expect(made.service.refund(note.id, { how: 'gateway' }, null, NOW)).rejects.toThrow(
+			'credit_note_refund_more_than_payment',
+		);
+		expect(made.asked).toEqual([]);
+		const wallet = { ...online, method: 'wallet', gateway: null };
+		const own = setup({ payments: [wallet], customerId: 'cus_1', wallet: true, noRoom: true });
+		const mine = await checkedDraft(own);
+		const kept = await own.service.issue(mine.draft.id, 0, null, NOW);
+		await expect(own.service.refund(kept.id, { how: 'wallet', buyerAsked: null }, null, NOW)).rejects.toThrow(
+			'credit_note_refund_more_than_payment',
+		);
+		expect(own.walletMoves).toEqual([]);
 	});
 });

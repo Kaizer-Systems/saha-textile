@@ -11,11 +11,7 @@
 		<div>
 			<div class="d-flex align-items-center gap-2">
 				<h5 class="mb-0">{{ p.location.name }}</h5>
-				<div
-					class="d-inline-block"
-					[class.status-success]="p.location.active"
-					[class.status-pending]="!p.location.active"
-				>
+				<div [class]="p.location.active ? 'status-success' : 'status-pending'">
 					<span>{{ (p.location.active ? 'active' : 'location_switched_off') | transloco }}</span>
 				</div>
 			</div>
@@ -261,7 +257,7 @@
 								</tr>
 							</thead>
 							<tbody>
-								@for (s of sheets.data()?.items ?? []; track s.id) {
+								@for (s of sheets.data() ?? []; track s.id) {
 								<tr>
 									<td class="text-nowrap">{{ day(s.date) }}</td>
 									<td>{{ s.boxName }}</td>

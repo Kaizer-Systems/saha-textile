@@ -1,6 +1,18 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal } from '@angular/core';
 
+import {
+	pickedRefused,
+	type ProductAction,
+	type ProductFieldValue,
+	type ProductForm,
+	type ProductJob,
+	type ProductMonitor,
+	type ProductRow,
+	type ProductTable,
+	type ProductView,
+	type Tone,
+} from '@saha-textile/release-console-contracts';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 
 import { CalendarTiles, isCalendar } from './calendar-tiles';
@@ -13,19 +25,9 @@ import { Viewport } from '../kit/viewport';
 import { when } from '../pages/format-time';
 import { CloudWaitView, injectCloudWait } from '../shared/cloud-wait';
 import { PIN_LENGTH, PinBoxes } from '../shared/pin-boxes';
+import { WhenBox } from '../shared/when-box';
 
 import type { TitleButton } from './screen-page';
-import type {
-	ProductAction,
-	ProductFieldValue,
-	ProductForm,
-	ProductJob,
-	ProductMonitor,
-	ProductRow,
-	ProductTable,
-	ProductView,
-	Tone,
-} from '@saha-textile/release-console-contracts';
 
 /** The kit tone of a product read's tone word (as the approved frames drew them). */
 export function productTone(t: Tone | null | undefined): KitTone {
@@ -377,7 +379,7 @@ export const MAC_ONLY_FORMS: Readonly<Record<string, { line: string; phone: stri
 /** A product form: its fields, its cost, then the PIN (and the typed name for one-way changes). */
 @Component({
 	selector: 'rc-product-form',
-	imports: [NgTemplateOutlet, PinBoxes, ProductJobPart, KitDialog, CloudWaitView],
+	imports: [NgTemplateOutlet, WhenBox, PinBoxes, ProductJobPart, KitDialog, CloudWaitView],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
@@ -392,7 +394,7 @@ export const MAC_ONLY_FORMS: Readonly<Record<string, { line: string; phone: stri
 				<button
 					type="button"
 					[class]="f.danger ? 'btn d' : 'btn p'"
-					[disabled]="!!f.blocked || busy()"
+					[disabled]="!!f.blocked || busy() || picksMissing()"
 					(click)="confirming.set(true)"
 				>
 					{{ f.submit }}
@@ -425,7 +427,7 @@ export const MAC_ONLY_FORMS: Readonly<Record<string, { line: string; phone: stri
 				type="button"
 				style="justify-content: center"
 				[class]="f.danger ? 'btn d' : 'btn p'"
-				[disabled]="!!f.blocked || busy() || !!macOnly()"
+				[disabled]="!!f.blocked || busy() || !!macOnly() || picksMissing()"
 				(click)="confirming.set(true)"
 			>
 				{{ f.submit }}
@@ -457,7 +459,7 @@ export const MAC_ONLY_FORMS: Readonly<Record<string, { line: string; phone: stri
 					<button
 						type="button"
 						[class]="f.danger ? 'btn d' : 'btn p'"
-						[disabled]="!!f.blocked || busy() || !!macOnly()"
+						[disabled]="!!f.blocked || busy() || !!macOnly() || picksMissing()"
 						(click)="confirming.set(true)"
 					>
 						{{ f.submit }}
@@ -679,6 +681,20 @@ export const MAC_ONLY_FORMS: Readonly<Record<string, { line: string; phone: stri
 							></textarea>
 						</div>
 					}
+					@case ('times') {
+						<rc-when-box
+							[boxId]="'rc-when-' + fl.key"
+							[picks]="picksOf(fl.key)"
+							[first]="fl.calendar?.first ?? null"
+							[label]="fl.label"
+							[last]="fl.calendar?.last ?? null"
+							kind="times"
+							[required]="fl.required"
+							[today]="fl.calendar?.today ?? null"
+							placeholder="pick the start and the end"
+							(picked)="set(fl.key, $event)"
+						/>
+					}
 					@default {
 						<div class="fld">
 							<label>{{ fl.label }}</label>
@@ -792,7 +808,7 @@ export class ProductFormPart {
 				t: f.submit,
 				primary: !f.danger,
 				tone: f.danger ? ('d' as const) : undefined,
-				disabled: !!f.blocked || this.busy() || !!this.macOnly(),
+				disabled: !!f.blocked || this.busy() || !!this.macOnly() || this.picksMissing(),
 				run: () => this.confirming.set(true),
 			};
 			// E-D1: the title row's grey chip before the dimmed button.
@@ -818,6 +834,20 @@ export class ProductFormPart {
 	protected set(key: string, v: ProductFieldValue): void {
 		this.values.set({ ...this.values(), [key]: v });
 	}
+	/** The start and the end picked for a `times` field. */
+	protected picksOf(key: string): string[] {
+		const cur = this.values()[key];
+		return Array.isArray(cur) ? cur : [];
+	}
+	/** A calendar's field that can't be sent as it stands: nothing picked where a day is needed, or a day outside its limits. */
+	protected readonly picksMissing = computed(() =>
+		this.form().fields.some((fl) => {
+			if (fl.type !== 'times') return false;
+			const picks = this.picksOf(fl.key);
+			const limits = { first: fl.calendar?.first ?? null, last: fl.calendar?.last ?? null };
+			return picks.length ? picks.length !== 2 || pickedRefused(picks, limits) !== null : fl.required;
+		}),
+	);
 	protected has(key: string, v: string): boolean {
 		const cur = this.values()[key];
 		return Array.isArray(cur) && cur.includes(v);

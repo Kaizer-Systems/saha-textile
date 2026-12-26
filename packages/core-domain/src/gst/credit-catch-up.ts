@@ -106,7 +106,7 @@ export function creditOfApprovedReturn(
 			returns: [...earlier, ...done],
 			tieNotes: false,
 		}).credit;
-		const credit = found.filter((one) => one.why === 'note' || !lateIds.has(one.billId ?? ''));
+		const credit = found.filter((one) => one.why === 'note' || one.billId === null || !lateIds.has(one.billId));
 		for (const claim of late) {
 			const bill = billById.get(claim.billId);
 			if (bill && claim.date.slice(0, 7) === month) credit.push(...row('claimed', bill, claim.tax));

@@ -89,7 +89,8 @@ export class MongoAdminUserRepository implements AdminUserRepository {
 		const [total, docs] = await Promise.all([
 			AdminUserModel.countDocuments(filter).exec(),
 			AdminUserModel.find(filter)
-				.sort({ createdAt: -1 })
+				// People added in one moment stand by their id, so each is on one page of the list, never two.
+				.sort({ createdAt: -1, _id: -1 })
 				.skip((page - 1) * pageSize)
 				.limit(pageSize)
 				.lean<AdminUserDoc[]>()

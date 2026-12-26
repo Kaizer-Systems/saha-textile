@@ -4,6 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { BusinessesService } from '../src/orders-setup/businesses.service';
 import { SupplierDues } from '../src/purchasing/supplier-dues';
 import { NO_OPENINGS } from './no-openings';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('setup_problem_', 'pur_problem_');
 
 const write = {
 	legalName: 'Boutique Ltd',

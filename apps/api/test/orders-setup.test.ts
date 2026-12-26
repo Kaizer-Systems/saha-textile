@@ -5,6 +5,7 @@ import {
 	ZoneRule,
 	type Coupon,
 	type DocumentNumberingSettings,
+	type NumberSeriesKey,
 } from '@saha-textile/contracts';
 import { LAW_YEARS } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
@@ -18,6 +19,9 @@ import { ZonesService } from '../src/orders-setup/zones.service';
 import { SupplierDues } from '../src/purchasing/supplier-dues';
 import { dateRulesOver, refusedDay } from './date-rules-memory';
 import { NO_OPENINGS } from './no-openings';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('setup_problem_', 'pur_problem_');
 
 const coupon = (id: string, enabled = true): Coupon =>
 	({
@@ -122,7 +126,14 @@ describe('zones (DEC-B2B-ZONES): rules from the builder', () => {
 		await expect(zoneService().setStatus('zone_w', 'live', 0, 'adm')).resolves.toMatchObject({ status: 'live' });
 		const bad = PriceZone.parse({ ...wholesale, rules: [broken] });
 		await expect(zoneService(0, bad).setStatus('zone_w', 'live', 0, 'adm')).rejects.toMatchObject({
-			response: { issues: [{ code: 'zone_rule_problems', params: { rules: 'r3' } }] },
+			response: {
+				issues: [
+					{
+						code: 'zone_rule_problems',
+						params: { rule: 'r3', problem: 'floor_above_ceiling', mistakes: 1 },
+					},
+				],
+			},
 		});
 	});
 
@@ -267,10 +278,22 @@ describe('document numbers (DEC-NUMBERING)', () => {
 					return current;
 				},
 			} as never,
-			{ peek: async () => 1, highestRunningNumber: async () => null, openingNumbers: async () => [] } as never,
+			{
+				peek: async () => 1,
+				highestRunningNumber: async () => null,
+				openingNumbers: async () => [],
+				// No series has issued a number yet: each one's next is 1.
+				stands: async (keys: NumberSeriesKey[]) =>
+					keys.map((key) => ({ key, nextCount: 1, last: null, opening: null })),
+			} as never,
 			{ listRegistrations: async () => [] } as never,
 			// GST's year by the shipped RS-YEARS, the books year from April.
 			{ years: async () => ({ gstYears: LAW_YEARS.entries, booksStartMonth: 4 }) } as never,
+			null,
+			null,
+			null,
+			// Only the Administrator role changes a number format.
+			{ isAdministrator: async (id: string | null) => id === 'adm' } as never,
 		);
 	}
 

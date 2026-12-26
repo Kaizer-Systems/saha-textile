@@ -594,6 +594,7 @@ describe('advances', () => {
 			leftPaise: 300_000,
 			inCashPaise: 0,
 			given: [advance],
+			undone: [],
 			rows: [
 				{ month: '2026-09', givenPaise: 500_000, recoveredPaise: 0, leftPaise: 500_000, how: 'none' },
 				{ month: '2026-10', givenPaise: 0, recoveredPaise: 100_000, leftPaise: 400_000, how: 'payroll' },

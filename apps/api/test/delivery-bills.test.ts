@@ -302,6 +302,26 @@ describe('a delivery partner’s bill linked to parcels (DB1, DB2)', () => {
 		expect(after.parcels.find((each) => each.shipmentId === 'shp_1')?.onBillINR).toBe(168);
 	});
 
+	it('names a parcel charged for twice on one bill on both rows, with no other bill to point at', async () => {
+		const { service } = setup();
+		const view = await service.upload(
+			'eb_1',
+			upload([
+				{ trackingNumber: 'TRK1', amountINR: 168 },
+				{ trackingNumber: 'TRK2', amountINR: 90 },
+				{ trackingNumber: 'TRK1', amountINR: 40 },
+			]),
+			null,
+			NOW,
+		);
+		const here = { expenseBillId: null, number: null, billNumber: null };
+		expect(view.repeats).toEqual([
+			{ row: 0, ...here },
+			{ row: 2, ...here },
+		]);
+		expect(view.totals).toMatchObject({ matched: 1, repeated: 2 });
+	});
+
 	it('adds parcels picked by hand, keeps the list it came from, and refuses a parcel it can’t find', async () => {
 		const made = setup({ invoices: { shp_2: invoice('shp_2', 112) } });
 		const first = await made.service.pick(

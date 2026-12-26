@@ -136,7 +136,7 @@ export class MongoMediaAssetRepository
 
 		const [docs, total] = await Promise.all([
 			MediaAssetModel.find(query)
-				.sort({ createdAt: -1 })
+				.sort({ createdAt: -1, _id: -1 })
 				.skip((page - 1) * pageSize)
 				.limit(pageSize)
 				.lean<MediaAssetDoc[]>()

@@ -25,6 +25,7 @@ import type { GiftCardArtPort, GiftCardRepository, StoragePort } from '@saha-tex
 import { codedRefusal } from '../common/coded-refusal';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { GIFT_CARD_REPOSITORY, STORAGE_PORT } from '../infra/tokens';
+import { everyPage } from '../common/every-page';
 import { GiftCardCatalogueService } from './gift-card-catalogue.service';
 import type { GiftCardCodes } from './gift-card-codes';
 import {
@@ -240,11 +241,9 @@ export class GiftCardPicturesService {
 		format: GiftCardStatementFile,
 		cardId?: string,
 	): Promise<GiftCardFile> {
-		const { items } = await this.cards.entriesOfCustomer(customerId, {
-			...(cardId ? { cardId } : {}),
-			page: 1,
-			pageSize: 5_000,
-		});
+		const items = await everyPage((page) =>
+			this.cards.entriesOfCustomer(customerId, { ...(cardId ? { cardId } : {}), ...page }),
+		);
 		const fileName = `gift-card-statement.${format}`;
 		if (format === 'xlsx')
 			return {

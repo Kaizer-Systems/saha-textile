@@ -15,11 +15,20 @@ export function injectProductsQuery(params: () => Params) {
 }
 
 export function injectCatalogProductsQuery(
-	query: () => { search?: string; page?: number; pageSize?: number; missing?: string | null; tag?: string },
+	query: () => {
+		search?: string;
+		page?: number;
+		pageSize?: number;
+		missing?: string | null;
+		tag?: string;
+		/** Only these products; none of them asks for nothing. */
+		ids?: readonly string[];
+	},
 ) {
 	const productService = inject(ProductService);
 	return injectQuery(() => ({
 		queryKey: ['catalog-products', query()],
 		queryFn: () => firstValueFrom(productService.getCatalogProducts(query())),
+		enabled: query().ids?.length !== 0,
 	}));
 }

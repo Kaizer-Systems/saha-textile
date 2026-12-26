@@ -289,3 +289,14 @@ describe('insightProfit', () => {
 		expect(added(steps)).toBe(steps.profit);
 	});
 });
+
+describe('a piece whose sale kept no count', () => {
+	it('comes back at no cost when neither the note nor the sale knows one', () => {
+		const none = { ...sale(), metrics: { ...sale().metrics, quantity: 0 } } as InsightSalesRow;
+		const [row] = buildCreditRows(
+			[note({ lines: [noteLine({ unitCostINR: null })] })],
+			new Map([[none.key, none]]),
+		);
+		expect(row?.metrics).toMatchObject({ credited: 5_250, gst: 250, cost: 0 });
+	});
+});

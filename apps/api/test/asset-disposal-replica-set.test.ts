@@ -24,6 +24,9 @@ import { LocationsService } from '../src/locations/locations.service';
 import { ShopDetailsService } from '../src/purchasing/shop-details.service';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
 import { Books, bootOn, canRun, gstin, OWNER_ID, owner, refusal, rs, service, shutDown } from './accuracy/boot';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('assets_problem_', 'undo_problem_', 'eb_problem_');
 
 /**
  * Fixed assets on the real books (audit A-18, A-19): the whole API on a test database of its own. An asset sold, sold

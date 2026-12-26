@@ -635,7 +635,7 @@ export class FormProduct implements DraftMarks {
 			lowStockThreshold: null,
 		};
 		const nameOnly: BundleDetailsWrite = {
-			title: { en: this.fields.text('name')['en'] ?? '' },
+			title: { en: this.fields.text('name')['en'] as string },
 			shortDescription: {},
 			description: {},
 			categoryIds: [],
@@ -771,7 +771,7 @@ export class FormProduct implements DraftMarks {
 		};
 		const price = this.mayPrice();
 		for (const name of ['price', 'discount', 'addon_price_inr']) set(this.form.get(name), price);
-		for (const row of this.variationControl?.controls ?? [])
+		for (const row of this.variationControl.controls)
 			for (const name of ['mrp', 'price', 'discount']) set(row.get(name), price);
 		const publish = this.mayPublish();
 		for (const name of ['show_on_shop', 'status']) set(this.form.get(name), publish);

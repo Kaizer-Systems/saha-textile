@@ -58,19 +58,22 @@ export interface FloatingPlace {
 
 /**
  * A floating list's place for a box at `rect`: under it, at most 320 px tall, or above it when
- * there is less than 200 px below; never wider than the window, at least 320 px wide.
+ * there is less than 200 px below; never wider than the window, at least 320 px wide. A calendar
+ * gives its own size and needs all of its height, so it goes above as soon as it does not fit below.
  */
 export function floatingPlace(
 	rect: { top: number; bottom: number; left: number; width: number },
 	viewWidth: number,
 	viewHeight: number,
+	size?: { width: number; height: number },
 ): FloatingPlace {
-	const width = Math.min(Math.max(rect.width, 320), viewWidth - 16);
+	const tall = size?.height ?? 320;
+	const width = Math.min(size?.width ?? Math.max(rect.width, 320), viewWidth - 16);
 	const left = Math.max(8, Math.min(rect.left, viewWidth - width - 8));
 	const below = viewHeight - rect.bottom - 12;
-	if (below >= 200 || below >= rect.top)
-		return { top: rect.bottom + 4, bottom: null, left, width, maxHeight: Math.min(320, Math.max(120, below)) };
-	return { top: null, bottom: viewHeight - rect.top + 4, left, width, maxHeight: Math.min(320, rect.top - 12) };
+	if (below >= (size?.height ?? 200) || below >= rect.top)
+		return { top: rect.bottom + 4, bottom: null, left, width, maxHeight: Math.min(tall, Math.max(120, below)) };
+	return { top: null, bottom: viewHeight - rect.top + 4, left, width, maxHeight: Math.min(tall, rect.top - 12) };
 }
 
 @Component({

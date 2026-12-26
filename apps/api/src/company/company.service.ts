@@ -200,10 +200,11 @@ export class CompanyService implements OnModuleInit {
 		if (!profile || set) return;
 		const facts = await this.booksFacts();
 		const problem = booksStartMoveProblem({ current: null, next: day, superAdmin: false, ...facts });
-		if (problem)
-			throw new ConflictException(
-				accountsRefusal(problem, { typed: day, first: facts.earliestEntryOn ?? facts.openingBalancesOn ?? '' }),
-			);
+		if (problem) {
+			// With no day set, only a day the books already hold stops this one: the first entry's, or the opening's.
+			const first = (facts.earliestEntryOn ?? facts.openingBalancesOn) as string;
+			throw new ConflictException(accountsRefusal(problem, { typed: day, first }));
+		}
 		const kept = await this.setBooksStart(profile, day, actorId);
 		if (kept !== day)
 			throw new ConflictException(accountsRefusal('import_start_differs', { startsOn: kept, typed: day }));

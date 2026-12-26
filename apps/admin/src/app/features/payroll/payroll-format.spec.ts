@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { setDateLanguage } from '@core/i18n/date-language';
 
+import { refusedStep, said as shipped } from '@core/accounts/refused-screen.testing';
+
 import { monthLabel, monthShortLabel, payrollRefusal, periodLabel, splitReturns } from './payroll-format';
 
 describe('why a payroll step was refused', () => {
@@ -25,6 +27,19 @@ describe('why a payroll step was refused', () => {
 			'payroll_problem_employee_advance_in_run {"month":"October 2026","askedINR":"₹400"}',
 		);
 		expect(said('payroll_wrong_step')).toBe('payroll_problem_payroll_wrong_step {}');
+	});
+
+	it('names the year’s cap of the rule in force, whatever it is', () => {
+		const words = (lang: 'en' | 'bn', capINR: number) =>
+			payrollRefusal(refusedStep('pt_over_year_cap', { capINR }, 'pt_over_year_cap'), {
+				translate: ((key: string, values: Record<string, string>) => shipped(lang, key, values)) as never,
+				getActiveLang: () => lang,
+			});
+		expect([words('en', 2500), words('bn', 2500), words('en', 3000)]).toEqual([
+			"A State's professional tax comes to more than ₹2,500 a year. Check its slabs.",
+			'কোনো রাজ্যের বৃত্তি কর বছরে ₹2,500-এর বেশি হচ্ছে। তার স্ল্যাবগুলো দেখুন।',
+			"A State's professional tax comes to more than ₹3,000 a year. Check its slabs.",
+		]);
 	});
 
 	it('keeps the books’ own words for cash that is not there', () => {

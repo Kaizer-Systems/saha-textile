@@ -3,6 +3,7 @@ import { Reflector } from '@nestjs/core';
 import type { Gstr2bImport } from '@saha-textile/contracts';
 import {
 	GST_LAW,
+	GST_RETURN_RULES,
 	LAW_YEARS,
 	locationsUnder,
 	normalizeBillNumber,
@@ -221,6 +222,8 @@ function build(
 		registrations?: Record<string, unknown>;
 		/** What the GSTIN's approved GSTR-3Bs claimed. */
 		credits?: CreditByReturn[];
+		/** With the portal's own rules for a supplier's note (RS-GST-RETURNS). */
+		portalRules?: boolean;
 	} = {},
 ) {
 	const store = new Map((options.imports ?? [october]).map((doc) => [`${doc.gstRegistrationId}|${doc.month}`, doc]));
@@ -267,7 +270,12 @@ function build(
 					list.map((ret) => ({ ...(ret as object), purchaseEntryId })),
 				),
 		} as never,
-		{ ruleSetEntries: async () => [...GST_LAW.entries, ...LAW_YEARS.entries] } as never,
+		{
+			ruleSetEntries: async (code: string) =>
+				options.portalRules && code === 'RS-GST-RETURNS'
+					? [...GST_RETURN_RULES.entries]
+					: [...GST_LAW.entries, ...LAW_YEARS.entries],
+		} as never,
 		{ of: async () => options.credits ?? [] },
 	);
 	return { service, imports, entries, store, transfers };
@@ -818,5 +826,113 @@ describe('a supplier’s credit note on a bill whose credit was never claimed (a
 		expect(row(again)).toMatchObject({ action: 'accept', tie: { billId: 'pe_seen', how: 'said' } });
 		const none = await answer({ onBill: null }, again.version);
 		expect(row(none)).toMatchObject({ action: 'accept', tie: { billId: null, how: 'said', asks: false } });
+	});
+
+	it('may say how much credit the note takes back, never more than it does nor on any other line', async () => {
+		const { service, imports } = build({ returns, expenseBills, portalRules: true });
+		const first = await service.import({ gstRegistrationId: 'reg_wb', file: file() }, person('adm_acc'), now);
+		const key = `${NADIA}|credit|${normalizeBillNumber('NCN-1')}`;
+		const tax = (igst: number) => ({ igst, cgst: 0, sgst: 0 });
+		const say = (over: Record<string, unknown>, version = first.version) =>
+			service.decide({
+				gstRegistrationId: 'reg_wb',
+				month: '2026-11',
+				key,
+				action: 'accept',
+				version,
+				...over,
+			} as never);
+		// NCN-1 takes ₹2 back of what NW/4 claimed in October.
+		expect(first.rows.find((r) => r.key === key)?.mostBack).toEqual(tax(200));
+		await expect(say({ giveBack: tax(201) })).rejects.toMatchObject(refusal('gstr2b_give_back_over'));
+		await expect(say({ giveBack: tax(100), action: 'reject' })).rejects.toMatchObject(
+			refusal('gstr2b_give_back_not_here'),
+		);
+		const said = await say({ giveBack: tax(150) });
+		expect(said.rows.find((r) => r.key === key)).toMatchObject({ giveBack: tax(150), effect: tax(-150) });
+		expect(said.claim).toEqual(tax(-150));
+		expect(imports.save).toHaveBeenLastCalledWith(
+			expect.objectContaining({ giveBacks: { [key]: tax(150) } }),
+			first.version,
+		);
+		// A bill gives credit: there is nothing to say it takes back.
+		const bills = build({ portalRules: true });
+		const { version } = await bills.service.import(
+			{ gstRegistrationId: 'reg_wb', file: twoBFile() },
+			person('adm_acc'),
+			now,
+		);
+		const onBill = { gstRegistrationId: 'reg_wb', month: '2026-11', key: KEY.rang, action: 'accept', version };
+		await expect(bills.service.decide({ ...onBill, giveBack: tax(1) } as never)).rejects.toMatchObject(
+			refusal('gstr2b_give_back_not_here'),
+		);
+	});
+
+	it('stays pending only for as many of the GSTIN’s own return periods as the portal keeps it', async () => {
+		const key = `${NADIA}|credit|${normalizeBillNumber('NCN-1')}`;
+		// Kept pending, the portal gives the note again in each later month's 2B.
+		const later = (id: string, month: string): Gstr2bImport => ({
+			...october,
+			id,
+			month,
+			lines: [{ ...october.lines[1]!, key, number: 'NCN-1', date: '2026-11-20', igst: 200 }],
+			decisions: {},
+			noteBills: {},
+		});
+		const pendingIn = async (month: string, scheme: string) => {
+			const terms = [{ from: '2017-07-01', kind: 'regular', scheme }];
+			const { service } = build({
+				returns,
+				expenseBills,
+				portalRules: true,
+				imports: [october, later('g2b_dec', '2026-12'), later('g2b_jan', '2027-01')],
+				registrations: { reg_wb: { ...(REGISTRATIONS['reg_wb'] as object), terms } },
+			});
+			const pend = (inMonth: string, version: number) =>
+				service.decide({
+					gstRegistrationId: 'reg_wb',
+					month: inMonth,
+					key,
+					action: 'pending',
+					version,
+				} as never);
+			const { version } = await service.import(
+				{ gstRegistrationId: 'reg_wb', file: file() },
+				person('adm_acc'),
+				now,
+			);
+			// Its own month can always leave it.
+			await pend('2026-11', version);
+			return pend(month, 0);
+		};
+		await expect(pendingIn('2026-12', 'monthly')).rejects.toMatchObject(refusal('gstr2b_note_pending_over'));
+		// Quarterly, December's 2B is of November's own quarter; January's is of the next.
+		const same = await pendingIn('2026-12', 'qrmp');
+		expect(same.rows.find((r) => r.number === 'NCN-1')).toMatchObject({ action: 'pending' });
+		await expect(pendingIn('2027-01', 'qrmp')).rejects.toMatchObject(refusal('gstr2b_note_pending_over'));
+	});
+
+	it('gives what the month’s own approved return claimed', async () => {
+		const own: CreditByReturn = {
+			months: ['2026-11'],
+			credit: [
+				{
+					why: 'claimed',
+					supplierGstin: RANG,
+					supplierName: 'Rang Mahal',
+					number: 'RM/101',
+					date: '2026-11-05',
+					billId: 'pe_match',
+					tax: { igst: 500, cgst: 0, sgst: 0 },
+				},
+			],
+		};
+		const { service } = build({ credits: [own] });
+		const { claim } = await service.import(
+			{ gstRegistrationId: 'reg_wb', file: twoBFile() },
+			person('adm_acc'),
+			now,
+		);
+		expect(claim).toEqual({ igst: 500, cgst: 0, sgst: 0 });
 	});
 });

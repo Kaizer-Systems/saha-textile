@@ -190,7 +190,7 @@
 						</tr>
 					</thead>
 					<tbody>
-						@for (row of entries.data()?.items ?? []; track row.id) {
+						@for (row of entries.data() ?? []; track row.id) {
 						<tr>
 							<td>
 								<a [routerLink]="['/purchase-entries', row.id]">
@@ -299,7 +299,7 @@
 						</tr>
 					</thead>
 					<tbody>
-						@for (row of returns.data()?.items ?? []; track row.id) {
+						@for (row of returns.data() ?? []; track row.id) {
 						<tr>
 							<td>
 								<a [routerLink]="['/purchase-returns', row.id]">

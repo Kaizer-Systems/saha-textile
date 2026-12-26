@@ -147,7 +147,7 @@ export class MongoSelfInvoiceRepository implements SelfInvoiceRepository {
 		const { docs, total, counts } = await listed(SelfInvoiceModel, base, chips, query.filter, {
 			page: query.page,
 			pageSize: query.pageSize,
-			sort: { receivedOn: -1, createdAt: -1 },
+			sort: { receivedOn: -1, createdAt: -1, _id: -1 },
 		});
 		return { items: docs.map(selfInvoiceOf), total, counts };
 	}
@@ -203,7 +203,7 @@ export class MongoPaymentVoucherRepository implements PaymentVoucherRepository {
 		const { docs, total, counts } = await listed(PaymentVoucherModel, base, chips, query.filter, {
 			page: query.page,
 			pageSize: query.pageSize,
-			sort: { date: -1, number: -1 },
+			sort: { date: -1, number: -1, _id: -1 },
 		});
 		return { items: docs.map(paymentVoucherOf), total, counts };
 	}

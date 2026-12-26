@@ -469,6 +469,62 @@ describe('Edit payslip (PE1, PE2)', () => {
 		]);
 	});
 
+	it('lists the month’s Sales commission on its own row, and works the State’s tax without what it does not count', async () => {
+		const commission = {
+			earnedPaise: 50_000,
+			deductionPaise: 0,
+			counts: { pf: false, esi: false, pt: false, minimumWages: false },
+		};
+		const paid = row({ grossPaise: 2_050_000, commission });
+		expect(keptEarnings(paid, undefined)).toEqual([
+			{ id: 'commission', word: 'payroll_head_sales_commission', params: {}, paise: 50_000 },
+		]);
+		const { page } = await editing({ run: { month: '2026-11', status: 'draft', rows: [paid] } });
+		// The rules' own pay is ₹20,000 once the commission is left out, so the run's own tax stands.
+		expect(page.lines()?.ptPaise).toBe(15_000);
+	});
+
+	it('works the year’s tax again on the pay as edited, by the income-tax rules in force', async () => {
+		// A flat 10% of the year's pay, no deduction or cess, over the twelve months still to come.
+		const incomeTax = {
+			newSlabs: [{ upToPaise: null, ratePct: 10 }],
+			newStandardDeductionPaise: 0,
+			newRebateUpToPaise: 0,
+			newSurcharge: [],
+			cessPct: 0,
+		};
+		const year = {
+			input: {
+				regime: 'new',
+				ageBand: 'below60',
+				salaryPaise: 24_000_000,
+				hraPaise: 0,
+				basicDaPaise: 0,
+				pfPaise: 0,
+				professionalTaxPaise: 0,
+				rentPaise: 0,
+				metro: false,
+				s80cPaise: 0,
+				s80dPaise: 0,
+				homeLoanInterestPaise: 0,
+			},
+			deductedBeforePaise: 0,
+			monthsLeft: 12,
+		};
+		// Edited before, so the payslip by the rules is kept with the working behind its TDS.
+		const byRules = { ...rulesOf(row({ tdsPaise: 200_000 })), tax: year };
+		const run = { month: '2026-11', status: 'draft', rows: [row({ byRules })] };
+		const { page } = await editing({ run, versions: [version({ incomeTax })] });
+		expect(page.lines()?.tdsPaise).toBe(200_000);
+		// ₹1,200 more this month is ₹120 more tax for the year, ₹10 of it this month.
+		page.setLine('basic', 11_200);
+		expect(page.lines()?.tdsPaise).toBe(201_000);
+		// With no income-tax rules in the version, the run's own TDS stands.
+		const { page: without } = await editing({ run });
+		without.setLine('basic', 11_200);
+		expect(without.lines()?.tdsPaise).toBe(200_000);
+	});
+
 	it('charges no State tax on a changed gross for a row with no State, or a version without States', async () => {
 		const noState = await editing({
 			run: { month: '2026-11', status: 'draft', rows: [row({ stateCode: undefined })] },

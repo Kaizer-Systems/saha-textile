@@ -11,6 +11,10 @@
 					[data]="(users$ | async)?.length ? (users$ | async) : []"
 					[placeholder]="'select_consumer' | transloco"
 					formControlName="consumer_id"
+					[customSearchEnabled]="true"
+					noResultMessage="{{ 'no_data_found' | transloco }}"
+					(close)="customersClosed($event)"
+					(search)="searchCustomers($event)"
 				/>
 				}
 			</app-page-wrapper>

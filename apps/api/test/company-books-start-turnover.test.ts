@@ -140,6 +140,31 @@ describe('the books start day (DT-03)', () => {
 		expect(state.confirmedAt).not.toBeNull();
 	});
 
+	it('refuses an import from a day the books don’t allow, naming their first day, or when another is set meanwhile', async () => {
+		const refused = (first: string) => ({
+			status: 409,
+			response: {
+				message: 'books_start_after_first_entry',
+				issues: [{ params: { typed: '2025-05-01', first } }],
+			},
+		});
+		// An entry stands on 3 April; or only the opening balances of 31 March, so the books start on 1 April.
+		const entered = setup([{ date: '2025-04-03', kind: 'document' }]);
+		await expect(entered.service.startBooksFor('2025-05-01', 'usr_m')).rejects.toMatchObject(refused('2025-04-03'));
+		const opened = setup([{ date: '2025-03-31', kind: 'opening' }]);
+		await expect(opened.service.startBooksFor('2025-05-01', 'usr_m')).rejects.toMatchObject(refused('2025-03-31'));
+		expect([entered.repo.profile?.booksStartOn, opened.repo.profile?.booksStartOn]).toEqual([null, null]);
+		// Another person's day saved while this one was: theirs stands, and this import is told so.
+		const raced = setup();
+		raced.repo.raceWith = { ...(raced.repo.profile as CompanyProfile), booksStartOn: '2025-04-01' };
+		await expect(raced.service.startBooksFor('2025-05-01', 'usr_m')).rejects.toMatchObject({
+			response: {
+				message: 'import_start_differs',
+				issues: [{ params: { startsOn: '2025-04-01', typed: '2025-05-01' } }],
+			},
+		});
+	});
+
 	it('else the first day of the earliest entry’s month; on empty books the posting’s month, kept from then on', async () => {
 		expect(await setup([{ date: '2025-07-19', kind: 'journal' }]).service.booksStartFor('2026-01-05')).toBe(
 			'2025-07-01',
@@ -197,6 +222,20 @@ describe('the books start day (DT-03)', () => {
 		await expect(service.confirmBooksStart('2024-04-01', 'usr_m', true, updatedAt())).rejects.toMatchObject({
 			response: { message: 'books_start_earlier_super_admin' },
 		});
+		// The day that stops it is named: the opening balances' with no entry yet; on empty books there is none.
+		const stopped = async (vouchers: Posted[], day: string) => {
+			const books = setup(vouchers, { booksStartOn: '2025-04-01' });
+			const at = books.repo.profile?.updatedAt ?? null;
+			const error = await books.service.confirmBooksStart(day, 'usr_m', true, at).catch((e: unknown) => e);
+			const { message, issues } = (error as { response: { message: string; issues: { params?: object }[] } })
+				.response;
+			return [message, issues[0]?.params];
+		};
+		expect(await stopped([{ date: '2025-03-31', kind: 'opening' }], '2025-05-01')).toEqual([
+			'books_start_after_first_entry',
+			{ first: '2025-03-31' },
+		]);
+		expect(await stopped([], '2024-04-01')).toEqual(['books_start_earlier_super_admin', undefined]);
 		const state = await service.confirmBooksStart('2025-04-01', 'usr_m', true, updatedAt());
 		expect(state).toMatchObject({ booksStartOn: '2025-04-01', basis: 'set' });
 		expect(repo.profile?.booksStartConfirmedBy).toBe('usr_m');
@@ -207,6 +246,18 @@ describe('the books start day (DT-03)', () => {
 		await expect(
 			setup([], null).service.confirmBooksStart('2025-04-01', 'usr_m', true, null),
 		).rejects.toMatchObject({
+			response: { message: 'company_profile_needed' },
+		});
+	});
+
+	it('takes the policy for an asset’s first month from someone who may edit the company, once it is saved', async () => {
+		const write = { from: '2026-12-01', basis: 'days', expectedUpdatedAt: null } as never;
+		await expect(setup().service.saveAssetFirstMonth(write, 'usr_m', false)).rejects.toMatchObject({
+			status: 403,
+			response: { message: 'company_edit_needed' },
+		});
+		await expect(setup([], null).service.saveAssetFirstMonth(write, 'usr_m', true)).rejects.toMatchObject({
+			status: 409,
 			response: { message: 'company_profile_needed' },
 		});
 	});

@@ -117,7 +117,7 @@ describe('the starter library after brief 25', () => {
 				[1, '2026-04-01'],
 				[2, '2026-04-01'],
 				[3, '2026-11-25'],
-				// 24 December: interest on the partners' loans.
+				// The ledger for interest on partners' loans.
 				[4, '2026-12-24'],
 			]);
 			expect(chart(t, 2).ledgers).toEqual([...chart(t, 1).ledgers, ...FIRM_SHARE_LEDGERS]);
@@ -131,13 +131,18 @@ describe('the starter library after brief 25', () => {
 		expect(FIRM_SHARE_LEDGERS[1]?.source).toContain('s.194T');
 	});
 
-	it('gives a proprietor’s and a company’s chart no version of 25 November and none of those ledgers', () => {
-		const shares = FIRM_SHARE_LEDGERS.map((l) => l.key);
-		for (const code of ['CH-PROP', 'CH-OPC', 'CH-PVT'])
-			for (const [at, version] of byCode(code).versions.entries()) {
-				expect(version.validFrom, code).not.toBe('2026-11-25');
-				expect(chart(byCode(code), at).ledgers.filter((l) => shares.includes(l.key))).toEqual([]);
-			}
+	it('gives a proprietor’s and a company’s chart only the ledger for interest on their own people’s loans', () => {
+		for (const [code, versions, ledger] of [
+			['CH-PROP', 3, 'interest_on_family_loans'],
+			['CH-OPC', 4, 'interest_on_directors_loans'],
+			['CH-PVT', 4, 'interest_on_directors_loans'],
+		] as const) {
+			const t = byCode(code);
+			expect(t.versions).toHaveLength(versions);
+			const before = chart(t, versions - 2).ledgers.map((l) => l.key);
+			const added = chart(t, versions - 1).ledgers.map((l) => l.key);
+			expect(added.filter((key) => !before.includes(key))).toEqual([ledger]);
+		}
 	});
 
 	it('has a role for every line of the new appropriation account in a firm’s third chart', () => {

@@ -98,7 +98,7 @@ A new location starts in the company's home State. Bank deposits and cash moves 
 
 ### What a save checks
 
-The server normalises the kinds first (Store switches Warehouse on; Warehouse or Store switches Office off) and refuses the first problem it finds. A refusal's message is `location_problem:` followed by the code.
+The server normalises the kinds first (Store switches Warehouse on; Warehouse or Store switches Office off) and refuses the first problem it finds. The admin says each code below in words, in English and Bengali (`pageProblem` with `LOCATIONS_PAGES`).
 
 | Code                             | Meaning                                                                                                                                 |
 | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
@@ -111,8 +111,8 @@ The server normalises the kinds first (Store switches Warehouse on; Warehouse or
 | `address_needed`                 | A store, or a location on the Stores page, without its address or PIN code.                                                             |
 | `closes_too_early`               | A day it is open on closes no later than it opens. A row saved that way before is judged once it is changed.                            |
 | `used_cannot_stop_holding_stock` | Warehouse is being switched off on a location that still holds stock. The pieces held there are read when the save would switch it off. |
-| `shift_in_use:<shift>=<people>`  | A named shift was removed while employees at the location still work it. The message names the shift and the people.                    |
-| `in_use:<reason>=<count>,…`      | The location is being switched off while something is open or held there (see below).                                                   |
+| `shift_in_use`                   | A named shift was removed while employees at the location still work it. The refusal carries the `shift` and the `people`.              |
+| `in_use`                         | The location is being switched off while something is open or held there. The refusal carries each reason with its count (see below).   |
 
 A save names the copy it read (`expectedUpdatedAt`) and is refused when someone else saved first. Every save keeps a version of the location (`locationVersions`), so a document printed later shows the address and name in force on the day it was issued.
 

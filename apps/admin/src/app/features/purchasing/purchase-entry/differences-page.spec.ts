@@ -129,7 +129,7 @@ const capture = () => {
 
 describe('the financial year’s first day (B12)', () => {
 	it('is 1 April, the year turning on 1 April', () => {
-		expect(['2026-04-01', '2026-03-31', '2027-01-15', '2026-11-28'].map(yearStart)).toEqual([
+		expect(['2026-04-01', '2026-03-31', '2027-01-15', '2026-11-28'].map((day) => yearStart(day))).toEqual([
 			'2026-04-01',
 			'2025-04-01',
 			'2026-04-01',

@@ -1,6 +1,9 @@
 import { normalisePhone } from '@saha-textile/contracts';
 import { buyerPhoneFrom, phoneNumberFrom } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('counter_problem_', 'ret_problem_', 'cash_problem_');
 
 const india = (number: string) => ({ countryCallingCode: '91', number });
 

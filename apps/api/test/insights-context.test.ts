@@ -18,6 +18,11 @@ import {
 import { MemoryLeases } from './cluster-memory-ports';
 
 import { context, fakeRepo, NOW, principal, SETTINGS, type FakeRepo } from './insights-fixtures';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ins_problem_');
+
+const refusal = (code: string) => expect.objectContaining({ code });
 
 /** Business Insights: who may see what, fresh summaries, and the dates asked for. */
 
@@ -149,6 +154,13 @@ describe('InsightsContext', () => {
 		);
 		const viewer = await ctx.allow(principal(['insights.index'], 'u-mgr'), ['deep', 'sales']);
 		expect(() => ctx.need(viewer, 'stock.cost')).toThrow(ForbiddenException);
+		for (const [permission, code] of [
+			['stock.cost', 'insights_cost_permission_needed'],
+			['accounts.index', 'insights_accounts_permission_needed'],
+		] as const)
+			expect(() => ctx.need({ ...viewer, permissions: new Set() }, permission)).toThrow(
+				expect.objectContaining({ response: expect.objectContaining({ issues: [refusal(code)] }) }),
+			);
 		expect(() => ctx.need({ ...viewer, permissions: new Set(['stock.cost']) }, 'stock.cost')).not.toThrow();
 	});
 

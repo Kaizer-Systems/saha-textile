@@ -10,6 +10,7 @@ import type {
 	TaxRuleEntry,
 } from '@saha-textile/contracts';
 
+import { istDay } from '../days/days';
 import { financialYearOfDay } from '../purchasing/fiscal-year';
 import { gstYearOf } from '../templates/law-values';
 
@@ -415,8 +416,8 @@ export function renderYearMonthOrderNumber(
 	at: Date,
 	randomDigit: () => number,
 ): string {
-	const ist = new Date(at.getTime() + 330 * 60_000);
-	const yymm = `${String(ist.getUTCFullYear()).slice(2)}${String(ist.getUTCMonth() + 1).padStart(2, '0')}`;
+	const day = istDay(at);
+	const yymm = `${day.slice(2, 4)}${day.slice(5, 7)}`;
 	let digits = '';
 	for (let i = 0; i < format.randomDigits; i++) digits += String(Math.floor(randomDigit()) % 10);
 	return [format.prefix, yymm, digits].join(format.separator);

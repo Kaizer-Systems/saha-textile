@@ -8,6 +8,7 @@ import { NgbNavModule } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, keepPreviousData, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
+import { INSIGHTS_PAGES, pageProblem } from '@core/accounts/page-refusals';
 import { ChartTokensStore } from '@core/insights/chart-tokens';
 import { INSIGHT_TABS } from '@core/insights/insights-constants';
 import { InsightsState, savedDates } from '@core/insights/insights-state';
@@ -287,8 +288,8 @@ export class InsightsPage {
 			);
 			void this.client.invalidateQueries({ queryKey: INSIGHT_KEYS.boards });
 			this.notifier.showSuccess(this.transloco.translate('ins_added_to_board', { name: saved.name }));
-		} catch {
-			this.notifier.showError(this.transloco.translate('ins_save_failed'));
+		} catch (error) {
+			this.notifier.showError(pageProblem(error, this.transloco, INSIGHTS_PAGES));
 		}
 	}
 

@@ -11,6 +11,7 @@ import {
 import type { PageLayoutRepository, PreviewTokenRepository, ProductRepository } from '@saha-textile/core-domain';
 
 import { PAGE_LAYOUT_REPOSITORY, PREVIEW_TOKEN_REPOSITORY, PRODUCT_REPOSITORY } from '../infra/tokens';
+import { gone } from './page-builder-refusals';
 import { PageBuilderService } from './page-builder.service';
 
 /** Only hashes are stored: a leaked database row never opens a preview. */
@@ -41,7 +42,7 @@ export class PagePreviewService {
 	 */
 	async bundleCode(actor: string | null, productId: string, now = new Date()): Promise<PreviewCodeResponse> {
 		const product = await this.products?.findById(productId, 'admin');
-		if (!product || product.type !== 'bundle') throw new NotFoundException('No such bundle');
+		if (!product || product.type !== 'bundle') throw gone('preview_bundle_not_found');
 		const code = newToken();
 		const expiresAt = new Date(now.getTime() + PREVIEW_CODE_SECONDS * 1000).toISOString();
 		await this.tokens.createTargetCode({
@@ -59,10 +60,10 @@ export class PagePreviewService {
 		revisionId: string | null = null,
 		now = new Date(),
 	): Promise<PreviewCodeResponse> {
-		if (!(await this.layouts.layout(layoutId))) throw new NotFoundException('No such layout');
+		if (!(await this.layouts.layout(layoutId))) throw gone('layout_not_found');
 		// History's Look (E3): only a revision of this layout.
 		if (revisionId && (await this.layouts.revision(revisionId))?.layoutId !== layoutId) {
-			throw new NotFoundException('No such revision');
+			throw gone('layout_revision_not_found');
 		}
 		const code = newToken();
 		const expiresAt = new Date(now.getTime() + PREVIEW_CODE_SECONDS * 1000).toISOString();

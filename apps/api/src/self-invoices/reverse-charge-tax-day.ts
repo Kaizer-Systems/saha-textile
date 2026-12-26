@@ -24,6 +24,15 @@ import {
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 
+/** What the stores throw when someone else's save came first. */
+const SAVED_FIRST = ['self_invoice_changed', 'payment_voucher_changed'] as const;
+
+/** Someone else's save came first: refused by its code. Any other error of the store is a fault and stays one. */
+export function changedMeanwhile(error: unknown): never {
+	const code = SAVED_FIRST.find((one) => error instanceof Error && error.message === one);
+	throw code ? new ConflictException(accountsRefusal(code)) : error;
+}
+
 /** What the day is worked out from: the GST return rules and the returns filed. */
 export interface TaxDaySources {
 	templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>;
@@ -122,9 +131,7 @@ export async function followBillPayments(
 	if (taxOn === current) return;
 	await from.invoices
 		.save({ ...invoice, taxOn, updatedAt: save.at, updatedBy: save.by }, invoice.version, context)
-		.catch((error: Error) => {
-			throw new ConflictException(accountsRefusal(error.message));
-		});
+		.catch(changedMeanwhile);
 }
 
 /** The same for a service that pays bills: the day its self-invoice's tax counts on, kept in step. */

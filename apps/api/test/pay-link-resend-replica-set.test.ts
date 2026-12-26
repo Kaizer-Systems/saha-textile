@@ -15,6 +15,9 @@ import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { hashPayToken, PayLinks } from '../src/admin-orders/pay-links';
 import { PaymentRequestsService } from '../src/admin-orders/payment-requests.service';
 
+// Its own database: other test files run beside this one and empty theirs.
+process.env.MONGODB_DB_NAME = 'saha_textile_it_pay_link_resend';
+
 /**
  * A payment request written before links were worked out (a random token, its link stored in clear) and sent again
  * from two API copies at the same moment, on the replica set (audit NA-27, 24 Dec 2026): the request is given its new

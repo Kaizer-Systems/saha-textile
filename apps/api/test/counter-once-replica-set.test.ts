@@ -7,6 +7,7 @@ import {
 	type CounterExchange,
 	type CounterSale,
 } from '@saha-textile/contracts';
+import { istDay } from '@saha-textile/core-domain';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -32,6 +33,9 @@ import {
 } from './accuracy/boot';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { oneStore } from './accuracy/one-store';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('counter_problem_', 'ret_problem_', 'cash_problem_');
 
 /**
  * A counter bill and an exchange sent twice, on the real books: two presses at the same moment, then the same request
@@ -108,7 +112,8 @@ describe.skipIf(!canRun())('a counter bill sent twice', () => {
 		expect(new Set(answers.map(idOf)).size).toBe(1);
 		return answers[0] as T;
 	}
-	const today = () => new Date().toISOString().slice(0, 10);
+	/** The day in India, as the books date an entry: the UTC day is still yesterday until 05:30. */
+	const today = () => istDay(new Date());
 	const till = async () => {
 		const trial = await books.trial(today());
 		return trial[Object.keys(trial).find((name) => name.startsWith('Counter')) ?? ''] ?? 0;

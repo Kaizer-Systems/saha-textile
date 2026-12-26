@@ -168,6 +168,29 @@ describe('the supplier page', () => {
 		expect(exported[1]('y')).toContain('y');
 	});
 
+	it('lists every purchase entry and return of the supplier, however many pages they take', async () => {
+		const { fixture, page, gateway } = setup();
+		const paged = (all: string[]) => (query?: { page?: number }) =>
+			of({
+				items: all.slice(((query?.page ?? 1) - 1) * 2, (query?.page ?? 1) * 2).map((id) => ({ id })),
+				total: 3,
+			});
+		gateway.entries.mockImplementation(paged(['pe_3', 'pe_2', 'pe_1']) as never);
+		gateway.returns.mockImplementation(paged(['pr_3', 'pr_2', 'pr_1']) as never);
+		page.tab.set('purchases');
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.entries.data()?.map(({ id }) => id)).toEqual(['pe_3', 'pe_2', 'pe_1']));
+		page.tab.set('returns');
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.returns.data()?.map(({ id }) => id)).toEqual(['pr_3', 'pr_2', 'pr_1']));
+		expect(gateway.returns).toHaveBeenLastCalledWith({
+			supplierId: 'sup_1',
+			pageSize: 100,
+			page: 2,
+			filter: 'all',
+		});
+	});
+
 	it('reads the other tax kinds, and does nothing to export before the summary arrives', async () => {
 		for (const [taxType, key] of [
 			['inter_state', 'tax_igst'],

@@ -538,7 +538,7 @@ describe('Stock in every location (§8, read-only)', () => {
 		expect(view.onOrder).toEqual([{ variantId: 'v_red', quantity: 12 }]);
 	});
 
-	it('asks for stock for the header’s location when the reader works there, else the first they work at', async () => {
+	it('asks for stock for a shipping location the reader works at: the main one first, then by name', async () => {
 		const header = await setup({
 			found: product,
 			split,
@@ -550,17 +550,24 @@ describe('Stock in every location (§8, read-only)', () => {
 			found: product,
 			split,
 			variants,
-			scope: { all: false, ids: ['loc_mad'], current: 'loc_aga' },
+			places: [
+				...PLACES.slice(1, 2),
+				place('loc_zed', { name: 'Zed store', createdAt: '2026-05-01' }),
+				...PLACES.slice(0, 1),
+				...PLACES.slice(2),
+			],
+			scope: { all: false, ids: ['loc_zed', 'loc_aga'], current: 'loc_mad' },
 		}).service.cardStock('p_k', null, undefined);
-		expect(away.requestFor).toBe('loc_mad');
-		expect(away.locations.find((l) => l.id === 'loc_aga')?.otherState).toBe('Tripura');
+		expect(away.requestFor).toBe('loc_aga');
+		expect(away.locations.find((l) => l.id === 'loc_bar')?.otherState).toBe('West Bengal');
+		// A shop that ships no online orders is never asked for an online order's stock.
 		const gone = await setup({
 			found: product,
 			split,
 			variants,
 			scope: { all: false, ids: ['loc_mad'], current: 'loc_old' },
 		}).service.cardStock('p_k', null, undefined);
-		expect(gone.requestFor).toBe('loc_mad');
+		expect(gone.requestFor).toBeNull();
 		const nowhere = await setup({
 			found: product,
 			split,

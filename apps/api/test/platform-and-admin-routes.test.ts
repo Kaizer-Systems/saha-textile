@@ -69,27 +69,51 @@ describe('admin user and role routes', () => {
 	it('hands user work to the service', async () => {
 		const users = {
 			list: vi.fn(async () => 'list'),
+			givable: vi.fn(async () => 'givable'),
 			authority: vi.fn(async () => 'authority'),
-			assignRole: vi.fn(async () => 'assigned'),
+			setRole: vi.fn(async () => 'given'),
 			revokeRole: vi.fn(async () => 'revoked'),
+			giveExtras: vi.fn(async () => 'extras'),
+			takeExtraAway: vi.fn(async () => 'taken'),
+			setName: vi.fn(async () => 'named'),
 			setStatus: vi.fn(async () => 'status'),
 			rolesAboveTier: vi.fn(async () => 'above'),
+			withoutStaffId: vi.fn(async () => ['waiting']),
 		};
 		const controller = new AdminUsersController(users as never);
 		expect(await controller.list({} as never)).toBe('list');
+		expect(await controller.givable(principal)).toBe('givable');
+		expect(users.givable).toHaveBeenCalledWith('adm_1');
 		expect(await controller.rolesAboveTier()).toBe('above');
+		expect(await controller.withoutStaffId()).toEqual(['waiting']);
 		expect(await controller.authority('u')).toBe('authority');
-		await controller.assign('u', { roleId: 'r' } as never, principal, request());
-		expect(users.assignRole).toHaveBeenCalledWith('adm_1', 'u', 'r', 'req-1');
+		// One role per person: giving one is setting it, on both of its addresses.
+		await controller.setRole('u', { roleId: 'r' } as never, principal, request());
+		expect(users.setRole).toHaveBeenLastCalledWith('adm_1', 'u', 'r', 'req-1');
+		await controller.assign('u', { roleId: 'r2' } as never, principal, request());
+		expect(users.setRole).toHaveBeenLastCalledWith('adm_1', 'u', 'r2', 'req-1');
 		await controller.revoke('u', 'r', principal, request(7));
 		expect(users.revokeRole).toHaveBeenCalledWith('adm_1', 'u', 'r', null);
+		await controller.giveExtras('u', { codes: ['order.index'] } as never, principal, request());
+		expect(users.giveExtras).toHaveBeenCalledWith('adm_1', 'u', ['order.index'], 'req-1');
+		await controller.takeExtraAway('u', 'order.index' as never, principal, request());
+		expect(users.takeExtraAway).toHaveBeenCalledWith('adm_1', 'u', 'order.index', 'req-1');
+		await controller.setName('u', { firstName: 'Test', surname: 'Person' } as never, principal, request());
+		expect(users.setName).toHaveBeenCalledWith('adm_1', 'u', { firstName: 'Test', surname: 'Person' }, 'req-1');
 		await controller.setStatus('u', { status: 'active', reason: 'why' } as never, principal, request());
 		expect(users.setStatus).toHaveBeenLastCalledWith('adm_1', 'u', 'active', 'why', 'req-1');
 		await controller.setStatus('u', { status: 'active' } as never, principal, request());
 		expect(users.setStatus).toHaveBeenLastCalledWith('adm_1', 'u', 'active', null, 'req-1');
-		expect(() => controller.assign('u', {} as never, undefined, request())).toThrow(UnauthorizedException);
-		expect(() => controller.revoke('u', 'r', undefined, request())).toThrow(UnauthorizedException);
-		expect(() => controller.setStatus('u', {} as never, undefined, request())).toThrow(UnauthorizedException);
+		for (const work of [
+			() => controller.setRole('u', {} as never, undefined, request()),
+			() => controller.assign('u', {} as never, undefined, request()),
+			() => controller.revoke('u', 'r', undefined, request()),
+			() => controller.giveExtras('u', {} as never, undefined, request()),
+			() => controller.takeExtraAway('u', 'order.index' as never, undefined, request()),
+			() => controller.setName('u', {} as never, undefined, request()),
+			() => controller.setStatus('u', {} as never, undefined, request()),
+		])
+			expect(work).toThrow(UnauthorizedException);
 	});
 
 	it('hands role work to the service', async () => {
@@ -99,10 +123,13 @@ describe('admin user and role routes', () => {
 			create: vi.fn(async () => 'created'),
 			update: vi.fn(async () => ({ role: 'updated' })),
 			remove: vi.fn(async () => undefined),
+			seeKept: vi.fn(async () => ({ people: 2 })),
 		};
 		const controller = new RolesController(roles as never);
 		expect(await controller.list()).toEqual({ items: ['r'] });
 		expect(await controller.get('r')).toBe('one');
+		expect(await controller.seeKept('r', { without: ['order.index'] } as never)).toEqual({ people: 2 });
+		expect(roles.seeKept).toHaveBeenCalledWith('r', ['order.index']);
 		expect(await controller.create({} as never, principal, request())).toBe('created');
 		expect(await controller.update('r', {} as never, principal, request(7))).toBe('updated');
 		await controller.remove('r', principal, request());

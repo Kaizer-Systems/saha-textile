@@ -112,6 +112,8 @@ describe('the one list of input tax documents', () => {
 		expect(await read({ feeInvoices, expenseBills: billsList(owed()) })).toEqual([
 			['fee_invoice', 'fee_1', 540_00],
 		]);
+		// Its bill is not of the days read (or was cancelled): the invoice stands with the charges it kept itself.
+		expect(await read({ feeInvoices })).toEqual([['fee_invoice', 'fee_1', 360_00]]);
 		// Not matched yet, or a bill of its own: the bill counts alone.
 		expect(await read({ feeInvoices: [], expenseBills: billsList(owed()) })).toEqual([['expense', 'eb_1', 180_00]]);
 	});
@@ -120,6 +122,15 @@ describe('the one list of input tax documents', () => {
 		const expenseBills = billsList(owed({ locationId: 'loc_tr' }));
 		expect(await read({ expenseBills })).toEqual([]);
 		expect(await read({ expenseBills }, ['eb_1'])).toEqual([['expense', 'eb_1', 180_00]]);
+		// A fee invoice too, when the return claimed the bill of its unpaid part before the invoice was matched.
+		const feeInvoices = [invoice({ locationId: 'loc_tr', expenseBillId: 'eb_1' })];
+		expect(await read({ feeInvoices, expenseBills })).toEqual([]);
+		expect(await read({ feeInvoices, expenseBills }, ['eb_1'])).toEqual([['fee_invoice', 'fee_1', 540_00]]);
+	});
+
+	it('reads every page of the petty cash', async () => {
+		const three = [petty(), petty({ id: 'pc_2' }), petty({ id: 'pc_3' })];
+		expect((await read({ petty: three, perPage: 2 })).map(([, id]) => id)).toEqual(['pc_1', 'pc_2', 'pc_3']);
 	});
 
 	it('keeps it when the location that moved was the GSTIN’s last', async () => {
@@ -266,6 +277,28 @@ describe('charges whose invoice has not come', () => {
 	])('%s', async (_what, feeInvoices, listed) => {
 		expect(await uncovered(feeInvoices)).toEqual(listed);
 	});
+
+	it('finds a payout on any page, and names a charge no account paid by its voucher', async () => {
+		const second = charge('settlement', 'set_two', '2026-05-28', [at('led_igst', 36_00), at('led_hdfc', -36_00)]);
+		// Its GST split off a charge booked whole before: no balance paid it.
+		const netted = charge('bankLine', 'bl_net', '2026-05-29', [at('led_igst', 9_00), at('led_fees', -9_00)]);
+		const found = await inputTaxDocuments({
+			places,
+			charges: [second, netted] as never,
+			payouts: [payout('set_may', '2026-05-20'), payout('set_two', '2026-05-28')],
+			perPage: 1,
+			methods: METHODS,
+		}).chargesUncovered(
+			{ here: new Set(['loc_bar']) },
+			{ chart: CHART as never, heads: { igst: 'led_igst', cgst: 'led_cgst', sgst: 'led_sgst' } },
+			'2026-05-01',
+			'2026-05-31',
+		);
+		expect(found.map(({ provider, tax }) => [provider, tax.igst])).toEqual([
+			['CCAvenue', 36_00],
+			['JV/bl_net', 9_00],
+		]);
+	});
 });
 
 describe('a gateway’s fees on disputes and refunds', () => {
@@ -316,7 +349,7 @@ describe('a gateway’s fees on disputes and refunds', () => {
 });
 
 describe('a bank’s charges, which its own invoice covers', () => {
-	const books = (feeInvoices: unknown[] = []) =>
+	const books = (feeInvoices: unknown[] = [], charges = MAY) =>
 		inputTaxDocuments({
 			places,
 			feeInvoices,
@@ -326,7 +359,7 @@ describe('a bank’s charges, which its own invoice covers', () => {
 					one.id === 'led_fees' ? { ...one, roles: ['bank_charges'] } : one,
 				),
 			},
-			charges: MAY,
+			charges,
 			payouts: PAYOUTS,
 			methods: METHODS,
 			abroad: { pay_1: 590 },
@@ -344,6 +377,17 @@ describe('a bank’s charges, which its own invoice covers', () => {
 			entries: 0,
 			locationId: null,
 		});
+	});
+
+	it('leave out money from abroad the foreign banks alone charged on', async () => {
+		const theirs = charge('orderPayment', 'pay_3', '2026-05-27', [
+			at('led_hdfc', 9_500_00),
+			at('led_fees', 500_00),
+			at('led_debtors', -10_000_00),
+		]);
+		const may = (charges: typeof MAY) => books([], charges).bankCharges('led_hdfc', '2026-05-01', '2026-05-31');
+		expect(await may([theirs])).toMatchObject({ chargesPaise: 0, entries: 0, locationId: null });
+		expect(await may([...MAY, theirs])).toEqual(await may(MAY));
 	});
 
 	it('are listed until the account’s invoice of the month is matched', async () => {

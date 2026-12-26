@@ -1,344 +1,505 @@
-import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import type { Role } from '@saha-textile/contracts';
-import { AssignmentAlreadyActiveError } from '@saha-textile/core-domain';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ExtraAlreadyGivenError } from '@saha-textile/core-domain';
+import { describe, expect, it, vi } from 'vitest';
 
-import { AccessService } from '../src/access/access.service';
-import { AdminUsersService } from '../src/admin/admin-users.service';
+import { office, roleOf } from './office-memory';
 
-const ACTOR = 'user_actor';
-const TARGET = 'user_target';
-
-const roleFixture = (overrides: Partial<Role> & Pick<Role, 'id'>): Role => ({
-	key: `role-${overrides.id}`,
-	label: 'Role',
-	description: null,
-	baseRole: 'staff',
-	permissions: [],
-	isSystem: false,
-	createdAt: '2026-01-01T00:00:00.000Z',
-	updatedAt: '2026-01-01T00:00:00.000Z',
-	...overrides,
-});
-
-const userFixture = (id: string, overrides: Record<string, unknown> = {}) => ({
-	id,
-	status: 'active',
-	role: 'admin',
-	permissions: [],
-	tokenVersion: 1,
-	permissionsVersion: 1,
-	...overrides,
-});
-
+/**
+ * Who may change what a person holds (Users and Roles, 23 Dec 2026): one role per person whose level is the role's,
+ * extras that only add, only what the giver holds, never a person above them, never the last Administrator. Every
+ * change is one transaction with its own audit row, and a change already in place writes nothing.
+ */
 describe('AdminUsersService', () => {
-	const roles = { findById: vi.fn(), listAll: vi.fn(async (): Promise<Role[]> => []) };
-	const assignments = {
-		listActiveForUser: vi.fn(async (): Promise<unknown[]> => []),
-		listActiveForRole: vi.fn(async (): Promise<unknown[]> => []),
-		assign: vi.fn(async (a: unknown) => a),
-		revoke: vi.fn(),
-	};
-	const users = {
-		findAuthStateById: vi.fn(),
-		bumpPermissionsVersion: vi.fn(async () => 2),
-		bumpTokenVersion: vi.fn(async () => 2),
-		setStatus: vi.fn(async () => undefined),
-	};
-	const sessions = { revokeAllForUser: vi.fn(async () => 3) };
-	const audit = { append: vi.fn(async (entry: unknown) => entry) };
-	const adminUsers = {
-		list: vi.fn(async () => ({
-			items: [],
-			meta: { page: 1, pageSize: 24, total: 0, totalPages: 0, hasNext: false, hasPrev: false },
-		})),
-		findById: vi.fn(),
-		findByEmail: vi.fn(),
-		findByUsername: vi.fn(),
-		save: vi.fn(),
-	};
-
-	const service = () =>
-		new AdminUsersService(
-			roles as never,
-			assignments as never,
-			users as never,
-			adminUsers as never,
-			sessions as never,
-			audit as never,
-			{ listLiveForUser: async () => [], listLiveForUsers: async () => [] } as never,
-			{} as never,
-			{} as never,
-			{ withTransaction: async (work: (context: object) => unknown) => work({}) } as never,
-			new AccessService(
-				roles as never,
-				assignments as never,
-				{ listLiveForUser: async () => [] } as never,
-				users as never,
-				{} as never,
-			),
-			{} as never,
-		);
-
-	beforeEach(() => {
-		vi.clearAllMocks();
-		users.findAuthStateById.mockImplementation(async (id: string) => userFixture(id));
-		assignments.listActiveForUser.mockResolvedValue([]);
-		assignments.listActiveForRole.mockResolvedValue([]);
-		roles.listAll.mockResolvedValue([]);
-	});
-
 	describe('no delegation above self', () => {
-		/** Tier alone is not enough, but it is the first gate. */
 		it('refuses to grant a role above the actor’s own tier', async () => {
-			users.findAuthStateById.mockImplementation(async (id: string) =>
-				userFixture(id, { role: id === ACTOR ? 'staff' : 'admin' }),
-			);
-			roles.findById.mockResolvedValue(roleFixture({ id: 'r1', baseRole: 'admin' }));
-
-			await expect(service().setRole(ACTOR, TARGET, 'r1', null)).rejects.toBeInstanceOf(ForbiddenException);
-			expect(assignments.assign).not.toHaveBeenCalled();
+			const o = office();
+			o.roles.set('r1', roleOf({ id: 'r1', baseRole: 'admin' }));
+			expect(await o.refused(o.users.setRole('keeper', 'packer', 'r1', null))).toBe('grant_above_own_level');
+			expect(o.assignmentsRepo.assign).not.toHaveBeenCalled();
 		});
 
-		/** Audit F-02: the Administrator role on a staff-tier person would grant nothing, so it is refused by its code. */
-		it('refuses a role above the person’s own tier, by its code', async () => {
-			users.findAuthStateById.mockImplementation(async (id: string) =>
-				userFixture(id, { role: id === ACTOR ? 'admin' : 'staff' }),
+		it('gives a role above the person’s own tier, and the person’s level follows it (Q4)', async () => {
+			const o = office();
+			o.roles.set(
+				'r1',
+				roleOf({ id: 'r1', key: 'accounts-head', baseRole: 'admin', permissions: ['order.index'] }),
 			);
-			roles.findById.mockResolvedValue(roleFixture({ id: 'r1', baseRole: 'admin' }));
-
-			const refusal = await service()
-				.setRole(ACTOR, TARGET, 'r1', null)
-				.catch((error: { getResponse(): unknown }) => error.getResponse());
-			expect(refusal).toMatchObject({ issues: [{ code: 'role_above_user_tier' }] });
-			expect(assignments.assign).not.toHaveBeenCalled();
+			const after = await o.users.setRole('boss', 'packer', 'r1', 'req_1');
+			expect([after.role, after.roles.map((role) => role.key), after.administrator]).toEqual([
+				'admin',
+				['accounts-head'],
+				false,
+			]);
+			expect(o.people.get('packer')?.permissionsVersion).toBe(2);
 		});
 
-		/**
-		 * The subset rule. Without it, a staff administrator could hand out a staff-TIER role
-		 * carrying permissions they do not hold themselves — creating authority from nothing.
-		 */
+		/** Without the subset rule somebody could hand out a role carrying permissions they do not hold themselves. */
 		it('refuses to grant permissions the actor does not hold', async () => {
-			users.findAuthStateById.mockImplementation(async (id: string) =>
-				userFixture(id, { permissions: id === ACTOR ? ['admin_user.index'] : [] }),
-			);
-			roles.findById.mockResolvedValue(roleFixture({ id: 'r1', permissions: ['role.destroy'] }));
-
-			await expect(service().setRole(ACTOR, TARGET, 'r1', null)).rejects.toBeInstanceOf(ForbiddenException);
-			expect(assignments.assign).not.toHaveBeenCalled();
+			const o = office();
+			o.roles.set('r1', roleOf({ id: 'r1', permissions: ['payroll.index'] }));
+			expect(await o.refused(o.users.setRole('keeper', 'packer', 'r1', null))).toBe('grant_beyond_own');
+			expect(o.assignmentsRepo.assign).not.toHaveBeenCalled();
 		});
 
 		/** A refusal must not double as a map of the permission space for somebody probing. */
 		it('does not name the permissions the actor lacks', async () => {
-			users.findAuthStateById.mockImplementation(async (id: string) => userFixture(id, { permissions: [] }));
-			roles.findById.mockResolvedValue(roleFixture({ id: 'r1', permissions: ['role.destroy'] }));
-
-			await expect(service().setRole(ACTOR, TARGET, 'r1', null)).rejects.toThrow(
-				/^You cannot grant permissions you do not hold$/,
-			);
+			const o = office();
+			o.roles.set('r1', roleOf({ id: 'r1', permissions: ['payroll.index'] }));
+			const refusal = await o.users
+				.setRole('keeper', 'packer', 'r1', null)
+				.catch((error: { getResponse(): unknown }) => JSON.stringify(error.getResponse()));
+			expect(refusal).toContain('You can give only the permissions you hold yourself.');
+			expect(refusal).not.toContain('payroll');
 		});
 
-		it('allows a grant fully within the actor’s authority', async () => {
-			users.findAuthStateById.mockImplementation(async (id: string) =>
-				userFixture(id, { permissions: id === ACTOR ? ['admin_user.index', 'role.index'] : [] }),
-			);
-			roles.findById.mockResolvedValue(roleFixture({ id: 'r1', permissions: ['admin_user.index'] }));
-
-			await service().setRole(ACTOR, TARGET, 'r1', null);
-
-			expect(assignments.assign).toHaveBeenCalledTimes(1);
-			expect(users.bumpPermissionsVersion).toHaveBeenCalledWith(TARGET);
-			expect(audit.append.mock.calls[0]?.[0]).toMatchObject({
-				action: 'admin.user.role.assign',
-				actorUserId: ACTOR,
-				targetUserId: TARGET,
-			});
+		it('allows a grant fully within the actor’s authority, ending the role held before, with one audit row', async () => {
+			const o = office();
+			o.roles.set('r1', roleOf({ id: 'r1', key: 'counter', permissions: ['product.index'] }));
+			const after = await o.users.setRole('keeper', 'packer', 'r1', 'req_1');
+			expect([after.roles.map((role) => role.key), after.effectivePermissions]).toEqual([
+				['counter'],
+				['product.index'],
+			]);
+			expect(
+				o.held.filter((row) => row.userId === 'packer').map((row) => [row.roleId, row.revokeReason]),
+			).toEqual([
+				['r_packer', 'role_changed'],
+				['r1', null],
+			]);
+			expect(o.rows).toMatchObject([
+				{
+					action: 'admin.user.role.assign',
+					actorUserId: 'keeper',
+					targetUserId: 'packer',
+					requestId: 'req_1',
+					retentionTier: 'financial_security',
+					diffs: [
+						{ field: 'roleKey', before: 'packer', after: 'counter' },
+						{ field: 'baseRole', before: 'staff', after: 'staff' },
+					],
+				},
+			]);
 		});
 
-		it('translates a duplicate grant into 409 rather than a driver error', async () => {
-			users.findAuthStateById.mockImplementation(async (id: string) => userFixture(id));
-			roles.findById.mockResolvedValue(roleFixture({ id: 'r1' }));
-			assignments.assign.mockRejectedValue(new AssignmentAlreadyActiveError(TARGET, 'r1'));
+		it('gives a first role to someone who had none', async () => {
+			const o = office();
+			o.hire('new', null);
+			await o.users.setRole('boss', 'new', 'r_packer', null);
+			expect(o.rows[0]?.diffs[0]).toEqual({ field: 'roleKey', before: null, after: 'packer' });
+		});
 
-			await expect(service().setRole(ACTOR, TARGET, 'r1', null)).rejects.toBeInstanceOf(ConflictException);
+		it('writes nothing when the role is already theirs, so pressing Save twice is one change', async () => {
+			const o = office();
+			await o.users.setRole('boss', 'packer', 'r_packer', null);
+			expect([o.assignmentsRepo.assign.mock.calls.length, o.rows]).toEqual([0, []]);
+		});
+
+		it('leaves alone a person who holds more than the actor, and a role gone meanwhile', async () => {
+			const o = office();
+			o.extra('packer', 'payroll.index');
+			expect(await o.refused(o.users.setRole('keeper', 'packer', 'r_store', null))).toBe('person_above_you');
+			expect(await o.refused(o.users.setRole('keeper', 'boss', 'r_packer', null))).toBe('person_above_you');
+			expect(await o.refused(o.users.setRole('boss', 'packer', 'gone', null))).toBe('Role not found');
+			o.rolesRepo.markHoldersChanging.mockResolvedValueOnce(false);
+			expect(await o.refused(o.users.setRole('boss', 'packer', 'r_store', null))).toBe('Role not found');
 		});
 	});
 
 	describe('last-administrator protection', () => {
-		const adminRole = roleFixture({ id: 'r_admin', baseRole: 'admin', key: 'administrator' });
-
-		it('refuses to revoke the final live admin assignment', async () => {
-			roles.findById.mockResolvedValue(adminRole);
-			roles.listAll.mockResolvedValue([adminRole]);
-			assignments.listActiveForRole.mockResolvedValue([{ userId: TARGET, roleId: 'r_admin' }]);
-
-			await expect(service().revokeRole(ACTOR, TARGET, 'r_admin', null)).rejects.toBeInstanceOf(
-				ConflictException,
-			);
-			expect(assignments.revoke).not.toHaveBeenCalled();
+		it('refuses to revoke, change or switch off the final live Administrator', async () => {
+			const o = office();
+			expect(await o.refused(o.users.revokeRole('boss', 'boss', 'r_admin', null))).toBe('last_administrator');
+			expect(await o.refused(o.users.setRole('boss', 'boss', 'r_packer', null))).toBe('last_administrator');
+			o.hire('second', 'r_admin', { status: 'disabled' });
+			expect(await o.refused(o.users.setStatus('boss', 'second', 'disabled', null, null))).toBe('not refused');
+			expect(o.assignmentsRepo.revoke).not.toHaveBeenCalled();
 		});
 
 		it('allows the revocation once somebody else also holds it', async () => {
-			roles.findById.mockResolvedValue(adminRole);
-			roles.listAll.mockResolvedValue([adminRole]);
-			assignments.listActiveForRole.mockResolvedValue([
-				{ userId: TARGET, roleId: 'r_admin' },
-				{ userId: 'user_other', roleId: 'r_admin' },
-			]);
-			assignments.revoke.mockResolvedValue({ userId: TARGET, roleId: 'r_admin' });
-
-			await service().revokeRole(ACTOR, TARGET, 'r_admin', null);
-
-			expect(assignments.revoke).toHaveBeenCalledTimes(1);
-			expect(users.bumpPermissionsVersion).toHaveBeenCalledWith(TARGET);
+			const o = office();
+			o.hire('second', 'r_admin');
+			const after = await o.users.revokeRole('second', 'boss', 'r_admin', null);
+			expect([after.roles, after.administrator]).toEqual([[], false]);
+			expect(o.people.get('boss')?.permissionsVersion).toBe(2);
+			// The change first writes the Administrator role's own record, so two of them can't both commit.
+			expect(o.rolesRepo.markHoldersChanging).toHaveBeenCalledWith('r_admin', expect.anything());
+			expect(await o.refused(o.users.setRole('second', 'second', 'r_packer', null))).toBe('last_administrator');
 		});
 
-		/** A staff role is not administrative authority, so the check must not fire. */
-		it('does not guard a non-admin role', async () => {
-			roles.findById.mockResolvedValue(roleFixture({ id: 'r1', baseRole: 'staff' }));
-			assignments.revoke.mockResolvedValue({ userId: TARGET, roleId: 'r1' });
-
-			await service().revokeRole(ACTOR, TARGET, 'r1', null);
-
-			expect(assignments.revoke).toHaveBeenCalledTimes(1);
+		it('does not guard a non-admin role, nor an office where the Administrator role was never seeded', async () => {
+			const o = office();
+			await o.users.revokeRole('boss', 'packer', 'r_packer', null);
+			expect(o.rows.map((row) => row.diffs)).toEqual([[{ field: 'roleKey', before: 'packer' }]]);
+			o.roles.delete('r_admin');
+			await expect(o.access.assertAdministratorRemains('boss', {} as never)).resolves.toBeUndefined();
+			expect(await o.access.administratorRole()).toBeNull();
 		});
 
-		it('refuses to disable the last administrator', async () => {
-			roles.listAll.mockResolvedValue([adminRole]);
-			assignments.listActiveForRole.mockResolvedValue([{ userId: TARGET, roleId: 'r_admin' }]);
-			assignments.listActiveForUser.mockResolvedValue([{ userId: TARGET, roleId: 'r_admin' }]);
-
-			await expect(service().setStatus(ACTOR, TARGET, 'disabled', null, null)).rejects.toBeInstanceOf(
-				ConflictException,
+		it('refuses to disable the last administrator, and not a user who holds no admin authority', async () => {
+			const o = office();
+			o.hire('helper', 'r_store');
+			o.roles.set('r_store', { ...(o.roles.get('r_store') as never as object), permissions: [] } as never);
+			expect(await o.refused(o.users.setStatus('boss', 'boss', 'disabled', null, null))).toBe('own_account');
+			await o.users.setStatus('boss', 'helper', 'disabled', null, null);
+			expect(o.people.get('helper')?.status).toBe('disabled');
+			// A second Administrator may switch the first off, and is then the last one.
+			o.hire('second', 'r_admin');
+			await o.users.setStatus('second', 'boss', 'disabled', null, null);
+			o.people.set('boss', { ...(o.people.get('boss') as never as object), status: 'active' } as never);
+			o.usersRepo.activeAmong.mockResolvedValueOnce(['second']);
+			expect(await o.refused(o.users.setStatus('boss', 'second', 'disabled', null, null))).toBe(
+				'last_administrator',
 			);
-			expect(users.setStatus).not.toHaveBeenCalled();
-		});
-
-		it('does not block disabling a user who holds no admin authority', async () => {
-			roles.listAll.mockResolvedValue([adminRole]);
-			assignments.listActiveForRole.mockResolvedValue([{ userId: 'user_other', roleId: 'r_admin' }]);
-			assignments.listActiveForUser.mockResolvedValue([]);
-
-			await service().setStatus(ACTOR, TARGET, 'disabled', null, null);
-
-			expect(users.setStatus).toHaveBeenCalledWith(TARGET, 'disabled');
 		});
 	});
 
 	describe('offboarding', () => {
 		it('revokes every session as well as bumping the token version', async () => {
-			await service().setStatus(ACTOR, TARGET, 'disabled', 'left the company', null);
-
-			expect(users.setStatus).toHaveBeenCalledWith(TARGET, 'disabled');
-			expect(users.bumpTokenVersion).toHaveBeenCalledWith(TARGET);
-			expect(sessions.revokeAllForUser).toHaveBeenCalledWith(TARGET, 'disabled_user', expect.any(String));
-			expect(audit.append.mock.calls[0]?.[0]).toMatchObject({ action: 'admin.user.status.change' });
+			const o = office();
+			await o.users.setStatus('boss', 'packer', 'disabled', 'left the company', null);
+			expect([o.people.get('packer')?.status, o.people.get('packer')?.tokenVersion]).toEqual(['disabled', 2]);
+			expect(o.sessions.revokeAllForUser).toHaveBeenCalledWith('packer', 'disabled_user', expect.any(String));
+			expect(o.rows).toMatchObject([
+				{
+					action: 'admin.user.status.change',
+					diffs: [
+						{ field: 'status', before: 'active', after: 'disabled' },
+						{ field: 'reason', after: 'left the company' },
+					],
+				},
+			]);
 		});
 
-		/** Re-enabling must not destroy sessions — there are none to destroy, and it is not a revocation. */
+		it('withdraws the invitations that person sent, and nobody else’s', async () => {
+			const o = office();
+			const invite = (id: string, invitedByUserId: string) =>
+				({
+					id,
+					invitedByUserId,
+					emailNormalized: `${id}@example.test`,
+					acceptedAt: null,
+					revokedAt: null,
+				}) as never;
+			o.invites.push(invite('i1', 'packer'), invite('i2', 'boss'), invite('i3', 'packer'));
+			// Accepted at the same moment: there is nothing left to withdraw, and no row says otherwise.
+			o.invitesRepo.revoke.mockResolvedValueOnce(false);
+			await o.users.setStatus('boss', 'packer', 'disabled', null, null);
+			expect(o.rows).toMatchObject([
+				{
+					action: 'admin.invite.revoke',
+					entityType: 'adminInvite',
+					entityId: 'i3',
+					targetUserId: null,
+					metadata: { reason: 'inviter_switched_off', inviterUserId: 'packer' },
+				},
+				{ action: 'admin.user.status.change' },
+			]);
+		});
+
+		/** Re-enabling must not destroy sessions: there are none to destroy, and it is not a revocation. */
 		it('does not revoke sessions when re-enabling an account', async () => {
-			users.findAuthStateById.mockImplementation(async (id: string) => userFixture(id, { status: 'disabled' }));
-
-			await service().setStatus(ACTOR, TARGET, 'active', null, null);
-
-			expect(users.setStatus).toHaveBeenCalledWith(TARGET, 'active');
-			expect(sessions.revokeAllForUser).not.toHaveBeenCalled();
-			expect(users.bumpTokenVersion).not.toHaveBeenCalled();
+			const o = office();
+			o.hire('away', 'r_packer', { status: 'disabled' });
+			await o.users.setStatus('boss', 'away', 'active', null, null);
+			expect(o.people.get('away')).toMatchObject({ status: 'active', tokenVersion: 1 });
+			expect(o.sessions.revokeAllForUser).not.toHaveBeenCalled();
 		});
 
-		/**
-		 * The one action an operator cannot undo through this surface: the very next request
-		 * would fail the account-active check.
-		 */
+		/** The one action an operator cannot undo here: their next request would fail the account-active check. */
 		it('refuses to let an actor disable their own account', async () => {
-			await expect(service().setStatus(ACTOR, ACTOR, 'disabled', null, null)).rejects.toBeInstanceOf(
-				ForbiddenException,
-			);
-			expect(users.setStatus).not.toHaveBeenCalled();
+			const o = office();
+			expect(await o.refused(o.users.setStatus('packer', 'packer', 'disabled', null, null))).toBe('own_account');
+			expect(o.usersRepo.changeStatus).not.toHaveBeenCalled();
 		});
 
-		it('still allows an actor to re-enable themselves', async () => {
-			await service().setStatus(ACTOR, ACTOR, 'active', null, null);
-			expect(users.setStatus).toHaveBeenCalledWith(ACTOR, 'active');
+		it('writes nothing when the status is already so, or was changed by someone else at that moment', async () => {
+			const o = office();
+			await o.users.setStatus('packer', 'packer', 'active', null, null);
+			o.usersRepo.changeStatus.mockResolvedValueOnce(false);
+			await o.users.setStatus('boss', 'packer', 'disabled', null, null);
+			expect([o.rows, o.sessions.revokeAllForUser.mock.calls.length]).toEqual([[], 0]);
+		});
+	});
+
+	describe('extra permissions (Q1, Q2)', () => {
+		it('add only what the giver holds, each with its module’s See, once', async () => {
+			const o = office();
+			const after = await o.users.giveExtras('keeper', 'packer', ['product.edit'], 'req_1');
+			expect(after.extras.map((extra) => [extra.code, extra.givenByName])).toEqual([
+				['product.edit', 'keeper'],
+				['product.index', 'keeper'],
+			]);
+			expect(o.rows).toMatchObject([
+				{
+					action: 'admin.user.extra.give',
+					diffs: [{ field: 'extras', before: [], after: ['product.edit', 'product.index'] }],
+					metadata: { reason: 'see_comes_with_an_extra', sees: ['product.index'] },
+				},
+			]);
+			await o.users.giveExtras('keeper', 'packer', ['product.edit'], null);
+			expect(o.rows).toHaveLength(1);
+			await o.users.giveExtras('boss', 'keeper', ['payroll.index'], null);
+			expect(o.rows[1]?.metadata).toEqual({});
+			expect(await o.refused(o.users.giveExtras('keeper', 'packer', ['payroll.edit'], null))).toBe(
+				'grant_beyond_own',
+			);
+			expect(await o.refused(o.users.giveExtras('boss', 'packer', ['tax.index'], null))).toBe(
+				'permission_not_in_use',
+			);
+		});
+
+		it('give what is still missing when another request gave one of them at the same moment', async () => {
+			const o = office();
+			o.extrasRepo.give.mockImplementationOnce(async (row) => {
+				o.extra(row.userId, row.code);
+				throw new ExtraAlreadyGivenError(row.userId, row.code);
+			});
+			const after = await o.users.giveExtras('boss', 'packer', ['product.index'], null);
+			expect([after.extras.map((extra) => [extra.code, extra.givenByName]), o.rows]).toEqual([
+				[['product.index', null]],
+				[],
+			]);
+			const broken = new Error('database');
+			o.extrasRepo.give.mockRejectedValueOnce(broken);
+			await expect(o.users.giveExtras('boss', 'packer', ['payroll.index'], null)).rejects.toBe(broken);
+		});
+
+		it('are taken away one at a time, never a See another extra needs', async () => {
+			const o = office();
+			await o.users.giveExtras('boss', 'packer', ['product.edit'], null);
+			expect(await o.refused(o.users.takeExtraAway('boss', 'packer', 'product.index', null))).toBe(
+				'see_needed_by_extra',
+			);
+			const after = await o.users.takeExtraAway('boss', 'packer', 'product.edit', null);
+			expect(after.extras.map((extra) => extra.code)).toEqual(['product.index']);
+			expect(o.rows.at(-1)).toMatchObject({
+				action: 'admin.user.extra.take_away',
+				diffs: [{ before: ['product.edit', 'product.index'], after: ['product.index'] }],
+			});
+			expect(await o.refused(o.users.takeExtraAway('boss', 'packer', 'product.edit', null))).toBe(
+				'This person does not hold that extra permission',
+			);
+		});
+
+		it('keep their module’s See when the role that gave it is changed or taken away', async () => {
+			const o = office();
+			o.extra('keeper', 'order.edit');
+			await o.users.revokeRole('boss', 'keeper', 'r_store', null);
+			expect(await o.holds('keeper')).toEqual(expect.arrayContaining(['order.edit', 'order.index']));
+			expect(o.rows.at(-1)).toMatchObject({
+				action: 'admin.user.extra.give',
+				metadata: { reason: 'see_kept_for_extras', sees: ['order.index'] },
+			});
+			// A second role given: the See is theirs already, so nothing more is written.
+			await o.users.setRole('boss', 'keeper', 'r_packer', null);
+			expect(o.actions().filter((action) => action === 'admin.user.extra.give')).toHaveLength(1);
+		});
+	});
+
+	/** From before one role per person: taking one away counts what the other still gives. */
+	it('writes no See for an extra whose module the person’s other role still shows', async () => {
+		const o = office();
+		o.roles.set('r_more', roleOf({ id: 'r_more', permissions: ['order.index'] }));
+		o.give('packer', 'r_more');
+		o.extra('packer', 'order.edit');
+		const after = await o.users.revokeRole('boss', 'packer', 'r_packer', null);
+		expect([after.effectivePermissions, o.actions()]).toEqual([
+			['order.edit', 'order.index'],
+			['admin.user.role.revoke'],
+		]);
+	});
+
+	describe('names and staff IDs (B-22, R3)', () => {
+		it('sets the name once with its audit row, gives a first staff ID, and tells every copy', async () => {
+			const o = office();
+			const after = await o.users.setName('boss', 'packer', { firstName: 'Test', surname: 'Person' }, 'req_1');
+			expect([after.displayName, after.staffId]).toEqual(['Test Person', expect.stringMatching(/^pete\d{4}$/)]);
+			expect(o.rows).toMatchObject([
+				{ action: 'admin.user.name.change', diffs: [{ before: 'packer', after: 'Test Person' }] },
+				{
+					action: 'admin.user.staff_id.give',
+					diffs: [{ field: 'staffId', before: null, after: after.staffId }],
+				},
+			]);
+			expect(o.signals.bump).toHaveBeenCalledTimes(1);
+			// The same name again writes no row, and an ID never changes with the name.
+			await o.users.setName('boss', 'packer', { firstName: 'Test', surname: 'Person' }, null);
+			expect(o.rows).toHaveLength(2);
+			expect((await o.users.setName('boss', 'packer', { firstName: 'Other', surname: '' }, null)).staffId).toBe(
+				after.staffId,
+			);
+			expect(o.people.get('packer')?.displayName).toBe('Other');
+		});
+
+		it('writes no row for an ID another request gave first, and refuses a person gone meanwhile', async () => {
+			const o = office();
+			o.adminUsersRepo.setStaffId.mockResolvedValueOnce(false);
+			await o.users.setName('boss', 'packer', { firstName: 'Test', surname: 'Person' }, null);
+			expect(o.actions()).toEqual(['admin.user.name.change']);
+			o.adminUsersRepo.setName.mockResolvedValueOnce(false);
+			expect(await o.refused(o.users.setName('boss', 'packer', { firstName: 'A', surname: 'B' }, null))).toBe(
+				'User not found',
+			);
+		});
+	});
+
+	describe('the Users list', () => {
+		it('shows each person with their role, how many extras and their places', async () => {
+			const o = office();
+			o.extra('packer', 'product.index');
+			o.places.set('packer', {
+				userId: 'packer',
+				worksAt: ['loc_a'],
+				looksAt: [],
+				homeLocationId: 'loc_a',
+				maySeeAll: false,
+			} as never);
+			o.give('packer', 'gone');
+			const page = await o.users.list({ page: 1, pageSize: 20, search: 'pa', status: 'active' } as never);
+			expect(o.adminUsersRepo.list).toHaveBeenCalledWith({
+				page: 1,
+				pageSize: 20,
+				search: 'pa',
+				status: 'active',
+			});
+			expect(page.items.find((person) => person.id === 'packer')).toMatchObject({
+				roles: [{ roleId: 'r_packer', label: 'Packer' }],
+				extras: 1,
+				places: { everyPlace: 'none', worksAt: ['loc_a'], homeLocationId: 'loc_a' },
+			});
+			expect(page.items.find((person) => person.id === 'boss')?.places).toBeNull();
+		});
+
+		it('is narrowed by role and by location, those who may look or work anywhere included', async () => {
+			const o = office();
+			const at = (userId: string, over: object) =>
+				o.places.set(userId, { userId, worksAt: [], looksAt: [], homeLocationId: null, ...over } as never);
+			at('packer', { looksAt: ['loc_a'] });
+			at('keeper', { everyPlace: 'look' });
+			at('boss', { worksAt: ['loc_b'] });
+			const ids = async (query: object) =>
+				(await o.users.list({ page: 1, pageSize: 20, ...query } as never)).items.map((person) => person.id);
+			expect(await ids({ locationId: 'loc_a' })).toEqual(['keeper', 'packer']);
+			expect(await ids({ locationId: 'loc_a', roleId: 'r_packer' })).toEqual(['packer']);
+			o.assignmentsRepo.listActiveForRole.mockResolvedValueOnce([]);
+			expect(await ids({ roleId: 'r_nobody' })).toEqual([]);
+		});
+
+		it('lists the accounts still waiting for a staff ID', async () => {
+			const o = office();
+			o.hire('named', null, { staffId: 'pete1234' });
+			expect((await o.users.withoutStaffId()).map((person) => person.id)).toEqual(['boss', 'keeper', 'packer']);
 		});
 	});
 
 	describe('authority', () => {
 		it('answers 404 for a user that does not exist', async () => {
-			users.findAuthStateById.mockResolvedValue(null);
-
-			await expect(service().authority('missing')).rejects.toBeInstanceOf(NotFoundException);
+			expect(await office().refused(office().users.authority('missing'))).toBe('User not found');
 		});
 
-		it('returns the resolved permission set, not just the roles', async () => {
-			users.findAuthStateById.mockImplementation(async (id: string) =>
-				userFixture(id, { permissions: ['admin_user.index'] }),
-			);
-			// `revokedAt: null` is not decoration: the resolver treats anything else — including a
-			// missing field — as revoked, which is the correct direction to fail in.
-			assignments.listActiveForUser.mockResolvedValue([
-				{
-					userId: TARGET,
-					roleId: 'r1',
-					assignedAt: '2026-01-01T00:00:00.000Z',
-					assignedByUserId: null,
-					revokedAt: null,
-				},
+		it('returns the resolved permission set, not just the roles, and leaves out one that is gone', async () => {
+			const o = office();
+			o.give('packer', 'gone');
+			o.extra('packer', 'product.index', 'left');
+			o.people.set('packer', { ...(o.people.get('packer') as never as object), displayName: null } as never);
+			const result = await o.users.authority('packer');
+			expect([result.roles.map((role) => role.roleId), result.effectivePermissions]).toEqual([
+				['r_packer'],
+				['order.index', 'product.index'],
 			]);
-			roles.findById.mockResolvedValue(roleFixture({ id: 'r1', permissions: ['order.index'] }));
+			expect([result.displayName, result.extras[0]?.givenByName, result.places]).toEqual([null, null, null]);
+		});
 
-			const result = await service().authority(TARGET);
+		it('refuses an actor who is no longer active, and a person who does not exist', async () => {
+			const o = office();
+			o.hire('gone_home', 'r_admin', { status: 'disabled' });
+			expect(await o.refused(o.users.setRole('gone_home', 'packer', 'r_packer', null))).toBe(
+				'Your account is not active',
+			);
+			expect(await o.refused(o.users.setRole('nobody', 'packer', 'r_packer', null))).toBe(
+				'Your account is not active',
+			);
+			expect(await o.refused(o.users.setRole('boss', 'nobody', 'r_packer', null))).toBe('User not found');
+			expect(await o.refused(o.users.revokeRole('boss', 'packer', 'gone', null))).toBe('Role not found');
+			expect(await o.refused(o.users.revokeRole('boss', 'packer', 'r_store', null))).toBe(
+				'That role is not assigned to this user',
+			);
+		});
+	});
 
-			expect(result.roles).toHaveLength(1);
-			expect(result.effectivePermissions).toEqual(['admin_user.index', 'order.index']);
+	describe('what a person may give', () => {
+		it('is every role and permission inside their own, everything for an Administrator, nothing once switched off', async () => {
+			const o = office();
+			const keeper = await o.users.givable('keeper');
+			expect([keeper.roles.map((role) => role.key), keeper.administrator]).toEqual([
+				['store-manager', 'packer'],
+				false,
+			]);
+			expect(keeper.extras).toEqual(expect.arrayContaining(['product.edit', 'order.index']));
+			expect(keeper.extras).not.toContain('payroll.index');
+			const boss = await o.users.givable('boss');
+			expect([boss.roles.length, boss.administrator, boss.extras.includes('payroll.index')]).toEqual([
+				3,
+				true,
+				true,
+			]);
+			expect(boss.extras).not.toContain('tax.index');
+			o.hire('away', 'r_admin', { status: 'disabled' });
+			for (const id of ['away', 'nobody'])
+				expect(await o.users.givable(id)).toEqual({ roles: [], extras: [], administrator: false });
+		});
+	});
+
+	describe('who holds a permission', () => {
+		it('counts a role or an extra in force, and no one switched off or above their level', async () => {
+			const o = office();
+			o.extra('packer', 'product.edit');
+			o.hire('away', 'r_store', { status: 'disabled' });
+			o.roles.set('r_head', roleOf({ id: 'r_head', baseRole: 'admin', permissions: ['product.edit'] }));
+			o.hire('above', null);
+			o.give('above', 'r_head');
+			o.hire('bare', null);
+			o.extra('bare', 'product.edit');
+			expect(await o.access.holdersOf('product.edit')).toEqual([
+				{ userId: 'boss', administrator: true, roleLabel: 'Administrator' },
+				{ userId: 'keeper', administrator: false, roleLabel: 'Store manager' },
+				{ userId: 'packer', administrator: false, roleLabel: 'Packer' },
+				{ userId: 'bare', administrator: false, roleLabel: null },
+			]);
+			expect([
+				await o.access.isAdministrator('boss'),
+				await o.access.isAdministrator('nobody'),
+				await o.access.isAdministrator(null),
+			]).toEqual([true, false, false]);
 		});
 	});
 
 	describe('roles above the person’s tier (F-02, read-only)', () => {
 		it('lists each live role held above its holder’s own tier, reading each holder once and changing nothing', async () => {
-			const at = '2026-01-01T00:00:00.000Z';
-			const grant = (userId: string, roleId: string) => ({
-				userId,
-				roleId,
-				assignedAt: at,
-				assignedByUserId: ACTOR,
-				revokedAt: null,
-			});
-			roles.listAll.mockResolvedValue([
-				roleFixture({ id: 'r_admin', key: 'administrator', label: 'Administrator', baseRole: 'admin' }),
-				roleFixture({ id: 'r_staff', label: 'Packer' }),
-				roleFixture({ id: 'r_admin2', key: 'accounts-head', label: 'Accounts head', baseRole: 'admin' }),
-			]);
-			assignments.listActiveForRole.mockImplementation(async (...args: unknown[]) =>
-				args[0] === 'r_admin'
-					? [grant('u_staff', 'r_admin'), grant('u_admin', 'r_admin'), grant('u_gone', 'r_admin')]
-					: [grant('u_staff', String(args[0]))],
+			const o = office();
+			o.roles.set(
+				'r_head',
+				roleOf({ id: 'r_head', key: 'accounts-head', label: 'Accounts head', baseRole: 'admin' }),
 			);
-			users.findAuthStateById.mockImplementation(async (id: string) =>
-				id === 'u_gone'
-					? null
-					: userFixture(id, { role: id === 'u_staff' ? 'staff' : 'admin', email: `${id}@saha-textile.test` }),
-			);
-			const { items } = await service().rolesAboveTier();
+			o.hire('low', null);
+			for (const roleId of ['r_admin', 'r_head']) o.give('low', roleId);
+			o.give('lost', 'r_admin');
+			o.usersRepo.findAuthStateById.mockClear();
+			const { items } = await o.users.rolesAboveTier();
 			// The staff-tier person's two admin-tier roles; an admin holding one, a staff role, a lost account: none.
-			expect(items).toEqual([
-				expect.objectContaining({
+			expect(items).toMatchObject([
+				{
 					roleId: 'r_admin',
 					key: 'administrator',
 					baseRole: 'admin',
-					userId: 'u_staff',
-					email: 'u_staff@saha-textile.test',
+					userId: 'low',
+					email: 'low@example.test',
 					userRole: 'staff',
 					userStatus: 'active',
-					assignedAt: at,
-					assignedByUserId: ACTOR,
-				}),
-				expect.objectContaining({ roleId: 'r_admin2', label: 'Accounts head', userId: 'u_staff' }),
+				},
+				{ roleId: 'r_head', label: 'Accounts head', userId: 'low' },
 			]);
-			expect(users.findAuthStateById).toHaveBeenCalledTimes(3);
-			expect([assignments.assign, assignments.revoke, audit.append].map((fn) => fn.mock.calls.length)).toEqual([
-				0, 0, 0,
-			]);
+			const read = vi.mocked(o.usersRepo.findAuthStateById).mock.calls.map(([id]) => id);
+			expect([read.length, new Set(read).size, o.rows.length]).toEqual([5, 5, 0]);
 		});
 	});
 });

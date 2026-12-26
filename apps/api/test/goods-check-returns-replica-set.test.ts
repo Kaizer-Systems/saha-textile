@@ -7,6 +7,7 @@ import {
 	PurchaseReturnWrite,
 	PurchaseReturnWriteOffWrite,
 } from '@saha-textile/contracts';
+import { istDay } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { PurchaseEntriesService } from '../src/purchasing/purchase-entries.service';
@@ -50,7 +51,8 @@ describe.skipIf(!canRun())('pieces the goods check kept out', () => {
 	let books: Books;
 	let storeId = '';
 	const suppliers = { local: '', delhi: '' };
-	const today = () => new Date().toISOString().slice(0, 10);
+	/** Today in India, where the books are kept: before 05:30 it is still yesterday in UTC. */
+	const today = () => istDay(new Date());
 	const returns = () => service(app, PurchaseReturnsService);
 	const writeOffs = () => service(app, PurchaseReturnWriteOffService);
 

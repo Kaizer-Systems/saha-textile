@@ -97,6 +97,7 @@ const setup = (on: boolean, product: Record<string, unknown> = { hsnCode: null }
 		{
 			issue: async (_t: string, on: { gstRegistrationId: string }) => `TI/26-27/000001@${on.gstRegistrationId}`,
 			preview: async (_t: string, on: { gstRegistrationId: string }) => `TI/26-27/000002@${on.gstRegistrationId}`,
+			previousInSeries: async () => '',
 		} as never,
 		{
 			post: async (request: { lines: { debitPaise?: number; creditPaise?: number }[] }) => (

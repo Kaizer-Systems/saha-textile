@@ -7,6 +7,8 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BooksImportGateway } from '@core/accounts/books-import.gateway';
+import { refusedStep } from '@core/accounts/refused-screen.testing';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { saveBlob } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -28,15 +30,15 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 	}
 };
 
-function mount(exportFile: ReturnType<typeof vi.fn>) {
+function mount(exportFile: ReturnType<typeof vi.fn>, lang: 'en' | 'bn' = 'en') {
 	TestBed.resetTestingModule();
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	TestBed.configureTestingModule({
 		imports: [
 			BooksExportPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: { import_problem_export_period_too_long: 'Pick a shorter period.' } },
-				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+				langs: { [lang]: shippedWords(lang, /^(import|report)_problem_/) },
+				translocoConfig: { availableLangs: [lang], defaultLang: lang },
 				preloadLangs: true,
 			}),
 		],
@@ -63,8 +65,6 @@ const enter = (control: HTMLElement | null, value: string) => {
 	box.value = value;
 	box.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
 };
-const refusal = (code: string) => ({ error: { message: code } });
-
 describe('this year so far', () => {
 	it('runs from 1 April of the year in India to today', () => {
 		expect([...EXPORT_FORMATS]).toEqual(['tally_xml', 'trial_balance_csv', 'ledger_lines_csv', 'edit_log_csv']);
@@ -109,15 +109,35 @@ describe('exporting the books (W4)', () => {
 		expect((vi.mocked(saveBlob).mock.lastCall?.[1] as Blob).type).toBe('text/csv;charset=utf-8');
 	});
 
-	it('needs both days, and names a refusal', async () => {
-		const exportFile = vi.fn(() => throwError(() => refusal('export_period_too_long')));
+	it('needs both days, and says why an export was refused', async () => {
+		const exportFile = vi.fn(() => throwError(() => refusedStep('export_too_large')));
 		const { fixture, page, notifier } = mount(exportFile);
 		await settle(fixture);
 		enter(el(fixture, '#exp_from'), '');
 		fixture.detectChanges();
 		expect((el(fixture, '#export_make') as HTMLButtonElement).disabled).toBe(true);
 		await page.make();
-		expect(notifier.showError).toHaveBeenCalledWith('Pick a shorter period.');
+		expect(notifier.showError).toHaveBeenCalledWith('Too many entries for one file; choose a shorter period.');
 		expect(page.busy()).toBe(false);
 	});
+
+	it.each([
+		['en', 'The period ends before it starts.', "That didn't go through. Try again."],
+		['bn', 'সময়টা শুরুর আগেই শেষ হচ্ছে।', 'হলো না। আবার চেষ্টা করুন।'],
+	] as const)(
+		'says a period the wrong way round, and an export with no answer, in %s',
+		async (lang, backwards, failed) => {
+			for (const [error, words] of [
+				[refusedStep('report_period_backwards'), backwards],
+				[{ status: 0 }, failed],
+			] as const) {
+				const { page, notifier } = mount(
+					vi.fn(() => throwError(() => error)),
+					lang,
+				);
+				await page.make();
+				expect(notifier.showError).toHaveBeenCalledWith(words);
+			}
+		},
+	);
 });

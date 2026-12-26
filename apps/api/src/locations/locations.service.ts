@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import {
 	BadRequestException,
+	ConflictException,
 	ForbiddenException,
 	Inject,
 	Injectable,
@@ -41,6 +42,7 @@ import {
 	normaliseKinds,
 	offWebsiteLocations,
 	shiftsInUse,
+	StaleVersionError,
 	type StockMovementPort,
 	stockShowsOnWebsite,
 	type RoleRepository,
@@ -48,7 +50,7 @@ import {
 	type StockReadRepository,
 } from '@saha-textile/core-domain';
 
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, namesInWords } from '../common/coded-refusal';
 import { AccessService } from '../access/access.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import {
@@ -70,10 +72,22 @@ import { DEFAULT_STOCK_LOCATION_TOPIC } from '../infra/location-stock-movement';
 // Cost and value go only to people who hold See stock cost, here as on the stock screens (P8).
 import { canSeeCost } from '../purchasing/purchasing-support';
 
-/** Another person saved the same short code a moment before: answered in the same words as the check before the save. */
-function codeTaken(error: unknown): never {
+/** A location that isn't there, or that the person may not see: the same answer for both. */
+const notHere = () => new NotFoundException(codedRefusal('location_not_found', 'That location is not here'));
+
+/**
+ * What the store answers when another person was quicker: the same short code saved a moment before (the same words as
+ * the check before the save), or this location itself saved since it was opened.
+ */
+function lostTheRace(error: unknown): never {
 	if (error instanceof Error && error.message === 'short_code_taken')
-		throw new BadRequestException('location_problem:short_code_taken');
+		throw new BadRequestException(
+			codedRefusal('short_code_taken', 'Another location already uses this short code', 'shortCode'),
+		);
+	if (error instanceof StaleVersionError)
+		throw new ConflictException(
+			codedRefusal('stale_revision', 'Someone else saved this location first', 'expectedUpdatedAt'),
+		);
 	throw error;
 }
 
@@ -160,7 +174,7 @@ export class LocationsService {
 	 */
 	private async keep(before: Location, after: Location, expectedUpdatedAt: string): Promise<void> {
 		const recount = stockShowsOnWebsite(before) !== stockShowsOnWebsite(after);
-		await this.repo.save(after, expectedUpdatedAt, { recountWebsiteStock: recount }).catch(codeTaken);
+		await this.repo.save(after, expectedUpdatedAt, { recountWebsiteStock: recount }).catch(lostTheRace);
 		await this.saved();
 		if (!recount || !this.stockSplit) return;
 		try {
@@ -182,7 +196,7 @@ export class LocationsService {
 		principal: AuthenticatedPrincipal | undefined,
 	): Promise<{ location: Location; works: boolean }> {
 		const location = await this.repo.get(id);
-		if (!location) throw new NotFoundException('location_not_found');
+		if (!location) throw notHere();
 		const scope = await this.scope(principal);
 		const works = scope.all || scope.ids.includes(id);
 		if (works || !location.active) return { location, works };
@@ -191,7 +205,7 @@ export class LocationsService {
 			administrator: await this.isSuperAdmin(principal),
 			activeIds: await this.activeIds(),
 		});
-		if (!placeIn(reach.see, id)) throw new NotFoundException('location_not_found');
+		if (!placeIn(reach.see, id)) throw notHere();
 		return { location, works: false };
 	}
 
@@ -298,7 +312,12 @@ export class LocationsService {
 			.map((e) => ({ name: e.name, shiftKey: e.shiftKey ?? null }));
 		const [first] = shiftsInUse(before.shifts ?? [], after.shifts ?? [], people);
 		if (first)
-			throw new BadRequestException(`location_problem:shift_in_use:${first.name}=${first.people.join(';')}`);
+			throw new BadRequestException(
+				codedRefusal('shift_in_use', 'People at this location still work that shift', 'shifts', {
+					shift: first.name,
+					people: namesInWords(first.people),
+				}),
+			);
 	}
 
 	/**
@@ -316,7 +335,12 @@ export class LocationsService {
 		const reasons = locationInUse(await this.use.usage(id, istDay(new Date())));
 		if (reasons.length)
 			throw new BadRequestException(
-				`location_problem:in_use:${reasons.map((r) => `${r.reason}=${r.count}`).join(',')}`,
+				codedRefusal(
+					'in_use',
+					'Something is still open or held at this location',
+					'active',
+					Object.fromEntries(reasons.map(({ reason, count }) => [reason, count])),
+				),
 			);
 	}
 
@@ -426,20 +450,22 @@ export class LocationsService {
 			? await this.company.getRegistration(normal.gstRegistrationId)
 			: null;
 		if (normal.gstRegistrationId && !registration)
-			throw new BadRequestException('location_problem:gst_registration_unknown');
+			throw new BadRequestException(
+				codedRefusal('gst_registration_unknown', 'That GST registration is not here', 'gstRegistrationId'),
+			);
 		const current = id ? await this.repo.get(id) : null;
 		// F4: a location that holds stock cannot stop being a warehouse. The pieces are read now, from the stock
 		// kept there, and only when the save would turn Warehouse off; with no stock port there is nothing to hold.
 		const stopsHolding = !!id && !!current?.warehouse && !normal.warehouse;
 		const stockUnits = stopsHolding && this.use ? (await this.use.usage(id, istDay(new Date()))).stockUnits : 0;
-		const problems = locationProblems(normal, {
+		const [problem] = locationProblems(normal, {
 			otherShortCodes: others,
 			registrationStateCode: registration?.stateCode ?? null,
 			wasWarehouse: current?.warehouse ?? false,
 			stockUnits,
 			savedHours: current?.hours,
 		});
-		if (problems.length) throw new BadRequestException(`location_problem:${problems[0]}`);
+		if (problem) throw new BadRequestException(codedRefusal(problem, 'This location can’t be saved like this'));
 		return normal;
 	}
 
@@ -455,14 +481,14 @@ export class LocationsService {
 			updatedAt: now,
 			updatedBy: by,
 		});
-		await this.repo.save(location, null).catch(codeTaken);
+		await this.repo.save(location, null).catch(lostTheRace);
 		await this.saved();
 		return location;
 	}
 
 	async update(id: string, write: LocationWrite, by: string | null): Promise<Location> {
 		const current = await this.repo.get(id);
-		if (!current) throw new NotFoundException('location_not_found');
+		if (!current) throw notHere();
 		const { expectedUpdatedAt, ...rest } = await this.check(write, id);
 		if (current.active && !rest.active) await this.mayStop(id);
 		await this.shiftsKept(id, current, rest);
@@ -474,7 +500,7 @@ export class LocationsService {
 	/** Never deleted once used: switched off or on (K2 rules); off only once nothing is open or held there (B8). */
 	async setActive(id: string, active: boolean, by: string | null): Promise<Location> {
 		const current = await this.repo.get(id);
-		if (!current) throw new NotFoundException('location_not_found');
+		if (!current) throw notHere();
 		if (current.active && !active) await this.mayStop(id);
 		const next = { ...current, active, updatedAt: new Date().toISOString(), updatedBy: by };
 		await this.keep(current, next, current.updatedAt);
@@ -491,7 +517,9 @@ export class LocationsService {
 	}
 
 	/** The header chip (L2, L3). */
-	async chip(principal: Pick<AuthenticatedPrincipal, 'userId'> | undefined): Promise<LocationChip> {
+	async chip(
+		principal: Pick<AuthenticatedPrincipal, 'userId'> | undefined,
+	): Promise<LocationChip & Required<Pick<LocationChip, 'lookOnly'>>> {
 		const scope = await this.scope(principal);
 		const user = principal ? await this.repo.adminUserLocations(principal.userId) : null;
 		const superAdmin = await this.isSuperAdmin(principal);
@@ -526,14 +554,16 @@ export class LocationsService {
 	}
 
 	async setChip(principal: AuthenticatedPrincipal | undefined, locationId: string | null): Promise<LocationChip> {
-		if (!principal) throw new ForbiddenException('location_switch_refused');
+		const notYours = () =>
+			new ForbiddenException(
+				codedRefusal('location_switch_refused', 'That location is not one of yours.', 'locationId'),
+			);
+		if (!principal) throw notYours();
 		const chip = await this.chip(principal);
 		// The pill only narrows what the screens show, so anyone may put it on "All my locations" (null) or on any
 		// location they may see, a Can only look one included. A location with no access is not theirs to pick.
-		if (locationId !== null && ![...chip.choices, ...(chip.lookOnly ?? [])].some((c) => c.id === locationId))
-			throw new ForbiddenException(
-				codedRefusal('location_switch_refused', 'That location is not one of yours.', 'locationId'),
-			);
+		if (locationId !== null && ![...chip.choices, ...chip.lookOnly].some((c) => c.id === locationId))
+			throw notYours();
 		// Only the pill's choice is written. Rewriting the whole record from the copy read above could put back
 		// locations an Administrator took away in between.
 		await this.repo.setChip(principal.userId, locationId, new Date().toISOString());

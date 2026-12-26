@@ -11,7 +11,8 @@ import { firstValueFrom, map } from 'rxjs';
 import { INVOICE_KEYS, INVOICE_PRINTS, type InvoicePrint, InvoicesGateway } from '@core/accounts/invoices.gateway';
 import { dateWords, wordsOfDay } from '@core/i18n/date-language';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
-import { apiProblem, openPdf, saveBlob, shortDate, StockQuantityPipe } from '@core/purchasing/purchasing-format';
+import { orderProblem } from '@core/orders/order-refusal';
+import { openPdf, saveBlob, shortDate, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
@@ -123,7 +124,7 @@ export class InvoiceViewPage {
 			if (save) saveBlob(`${invoice.number.replace(/\//g, '-')} ${copy}.pdf`, blob);
 			else openPdf(blob);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

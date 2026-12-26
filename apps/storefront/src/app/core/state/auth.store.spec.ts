@@ -138,6 +138,24 @@ describe('AuthStore requests', () => {
 		expect(store.error()).toBe('something_went_wrong_please_try_again');
 	});
 
+	it('says a code or an email cannot go now, when that is the API’s reason, and only then', async () => {
+		const { store, gateway } = setup();
+		const refusedAs = (code: string) =>
+			throwError(() => ({ error: { error: { code: 'bad_request', issues: [{ code }] } } }));
+		for (const [code, words] of [
+			['otp_not_sent', 'otp_not_sent'],
+			['email_not_sent', 'something_went_wrong_please_try_again'],
+		] as const) {
+			gateway.requestLoginOtp.mockReturnValue(refusedAs(code));
+			await expect(store.requestLoginOtp('a@b.co')).resolves.toBe(false);
+			expect(store.error()).toBe(words);
+		}
+		gateway.requestPasswordReset.mockReturnValue(refusedAs('email_not_sent'));
+		await expect(store.requestPasswordReset('a@b.co')).resolves.toBe(false);
+		expect(store.error()).toBe('email_not_sent');
+		expect(store.pending()).toBe(false);
+	});
+
 	it('requests a reset', async () => {
 		const { store } = setup();
 		await expect(store.requestPasswordReset('a@b.co')).resolves.toBe(true);

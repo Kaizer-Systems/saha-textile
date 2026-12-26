@@ -183,7 +183,7 @@ Never send stack traces, database documents, provider payloads, secrets, tokens,
 ### Read
 
 - Scope the query by visibility and owner in the query itself.
-- Enforce pagination limits and deterministic sorting.
+- Enforce pagination limits, and give a list one order to its end: rows that share a moment, a day or a name stand by their `_id`, or a row can be on two pages and its neighbour on none. A list that only grows has an index that holds that whole order (`{ createdAt: -1, _id: -1 }`), so no page is sorted in memory. `test/every-paged-list.unit.test.ts` in the Mongo adapter checks both for every method that skips rows.
 - Select only response-safe fields.
 - Treat cache keys and `Vary` dimensions as part of correctness.
 - Keep non-public records out of public search and cache layers.

@@ -4,7 +4,7 @@ wide: true
 description: Settings › Notification settings and Settings › Communications as one subject, covering the messages the shop sends, the template of each message on each channel, the three levels of switch, the plan limit, and what decides whether one message goes.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: notifications notification settings communications email sms whatsapp msg91 template dlt template id kill switch channel transactional marketing plan limit message outbox suppressed
 source_of_truth:
     - apps/admin/src/app/features/setting/notification-settings

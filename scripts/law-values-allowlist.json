@@ -224,13 +224,6 @@
 			"kind": "date",
 			"text": "from: '2026-04-01',",
 			"reason": "LAW-ADJACENT: the built-in payroll rule version dates (builder T: payroll rule versions)"
-		},
-		{
-			"path": "packages/core-domain/src/payroll/state-rules.ts",
-			"line": 212,
-			"kind": "limit",
-			"text": "export const PT_YEAR_CAP_PAISE = 2_500_00;",
-			"reason": "LAW: the most professional tax in a year (Constitution art. 276(2)); RS-LIMITS holds it as professional_tax_year_cap (payroll)"
 		}
 	]
 }

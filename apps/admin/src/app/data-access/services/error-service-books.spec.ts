@@ -31,6 +31,10 @@ describe('the error notice for a books refusal', () => {
 			'Set a bank account first.',
 		);
 		expect(service.getClientErrorMessage({ error: { code: 'x', message: 'Readable' } })).toBe('Readable');
+		// A sentence beside the code: the code is what is looked up, for the books and for a record that isn't there.
+		const beside = (code: string) => ({ error: { error: { issues: [{ code, message: 'In English' }] } } });
+		expect(service.getClientErrorMessage(beside('books_need_a_location'))).toBe('books_need_a_location');
+		expect(service.getClientErrorMessage(beside('voucher_not_found'))).toBe('location_problem_not_found');
 	});
 
 	it('puts the codes of the cash pages, the counter and a bill already in the books in words', () => {
@@ -107,6 +111,23 @@ describe('the error notice for a books refusal', () => {
 		const unread = { code: 'order_settings_unreadable', params: { setting: 'paymentLinkDays' } };
 		expect(service.getClientErrorMessage({ error: { error: { issues: [unread] } } })).toBe(
 			'পড়া যাচ্ছে না: paymentLinkDays',
+		);
+	});
+
+	it('puts a books code in words too when the answer comes without the request around it', () => {
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({
+			imports: [
+				TranslocoTestingModule.forRoot({
+					langs: { en: { books_need_a_location: 'Choose the location first.' } },
+					translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+					preloadLangs: true,
+				}),
+			],
+		});
+		const service = TestBed.inject(ErrorService);
+		expect(service.getClientErrorMessage({ code: 'validation_failed', message: 'books_need_a_location' })).toBe(
+			'Choose the location first.',
 		);
 	});
 

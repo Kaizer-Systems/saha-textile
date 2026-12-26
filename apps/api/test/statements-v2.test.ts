@@ -29,6 +29,9 @@ import { StatementFilesService } from '../src/reports/statement-files.service';
 import { StatementsController } from '../src/reports/statements.controller';
 import { yearStartMonthOf } from '../src/common/company-year';
 import { StatementsService } from '../src/reports/statements.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('report_problem_', 'import_problem_');
 
 /**
  * Statements brief v2 (owner, 7 Dec 2026): one company profit and loss for a period, a balance sheet with its checks,

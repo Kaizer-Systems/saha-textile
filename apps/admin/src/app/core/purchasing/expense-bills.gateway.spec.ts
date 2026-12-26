@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 
-import { EXPENSE_BILL_KEYS, ExpenseBillsGateway, expenseBillProblemKey } from './expense-bills.gateway';
+import { EXPENSE_BILL_KEYS, ExpenseBillsGateway } from './expense-bills.gateway';
 
 /** Purchases › Expense bills (brief 25 EB1): the routes, their keys, and refusals in words. */
 
@@ -103,29 +103,7 @@ describe('the expense bills gateway', () => {
 		http.verify();
 	});
 
-	it('words the bill’s own refusals, the books’ refusals as every posting screen does, and nothing else', () => {
-		for (const code of [
-			'expense_bill_not_found',
-			'expense_bill_not_draft',
-			'expense_bill_changed',
-			'expense_bill_cancelled',
-			'expense_bill_not_an_expense',
-			'expense_bill_no_gstin',
-			'expense_bill_composition_no_credit',
-			'use_self_invoice',
-			'supplier_unknown',
-			'location_unknown',
-		])
-			expect(expenseBillProblemKey(code)).toEqual({ key: `eb_problem_${code}`, params: {} });
-		expect(expenseBillProblemKey('voucher_problem:period_locked')).toEqual({
-			key: 'accounts_problem_period_locked',
-			params: {},
-		});
-		expect(expenseBillProblemKey('Network down')).toBeNull();
-		expect(expenseBillProblemKey('expense_bill_asset_disposed', { tag: 7 })).toEqual({
-			key: 'eb_problem_expense_bill_asset_disposed',
-			params: { tag: '7' },
-		});
+	it('keeps the reverse charge rules of each day and location apart', () => {
 		expect(EXPENSE_BILL_KEYS.reverseCharge('2026-11-25', 'loc_1')).toEqual([
 			'expense-bills',
 			'reverse-charge',

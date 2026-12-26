@@ -586,7 +586,7 @@ export class AdminOrdersService implements OnModuleInit {
 	) {}
 
 	/** What the status machine reads beside the order: its issued invoices, and whether tax invoices are on. */
-	private async machineFacts(orderId: string): Promise<MachineFacts> {
+	private async machineFacts(orderId: string): Promise<MachineFacts & Required<Pick<MachineFacts, 'invoiced'>>> {
 		const issued = ((await this.taxInvoices?.listForOrder(orderId)) ?? []).filter((i) => i.status === 'issued');
 		return {
 			invoiced: invoicedPieces(issued),
@@ -1014,7 +1014,7 @@ export class AdminOrdersService implements OnModuleInit {
 			// B7-RF3: refunds still owed (refused or unanswered); absent when there are none.
 			...(refundsDue.length ? { refundsDue } : {}),
 			// Picture 5: each line's rows (a line with pieces left out is two), from the one rule the buyer's page reads too.
-			lineTrail: lineTrail(order, facts.invoiced ?? new Map()),
+			lineTrail: lineTrail(order, facts.invoiced),
 			...(facts.taxInvoicesOn === false ? { taxInvoicesOff: true } : {}),
 			...(held && stillToSend(order, parcels) ? { disputeHold: held } : {}),
 			...(stillToSend(order, parcels) ? { shipAfter: shipAfterOf(order, now) } : {}),
@@ -1529,8 +1529,8 @@ export class AdminOrdersService implements OnModuleInit {
 	 * transaction: its lot is emptied, its sale leaves the books, a scheduled send is stopped, and the
 	 * order stops counting it, so its money goes back with the rest. A card someone has added or spent is kept: the
 	 * order stays worth that card and its money is not refunded. Each undo saves the order (the card's line), so the
-	 * cancel then saves over the revision the undos left; the caller's own revision is checked first, as a version
-	 * check for the whole step. Copied value: the order's `giftCards[].refundedAt` follows the card in this transaction.
+	 * cancel then saves over the revision the undos left; the cancel has checked the caller's own revision before this,
+	 * as a version check for the whole step. Copied value: the order's `giftCards[].refundedAt` follows the card in this transaction.
 	 */
 	private async undoGiftCards(
 		order: Order,
@@ -1542,10 +1542,6 @@ export class AdminOrdersService implements OnModuleInit {
 		const giftCards = this.giftCards;
 		const bought = (order.giftCards ?? []).filter((line) => line.cardId && !line.refundedAt);
 		if (!giftCards || !bought.length) return { revision };
-		if (order.revision !== revision)
-			throw new ConflictException(
-				codedRefusal('stale_revision', 'Someone else changed this order first', 'revision'),
-			);
 		let undone = 0;
 		for (const line of bought) {
 			const card = await giftCards.card(line.cardId as string, context);
@@ -2029,7 +2025,7 @@ export class AdminOrdersService implements OnModuleInit {
 							{ money: 'order', orderId: id },
 							{
 								// N7: the day it was received, as typed; core `PAPER_KINDS` says which day dates the paper.
-								date: input.receivedOn ?? now,
+								date: input.receivedOn,
 								locationId: order.shipsFromLocationId ?? place?.locationId ?? null,
 								holder: { kind: 'payment', id: paymentId },
 								by: actor.id,
@@ -2159,7 +2155,7 @@ export class AdminOrdersService implements OnModuleInit {
 					{ money: 'order', orderId: id },
 					{
 						// N7: the day it was received, as typed; core `PAPER_KINDS` says which day dates the paper.
-						date: input.receivedOn ?? now,
+						date: input.receivedOn,
 						locationId: order.shipsFromLocationId ?? payment.placeLocationId ?? null,
 						holder: { kind: 'payment', id: payment.id },
 						by: actor.id,
@@ -2876,7 +2872,7 @@ export class AdminOrdersService implements OnModuleInit {
 			const promo = (await within?.(context, shrunk)) ?? {};
 			// OS-09: with nothing more to invoice, an order on account holds no more of the business's credit.
 			const facts = await this.machineFacts(id);
-			if (!undecidedLines(shrunk, facts.invoiced ?? new Map()).length)
+			if (!undecidedLines(shrunk, facts.invoiced).length)
 				await this.accountHold?.letGo(shrunk, 'pieces_cancelled', actor.id, at, context);
 			const revision = within ? (await this.get(id)).revision : input.revision;
 			const settled = await this.settle({ ...shrunk, ...promo }, revision, actor, at, context, {

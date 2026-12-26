@@ -5,6 +5,9 @@ import { describe, expect, it } from 'vitest';
 import { PaypalRefundsController } from '../src/returns/paypal-refunds.controller';
 import { PaypalRefundsService } from '../src/returns/paypal-refunds.service';
 import { ReturnsModule } from '../src/returns/returns.module';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ret_problem_', 'rf_problem_');
 
 /** "Refunded in PayPal" (wallet brief W11, CA A2.5 (a)) with in-memory stores. */
 

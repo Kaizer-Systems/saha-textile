@@ -85,6 +85,19 @@ describe('Products › Drafts: the last cases', () => {
 		expect(row?.saved_by).toBe('');
 	});
 
+	it('writes who saved a colleague’s draft as words, never as markup, and only in Everyone’s', () => {
+		const { page } = make();
+		listData.set({ items: [draftRow({ updatedByName: 'Mou <b>&</b> Asha', mine: false })], total: 1, mine: 0 });
+		TestBed.tick();
+		expect(page.tableConfig().data[0]?.product).not.toContain('Asha');
+		page.setWho('everyone');
+		TestBed.tick();
+		expect(page.tableConfig().data[0]?.product).toContain(
+			'<small class="help-text d-block">Mou &#60;b&#62;&#38;&#60;/b&#62; Asha</small>',
+		);
+		listData.set(undefined);
+	});
+
 	it('does nothing for an action it does not know', () => {
 		const { page, router, drafts } = make();
 		page.onActionClicked({ actionToPerform: 'view', data: draftRow() } as never);

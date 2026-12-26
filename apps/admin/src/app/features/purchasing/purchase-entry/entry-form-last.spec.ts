@@ -204,7 +204,7 @@ function setup(options: Options = {}) {
 		),
 		itemsByVariant: vi.fn(() => of([item()])),
 		saveEntry: vi.fn((_id: string | null, _write: unknown) => of(entry({ id: 'pe_9' }))),
-		orders: vi.fn(() => of({ items: [] })),
+		orders: vi.fn(() => of({ items: [] as unknown[], total: 0 })),
 		...options.gateway,
 	};
 	const router = { navigate: vi.fn() };
@@ -332,14 +332,12 @@ describe('a purchase entry’s form: the last cases', () => {
 				supplier({ id: 'sup_2', legalName: 'Kanchi Looms' }),
 			],
 		};
-		h.orders = {
-			items: [
-				order(),
-				order({ id: 'po_draft', status: 'draft' }),
-				order({ id: 'po_part', status: 'part_received' }),
-				order({ id: 'po_mine', status: 'received' }),
-			],
-		};
+		h.orders = [
+			order(),
+			order({ id: 'po_draft', status: 'draft' }),
+			order({ id: 'po_part', status: 'part_received' }),
+			order({ id: 'po_mine', status: 'received' }),
+		];
 		h.settings = { priceChangeWarnPct: 15, marginFloorPct: 25, booksClosedUpTo: '2026-03-31' };
 		const { page, fixture } = setup();
 		fixture.detectChanges();
@@ -642,6 +640,12 @@ describe('a purchase entry’s form: the last cases', () => {
 		expect(orders().enabled).toBe(true);
 		await orders().queryFn();
 		expect(gateway.orders).toHaveBeenCalledWith({ supplierId: 'sup_1', filter: 'all', page: 1, pageSize: 100 });
+		// An open order older than the newest hundred is on a later page, which is read too.
+		gateway.orders
+			.mockReturnValueOnce(of({ items: [order({ id: 'po_new', status: 'received' })], total: 2 }))
+			.mockReturnValueOnce(of({ items: [order({ id: 'po_old' })], total: 2 }));
+		expect(await orders().queryFn()).toMatchObject([{ id: 'po_new' }, { id: 'po_old' }]);
+		expect(gateway.orders).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }));
 	});
 
 	it('groups each line’s warnings, keeps a server warning only until a change, and names every header problem', () => {
@@ -739,6 +743,27 @@ describe('a purchase entry’s form: the last cases', () => {
 			});
 			expect(notifier.showError).toHaveBeenCalledWith('HSN has 4, 6 or 8 digits');
 			expect(page.saving()).toBe(false);
+		});
+
+		it('a bill that stands as another kind of document is refused naming it, and is no duplicate entry', async () => {
+			const seen = {
+				status: 422,
+				error: {
+					issues: [
+						{
+							code: 'bill_seen',
+							message: 'bill_seen_before:paper:expenseBill:EXP/4',
+							path: ['billNumber'],
+						},
+					],
+				},
+			};
+			const { page, notifier } = setup({ gateway: { saveEntry: vi.fn(() => throwError(() => seen)) } });
+			ready(page);
+			expect(await page.save()).toBeNull();
+			const words = 'bill_seen_paper_expenseBill:{"number":"EXP/4"}';
+			expect(notifier.showError).toHaveBeenCalledWith(words);
+			expect([page.fieldErrors(), page.duplicate(), page.conflict()]).toEqual([{ bill_seen: words }, null, null]);
 		});
 
 		it('Check goods waits for lines, a fixed line, a typed total that matches; then saves first if needed', async () => {

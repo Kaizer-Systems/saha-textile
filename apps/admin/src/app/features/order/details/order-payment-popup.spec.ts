@@ -3,7 +3,7 @@ import '@angular/localize/init';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
-import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -18,13 +18,23 @@ import { OrderPaymentPopup } from './order-payment-popup';
 
 const order = { id: 'ord_1', revision: 4, totalINR: 4_680, openedAt: null, closedAt: null } as never;
 
-function setup(options: { prefill?: 'fails'; save?: unknown; methods?: unknown; store?: string } = {}) {
+function setup(
+	options: { prefill?: 'fails'; save?: unknown; bookOn?: boolean; methods?: unknown; store?: string } = {},
+) {
 	const modal = { close: vi.fn(), dismiss: vi.fn() };
 	const gateway = {
 		paymentPrefill: vi.fn(() =>
 			options.prefill === 'fails' ? throwError(() => new Error('down')) : of({ amountINR: 2_000 }),
 		),
-		recordPayment: vi.fn(() => (options.save ? throwError(() => options.save) : of({ id: 'ord_1', paid: true }))),
+		recordPayment: vi.fn((_id: string, body: { bookOn: string | null }) =>
+			options.save && !body.bookOn ? throwError(() => options.save) : of({ id: 'ord_1', paid: true }),
+		),
+	};
+	const modals = {
+		open: vi.fn((..._args: unknown[]) => ({
+			componentInstance: { start: vi.fn() },
+			result: options.bookOn ? Promise.resolve(true) : Promise.reject(new Error('dismissed')),
+		})),
 	};
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
@@ -33,6 +43,7 @@ function setup(options: { prefill?: 'fails'; save?: unknown; methods?: unknown; 
 			TranslocoTestingModule.forRoot({
 				langs: {
 					en: {
+						book_on_declined_period_locked: 'Its month is locked, so nothing was saved.',
 						books_no_bank_received_by_bank: 'Set a bank account in Where money lands, then save again.',
 						ord_problem_stale_revision: 'Someone else changed the order just now.',
 						ord_problem_payment_over_balance: 'Only {{due}} is left to take on this order.',
@@ -59,6 +70,7 @@ function setup(options: { prefill?: 'fails'; save?: unknown; methods?: unknown; 
 				},
 			},
 			{ provide: NgbActiveModal, useValue: modal },
+			{ provide: NgbModal, useValue: modals },
 			{ provide: OrdersGateway, useValue: gateway },
 			{
 				// Revision 11 (K3): the header chip on one store is where the payment is taken.
@@ -86,7 +98,7 @@ function setup(options: { prefill?: 'fails'; save?: unknown; methods?: unknown; 
 		],
 	});
 	const fixture = TestBed.createComponent(OrderPaymentPopup);
-	return { fixture, popup: fixture.componentInstance, modal, gateway };
+	return { fixture, popup: fixture.componentInstance, modal, modals, gateway };
 }
 
 describe('Record payment on an order', () => {
@@ -154,8 +166,9 @@ describe('Record payment on an order', () => {
 			collector: null,
 			collectedBy: null,
 			advance: false,
-			revision: 4,
+			// Its own day's month is open, so no other day to book it on.
 			bookOn: null,
+			revision: 4,
 		});
 		expect(modal.close).toHaveBeenCalledWith({ id: 'ord_1', paid: true });
 
@@ -227,6 +240,31 @@ describe('Record payment on an order', () => {
 		popup.advance.set(false);
 		popup.amount.set('1550');
 		expect([popup.overBalance(), popup.canSave()]).toEqual([false, true]);
+	});
+
+	it('offers the first open day when the payment’s own month is shut, and says so when it is declined (A-21)', async () => {
+		const locked = {
+			error: { issues: [{ code: 'voucher_problem:period_locked', params: { bookOn: '2026-12-01' } }] },
+		};
+		const accepted = setup({ save: locked, bookOn: true });
+		await accepted.popup.start(order);
+		accepted.popup.reference.set('UTR 1');
+		accepted.popup.receivedOn.set('2026-11-24');
+		await accepted.popup.save();
+		// The payment keeps its own day; only its entry in the books takes the open one.
+		expect(accepted.gateway.recordPayment.mock.calls.map(([, body]) => body)).toEqual([
+			expect.objectContaining({ receivedOn: '2026-11-24', bookOn: null }),
+			expect.objectContaining({ receivedOn: '2026-11-24', bookOn: '2026-12-01' }),
+		]);
+		expect(accepted.modal.close).toHaveBeenCalledWith({ id: 'ord_1', paid: true });
+		const declined = setup({ save: locked, bookOn: false });
+		await declined.popup.start(order);
+		declined.popup.reference.set('UTR 1');
+		declined.popup.receivedOn.set('2026-11-24');
+		await declined.popup.save();
+		expect(declined.gateway.recordPayment).toHaveBeenCalledTimes(1);
+		expect(declined.popup.error()).toBe('Its month is locked, so nothing was saved.');
+		expect([declined.modal.close.mock.calls.length, declined.popup.busy()]).toEqual([0, false]);
 	});
 });
 

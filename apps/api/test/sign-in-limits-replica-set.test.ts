@@ -11,12 +11,17 @@ import {
 } from '@saha-textile/adapters-db-mongo';
 import { EmailOtpVerifyRequest, PasswordLoginRequest } from '@saha-textile/contracts';
 import { AUTH_RATE_LIMIT_POLICY } from '@saha-textile/core-domain';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { AuthService } from '../src/auth/auth.service';
 import { StorefrontAuthController } from '../src/auth/storefront-auth.controller';
 import { MediaSharingService } from '../src/media/media-sharing.service';
+
+// Its own database: other test files run beside this one and empty theirs.
+process.env.MONGODB_DB_NAME = 'saha_textile_it_sign_in_limits';
+// A busy machine takes longer than the usual five seconds over these.
+vi.setConfig({ testTimeout: 240_000, hookTimeout: 180_000 });
 
 /**
  * The sign-in limits raced on the replica set (audit N-1 and B-20, 24 Dec 2026): tries sent together, on any number

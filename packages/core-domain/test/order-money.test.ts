@@ -6,6 +6,7 @@ import {
 	type MoneyNote,
 	type MoneyVoucher,
 	type OrderMoneyInput,
+	noteMoney,
 	noteRefundableINR,
 	orderMoney,
 	orderSummary,
@@ -553,5 +554,51 @@ describe('what a refund voucher may be asked to do', () => {
 		expect(statusAfterLookup('none')).toBeNull();
 		expect(statusAfterLookup('undecided')).toBe('waiting_for_gateway');
 		expect(statusAfterLookup('unknown')).toBe('waiting_for_gateway');
+	});
+});
+
+describe('a credit note as the rule reads it', () => {
+	const stored = (over: object) =>
+		noteMoney({ status: 'issued', kind: 'goods', reason: 'return', totalINR: 1_000, lines: [], ...over } as never);
+
+	it('with no refund yet has none, and gave nothing back', () => {
+		expect(stored({})).toMatchObject({ refund: null, gaveBackINR: 0, onAccountINR: 0 });
+		expect(stored({ roundOffINR: 0.4 }).exactINR).toBe(999.6);
+	});
+
+	it('"kept on the account" is settled for a business, and still due to a person, who has no account (F-17)', () => {
+		const note = { refund: { status: 'kept' } };
+		expect(noteMoney({ status: 'issued', lines: [], totalINR: 1_000, ...note } as never).refund).toBe('kept');
+		const person = noteMoney({ status: 'issued', lines: [], totalINR: 1_000, ...note } as never, false);
+		expect(person).toMatchObject({ refund: 'due', gaveBackINR: 0, onAccountINR: 0 });
+		// Kept by a way that is named went somewhere: it stays settled for a person too.
+		const named = noteMoney(
+			{ status: 'issued', lines: [], totalINR: 1_000, refund: { status: 'kept', method: 'wallet' } } as never,
+			false,
+		);
+		expect(named.refund).toBe('kept');
+	});
+
+	it('says apart what went back and what was kept on the account', () => {
+		const gaveBack = [
+			{ way: 'account', amountINR: 300 },
+			{ way: 'cash', amountINR: 200 },
+		];
+		expect(stored({ refund: { status: 'due', gaveBack } })).toMatchObject({ gaveBackINR: 200, onAccountINR: 300 });
+	});
+});
+
+describe('the summary kept on an order', () => {
+	it('names left-out pieces, held money and what was used on another order, only when there is some', () => {
+		const money = orderMoney(base({ lines: [line(3_000, 3, 1)], payments: [paid('p1', 3_000)], heldUsedINR: 400 }));
+		expect(orderSummary(money, false)).toMatchObject({ leftOutINR: 1_000, usedElsewhereINR: 400, heldINR: 600 });
+		const plain = orderSummary(orderMoney(base({ lines: [line(3_000)], payments: [paid('p1', 3_000)] })), false);
+		for (const key of ['leftOutINR', 'usedElsewhereINR', 'heldINR']) expect(plain).not.toHaveProperty(key);
+	});
+
+	it('rounds a whole-rupee order whose note for cancelled pieces kept no exact figure on its total', () => {
+		const cancelled = note(500, null, { piecesCancelled: true });
+		const money = orderMoney(base({ wholeRupees: true, lines: [line(1_000)], creditNotes: [cancelled] }));
+		expect([money.totalINR, money.worthINR]).toEqual([1_000, 1_000]);
 	});
 });

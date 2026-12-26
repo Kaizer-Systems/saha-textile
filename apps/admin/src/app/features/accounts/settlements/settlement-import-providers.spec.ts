@@ -128,4 +128,11 @@ describe('the payout’s provider, picked from Payment methods', () => {
 		expect((fixture.nativeElement as HTMLElement).querySelector('#stl_store')).not.toBeNull();
 		expect(page.machinesOf([{ instrumentId: 'pm_plutus1' }])).toBe('');
 	});
+
+	it('starts at the provider’s own bank for a gateway Settings › Payment method has no bank for yet', async () => {
+		const cashfree = { ...PINE, id: 'pm_cashfree', path: ['Cashfree'], gateway: 'cashfree', machines: [] };
+		const { fixture, page } = mount({ gateway: [cashfree as never] });
+		await settle(fixture);
+		expect([page.methodRowId(), page.gatewayBank(), page.defaultBank()]).toEqual(['pm_cashfree', '', 'bank_hdfc']);
+	});
 });

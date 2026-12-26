@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	belowSince,
+	cashBuyerOf,
 	cashInShare,
 	cashReceiptProblem,
 	cashTakenOut,
 	firstCashShort,
+	freeInBox,
 	type CashBuyer,
 	type CashDay,
 	type CashReceived,
@@ -308,5 +310,35 @@ describe('cash that would be less than nothing', () => {
 		expect(belowSince(days(rows), floor * 100)).toEqual(
 			expected && { since: `2026-12-${expected[0]}`, shortPaise: expected[1] * 100 },
 		);
+	});
+});
+
+describe('a box, and an order’s buyer', () => {
+	it('can still give what should be in it less the deposits and moves already asked for', () => {
+		expect(freeInBox(50_000, [{ amountPaise: 20_000 }, { amountPaise: 5_000 }])).toBe(25_000);
+		expect(freeInBox(50_000, [])).toBe(50_000);
+	});
+
+	it('lists every box cash was taken out of, in one order', () => {
+		const less = (box: string, other: string) => ({
+			date: '2026-12-10',
+			lines: [
+				{ ledgerId: box, debitPaise: 0, creditPaise: 500 },
+				{ ledgerId: other, debitPaise: 500, creditPaise: 0 },
+			],
+		});
+		const out = cashTakenOut([less('till', 'expense'), less('cash', 'expense')], new Set(['till', 'cash']));
+		expect(out.map(([ledgerId]) => ledgerId)).toEqual(['cash', 'till']);
+	});
+
+	it('knows the buyer by the customer, else by the account that ordered, else by nothing', () => {
+		const mobile = { countryCallingCode: '91', number: '9000000000' };
+		expect(cashBuyerOf({ userId: 'usr_1', buyer: { customerId: 'cus_1', mobile } })).toEqual(
+			buyer({ customerId: 'cus_1', mobile }),
+		);
+		expect(cashBuyerOf({ userId: 'usr_1', buyer: { businessId: 'biz_1', gstin: '19AAAAA0000A1Z5' } })).toEqual(
+			buyer({ customerId: 'usr_1', businessId: 'biz_1', gstin: '19AAAAA0000A1Z5' }),
+		);
+		expect(cashBuyerOf({})).toEqual(buyer());
 	});
 });

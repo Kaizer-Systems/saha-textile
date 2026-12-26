@@ -132,6 +132,7 @@ describe('recording it', () => {
 	function opening(
 		drafts: { month: string; status: string; setOff?: object }[] = [],
 		over: Partial<GstRegistration> = {},
+		options: { person?: () => Promise<unknown>; saveFails?: Error; books?: object | null; unknown?: boolean } = {},
 	) {
 		let kept = {
 			...WB,
@@ -142,9 +143,10 @@ describe('recording it', () => {
 		const append = vi.fn(async () => undefined);
 		const service = new GstOpeningService(
 			{
-				getRegistration: async () => kept,
+				getRegistration: async () => (options.unknown ? null : kept),
 				// As the database keeps it: only over the copy the writer read.
 				saveRegistration: async (next: GstRegistration, expected: string | null) => {
+					if (options.saveFails) throw options.saveFails;
 					if (kept.updatedAt !== expected)
 						throw new StaleVersionError('gst_registration', kept.id, {
 							version: 0,
@@ -157,8 +159,11 @@ describe('recording it', () => {
 			{
 				listForRegistration: async () => drafts.map((d) => ({ setOff: null, ...d, returnType: 'GSTR-3B' })),
 			} as never,
-			{ forMonth: async () => ({ credit: EVE, on: '2025-03-31' }) } as never,
-			{ findById: async () => ({ displayName: 'Asha' }) } as never,
+			{
+				forMonth: async (_id: string, month: string) =>
+					options.books === null || month !== '2025-04' ? undefined : { credit: EVE, on: '2025-03-31' },
+			} as never,
+			{ findById: options.person ?? (async () => ({ displayName: 'Asha' })) } as never,
 			{ append } as never,
 			{ list: async () => [{ gstRegistrationId: 'reg_wb', returnType: 'GSTR-3B', month: '2025-04' }] } as never,
 		);
@@ -179,6 +184,37 @@ describe('recording it', () => {
 		expect(view.record).toEqual(record);
 		expect(kept().openingCredit).toEqual(record);
 		expect(append).toHaveBeenCalledOnce();
+	});
+
+	it('names who recorded it by what is known of them, and nobody without a session', async () => {
+		const named = async (person: () => Promise<unknown>, who: unknown = by) =>
+			(await opening([], {}, { person }).service.record(write, who as never, new Date(record.at))).record;
+		expect((await named(async () => ({ displayName: '', email: 'asha@example.com' })))?.byName).toBe(
+			'asha@example.com',
+		);
+		expect((await named(async () => ({ username: 'asha' })))?.byName).toBe('asha');
+		expect((await named(async () => null))?.byName).toBe('adm_acc');
+		// The person's own record can't be read: the figures are kept all the same.
+		expect((await named(() => Promise.reject(new Error('away'))))?.byName).toBe('adm_acc');
+		expect(await named(async () => null, null)).toMatchObject({ by: null, byName: '' });
+	});
+
+	it('shows a quarter’s books in the month they start, nothing beside a later month, and refuses a GSTIN it doesn’t know', async () => {
+		const quarterly = { terms: [{ from: '2025-04-01', kind: 'regular', scheme: 'qrmp' }] } as never;
+		expect(
+			await opening([], quarterly).service.view({ gstRegistrationId: 'reg_wb', month: '2025-06' }),
+		).toMatchObject({ books: EVE, booksOn: '2025-03-31' });
+		expect(
+			await opening([], {}, { books: null }).service.view({ gstRegistrationId: 'reg_wb', month: '2025-04' }),
+		).toMatchObject({ books: null, booksOn: null });
+		await expect(
+			opening([], {}, { unknown: true }).service.view({ gstRegistrationId: 'reg_gone', month: '2025-04' }),
+		).rejects.toMatchObject({ response: { message: 'gst_registration_unknown' } });
+	});
+
+	it('passes any other failure to save on', async () => {
+		const down = new Error('the database is away');
+		await expect(opening([], {}, { saveFails: down }).service.record(write, by)).rejects.toBe(down);
 	});
 
 	it('two people recording at the same moment leave one record; once a 3B is approved it can’t change', async () => {

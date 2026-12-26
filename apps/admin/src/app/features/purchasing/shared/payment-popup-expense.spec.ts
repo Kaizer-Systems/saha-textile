@@ -8,12 +8,17 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { refusedStep } from '@core/accounts/refused-screen.testing';
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 
 import { PayByLawNotice } from './pay-by-law';
 import { PaymentPopup, type PayableBill } from './payment-popup';
+
+/** The words the admin ships for a refusal; every other key comes back as itself. */
+const REFUSED = shippedWords('en', /^(eb|pur|accounts)_problem_|^bill_seen_/);
 
 /** Record a payment from the supplier page against an expense bill (brief 25 EB2), beside purchase entries. */
 
@@ -76,7 +81,7 @@ function setup(
 		imports: [
 			PaymentPopup,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: REFUSED },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -199,17 +204,17 @@ describe('paying an expense bill from the payment pop-up (EB2)', () => {
 		await redraw();
 		await popup.save();
 		await redraw();
-		expect(popup.error()).toBe('eb_problem_payment_choose_bank_ledger');
-		expect(fixture.nativeElement.textContent).toContain('eb_problem_payment_choose_bank_ledger');
+		expect(popup.error()).toBe(REFUSED['eb_problem_payment_choose_bank_ledger']);
+		expect(fixture.nativeElement.textContent).toContain(REFUSED['eb_problem_payment_choose_bank_ledger']);
 		await popup.save();
 		expect(popup.error()).toBe('Supplier on hold');
 		expect([close.mock.calls.length, popup.saving()]).toEqual([0, false]);
 	});
 
-	it('pays a purchase entry from the only bank, with its proof, and shows its refusal as it came, even a known code', async () => {
+	it('pays a purchase entry from the only bank, with its proof, and says its refusal with what is left', async () => {
 		const payEntry = vi
 			.fn()
-			.mockReturnValueOnce(throwError(() => refusal('overpayment')))
+			.mockReturnValueOnce(throwError(() => refusedStep('overpayment', { leftINR: 4_200 })))
 			.mockReturnValueOnce(of({ entry: { id: 'pe_1' }, voucher: { number: 'PV/26-27/000013' } }));
 		const { popup, close, payPurchaseEntry, redraw } = setup({
 			payEntry,
@@ -219,7 +224,7 @@ describe('paying an expense bill from the payment pop-up (EB2)', () => {
 		await redraw();
 		popup.proof.set({ assetId: 'asset_9', name: 'neft.png' } as never);
 		await popup.save();
-		expect(popup.error()).toBe('overpayment');
+		expect(popup.error()).toBe('Only ₹4,200 is left to pay on this bill.');
 		await popup.save();
 		expect(payPurchaseEntry).toHaveBeenLastCalledWith('pe_1', expect.objectContaining({ proofAssetId: 'asset_9' }));
 		expect(close).toHaveBeenCalledWith({ id: 'pe_1' });

@@ -8,6 +8,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { catchError, firstValueFrom, of } from 'rxjs';
 
+import { everyRow } from '@core/lists/every-row';
 import {
 	PILLS,
 	RupeesPipe,
@@ -28,7 +29,6 @@ import { quantityText } from '@features/purchasing/shared/purchasing-labels';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { PluralPipe } from '@shared/pipes/language.pipes';
-import { everyRow } from '@shared/ui/export-menu/every-row';
 import { ExportMenu, type CsvWriter, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { Table } from '@shared/ui/table/table';
 

@@ -40,6 +40,11 @@ body.dark-only {
 		color: #e6e8eb;
 	}
 
+	// A link in a page's heading (the way back to Bundles on a set's page) kept the title row's near-black link colour.
+	.title-header h5 a:not(.btn) {
+		color: var(--admin-ink-2);
+	}
+
 	// List rows inside popups (Settings › Languages' to-do list, the add popup): the theme darkens
 	// list rows only inside the page body, so in a popup they stayed white under light-on-dark links.
 	.modal .list-group-item {

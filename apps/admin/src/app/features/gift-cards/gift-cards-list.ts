@@ -9,10 +9,10 @@ import { firstValueFrom } from 'rxjs';
 
 import { statusClass, statusKey, tableAmount } from '@core/gift-cards/gift-card-words';
 import { GIFT_CARD_KEYS, GiftCardsGateway, injectGiftCardList } from '@core/gift-cards/gift-cards.gateway';
+import { everyRow } from '@core/lists/every-row';
 import { rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
-import { everyRow } from '@shared/ui/export-menu/every-row';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { Pagination } from '@shared/ui/pagination/pagination';
 

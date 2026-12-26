@@ -28,25 +28,26 @@ The repository's own tools live in `scripts/`, and the scripts a server runs liv
 
 Each fails `pnpm lint` when its rule is broken. [Commands](./commands.md#repository-guards) says what each rejects.
 
-| File                                    | Command                                                                                                 |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `scripts/check-nitro-handlers.mjs`      | `pnpm check:nitro-handlers`                                                                             |
-| `scripts/check-naming.sh`               | `pnpm check:naming`                                                                                     |
-| `scripts/check-account-naming.mjs`      | `pnpm check:account-naming`                                                                             |
-| `scripts/check-browser-auth.mjs`        | `pnpm check:browser-auth`                                                                               |
-| `scripts/check-i18n-parity.mjs`         | `pnpm check:i18n-parity`                                                                                |
-| `scripts/check-route-contracts.mjs`     | `pnpm check:route-contracts`                                                                            |
-| `scripts/check-route-authorization.mjs` | `pnpm check:route-authorization`                                                                        |
-| `scripts/portal/route-inventory.mjs`    | `pnpm check:route-inventory`, `pnpm docs:routes`                                                        |
-| `scripts/check-permission-registry.mjs` | `pnpm check:permission-registry`                                                                        |
-| `scripts/check-icon-titles.mjs`         | `pnpm check:icon-titles`                                                                                |
-| `scripts/check-law-values.mjs`          | `pnpm check:law-values`, with its allowlist `scripts/law-values-allowlist.json`                         |
-| `scripts/check-single-copy.mjs`         | `pnpm check:single-copy`, `pnpm report:single-copy`, with `scripts/single-copy-allowlist.json`          |
-| `scripts/check-query-fields.mjs`        | `pnpm check:query-fields`, with its allowlist `scripts/query-fields-allowlist.json`                     |
-| `scripts/check-refusal-words.mjs`       | `pnpm check:refusal-words`; with `--list`, every refusal read and its word key                          |
-| `scripts/check-date-boxes.mjs`          | `pnpm check:date-boxes`, with `scripts/date-boxes-allowlist.json`; `--list`, every box found            |
-| `scripts/check-day-rules.mjs`           | `pnpm check:day-rules`, with its register `scripts/day-rules.json`; `--list`, every route with its days |
-| `scripts/check-infisical-names.mjs`     | `pnpm check:infisical-names`                                                                            |
+| File                                    | Command                                                                                                                   |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `scripts/check-nitro-handlers.mjs`      | `pnpm check:nitro-handlers`                                                                                               |
+| `scripts/check-naming.sh`               | `pnpm check:naming`                                                                                                       |
+| `scripts/check-account-naming.mjs`      | `pnpm check:account-naming`                                                                                               |
+| `scripts/check-browser-auth.mjs`        | `pnpm check:browser-auth`                                                                                                 |
+| `scripts/check-i18n-parity.mjs`         | `pnpm check:i18n-parity`                                                                                                  |
+| `scripts/check-route-contracts.mjs`     | `pnpm check:route-contracts`                                                                                              |
+| `scripts/check-route-authorization.mjs` | `pnpm check:route-authorization`                                                                                          |
+| `scripts/portal/route-inventory.mjs`    | `pnpm check:route-inventory`, `pnpm docs:routes`                                                                          |
+| `scripts/check-permission-registry.mjs` | `pnpm check:permission-registry`                                                                                          |
+| `scripts/check-icon-titles.mjs`         | `pnpm check:icon-titles`                                                                                                  |
+| `scripts/check-law-values.mjs`          | `pnpm check:law-values`, with its allowlist `scripts/law-values-allowlist.json`                                           |
+| `scripts/check-single-copy.mjs`         | `pnpm check:single-copy`, `pnpm report:single-copy`, with `scripts/single-copy-allowlist.json`                            |
+| `scripts/check-query-fields.mjs`        | `pnpm check:query-fields`, with its allowlist `scripts/query-fields-allowlist.json`                                       |
+| `scripts/check-refusal-words.mjs`       | `pnpm check:refusal-words`; with `--list`, every refusal read and its word key                                            |
+| `scripts/check-date-boxes.mjs`          | `pnpm check:date-boxes`, with `scripts/date-boxes-allowlist.json`; `--list`, every box found                              |
+| `scripts/check-day-rules.mjs`           | `pnpm check:day-rules`, with its register `scripts/day-rules.json`; `--list`, every route with its days                   |
+| `scripts/check-days.mjs`                | `pnpm check:days`, with `scripts/days-allowlist.json`; `--list`, every place found; `--prune`, entries that match nothing |
+| `scripts/check-infisical-names.mjs`     | `pnpm check:infisical-names`                                                                                              |
 
 `scripts/api-controllers.mjs` is the one reader of the API's routes. The route contract check, the route authorization check, the day rules check and the route inventory all find controllers through it: any class under `@Controller` in `apps/api/src`, whatever its file is called.
 

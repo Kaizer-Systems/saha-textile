@@ -257,13 +257,13 @@ export class RefundVouchersService {
 
 	private async order(id: string): Promise<Order> {
 		const order = await this.orders.findById(id);
-		if (!order) throw new NotFoundException('order_not_found');
+		if (!order) throw new NotFoundException(accountsRefusal('order_not_found'));
 		return order;
 	}
 
 	async get(id: string): Promise<RefundVoucher> {
 		const voucher = await this.vouchers.get(id);
-		if (!voucher) throw new NotFoundException('refund_voucher_not_found');
+		if (!voucher) throw new NotFoundException(accountsRefusal('refund_voucher_not_found'));
 		return voucher;
 	}
 
@@ -422,9 +422,10 @@ export class RefundVouchersService {
 		money: OrderMoney;
 		payments: readonly OrderPayment[];
 	}): { payment: OrderPayment; leftPaise: number }[] {
-		return refundablePayments(worked.payments).flatMap((payment) => {
-			const leftPaise = toPaise(worked.money.payments.find((row) => row.id === payment.id)?.leftINR ?? 0);
-			return leftPaise > 0 ? [{ payment, leftPaise }] : [];
+		const refundable = refundablePayments(worked.payments);
+		return worked.money.payments.flatMap((row) => {
+			const payment = refundable.find((one) => one.id === row.id);
+			return payment && row.leftINR > 0 ? [{ payment, leftPaise: toPaise(row.leftINR) }] : [];
 		});
 	}
 
@@ -670,7 +671,7 @@ export class RefundVouchersService {
 
 	private async payment(id: string): Promise<OrderPayment> {
 		const payment = await this.payments.findById(id);
-		if (!payment) throw new NotFoundException('payment_not_found');
+		if (!payment) throw new NotFoundException(accountsRefusal('payment_not_found'));
 		return payment;
 	}
 

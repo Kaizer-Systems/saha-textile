@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 
@@ -29,7 +28,6 @@ interface PageRow {
 	templateUrl: './page.html',
 	styleUrls: ['./page.scss'],
 	imports: [PageWrapper, Table, TranslocoModule],
-	providers: [DatePipe],
 })
 export class Page {
 	private readonly router = inject(Router);

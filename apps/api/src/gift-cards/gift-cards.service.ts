@@ -96,6 +96,7 @@ import {
 	ORDER_PAYMENT_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { accountsRefusal } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
@@ -916,7 +917,7 @@ export class GiftCardsService {
 
 	/**
 	 * B7-ED5: a refund reversed takes its new lots back off the cards while they are whole, in the undo's own
-	 * transaction: each lot emptied (refused, `gift_card_spent`, when any of it went meanwhile), its card refreshed, a
+	 * transaction: each lot emptied (refused, `credit_note_refund_undo_refused:gift_card_spent`, when any of it went meanwhile), its card refreshed, a
 	 * `refund_undone` entry once per key, and the draws it came back to lowered again (latest expiry first, as they
 	 * rose). The caller reverses the refund's entry and saves the payments returned here.
 	 */
@@ -945,10 +946,7 @@ export class GiftCardsService {
 			if (await this.cards.findEntryByKey(key, context)) continue;
 			const row = await this.wholeRefundLot(input.document, lot, context);
 			if (!row || !(await this.cards.takeFromLot(row.id, paise(row.amountINR), context)))
-				throw new ConflictException({
-					code: 'gift_card_spent',
-					message: 'credit_note_refund_undo_refused:gift_card_spent',
-				});
+				throw new ConflictException(accountsRefusal('credit_note_refund_undo_refused:gift_card_spent'));
 			const card = (await this.cards.getCard(lot.cardId, context)) as GiftCard;
 			const holder = card.heldBy?.customerId ?? null;
 			const saved = await this.refresh(card.id, today, context);
@@ -1223,7 +1221,7 @@ export class GiftCardsService {
 	/**
 	 * B7-ED5 for B10-PROMO (the approved rule "Gift card: only while the new lot is unspent"): a credit note's refund
 	 * undone takes its promotional lots back off the cards while whole, in the undo's own transaction: each lot emptied
-	 * (refused, `gift_card_spent`, when any of it went meanwhile), its card refreshed, a promotional `refund_undone` entry
+	 * (refused, `credit_note_refund_undo_refused:gift_card_spent`, when any of it went meanwhile), its card refreshed, a promotional `refund_undone` entry
 	 * once per key. Returns the order's draws with what came back lowered again by every part (an ended one too, so the
 	 * next refund works it out afresh); the caller marks the parts undone on the order in this same transaction.
 	 */
@@ -1244,10 +1242,7 @@ export class GiftCardsService {
 			const key = `${input.key}:${back.lotId}`;
 			if (await this.cards.findEntryByKey(key, context)) continue;
 			if (!(await this.cards.takeFromLot(back.lotId, paise(back.amountINR), context)))
-				throw new ConflictException({
-					code: 'gift_card_spent',
-					message: 'credit_note_refund_undo_refused:gift_card_spent',
-				});
+				throw new ConflictException(accountsRefusal('credit_note_refund_undo_refused:gift_card_spent'));
 			const card = await this.refresh(back.cardId, today, context);
 			const holder = card.heldBy?.customerId ?? null;
 			await this.entry(
@@ -1728,7 +1723,7 @@ export class GiftCardsService {
 		do {
 			const placed: Order[] = (await this.orders.listGiftCardOrdersPlaced?.(ORDER_PAGE, after)) ?? [];
 			for (const order of placed) if (await this.ended(order, now)) await this.closeOrder(order.id, now);
-			after = placed.length === ORDER_PAGE ? (placed.at(-1)?.id ?? null) : null;
+			after = placed.length === ORDER_PAGE ? (placed.at(-1) as Order).id : null;
 		} while (after);
 	}
 
@@ -1786,7 +1781,7 @@ export class GiftCardsService {
 			do {
 				const lots: GiftCardLot[] = await this.cards.remindable(round, today, REMIND_PAGE, after);
 				for (const lot of lots) if (await this.remindOne(lot, today)) count += 1;
-				after = lots.length === REMIND_PAGE ? (lots.at(-1) ?? null) : null;
+				after = lots.length === REMIND_PAGE ? (lots.at(-1) as GiftCardLot) : null;
 			} while (after);
 		}
 		return count;

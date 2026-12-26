@@ -5,8 +5,9 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { SETUP_PAGES, pageProblem } from '@core/accounts/page-refusals';
 import { COUPONS_KEY, CouponsGateway, injectCouponListQuery } from '@core/coupons/coupons.gateway';
-import { apiProblem, escapeHtml, nameLines, rupees, shortDate } from '@core/purchasing/purchasing-format';
+import { escapeHtml, nameLines, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { tablePage } from '@core/purchasing/purchasing.gateway';
 import { Params } from '@data-access/interfaces/core.interface';
 import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
@@ -222,7 +223,7 @@ export class CouponList {
 				this.transloco.translate(Number(row.status) === 1 ? 'cpn_switched_on' : 'cpn_switched_off'),
 			);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(pageProblem(error, this.transloco, SETUP_PAGES));
 		}
 		await this.refresh();
 	}
@@ -245,7 +246,7 @@ export class CouponList {
 				);
 			}
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(pageProblem(error, this.transloco, SETUP_PAGES));
 		}
 		await this.refresh();
 	}

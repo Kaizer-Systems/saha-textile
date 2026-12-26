@@ -5,6 +5,9 @@ import { PERMISSIONS_KEY, type AuthenticatedPrincipal } from '../src/auth/sessio
 import { ExpenseBillsController } from '../src/expense-bills/expense-bills';
 
 import type { ExpenseBill } from '@saha-textile/contracts';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('eb_problem_', 'pur_problem_', 'undo_problem_');
 
 /** A bill with only what the list decides by; the rest of its shape travels through untouched. */
 const bill = (id: string, over: Partial<ExpenseBill> = {}) =>

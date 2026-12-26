@@ -77,6 +77,7 @@ import { BillRegister } from '../purchasing/bill-register';
 
 import { ExpenseBillsService } from './expense-bills';
 import { EveryPlaceOnly } from '../locations/place.decorator';
+import { everyPage } from '../common/every-page';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const paise = (inr: number) => Math.round(inr * 100);
@@ -263,19 +264,9 @@ export class FeeInvoicesService {
 		const bank = bankOfFeeInvoice(methodRowId);
 		if (bank) return bankBooked(await this.inputTax.bankCharges(bank, from, to));
 		const { rows, row } = await this.row(methodRowId);
-		const payouts: Settlement[] = [];
-		for (let page = 1; page <= 50; page++) {
-			const found = await this.store.list({
-				kind: PAYOUT_KIND[row.kind] as SettlementKind,
-				from,
-				to,
-				page,
-				pageSize: 100,
-				show: 'all',
-			});
-			payouts.push(...found.items);
-			if (page * 100 >= found.total) break;
-		}
+		const payouts = await everyPage((page) =>
+			this.store.list({ kind: PAYOUT_KIND[row.kind] as SettlementKind, from, to, show: 'all', ...page }),
+		);
 		const kept = bookedFrom(payouts, rows, row);
 		if (!row.gateway) return kept;
 		const fees = await this.inputTax.gatewayFees(row.gateway, from, to);
@@ -349,7 +340,8 @@ export class FeeInvoicesService {
 		await this.ratedToBePaid(invoice);
 		await this.register.refuseIfSeen(await this.paperKeys(invoice), null);
 		await this.store.insertFeeInvoice(invoice).catch((error: Error) => {
-			throw new ConflictException(accountsRefusal(error.message));
+			if (error.message !== 'fee_invoice_month_taken') throw error;
+			throw new ConflictException(accountsRefusal('fee_invoice_month_taken'));
 		});
 		await this.log.append(
 			invoice.createdBy,

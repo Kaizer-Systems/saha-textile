@@ -176,7 +176,11 @@ describe('a screen’s CSV code read as an export', () => {
 	});
 });
 
-function mount(source: () => ExportSource | null | Promise<ExportSource | null>, inputs: Record<string, unknown> = {}) {
+function mount(
+	source: () => ExportSource | null | Promise<ExportSource | null>,
+	inputs: Record<string, unknown> = {},
+	lang: 'en' | 'bn' = 'en',
+) {
 	TestBed.resetTestingModule();
 	vi.mocked(saveBlob).mockClear();
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
@@ -184,8 +188,10 @@ function mount(source: () => ExportSource | null | Promise<ExportSource | null>,
 		imports: [
 			ExportMenu,
 			TranslocoTestingModule.forRoot({
-				langs: { en: shippedWords('en', /^export_problem_|^export_span|^import_problem_export_too_large$/) },
-				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+				langs: {
+					[lang]: shippedWords(lang, /^export_problem_|^export_span|^import_problem_export_too_large$/),
+				},
+				translocoConfig: { availableLangs: [lang], defaultLang: lang },
 				preloadLangs: true,
 			}),
 		],
@@ -287,29 +293,39 @@ describe('the Export menu', () => {
 		await refused;
 		expect(notifier.showError).toHaveBeenLastCalledWith("The export didn't go through. Try again.");
 		const thrown = mount(() => {
-			// The API's own check of the rows answers with a sentence, never a code.
-			throw { error: { issues: [{ code: 'rows', message: 'Too big: expected array to have <=20000 items' }] } };
+			throw { status: 0 };
 		});
 		await thrown.menu.run('csv');
 		expect(thrown.notifier.showError).toHaveBeenLastCalledWith("The export didn't go through. Try again.");
 		expect(thrown.menu.busy()).toBe(false);
 	});
 
-	it('says a list is too long for one file: over the rows one takes, or a request over the server’s size', async () => {
-		const tooLong = 'Too many entries for one file; choose a shorter period.';
-		const rows = Array.from({ length: EXPORT_ROWS_MAX + 1 }, () => ['Cash']);
-		const long = mount(() => ({ ...SOURCE, header: ['Ledger'], rows }));
-		await long.menu.run('csv');
-		long.http.expectNone(exportsUrl);
-		expect(long.notifier.showError).toHaveBeenLastCalledWith(tooLong);
-		const { menu, http, notifier } = mount(() => SOURCE);
-		const refused = menu.run('xlsx');
-		await new Promise((resolve) => setTimeout(resolve, 0));
-		http.expectOne(exportsUrl).flush(new Blob(), { status: 413, statusText: 'Payload Too Large' });
-		await refused;
-		expect(notifier.showError).toHaveBeenLastCalledWith(tooLong);
-		expect(vi.mocked(saveBlob)).not.toHaveBeenCalled();
-	});
+	it.each([
+		['en', 'Too many entries for one file; choose a shorter period.'],
+		['bn', 'একটি ফাইলের জন্য বেশি এন্ট্রি; ছোট সময়কাল বাছুন।'],
+	] as const)(
+		'says a list is too long for one file: over the rows one takes, or refused by the server for its size, in %s',
+		async (lang, tooLong) => {
+			const rows = Array.from({ length: EXPORT_ROWS_MAX + 1 }, () => ['Cash']);
+			const long = mount(() => ({ ...SOURCE, header: ['Ledger'], rows }), {}, lang);
+			await long.menu.run('csv');
+			long.http.expectNone(exportsUrl);
+			expect(long.notifier.showError).toHaveBeenLastCalledWith(tooLong);
+			// A request over the server's size names no reason; the API's own count of the rows names this one.
+			for (const [status, body] of [
+				[413, {}],
+				[400, { error: { issues: [{ path: 'rows', message: 'export_too_large' }] } }],
+			] as const) {
+				const { menu, http, notifier } = mount(() => SOURCE, {}, lang);
+				const refused = menu.run('xlsx');
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				http.expectOne(exportsUrl).error(body as never, { status, statusText: 'Refused' });
+				await refused;
+				expect(notifier.showError).toHaveBeenLastCalledWith(tooLong);
+				expect(vi.mocked(saveBlob)).not.toHaveBeenCalled();
+			}
+		},
+	);
 
 	it.each([
 		[

@@ -45,6 +45,7 @@ import {
 	ROLE_REPOSITORY,
 	SITE_SETTINGS_REPOSITORY,
 } from '../infra/tokens';
+import { accountsRefusal } from '../ledger/accounts-refusal';
 import { MailboxBookkeeping, MailboxSignInState } from './mailbox-support';
 
 /** People shown per page when adding someone to an access list. */
@@ -98,7 +99,7 @@ export class MailboxesAdminService {
 
 	/** Refuses anyone who is not a super admin, whatever permissions their roles carry. */
 	async requireSuperAdmin(adminUserId: string): Promise<void> {
-		if (!(await this.isSuperAdmin(adminUserId))) throw new ForbiddenException({ code: 'super_admin_only' });
+		if (!(await this.isSuperAdmin(adminUserId))) throw new ForbiddenException(accountsRefusal('super_admin_only'));
 	}
 
 	async list(): Promise<{ configured: boolean; domain: string; rows: AdminMailboxRow[] }> {
@@ -261,7 +262,8 @@ export class MailboxesAdminService {
 		for (const entry of write.entries) {
 			if (!(await this.adminUsers.findById(entry.adminUserId))) unknown.push(entry.adminUserId);
 		}
-		if (unknown.length) throw new BadRequestException({ code: 'unknown_admin_users', ids: unknown });
+		if (unknown.length)
+			throw new BadRequestException(accountsRefusal('unknown_admin_users', { count: unknown.length }));
 		const entries: MailboxAccess[] = write.entries.map((entry) => ({
 			mailboxId,
 			adminUserId: entry.adminUserId,
@@ -269,7 +271,7 @@ export class MailboxesAdminService {
 		}));
 		const before = await this.access.listForMailbox(mailboxId);
 		const version = await this.access.replaceForMailbox(mailboxId, entries, write.version);
-		if (version === null) throw new ConflictException({ code: 'mailbox_access_changed' });
+		if (version === null) throw new ConflictException(accountsRefusal('mailbox_access_changed'));
 		const count = (right: MailboxAccess['rights'][number]) =>
 			entries.filter((entry) => entry.rights.includes(right)).length;
 		await this.books.record(actor, 'mailbox.access_changed', mailboxId, {
@@ -289,7 +291,7 @@ export class MailboxesAdminService {
 	async setContactTarget(mailboxId: string | null, actor: string | null): Promise<{ mailboxId: string | null }> {
 		if (mailboxId) {
 			const mailbox = await this.require(mailboxId);
-			if (mailbox.status !== 'connected') throw new BadRequestException({ code: 'mailbox_not_connected' });
+			if (mailbox.status !== 'connected') throw new BadRequestException(accountsRefusal('mailbox_not_connected'));
 		}
 		await this.settings.set('mailboxes.contact', { mailboxId });
 		await this.books.record(actor, 'mailbox.contact_target_changed', mailboxId, {});
@@ -313,7 +315,7 @@ export class MailboxesAdminService {
 	async retryRevocation(mailboxId: string, actor: string | null): Promise<Mailbox> {
 		const mailbox = await this.require(mailboxId);
 		if (mailbox.status !== 'disconnected' || mailbox.revocation !== 'failed') {
-			throw new BadRequestException({ code: 'nothing_to_withdraw' });
+			throw new BadRequestException(accountsRefusal('nothing_to_withdraw'));
 		}
 		return this.withdraw(mailboxId, actor);
 	}
@@ -321,7 +323,7 @@ export class MailboxesAdminService {
 	/** Re-reads the aliases after someone adds or verifies one in Gmail. */
 	async refreshSendAs(mailboxId: string): Promise<Mailbox> {
 		const mailbox = await this.require(mailboxId);
-		if (mailbox.status === 'disconnected') throw new BadRequestException({ code: 'mailbox_not_connected' });
+		if (mailbox.status === 'disconnected') throw new BadRequestException(accountsRefusal('mailbox_not_connected'));
 		const refreshToken = await this.tokens.get(mailboxId);
 		if (!refreshToken) return this.mailboxes.save({ ...mailbox, status: 'needs_reconnect' });
 		const sendAs = await this.books.guard(mailbox, () =>
@@ -352,13 +354,14 @@ export class MailboxesAdminService {
 	}
 
 	private requireState(): MailboxSignInState {
-		if (!this.state || !this.config.mail.adminUrl) throw new ServiceUnavailableException('Gmail is not set up.');
+		if (!this.state || !this.config.mail.adminUrl)
+			throw new ServiceUnavailableException(accountsRefusal('gmail_not_set_up'));
 		return this.state;
 	}
 
 	private async require(mailboxId: string): Promise<Mailbox> {
 		const mailbox = await this.mailboxes.findById(mailboxId);
-		if (!mailbox) throw new NotFoundException('Mailbox not found');
+		if (!mailbox) throw new NotFoundException(accountsRefusal('mailbox_not_found'));
 		return mailbox;
 	}
 }

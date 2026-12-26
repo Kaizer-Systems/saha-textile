@@ -141,7 +141,7 @@ export class ZonePricingService {
 			: (rows.find((candidate) => candidate.isBaseVariant) ?? rows[0]);
 		if (!row) {
 			throw new NotFoundException(
-				codedRefusal('variant_missing', 'That product has no such variant', 'variantId'),
+				codedRefusal('product_variant_missing', 'That product has no such variant', 'variantId'),
 			);
 		}
 		return row;

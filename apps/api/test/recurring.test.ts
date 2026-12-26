@@ -4,6 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { RECURRING_SWEEP_MS, RecurringService } from '../src/assets/recurring.service';
 import { clusterHarness } from './cluster-harness';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('recurring_problem_');
 
 /** Rent and recurring entries (accounts brief R5): a voucher draft made on each one's day, once. */
 
@@ -238,6 +241,25 @@ describe('keeping recurring entries (R5)', () => {
 		expect(store.get('rec_1')).toMatchObject({ missedOn: ['2027-02-05'], lastDraftId: 'vd_1', version: 5 });
 	});
 
+	it('keeps the later day a draft was made for, and says why a missed day could not be made', async () => {
+		const missed = entry('rec_1', { nextOn: '2027-03-05', lastMadeOn: '2027-02-05', missedOn: ['2026-12-05'] });
+		const press = { day: '2026-12-05', make: true, version: 2 };
+		const made = build({ entries: [missed] });
+		expect(await made.service.answerMissed('rec_1', press, undefined, now)).toMatchObject({
+			lastMadeOn: '2027-02-05',
+			missedOn: [],
+		});
+		const told = (saveFails: unknown) =>
+			build({ entries: [missed], saveFails }).service.answerMissed('rec_1', press, undefined, now);
+		await expect(told(new Error('recurring_entry_changed'))).rejects.toMatchObject({
+			...refusal('recurring_entry_changed'),
+			status: 409,
+		});
+		const diskFull = new Error('disk full');
+		await expect(told(diskFull)).rejects.toBe(diskFull);
+		await expect(told('closed')).rejects.toBe('closed');
+	});
+
 	it('passes on any other failure to save a change', async () => {
 		const diskFull = new Error('disk full');
 		await expect(
@@ -366,6 +388,19 @@ describe('making the drafts that have come due (R5)', () => {
 		});
 		expect(await service.makeDue(new Date('2026-12-05T06:00:00.000Z'))).toBe(1);
 		expect(ledger.saveDraft.mock.calls.at(-1)?.[3].key).toBe('recurring:rec_1:2026-12-05');
+	});
+
+	it('keeps the later day made when it goes past one, and leaves the move to the next round when it can’t be saved', async () => {
+		const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+		const stands = entry('rec_1', { nextOn: '2026-11-05', lastMadeOn: '2026-11-20' });
+		const past = build({ entries: [stands] });
+		past.keys.add('recurring:rec_1:2026-11-05');
+		await past.service.makeDue(now);
+		expect(past.store.get('rec_1')).toMatchObject({ nextOn: '2026-12-05', lastMadeOn: '2026-11-20' });
+		const stuck = build({ entries: [stands], saveFails: new Error('disk full') });
+		stuck.keys.add('recurring:rec_1:2026-11-05');
+		expect(await stuck.service.makeDue(now)).toBe(0);
+		expect(log.mock.calls.at(-1)?.[0]).toBe('Recurring entry rec_1 did not move past 2026-11-05: Error: disk full');
 	});
 
 	it('makes one draft a round when several days are due, the oldest first, until it has caught up', async () => {

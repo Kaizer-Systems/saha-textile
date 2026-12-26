@@ -175,7 +175,7 @@
 				<span>
 					{{ 'fm_pick_files' | transloco }}
 					<small>
-						· {{ page.files.length }} @if (page.hidden?.noVersion) { · {{ 'fm_pick_hidden_version' | plural:
+						· {{ page.total }} @if (page.hidden?.noVersion) { · {{ 'fm_pick_hidden_version' | plural:
 						page.hidden?.noVersion ?? 0 : { profile: rules().profile?.name ?? '' } }} } @if
 						(page.hidden?.notImage) { · {{ 'fm_pick_hidden_files' | plural: page.hidden?.notImage ?? 0 }} }
 					</small>
@@ -185,6 +185,8 @@
 			<div
 				class="fm-grid"
 				id="fm_pick_grid"
+				[appNearEnd]="more()"
+				(nearEnd)="parts.set(parts() + 1)"
 			>
 				@for (row of page.files; track row.id) {
 				<ng-container *ngTemplateOutlet="tileTpl; context: { $implicit: row }" />

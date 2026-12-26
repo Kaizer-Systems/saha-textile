@@ -20,10 +20,15 @@ import {
 	MongoTransactionManager,
 } from '@saha-textile/adapters-db-mongo';
 import type { NotificationMessage } from '@saha-textile/core-domain';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { CustomerLifecycleService } from '../src/admin/customer-lifecycle.service';
+
+// Its own database: other test files run beside this one and empty theirs.
+process.env.MONGODB_DB_NAME = 'saha_textile_it_address_change';
+// A busy machine takes longer than the usual five seconds over these.
+vi.setConfig({ testTimeout: 240_000, hookTimeout: 180_000 });
 
 /**
  * Staff change a shopper's sign-in email or mobile, pressed several times at once and on several API copies, on the

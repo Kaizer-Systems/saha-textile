@@ -15,7 +15,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 
 import { CompanyProfileSettings } from './company-profile';
 
-import type { BooksStartState, CompanyProfile } from '@saha-textile/contracts';
+import type { BooksStartState, CompanyProfile, TemplatesOpen } from '@saha-textile/contracts';
 
 const profile = (patch: Partial<CompanyProfile> = {}): CompanyProfile => ({
 	kind: 'proprietorship',
@@ -62,7 +62,13 @@ const started: BooksStartState = {
 function setup(
 	current: CompanyProfile | null,
 	permissions = ['setting.index', 'company.edit'],
-	options: { booksSetUp?: boolean; failSave?: boolean; start?: BooksStartState; confirmError?: unknown } = {},
+	options: {
+		booksSetUp?: boolean;
+		failSave?: boolean;
+		start?: BooksStartState;
+		confirmError?: unknown;
+		partnerPay?: TemplatesOpen['partnerPay'];
+	} = {},
 ) {
 	const gateway = {
 		profile: vi.fn(() => (current ? of(current) : NEVER)),
@@ -79,6 +85,7 @@ function setup(
 		reports: [],
 		locked: 4,
 		booksSetUp: options.booksSetUp ?? false,
+		partnerPay: options.partnerPay ?? null,
 	};
 	const templates = { opens: vi.fn(() => of(opens)), setUpBooks: vi.fn(() => of([])) };
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
@@ -293,6 +300,49 @@ describe('Settings › Company (accounts brief J1, CT1–CT6)', () => {
 		await settle(reader.fixture);
 		expect(reader.fixture.nativeElement.querySelector('#co_books_start_unconfirmed')).not.toBeNull();
 		expect(button(reader.fixture)).toBeNull();
+	});
+
+	it('confirms over a profile never saved before, and says a refusal with no day, or any other, in its own words', async () => {
+		const start = { ...started, confirmedAt: null };
+		const first = setup(profile({ updatedAt: null }), undefined, { start });
+		await settle(first.fixture);
+		await first.page.confirmStart();
+		expect(first.gateway.confirmBooksStart).toHaveBeenCalledWith('2026-04-01', null);
+		for (const [message, words] of [
+			['company_profile_changed', 'co_problem_company_profile_changed'],
+			['something_else', 'company_save_failed'],
+		]) {
+			const refused = setup(profile(), undefined, { start, confirmError: { error: { issues: [{ message }] } } });
+			await settle(refused.fixture);
+			await refused.page.confirmStart();
+			expect(refused.notifier.showError).toHaveBeenCalledWith(words);
+		}
+	});
+
+	it('confirms no day while the profile it would be saved over is still being read', async () => {
+		const { page, fixture, gateway } = setup(null, undefined, { start: { ...started, confirmedAt: null } });
+		page.form.set(profile());
+		await settle(fixture);
+		expect([page.startToConfirm()?.booksStartOn, page.edited()]).toEqual(['2026-04-01', true]);
+		await page.confirmStart();
+		expect(gateway.confirmBooksStart).not.toHaveBeenCalled();
+	});
+
+	it('works the partners’ most remuneration out from the year’s own rule, and says nothing without one', async () => {
+		// Made-up figures: 60% of the first ₹4,00,000 and 40% of the other ₹6,00,000 of the example.
+		const partnerPay = {
+			interestCapPercent: 9,
+			leastINR: 100_000,
+			firstPartINR: 400_000,
+			firstPercent: 60,
+			restPercent: 40,
+		};
+		const firm = setup(profile({ kind: 'partnership' }), undefined, { partnerPay });
+		await settle(firm.fixture);
+		expect(firm.page.partnerPay()).toEqual({ percent: 9, limit: '4,80,000' });
+		const alone = setup(profile());
+		await settle(alone.fixture);
+		expect(alone.page.partnerPay()).toBeNull();
 	});
 
 	it('does not change the kind without company.edit', async () => {

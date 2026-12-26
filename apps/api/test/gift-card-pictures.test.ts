@@ -420,6 +420,26 @@ describe('the card’s messages', () => {
 		send.mockResolvedValue({ status: 'failed', providerMessageId: null, outboxEntryId: 'o' });
 		expect(await notices.remind(card(), lot as never, holder as never, seven)).toBe('not_sent');
 	});
+
+	it('asks about each message’s switch first: only what is on is sent, and with both off nothing is tried', async () => {
+		const send = vi.fn(async () => sent('sent'));
+		const off = new Set<string>(['email']);
+		const notices = new GiftCardNotices(
+			{ send, stoppedNow: async (message: { channel: string }) => off.has(message.channel) } as never,
+			{ media: { shopOrigin: 'https://shop.example' } } as never,
+		);
+		const holder = { id: 'cus_1', displayName: 'Priya', email: 'priya@example.com', phone: '+919000000002' };
+		const lot = { id: 'lot_1', leftINR: 2_000, expiresOn: '2027-01-10' };
+		const due = { round: 30, days: 30 };
+		expect(await notices.remind(card(), lot as never, holder as never, due)).toBe('sent');
+		expect((send.mock.calls as unknown[][]).map(([message]) => (message as { channel: string }).channel)).toEqual([
+			'sms',
+		]);
+		off.add('sms');
+		send.mockClear();
+		expect(await notices.remind(card(), lot as never, holder as never, due)).toBe('switched_off');
+		expect(send).not.toHaveBeenCalled();
+	});
 });
 
 describe('a design’s art and a sent card’s picture', () => {
@@ -690,13 +710,13 @@ describe('a design’s art and a sent card’s picture', () => {
 		const made = setup();
 		const pdf = await made.service.statementFile('cus_1', 'Priya', 'pdf');
 		expect(pdf).toMatchObject({ fileName: 'gift-card-statement.pdf', contentType: 'application/pdf' });
-		expect(made.store.entriesOfCustomer).toHaveBeenCalledWith('cus_1', { page: 1, pageSize: 5_000 });
+		expect(made.store.entriesOfCustomer).toHaveBeenCalledWith('cus_1', { page: 1, pageSize: 200 });
 		const xlsx = await made.service.statementFile('cus_1', 'Priya', 'xlsx', 'gc_1');
 		expect(xlsx.contentType).toContain('spreadsheetml');
 		expect(made.store.entriesOfCustomer).toHaveBeenLastCalledWith('cus_1', {
 			cardId: 'gc_1',
 			page: 1,
-			pageSize: 5_000,
+			pageSize: 200,
 		});
 	});
 });

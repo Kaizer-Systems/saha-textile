@@ -120,13 +120,24 @@ describe('zone builder helpers', () => {
 	});
 
 	it('finds the rules the server flagged, wrapped or not', () => {
+		const flagged = (rule: string, problem: string) => ({
+			code: 'zone_rule_problems',
+			message: 'Fix the rules',
+			params: { rule, problem, mistakes: 3 },
+		});
 		const body = {
 			issues: [
-				{ code: 'zone_rule_problems', params: { problems: [{ ruleId: 'r1', problem: 'value_missing' }] } },
+				flagged('r1', 'value_missing'),
+				flagged('r2', 'ends_before_start'),
+				flagged('r1', 'floor_above_ceiling'),
 			],
 		};
-		expect(zoneProblemsOf({ error: body }).get('r1')).toEqual(['value_missing']);
-		expect(zoneProblemsOf({ error: { error: body } }).get('r1')).toEqual(['value_missing']);
+		const marked = [
+			['r1', ['value_missing', 'floor_above_ceiling']],
+			['r2', ['ends_before_start']],
+		];
+		expect([...zoneProblemsOf({ error: body })]).toEqual(marked);
+		expect([...zoneProblemsOf({ error: { error: body } })]).toEqual(marked);
 		expect(zoneProblemsOf(new Error('x')).size).toBe(0);
 		expect(zonePill('live')).toBe('success');
 	});

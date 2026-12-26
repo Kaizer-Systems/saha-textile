@@ -774,6 +774,12 @@ describe('session and password routes', () => {
 	});
 
 	it('starts a reset only within budget, and answers alike', async () => {
+		h.auth.canSend.mockResolvedValueOnce(false);
+		// Said before the address is looked up, the same for every one.
+		expect(await code(h.controller.forgotPassword({ identifier: 'a@example.test' } as never, request()))).toContain(
+			'email_not_sent',
+		);
+		expect(h.auth.consumeRateLimit).not.toHaveBeenCalled();
 		const sent = await h.controller.forgotPassword({ identifier: 'a@example.test' } as never, request());
 		h.auth.consumeRateLimit.mockResolvedValue({ allowed: false });
 		const refused = await h.controller.forgotPassword({ identifier: 'a@example.test' } as never, request());

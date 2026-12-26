@@ -129,6 +129,7 @@ async function editing(options: { version?: PayrollRulesVersion; locations?: unk
 					rules: vi.fn(() =>
 						of([options.version ?? version([state('19', { leaveTypes: LEAVE }), state('27')])]),
 					),
+					ptYearCap: vi.fn(() => of({ capINR: 2_500 })),
 					addRules: vi.fn(),
 				},
 			},

@@ -10,6 +10,9 @@ import {
 } from '../src/infra/location-stock-movement';
 import { LocationsService } from '../src/locations/locations.service';
 import { clusterHarness } from './cluster-harness';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('location_problem_');
 
 class MemoryLocations implements LocationRepository {
 	rows = new Map<string, Location>();
@@ -150,9 +153,9 @@ describe('locations (accounts brief K, L)', () => {
 		await service.list(admin);
 		const made = await service.create(write(), 'usr_owner');
 		expect(made).toMatchObject({ shortCode: 'SRP', warehouse: true });
-		await expect(service.create(write({ shortCode: 'SRP' }), null)).rejects.toThrow(
-			'location_problem:short_code_taken',
-		);
+		await expect(service.create(write({ shortCode: 'SRP' }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'short_code_taken' }] },
+		});
 		await expect(
 			service.create(write({ shortCode: 'AGT', gstRegistrationId: 'reg_tr' }), null),
 		).rejects.toBeInstanceOf(BadRequestException);

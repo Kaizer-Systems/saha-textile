@@ -11,16 +11,16 @@ import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
-import { cashShortWords } from '@core/accounts/books-refusal';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { choiceFromPlan, choiceFromWay, type OwnWay, type RefundRowChoice } from '@core/accounts/refund-choice';
 import { creditNoteTableOf, tableWays } from '@core/accounts/refund-table';
-import { RefundVouchersGateway, refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
-import { RETURN_KEYS, ReturnsGateway, returnProblemKey } from '@core/accounts/returns.gateway';
+import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
+import { RETURN_KEYS, ReturnsGateway } from '@core/accounts/returns.gateway';
 import { invoicesAfter, planSetOff, type SetOffPlan } from '@core/accounts/set-off';
 import { giftCardOnly } from '@core/gift-cards/refund-split-rows';
 import { dateWords } from '@core/i18n/date-language';
-import { apiProblem, openPdf, StockQuantityPipe } from '@core/purchasing/purchasing-format';
+import { orderProblem } from '@core/orders/order-refusal';
+import { openPdf, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -124,7 +124,7 @@ export class CreditNotePage {
 	/** The words of What it changed: `lowered`, else where the refund stands, or where it will on a draft. */
 	readonly effect = computed(() => {
 		const n = this.note.data();
-		if (this.onlyLowered()) return { state: 'lowered', amountINR: n?.totalINR ?? 0 };
+		if (n && this.onlyLowered()) return { state: 'lowered', amountINR: n.totalINR };
 		return {
 			state: n?.refund?.status ?? (n?.refundTo === 'customer_account' ? 'kept' : 'due'),
 			amountINR: this.refundINR(),
@@ -436,17 +436,7 @@ export class CreditNotePage {
 			await this.queryClient.invalidateQueries({ queryKey: RETURN_KEYS.creditNote(this.id()) });
 			if (done) this.notifier.showSuccess(this.transloco.translate(done));
 		} catch (error) {
-			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
-			const problem = returnProblemKey(message);
-			// A refund's own refusals (one way per payment, 19 Dec 2026) read as Cancel and refund's do.
-			const refusal = refundProblemKey(message);
-			this.notifier.showError(
-				problem
-					? this.transloco.translate(problem.key, problem.params)
-					: refusal
-						? this.transloco.translate(refusal)
-						: (cashShortWords(error, (key, values) => this.transloco.translate(key, values)) ?? message),
-			);
+			this.notifier.showError(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
@@ -549,7 +539,7 @@ export class CreditNotePage {
 			// A refund being sent is finished as it was asked for; a set-off never takes its place.
 			this.setOffView.set(note.refund?.sending ? null : setOff);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(orderProblem(error, this.transloco));
 			return;
 		}
 		const split = this.split() as CreditNoteRefundSplit;

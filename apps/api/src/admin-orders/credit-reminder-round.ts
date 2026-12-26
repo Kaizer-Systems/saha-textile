@@ -10,6 +10,7 @@ import {
 import type { AdminOrderDetail, OrderSettings, TaxInvoice } from '@saha-textile/contracts';
 import {
 	firstSentOn,
+	indiaClockOf,
 	invoiceDues,
 	istDay,
 	type OnCreditQuery,
@@ -31,7 +32,7 @@ export const CREDIT_REMINDER_LEASE_MS = 20 * 60_000;
 /** How many invoices are read at a time, the earliest due first. */
 const PAGE = 100;
 /** The hour of the day in India. */
-const indiaHour = (now: Date): number => new Date(now.getTime() + 5.5 * 3_600_000).getUTCHours();
+const indiaHour = (now: Date): number => Number(indiaClockOf(now).slice(0, 2));
 
 /** Why "Send a reminder now" sent nothing, as the screen words it. */
 const REFUSALS = {

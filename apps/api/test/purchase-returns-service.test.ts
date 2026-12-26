@@ -1,6 +1,11 @@
 import { DEFAULT_DOCUMENT_NUMBERING, type NumberSeriesKey } from '@saha-textile/contracts';
 import { counterId } from '@saha-textile/adapters-db-mongo';
-import { LAW_YEARS, StaleVersionError, StockMovementRefusedError } from '@saha-textile/core-domain';
+import {
+	CreditNoteUsedMeanwhileError,
+	LAW_YEARS,
+	StaleVersionError,
+	StockMovementRefusedError,
+} from '@saha-textile/core-domain';
 import { ConflictException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -837,5 +842,125 @@ describe('settling a debit note', () => {
 		const gone = setup({ returns: [sent()], entries: [] });
 		expect(await gone.service.settle('pr_1', settle(), null)).toMatchObject({ settledINR: 100 });
 		expect(gone.entrySaves).toEqual([]);
+	});
+});
+
+describe('one supplier credit note for several returns (dd58b5c91)', () => {
+	const DAY = '2026-11-22';
+	const note = (o: Row = {}) =>
+		({ how: 'credit_note', reference: 'CN 5', date: DAY, amountINR: 100, attachmentAssetId: null, ...o }) as never;
+	/** The return settled with a note earlier: ₹60 of CN/5 of the same day, sent before returns had numbers of their own. */
+	const older = returnOf({
+		id: 'pr_0',
+		status: 'settled',
+		settlements: [
+			{ id: 'prs_0', how: 'credit_note', reference: 'cn/5', date: DAY, amountINR: 60 },
+			{ id: 'prs_1', how: 'refund', reference: 'NEFT', date: DAY, amountINR: 40 },
+		],
+	});
+	function bench(o: { kept?: Row | null; clashes?: number; others?: Row[] } = {}) {
+		const s = setup({ returns: [returnOf({ status: 'sent', number: 'PR/26-27/000003', sentAt: at })] });
+		let clashes = o.clashes ?? 0;
+		const saveCreditNote = vi.fn(async (_note: Row, _expected: number | null, _context: object) => {
+			if (clashes-- > 0) throw new CreditNoteUsedMeanwhileError('key');
+		});
+		Object.assign((s.service as unknown as { returns: object }).returns, {
+			forSupplier: async () => o.others ?? [older],
+			creditNote: async () => o.kept ?? null,
+			saveCreditNote,
+		});
+		return { ...s, saveCreditNote };
+	}
+
+	it('counts what earlier returns took of it, and keeps its total from the first share on', async () => {
+		const { service, saveCreditNote } = bench();
+		const settled = (await service.settle('pr_1', note({ noteTotalINR: 200 }), 'adm_b')) as unknown as Row;
+		expect([settled['status'], settled['settledINR']]).toEqual(['sent', 100]);
+		expect(saveCreditNote).toHaveBeenCalledWith(
+			expect.objectContaining({ number: 'CN 5', date: DAY, totalPaise: 200_00, usedPaise: 160_00 }),
+			null,
+			{},
+		);
+	});
+
+	it('refuses a total below what the note already settles, a share beyond it, and a note dated tomorrow', async () => {
+		const words = async (o: Row) => {
+			const { service, saves } = bench();
+			const error = await service.settle('pr_1', note(o), 'adm_b').catch((e: unknown) => e);
+			expect(saves).toEqual([]);
+			return [issues(error)[0]?.code, issues(error)[0]?.message];
+		};
+		expect(await words({ noteTotalINR: 50 })).toEqual([
+			'credit_note_below_used',
+			'Credit note CN 5 already settles ₹60. Its total cannot be less.',
+		]);
+		expect(await words({ noteTotalINR: 150 })).toEqual([
+			'credit_note_over_total',
+			'Credit note CN 5 is for ₹150 and ₹90 of it is left. Settle at most that much with it.',
+		]);
+		expect((await words({ noteDate: '2026-11-25' }))[0]).toBe('note_date_in_future');
+	});
+
+	it('reads the note anew when another return used it at the same moment, and gives up after four tries', async () => {
+		const once = bench({ clashes: 1 });
+		expect(await once.service.settle('pr_1', note(), 'adm_b')).toMatchObject({ settledINR: 100 });
+		expect(once.saveCreditNote).toHaveBeenCalledTimes(2);
+		const always = bench({ clashes: 9 });
+		await expect(always.service.settle('pr_1', note(), 'adm_b')).rejects.toBeInstanceOf(
+			CreditNoteUsedMeanwhileError,
+		);
+		expect(always.saveCreditNote).toHaveBeenCalledTimes(4);
+		expect(always.saves).toEqual([]);
+	});
+
+	it('says what a note settles so far: its total once kept, and nothing for one with no number to know it by', async () => {
+		const query = { number: 'cn-5', date: DAY };
+		expect(await bench().service.creditNoteUse('pr_1', query)).toEqual({
+			number: 'cn-5',
+			totalINR: null,
+			usedINR: 60,
+			leftINR: null,
+			returns: [{ id: 'pr_0', number: '', amountINR: 60 }],
+		});
+		const kept = { number: 'CN/5', date: DAY, totalPaise: 200_00, usedPaise: 60_00 };
+		expect(await bench({ kept }).service.creditNoteUse('pr_1', query)).toMatchObject({
+			number: 'CN/5',
+			totalINR: 200,
+			leftINR: 140,
+		});
+		expect(await bench().service.creditNoteUse('pr_1', { number: '-', date: DAY })).toEqual({
+			number: '-',
+			totalINR: null,
+			usedINR: 0,
+			leftINR: null,
+			returns: [],
+		});
+		// Settled with it all the same: such a note is counted nowhere.
+		const unnamed = bench();
+		await unnamed.service.settle('pr_1', note({ reference: '-' }), 'adm_b');
+		expect(unnamed.saveCreditNote).not.toHaveBeenCalled();
+	});
+});
+
+describe('the supplier and the reason a return keeps', () => {
+	const send = { courier: null, docket: null, requestKey: 'send-key-0007' } as never;
+
+	it('is not sent without the suppliers, and keeps none when the supplier’s record is gone', async () => {
+		const without = setup();
+		Object.assign(without.service, { supplierStore: null });
+		expect(await refusal(without.service.send('pr_1', send, 'adm_b'))).toEqual(['supplier_store_unavailable']);
+		expect(without.saves).toEqual([]);
+		const gone = setup({ returns: [returnOf({ supplierId: 'sup_gone' })] });
+		expect(await gone.service.send('pr_1', send, 'adm_b')).toMatchObject({ status: 'sent', supplierOnPaper: null });
+	});
+
+	it('stays short supplied on a draft the goods check made for pieces that never came', async () => {
+		const short = returnOf({ kind: 'short_supply', origin: 'goods_check', reason: 'short_supplied' });
+		const { service } = setup({ returns: [short] });
+		const changed = write({ kind: 'short_supply', reason: 'other', noteToSupplier: 'Two never came' });
+		expect(await service.update('pr_1', changed, 'adm_b')).toMatchObject({
+			reason: 'short_supplied',
+			noteToSupplier: 'Two never came',
+		});
 	});
 });

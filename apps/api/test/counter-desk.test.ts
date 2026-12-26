@@ -7,6 +7,9 @@ import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { CounterController } from '../src/counter/counter.controller';
 import { CounterModule } from '../src/counter/counter.module';
 import { CounterDeskService, placeOf } from '../src/counter/counter-desk.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('counter_problem_', 'ret_problem_', 'cash_problem_');
 
 /** The counter's desk (accounts brief P1): where a person sells, what a scan found, and the items priced with tax. */
 
@@ -261,6 +264,23 @@ describe('the counter’s items priced with their tax', () => {
 		);
 		const owner = setup({ all: true, ids: [], current: null });
 		await expect(owner.service.quote({ locationId: 'loc_bar', lines: [] }, undefined)).resolves.toBeTruthy();
+	});
+});
+
+describe('the counter’s whole-rupee total', () => {
+	it('is half up, with its paise shown as Round off', async () => {
+		const { service, price } = setup({ all: true, ids: [], current: null });
+		const lines = [{ productId: 'p_a', variationId: null, quantity: 1, scanned: true }];
+		price.mockResolvedValueOnce({ lines: [PRICED], subtotalINR: 1250.5 });
+		expect(await service.quote({ locationId: 'loc_gar', lines }, undefined)).toMatchObject({
+			totalINR: 1251,
+			roundOffINR: 0.5,
+		});
+		price.mockResolvedValueOnce({ lines: [PRICED], subtotalINR: 1250.4 });
+		expect(await service.quote({ locationId: 'loc_gar', lines }, undefined)).toMatchObject({
+			totalINR: 1250,
+			roundOffINR: -0.4,
+		});
 	});
 });
 

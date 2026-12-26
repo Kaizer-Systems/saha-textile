@@ -33,6 +33,7 @@ import { usePageActions } from '../kit/page-action';
 import { KitPanel, KitPickDirective, PICK_GRID } from '../kit/panel';
 import { Viewport } from '../kit/viewport';
 import { SettingsCheck } from '../shared/setting-check';
+import { WhenBox } from '../shared/when-box';
 
 /** Kinds the owner can link here, each by its Infisical name; the GitHub CLI sign-in needs none. */
 const LINK_KINDS: KeyKind[] = [
@@ -77,7 +78,7 @@ export function keyPill(ref: KeyRef | undefined): { cls: string; text: string } 
  */
 @Component({
 	selector: 'rc-connections',
-	imports: [KitBlocks, KitDialog, KitPanel, KitPickDirective],
+	imports: [WhenBox, KitBlocks, KitDialog, KitPanel, KitPickDirective],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
@@ -205,16 +206,15 @@ export function keyPill(ref: KeyRef | undefined): { cls: string; text: string } 
 					</div>
 				}
 				@if (kinds[kind()].stored) {
-					<div class="fld">
-						<label for="rc-link-expires">Expires</label>
-						<input
-							id="rc-link-expires"
-							class="in"
-							type="date"
-							name="expires"
-							aria-label="Expiry date"
-						/>
-					</div>
+					<rc-when-box
+						boxId="rc-link-expires"
+						label="Expires"
+						placeholder="never, or pick its last day"
+						[picks]="expires()"
+						[first]="today()"
+						[today]="today()"
+						(picked)="expires.set($event)"
+					/>
 				}
 				<div class="fld"><label>Use it for</label></div>
 				<div [style]="grid">
@@ -346,6 +346,10 @@ export class Connections {
 		retry: false,
 		staleTime: 60_000,
 	}));
+	/** Today in India by the console's API: a key's last day is today or later. */
+	protected readonly today = computed(() => this.mode.data()?.today ?? null);
+	/** The key's last day, as picked; empty when it never ends. */
+	protected readonly expires = signal<string[]>([]);
 	protected readonly onServer = computed(() => this.mode.data()?.mode === 'server');
 	/** On the console's server the GitHub CLI sign-in on this computer is the Mac's, never the server's. */
 	protected macOnly(k: KeyKind): boolean {
@@ -674,9 +678,11 @@ export class Connections {
 		const form = e.target as HTMLFormElement;
 		const field = (name: string) => form.querySelector<HTMLInputElement>(`input[name=${name}]`)?.value.trim() ?? '';
 		const kind = this.kind();
+		const kindOf = KEY_KINDS[kind];
 		const envNames = [field('env0'), field('env1')].filter(Boolean);
 		const target = field('target');
-		const expires = field('expires');
+		// The day picked, kept here: nothing written into the page's field is sent.
+		const [expires] = kindOf.stored ? this.expires() : [];
 		if (KEY_KINDS[kind].stored && !envNames.length) {
 			this.formMessage.set('Name the Infisical variable that holds this key.');
 			return;

@@ -16,6 +16,8 @@ import {
 	AttributeDefinitionModel,
 	CategoryModel,
 	MongoAdjustmentRequestRepository,
+	MongoAdminUserAuthRepository,
+	MongoAdminUserExtraPermissionRepository,
 	MongoAdminUserRepository,
 	MongoAdminUserRoleAssignmentRepository,
 	MongoAuditLogRepository,
@@ -23,6 +25,7 @@ import {
 	MongoInventoryRepository,
 	MongoInventorySettingsRepository,
 	MongoLedgerRepository,
+	MongoLocationRepository,
 	MongoMediaAssetRepository,
 	MongoNumberAllocator,
 	MongoOpeningStockRepository,
@@ -38,6 +41,7 @@ import {
 	MongoStockHoldRepository,
 	MongoStockMovement,
 	MongoStockReadRepository,
+	MongoSupplierBillRegister,
 	MongoSupplierItemCodeRepository,
 	MongoSupplierPaymentRepository,
 	MongoSupplierRepository,
@@ -55,8 +59,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 
+import { AccessService } from '../src/access/access.service';
 import type { AuthenticatedPrincipal } from '../src/auth/session.guard';
 import { DocumentNumbersService } from '../src/orders-setup/document-numbers.service';
+import { BillRegister } from '../src/purchasing/bill-register';
 import { InventorySettingsService } from '../src/purchasing/inventory-settings.service';
 import { OpeningStockService } from '../src/purchasing/opening-stock.service';
 import { PurchaseEntriesService } from '../src/purchasing/purchase-entries.service';
@@ -178,6 +184,17 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		roleRepository,
 		assignmentRepository,
 		new MongoShopDetailsRepository(),
+		null,
+		null,
+		null,
+		// Whether a person holds the role a step is narrowed to.
+		new AccessService(
+			roleRepository,
+			assignmentRepository,
+			new MongoAdminUserExtraPermissionRepository(),
+			new MongoAdminUserAuthRepository(),
+			new MongoLocationRepository(),
+		),
 	);
 	const outbox = { request: async () => undefined } as never;
 	const categories = {
@@ -243,7 +260,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		bills,
 		hsnRateTemplates,
 	);
-	// The one allocator (numbering review, 23 Dec 2026): every purchase paper, a return's debit note and its challan
+	// The one allocator (numbering review, 23 Dec 2026): every purchase paper, a return's own note and its challan
 	// are numbered from Settings › Document numbering's series; GST's year by the shipped RS-YEARS, books from April.
 	const documentNumbers = new DocumentNumbersService(
 		{ get: async () => DEFAULT_DOCUMENT_NUMBERING, lock: async () => undefined } as never,
@@ -271,8 +288,19 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		bills,
 		outbox,
 	);
-	// The papers of its payments, from the same store the payment vouchers' own page reads.
-	Object.assign(entries, { paymentVouchers: new MongoPaymentVoucherRepository(), supplierDues: dues });
+	// The papers of its payments, from the same store the payment vouchers' own page reads; what suppliers are owed;
+	// the supplier kept on a posted entry; and the one register of supplier papers, which refuses a bill seen before.
+	Object.assign(entries, {
+		paymentVouchers: new MongoPaymentVoucherRepository(),
+		supplierDues: dues,
+		supplierStore: repos.suppliers,
+		billRegister: new BillRegister(
+			new MongoSupplierBillRegister(),
+			documentNumbers,
+			new MongoMediaAssetRepository(),
+			repos.suppliers,
+		),
+	});
 	const orders = new PurchaseOrdersService(
 		repos.orders,
 		repos.entries,
@@ -298,6 +326,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		places,
 		documentNumbers,
 		outbox,
+		repos.suppliers,
 	);
 	const writer = new StockWriter(repos.read, repos.movement, repos.layers, repos.holds, {
 		list: async () => [MAIN],
@@ -616,7 +645,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			expect(first.totals.igstINR).toBe(Math.round((6 * 8_600 + 4 * 9_000 + 1_800) * 0.05 * 100) / 100);
 			expect(first.lines.reduce((sum, line) => sum + line.freightShareINR, 0)).toBe(1_800);
 			expect(await refusalCode(entries.create(entryWrite({ billNumber: 'bsw 2026 27 0418' }), owner))).toBe(
-				'duplicate_bill',
+				'duplicate_bill_draft',
 			);
 		});
 
@@ -954,7 +983,9 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 				{ courier: 'DTDC', docket: 'D1', requestKey: 'send-key-0001' },
 				OWNER,
 			);
-			expect(sent.number).toMatch(/^DN\//);
+			// A return is sent on its own Purchase return note, in its own series (numbering review, 23 Dec 2026).
+			expect(sent.number).toMatch(/^PR\//);
+			expect(sent.paper).toBe('purchaseReturnNote');
 			expect(sent.challanNumber).toMatch(/^DC\//);
 			expect(
 				(await returns.send(draft.id, { courier: null, docket: null, requestKey: 'send-key-0001' }, OWNER))
@@ -999,7 +1030,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			expect(rest.status).toBe('settled');
 			const summary = await suppliers.summary(banaras);
 			expect(summary.statement.map((row) => row.kind)).toContain('refund_received');
-			// Bill − debit note + refund of all but the ₹100 credit note; the bounced payment nets to nothing.
+			// Bill − return note + refund of all but the ₹100 credit note; the bounced payment nets to nothing.
 			expect(summary.statement.at(-1)?.balanceINR).toBe(Math.round((first.totals.totalINR - 100) * 100) / 100);
 			expect(summary.owedINR).toBe(Math.round((first.totals.totalINR - 100) * 100) / 100);
 		});
@@ -1126,7 +1157,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			if (!hold) throw new Error('hold');
 			expect(
 				await refusalCode(stock.adjust(writeOff('wo-key-0003', { variantId: ids.red, quantity: 1 }), owner)),
-			).toBe('adjust_over_stock');
+			).toBe('adjust_held_first');
 			const done = await stock.adjust(
 				writeOff('wo-key-0004', { variantId: ids.red, quantity: 1, holdId: hold.id }),
 				owner,

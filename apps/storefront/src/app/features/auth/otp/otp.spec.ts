@@ -83,6 +83,14 @@ describe('Otp', () => {
 		expect(page.step()).toBe('verify');
 	});
 
+	it('stays on the address when no code can go to anybody now', async () => {
+		const { page, store } = render();
+		store.requestLoginOtp.mockResolvedValue(false);
+		page.form.patchValue({ email: 'a@b.co' });
+		await page.submit();
+		expect([page.step(), page.sentTo()]).toEqual(['request', '']);
+	});
+
 	it('stops on a short or missing code, or while busy', async () => {
 		const { page, store } = await sent();
 		page.form.patchValue({ code: '123' });

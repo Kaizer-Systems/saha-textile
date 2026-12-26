@@ -238,9 +238,7 @@ export class StockOutNotesService {
 		// the order's locations opens it; anyone else reads the notes as they stand and makes nothing.
 		const scope = await this.locations.scope(principal);
 		const worksHere = scope.all || placesOf(order).some((id) => scope.ids.includes(id));
-		const stored = worksHere
-			? await this.sync(orderId, principal?.userId ?? null)
-			: await this.repo.forOrder(orderId);
+		const stored = await (worksHere ? this.sync(orderId, principal?.userId ?? null) : this.repo.forOrder(orderId));
 		const notes = stored.filter((n) => n.status !== 'cancelled');
 		if (!notes.length) return [];
 		const all = await this.locationRepo.list();

@@ -266,6 +266,7 @@ describe('the payee and the bill before GST, handed to the pop-up (B2)', () => {
 								dueOn: '2026-11-01',
 							},
 						],
+						total: 1,
 					}),
 			} as never,
 			expenseBills: {

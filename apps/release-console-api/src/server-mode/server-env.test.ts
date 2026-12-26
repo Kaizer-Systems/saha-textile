@@ -196,6 +196,7 @@ describe('the server-only settings', () => {
 
 describe('GET /api/console/mode', () => {
 	it('says where the console runs and which server-only parts are on, yes or no only', () => {
+		vi.useFakeTimers({ now: Date.parse('2027-03-31T18:30:00Z'), toFake: ['Date'] });
 		const runner = { usable: vi.fn(() => false) } as unknown as RunnerClient;
 		expect(new ConsoleModeController(readServerEnv(ALL), runner).mode()).toEqual({
 			mode: 'server',
@@ -204,6 +205,7 @@ describe('GET /api/console/mode', () => {
 			infisicalWrites: false,
 			access: true,
 			fleetFromServer: true,
+			today: '2027-04-01',
 		});
 		expect(
 			new ConsoleModeController(readServerEnv({ ...ALL, CONSOLE_INFISICAL_WRITES: 'servers' }), runner).mode(),
@@ -216,6 +218,8 @@ describe('GET /api/console/mode', () => {
 			infisicalWrites: false,
 			access: false,
 			fleetFromServer: false,
+			today: '2027-04-01',
 		});
+		vi.useRealTimers();
 	});
 });

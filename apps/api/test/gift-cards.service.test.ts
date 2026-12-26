@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import type { GiftCard, GiftCardLot, GiftCardPromoBack, Order, OrderPayment } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -141,6 +142,54 @@ describe('issuing the cards a paid order bought', () => {
 		const { card: third } = await issued(cancelled);
 		await cancelled.service.undoSale(third.id, { id: null, name: null }, tx, LATER(60), 'order_cancelled');
 		expect(cancelled.orders.get('ord_1')?.status).toBe('placed');
+	});
+
+	it('keeps a card someone has added when its order is cancelled', async () => {
+		const { made, card } = await holding();
+		await expect(
+			made.service.undoSale(card.id, { id: 'adm_1', name: null }, tx, NOW, 'order_cancelled'),
+		).rejects.toMatchObject(refusal('gift_card_kept_on_cancel'));
+		expect((await made.store.getCard(card.id))?.refundedAt).toBeNull();
+		expect(made.books.giftCardSaleUndone).not.toHaveBeenCalled();
+	});
+
+	it('tries again next round when an order could not be closed, and closes nothing for an order gone meanwhile', async () => {
+		const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+		const made = giftCardHarness();
+		await issued(made);
+		made.orders.set('ord_1', { ...(made.orders.get('ord_1') as Order), status: 'placed' });
+		made.orderRepo.update.mockClear();
+		made.orderRepo.findById.mockResolvedValueOnce(null);
+		await made.service.sweep(LATER(5));
+		expect(made.orderRepo.update).not.toHaveBeenCalled();
+		made.orderRepo.update.mockRejectedValueOnce(new Error('order_changed'));
+		await made.service.sweep(LATER(10));
+		expect(made.orders.get('ord_1')?.status).toBe('placed');
+		expect(warn).toHaveBeenCalledWith('Order ord_1 not closed after its gift cards went: Error: order_changed');
+		await made.service.sweep(LATER(15));
+		expect(made.orders.get('ord_1')?.status).toBe('delivered');
+		warn.mockRestore();
+	});
+
+	it('looks through every placed order of gift cards, however many wait before the one to close', async () => {
+		const made = giftCardHarness();
+		await issued(made);
+		const done = made.orders.get('ord_1') as Order;
+		made.orders.clear();
+		// 200 paid orders whose cards are not made yet (a round makes some of them), all before the one whose card went.
+		made.orderRepo.listGiftCardsToIssue?.mockResolvedValue([]);
+		for (let n = 0; n < 200; n += 1) {
+			const id = `ord_0${String(n).padStart(3, '0')}`;
+			made.orders.set(id, giftOrder({ id }));
+		}
+		made.orders.set('ord_1', { ...done, status: 'placed' });
+		await made.service.sweep(LATER(5));
+		expect(made.orderRepo.listGiftCardOrdersPlaced?.mock.calls).toEqual([
+			[200, null],
+			[200, 'ord_0199'],
+		]);
+		expect(made.orders.get('ord_1')?.status).toBe('delivered');
+		expect(made.orders.get('ord_0000')?.status).toBe('placed');
 	});
 
 	it('reuses a card already made for a line, keeps an order with goods as it was, and books with no voucher', async () => {
@@ -789,7 +838,7 @@ describe('a credit note’s refund reversed: its gift card lots taken back (B7-E
 		expect(await made.service.refundLotsWhole(document, back.lots)).toBe(false);
 		await expect(
 			made.service.takeBackRefund([back.payment], back.lots, { ...input, round: 1 }, tx, AT),
-		).rejects.toMatchObject({ response: { code: 'gift_card_spent' } });
+		).rejects.toThrow('credit_note_refund_undo_refused:gift_card_spent');
 		// A card nobody holds: the account's balance reads nothing.
 		const unheld = giftCardHarness();
 		const { card: loose } = await issued(unheld);
@@ -902,7 +951,7 @@ describe('B10-PROMO: promotional gift card money back on a cancel or a refund', 
 		expect(await made.service.refundLotsWhole(document, back.lots)).toBe(false);
 		await expect(
 			made.service.takeBackRefund([back.payment], back.lots, { ...input, round: 1 }, tx, AT),
-		).rejects.toMatchObject({ response: { code: 'gift_card_spent' } });
+		).rejects.toThrow('credit_note_refund_undo_refused:gift_card_spent');
 	});
 
 	it('gives an order’s promotional discount back on a cancel: a lot until its date, or ended; once per key', async () => {
@@ -1064,7 +1113,7 @@ describe('B10-PROMO: promotional gift card money back on a cancel or a refund', 
 				tx,
 				NOW,
 			),
-		).rejects.toMatchObject({ response: { code: 'gift_card_spent' } });
+		).rejects.toThrow('credit_note_refund_undo_refused:gift_card_spent');
 	});
 
 	it('gives promotional money back to a card nobody holds, with no account balance', async () => {
@@ -1558,6 +1607,16 @@ describe('the round: issue, send, lapse, remind, bring chips up to date', () => 
 		expect(made.notices.remind).toHaveBeenCalledTimes(1);
 		expect((await made.service.sweep(new Date('2026-12-12T00:00:00.000Z'))).reminded).toBe(1);
 		expect(first).toMatchObject({ reminded: [30], reminderHeld: null });
+	});
+
+	it('leaves out the 30-day reminder of money added after its day; the 7-day one still goes', async () => {
+		const made = giftCardHarness();
+		const { card } = await issued(made);
+		await made.store.insertLot(lot({ cardId: card.id, addedOn: '2026-12-13', expiresOn: '2027-01-10' }));
+		expect((await made.service.sweep(new Date('2026-12-14T00:00:00.000Z'))).reminded).toBe(0);
+		expect(made.notices.remind).not.toHaveBeenCalled();
+		expect((await made.service.sweep(new Date('2027-01-03T00:00:00.000Z'))).reminded).toBe(1);
+		expect(made.notices.remind.mock.calls.at(-1)?.at(-1)).toEqual({ round: 7, days: 7 });
 	});
 
 	it('reminds every lot due, however many there are', async () => {

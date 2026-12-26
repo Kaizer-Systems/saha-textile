@@ -37,7 +37,9 @@ const CHART = {
 	ledgers: [{ id: 'led_hdfc', name: 'HDFC current', groupId: 'g_bank', active: true }],
 };
 
-function setup(options: { view?: 'fails'; chart?: 'fails'; booked?: 'fails'; save?: unknown } = {}) {
+function setup(
+	options: { view?: 'fails'; chart?: 'fails'; booked?: 'fails'; suppliers?: 'fails'; save?: unknown } = {},
+) {
 	const modal = { close: vi.fn(), dismiss: vi.fn() };
 	const settlements = {
 		feeBooked: vi.fn(() =>
@@ -49,6 +51,11 @@ function setup(options: { view?: 'fails'; chart?: 'fails'; booked?: 'fails'; sav
 			options.save ? throwError(() => options.save) : of({ id: 'fi_1', month: '2026-11' }),
 		),
 	};
+	const suppliers = vi.fn(({ page }: { page: number }) =>
+		options.suppliers === 'fails'
+			? throwError(() => new Error('down'))
+			: of({ items: SUPPLIERS.slice(page - 1, page), total: 2 }),
+	);
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		imports: [FeeInvoicePopup, TranslocoTestingModule.forRoot({ langs: { en: {} } })],
@@ -61,12 +68,7 @@ function setup(options: { view?: 'fails'; chart?: 'fails'; booked?: 'fails'; sav
 					view: () => (options.view === 'fails' ? throwError(() => new Error('down')) : of({ rows: ROWS })),
 				},
 			},
-			{
-				provide: PurchasingGateway,
-				useValue: {
-					suppliers: ({ page }: { page: number }) => of({ items: SUPPLIERS.slice(page - 1, page), total: 2 }),
-				},
-			},
+			{ provide: PurchasingGateway, useValue: { suppliers } },
 			{
 				provide: LedgerGateway,
 				useValue: {
@@ -80,6 +82,7 @@ function setup(options: { view?: 'fails'; chart?: 'fails'; booked?: 'fails'; sav
 		fixture,
 		popup: fixture.componentInstance,
 		settlements,
+		suppliers,
 		modal,
 		element: fixture.nativeElement as HTMLElement,
 	};
@@ -110,6 +113,35 @@ describe('a bank’s own invoice', () => {
 		expect(settlements.saveFeeInvoice).toHaveBeenCalledWith(
 			expect.objectContaining({ methodRowId: 'bank:led_hdfc', supplierId: 'sup_hdfc' }),
 		);
+	});
+
+	it('reads the suppliers for a bank only, page by page and once', async () => {
+		const { popup, suppliers, settlements } = setup();
+		await popup.start();
+		await popup.pick('pine');
+		expect(settlements.feeBooked).toHaveBeenCalledWith('pine', popup.month());
+		expect([suppliers.mock.calls.length, popup.suppliers()]).toEqual([0, []]);
+		await popup.pick('bank:led_hdfc');
+		expect(suppliers.mock.calls.map(([query]) => query)).toEqual([
+			{ filter: 'all', page: 1, pageSize: 100 },
+			{ filter: 'all', page: 2, pageSize: 100 },
+		]);
+		expect(popup.suppliers()).toEqual(SUPPLIERS);
+		await popup.pick('bank:led_axis');
+		expect([suppliers.mock.calls.length, popup.bank()]).toEqual([2, 'led_axis']);
+	});
+
+	it('offers no supplier when they can’t be read, asks again at the next pick, and can’t be saved without one', async () => {
+		const { popup, suppliers, settlements } = setup({ suppliers: 'fails' });
+		await popup.start();
+		await popup.pick('bank:led_hdfc');
+		expect([suppliers.mock.calls.length, popup.suppliers()]).toEqual([1, []]);
+		popup.number.set('HDFC/11/9');
+		popup.setLine(0, { what: 'NEFT charges', taxable: '1,000', gst: '180' });
+		await popup.save();
+		expect([popup.ready(), settlements.saveFeeInvoice.mock.calls.length]).toEqual([false, 0]);
+		await popup.pick('bank:led_hdfc');
+		expect(suppliers).toHaveBeenCalledTimes(2);
 	});
 });
 

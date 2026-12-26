@@ -6,6 +6,9 @@ import { canSee, InsightsStoreService } from '../src/insights/insights-store.ser
 
 import { dateRulesOver, refusedDay } from './date-rules-memory';
 import { context, fakeRepo, NOW, principal, SETTINGS } from './insights-fixtures';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ins_problem_');
 
 /** Business Insights: Settings › Insights, day notes, saved charts and boards. */
 

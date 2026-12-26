@@ -13,7 +13,7 @@ import { OrdersGateway } from '@core/orders/orders.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
 
-import { CouponBuilder, blankCoupon, couponFieldsOf, couponProblemKey, couponWords } from './coupon-builder';
+import { CouponBuilder, blankCoupon, couponFieldsOf, couponWords } from './coupon-builder';
 import { CouponList, toCouponRow } from './coupon-list';
 
 import type { Coupon, CouponListRow, CouponWrite } from '@saha-textile/contracts';
@@ -21,6 +21,7 @@ import type { Coupon, CouponListRow, CouponWrite } from '@saha-textile/contracts
 const h = vi.hoisted(() => ({
 	categories: undefined as unknown,
 	list: undefined as unknown,
+	switchedOn: undefined as unknown,
 	listQuery: null as null | (() => unknown),
 	welcome: null as unknown,
 }));
@@ -46,6 +47,7 @@ vi.mock('@core/coupons/coupons.gateway', async (original) => {
 			query();
 			return { data: make(h.list) };
 		},
+		injectSwitchedOnCouponsQuery: () => ({ data: make(h.switchedOn) }),
 		injectWelcomeCouponQuery: () => ({ data: make(h.welcome) }),
 	};
 });
@@ -126,6 +128,7 @@ afterEach(() => {
 	vi.useRealTimers();
 	h.categories = undefined;
 	h.list = undefined;
+	h.switchedOn = undefined;
 	h.welcome = null;
 });
 
@@ -243,19 +246,16 @@ describe('the coupon builder', () => {
 				{ id: 3, name: 'Fabric' },
 			],
 		};
-		h.list = {
-			items: [
-				{ id: 'cpn_1', code: 'SELF', combines: true, expired: false },
-				{ id: 'cpn_2', code: 'STACK', combines: true, expired: false },
-				{ id: 'cpn_3', code: 'SOLO', combines: false, expired: false },
-				{ id: 'cpn_4', code: 'OLD', combines: true, expired: true },
-			],
-		};
+		h.switchedOn = [
+			{ id: 'cpn_1', code: 'SELF', combines: true, expired: false },
+			{ id: 'cpn_2', code: 'STACK', combines: true, expired: false },
+			{ id: 'cpn_3', code: 'SOLO', combines: false, expired: false },
+			{ id: 'cpn_4', code: 'OLD', combines: true, expired: true },
+		];
 		const { c, gateway } = builder({
 			loaded: coupon({ scope: { kind: 'products', productIds: ['p1', 'p7'] }, excludedProductIds: ['p8'] }),
 		});
 		await settle();
-		expect(h.listQuery?.()).toEqual({ filter: 'on', page: 1, pageSize: 100 });
 		expect(gateway.get).toHaveBeenCalledWith('cpn_1');
 		expect(c.saved()?.id).toBe('cpn_1');
 		expect(c.draft().enabled).toBe(true);
@@ -389,7 +389,7 @@ describe('the coupon builder', () => {
 	});
 
 	it('tries the coupon on a cart, with the coupons it combines with', async () => {
-		h.list = { items: [{ id: 'cpn_2', code: 'STACK', combines: true, expired: false }] };
+		h.switchedOn = [{ id: 'cpn_2', code: 'STACK', combines: true, expired: false }];
 		const { c, gateway, notifier } = builder({ id: null });
 		await vi.advanceTimersByTimeAsync(300);
 		await c.tryIt();
@@ -579,19 +579,6 @@ describe('the welcome coupon and coupons only for customers who get our offers (
 		expect(words({ newsletterWelcome: true }).at(-1)).toBe('cpn_words_welcome');
 	});
 
-	it('explains the two refusals the builder knows, and leaves any other to the server', () => {
-		expect(couponProblemKey({ error: { issues: [{ code: 'welcome_coupon_taken', message: 'Reload' }] } })).toBe(
-			'cpn_problem_welcome_coupon_taken',
-		);
-		expect(
-			couponProblemKey({
-				error: { issues: [{ path: ['onlyForOffersBy'], message: 'offers_not_for_businesses' }] },
-			}),
-		).toBe('cpn_problem_offers_not_for_businesses');
-		expect(couponProblemKey(refused)).toBeNull();
-		expect(couponProblemKey(new Error('down'))).toBeNull();
-	});
-
 	it('names the coupon holding the mark only when this one takes it', async () => {
 		const { c } = builder();
 		await settle();
@@ -624,7 +611,7 @@ describe('the welcome coupon and coupons only for customers who get our offers (
 		expect(c.draft().onlyForOffersBy).toEqual({ email: false, sms: false });
 	});
 
-	it('says when a save makes this the welcome coupon, and explains the refusals', async () => {
+	it('says when a save makes this the welcome coupon', async () => {
 		const created = builder({ id: null });
 		await settle();
 		created.c.patch({ code: 'WELCOME5', title: 'Welcome', newsletterWelcome: true });
@@ -636,11 +623,6 @@ describe('the welcome coupon and coupons only for customers who get our offers (
 		kept.gateway.save.mockReturnValueOnce(of(coupon({ newsletterWelcome: true })));
 		await kept.c.save(false);
 		expect(kept.notifier.showSuccess).toHaveBeenCalledWith('cpn_saved_draft');
-		kept.gateway.save.mockReturnValueOnce(
-			throwError(() => ({ error: { issues: [{ code: 'welcome_coupon_taken', message: 'Reload' }] } })),
-		);
-		await kept.c.save(true);
-		expect(kept.c.error()).toBe('cpn_problem_welcome_coupon_taken');
 	});
 
 	it('labels the welcome coupon in the list', () => {

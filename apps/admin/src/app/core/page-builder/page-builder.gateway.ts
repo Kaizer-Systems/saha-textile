@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { PAGE_EXPLAINS_ERRORS } from '@core/shipping/shipping.gateway';
 
 import type {
 	PageSalesRow,
@@ -71,7 +72,8 @@ export type {
 /**
  * Store Front › Page Builder on the API (Page Builder brief PG-1, PG-2, B): the pages, one page's layouts, a layout
  * open in the builder. Read with `theme_option.index`, saved with `theme_option.edit`. A draft saved over a newer
- * revision answers 409 `layout_moved_on` with who saved it and when.
+ * revision answers 409 `layout_moved_on` with who saved it and when. A page or pop-up that asks for something says why
+ * it was refused itself, so the general notice stays out of it.
  */
 @Injectable({ providedIn: 'root' })
 export class PageBuilderGateway {
@@ -86,12 +88,16 @@ export class PageBuilderGateway {
 	}
 
 	page(type: string): Observable<AdminBuilderPage> {
-		return this.http.get<AdminBuilderPage>(this.url(`/pages/${encodeURIComponent(type)}`));
+		return this.http.get<AdminBuilderPage>(this.url(`/pages/${encodeURIComponent(type)}`), PAGE_EXPLAINS_ERRORS);
 	}
 
 	/** P3: refused (400, issues `page_settings_incomplete` [field, locale]) until every shop language is filled. */
 	saveSettings(type: string, body: PageSettings): Observable<AdminBuilderPage> {
-		return this.http.put<AdminBuilderPage>(this.url(`/pages/${encodeURIComponent(type)}/settings`), body);
+		return this.http.put<AdminBuilderPage>(
+			this.url(`/pages/${encodeURIComponent(type)}/settings`),
+			body,
+			PAGE_EXPLAINS_ERRORS,
+		);
 	}
 
 	/** SG-17: every switch still ahead, on every page. */
@@ -100,15 +106,23 @@ export class PageBuilderGateway {
 	}
 
 	createLayout(type: string, body: CreateLayoutRequest): Observable<AdminLayoutView> {
-		return this.http.post<AdminLayoutView>(this.url(`/pages/${encodeURIComponent(type)}/layouts`), body);
+		return this.http.post<AdminLayoutView>(
+			this.url(`/pages/${encodeURIComponent(type)}/layouts`),
+			body,
+			PAGE_EXPLAINS_ERRORS,
+		);
 	}
 
 	layout(id: string): Observable<AdminLayoutView> {
-		return this.http.get<AdminLayoutView>(this.url(`/layouts/${encodeURIComponent(id)}`));
+		return this.http.get<AdminLayoutView>(this.url(`/layouts/${encodeURIComponent(id)}`), PAGE_EXPLAINS_ERRORS);
 	}
 
 	saveDraft(id: string, body: SaveLayoutDraft): Observable<AdminLayoutView> {
-		return this.http.put<AdminLayoutView>(this.url(`/layouts/${encodeURIComponent(id)}/draft`), body);
+		return this.http.put<AdminLayoutView>(
+			this.url(`/layouts/${encodeURIComponent(id)}/draft`),
+			body,
+			PAGE_EXPLAINS_ERRORS,
+		);
 	}
 
 	/** E4: take or keep the editing lock; the builder calls it every 30 s while open. */
@@ -139,25 +153,40 @@ export class PageBuilderGateway {
 
 	/** E1, P6: what Go Live would change, its checks and speed budget, and whether this admin may go live. */
 	goLiveView(id: string): Observable<GoLiveView> {
-		return this.http.get<GoLiveView>(this.url(`/layouts/${encodeURIComponent(id)}/go-live`));
+		return this.http.get<GoLiveView>(this.url(`/layouts/${encodeURIComponent(id)}/go-live`), PAGE_EXPLAINS_ERRORS);
 	}
 
 	/** E2, E5: refused with 400 `go_live_refused` (and the problems) or 409 `layout_moved_on`. */
 	goLive(id: string, body: GoLiveRequest): Observable<GoLiveResponse> {
-		return this.http.post<GoLiveResponse>(this.url(`/layouts/${encodeURIComponent(id)}/go-live`), body);
+		return this.http.post<GoLiveResponse>(
+			this.url(`/layouts/${encodeURIComponent(id)}/go-live`),
+			body,
+			PAGE_EXPLAINS_ERRORS,
+		);
 	}
 
 	history(id: string): Observable<LayoutHistoryResponse> {
-		return this.http.get<LayoutHistoryResponse>(this.url(`/layouts/${encodeURIComponent(id)}/history`));
+		return this.http.get<LayoutHistoryResponse>(
+			this.url(`/layouts/${encodeURIComponent(id)}/history`),
+			PAGE_EXPLAINS_ERRORS,
+		);
 	}
 
 	bringBack(id: string, body: BringBackRequest): Observable<AdminLayoutView> {
-		return this.http.post<AdminLayoutView>(this.url(`/layouts/${encodeURIComponent(id)}/bring-back`), body);
+		return this.http.post<AdminLayoutView>(
+			this.url(`/layouts/${encodeURIComponent(id)}/bring-back`),
+			body,
+			PAGE_EXPLAINS_ERRORS,
+		);
 	}
 
 	/** SG-18: ask the owner and super admins to review this draft. */
 	askReview(id: string, note: string): Observable<void> {
-		return this.http.post<void>(this.url(`/layouts/${encodeURIComponent(id)}/review-request`), { note });
+		return this.http.post<void>(
+			this.url(`/layouts/${encodeURIComponent(id)}/review-request`),
+			{ note },
+			PAGE_EXPLAINS_ERRORS,
+		);
 	}
 
 	closeReview(id: string): Observable<void> {
@@ -165,7 +194,11 @@ export class PageBuilderGateway {
 	}
 
 	cancelSwitch(type: string, body: CancelSwitchRequest): Observable<AdminBuilderPage> {
-		return this.http.post<AdminBuilderPage>(this.url(`/pages/${encodeURIComponent(type)}/cancel-switch`), body);
+		return this.http.post<AdminBuilderPage>(
+			this.url(`/pages/${encodeURIComponent(type)}/cancel-switch`),
+			body,
+			PAGE_EXPLAINS_ERRORS,
+		);
 	}
 
 	cancelWaiting(type: string, layoutId: string): Observable<AdminBuilderPage> {
@@ -176,22 +209,34 @@ export class PageBuilderGateway {
 
 	/** SG-15: bring back the layout that showed before the one showing now. */
 	putBack(type: string): Observable<AdminBuilderPage> {
-		return this.http.post<AdminBuilderPage>(this.url(`/pages/${encodeURIComponent(type)}/put-back`), {});
+		return this.http.post<AdminBuilderPage>(
+			this.url(`/pages/${encodeURIComponent(type)}/put-back`),
+			{},
+			PAGE_EXPLAINS_ERRORS,
+		);
 	}
 
 	/** SG-15: super admins only; others are refused (403). */
 	safeMode(type: string, on: boolean): Observable<AdminBuilderPage> {
-		return this.http.put<AdminBuilderPage>(this.url(`/pages/${encodeURIComponent(type)}/safe-mode`), { on });
+		return this.http.put<AdminBuilderPage>(
+			this.url(`/pages/${encodeURIComponent(type)}/safe-mode`),
+			{ on },
+			PAGE_EXPLAINS_ERRORS,
+		);
 	}
 
 	/** SG-22: a layout as a file for another environment. */
 	exportLayout(id: string): Observable<LayoutExport> {
-		return this.http.get<LayoutExport>(this.url(`/layouts/${encodeURIComponent(id)}/export`));
+		return this.http.get<LayoutExport>(this.url(`/layouts/${encodeURIComponent(id)}/export`), PAGE_EXPLAINS_ERRORS);
 	}
 
 	/** SG-22: a layout file from another environment becomes a new layout of this page. */
 	importLayout(type: string, file: LayoutExport): Observable<AdminLayoutView> {
-		return this.http.post<AdminLayoutView>(this.url(`/pages/${encodeURIComponent(type)}/import`), file);
+		return this.http.post<AdminLayoutView>(
+			this.url(`/pages/${encodeURIComponent(type)}/import`),
+			file,
+			PAGE_EXPLAINS_ERRORS,
+		);
 	}
 
 	/** SG-23: paid orders while each layout showed. */
@@ -213,7 +258,7 @@ export class PageBuilderGateway {
 	}
 
 	createBlock(body: SaveBlockRequest): Observable<AdminSavedBlockRow> {
-		return this.http.post<AdminSavedBlockRow>(this.url('/blocks'), body);
+		return this.http.post<AdminSavedBlockRow>(this.url('/blocks'), body, PAGE_EXPLAINS_ERRORS);
 	}
 
 	updateBlock(id: string, body: SaveBlockRequest): Observable<AdminSavedBlockRow> {

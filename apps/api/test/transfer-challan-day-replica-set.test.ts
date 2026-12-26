@@ -11,6 +11,9 @@ import { buy } from './accuracy/buying';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { addPlace, receiveStock, sendStock } from './accuracy/moving';
 import { oneStore, supplierOf } from './accuracy/one-store';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('tr_problem_');
 
 /**
  * A stock transfer's delivery challan (Rule 55) carries the day the goods left, in India, however often it is printed:

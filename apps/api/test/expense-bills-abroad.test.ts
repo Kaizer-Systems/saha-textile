@@ -10,6 +10,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { selfInvoiceData } from '../src/documents/self-invoice-print';
 import { ExpenseBillsService } from '../src/expense-bills/expense-bills';
 import { payingCash } from './cash-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('eb_problem_', 'pur_problem_', 'undo_problem_');
 
 /**
  * Brief 26 revision 10, H2: DigitalOcean's US$ 48.00 bill at ₹ 84.20. A supplier outside India bills in its own
@@ -18,7 +21,9 @@ import { payingCash } from './cash-memory';
 
 const now = new Date('2026-11-25T10:00:00.000Z');
 const CA = { userId: 'adm_ca', permissions: [] } as never;
-const refusal = (code: string) => ({ response: { message: code } });
+const refusal = (code: string, params?: Record<string, string>) => ({
+	response: { message: code, issues: [params ? { code, params } : { code }] },
+});
 const DO = {
 	id: 'sup_do',
 	shortName: '',
@@ -200,7 +205,7 @@ describe('a bill from a supplier outside India', () => {
 	it('needs a rate for any currency but rupees, and keeps suppliers in India to rupees', async () => {
 		const { service } = build();
 		await expect(service.create(write({ rateINR: null }), now)).rejects.toMatchObject(
-			refusal('expense_bill_rate_needed'),
+			refusal('expense_bill_rate_needed', { currency: 'USD' }),
 		);
 		await expect(service.create(write({ supplierId: 'sup_wb', currency: 'USD' }), now)).rejects.toMatchObject(
 			refusal('expense_bill_rupees_in_india'),
@@ -432,7 +437,7 @@ describe('paying a bill from abroad', () => {
 		const { service } = build({ stored: await posted() });
 		await expect(
 			service.pay('eb_do', pay({ tds: { section: '195', ratePct: 10 } }), undefined, now),
-		).rejects.toMatchObject(refusal('expense_bill_tds_abroad_waits'));
+		).rejects.toMatchObject(refusal('expense_bill_tds_abroad_waits', { currency: 'USD' }));
 		await expect(service.pay('eb_do', pay({ foreignAmount: 49 }), undefined, now)).rejects.toMatchObject(
 			refusal('overpayment'),
 		);

@@ -197,6 +197,8 @@ describe('Record payment › From abroad', () => {
 			proofMediaId: null,
 			collector: null,
 			collectedBy: null,
+			// Its own day's month is open, so no other day to book it on.
+			bookOn: null,
 			abroad: {
 				currency: 'USD',
 				amountSent: 1200,
@@ -207,7 +209,6 @@ describe('Record payment › From abroad', () => {
 				firaDate: '2026-12-04',
 			},
 			revision: 4,
-			bookOn: null,
 		});
 		expect(modal.close).toHaveBeenCalledWith({ id: 'ord_1' });
 	});

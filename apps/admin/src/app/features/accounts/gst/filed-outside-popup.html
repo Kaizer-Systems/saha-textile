@@ -14,7 +14,7 @@
 		class="form-label-title"
 		for="gst_outside_value"
 	>
-		{{ form().value | transloco }}
+		{{ forms[a.returnType].value | transloco }}
 	</label>
 	<input
 		class="form-control"
@@ -23,7 +23,7 @@
 		[ngModel]="value()"
 		(ngModelChange)="value.set($event)"
 	/>
-	@for (r of form().rows; track r.key) {
+	@for (r of forms[a.returnType].rows; track r.key) {
 	<b class="d-block small mt-3">{{ r.words | transloco }}</b>
 	<div class="row g-2">
 		@for (h of r.heads; track h) {

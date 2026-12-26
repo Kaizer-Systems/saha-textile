@@ -80,7 +80,12 @@ export function refundLookup(records: readonly RefundRecord[] | null, reference:
  * waiting, `lookup` is what the gateway's refund list said when it was read for this request: only "none exists" or
  * "not made" lets the bank transfer through (owner's rule: bank transfer never on an unanswered gateway refund).
  */
-export function payByBankRefusal(voucher: Voucher, lookup: RefundLookup | null): string | null {
+export function payByBankRefusal(
+	voucher: Voucher,
+	lookup: RefundLookup | null,
+):
+	| `refund_voucher_${'already_refunded' | 'set_off' | 'to_balance' | 'gateway_refunded' | 'gateway_unanswered'}`
+	| null {
 	if (voucher.status === 'refunded' || voucher.status === 'kept') return 'refund_voucher_already_refunded';
 	if (voucher.how === 'set_off') return 'refund_voucher_set_off';
 	if (TO_ITSELF.has(voucher.how)) return 'refund_voucher_to_balance';
@@ -133,9 +138,17 @@ export function waitsForGateway(voucher: Pick<RefundVoucher, 'how' | 'status'>):
  * have passed since its gateway was last asked or, for one never sent, since its voucher was last saved.
  */
 export function refundReaskDue(voucher: WaitingVoucher, now: Date, afterMinutes: number): boolean {
-	if (!waitsForGateway(voucher)) return false;
-	const last = voucher.status === 'to_send' ? voucher.updatedAt : (voucher.askedAt ?? voucher.createdAt);
-	return now.getTime() - Date.parse(last) >= afterMinutes * MINUTE_MS;
+	return waitsForGateway(voucher) && now.getTime() - lastAskedMs(voucher) >= afterMinutes * MINUTE_MS;
+}
+
+/** When a waiting refund's gateway was last asked; for one never sent, when its voucher was last saved. */
+function lastAskedMs(voucher: WaitingVoucher): number {
+	return Date.parse(voucher.status === 'to_send' ? voucher.updatedAt : (voucher.askedAt ?? voucher.createdAt));
+}
+
+/** The refund left alone the longest first, so a round that is stopped has always begun with the ones owed most. */
+export function byLongestUnasked(a: WaitingVoucher, b: WaitingVoucher): number {
+	return lastAskedMs(a) - lastAskedMs(b);
 }
 
 /** Whole days a waiting refund has gone without an answer, counted from when its voucher was made. */

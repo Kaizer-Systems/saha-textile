@@ -473,8 +473,16 @@ describe('the seller lines the law locks, by dated rules (owner lock, 12 Dec 202
 				),
 			).rejects.toMatchObject({
 				response: {
-					code: 'document_format_invalid',
-					problems: [{ code: 'locked_field_missing', blockId: 'brand', field: 'pan' }],
+					message: 'document_format_invalid',
+					// With its field, so the builder's note names it.
+					issues: [
+						{
+							path: 'blocks',
+							message: 'locked_field_missing',
+							code: 'locked_field_missing',
+							params: { field: 'pan' },
+						},
+					],
 				},
 			});
 			const blank = await made.service.create(
@@ -530,7 +538,7 @@ describe('a statement’s PDF and Excel formats (§9)', () => {
 		expect((await made.service.create({ doc: 'taxInvoice', from: 'ours', name: 'A4' }, 'adm')).output).toBe('pdf');
 		await expect(
 			made.service.create({ doc: 'taxInvoice', from: 'ours', name: 'Sheet', output: 'xlsx' }, 'adm'),
-		).rejects.toMatchObject({ response: { code: 'document_format_output_unknown' } });
+		).rejects.toMatchObject({ response: { message: 'document_format_output_unknown' } });
 		await expect(
 			made.service.create({ doc: 'taxInvoice', from: 'ours', name: 'Sheet', output: 'xlsx' }, 'adm'),
 		).rejects.toBeInstanceOf(BadRequestException);

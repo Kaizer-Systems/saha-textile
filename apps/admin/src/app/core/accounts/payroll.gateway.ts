@@ -30,6 +30,7 @@ import type {
 	IncrementRowsInputValue,
 	OpeningPaySetup,
 	PayrollRulesVersion,
+	PtYearCapView,
 	PayrollRulesWriteInput,
 	PayrollRun,
 	PayrollRunView,
@@ -61,6 +62,7 @@ export const PAYROLL_KEYS = {
 	runs: ['payroll', 'runs'] as const,
 	run: (month: string) => ['payroll', 'run', month] as const,
 	rules: ['payroll', 'rules'] as const,
+	ptYearCap: (on: string) => ['payroll', 'pt-year-cap', on] as const,
 	schemes: (month: string) => ['payroll', 'schemes', month] as const,
 	structures: ['payroll', 'structures'] as const,
 	payslip: (month: string, employeeId: string) => ['payroll', 'payslip', month, employeeId] as const,
@@ -210,6 +212,11 @@ export class PayrollGateway {
 
 	rules(): Observable<PayrollRulesVersion[]> {
 		return this.http.get<PayrollRulesVersion[]>(this.api('rules'));
+	}
+
+	/** PT1: the yearly most of professional tax on a rule version's first day, from the limits rule set. */
+	ptYearCap(on: string): Observable<PtYearCapView> {
+		return this.http.get<PtYearCapView>(this.api('rules/pt-year-cap'), { params: { on } });
 	}
 
 	addRules(write: PayrollRulesWriteInput): Observable<PayrollRulesVersion> {

@@ -196,7 +196,7 @@
 			"port": 3215,
 			"url": "http://localhost:3215",
 			"env": {
-				"PORTAL_ANSWERS_BASE": "http://127.0.0.1:8090/live"
+				"DOCUSAURUS_GENERATED_FILES_DIR_NAME": ".docusaurus/caq", "PORTAL_ANSWERS_BASE": "http://127.0.0.1:8090/live"
 			}
 		}
 	]

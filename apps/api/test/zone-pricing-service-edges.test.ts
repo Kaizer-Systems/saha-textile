@@ -2,6 +2,9 @@ import { NotFoundException } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 
 import { ZonePricingService } from '../src/orders-setup/zone-pricing.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('setup_problem_', 'pur_problem_');
 
 const variant = (id: string, productId: string, over: Record<string, unknown> = {}) => ({
 	id,
@@ -52,7 +55,7 @@ describe('zone pricing facts: the remaining cases', () => {
 		await expect(
 			service().factsFor([{ productId: 'p_saree', variantId: 'v_none', quantity: 1 }]),
 		).rejects.toMatchObject({
-			response: { issues: [{ code: 'variant_missing' }] },
+			response: { issues: [{ code: 'product_variant_missing' }] },
 		});
 		await expect(
 			service().factsFor([{ productId: 'p_bare', variantId: null, quantity: 1 }]),

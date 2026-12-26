@@ -341,7 +341,12 @@ export class MongoSupplierRepository implements SupplierRepository {
 		}
 		const { skip, limit } = page(filter);
 		const [docs, total] = await Promise.all([
-			SupplierModel.find(query).sort({ legalName: 1 }).skip(skip).limit(limit).lean<AggregateDoc[]>().exec(),
+			SupplierModel.find(query)
+				.sort({ legalName: 1, _id: 1 })
+				.skip(skip)
+				.limit(limit)
+				.lean<AggregateDoc[]>()
+				.exec(),
 			SupplierModel.countDocuments(query).exec(),
 		]);
 		return { items: docs.map(toSupplier), total };
@@ -485,7 +490,7 @@ export class MongoPurchaseOrderRepository implements PurchaseOrderRepository {
 		const { skip, limit } = page(filter);
 		const [docs, total, counts] = await Promise.all([
 			PurchaseOrderModel.find(query)
-				.sort({ createdAt: -1 })
+				.sort({ createdAt: -1, _id: -1 })
 				.skip(skip)
 				.limit(limit)
 				.lean<AggregateDoc[]>()
@@ -590,7 +595,8 @@ export class MongoPurchaseEntryRepository implements PurchaseEntryRepository {
 		const { skip, limit } = page(filter);
 		const [docs, total, counts] = await Promise.all([
 			PurchaseInvoiceModel.find(query)
-				.sort({ createdAt: -1 })
+				// Entries saved in one moment (an import) stand by their id, so each is on one page of the list, never two.
+				.sort({ createdAt: -1, _id: -1 })
 				.skip(skip)
 				.limit(limit)
 				.lean<AggregateDoc[]>()
@@ -843,7 +849,7 @@ export class MongoPurchaseReturnRepository implements PurchaseReturnRepository {
 		const { skip, limit } = page(filter);
 		const [docs, total, counts] = await Promise.all([
 			PurchaseReturnModel.find(query)
-				.sort({ createdAt: -1 })
+				.sort({ createdAt: -1, _id: -1 })
 				.skip(skip)
 				.limit(limit)
 				.lean<AggregateDoc[]>()
@@ -945,7 +951,7 @@ export class MongoStockHoldRepository implements StockHoldRepository {
 		const query = { ...base, ...(filter.reason ? { reason: filter.reason } : {}) };
 		const { skip, limit } = page(filter);
 		const [docs, total, grouped] = await Promise.all([
-			StockHoldModel.find(query).sort({ since: 1 }).skip(skip).limit(limit).lean<AggregateDoc[]>().exec(),
+			StockHoldModel.find(query).sort({ since: 1, _id: 1 }).skip(skip).limit(limit).lean<AggregateDoc[]>().exec(),
 			StockHoldModel.countDocuments(query).exec(),
 			StockHoldModel.aggregate<{ _id: string; units: number }>([
 				{ $match: base },
@@ -1012,7 +1018,7 @@ export class MongoAdjustmentRequestRepository implements AdjustmentRequestReposi
 		const { skip, limit } = page(filter);
 		const [docs, total] = await Promise.all([
 			StockAdjustmentModel.find(query)
-				.sort({ requestedAt: -1 })
+				.sort({ requestedAt: -1, _id: -1 })
 				.skip(skip)
 				.limit(limit)
 				.lean<AggregateDoc[]>()
@@ -1115,7 +1121,7 @@ export class MongoStockCountRepository implements StockCountRepository {
 		const { skip, limit } = page(filter);
 		const [docs, total, ...counts] = await Promise.all([
 			StockCountModel.find(query, { lines: 0 })
-				.sort({ startedAt: -1 })
+				.sort({ startedAt: -1, _id: -1 })
 				.skip(skip)
 				.limit(limit)
 				.lean<AggregateDoc[]>()
@@ -2091,7 +2097,6 @@ export class MongoStockReadRepository implements StockReadRepository {
 		if (filter.q) {
 			const pattern = new RegExp(escapeRegex(filter.q), 'i');
 			const products = await ProductModel.find({ 'title.en': pattern }, { _id: 1 })
-				.limit(500)
 				.lean<Array<{ _id: string }>>()
 				.exec();
 			match.$or = [

@@ -169,6 +169,16 @@ describe('one gift card’s page', () => {
 		expect(el.querySelector('#gc_refund_buyer')).toBeNull();
 	});
 
+	it('shows each button only to someone who may use it', async () => {
+		const buttons = async (...permissions: string[]) => {
+			const { el } = await render(detail(), 'g1', permissions);
+			return ['#gc_resend', '#gc_block', '#gc_refund_buyer'].map((id) => el.querySelector(id) !== null);
+		};
+		expect(await buttons()).toEqual([false, false, false]);
+		expect(await buttons('customer.update')).toEqual([true, true, false]);
+		expect(await buttons('refund.action')).toEqual([false, false, true]);
+	});
+
 	it('reads nothing without an id, and says nothing until the card is read', async () => {
 		const { page } = await render(null, '');
 		expect(page.view()).toBeNull();

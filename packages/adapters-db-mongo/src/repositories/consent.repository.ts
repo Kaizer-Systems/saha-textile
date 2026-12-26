@@ -42,7 +42,7 @@ export class MongoConsentRepository implements ConsentRepository {
 
 		const [docs, total] = await Promise.all([
 			ConsentEventModel.find({ userId })
-				.sort({ createdAt: -1 })
+				.sort({ createdAt: -1, _id: -1 })
 				.skip((pageNumber - 1) * pageSize)
 				.limit(pageSize)
 				.lean<ConsentEventDoc[]>()

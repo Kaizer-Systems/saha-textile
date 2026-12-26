@@ -7,6 +7,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { ExpenseBillsService } from '../src/expense-bills/expense-bills';
 import { bookedFrom, FeeInvoicesController, FeeInvoicesService, monthDays } from '../src/expense-bills/fee-invoices';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('accounts_problem_', 'undo_problem_');
 
 /** Brief 26 revision 10, H8: a provider's monthly fee invoice, matched to what its payouts booked. */
 
@@ -88,7 +91,7 @@ function setup(
 		unmatchFeeInvoice: vi.fn(async () => !options.undoneFirst),
 		list: vi.fn(async (query: { page: number }) => ({
 			items: query.page === 1 ? (options.payouts ?? []) : [],
-			total: query.page === 1 ? 150 : 150,
+			total: 250,
 		})),
 	};
 	const suppliers = {
@@ -260,6 +263,9 @@ describe('saving a fee invoice', () => {
 		await expect(
 			setup({ insertFails: 'fee_invoice_month_taken' }).service.create(write(), principal),
 		).rejects.toThrow('fee_invoice_month_taken');
+		// Anything else the store answers is a fault, never a refusal with its text in it.
+		const down = setup({ insertFails: 'connection to the store lost' }).service.create(write(), principal);
+		await expect(down).rejects.toEqual(new Error('connection to the store lost'));
 		await expect(setup({ noLocation: true }).service.create(write(), principal)).rejects.toThrow(
 			'books_need_a_location',
 		);
@@ -361,6 +367,34 @@ describe('Match', () => {
 		const posted = setup({ stored: { ...owing, expenseBillId: 'eb_made' }, madeBill: 'posted' });
 		await posted.service.match('fee_1', principal, NOW);
 		expect([posted.bills.create.mock.calls.length, posted.bills.post.mock.calls.length]).toEqual([0, 0]);
+	});
+
+	it('refuses charges to pay whose GST fits no rate in force that day, naming the rates, and any without the rates', async () => {
+		const owing = stored({ lines: [{ what: 'Late fee', taxableINR: 500, gstINR: 75, how: 'toBePaid' }] });
+		const odd = setup({ stored: owing });
+		await expect(odd.service.match('fee_1', principal, NOW)).rejects.toMatchObject({
+			status: 400,
+			response: {
+				message: 'fee_invoice_gst_not_a_rate',
+				issues: [
+					{ params: { what: 'Late fee', day: '2026-12-05', rates: expect.stringMatching(/^0%, .*18%/) } },
+				],
+			},
+		});
+		expect(odd.bills.create).not.toHaveBeenCalled();
+		const without = setup({ stored: stored() });
+		Object.assign(without.service, { templates: null });
+		await expect(without.service.match('fee_1', principal, NOW)).rejects.toThrow('gst_rates_unavailable');
+		expect(without.ledger.post).not.toHaveBeenCalled();
+	});
+
+	it('posts an invoice unmatched before under keys of its own, so it is a new entry that still posts once', async () => {
+		const again = setup({ stored: stored({ matchRun: 1 }), payouts: [payout('p1')] });
+		await again.service.match('fee_1', principal, NOW);
+		expect(again.ledger.post.mock.calls.map(([request]) => request.idempotencyKey)).toEqual([
+			'feeInvoice:fee_1:adjustment:1',
+			'feeInvoice:fee_1:bank:1',
+		]);
 	});
 
 	it('posts nothing for an invoice that agrees with its payouts, and books to the kind’s ledger when none is set', async () => {
@@ -503,6 +537,49 @@ describe('the provider’s paper, once in the books', () => {
 		).rejects.toThrow('fee_invoice_not_matched');
 	});
 
+	it('undoes no match that isn’t there, nor one whose bill stands or whose entries are held', async () => {
+		const undo = (s: ReturnType<typeof setup>) =>
+			s.service.unmatch('fee_1', { reason: 'Wrong month' }, principal, NOW);
+		await expect(undo(setup())).rejects.toMatchObject({
+			status: 404,
+			response: { message: 'fee_invoice_not_found' },
+		});
+		await expect(undo(setup({ stored: invoice() }))).rejects.toMatchObject({
+			status: 409,
+			response: { message: 'fee_invoice_not_matched' },
+		});
+		const matched = invoice({ status: 'matched', expenseBillId: 'eb_fee' });
+		await expect(undo(setup({ stored: matched, madeBill: 'posted' }))).rejects.toMatchObject({
+			status: 400,
+			response: { message: 'fee_invoice_bill_stands' },
+		});
+		const held = setup({ stored: matched, madeBill: 'cancelled' });
+		held.ledger.undoHold.mockResolvedValueOnce('undo_gst_filed' as never);
+		await expect(undo(held)).rejects.toMatchObject({ response: { message: 'undo_gst_filed' } });
+		expect(held.ledger.undoByKeys).not.toHaveBeenCalled();
+	});
+
+	it('undone with no day given is undone today, keeps each undo, and names no voucher when none was posted', async () => {
+		const earlier = { on: '2026-12-01', reason: 'First', at: NOW.toISOString(), by: 'adm_2', voucherId: 'jv_1' };
+		const s = setup({
+			stored: invoice({ status: 'matched', matchRun: 1, matchesUndone: [earlier], expenseBillId: 'eb_fee' }),
+			madeBill: 'cancelled',
+		});
+		s.ledger.undoByKeys.mockResolvedValueOnce(null as never);
+		const saved = await s.service.unmatch('fee_1', { reason: 'Wrong month' }, undefined, NOW);
+		expect(s.ledger.undoHold).toHaveBeenCalledWith(
+			['feeInvoice:fee_1:adjustment:1', 'feeInvoice:fee_1:bank:1'],
+			'2026-12-05',
+			'2026-12-05',
+		);
+		expect(saved).toMatchObject({
+			status: 'saved',
+			expenseBillId: null,
+			matchRun: 2,
+			matchesUndone: [earlier, { on: '2026-12-05', reason: 'Wrong month', by: null, voucherId: null }],
+		});
+	});
+
 	it('counts a gateway’s fees on disputes and refunds as booked, so Match books them no second time', async () => {
 		const lines = [
 			{ what: 'Fees and a chargeback', taxableINR: 110, gstINR: 19.8, how: 'keptFromPayouts' as const },
@@ -582,6 +659,19 @@ describe('a bank’s own invoice for its charges', () => {
 		const same = setup({ stored: { ...stored, interState: false }, bankCharges: paid });
 		await same.service.match('fee_1', principal, NOW);
 		expect(same.ledger.post).not.toHaveBeenCalled();
+		// Booked where the bank's charges were; else where the invoice was saved; else at the books' first location.
+		for (const [charged, kept, at] of [
+			['loc_c', 'loc_d', 'loc_c'],
+			[null, 'loc_d', 'loc_d'],
+			[null, null, 'loc_b'],
+		]) {
+			const placed = setup({
+				stored: { ...stored, locationId: kept } as FeeInvoice,
+				bankCharges: { ...paid, locationId: charged as string | null },
+			});
+			expect((await placed.service.match('fee_1', undefined, NOW)).locationId).toBe(at);
+			expect(placed.log.append.mock.calls[0]?.[0 as never]).toBeNull();
+		}
 		const early = setup({ stored, bankCharges: { ...paid, chargesPaise: 50_00 } });
 		await expect(early.service.match('fee_1', principal, NOW)).rejects.toThrow('fee_invoice_bank_total_differs');
 		expect(early.saved).toEqual([]);
@@ -595,6 +685,7 @@ describe('the fee invoice routes', () => {
 			booked: vi.fn(async () => 'booked'),
 			create: vi.fn(async () => 'saved'),
 			match: vi.fn(async () => 'matched'),
+			unmatch: vi.fn(async () => 'unmatched'),
 		};
 		const routes = new FeeInvoicesController(service as never);
 		expect(await routes.list({ month: '2026-11' })).toBe('list');
@@ -603,11 +694,14 @@ describe('the fee invoice routes', () => {
 		expect(await routes.create(write(), principal)).toBe('saved');
 		expect(await routes.match('fee_1', principal)).toBe('matched');
 		expect(service.match).toHaveBeenCalledWith('fee_1', principal);
+		expect(await routes.unmatch('fee_1', { reason: 'Wrong month' }, principal)).toBe('unmatched');
+		expect(service.unmatch).toHaveBeenCalledWith('fee_1', { reason: 'Wrong month' }, principal);
 		const perm = (m: keyof FeeInvoicesController) =>
 			Reflect.getMetadata(PERMISSIONS_KEY, FeeInvoicesController.prototype[m]);
-		expect(['list', 'booked', 'create', 'match'].map((m) => perm(m as never))).toEqual([
+		expect(['list', 'booked', 'create', 'match', 'unmatch'].map((m) => perm(m as never))).toEqual([
 			['accounts.index'],
 			['accounts.index'],
+			['accounts.edit'],
 			['accounts.edit'],
 			['accounts.edit'],
 		]);

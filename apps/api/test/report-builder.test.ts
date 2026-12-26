@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AppModule } from '../src/app.module';
 import { AccountsTemplatesModule } from '../src/accounts-templates/accounts-templates.module';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
+import { CashModule } from '../src/cash/cash.module';
 import { CompanyModule } from '../src/company/company.module';
 import { DocumentsModule } from '../src/documents/documents.module';
 import { InsightsModule } from '../src/insights/insights.module';
@@ -19,6 +20,9 @@ import { ReportsModule } from '../src/reports/reports.module';
 import { StatementFilesService } from '../src/reports/statement-files.service';
 import { StatementsController } from '../src/reports/statements.controller';
 import { StatementsService } from '../src/reports/statements.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('report_problem_', 'import_problem_');
 
 /** The custom report builder and saved reports (accounts brief V1, V2). */
 
@@ -669,6 +673,8 @@ describe('the report routes and module', () => {
 		expect(Reflect.getMetadata('imports', ReportsModule)).toEqual([
 			LedgerModule,
 			AccountsTemplatesModule,
+			// A-70: the cash paid to one person over the day's limit, and what the owner noted on each.
+			CashModule,
 			// A-27: CARO's applicability and Form 3CD's turnover read the company (its confirmed turnover).
 			CompanyModule,
 			LocationsModule,

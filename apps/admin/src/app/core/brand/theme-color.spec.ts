@@ -34,6 +34,11 @@ describe('admin theme colour', () => {
 		expect(deep()).toBe(deepShade('#f5d000'));
 	});
 
+	it('leaves the stylesheet’s own colour on a first visit, with nothing saved', () => {
+		restoreThemeColor(document);
+		expect([variable(), deep()]).toEqual(['', '']);
+	});
+
 	it('ignores anything that is not a colour', () => {
 		applyThemeColor(document, 'red; background: url(x)');
 		applyThemeColor(document, undefined);

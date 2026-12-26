@@ -1,9 +1,17 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { getMongoose } from '@saha-textile/adapters-db-mongo';
-import { GstReturnFilingWrite, PurchaseEntryWrite, PurchaseGoodsCheck } from '@saha-textile/contracts';
+import {
+	GstOpeningWrite,
+	GstReturnFiledOutside,
+	GstReturnFilingWrite,
+	PurchaseEntryWrite,
+	PurchaseGoodsCheck,
+} from '@saha-textile/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
+import { GstOpeningService } from '../src/gst/gst-opening.service';
+import { GstReturnsService } from '../src/gst/gst-returns.service';
 import { Gstr3bInputs } from '../src/gst/gstr3b-inputs';
 import { LedgerService } from '../src/ledger/ledger.service';
 import { PurchaseEntriesService } from '../src/purchasing/purchase-entries.service';
@@ -32,6 +40,7 @@ describe.skipIf(!canRun())('the undo of a year-end count gives its input tax bac
 	let books: Books;
 	let registrationId = '';
 	let storeId = '';
+	const NIL = { igst: 0, cgst: 0, sgst: 0 };
 	const clock = (day: string) => vi.setSystemTime(new Date(`${day}T06:00:00.000Z`));
 	const undo = (id: string) => service(app, StockCountUndoService).reverse(id, REASON, owner);
 
@@ -75,18 +84,53 @@ describe.skipIf(!canRun())('the undo of a year-end count gives its input tax bac
 			{ acceptWarningCodes: warnings.map(warningKey), requestKey: `post-${key()}` },
 			owner,
 		);
+		// No GSTR-3B was filed before the books: the first one here starts from nil.
+		await service(app, GstOpeningService).record(
+			GstOpeningWrite.parse({
+				gstRegistrationId: registrationId,
+				month: '2027-03',
+				basis: 'none',
+				lastPeriod: null,
+				credit: NIL,
+				toReclaim: NIL,
+			}),
+			owner,
+		);
 	}, 180_000);
 	/** Each case files its own months. */
 	beforeEach(async () => {
-		await getMongoose().connection.collection('gstReturns').deleteMany({});
+		for (const name of ['gstReturns', 'gstReturnDrafts'])
+			await getMongoose().connection.collection(name).deleteMany({});
 	});
 	afterAll(async () => {
 		vi.useRealTimers();
 		await shutDown(app);
 	});
 
-	const file = (month: string, on: string) =>
-		service(app, LedgerService).markFiled(
+	/** A month's nil GSTR-3B, filed on the portal's own form on a day: its figures recorded, then its ARN. */
+	const file = async (month: string, on: string) => {
+		clock(on);
+		await service(app, GstReturnsService).filedOutside(
+			GstReturnFiledOutside.parse({
+				gstRegistrationId: registrationId,
+				month,
+				filed: {
+					returnType: 'GSTR-3B',
+					taxable: 0,
+					outputTax: NIL,
+					reverseCharge: NIL,
+					credit: NIL,
+					reversedForGood: NIL,
+					reversedMayReturn: NIL,
+					reclaimed: NIL,
+					cash: NIL,
+					interest: NIL,
+					carried: NIL,
+				},
+			}),
+			owner,
+		);
+		await service(app, LedgerService).markFiled(
 			GstReturnFilingWrite.parse({
 				gstRegistrationId: registrationId,
 				returnType: 'GSTR-3B',
@@ -97,6 +141,7 @@ describe.skipIf(!canRun())('the undo of a year-end count gives its input tax bac
 			}),
 			owner,
 		);
+	};
 	/** The kurtas counted on a day and posted: to the closing year, as such a count does unless told otherwise. */
 	const counted = async (on: string, pieces: number) => {
 		clock(on);

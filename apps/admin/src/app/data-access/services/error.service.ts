@@ -6,7 +6,9 @@ import { TranslocoService } from '@jsverse/transloco';
 import { readApiErrorMessage } from '@saha-textile/http-transport';
 
 import { booksWords } from '@core/accounts/books-refusal';
+import { pageCallWords } from '@core/accounts/page-refusals';
 import { cashRefusalKey } from '@core/cash/cash-refusal';
+import { setRefusalKey } from '@core/catalog/set-refusal';
 import { counterRefusalKey } from '@core/counter/counter-refusal';
 import { dateRefusal } from '@core/date-rules/date-refusal';
 import { giftCardRefusal } from '@core/gift-cards/gift-card-refusal';
@@ -15,7 +17,7 @@ import { billSeenKey } from '@core/purchasing/bill-seen';
 import { purchaseCallWords } from '@core/purchasing/purchase-refusal';
 import { apiIssueParams, apiIssues } from '@core/purchasing/purchasing-format';
 import { countryName } from '@shared/util/country-names';
-import { placeRefusalKey } from '@shared/util/place-refusal';
+import { placedRecordKey, placeRefusalKey } from '@shared/util/place-refusal';
 
 /**
  * Refusals every screen words the same way, by the code of the API's first issue: the product save's two field
@@ -91,15 +93,24 @@ export class ErrorService {
 			);
 		if (!transloco) return message;
 		const values = apiIssueParams(error);
-		// The cash pages, the counter and a supplier's bill that is already in the books send codes with words of their own.
-		const own = cashRefusalKey(message, values) ?? counterRefusalKey(message, values) ?? billSeenKey(message);
+		// The cash pages, the counter, a supplier's bill that is already in the books and a set's save send codes with words
+		// of their own.
+		const own =
+			cashRefusalKey(message, values) ??
+			counterRefusalKey(message, values) ??
+			billSeenKey(message) ??
+			setRefusalKey(message);
 		if (own) return transloco.translate(own.key, own.params);
 		const itsPages =
 			giftCardRefusal(error, transloco) ??
 			purchaseCallWords(error, transloco) ??
-			orderCallWords(error, transloco);
+			orderCallWords(error, transloco) ??
+			pageCallWords(error, transloco);
 		if (itsPages) return itsPages;
-		// A step the books refused carries a code, shown in words (Postings and Convert brief AP2).
+		// A step the books refused carries a code, shown in words (Postings and Convert brief AP2): with a sentence beside
+		// it, it was found above by its code.
+		const placed = placedRecordKey(error);
+		if (placed) return transloco.translate(placed);
 		return booksWords(message, (key, params) => transloco.translate(key, params), values);
 	}
 

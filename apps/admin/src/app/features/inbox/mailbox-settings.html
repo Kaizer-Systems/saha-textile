@@ -19,19 +19,19 @@
 	</li>
 	}
 </ul>
-@if (problem(); as key) {
+@if (problem(); as why) {
 <div
 	class="alert alert-warning"
 	role="alert"
 >
-	{{ key | transloco: { why: refusedDay() } }}
+	{{ why.key | transloco: why.params }}
 </div>
 } @if (loading()) {
 <div class="table-loader position-static">
 	<span>{{ 'please_wait' | transloco }}...</span>
 </div>
-} @else if (failure(); as key) {
-<div class="alert alert-warning">{{ key | transloco }}</div>
+} @else if (failure(); as why) {
+<div class="alert alert-warning">{{ why.key | transloco: why.params }}</div>
 } @else if (settings(); as s) { @switch (tab()) { @case ('filters') {
 <p class="help-text">{{ 'inbox_filters_help' | transloco }}</p>
 @if (filterEdit(); as form) {

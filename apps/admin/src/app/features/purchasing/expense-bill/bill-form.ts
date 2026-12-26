@@ -18,14 +18,9 @@ import { firstValueFrom, map } from 'rxjs';
 import { AssetsGateway } from '@core/accounts/assets.gateway';
 import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
-import { dateRefusal } from '@core/date-rules/date-refusal';
-import {
-	EXPENSE_BILL_KEYS,
-	ExpenseBillsGateway,
-	expenseBillProblemKey,
-	owedOn,
-} from '@core/purchasing/expense-bills.gateway';
-import { ShortDatePipe, apiIssueParams, apiProblem } from '@core/purchasing/purchasing-format';
+import { EXPENSE_BILL_KEYS, ExpenseBillsGateway, owedOn } from '@core/purchasing/expense-bills.gateway';
+import { EXPENSE_BILL, purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { ShortDatePipe } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, injectSuppliersQuery } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -619,15 +614,11 @@ export class ExpenseBillFormPage {
 		}
 	}
 
-	/** A refusal in words: a day that may not be used, the bill's own, the books', or the message as it came. */
+	/** A refusal in words: the bill's own, the purchases', or the books'. */
 	problem(error: unknown): string {
 		// A day offered and declined: why the payment's own month could not take it.
 		if (error instanceof BookOnDeclined) return this.transloco.translate(error.message);
-		const day = dateRefusal(error, (key, params) => this.transloco.translate(key, params));
-		if (day) return day;
-		const message = apiProblem(error, this.transloco.translate('purchasing_action_failed'));
-		const known = expenseBillProblemKey(message, apiIssueParams(error));
-		return known ? this.transloco.translate(known.key, { ...apiIssueParams(error), ...known.params }) : message;
+		return purchaseRefusal(error, this.transloco, EXPENSE_BILL);
 	}
 
 	/** A-21: the month a late bill's input tax was claimed in, in words ("January 2027"). */

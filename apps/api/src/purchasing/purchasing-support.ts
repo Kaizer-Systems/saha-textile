@@ -49,6 +49,7 @@ import {
 	STORAGE_PORT,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { everyPage } from '../common/every-page';
 import { type RefusalValues, refusalBody, refusalIssue, refuse } from './purchasing-refusals';
 
 export * from './purchasing-refusals';
@@ -416,9 +417,9 @@ export class PurchasingSupport {
 	async activity(entityType: string, entityIds: readonly string[]) {
 		const rows = (
 			await Promise.all(
-				entityIds.map((entityId) => this.auditLog.list({ entityType, entityId, page: 1, pageSize: 200 })),
+				entityIds.map((entityId) => everyPage((page) => this.auditLog.list({ entityType, entityId, ...page }))),
 			)
-		).flatMap((page) => page.items);
+		).flat();
 		rows.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 		const names = await this.names(rows.map((row) => row.actorUserId));
 		return rows.map((row) => ({

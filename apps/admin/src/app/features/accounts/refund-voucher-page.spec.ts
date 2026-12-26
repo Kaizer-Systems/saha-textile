@@ -34,6 +34,8 @@ const voucher = (patch: Record<string, unknown> = {}) => ({
 	reference: 'RFpay1',
 	reason: 'order_cancelled',
 	status: 'failed',
+	// What may be done now, as the server sends it with the voucher.
+	actions: ['ask_gateway', 'pay_by_bank'],
 	...patch,
 });
 
@@ -134,13 +136,37 @@ describe('a refund voucher’s page (C2)', () => {
 		await vi.waitFor(() => expect(page.history()).toHaveLength(1));
 		expect(page.actions().length > 0).toBe(true);
 		expect([page.day('2026-11-22'), page.inr(2600)]).toEqual(['22 Nov 2026', '₹2,600.00']);
-		for (const options of [{ current: { status: 'refunded' } }, { permissions: [] }]) {
+		for (const options of [{ current: { status: 'refunded', actions: [] } }, { permissions: [] }]) {
 			const other = setup(options);
 			other.fixture.detectChanges();
 			await vi.waitFor(() => expect(other.page.voucher.data()).toBeTruthy());
 			expect(other.page.actions().length > 0).toBe(false);
 		}
 		expect(setup({ id: null }).page.id()).toBe('');
+	});
+
+	it('names the resume button by what it does: send it, try again after a refusal, or ask the gateway', async () => {
+		for (const [current, words] of [
+			[{ status: 'requested', actions: ['send'] }, 'rf_send_now'],
+			[{ status: 'failed' }, 'rf_try_again'],
+			[{ status: 'requested' }, 'rf_ask_gateway_again'],
+		] as const) {
+			const { fixture, page } = setup({ current });
+			fixture.detectChanges();
+			await vi.waitFor(() => expect(page.voucher.data()).toBeTruthy());
+			expect(page.resumeWords()).toBe(words);
+		}
+	});
+
+	it('says why a send stopped in words it has, else the code as the server gave it', () => {
+		const { page } = setup();
+		const words = {
+			translate: (key: string) => (key === 'rf_problem_refund_not_allowed' ? 'Refunds are off' : key),
+		};
+		Object.assign(page, { transloco: words });
+		expect(page.stoppedWords('refund_not_allowed')).toBe('Refunds are off');
+		expect(page.stoppedWords('refund_unheard_of')).toBe('refund_unheard_of');
+		expect(page.stoppedWords('gateway_timeout')).toBe('gateway_timeout');
 	});
 
 	it('prints, tries the gateway again, and pays by bank transfer from a cash or bank ledger', async () => {
@@ -182,13 +208,14 @@ describe('a refund voucher’s page (C2)', () => {
 	});
 
 	it('says why a retry was refused, in words when it knows the refusal', async () => {
-		for (const [fail, shown] of [
+		for (const [fail = '', shown = ''] of [
 			['refund_voucher_already_refunded', 'rf_problem_refund_voucher_already_refunded'],
 			['Gateway down', 'Gateway down'],
 		]) {
 			const { page, notifier } = setup({ fail });
+			const words = speak('en');
 			await page.retry();
-			expect(notifier.showError).toHaveBeenCalledWith(expect.stringContaining(shown));
+			expect(notifier.showError).toHaveBeenCalledWith(words[shown] ?? shown);
 			expect(page.busy()).toBe(false);
 		}
 	});

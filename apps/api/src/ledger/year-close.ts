@@ -157,29 +157,22 @@ interface Books {
 /** Where the owners' accounts are kept: the head office, the first active location made. */
 const ownersLocation = (locations: readonly Location[]): string | null =>
 	[...locations].filter((l) => l.active).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0]?.id ?? null;
-/** The balances as lines not yet posted (a year's profit entry) will leave them: debit positive, as they are kept. */
-function withLines(byLocation: ByLocation, lines: readonly ClosingLine[]): ByLocation {
+/** A line whose both sides are known: a posted voucher's, or one planned for the year's profit. */
+type FullLine = Required<ClosingLine>;
+/** The balances with lines put in (1: as a profit entry not yet posted will leave them) or taken back out (-1). */
+function withLines(byLocation: ByLocation, lines: readonly FullLine[], sign: 1 | -1 = 1): ByLocation {
 	const out: ByLocation = {};
 	for (const [location, at] of Object.entries(byLocation)) out[location] = { ...at, closing: { ...at.closing } };
 	for (const line of lines) {
 		const at = out[line.locationId];
 		if (at)
-			at.closing[line.ledgerId] =
-				(at.closing[line.ledgerId] ?? 0) + (line.debitPaise ?? 0) - (line.creditPaise ?? 0);
+			at.closing[line.ledgerId] = (at.closing[line.ledgerId] ?? 0) + sign * (line.debitPaise - line.creditPaise);
 	}
 	return out;
 }
 /** The balances with a posted profit voucher taken back out, so the sharing it posted reads as it did before. */
-function without(byLocation: ByLocation, voucher: JournalVoucher | null): ByLocation {
-	if (!voucher) return byLocation;
-	const out: ByLocation = {};
-	for (const [location, at] of Object.entries(byLocation)) out[location] = { ...at, closing: { ...at.closing } };
-	for (const line of voucher.lines) {
-		const at = out[line.locationId];
-		if (at) at.closing[line.ledgerId] = (at.closing[line.ledgerId] ?? 0) - line.debitPaise + line.creditPaise;
-	}
-	return out;
-}
+const without = (byLocation: ByLocation, voucher: JournalVoucher | null): ByLocation =>
+	voucher ? withLines(byLocation, voucher.lines, -1) : byLocation;
 
 /**
  * Closing a financial year (accounts brief T3). Ten checks across the books; then the closing entries (every income
@@ -307,7 +300,7 @@ export class YearCloseService {
 		choice: ProfitChoice,
 		books: Books,
 		profile: CompanyProfile | null,
-	): Promise<{ plan: ProfitPlan; lines: ClosingLine[]; roles: string[] }> {
+	): Promise<{ plan: ProfitPlan; lines: FullLine[]; roles: string[] }> {
 		const fy = await this.span(year);
 		const profits = profitByLocation(books.chart, books.byLocation, books.pl);
 		const profit = Object.values(profits).reduce((sum, p) => sum + p, 0);
@@ -547,6 +540,7 @@ export class YearCloseService {
 					: 'stale';
 		}
 		const standing = yearStanding(record);
+		const request = record.reopenRequest ?? null;
 		const laterYear = standing === 'closed' ? await this.laterClosed(year) : null;
 		const waitsFor = record.closedAt ? null : await this.waitsFor(year, profile);
 		const checks = yearCloseChecks({
@@ -594,9 +588,7 @@ export class YearCloseService {
 			stock: stock?.stock ?? null,
 			payroll,
 			finalised: record.finalised ?? null,
-			reopenRequest: reopenRequestStands(record.reopenRequest, istDay(now))
-				? (record.reopenRequest ?? null)
-				: null,
+			reopenRequest: reopenRequestStands(request, istDay(now)) ? request : null,
 			history: await this.historyOf(record),
 			reopenBlocked: reopenRefusal({ standing, laterClosed: laterYear }),
 			laterYear,
@@ -782,8 +774,9 @@ export class YearCloseService {
 			}) ?? reopenRefusal({ standing: yearStanding(record), laterClosed: await this.laterClosed(year) });
 		if (why === 'year_reopen_not_the_asker') throw new ForbiddenException(accountsRefusal(why));
 		if (why) throw refuse(why);
-		const by = principal?.userId ?? null;
-		const byName = by ? await this.ledger.nameOf(by) : '';
+		// An answer by nobody is refused above, so there is always a person here.
+		const by = (principal as AuthenticatedPrincipal).userId;
+		const byName = await this.ledger.nameOf(by);
 		const request = record.reopenRequest as NonNullable<YearCloseRecord['reopenRequest']>;
 		if (write.approve) {
 			await this.reopen(
@@ -821,7 +814,7 @@ export class YearCloseService {
 	 */
 	private async reopen(
 		record: YearCloseRecord,
-		answer: { by: string | null; byName: string; askedByName: string; reason: string; alone: boolean },
+		answer: { by: string; byName: string; askedByName: string; reason: string; alone: boolean },
 		now: Date,
 	): Promise<void> {
 		const at = now.toISOString();
@@ -1134,7 +1127,7 @@ export class YearCloseService {
 			else throw refuse('profit_plan_ledger_missing');
 		}
 		const roleOf = new Map([...ids].map(([role, id]) => [`role:${role}`, id]));
-		const profitLines: ClosingLine[] = planned.lines.map((line) => ({
+		const profitLines: FullLine[] = planned.lines.map((line) => ({
 			...line,
 			ledgerId: roleOf.get(line.ledgerId) ?? line.ledgerId,
 		}));

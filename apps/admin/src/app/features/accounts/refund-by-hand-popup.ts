@@ -5,10 +5,9 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
-import { cashShortWords } from '@core/accounts/books-refusal';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
-import { RefundVouchersGateway, refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
+import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
+import { orderProblem } from '@core/orders/order-refusal';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -66,13 +65,7 @@ export class RefundByHandPopup {
 			);
 			this.modal.close(done);
 		} catch (error) {
-			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
-			const refusal = refundProblemKey(message);
-			this.notifier.showError(
-				refusal
-					? this.transloco.translate(refusal)
-					: (cashShortWords(error, (key, values) => this.transloco.translate(key, values)) ?? message),
-			);
+			this.notifier.showError(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

@@ -31,7 +31,9 @@ const EDocumentSchema = new Schema<AggregateDoc>(
 	{ ...loose, collection: COLLECTION_NAMES.EDocument },
 );
 EDocumentSchema.index({ kind: 1, documentId: 1 }, { unique: true, partialFilterExpression: { status: 'active' } });
-EDocumentSchema.index({ kind: 1, gstin: 1, documentDate: -1 });
+/** The register, for one registration and for all: its own order to its end, so no page is sorted in memory. */
+EDocumentSchema.index({ kind: 1, gstin: 1, documentDate: -1, _id: -1 });
+EDocumentSchema.index({ kind: 1, documentDate: -1, _id: -1 });
 export const EDocumentModel: Model<AggregateDoc> =
 	(models.EDocument as Model<AggregateDoc>) ?? model<AggregateDoc>('EDocument', EDocumentSchema);
 
@@ -44,7 +46,8 @@ const EDocCallSchema = new Schema<AggregateDoc>(
 	},
 	{ ...loose, collection: COLLECTION_NAMES.EDocCall },
 );
-EDocCallSchema.index({ gstin: 1, at: -1 });
+EDocCallSchema.index({ gstin: 1, at: -1, _id: -1 });
+EDocCallSchema.index({ at: -1, _id: -1 });
 export const EDocCallModel: Model<AggregateDoc> =
 	(models.EDocCall as Model<AggregateDoc>) ?? model<AggregateDoc>('EDocCall', EDocCallSchema);
 

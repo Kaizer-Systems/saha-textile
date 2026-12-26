@@ -164,14 +164,10 @@ describe('Settings › Document formats list (F01–F04)', () => {
 		expect(page.note()).toMatchObject({ kind: 'success', key: 'docf_switched_alone' });
 		await page.toggle(format('a', { active: true }), switchEvent());
 		expect(service.switchOff).toHaveBeenCalled();
-		service.switchOff.mockReturnValueOnce(
-			throwError(() => ({ error: { code: 'document_format_switch_another' } })),
-		);
-		await page.toggle(format('a', { active: true }), switchEvent());
-		expect(page.note()).toMatchObject({ kind: 'warning', key: 'docf_switch_another' });
+		// No answer, so the page says only that it wasn't switched (the reasons: document-formats-refused.spec.ts).
 		service.switchOff.mockReturnValueOnce(throwError(() => ({})));
 		await page.toggle(format('a', { active: true }), switchEvent());
-		expect(page.note()).toMatchObject({ key: 'docf_only_format' });
+		expect(page.note()).toMatchObject({ kind: 'warning', key: 'docf_switch_failed' });
 		service.switchOn.mockReturnValueOnce(throwError(() => new Error('down')));
 		await page.toggle(format('a'), switchEvent());
 		expect(notifier.showError).toHaveBeenCalledWith('docf_switch_failed');
@@ -360,11 +356,14 @@ describe('Settings › a document format’s builder (F05)', () => {
 	it('shows why the page could not be drawn, prints the unsaved layout, and saves', async () => {
 		const problems = {
 			error: {
-				code: 'document_format_changed',
-				problems: [
-					{ code: 'missing', field: 'qty' },
-					{ code: 'empty', field: null },
-				],
+				error: {
+					issues: [
+						{ path: ['blocks'], message: 'x', code: 'locked_field_missing', params: { field: 'qty' } },
+						{ path: ['blocks'], message: 'x', code: 'duplicate_block' },
+						// A request check's own: no note of the layout's.
+						{ path: ['blocks'], message: 'x', code: 'too_big' },
+					],
+				},
 			},
 		};
 		const { page, service, notifier, queryClient } = await builder();
@@ -372,7 +371,10 @@ describe('Settings › a document format’s builder (F05)', () => {
 		page.setPaper('a5');
 		await vi.advanceTimersByTimeAsync(400);
 		expect(page.previewError()).toBe(true);
-		expect(page.problems()).toEqual(['docf_problem_missing(docf_field_qty)', 'docf_problem_empty()']);
+		expect(page.problems()).toEqual([
+			'docf_problem_locked_field_missing(docf_field_qty)',
+			'docf_problem_duplicate_block()',
+		]);
 		service.preview.mockReturnValueOnce(throwError(() => new Error('down')));
 		page.setPaper('a4');
 		await vi.advanceTimersByTimeAsync(400);
@@ -382,7 +384,11 @@ describe('Settings › a document format’s builder (F05)', () => {
 		expect(open).toHaveBeenCalled();
 		service.draftPdf.mockReturnValueOnce(throwError(() => new Error('down')));
 		await page.previewPdf();
-		expect(notifier.showError).toHaveBeenCalledWith('docf_pdf_failed');
+		expect(notifier.showError).toHaveBeenLastCalledWith('docf_pdf_failed');
+		service.draftPdf.mockReturnValueOnce(throwError(() => problems));
+		await page.previewPdf();
+		expect(notifier.showError).toHaveBeenLastCalledWith('docf_pdf_failed');
+		expect(page.problems()).toHaveLength(2);
 		page.setName('  Mine  ');
 		await page.save();
 		expect(service.save).toHaveBeenCalledWith('mine', expect.objectContaining({ name: 'Mine', version: 1 }));
@@ -391,10 +397,11 @@ describe('Settings › a document format’s builder (F05)', () => {
 		expect(notifier.showSuccess).toHaveBeenCalledWith('docf_saved_note(Mine)');
 		service.save.mockReturnValueOnce(throwError(() => problems));
 		await page.save();
-		expect(notifier.showError).toHaveBeenCalledWith('docf_changed');
+		// "Check the notes above" only when there are some.
+		expect([notifier.showError.mock.lastCall, page.problems().length]).toEqual([['docf_save_failed'], 2]);
 		service.save.mockReturnValueOnce(throwError(() => new Error('down')));
 		await page.save();
-		expect(notifier.showError).toHaveBeenCalledWith('docf_save_failed');
+		expect([notifier.showError.mock.lastCall, page.problems()]).toEqual([['docf_not_saved'], []]);
 		page.saving.set(true);
 		await page.save();
 		expect(service.save).toHaveBeenCalledTimes(3);

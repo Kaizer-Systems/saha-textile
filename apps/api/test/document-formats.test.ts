@@ -104,7 +104,7 @@ describe('document formats (bundle builder brief F)', () => {
 		const bad = made.blocks.map((row) => (row.type === 'table' ? { ...row, fields: ['index'] } : row));
 		await expect(
 			svc.update(made.id, { name: 'Small slip', about: '', paper: 'a5', blocks: bad, version: 1 }, 'u1'),
-		).rejects.toMatchObject({ response: { code: 'document_format_invalid' } });
+		).rejects.toMatchObject({ response: { message: 'document_format_invalid' } });
 		const saved = await svc.update(
 			made.id,
 			{ name: 'Small slip', about: '', paper: 'a5', blocks: made.blocks, version: 1 },
@@ -113,7 +113,7 @@ describe('document formats (bundle builder brief F)', () => {
 		expect(saved.version).toBe(2);
 		await expect(
 			svc.update(made.id, { name: 'Again', about: '', paper: 'a5', blocks: made.blocks, version: 1 }, 'u1'),
-		).rejects.toMatchObject({ response: { code: 'document_format_changed' } });
+		).rejects.toMatchObject({ response: { message: 'document_format_changed' } });
 	});
 
 	it('switches one on and the other off; switching off says why it can’t', async () => {
@@ -124,10 +124,10 @@ describe('document formats (bundle builder brief F)', () => {
 			'dfm_taxInvoice_standard',
 		]);
 		await expect(svc.switchOff('dfm_deliveryChallan_standard')).rejects.toMatchObject({
-			response: { code: 'document_format_only_format' },
+			response: { message: 'document_format_only_format' },
 		});
 		await expect(svc.switchOff('dfm_taxInvoice_compact')).rejects.toMatchObject({
-			response: { code: 'document_format_switch_another' },
+			response: { message: 'document_format_switch_another' },
 		});
 		const view = await svc.view();
 		expect(view.groups.map((g) => g.group)).toEqual([
@@ -138,11 +138,12 @@ describe('document formats (bundle builder brief F)', () => {
 			'payroll',
 			'statements',
 		]);
-		// Payroll holds the payslip, the revision letter and Form 16 Part B (revision 6, C6); the statements group the
+		// Payroll holds the payslip, the revision letter, Form 16 Part B (revision 6, C6) and the commission statement
+		// (commission brief); the statements group the
 		// profit and loss, the balance sheet and P&L by location (locations brief §9). Parcels holds the stock-out note
 		// (Order to Invoice brief), the packing slip and the return note. Sales holds the supplementary invoice (picture 24),
 		// numbered like the debit note it is.
-		expect(view.groups.map((g) => g.documents.length)).toEqual([7, 3, 5, 4, 3, 3]);
+		expect(view.groups.map((g) => g.documents.length)).toEqual([7, 3, 5, 4, 4, 3]);
 		const sales = view.groups[0]?.documents ?? [];
 		expect(sales.find((d) => d.doc === 'supplementaryInvoice')?.numberExample).toBe(
 			sales.find((d) => d.doc === 'debitNote')?.numberExample,
@@ -155,7 +156,7 @@ describe('document formats (bundle builder brief F)', () => {
 		expect(html).toContain('Journal voucher');
 		await expect(
 			svc.previewHtml('dfm_journal_standard', { paper: 'a4', blocks: ourBlocks('taxInvoice') }),
-		).rejects.toMatchObject({ response: { code: 'document_format_invalid' } });
+		).rejects.toMatchObject({ response: { message: 'document_format_invalid' } });
 		for (const seed of seedDocumentFormats()) expect(() => DocumentFormat.parse(seed)).not.toThrow();
 	});
 });

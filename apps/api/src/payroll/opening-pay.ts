@@ -6,6 +6,7 @@ import type { Employee, EmployeeWrite, OpeningPay, OpeningPaySetup } from '@saha
 import {
 	PAYROLL_EXPENSE_ROLES,
 	broughtInMonths,
+	dayBefore,
 	financialYearOf,
 	incomeTaxDeducted,
 	monthsBeforeBooks,
@@ -26,7 +27,6 @@ import { LedgerService } from '../ledger/ledger.service';
 import { NotPlaceBound } from '../locations/place.decorator';
 import { API_TAGS } from '../openapi-tags';
 
-const dayBefore = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 /** One year's record as text, so an untouched one is told from a changed one whatever order its keys arrive in. */
 const asText = (opening: OpeningPay | undefined): string =>
 	JSON.stringify(
@@ -107,12 +107,12 @@ export class OpeningPayService {
 		principal: AuthenticatedPrincipal | undefined,
 	): Promise<void> {
 		// A save that sends nothing about it leaves what is kept as it is.
-		const after = write.openingPay ?? before?.openingPay;
+		const after = write.openingPay ?? before?.openingPay ?? [];
 		const changed = yearsOf(before?.openingPay, after).filter(
 			(year) => asText(of(before?.openingPay, year)) !== asText(of(after, year)),
 		);
 		const datesMoved = !!before && (before.joinedOn !== write.joinedOn || before.leftOn !== write.leftOn);
-		if (!changed.length && !(datesMoved && after?.length)) return;
+		if (!changed.length && !(datesMoved && after.length)) return;
 		const runs = await this.runs.list();
 		const booksStartOn = (await this.company.getProfile())?.booksStartOn ?? null;
 		const runMonths = before ? monthsRunFor(runs, before.id) : new Set<string>();
@@ -125,7 +125,7 @@ export class OpeningPayService {
 		const maySettle = !!principal?.permissions.includes('accounts.lock');
 		if (!maySettle && changed.some((year) => [...settled].some((month) => financialYearOf(month) === year)))
 			throw new BadRequestException(accountsRefusal('opening_pay_settled'));
-		for (const opening of after ?? []) {
+		for (const opening of after) {
 			const problem = openingPayProblem(opening, {
 				booksStartOn,
 				roll: { joinedOn: write.joinedOn, leftOn: write.leftOn },

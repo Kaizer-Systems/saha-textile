@@ -11,12 +11,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { speak } from '@core/accounts/cash-short.testing';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { DAY_REFUSED_SAID, dayRefused } from '@core/date-rules/day-refused.testing';
 import { setDateLanguage } from '@core/i18n/date-language';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { SelfInvoicePage } from './self-invoice-page';
+
+/** The words the admin ships for a refusal; every other key comes back as itself. */
+const REFUSED = shippedWords('en', /^(si|pur)_problem_/);
 
 /** D3: an issued self-invoice, paid with a payment voucher. */
 
@@ -42,6 +46,8 @@ function setup(
 	options: {
 		current?: Record<string, unknown>;
 		fail?: string | null;
+		/** What a refusal names with it: a shut month's first open day. */
+		failParams?: object;
 		permissions?: string[];
 		banks?: number;
 		cancelResult?: unknown;
@@ -51,7 +57,8 @@ function setup(
 	const notifier = { showError: vi.fn(), showSuccess: vi.fn() };
 	const opened: unknown[] = [];
 	const asked: { start: ReturnType<typeof vi.fn> } = { start: vi.fn() };
-	const fail = () => throwError(() => ({ error: { error: { message: options.fail } } }));
+	const issues = options.failParams && [{ code: options.fail, message: options.fail, params: options.failParams }];
+	const fail = () => throwError(() => ({ error: { error: { message: options.fail, issues } } }));
 	const gateway = {
 		get: () => of(invoice(options.current)),
 		log: () =>
@@ -108,7 +115,14 @@ function setup(
 	};
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
-		imports: [SelfInvoicePage, TranslocoTestingModule.forRoot({ langs: { en: {} } })],
+		imports: [
+			SelfInvoicePage,
+			TranslocoTestingModule.forRoot({
+				langs: { en: REFUSED },
+				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+				preloadLangs: true,
+			}),
+		],
 		providers: [
 			provideRouter([]),
 			provideTanStackQuery(new QueryClient()),
@@ -134,6 +148,20 @@ function setup(
 afterEach(() => setDateLanguage('en'));
 
 describe('an issued self-invoice (D3)', () => {
+	it('says why the payment’s own month could not take it when the first open day offered is declined', async () => {
+		const { page, gateway, notifier } = setup({
+			fail: 'voucher_problem:period_locked',
+			failParams: { bookOn: '2026-12-01' },
+			cancelResult: 'dismissed',
+		});
+		page.setAmount('60,000');
+		await page.pay(invoice() as never);
+		expect(gateway.pay).toHaveBeenCalledTimes(1);
+		expect(notifier.showError).toHaveBeenCalledWith(expect.stringContaining('book_on_declined_period_locked'));
+		expect(notifier.showSuccess).not.toHaveBeenCalled();
+		expect(page.monthWords('2026-11')).toBe('November 2026');
+	});
+
 	it('shows the day it was made on, what is owed, and offers Pay and Cancel to the right people', async () => {
 		const { fixture, page } = setup();
 		expect([page.madeOnDay(), page.owed(), page.canPay(), page.canCancel(), page.history()]).toEqual([
@@ -264,12 +292,12 @@ describe('an issued self-invoice (D3)', () => {
 
 	it('says why a payment was refused, in words when it knows the refusal', async () => {
 		for (const [fail, shown] of [
-			['overpayment', 'si_problem_overpayment'],
+			['self_invoice_changed', REFUSED['si_problem_self_invoice_changed']],
 			['Network down', 'Network down'],
 		]) {
 			const { page, notifier } = setup({ fail });
 			await page.pay(invoice() as never);
-			expect(notifier.showError).toHaveBeenCalledWith(expect.stringContaining(shown));
+			expect(notifier.showError).toHaveBeenCalledWith(shown);
 			expect(page.busy()).toBe(false);
 		}
 	});
@@ -297,7 +325,7 @@ describe('an issued self-invoice (D3)', () => {
 		await refused.page.cancel(invoice() as never);
 		const refusedAsk = refused.asked.start.mock.calls[0]?.[0] as { act: (reason: string) => Promise<unknown> };
 		await expect(refusedAsk.act('x')).rejects.toMatchObject({
-			error: { message: expect.stringContaining('si_problem_only_super_admin') },
+			error: { message: REFUSED['si_problem_only_super_admin'] },
 		});
 	});
 });

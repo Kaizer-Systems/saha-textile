@@ -8,10 +8,22 @@ import type { TranslocoService } from '@jsverse/transloco';
 
 /** Purchases and stock refusals whose words are not under `pur_problem_<code>`. */
 export const PURCHASE_NAMED: Readonly<Record<string, string>> = {
+	fixed_asset_not_found: 'assets_problem_fixed_asset_not_found',
 	differs_needs_reason: 'purchase_problem_differs_needs_reason',
+	expense_bill_changed: 'eb_problem_expense_bill_changed',
+	expense_bill_not_found: 'eb_problem_expense_bill_not_found',
 	location_needed: 'location_problem_location_needed',
 	location_out_of_scope: 'location_problem_location_out_of_scope',
 	void_wrong_status: 'pur_problem_void_posted_only',
+	// An order emailed to its supplier goes out through a Gmail mailbox, which refuses in the Inbox's words.
+	attachments_too_large: 'mbx_problem_attachments_too_large',
+	from_not_allowed: 'inbox_from_rejected',
+	gmail_busy: 'mbx_problem_gmail_busy',
+	gmail_not_answering: 'inbox_gmail_unavailable',
+	gmail_refused: 'mbx_problem_gmail_refused',
+	mailbox_needs_reconnect: 'inbox_needs_reconnect',
+	mailbox_not_found: 'mbx_problem_mailbox_not_found',
+	mailbox_right_missing_send: 'mbx_problem_mailbox_right_missing_send',
 	// A part of the server a service was started without: one sentence for all of them.
 	bill_register_unavailable: 'pur_problem_part_not_set_up',
 	cash_limit_unavailable: 'pur_problem_part_not_set_up',
@@ -21,6 +33,11 @@ export const PURCHASE_NAMED: Readonly<Record<string, string>> = {
 	supplier_store_unavailable: 'pur_problem_part_not_set_up',
 	tds_unavailable: 'pur_problem_part_not_set_up',
 };
+
+/** Where an expense bill's own words are kept (its page, its payment, a supplier's advance and prepaid recharge). */
+export const EXPENSE_BILL = 'eb_problem_';
+/** And those of a self-invoice and the payment vouchers of every payment to a supplier. */
+export const SELF_INVOICE = 'si_problem_';
 
 type Words = Pick<TranslocoService, 'translate'>;
 
@@ -52,10 +69,20 @@ export function purchaseRefusal(error: unknown, transloco: Words, own: string | 
 const PURCHASE_CALLS =
 	/\/admin\/(purchases|purchase-orders|purchase-returns|suppliers|stock|stock-counts|stock-reports|opening-stock|settings\/(inventory|shop-details))(\/|\?|$)/;
 
+/** An expense bill's, and those of what a supplier was paid in advance. */
+const EXPENSE_BILL_CALLS = /\/admin\/(expense-bills|suppliers\/[^/]+\/(prepayments|advances|prepaid-use))(\/|\?|$)/;
+
+const SELF_INVOICE_CALLS = /\/admin\/accounts\/(self-invoices|payment-vouchers)(\/|\?|$)/;
+
 /** `purchaseWords` for the admin's one toast (`ErrorService`): null for a call that is not to purchases or stock. */
 export function purchaseCallWords(error: unknown, transloco: Words): string | null {
 	const { url } = (error ?? {}) as { url?: unknown };
-	return PURCHASE_CALLS.test(String(url)) ? purchaseWords(error, transloco) : null;
+	const own = EXPENSE_BILL_CALLS.test(String(url))
+		? EXPENSE_BILL
+		: SELF_INVOICE_CALLS.test(String(url))
+			? SELF_INVOICE
+			: null;
+	return own || PURCHASE_CALLS.test(String(url)) ? purchaseWords(error, transloco, own) : null;
 }
 
 /** One issue of an answer that names several lines or fields, for the words beside each of them. */

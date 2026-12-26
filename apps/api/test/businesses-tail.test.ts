@@ -2,6 +2,9 @@ import { BadRequestException, ConflictException, NotFoundException } from '@nest
 import { describe, expect, it } from 'vitest';
 
 import { BusinessesService } from '../src/orders-setup/businesses.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('setup_problem_', 'pur_problem_');
 
 const write = {
 	legalName: 'Nila Traders',
@@ -33,6 +36,8 @@ interface Setup {
 	stored?: Record<string, unknown> | null;
 	rows?: { receivable: unknown[]; payable: unknown[] };
 	found?: unknown[];
+	/** It has purchase papers. */
+	papers?: boolean;
 }
 
 function setup(options: Setup = {}) {
@@ -84,6 +89,10 @@ function setup(options: Setup = {}) {
 			issue: async (paper: { money?: string }) =>
 				paper.money === 'businessAccount' ? 'RC/26-27/000002' : 'JV/26-27/000003',
 		} as never,
+		null,
+		null,
+		null,
+		{ findByGstin: async () => null, hasDocuments: async () => options.papers ?? false } as never,
 	);
 	return { service, appended, current: () => stored };
 }
@@ -96,7 +105,11 @@ describe('businesses: the last cases', () => {
 	});
 
 	it('answers "not found" for a business that does not exist', async () => {
-		await expect(setup().service.get('biz_none')).rejects.toBeInstanceOf(NotFoundException);
+		const refused = await setup()
+			.service.get('biz_none')
+			.catch((error: unknown) => error);
+		expect(refused).toBeInstanceOf(NotFoundException);
+		expect(refused).toMatchObject({ response: { issues: [{ code: 'business_not_found' }] } });
 	});
 
 	it('shows a buyer’s accounts phone, and a zone named Retail when no zone is known at all', async () => {
@@ -157,6 +170,21 @@ describe('businesses: the last cases', () => {
 			false,
 		);
 		expect(noCredit.roles.customer).toMatchObject({ creditLimitINR: 0, creditDays: 0, standing: 'active' });
+	});
+
+	it('keeps a business with purchase papers marked "Sells to us", and names it', async () => {
+		const seller = {
+			id: 'biz_1',
+			legalName: 'Nila Traders',
+			roles: { supplier: true, customer: null },
+			revision: 1,
+		};
+		const { service } = setup({ stored: seller, papers: true });
+		await expect(
+			service.update('biz_1', { ...write, revision: 1 } as never, 'adm', true, true),
+		).rejects.toMatchObject({
+			response: { issues: [{ code: 'supplier_has_documents', params: { business: 'Nila Traders' } }] },
+		});
 	});
 
 	it('refuses a zone that does not exist or was archived', async () => {

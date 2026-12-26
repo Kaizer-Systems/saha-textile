@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 
@@ -9,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CASH_SHORT, CASH_SHORT_SAID, refused, speak } from '@core/accounts/cash-short.testing';
 import { ReturnsGateway } from '@core/accounts/returns.gateway';
 import { setDateLanguage } from '@core/i18n/date-language';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { ReturnPage } from './return-page';
@@ -26,7 +28,12 @@ const entry = (status: OrderReturn['status']) =>
 		timeline: [{ status: 'asked', at: '2026-11-22T05:00:00.000Z' }],
 	}) as unknown as OrderReturn;
 
-function setup(status: OrderReturn['status'] = 'received', fail = false, id: string | null = 'ret_1') {
+function setup(
+	status: OrderReturn['status'] = 'received',
+	fail = false,
+	id: string | null = 'ret_1',
+	permissions = ['order.return'],
+) {
 	const notifier = { showError: vi.fn(), showSuccess: vi.fn() };
 	const gateway = {
 		getReturn: () => of(entry(status)),
@@ -48,6 +55,7 @@ function setup(status: OrderReturn['status'] = 'received', fail = false, id: str
 			{ provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap(id ? { id } : {})) } },
 			{ provide: ReturnsGateway, useValue: gateway },
 			{ provide: NotificationService, useValue: notifier },
+			{ provide: AuthStore, useValue: { permissions: signal(permissions) } },
 		],
 	});
 	const fixture = TestBed.createComponent(ReturnPage);
@@ -65,6 +73,18 @@ describe('a return’s page (B3)', () => {
 		expect(page.reached(entry('asked'), 'asked')).toBe('22 Nov');
 		expect(page.reached(entry('asked'), 'checked')).toBeNull();
 		expect(setup('asked', false, null).page.id()).toBe('');
+	});
+
+	it('offers the check and the credit note to staff who may handle returns, and only shows it to others', async () => {
+		const buttons = async (permissions?: string[]) => {
+			const { fixture, page } = setup('received', false, 'ret_1', permissions);
+			fixture.detectChanges();
+			await vi.waitFor(() => expect(page.entry.data()).toBeTruthy());
+			fixture.detectChanges();
+			return ['#ret_save_check', '#ret_make_cn'].map((id) => !!fixture.nativeElement.querySelector(id));
+		};
+		expect(await buttons()).toEqual([true, true]);
+		expect(await buttons(['order.index'])).toEqual([false, false]);
 	});
 
 	it('keeps each piece’s choice, defaulting to back to stock or what was saved', () => {

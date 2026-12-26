@@ -213,6 +213,17 @@ export interface PostingRequest {
 	stamp?: DateStamp | null;
 }
 
+/** What each line moves for the period locks: cash, a bank, or (a ledger the chart no longer has too) something else. */
+const classesOf = (
+	lines: readonly JournalLine[],
+	ledgers: ReadonlyMap<string, Ledger>,
+	groups: readonly AccountGroup[],
+): ReturnType<typeof ledgerClass>[] =>
+	lines.map((line) => {
+		const ledger = ledgers.get(line.ledgerId);
+		return ledger ? ledgerClass(ledger, groups) : 'other';
+	});
+
 /** The key of the voucher that claims a late bill's parked input tax, beside the bill's own voucher. */
 export const claimKey = (documentKey: string): string => `${documentKey}:claim`;
 
@@ -861,14 +872,7 @@ export class LedgerService {
 		const locks = await this.periods.list();
 		const filings = await this.gstReturns.list();
 		const ledgers = new Map(chart.ledgers.map((l) => [l.id, l]));
-		const part = bookPartOf(
-			kind,
-			lines.map((line) => {
-				const ledger = ledgers.get(line.ledgerId);
-				return ledger ? ledgerClass(ledger, chart.groups) : 'other';
-			}),
-			request.source.type,
-		);
+		const part = bookPartOf(kind, classesOf(lines, ledgers, chart.groups), request.source.type);
 		const plan = lateDocumentPlan({
 			day: request.date,
 			today: istDay(new Date()),
@@ -1246,7 +1250,10 @@ export class LedgerService {
 		const original = await this.books.getVoucher(id);
 		if (original && postedByDocument(original) && !(await this.olderThanBooks(original)))
 			throw new BadRequestException(
-				accountsRefusal('voucher_posted_by_document', { document: original.source?.type ?? '' }),
+				accountsRefusal('voucher_posted_by_document', {
+					// An entry is a document's by its source, so it always has one.
+					document: (original.source as NonNullable<JournalVoucher['source']>).type,
+				}),
 			);
 		if (original && !original.reversedById) await this.refuseOwedByStaff(original);
 		const stamp =
@@ -1304,14 +1311,7 @@ export class LedgerService {
 		]);
 		const ledgers = new Map(chart.ledgers.map((l) => [l.id, l]));
 		const lines = reversalLines(original);
-		const part = bookPartOf(
-			original.kind,
-			lines.map((line) => {
-				const ledger = ledgers.get(line.ledgerId);
-				return ledger ? ledgerClass(ledger, chart.groups) : 'other';
-			}),
-			original.source?.type,
-		);
+		const part = bookPartOf(original.kind, classesOf(lines, ledgers, chart.groups), original.source?.type);
 		const startMonth = yearStartMonthOf(profile);
 		const first = financialYearOfDay(booksStartOn, startMonth);
 		const yearShut = yearStanding(closes.find((record) => record.year === first.label)) !== 'open';
@@ -1643,14 +1643,10 @@ export class LedgerService {
 		const filedGst = filedGstMonths(filings);
 		return (voucher) => {
 			const lines = reversalLines(voucher);
-			const classes = lines.map((line) => {
-				const ledger = ledgers.get(line.ledgerId);
-				return ledger ? ledgerClass(ledger, chart.groups) : 'other';
-			});
 			return plannedReversalDay({
 				day: voucher.reverseOn ?? today,
 				today,
-				part: bookPartOf(voucher.kind, classes, voucher.source?.type),
+				part: bookPartOf(voucher.kind, classesOf(lines, ledgers, chart.groups), voucher.source?.type),
 				lines,
 				ledgers,
 				locks,
@@ -1726,7 +1722,8 @@ export class LedgerService {
 		const [due, scope] = await Promise.all([this.books.dueReversals(today), this.locations.scope(principal)]);
 		const late = due.filter(
 			(v) =>
-				(v.reverseOn ?? today) < today &&
+				!!v.reverseOn &&
+				v.reverseOn < today &&
 				v.lines.every((line) => scope.all || scope.ids.includes(line.locationId)),
 		);
 		if (!late.length) return [];
@@ -1734,7 +1731,8 @@ export class LedgerService {
 		return late.map((v) => ({
 			id: v.id,
 			number: v.number,
-			day: v.reverseOn ?? today,
+			// Only those whose planned day has gone by are left.
+			day: v.reverseOn as string,
 			why: dayOf(v) ? 'refused' : 'no_open_month',
 		}));
 	}
@@ -1779,12 +1777,13 @@ export class LedgerService {
 			voucher.source?.type === 'bankLine' && !voucher.source.number
 				? await this.bankLines?.line(voucher.source.id)
 				: null;
+		const way = postedByDocument(voucher) ? voucherSourceRule(voucher.source?.type)?.way : null;
 		return {
 			...voucher,
 			source: fromLine && voucher.source ? { ...voucher.source, number: fromLine.description } : voucher.source,
 			attachmentLinks: await this.attachmentLinks(voucher.attachments),
 			postedByDocument: postedByDocument(voucher),
-			undoWay: postedByDocument(voucher) ? (voucherSourceRule(voucher.source?.type)?.way ?? null) : null,
+			undoWay: way ?? null,
 			booksEve:
 				voucher.reversedById || voucher.reversalOfId || voucher.replaced
 					? null
@@ -2181,7 +2180,7 @@ export class LedgerService {
 		write: GstReturnFilingTakeBack,
 		principal: AuthenticatedPrincipal | undefined,
 	): Promise<{ takenBack: true }> {
-		if (!(await this.isSuperAdmin(principal)))
+		if (!principal || !(await this.isSuperAdmin(principal)))
 			throw new ForbiddenException(accountsRefusal('gst_filing_administrator_only'));
 		const own = (await this.gstReturns.list()).filter((f) => f.gstRegistrationId === write.gstRegistrationId);
 		const filing = own.find((f) => f.returnType === write.returnType && f.month === write.month);
@@ -2195,7 +2194,7 @@ export class LedgerService {
 			if (!(await this.gstReturns.remove(filing, context)))
 				throw new NotFoundException(accountsRefusal('gst_filing_not_found'));
 			await this.log(
-				principal?.userId ?? null,
+				principal.userId,
 				'accounts.gst.filing_taken_back',
 				'gstReturn',
 				null,

@@ -6,16 +6,19 @@ import {
 	type ConsoleView,
 	KEY_KINDS,
 	envTagKeySchema,
+	type Environment,
 	type KeyRef,
 	type NewProject,
 	type Project,
 	type Repository,
 	type LinkKey,
 	type RotationState,
+	type RunningFreeze,
 	type SlotKeys,
 	emptyRotation,
 } from '@saha-textile/release-console-contracts';
 
+import { FREEZE_ADDED, freezesFrom, freezesOn } from './freezes.js';
 import { KeySourceService } from '../keys/key-source.js';
 import { RunnerClient } from '../runner/runner-client.js';
 import { ConsoleStore } from '../store/console-store.js';
@@ -83,6 +86,11 @@ export class ProjectsService {
 		const repo = project.repositories.find((r) => r.id === repoId);
 		if (!repo) throw new NotFoundException(`No repository ${repoId} in ${project.name}.`);
 		return { project, repo };
+	}
+
+	/** The freezes that hold an environment right now, by this server's clock: what a release into it says first. */
+	freezesNow(projectId: string, environment: Pick<Environment, 'name' | 'label'>): RunningFreeze[] {
+		return freezesOn(freezesFrom(this.store.auditEntries(projectId, 500, FREEZE_ADDED)), Date.now(), environment);
 	}
 
 	add(input: NewProject): Project {

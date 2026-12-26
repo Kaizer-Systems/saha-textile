@@ -5,6 +5,9 @@ import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { CounterController } from '../src/counter/counter.controller';
 import { CounterModule } from '../src/counter/counter.module';
 import { CounterSummaryService } from '../src/counter/counter-summary.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('counter_problem_', 'ret_problem_', 'cash_problem_');
 
 /** The counter summary (accounts brief P4): a store's day; the cashier's copy leaves out cash. */
 

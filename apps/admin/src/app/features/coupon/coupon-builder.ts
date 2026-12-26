@@ -8,15 +8,15 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, Select2Data, Select2SearchEvent, Select2UpdateEvent } from 'ng-select2-component';
 import { Subject, debounceTime, firstValueFrom, switchMap } from 'rxjs';
 
+import { SETUP_PAGES, pageProblem } from '@core/accounts/page-refusals';
 import {
 	COUPONS_KEY,
 	CouponsGateway,
-	injectCouponListQuery,
+	injectSwitchedOnCouponsQuery,
 	injectWelcomeCouponQuery,
 } from '@core/coupons/coupons.gateway';
-import { dateRefusal } from '@core/date-rules/date-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
-import { apiIssues, apiProblem, rupees } from '@core/purchasing/purchasing-format';
+import { rupees } from '@core/purchasing/purchasing-format';
 import { ICategory } from '@data-access/interfaces/category.interface';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
 import { injectProductTagOptionsQuery } from '@data-access/queries/product-tag.queries';
@@ -84,15 +84,6 @@ const FIELD_KEYS = [
 /** Only the coupon's own fields: no id, counts, switch or revision. */
 export function couponFieldsOf(source: CouponFields): CouponFields {
 	return Object.fromEntries(FIELD_KEYS.map((key) => [key, source[key]])) as CouponFields;
-}
-
-/** The builder's own words for a save refusal it can explain; null leaves the server's sentence. */
-export function couponProblemKey(error: unknown): string | null {
-	for (const issue of apiIssues(error)) {
-		if (issue.code === 'welcome_coupon_taken') return 'cpn_problem_welcome_coupon_taken';
-		if (issue.message === 'offers_not_for_businesses') return 'cpn_problem_offers_not_for_businesses';
-	}
-	return null;
 }
 
 /** The coupon in plain words, line by line (cp02 "In plain words"). */
@@ -196,7 +187,7 @@ export class CouponBuilder {
 
 	readonly id = signal<string | null>(this.route.snapshot.paramMap.get('id'));
 	/** cp04: the switched-on coupons, so the plain words can name what this one combines with. */
-	private readonly switchedOn = injectCouponListQuery(() => ({ filter: 'on', page: 1, pageSize: 100 }));
+	private readonly switchedOn = injectSwitchedOnCouponsQuery();
 	/** The coupon holding the welcome mark now, for the General tab's note. */
 	private readonly welcomeQuery = injectWelcomeCouponQuery();
 	readonly saved = signal<Coupon | null>(null);
@@ -219,7 +210,7 @@ export class CouponBuilder {
 
 	/** The other switched-on coupons that combine (cp04's "Can be used with" and Try it). */
 	readonly combiningCodes = computed(() =>
-		(this.switchedOn.data()?.items ?? [])
+		(this.switchedOn.data() ?? [])
 			.filter((row) => row.id !== this.id() && !row.expired && row.combines)
 			.map((row) => row.code),
 	);
@@ -241,7 +232,7 @@ export class CouponBuilder {
 			...(this.tagsQuery.data() ?? []).map((tag) => [tag.id, tag.name] as const),
 			...this.names(),
 		]);
-		const others = (this.switchedOn.data()?.items ?? []).filter((row) => row.id !== this.id() && !row.expired);
+		const others = (this.switchedOn.data() ?? []).filter((row) => row.id !== this.id() && !row.expired);
 		return couponWords(this.draft(), t, (id) => names.get(id) ?? id, {
 			combining: others.filter((row) => row.combines).map((row) => row.code),
 			alone: others.filter((row) => !row.combines).map((row) => row.code),
@@ -305,7 +296,7 @@ export class CouponBuilder {
 			if (!copy) this.saved.set(coupon);
 			this.productOptions.update((rows) => this.keepChosen(rows));
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.error.set(pageProblem(error, this.transloco, SETUP_PAGES));
 		}
 	}
 
@@ -455,7 +446,7 @@ export class CouponBuilder {
 				),
 			);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(pageProblem(error, this.transloco, SETUP_PAGES));
 		} finally {
 			this.trying.set(false);
 		}
@@ -494,13 +485,7 @@ export class CouponBuilder {
 			);
 			void this.router.navigate(['/coupon']);
 		} catch (error) {
-			const key = couponProblemKey(error);
-			this.error.set(
-				dateRefusal(error, (key, params) => this.transloco.translate(key, params)) ??
-					(key
-						? this.transloco.translate(key)
-						: apiProblem(error, this.transloco.translate('ord_action_failed'))),
-			);
+			this.error.set(pageProblem(error, this.transloco, SETUP_PAGES));
 		} finally {
 			this.saving.set(false);
 		}

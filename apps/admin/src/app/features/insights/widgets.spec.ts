@@ -557,6 +557,17 @@ describe('the widget registry', () => {
 		}
 	});
 
+	it('heads the stock column in pieces, or in metres for a fabric sold by the metre', () => {
+		const def = WIDGETS.find((one) => one.id === 'D16');
+		const sample = sampleFor('D16') as { variant: object };
+		const heads = (soldBy: string) =>
+			fn<InsightTable>(def?.table)(ctx(), { ...sample, variant: { ...sample.variant, soldBy } }).columns.map(
+				(column) => column.label,
+			);
+		expect(heads('piece')[1]).toContain('ins_pieces_in_stock');
+		expect(heads('metre')[1]).toContain('ins_metres_in_stock');
+	});
+
 	it('marks a widget empty when its answer holds nothing for these dates', () => {
 		const none: Partial<Record<InsightWidget, unknown>> = {
 			E2: variant('series', { points: [] }),

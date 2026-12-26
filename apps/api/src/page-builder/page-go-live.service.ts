@@ -1,12 +1,4 @@
-import {
-	BadRequestException,
-	ConflictException,
-	ForbiddenException,
-	Inject,
-	Injectable,
-	NotFoundException,
-	Optional,
-} from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Optional } from '@nestjs/common';
 import {
 	EMPTY_PAGE_SETTINGS,
 	type AdminBuilderPage,
@@ -79,6 +71,7 @@ import { AccessService } from '../access/access.service';
 import { codedRefusal } from '../common/coded-refusal';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { LanguageStore } from '../languages/language-store';
+import { gone, notYours } from './page-builder-refusals';
 import { PageBuilderService, drawsBuilder } from './page-builder.service';
 
 const WHOLE_PAGE = 'page';
@@ -237,15 +230,14 @@ export class PageGoLiveService {
 	/** Refuses a switch, a cancelled switch or a put-back on a page this admin may not go live on (SG-19). */
 	async assertMayGoLive(permissions: readonly string[], type: string): Promise<void> {
 		const pageType = this.requireType(type);
-		if (!(await this.canGoLive(permissions, pageType)))
-			throw new ForbiddenException('You may not change what shoppers see on this page');
+		if (!(await this.canGoLive(permissions, pageType))) throw notYours('page_go_live_not_allowed');
 	}
 
 	/** E1, E2, P6: what Go Live would do, and what holds it. */
 	async view(id: string, permissions: readonly string[], now = new Date()): Promise<GoLiveView> {
 		const layout = await this.requireLayout(id);
 		const rules = pageTypeRules(layout.pageType);
-		if (!rules) throw new NotFoundException('No such page');
+		if (!rules) throw gone('page_unknown');
 		const draft = layout.draftRevisionId ? await this.layouts.revision(layout.draftRevisionId) : null;
 		const sections = await this.goingLive(draft?.sections ?? []);
 		const [page, siblings, problems] = await Promise.all([
@@ -327,15 +319,12 @@ export class PageGoLiveService {
 		now = new Date(),
 	): Promise<GoLiveResponse> {
 		const layout = await this.requireLayout(id);
-		if (!(await this.canGoLive(permissions, layout.pageType)))
-			throw new ForbiddenException('Only the owner and super admins go live');
+		if (!(await this.canGoLive(permissions, layout.pageType))) throw notYours('page_go_live_not_allowed');
 		if (!layout.draftRevisionId || layout.draftRevisionId !== request.expectedDraftId) {
-			throw new ConflictException(
-				codedRefusal('layout_moved_on', 'This layout was saved again since you checked it', 'expectedDraftId'),
-			);
+			throw await this.builder.movedOn(layout);
 		}
 		const draft = await this.layouts.revision(layout.draftRevisionId);
-		if (!draft) throw new NotFoundException('No such draft');
+		if (!draft) throw gone('layout_draft_missing');
 		const sections = await this.goingLive(draft.sections);
 		const problems = [
 			...(await this.problems(layout.pageType, sections, now)),
@@ -360,10 +349,7 @@ export class PageGoLiveService {
 				by: actor,
 				at: now.toISOString(),
 			});
-			if (!saved)
-				throw new ConflictException(
-					codedRefusal('layout_moved_on', 'Saved again meanwhile', 'expectedDraftId'),
-				);
+			if (!saved) throw await this.builder.movedOn(await this.requireLayout(id));
 			revisionId = saved.id;
 		}
 		const entry: ScheduleEntry = {
@@ -489,7 +475,7 @@ export class PageGoLiveService {
 		const pageType = this.requireType(type);
 		const page = await this.layouts.page(pageType, WHOLE_PAGE);
 		const keep = (page?.pending ?? []).filter((row) => row.entry.layoutId !== layoutId);
-		if (keep.length === (page?.pending.length ?? 0)) throw new NotFoundException('Nothing waiting');
+		if (keep.length === (page?.pending.length ?? 0)) throw gone('go_live_not_waiting');
 		await this.layouts.setPending(pageType, WHOLE_PAGE, keep, now.toISOString());
 		await this.builder.record(actor, 'page_layout.go_live_cancelled', layoutId, {});
 		return this.builder.page(pageType, now);
@@ -507,7 +493,7 @@ export class PageGoLiveService {
 		const pageType = this.requireType(type);
 		const page = await this.layouts.page(pageType, WHOLE_PAGE);
 		const next = scheduleWithout(page?.schedule ?? [], request, now);
-		if (!next) throw new NotFoundException('No such switch still to come');
+		if (!next) throw gone('switch_not_found');
 		await this.layouts.setSchedule(pageType, WHOLE_PAGE, next, now.toISOString());
 		await this.builder.record(actor, 'page_layout.cancel_switch', request.revisionId, { from: request.from });
 		return this.builder.page(pageType, now);
@@ -519,7 +505,7 @@ export class PageGoLiveService {
 		const page = await this.layouts.page(pageType, WHOLE_PAGE);
 		const schedule = page?.schedule ?? [];
 		const previous = previousLiveEntry(schedule, liveEntry(schedule, now));
-		if (!previous) throw new NotFoundException('Nothing to put back');
+		if (!previous) throw gone('nothing_to_put_back');
 		const entry: ScheduleEntry = {
 			revisionId: previous.revisionId,
 			layoutId: previous.layoutId,
@@ -543,7 +529,7 @@ export class PageGoLiveService {
 	/** SG-15: super admins put a page on the shop's fixed code (and take it off again); Go Live never undoes it. */
 	async safeMode(actor: string | null, type: string, on: boolean, now = new Date()): Promise<AdminBuilderPage> {
 		const pageType = this.requireType(type);
-		if (!(await this.isSuperAdmin(actor))) throw new ForbiddenException('Only super admins use safe mode');
+		if (!(await this.isSuperAdmin(actor))) throw notYours('safe_mode_super_admin_only');
 		await this.layouts.setSafeMode(
 			pageType,
 			WHOLE_PAGE,
@@ -587,7 +573,7 @@ export class PageGoLiveService {
 		now = new Date(),
 	): Promise<AdminLayoutView> {
 		const revision = await this.layouts.revision(request.revisionId);
-		if (!revision || revision.layoutId !== id) throw new NotFoundException('No such revision');
+		if (!revision || revision.layoutId !== id) throw gone('layout_revision_not_found');
 		const view = await this.builder.saveDraft(
 			actor,
 			id,
@@ -682,8 +668,7 @@ export class PageGoLiveService {
 	/** A reviewer clears a request without going live (the draft needs more work). */
 	async closeReview(actor: string | null, id: string, permissions: readonly string[]): Promise<void> {
 		const layout = await this.requireLayout(id);
-		if (!(await this.canGoLive(permissions, layout.pageType)))
-			throw new ForbiddenException('Only reviewers close a review');
+		if (!(await this.canGoLive(permissions, layout.pageType))) throw notYours('page_review_not_yours');
 		await this.layouts.setReviewRequest(id, null);
 		await this.builder.record(actor, 'page_layout.review_closed', id, {});
 	}
@@ -796,13 +781,13 @@ export class PageGoLiveService {
 	}
 
 	private requireType(type: string): PageTypeKey {
-		if (!pageTypeRules(type)) throw new NotFoundException('No such page');
+		if (!pageTypeRules(type)) throw gone('page_unknown');
 		return type as PageTypeKey;
 	}
 
 	private async requireLayout(id: string): Promise<PageLayout> {
 		const layout = id ? await this.layouts.layout(id) : null;
-		if (!layout) throw new NotFoundException('No such layout');
+		if (!layout) throw gone('layout_not_found');
 		return layout;
 	}
 }

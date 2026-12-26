@@ -22,6 +22,8 @@ import { SettlementImportPopup } from './settlement-import-popup';
 import { SettlementView } from './settlement-view';
 import { SETTLEMENT_TABS, SettlementsPage } from './settlements-page';
 
+import type { ReasonAsk } from '@features/purchasing/shared/reason-popup';
+
 /** Settlements (accounts brief Q10): the page, a payout's view and importing a payout file. */
 
 const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChanges: () => void }) => {
@@ -906,6 +908,7 @@ describe('providers’ monthly fee invoices (brief 26 revision 10, H8)', () => {
 			of([fee(), fee({ id: 'fi_2', status: 'matched', expenseBillId: 'eb_1', supplierGstin: null })]),
 		),
 		matchFeeInvoice: vi.fn(match),
+		unmatchFeeInvoice: vi.fn(() => of(fee())),
 	});
 
 	it('shows a month’s fee invoices beside what the payouts booked, and matches one', async () => {
@@ -943,6 +946,36 @@ describe('providers’ monthly fee invoices (brief 26 revision 10, H8)', () => {
 		await plain.page.matchFee(fee() as never);
 		expect(plain.notifier.showError).toHaveBeenCalledWith(expect.stringContaining('ord_action_failed'));
 		expect(plain.page.busy()).toBe(false);
+	});
+
+	it('undoes a match made wrongly with a reason, and reads the invoices again only once it is undone (NB-01)', async () => {
+		const settlements = gateway();
+		const { fixture, opened, invalidate, notifier, closeWith } = mount(SettlementsPage, settlements);
+		await settle(fixture);
+		element(fixture, '#stl_tab_fees')?.click();
+		await settle(fixture);
+		// Only a matched invoice can be undone.
+		expect(element(fixture, '#fee_unmatch_fi_1')).toBeNull();
+		closeWith(Promise.resolve(null));
+		element(fixture, '#fee_unmatch_fi_2')?.click();
+		await settle(fixture);
+		const ask = opened.at(-1)?.componentInstance.start.mock.calls[0]?.[0] as ReasonAsk;
+		expect(ask).toMatchObject({
+			title: 'undo_fee_match_title',
+			body: 'undo_fee_match_body',
+			params: { number: 'PL/11/2026' },
+		});
+		expect(settlements.unmatchFeeInvoice).not.toHaveBeenCalled();
+		expect(invalidate).not.toHaveBeenCalled();
+		expect(notifier.showSuccess).not.toHaveBeenCalled();
+
+		await ask.act('Matched to the wrong month');
+		expect(settlements.unmatchFeeInvoice).toHaveBeenCalledWith('fi_2', 'Matched to the wrong month');
+		closeWith(Promise.resolve(true));
+		element(fixture, '#fee_unmatch_fi_2')?.click();
+		await settle(fixture);
+		expect(invalidate).toHaveBeenCalledWith({ queryKey: ['settlements', 'fee-invoices'] });
+		expect(notifier.showSuccess).toHaveBeenCalledWith('undo_done');
 	});
 
 	it('adds a fee invoice and shows its month, and changes nothing when the pop-up is closed', async () => {

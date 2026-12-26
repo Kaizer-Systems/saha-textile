@@ -32,6 +32,9 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 	}
 };
 
+/** The search box asks once typing pauses. */
+const typingPause = () => new Promise((resolve) => setTimeout(resolve, 350));
+
 function mount<T>(
 	component: Type<T>,
 	gateway: Record<string, unknown>,
@@ -197,6 +200,7 @@ describe('Stock by location, request mode (§8b)', () => {
 		page.setAsk(kan, 'hin', 1);
 		stock.mockReturnValue(of(view({ locations: [data.locations[0]], items: [] })));
 		page.find('mul');
+		await typingPause();
 		await settle(fixture);
 		expect(page.askedStores()).toEqual([
 			expect.objectContaining({ id: 'hin', name: 'Hindustan Park', store: false }),
@@ -339,6 +343,7 @@ describe('Stock by location, request mode (§8b)', () => {
 		page.setAsk(kan, 'bar', 1);
 		stock.mockReturnValue(of(view({ here: 'kan', reach: ['kan'] })));
 		page.find('x');
+		await typingPause();
 		await settle(fixture);
 		await page.review();
 		expect(instance.open).toHaveBeenCalledWith(expect.objectContaining({ toId: 'kan', toName: '' }));

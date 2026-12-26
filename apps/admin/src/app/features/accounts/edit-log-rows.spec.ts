@@ -194,6 +194,9 @@ describe('the edit log rows (Q11)', () => {
 				entry('selfInvoice.delete'),
 				entry('selfInvoice.issue', { metadata: { number: 'SI/2', late: true } }),
 				entry('selfInvoice.issue', { metadata: { number: 'SI/3', late: false } }),
+				entry('selfInvoice.issue', {
+					metadata: { number: 'SI/4', late: true, besides: 'SI/3', reason: 'A second shop' },
+				}),
 				entry('selfInvoice.pay', { diffs: [{ field: 'paidINR', before: 0, after: 60_000 }] }),
 				entry('paymentVoucher.issue', { metadata: { number: 'PV/7', against: 'SI/2' } }),
 				entry('selfInvoice.print'),
@@ -214,6 +217,14 @@ describe('the edit log rows (Q11)', () => {
 			['log_deleted_draft', '—', '—', '—', '—'],
 			['log_issued', 'log_field_number', '—', 'SI/2', 'si_late'],
 			['log_issued', 'log_field_number', '—', 'SI/3', '—'],
+			// Issued beside another of the same supplier, rule and month: late, and which one and why.
+			[
+				'log_issued',
+				'log_field_number',
+				'—',
+				'SI/4',
+				'si_late · log_si_besides{"number":"SI/3","reason":"A second shop"}',
+			],
 			['log_paid', 'log_field_paid', '₹0', '₹60000', '—'],
 			['log_pv_issued', 'log_field_number', '—', 'PV/7', 'log_pv_against{"number":"SI/2"}'],
 			['log_printed', '—', '—', 'PDF', '—'],

@@ -24,7 +24,7 @@ const CreditNoteSchema = new Schema<AggregateDoc>(
 CreditNoteSchema.index({ gstin: 1, number: 1 }, { unique: true, partialFilterExpression: { number: IS_TEXT } });
 CreditNoteSchema.index({ orderId: 1 });
 CreditNoteSchema.index({ invoiceId: 1 });
-CreditNoteSchema.index({ date: -1 });
+CreditNoteSchema.index({ date: -1, createdAt: -1, _id: -1 });
 export const CreditNoteModel: Model<AggregateDoc> =
 	(models.CreditNote as Model<AggregateDoc>) ?? model<AggregateDoc>('CreditNote', CreditNoteSchema);
 
@@ -64,6 +64,6 @@ const RefundVoucherSchema = new Schema<AggregateDoc>(
 RefundVoucherSchema.index(REFUND_VOUCHER_NUMBER_KEY, { unique: true });
 RefundVoucherSchema.index(REFUND_VOUCHER_EVENT_KEY, { unique: true });
 RefundVoucherSchema.index({ orderId: 1 });
-RefundVoucherSchema.index({ date: -1 });
+RefundVoucherSchema.index({ date: -1, number: -1, _id: -1 });
 export const RefundVoucherModel: Model<AggregateDoc> =
 	(models.RefundVoucher as Model<AggregateDoc>) ?? model<AggregateDoc>('RefundVoucher', RefundVoucherSchema);

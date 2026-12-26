@@ -40,7 +40,7 @@ interface Harness {
 	queue: { close: Mock };
 	config: Record<string, unknown>;
 	boot: { failed: unknown[] };
-	invite: { deliver: boolean; asked?: { roleId: string; by: string } };
+	invite: { deliver: boolean; asked?: { roleId: string; by: string }; roles?: string[] };
 	createApp: Mock;
 	firstAdmin: Mock;
 	firstRun: Mock;
@@ -108,17 +108,24 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		MongoMediaFolderRepository: blank,
 		MongoStorageLedgerRepository: blank,
 		MongoRoleRepository: repository(() => ({
-			listAll: async () => [
-				{ id: 'role_admin', key: 'administrator', label: 'Administrator', isSystem: true, baseRole: 'admin' },
-				{ id: 'role_staff', key: 'staff', label: 'Staff', isSystem: true, baseRole: 'staff' },
-				{
-					id: 'role_manager',
-					key: 'store-manager',
-					label: 'Store manager',
-					isSystem: false,
-					baseRole: 'staff',
-				},
-			],
+			listAll: async () =>
+				[
+					{
+						id: 'role_admin',
+						key: 'administrator',
+						label: 'Administrator',
+						isSystem: true,
+						baseRole: 'admin',
+					},
+					{ id: 'role_staff', key: 'staff', label: 'Staff', isSystem: true, baseRole: 'staff' },
+					{
+						id: 'role_manager',
+						key: 'store-manager',
+						label: 'Store manager',
+						isSystem: false,
+						baseRole: 'staff',
+					},
+				].filter((role) => h.invite.roles?.includes(role.key) ?? true),
 		})),
 		MongoAdminUserRoleAssignmentRepository: repository(() => ({
 			listActiveForRole: async (roleId: string) => (roleId === 'role_admin' ? [{ userId: 'adm_owner' }] : []),
@@ -901,6 +908,7 @@ describe('reset-local-customer', () => {
 describe('invite-local-admin', () => {
 	beforeEach(() => {
 		h.invite.deliver = true;
+		delete h.invite.roles;
 		// Sent in the name of an active Administrator of this database.
 		h.adminAuth.activeAmong = vi.fn(async (ids: string[]) => ids);
 	});
@@ -949,6 +957,16 @@ describe('invite-local-admin', () => {
 		h.adminAuth.activeAmong = vi.fn(async () => []);
 		const alone = await run('invite', ['--i-am-local', '--email', 'a@b.co']);
 		expect(alone.err).toContain('no active Administrator to send it as');
+	});
+
+	it('names the level when the release steps have not made its role, and sends nothing with no Administrator role', async () => {
+		h.invite.roles = [];
+		const bare = await run('invite', ['--i-am-local', '--email', 'a@b.co']);
+		expect(bare.err).toContain('Refused: no role "staff" in this database (run the release steps).');
+		h.invite.roles = ['store-manager'];
+		const alone = await run('invite', ['--i-am-local', '--email', 'a@b.co', '--role-key', 'store-manager']);
+		expect(alone.err).toContain('no active Administrator to send it as');
+		expect(h.adminAuth.activeAmong).toHaveBeenLastCalledWith([]);
 	});
 
 	it('notices a token that never arrived', async () => {

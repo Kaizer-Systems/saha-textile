@@ -6,9 +6,13 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 
 import { SupplierPrepayPopup } from './supplier-prepay-popup';
+
+/** The words the admin ships for a refusal; every other key comes back as itself. */
+const REFUSED = shippedWords('en', /^(eb|pur|accounts)_problem_|^bill_seen_/);
 
 /** Brief 26 revision 10, H3: "Pay in advance" and "Used this month" on the supplier page. */
 
@@ -34,7 +38,7 @@ function setup(options: { banks?: number; chart?: 'fails'; fail?: string } = {})
 		imports: [
 			SupplierPrepayPopup,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: REFUSED },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -145,7 +149,7 @@ describe('paying a supplier before the bill', () => {
 		expect(popup.canSave()).toBe(false);
 		popup.busy.set(false);
 		await popup.save();
-		expect(popup.error()).toContain('supplier_prepaid_short');
+		expect(popup.error()).toBe(REFUSED['eb_problem_supplier_prepaid_short']);
 		expect(popup.busy()).toBe(false);
 		const other = setup({ fail: 'Network down' });
 		await other.popup.start('advance', MSG91);

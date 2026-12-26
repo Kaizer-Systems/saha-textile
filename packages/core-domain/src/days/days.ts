@@ -185,3 +185,15 @@ export function isRealDay(text: string): boolean {
 	const [, month, day] = /^\d{4}-(\d{2})-(\d{2})$/.exec(text) ?? [];
 	return !!month && month >= '01' && month <= '12' && !!day && day >= '01' && text <= monthEnd(text);
 }
+
+/** A day the way the Government's portals write one, day first: `dd-mm-yyyy`, or `dd/mm/yyyy` with a slash. */
+export function dayMonthYear(day: string, between: '-' | '/'): string {
+	return day.split('-').reverse().join(between);
+}
+
+/** A day written day first (`dd-mm-yyyy` or `dd/mm/yyyy`) as `YYYY-MM-DD`; null for anything the calendar doesn't have. */
+export function readDayMonthYear(text: string): string | null {
+	const [, day, month, year] = /^(\d{2})[-/](\d{2})[-/](\d{4})$/.exec(text) ?? [];
+	const read = `${year}-${month}-${day}`;
+	return isRealDay(read) ? read : null;
+}

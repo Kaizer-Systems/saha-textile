@@ -121,6 +121,7 @@ async function editing(words: Record<string, string> = {}) {
 				provide: PayrollGateway,
 				useValue: {
 					rules: vi.fn(() => of([version([state('19'), state('27', { leaveTypes: MH_TYPES })])])),
+					ptYearCap: vi.fn(() => of({ capINR: 2_500 })),
 					addRules: vi.fn(),
 				},
 			},

@@ -6,6 +6,9 @@ import { CounterController } from '../src/counter/counter.controller';
 import { CounterModule } from '../src/counter/counter.module';
 import { CounterExchangeService } from '../src/counter/counter-exchange.service';
 import { phoneOf } from '../src/counter/counter-repeat';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('counter_problem_', 'ret_problem_', 'cash_problem_');
 
 /** Exchange at the counter (accounts brief P3): a credit note for what comes back, a new sale for what goes out. */
 
@@ -275,6 +278,41 @@ describe('an exchange at the counter (P3)', () => {
 		await expect(
 			setup({ scope: { all: true, ids: [] } }).service.exchange('ord_far', write(), principal, NOW),
 		).resolves.toBeTruthy();
+	});
+});
+
+describe('who an exchange needs', () => {
+	it('gives money back only for someone who may, judged before any cash moves', async () => {
+		const cashier = { userId: 'adm_priya', permissions: ['cash.count'] } as never;
+		const { service, returns, sales } = setup();
+		for (const who of [cashier, undefined])
+			await expect(service.exchange('ord_c', write(), who, NOW)).rejects.toMatchObject({
+				status: 403,
+				response: {
+					issues: [
+						{ code: 'counter_exchange_money_back_not_allowed', params: { permission: 'refund.action' } },
+					],
+				},
+			});
+		expect(returns.refund).not.toHaveBeenCalled();
+		expect(sales.sell).not.toHaveBeenCalled();
+		// A buyer who pays the difference takes nothing out of the till.
+		const paysMore = setup({ backINR: 650 });
+		await expect(
+			paysMore.service.exchange('ord_c', write({ expectedBackINR: 650 }), cashier, NOW),
+		).resolves.toMatchObject({ differenceINR: 0 });
+	});
+
+	it('takes the old bill’s salesman when none is picked, and refuses a bill with neither', async () => {
+		const none = setup();
+		await expect(
+			none.service.exchange('ord_c', write({ salesmanEmployeeId: undefined }), principal, NOW),
+		).rejects.toThrow('counter_salesman_needed');
+		expect(none.sales.sell).not.toHaveBeenCalled();
+		ORDERS['ord_sold'] = { ...(ORDERS['ord_c'] as object), id: 'ord_sold', salesman: { employeeId: 'emp_7' } };
+		const old = setup();
+		await old.service.exchange('ord_sold', write({ salesmanEmployeeId: undefined }), principal, NOW);
+		expect((old.sales.sell.mock.calls as unknown[][])[0]?.[0]).toMatchObject({ salesmanEmployeeId: 'emp_7' });
 	});
 });
 

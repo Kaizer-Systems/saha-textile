@@ -6,6 +6,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { SignInEvent } from '../src/auth/sign-in-audit';
 import { ReportBuilderService, auditTemplates } from '../src/reports/report-builder.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('report_problem_', 'import_problem_');
 
 /** Brief 26 AU2: the audit trail as a report builder source, one row per field changed. */
 type Rows = { rows: (dataset: string, from: string, to: string, places: Map<string, string>) => Promise<unknown[]> };
@@ -100,6 +103,14 @@ describe('the audit trail as a report source (AU2)', () => {
 			['mrp', '0', '10', null],
 		]);
 		expect(found[3]).toMatchObject({ who: '', record: '', field: '', before: '', after: '', reason: '' });
+	});
+
+	it('holds every change of the period, past the five thousandth', async () => {
+		const pages = Array.from({ length: 27 }, (_, page) =>
+			Array.from({ length: page < 26 ? 200 : 11 }, (__, at) => entry(`p${page}_${at}`)),
+		);
+		const found = await build(pages).rows('auditLines', '2026-11-01', '2026-11-30', new Map());
+		expect(found).toHaveLength(26 * 200 + 11);
 	});
 
 	it('reads page after page up to the total, and nothing without the trail', async () => {

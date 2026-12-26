@@ -1,6 +1,6 @@
 import type { OrderBalance, OrderPayment, PaymentRequestStatus } from '@saha-textile/contracts';
 
-import { addDays } from '../days/days';
+import { addDays, indiaClockOf, istDay } from '../days/days';
 import { roundMoney } from '../pricing/money';
 
 import { smsDestination } from './order-notices';
@@ -61,14 +61,12 @@ export function requestExpiryHours(now: Date, hours: number): string {
 	return new Date(now.getTime() + hours * 3_600_000).toISOString();
 }
 
-const IST_MS = 5.5 * 3_600_000;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** An instant as India writes it on the link (Q1 A): `2 Dec 2026, 17:11`. */
 export function indiaDateTime(iso: string): string {
-	const at = new Date(Date.parse(iso) + IST_MS);
-	const time = `${String(at.getUTCHours()).padStart(2, '0')}:${String(at.getUTCMinutes()).padStart(2, '0')}`;
-	return `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}, ${time}`;
+	const [year, month, day] = istDay(iso).split('-').map(Number) as [number, number, number];
+	return `${day} ${MONTHS[month - 1]} ${year}, ${indiaClockOf(iso)}`;
 }
 
 /**

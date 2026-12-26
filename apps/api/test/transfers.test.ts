@@ -1,6 +1,7 @@
 import type { BadRequestException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { StockTransfer } from '@saha-textile/contracts';
+import { StockMovementRefusedError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
@@ -11,6 +12,9 @@ import { TransfersService } from '../src/transfers/transfers.service';
 import { dateRulesCopy } from './date-rules-copy';
 import { refusedDay } from './date-rules-memory';
 import { hsnRateTemplates } from './hsn-rates-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('tr_problem_');
 
 /** Stock transfers between locations (accounts brief N1–N8). */
 
@@ -151,6 +155,8 @@ function setup(
 		homeGstin?: string;
 		/** What Settings › Date rules holds: twelve months ahead when left out. */
 		dates?: Parameters<typeof dateRulesCopy>[0];
+		/** The stock store refusing a move: someone took the pieces between the check and it. */
+		moveRefused?: Error;
 	} = {},
 ) {
 	const store = new Map<string, StockTransfer>();
@@ -226,7 +232,10 @@ function setup(
 			inTransit: async (ids: string[]) => (ids.includes('v_kan') ? { v_kan: 2 } : {}),
 		} as never,
 		{
-			move: vi.fn(async (input: Record<string, unknown>) => void moves.push(input)),
+			move: vi.fn(async (input: Record<string, unknown>) => {
+				if (options.moveRefused) throw options.moveRefused;
+				moves.push(input);
+			}),
 			locationStock: async (ids: string[]) =>
 				ids.flatMap((variantId) =>
 					Object.entries(free[variantId] ?? {}).map(([locationId, onHand]) => ({
@@ -492,6 +501,49 @@ describe('the sender’s decision', () => {
 		).rejects.toThrow('location_out_of_scope');
 	});
 
+	it('says how many are there when the last pieces go as it is approved, and passes any other failure on', async () => {
+		const approve = async (moveRefused: Error) => {
+			const s = setup({ moveRefused });
+			const t = await s.service.request(ask(), s.principal, NOW);
+			return s.service.decide(t.id, { approve: true, reason: '', version: 0 }, s.principal, NOW);
+		};
+		const here = { locationId: 'loc_bar', onHand: 3, held: 1, reserved: 1 };
+		await expect(approve(new StockMovementRefusedError('v_kan', here))).rejects.toMatchObject({
+			status: 409,
+			response: {
+				message: 'transfer_not_enough_stock:KAN-PB',
+				issues: [
+					{
+						params: {
+							place: 'Barasat warehouse',
+							soldBy: 'piece',
+							freeQty: 1,
+							onHandQty: 3,
+							heldQty: 1,
+							reservedQty: 1,
+						},
+					},
+				],
+			},
+		});
+		// Refused for the variant as a whole, or for something else: not this place's own number.
+		await expect(approve(new StockMovementRefusedError('v_kan'))).rejects.toThrow(
+			'stock movement refused for v_kan',
+		);
+		await expect(approve(new Error('disk full'))).rejects.toThrow('disk full');
+	});
+
+	it('refuses the last pieces from a location no longer kept without naming it', async () => {
+		const s = setup();
+		const t = await s.service.request(ask(), s.principal, NOW);
+		s.store.set(t.id, { ...t, fromLocationId: 'loc_gone' });
+		await expect(
+			s.service.decide(t.id, { approve: true, reason: '', version: 0 }, s.principal, NOW),
+		).rejects.toMatchObject({
+			response: { message: 'transfer_not_enough_stock:KAN-PB', issues: [{ params: { place: '', freeQty: 0 } }] },
+		});
+	});
+
 	it('cancels before it leaves, letting go of what was kept; never after, nor out of reach', async () => {
 		const s = setup();
 		const asked = await s.service.request(ask(), s.principal, NOW);
@@ -625,6 +677,23 @@ describe('packing and dispatch (N5)', () => {
 			expect((await s.service.view(t.id, s.principal)).lines[0]!.hsn).toBe('5208');
 		} finally {
 			mul['hsnCode'] = null;
+		}
+	});
+
+	it('keeps the code a line was asked for with when its piece is no longer found', async () => {
+		const s = setup();
+		const t = await packing(s, ask({ toLocationId: 'loc_aga' }));
+		const before = (await s.service.view(t.id, s.principal)).ewayValueINR;
+		// Two sarees at ₹4,000 and ₹4,200 with 5% on them.
+		expect(before).toBe(8_610);
+		const kan = FACTS['v_kan']!;
+		try {
+			delete FACTS['v_kan'];
+			expect((await s.service.view(t.id, s.principal)).ewayValueINR).toBe(before);
+			const sent = await s.service.pack(t.id, pack(t), s.principal, NOW);
+			expect([sent.lines[0]!.hsn, sent.branchInvoice?.igstINR]).toEqual(['5007', 410]);
+		} finally {
+			FACTS['v_kan'] = kan;
 		}
 	});
 

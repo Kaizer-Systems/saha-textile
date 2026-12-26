@@ -9,6 +9,7 @@ import { injectQueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { SETUP_PAGES, pageWords } from '@core/accounts/page-refusals';
 import {
 	BUSINESSES_KEY,
 	BusinessesGateway,
@@ -18,6 +19,7 @@ import {
 	injectZoneChoicesQuery,
 } from '@core/business/businesses.gateway';
 import { injectAccountMoneyQuery, PartyOpeningsGateway } from '@core/business/party-openings.gateway';
+import { everyRow } from '@core/lists/every-row';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { RupeesPipe, ShortDatePipe, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { PurchasingGateway, injectSupplierSummaryQuery } from '@core/purchasing/purchasing.gateway';
@@ -30,7 +32,6 @@ import { exportSupplierStatement, recordSupplierPayment } from '@features/purcha
 import { statementLink } from '@features/purchasing/supplier/supplier-page';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
-import { everyRow } from '@shared/ui/export-menu/every-row';
 import { ExportMenu, captured, type ExportSource } from '@shared/ui/export-menu/export-menu';
 
 import { BusinessReceiptPopup } from './business-receipt-popup';
@@ -223,11 +224,12 @@ export class BusinessPage {
 	async printDocument(row: LedgerStatementRow): Promise<void> {
 		const id = this.id();
 		if (!id) return;
-		const blob = await firstValueFrom(this.gateway.documentPdf(id, row.documentId)).catch(() => null);
-		if (!blob) {
-			this.notifier.showError(this.transloco.translate('print_failed'));
-			return;
-		}
+		const blob = await firstValueFrom(this.gateway.documentPdf(id, row.documentId)).catch((error: unknown) => {
+			const why = pageWords(error, this.transloco, SETUP_PAGES) ?? this.transloco.translate('print_failed');
+			this.notifier.showError(why);
+			return null;
+		});
+		if (!blob) return;
 		const url = URL.createObjectURL(blob);
 		window.open(url, '_blank', 'noopener');
 		setTimeout(() => URL.revokeObjectURL(url), 60_000);

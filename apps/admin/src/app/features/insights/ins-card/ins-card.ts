@@ -21,6 +21,7 @@ import { injectMutation, injectQuery, keepPreviousData, QueryClient } from '@tan
 import { Select2, type Select2Data, type Select2UpdateValue } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
+import { INSIGHTS_PAGES, pageProblem } from '@core/accounts/page-refusals';
 import { dateRefusal } from '@core/date-rules/date-refusal';
 import { ChartTokensStore } from '@core/insights/chart-tokens';
 import { InsightsState, isFiltered } from '@core/insights/insights-state';
@@ -30,6 +31,7 @@ import {
 	type InsightReadPath,
 	InsightsGateway,
 } from '@core/insights/insights.gateway';
+import { purchaseWords } from '@core/purchasing/purchase-refusal';
 import { toUnits } from '@core/purchasing/purchasing-format';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -715,8 +717,8 @@ export class InsCard {
 			);
 			void this.client.invalidateQueries({ queryKey: INSIGHT_KEYS.boards });
 			this.notifier.showSuccess(this.words('ins_added_to_board', { name: saved.name }));
-		} catch {
-			this.notifier.showError(this.words('ins_save_failed'));
+		} catch (error) {
+			this.notifier.showError(pageProblem(error, this.transloco, INSIGHTS_PAGES));
 		}
 	}
 
@@ -743,13 +745,16 @@ export class InsCard {
 			this.noteDay.set(null);
 			void this.client.invalidateQueries({ queryKey: INSIGHT_KEYS.all });
 		},
-		onError: (error) => this.notifier.showError(dateRefusal(error, this.words) ?? this.words('ins_save_failed')),
+		onError: (error) =>
+			this.notifier.showError(
+				dateRefusal(error, this.words) ?? pageProblem(error, this.transloco, INSIGHTS_PAGES),
+			),
 	}));
 
 	readonly deleteNote = injectMutation(() => ({
 		mutationFn: (id: string) => firstValueFrom(this.gateway.deleteNote(id)),
 		onSuccess: () => void this.client.invalidateQueries({ queryKey: INSIGHT_KEYS.all }),
-		onError: () => this.notifier.showError(this.words('ins_save_failed')),
+		onError: (error) => this.notifier.showError(pageProblem(error, this.transloco, INSIGHTS_PAGES)),
 	}));
 
 	saveNote(text: string): void {
@@ -773,8 +778,8 @@ export class InsCard {
 			);
 			const draft = drafts[0];
 			if (draft) void this.router.navigate(['/purchase-orders', draft.id, 'edit']);
-		} catch {
-			this.notifier.showError(this.words('ins_order_failed'));
+		} catch (error) {
+			this.notifier.showError(purchaseWords(error, this.transloco) ?? this.words('ins_order_failed'));
 		}
 	}
 

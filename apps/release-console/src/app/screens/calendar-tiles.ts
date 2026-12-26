@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 
-import { indiaDay, type ProductTable } from '@saha-textile/release-console-contracts';
+import { todayInIndia, type ProductTable } from '@saha-textile/release-console-contracts';
 
 import { KitPanel } from '../kit/panel';
 
@@ -9,9 +9,6 @@ export const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 /** Whether a product table is the release calendar's month: one column per weekday, Monday first. */
 export const isCalendar = (t: ProductTable): boolean => t.columns.map((c) => c.label).join() === WEEK.join();
-
-/** Today in India (the owner's clock, as the calendar's quiet hours are), `YYYY-MM-DD`. */
-export const todayInIndia = (now: Date = new Date()): string => indiaDay(now);
 
 /** A day tile, styled as the approved frame draws it (d-36): blank before the 1st, a day, or today. */
 export interface DayTile {

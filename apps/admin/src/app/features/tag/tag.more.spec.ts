@@ -57,7 +57,7 @@ function render<T>(type: Type<T>, blogs: Record<string, unknown>) {
 describe('blog tags opened from Settings › Languages', () => {
 	it('lists and counts only the tags missing that language, and takes one off the shop', () => {
 		const saveTerm = vi.fn(() => of({}));
-		const deleteTerm = vi.fn(() => of(undefined));
+		const deleteTerm = vi.fn((_kind: string, _id: string) => of(undefined));
 		const tags = render(Tag, { saveTerm, deleteTerm });
 		expect(tags.tableConfig()).toMatchObject({ data: [{ id: 'btag_2' }], total: 1 });
 		tags.status({
@@ -67,7 +67,14 @@ describe('blog tags opened from Settings › Languages', () => {
 		} as never);
 		expect(saveTerm).toHaveBeenCalledWith('tags', 'btag_2', expect.objectContaining({ status: 'draft' }));
 		tags.deleteAll(null as never);
+		// A row that is no blog tag has nothing to delete.
+		tags.onActionClicked({ actionToPerform: 'delete', data: { id: 'btag_9' } } as never);
 		expect(deleteTerm).not.toHaveBeenCalled();
+		tags.onActionClicked({
+			actionToPerform: 'delete',
+			data: { id: 'btag_2', blog: { id: 'btag_2' } },
+		} as never);
+		expect(deleteTerm.mock.calls).toEqual([['tags', 'btag_2']]);
 	});
 });
 

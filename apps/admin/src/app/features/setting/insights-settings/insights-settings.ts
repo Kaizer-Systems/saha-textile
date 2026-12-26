@@ -8,6 +8,7 @@ import { addDays } from '@saha-textile/core-domain/purchasing';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { INSIGHTS_PAGES, pageProblem } from '@core/accounts/page-refusals';
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
 import { dateRefusal } from '@core/date-rules/date-refusal';
 import { ActiveLanguages } from '@core/i18n/active-languages';
@@ -232,7 +233,7 @@ export class InsightsSettingsPage {
 			} else {
 				this.notifier.showError(
 					dateRefusal(error, (key, params) => this.transloco.translate(key, params ?? {})) ??
-						this.transloco.translate('ins_save_failed'),
+						pageProblem(error, this.transloco, INSIGHTS_PAGES),
 				);
 			}
 		} finally {
@@ -255,8 +256,8 @@ export class InsightsSettingsPage {
 			this.notifier.showSuccess(
 				this.transloco.translate('ins_rebuilt', { orders: result.orders, rows: result.rows }),
 			);
-		} catch {
-			this.notifier.showError(this.transloco.translate('ins_rebuild_failed'));
+		} catch (error) {
+			this.notifier.showError(pageProblem(error, this.transloco, INSIGHTS_PAGES, 'ins_rebuild_failed'));
 		} finally {
 			this.rebuilding.set(false);
 		}

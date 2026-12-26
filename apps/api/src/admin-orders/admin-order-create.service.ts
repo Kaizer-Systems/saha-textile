@@ -451,8 +451,8 @@ export class AdminOrderCreateService {
 		const planned = withPlan({ shipsFromLocationId: null, lines }, plan);
 		return {
 			lines: view.lines.map((line) => {
-				const own = planned.lines.find((row) => row.lineId === line.lineId);
-				const at = own ? lineFrom(planned, own) : null;
+				// Every cart line is built as an order line under its own id.
+				const at = lineFrom(planned, planned.lines.find((row) => row.lineId === line.lineId) as OrderLine);
 				return { lineId: line.lineId, locationId: at, locationName: at ? (names.get(at) ?? null) : null };
 			}),
 			places: (plan?.places ?? []).map((id) => ({ id, name: names.get(id) ?? id })),
@@ -906,7 +906,12 @@ export class AdminOrderCreateService {
 				if (error instanceof CouponUsedUpError)
 					throw new ConflictException(
 						codedRefusal('coupon_used_up', 'That coupon has no uses left for this order', 'couponCodes', {
-							coupon: quote.coupons.find((row) => row.couponId === error.couponId)?.code ?? '',
+							// Only the coupons this order was priced with take a use.
+							coupon: (
+								quote.coupons.find(
+									(row) => row.couponId === error.couponId,
+								) as (typeof quote.coupons)[number]
+							).code,
 							limit: error.limit,
 						}),
 					);

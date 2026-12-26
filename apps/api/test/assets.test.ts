@@ -15,6 +15,9 @@ import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { DateRulesModule } from '../src/date-rules/date-rules.module';
 import { GstModule } from '../src/gst/gst.module';
 import { LedgerModule } from '../src/ledger/ledger.module';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('assets_problem_', 'undo_problem_', 'eb_problem_');
 
 /** Fixed assets and their monthly depreciation (accounts brief R1–R4). */
 

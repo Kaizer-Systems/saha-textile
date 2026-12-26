@@ -3,7 +3,7 @@ import { inject, Injectable } from '@angular/core';
 
 import { firstValueFrom } from 'rxjs';
 
-import { booksRefusalKey } from '@core/accounts/books-refusal';
+import { cashProblemKey } from '@core/cash/cash-refusal';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { dateSaid } from '@core/date-rules/date-refusal';
 import { apiIssueParams, apiProblem, refusalValues } from '@core/purchasing/purchasing-format';
@@ -145,8 +145,8 @@ export class TransfersGateway {
 	}
 }
 
-/** Refusals the transfer screens word themselves; a line names its SKU, Dispatch names what keeps it off. */
-const TRANSFER_CODES = new Set([
+/** Refusals whose words are `tr_problem_<code>`; one about a line names its SKU. */
+export const TRANSFER_CODES = new Set([
 	'transfer_not_found',
 	'transfer_same_location',
 	'transfer_item_unknown',
@@ -156,6 +156,7 @@ const TRANSFER_CODES = new Set([
 	'transfer_already_left',
 	'transfer_not_packing',
 	'transfer_not_in_transit',
+	'transfer_not_dispatched',
 	// EW6C: a bill in place is changed with Update vehicle, Extend or Cancel.
 	'transfer_eway_bill_active',
 	'transfer_changed',
@@ -181,42 +182,52 @@ const TRANSFER_CODES = new Set([
 	'transfer_claim_needs_cash_or_bank',
 	'transfer_claim_entry_unknown',
 	'transfer_claim_entry_undone',
+	'transfer_not_enough_stock',
+	'cost_layers_missing',
+	'transfer_hsn_missing',
+	'transfer_hsn_rate_missing',
+	'transfer_count_missing',
+	'transfer_count_wrong',
+	'transfer_back_too_many',
 ]);
 
-/** Why an entry in the books can't be undone where it stands, in the words every undo uses. */
-const UNDO_HELD = new Set(['undo_in_future', 'undo_bank_matched', 'undo_cash_sheet_closed', 'undo_gst_filed']);
+/** Refusals whose words are kept under another name. */
+export const TRANSFER_NAMED: Readonly<Record<string, string>> = {
+	location_out_of_scope: 'cash_problem_location_out_of_scope',
+	// Dispatch names what keeps it off.
+	transfer_cannot_dispatch: 'tr_problem_cannot_dispatch',
+	// EW6C: a new bill's dates, in the packing check's own words.
+	'transfer_eway_bill:eway_bill_dates_missing': 'tr_check_eway_entry',
+	'transfer_eway_bill:eway_bill_ended': 'tr_check_eway_ended',
+	// Why an entry in the books can't be undone where it stands, in the words every undo uses.
+	undo_bank_matched: 'undo_problem_undo_bank_matched',
+	undo_cash_sheet_closed: 'undo_problem_undo_cash_sheet_closed',
+	undo_gst_filed: 'undo_problem_undo_gst_filed',
+	undo_in_future: 'undo_problem_undo_in_future',
+};
 
-export function transferProblemKey(
+/** A refusal's words as the transfer screens keep them, or null for one of the books or of the cash pages. */
+function ownWords(
 	message: string,
-	/** The figures the API sent with the refusal, as the screens write them (`refusalValues`). */
-	values: Readonly<Record<string, string>> = {},
-): { key: string; params: Record<string, string> } {
-	if (TRANSFER_CODES.has(message)) return { key: `tr_problem_${message}`, params: {} };
-	if (UNDO_HELD.has(message)) return { key: `undo_problem_${message}`, params: {} };
-	if (message === 'location_out_of_scope') return { key: 'cash_problem_location_out_of_scope', params: {} };
+	values: Readonly<Record<string, string>>,
+): { key: string; params: Record<string, string> } | null {
 	const [code, what = ''] = message.split(':');
-	if (code === 'transfer_cannot_dispatch') return { key: 'tr_problem_cannot_dispatch', params: { what } };
-	// EW6C: a new bill's dates, in the packing check's own words (eway_bill_ended).
-	if (code === 'transfer_eway_bill') return { key: `tr_check_eway_${what.replace('eway_bill_', '')}`, params: {} };
+	const whole = TRANSFER_NAMED[message];
+	if (whole) return { key: whole, params: {} };
+	if (TRANSFER_NAMED[code]) return { key: TRANSFER_NAMED[code], params: { what } };
+	if (!TRANSFER_CODES.has(code)) return null;
+	const params = what ? { ...values, sku: what } : {};
 	// How many are free at the sender now, where the API counted them.
-	if (code === 'transfer_not_enough_stock' && values['free'] !== undefined)
-		return { key: 'tr_problem_transfer_not_enough_here', params: { ...values, sku: what } };
-	if (
-		code === 'transfer_not_enough_stock' ||
-		code === 'cost_layers_missing' ||
-		code === 'transfer_hsn_missing' ||
-		code === 'transfer_hsn_rate_missing' ||
-		code === 'transfer_count_missing' ||
-		code === 'transfer_count_wrong' ||
-		code === 'transfer_back_too_many'
-	)
-		return { key: `tr_problem_${code}`, params: { sku: what } };
-	if (code === 'voucher_problem' && what === 'role_not_mapped')
-		return { key: 'cash_problem_role', params: { role: message.split(':')[2] ?? '' } };
-	return { key: 'cash_failed', params: { code: message } };
+	const counted = code === 'transfer_not_enough_stock' && values['free'] !== undefined;
+	return { key: counted ? 'tr_problem_transfer_not_enough_here' : `tr_problem_${code}`, params };
 }
 
-/** A failed call's refusal in the transfer screens' words, with the figures it carries. */
+/** The words of a refusal the API gave with one line of an answer; what no screen has words for says that it failed. */
+export function transferProblemKey(message: string): { key: string; params: Record<string, string> } {
+	return ownWords(message, {}) ?? cashProblemKey(message);
+}
+
+/** A failed call's refusal in the transfer screens' words, with the figures it carries, else in the books'. */
 export function transferProblem(
 	error: unknown,
 	transloco: Pick<TranslocoService, 'translate'>,
@@ -226,10 +237,6 @@ export function transferProblem(
 	if (day) return day;
 	const message = apiProblem(error, 'cash_failed');
 	const params = apiIssueParams(error);
-	const known = transferProblemKey(
-		message,
-		refusalValues(params, (key, values) => transloco.translate(key, values)),
-	);
-	// The books' own refusals (a locked month, cash over the limit) in the books' own words.
-	return known.key === 'cash_failed' ? (booksRefusalKey(message, params) ?? known) : known;
+	const say = (key: string, values: Record<string, string>): string => transloco.translate(key, values);
+	return ownWords(message, refusalValues(params, say)) ?? cashProblemKey(message, params);
 }

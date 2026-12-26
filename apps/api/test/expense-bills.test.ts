@@ -25,6 +25,9 @@ import { BillRegisterModule } from '../src/purchasing/bill-register';
 import { OPEN_REGISTER, STILL_TAX_DAY } from './bill-register-memory';
 import { payingCash } from './cash-memory';
 import { dayChecks, dayRefusal } from './day-checks';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('eb_problem_', 'pur_problem_', 'undo_problem_');
 
 /**
  * Purchases › Expense bills (brief 25 EB1): a registered supplier's bill for something that isn't stock, saved as a
@@ -222,9 +225,15 @@ describe('an expense bill line’s GST rate on the bill date (owner lock)', () =
 					expect.objectContaining({
 						code: 'gst_rate_not_in_force',
 						message: expect.stringContaining("12% isn't a GST rate on 2026-11-20"),
+						params: { rate: 12, dayOn: '2026-11-20', rates: expect.stringContaining('5%') },
 					}),
 				],
 			},
+		});
+		// No rates are kept for a day before GST: the sentence says so with a dash.
+		const before = write({ billDate: '2017-06-30' });
+		await expect(build({ law }).service.create(before, now)).rejects.toMatchObject({
+			response: { issues: [expect.objectContaining({ params: expect.objectContaining({ rates: '—' }) })] },
 		});
 		// TDS on payments still comes with the check.
 		await expect(build({ law, tdsINR: 100 }).service.create(write(), now)).resolves.toBeTruthy();

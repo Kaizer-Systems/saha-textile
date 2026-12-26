@@ -7,10 +7,9 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { INVOICE_KEYS, INVOICE_PRINTS, type InvoicePrint, InvoicesGateway } from '@core/accounts/invoices.gateway';
-import { dateWords } from '@core/i18n/date-language';
 import { orderProblem } from '@core/orders/order-refusal';
 import { ORDERS_KEY, OrdersGateway } from '@core/orders/orders.gateway';
-import { RupeesPipe, openPdf, saveBlob, shortDateTime } from '@core/purchasing/purchasing-format';
+import { RupeesPipe, openPdf, saveBlob, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
@@ -71,13 +70,7 @@ export class OrderInvoicesCard {
 
 	/** "22 Nov 2026", as the picture writes the day. */
 	day(iso: string): string {
-		return dateWords(
-			new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', {
-				day: 'numeric',
-				month: 'short',
-				year: 'numeric',
-			}),
-		);
+		return shortDate(iso);
 	}
 
 	/** The first time the invoice was emailed to its buyer, and the last time it was sent again after that. */

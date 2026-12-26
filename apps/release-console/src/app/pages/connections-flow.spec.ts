@@ -18,6 +18,8 @@ import type { KeyRef, Project } from '@saha-textile/release-console-contracts';
 interface Page {
 	kind: WritableSignal<string>;
 	picked: WritableSignal<Set<string>>;
+	expires: WritableSignal<string[]>;
+	today: () => string | null;
 	busy: () => boolean;
 	message: () => string;
 	formMessage: () => string;
@@ -122,6 +124,7 @@ const FILE = {
 function make(source: unknown = FILE, phone = false) {
 	const api = {
 		keySource: vi.fn(async () => source),
+		consoleMode: vi.fn(async () => ({ mode: 'mac', today: '2026-12-26' })),
 		linkKey: vi.fn(async (_projectId: string, _body: unknown) =>
 			key('new', 'verified', { label: 'New key', note: 'all good' }),
 		),
@@ -261,7 +264,10 @@ describe('Project settings › Connections', () => {
 		const { c, api, invalidate } = make();
 		c.choose('github-token');
 		await settle();
-		await c.save(form({ env0: 'GITHUB_TOKEN', expires: '2026-12-31' }));
+		await vi.waitFor(() => expect(c.today()).toBe('2026-12-26'));
+		c.expires.set(['2026-12-31']);
+		// A field of that name written into the page by hand is not read.
+		await c.save(form({ env0: 'GITHUB_TOKEN', expires: '2020-01-01' }));
 		expect(api.linkKey).toHaveBeenCalledWith(
 			'proj_1',
 			expect.objectContaining({
@@ -293,6 +299,8 @@ describe('Project settings › Connections', () => {
 		await settle();
 		api.linkKey.mockRejectedValueOnce(new Error('Not in Infisical'));
 		await c.save(form({}));
+		// The GitHub CLI's sign-in is not a kept key: no last day goes with it.
+		expect(api.linkKey).toHaveBeenLastCalledWith('proj_1', expect.objectContaining({ expiresAt: null }), {});
 		expect(c.formMessage()).toBe('Not in Infisical');
 		expect(c.busy()).toBe(false);
 	});

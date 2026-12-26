@@ -7,6 +7,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ExpenseBillsService, prepaidLedgers } from '../src/expense-bills/expense-bills';
 import { OPEN_REGISTER, STILL_TAX_DAY } from './bill-register-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('eb_problem_', 'pur_problem_', 'undo_problem_');
 
 /**
  * Brief 26 revision 10 on expense bills: a recharge billed at once to Prepaid expenses (H3), the supplier's credit and

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { DocumentRenderError } from '../src/ports/document-renderer.port';
 import { EDocRefusedError, EDocUnavailableError } from '../src/ports/edocs.port';
 import { GiftCardLineIssuedError } from '../src/ports/gift-card.repository';
 import {
@@ -14,6 +15,11 @@ import { StaleVersionError, StockMovementRefusedError } from '../src/ports/purch
 
 describe('the errors ports raise', () => {
 	it('carry what went wrong, by name', () => {
+		expect(new DocumentRenderError('document_too_slow')).toMatchObject({
+			name: 'DocumentRenderError',
+			fault: 'document_too_slow',
+			message: 'document_too_slow',
+		});
 		const stale = new StaleRevisionError('order', 'o1');
 		expect(stale).toMatchObject({
 			name: 'StaleRevisionError',

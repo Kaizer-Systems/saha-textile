@@ -192,6 +192,14 @@ describe('postings, due dates and quarters (B2, B3)', () => {
 		]).toEqual(['2026-04-01', '2026-04-01', '2027-04-01']);
 	});
 
+	it('names no year’s start and no salary section on a day no rule covers, instead of guessing one', () => {
+		expect(financialYearStart('1989-03-31', LAW_YEARS.entries)).toBeNull();
+		expect(financialYearStart('2026-11-28', [])).toBeNull();
+		expect(salaryTdsCode([], '2026-11')).toBeNull();
+		const noSalary = TDS_SECTIONS_V3.entries.filter((each) => each.tds?.effect !== 'salary');
+		expect(salaryTdsCode(noSalary, '2026-11')).toBeNull();
+	});
+
 	it('deposits under a TAN unless the rule says the section is paid by PAN (194M, 194-IB, 194-IA)', () => {
 		expect([
 			tdsNeedsTan(undefined),

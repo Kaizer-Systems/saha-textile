@@ -4,6 +4,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, Optional } 
 import {
 	gstStateName,
 	type PayrollRulesVersion,
+	type PtYearCapView,
 	type PayrollRulesWrite,
 	type CommissionEarningCounts,
 	type StatePayrollRules,
@@ -56,7 +57,8 @@ import {
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 
-const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
+const refuse = (code: string, params?: Record<string, number>) =>
+	new BadRequestException(accountsRefusal(code, params));
 
 /** The built-in 2026-27 income-tax rules as a version holds them (TX2). */
 export const BUILT_IN_INCOME_TAX: NonNullable<PayrollRulesVersion['incomeTax']> = {
@@ -324,6 +326,11 @@ export class PayrollRulesService {
 			await checkDay(this.dates, 'payrollRules.wagesFrom', day, principal, { now, path });
 	}
 
+	/** PT1: the yearly most of professional tax RS-LIMITS holds on a day; null when no such rule is installed. */
+	async ptYearCap(day: string): Promise<PtYearCapView> {
+		return { capINR: (await this.templates?.limitOn('professional_tax_year_cap', day)) ?? null };
+	}
+
 	async add(write: PayrollRulesWrite, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
 		await checkDay(this.dates, 'payrollRules.from', write.from, principal, {
 			record: rulesFromFacts(await this.runs.list()),
@@ -332,9 +339,10 @@ export class PayrollRulesService {
 		await this.daysInside(write, principal, now);
 		// Brief 26 PT1: no State's professional tax may pass the Constitution's yearly most (Article 276(2)), as RS-LIMITS
 		// holds it for the version's first day; with no such rule installed nothing is guessed.
-		const capINR = await this.templates?.limitOn('professional_tax_year_cap', write.from);
-		if (capINR == null) throw refuse('pt_year_cap_not_installed');
-		if (write.states.some((st) => ptYearMost(st) > Math.round(capINR * 100))) throw refuse('pt_over_year_cap');
+		const { capINR } = await this.ptYearCap(write.from);
+		if (capINR === null) throw refuse('pt_year_cap_not_installed');
+		if (write.states.some((st) => ptYearMost(st) > Math.round(capINR * 100)))
+			throw refuse('pt_over_year_cap', { capINR });
 		await this.stillUsed(write, now);
 		const version: PayrollRulesVersion = {
 			...write,

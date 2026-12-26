@@ -58,6 +58,7 @@ export const NOTE_ERRORS: Readonly<Record<string, string>> = {
 	stock_out_row_not_found: 'sn_problem_stock_out_row_not_found',
 	stock_out_note_not_checked: 'sn_problem_stock_out_note_not_checked',
 	stock_out_note_has_good_pieces: 'sn_problem_stock_out_note_has_good_pieces',
+	stock_out_nothing_to_invoice: 'mi_nothing',
 	stock_out_order_not_open: 'sn_problem_stock_out_order_not_open',
 	order_held_by_dispute: 'ord_problem_order_held_by_dispute',
 	stock_out_swap_no_spare: 'sn_problem_stock_out_swap_no_spare',
@@ -178,10 +179,10 @@ export class OrderStockOutNotes {
 	}
 
 	/** A refusal in words; one that means the screen's copy is old reads the notes again first. */
-	private async refused(error: unknown, noteId: string | null, fallback: string): Promise<void> {
+	private async refused(error: unknown, noteId: string, fallback: string): Promise<void> {
 		const code = apiIssues(error)[0]?.code ?? '';
 		if (NOTE_STALE.includes(code)) {
-			if (noteId) this.revisions.delete(noteId);
+			this.revisions.delete(noteId);
 			await this.refresh();
 		}
 		const own = NOTE_ERRORS[code];

@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { SwatchPictures } from '@core/catalog/swatch-pictures';
 import { MediaGateway } from '@core/media/media.gateway';
 
-import { OptionGroups } from './option-groups';
+import { OptionGroups, groupsWithoutBase, withBase } from './option-groups';
 
 import type { ProductOptionGroup, ProductOptionTerm } from '@saha-textile/contracts';
 
@@ -83,6 +83,35 @@ function mount(groups: ProductOptionGroup[], result: Promise<unknown> = Promise.
 	TestBed.tick();
 	return { page: fixture.componentInstance, modals, media, start };
 }
+
+describe('the base value of an add-on group', () => {
+	const addOn = (terms: ProductOptionTerm[], defaultTermCode: string | null = null) => ({
+		...group(terms),
+		semanticRole: 'named_add_on' as const,
+		defaultTermCode,
+	});
+	const marks = (row: ProductOptionGroup) => row.terms.filter((one) => one.isBase).map((one) => one.code);
+
+	it('is the value chosen, marked on that value and on no other', () => {
+		const based = withBase(addOn([term('none', { isBase: true }), term('fall')], 'fall'));
+		expect([based.defaultTermCode, marks(based)]).toEqual(['fall', ['fall']]);
+	});
+
+	it('starts on the attribute’s own “none” value when the chosen one is gone, else waits to be chosen', () => {
+		const started = withBase(addOn([term('none', { isBase: true }), term('fall')], 'gone'));
+		expect([started.defaultTermCode, marks(started)]).toEqual(['none', ['none']]);
+		const waiting = withBase(addOn([term('fall')]));
+		expect([waiting.defaultTermCode, marks(waiting)]).toEqual([null, []]);
+		expect(groupsWithoutBase([waiting, started, group([term('red')])])).toEqual([waiting]);
+	});
+
+	it('keeps another group’s starting value while it is still offered, and forgets it after', () => {
+		const colour = (defaultTermCode: string) => ({ ...group([term('red')]), defaultTermCode });
+		const kept = colour('red');
+		expect(withBase(kept)).toBe(kept);
+		expect(withBase(colour('blue')).defaultTermCode).toBeNull();
+	});
+});
 
 describe('OptionGroups: the last cases', () => {
 	it('keeps a picture it cannot fetch as unknown, and names a value with no name by its code', () => {

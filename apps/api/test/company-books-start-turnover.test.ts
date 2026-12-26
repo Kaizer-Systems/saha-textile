@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import {
 	type AuditLog,
 	CompanyProfile,
@@ -12,6 +13,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { BooksStartReader } from '../src/company/books-start';
 import { CompanyController } from '../src/company/company.controller';
 import { CompanyService } from '../src/company/company.service';
+import { accountsRefusal } from '../src/ledger/accounts-refusal';
+import type { OpeningStockDays } from '../src/purchasing/opening-stock-days';
 import { dayChecks, dayRefusal } from './day-checks';
 
 /**
@@ -66,7 +69,11 @@ const templates = (years = LAW_YEARS.entries) =>
 		booksSetUp: async () => false,
 		ruleSetEntries: async (code: string) => (code === 'RS-YEARS' ? years : []),
 	}) as never;
-const setup = (vouchers: Posted[] = [], saved: Partial<CompanyProfile> | null = {}) => {
+const setup = (
+	vouchers: Posted[] = [],
+	saved: Partial<CompanyProfile> | null = {},
+	openingStock: Pick<OpeningStockDays, 'refuseMove' | 'moveWith'> | null = null,
+) => {
 	const repo = new MemoryCompany();
 	repo.profile =
 		saved === null
@@ -90,6 +97,8 @@ const setup = (vouchers: Posted[] = [], saved: Partial<CompanyProfile> | null = 
 		null,
 		{ isAdministrator: async (userId: string | null | undefined) => userId === 'usr_super' },
 		dayChecks(),
+		null,
+		openingStock,
 	);
 	return { repo, rows, service };
 };
@@ -361,6 +370,71 @@ describe('the books start day (DT-03)', () => {
 		});
 		await empty.service.saveProfile({ ...first, booksStartOn: '2026-04-01' }, 'usr_m', true, null);
 		expect(empty.repo.profile).toMatchObject({ booksStartOn: '2026-04-01', booksStartConfirmedBy: 'usr_m' });
+	});
+
+	it('takes the day of the opening stock with a start that moves, and saves by itself when it doesn’t', async () => {
+		const moves: unknown[] = [];
+		const asked: unknown[] = [];
+		const { service, repo } = setup(
+			[],
+			{ booksStartOn: '2026-04-01' },
+			{
+				refuseMove: async (current, next) => void asked.push([current, next]),
+				moveWith: async (start, save) => {
+					moves.push(start);
+					await save({} as never);
+				},
+			},
+		);
+		const write = (over: Partial<CompanyProfileWrite>) => CompanyProfileWrite.parse({ ...repo.profile, ...over });
+		const at = () => repo.profile?.updatedAt ?? null;
+		await service.confirmBooksStart('2026-07-01', 'usr_super', true, at());
+		await service.saveProfile(write({ booksStartOn: '2026-05-01' }), 'usr_super', true, at());
+		expect(moves).toEqual([
+			{ from: '2026-04-01', to: '2026-07-01' },
+			{ from: '2026-07-01', to: '2026-05-01' },
+		]);
+		expect(asked).toEqual([
+			['2026-04-01', '2026-07-01'],
+			['2026-07-01', '2026-05-01'],
+		]);
+		expect(repo.profile).toMatchObject({ booksStartOn: '2026-05-01' });
+		// The same day confirmed again, and a save about something else, move nothing.
+		await service.confirmBooksStart('2026-05-01', 'usr_super', true, at());
+		await service.saveProfile(write({ tradeName: 'Saha Textile' }), 'usr_super', true, at());
+		expect(moves).toHaveLength(2);
+		expect(repo.profile).toMatchObject({ booksStartOn: '2026-05-01', tradeName: 'Saha Textile' });
+		// A first start: no load was posted before there was one.
+		const fresh = setup(
+			[],
+			{ booksStartOn: null },
+			{
+				refuseMove: async () => undefined,
+				moveWith: async () => void moves.push('moved'),
+			},
+		);
+		await fresh.service.confirmBooksStart('2026-04-01', 'usr_super', true, fresh.repo.profile?.updatedAt ?? null);
+		expect(fresh.repo.profile).toMatchObject({ booksStartOn: '2026-04-01' });
+		expect(moves).toHaveLength(2);
+	});
+
+	it('keeps the start where goods of the opening stock came on or after the new one', async () => {
+		const moveWith = vi.fn();
+		const { service, repo } = setup(
+			[],
+			{ booksStartOn: '2026-04-01' },
+			{
+				refuseMove: async (_current, from) => {
+					throw new ConflictException(accountsRefusal('books_start_opening_received', { count: 3, from }));
+				},
+				moveWith,
+			},
+		);
+		await expect(
+			service.confirmBooksStart('2025-10-01', 'usr_super', true, repo.profile?.updatedAt ?? null),
+		).rejects.toMatchObject({ response: { message: 'books_start_opening_received' } });
+		expect(moveWith).not.toHaveBeenCalled();
+		expect(repo.profile).toMatchObject({ booksStartOn: '2026-04-01' });
 	});
 
 	it('refuses a company’s books year in another month than the law’s (RS-YEARS), not a proprietor’s', async () => {

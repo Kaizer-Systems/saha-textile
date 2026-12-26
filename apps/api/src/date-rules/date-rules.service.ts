@@ -112,8 +112,9 @@ export class DateRulesService {
 	}
 
 	/**
-	 * The limits a check goes by, for a screen whose own calendar draws them (attendance): read them with the days. With
-	 * no person, the ones nobody's rights shorten: what the shop offers its buyers.
+	 * The limits a check goes by, for a screen whose own calendar draws them (attendance), or for a sheet with a day on
+	 * every row (core's `dateProblem` judges each): read them with the days. With no person, the ones nobody's rights
+	 * shorten: what the shop offers its buyers.
 	 */
 	async limits(id: DateFieldId, how: Pick<DateCheck, 'person' | 'record' | 'now'>): Promise<DateBounds> {
 		const field: DateField = DATE_FIELDS[id];

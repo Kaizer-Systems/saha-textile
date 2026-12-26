@@ -21,6 +21,8 @@ const h = vi.hoisted(() => ({
 	admin: { id: 'adm_1' } as null | { id: string },
 	answered: [] as Array<{ question: string }>,
 	productBySlug: (slug: string): null | { id: string } => (slug === 'gone' ? null : { id: `p_${slug}` }),
+	/** The day the books start. */
+	start: vi.fn(async () => '2026-12-01'),
 	ask: vi.fn(async () => ({ id: 'q_1' })),
 	answer: vi.fn(async () => undefined),
 }));
@@ -66,6 +68,8 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		MongoCompanyRepository: class {
 			getProfile = async () => ({ financialYearStartMonth: 7 });
 		},
+		MongoCashRepository: plain,
+		MongoYearCloseRepository: plain,
 		MongoDocumentNumberingRepository: plain,
 		MongoLocationRepository: plain,
 		MongoShopDetailsRepository: plain,
@@ -85,6 +89,11 @@ vi.mock('../src/purchasing/opening-stock.service', () => ({
 		constructor(_read: unknown, _loads: unknown, _layers: unknown, _movement: unknown, numbers: unknown) {
 			h.numbers = numbers as typeof h.numbers;
 		}
+	},
+}));
+vi.mock('../src/purchasing/opening-stock-days', () => ({
+	OpeningStockDays: class {
+		start = h.start;
 	},
 }));
 vi.mock('../src/purchasing/purchasing-support', () => ({ PurchasingSupport: class {} }));
@@ -233,7 +242,8 @@ describe('the opening stock seed', () => {
 			['CLOTH', 2.5, 200],
 			['BARE', 0, 100],
 		]);
-		expect(sent.find((row) => row['sku'] === 'PIECE')?.['receivedOn']).toBe('2026-10-01');
+		// Made before the books started on 1 December; made since, or on no known day: the day the load stands on.
+		expect(sent.map((row) => row['receivedOn'])).toEqual(['2026-10-01', null, null]);
 		expect(h.updates).toContainEqual([
 			'one',
 			{ _id: 'v_cloth' },
@@ -271,6 +281,18 @@ describe('the opening stock seed', () => {
 		const ready = await run('opening', ['--i-am-local']);
 		await vi.waitFor(() => expect(h.disconnect).toHaveBeenCalled());
 		expect(ready.log).not.toHaveBeenCalledWith(expect.stringContaining('Skipped'));
+	});
+
+	it('touches no stock while the books have no start', async () => {
+		local();
+		h.variants = [{ _id: 'v_piece', productId: 'p_piece', sku: 'PIECE', priceINR: 1000, stock: { quantity: 3 } }];
+		h.products = [{ _id: 'p_piece', soldBy: 'piece' }];
+		h.documented = [];
+		h.start.mockRejectedValueOnce(new Error('opening_needs_books_start'));
+		const { error } = await run('opening', ['--i-am-local']);
+		await vi.waitFor(() => expect(error).toHaveBeenCalled());
+		expect(process.exitCode).toBe(1);
+		expect([h.updates.length, h.check.mock.calls.length, h.post.mock.calls.length]).toEqual([0, 0, 0]);
 	});
 
 	it('posts nothing for a batch the check refuses whole, and reports a failure', async () => {

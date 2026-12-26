@@ -10,6 +10,7 @@ import { StaleVersionError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CompanyService } from '../src/company/company.service';
+import type { OpeningStockDays } from '../src/purchasing/opening-stock-days';
 import { dayChecks } from './day-checks';
 
 /**
@@ -48,8 +49,15 @@ const registration = {
 	},
 } satisfies GstRegistrationWrite;
 
+/** What the store says when somebody saved since the page was read. */
+const newer = new StaleVersionError('company_profile', 'company', {
+	version: 0,
+	updatedAt: profile.updatedAt ?? '',
+	updatedBy: 'usr_b',
+});
+
 /** A store that answers every save with `failure`, as the real one does when the copy read is no longer the last. */
-function setup(failure: Error) {
+function setup(failure: Error, openingStock: Pick<OpeningStockDays, 'refuseMove' | 'moveWith'> | null = null) {
 	const refuse = () => Promise.reject(failure);
 	const audit = { append: vi.fn() };
 	const store = {
@@ -74,6 +82,8 @@ function setup(failure: Error) {
 		null,
 		null,
 		dayChecks(),
+		null,
+		openingStock,
 	);
 	const saves: [string, () => Promise<unknown>][] = [
 		['company_profile_changed', () => service.saveProfile(profile as CompanyProfileWrite, 'usr_a', true, READ_AT)],
@@ -106,22 +116,44 @@ function setup(failure: Error) {
 		['gst_registration_changed', () => service.saveRegistration(null, registration, true, () => 'gst_1', 'usr_a')],
 		['features_changed', () => service.saveFeatures({ locations: true }, 'usr_a', true, READ_AT)],
 	];
-	return { audit, saves };
+	return { audit, saves, service };
 }
 
 describe('a company page saved over a newer copy', () => {
 	it('is a conflict with its code on every save, and writes nothing in the edit log', async () => {
-		const newer = new StaleVersionError('company_profile', 'company', {
-			version: 0,
-			updatedAt: profile.updatedAt ?? '',
-			updatedBy: 'usr_b',
-		});
 		const { audit, saves } = setup(newer);
 		for (const [code, save] of saves) {
 			const refused = await save().catch((error: unknown) => error);
 			expect(refused).toBeInstanceOf(ConflictException);
 			expect(refused).toMatchObject({ response: { message: code, issues: [{ code }] } });
 		}
+		expect(audit.append).not.toHaveBeenCalled();
+	});
+
+	it('is the same conflict when the books start moves, and the opening stock keeps its day', async () => {
+		const asked: unknown[] = [];
+		const moved = vi.fn();
+		const { audit, service } = setup(newer, {
+			refuseMove: async () => undefined,
+			// As the real one does: the loads take the new day after the profile is saved, in one transaction.
+			moveWith: async (start, save) => {
+				asked.push(start);
+				await save({} as never);
+				moved();
+			},
+		});
+		const later = { ...profile, booksStartOn: '2025-07-01' } as CompanyProfileWrite;
+		for (const save of [
+			() => service.confirmBooksStart('2025-07-01', 'usr_a', true, READ_AT),
+			() => service.saveProfile(later, 'usr_a', true, READ_AT),
+		]) {
+			const refused = await save().catch((error: unknown) => error);
+			expect(refused).toBeInstanceOf(ConflictException);
+			expect(refused).toMatchObject({ response: { issues: [{ code: 'company_profile_changed' }] } });
+		}
+		const move = { from: '2025-04-01', to: '2025-07-01' };
+		expect(asked).toEqual([move, move]);
+		expect(moved).not.toHaveBeenCalled();
 		expect(audit.append).not.toHaveBeenCalled();
 	});
 

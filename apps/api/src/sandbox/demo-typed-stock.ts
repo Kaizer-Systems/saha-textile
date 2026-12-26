@@ -1,8 +1,8 @@
 /**
  * The demo catalogue's typed stock, for the sandbox's opening stock (brief 16.5 follow-up, 3 Dec 2026). The demo
  * catalogue seed types a quantity on each variant with no document behind it. The demo-orders tool takes those
- * quantities off the variants and posts them back as one opening-stock load through the Opening stock routes, dated
- * the first day of the books (1 April 2025), so the books never show a piece sold before it was in stock.
+ * quantities off the variants and posts them back as one opening-stock load through the Opening stock routes, keyed on
+ * the first day of the books (1 April 2025) and standing on the day before, so no piece is sold before it was in stock.
  *
  * Taking them off is the one step no route does (stock otherwise moves only through documents), the same step the
  * local opening-stock seed takes; a row the Opening stock check refuses gets its typed quantity back.

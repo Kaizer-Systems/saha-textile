@@ -59,6 +59,12 @@
 			(.custom-dp-dropdown .dropdown-menu) without floating; it is drawn afresh each time the menu opens.
 		-->
 		<div class="px-3 pt-2 pb-2">
+			@if (line(); as limits) {
+			<p class="help-text mb-2">
+				<b>{{ limits.strong }}</b>
+				{{ limits.rest }}
+			</p>
+			}
 			<div class="input-group custom-dt-picker mb-2">
 				<input
 					class="form-control"
@@ -75,15 +81,30 @@
 					(dateSelect)="onDateSelection($event, dropdown)"
 					[displayMonths]="displayMonths()"
 					[dayTemplate]="day"
-					[markDisabled]="isDateDisabled"
-					[startDate]="fromDate() ?? today"
+					[markDisabled]="shut()"
+					[startDate]="fromDate() ?? today()!"
 					outsideDays="hidden"
 				/>
 				<ng-template
 					#day
 					let-date
 					let-focused="focused"
+					let-disabled="disabled"
 				>
+					@if (disabled) {
+					<!-- The calendar lets no pointer onto a shut day; its reason needs one. -->
+					<span
+						class="pe-auto"
+						[title]="why(dayOf(date)) ?? ''"
+					>
+						<span
+							class="custom-day pe-none text-muted opacity-50"
+							[class.focused]="focused"
+						>
+							{{ date.day }}
+						</span>
+					</span>
+					} @else {
 					<span
 						class="custom-day"
 						[class.focused]="focused"
@@ -94,6 +115,7 @@
 					>
 						{{ date.day }}
 					</span>
+					}
 				</ng-template>
 			</div>
 			}

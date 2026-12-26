@@ -1,19 +1,26 @@
-import { Component, type OnInit, computed, inject, input, output, signal } from '@angular/core';
+import { Component, type OnInit, computed, effect, inject, input, output, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import {
 	NgbDate,
 	NgbDateParserFormatter,
 	NgbDatepicker,
+	NgbDatepickerI18n,
+	type NgbDateStruct,
 	NgbDropdown,
 	NgbDropdownAnchor,
 	NgbDropdownItem,
 	NgbDropdownMenu,
 	type PlacementArray,
 } from '@ng-bootstrap/ng-bootstrap';
-import { istDay } from '@saha-textile/core-domain/purchasing';
+import { dateProblem } from '@saha-textile/core-domain/date-rules';
+import { addMonths, istDay } from '@saha-textile/core-domain/days';
 
-import type { DashboardPeriodQuery } from '@saha-textile/contracts';
+import { type LimitsLine, limitReason, limitsLine, reasonText, type Say } from '@core/date-rules/date-words';
+import { DateBoxI18n, dayValue } from '@shared/ui/date-box/date-box-i18n';
+
+import type { DashboardPeriodQuery, DateBoundsView } from '@saha-textile/contracts';
 
 type DashboardPreset = DashboardPeriodQuery['period'];
 
@@ -66,15 +73,18 @@ export const CUSTOM_RANGE_MAX_MONTHS = 24;
  * Assembled from what the admin already has: `ngbDropdown` from the language switch, and the
  * date-range picker from `shared/ui/table`, whose `custom-day`, `custom-dt-picker` and `custom-dp-dropdown`
  * classes it reuses. There is no CSS of its own. Custom range shows one box and one calendar in the menu
- * (RC A, owner 5 Dec): the first click is the start, the second the end.
+ * (RC A, owner 5 Dec): the first click is the start, the second the end. Nothing is typed: the box only shows the days,
+ * and a day the calendar greys is refused whatever became of its button in the page.
  */
 @Component({
 	selector: 'app-period-picker',
 	templateUrl: './period-picker.html',
 	imports: [TranslocoModule, NgbDropdown, NgbDropdownAnchor, NgbDropdownItem, NgbDropdownMenu, NgbDatepicker],
+	providers: [DateBoxI18n, { provide: NgbDatepickerI18n, useExisting: DateBoxI18n }],
 })
 export class PeriodPicker implements OnInit {
 	readonly formatter = inject(NgbDateParserFormatter);
+	private readonly transloco = inject(TranslocoService);
 
 	/** The choices offered (the dashboard's six unless a page passes its own) and the one picked at first. */
 	readonly choices = input<readonly PeriodPreset[]>(PRESETS);
@@ -88,7 +98,12 @@ export class PeriodPicker implements OnInit {
 	readonly future = input(false);
 	/** Payfix: one click picks a single day (a holiday, the day pay left the bank). */
 	readonly single = input(false);
-	/** Payfix: the range (or the day, from = to) the field shows and opens on, `YYYY-MM-DD`. */
+	/**
+	 * Date rules (Part 9, Q4): the first and last day this list or report can show, from `GET /admin/date-rules/bounds`.
+	 * The menu says them in one line and the days outside are grey with their reason. Without them, up to today.
+	 */
+	readonly limits = input<DateBoundsView | null>(null);
+	/** Payfix: the range (or the day, from = to) the field shows and opens on, `YYYY-MM-DD`; it follows the page's. */
 	readonly range = input<{ from: string; to: string } | null>(null);
 	/** Payfix: how a range reads on the anchor, in the admin's dates; the two days as kept by default. */
 	readonly display = input<((from: string, to: string) => string) | null>(null);
@@ -123,25 +138,76 @@ export class PeriodPicker implements OnInit {
 	readonly toDate = signal<NgbDate | null>(null);
 	readonly hoveredDate = signal<NgbDate | null>(null);
 
-	/** The last day that can be picked: today in India, and no further than the API's limit from the start. */
-	readonly isDateDisabled = (date: { year: number; month: number; day: number }): boolean => {
-		const candidate = new Date(date.year, date.month - 1, date.day);
-		if (!this.future() && this.formatter.format(date) > istDay(new Date())) return true;
-		const from = this.fromDate();
-		if (!from || this.toDate()) return false;
-		const limit = new Date(from.year, from.month - 1 + CUSTOM_RANGE_MAX_MONTHS, from.day);
-		return candidate > limit;
+	/** Today in India, asked again each time the menu opens: a page left open overnight has a new one. */
+	private readonly todayRead = signal(istDay(new Date()));
+	private readonly todayIs = computed(() => this.limits()?.today ?? this.todayRead());
+	readonly today = computed(() => this.dateOf(this.todayIs()));
+
+	private readonly words = toSignal(this.transloco.selectTranslation());
+	private readonly say: Say = (key, params) => {
+		this.words();
+		return this.transloco.translate(key, params ?? {});
 	};
 
-	readonly today = NgbDate.from(this.formatter.parse(istDay(new Date())));
+	/** The last day the range may reach from its start, while its end is still to be picked: the API's own limit. */
+	private readonly farthest = computed(() => {
+		const from = this.fromDate();
+		return from && !this.toDate() ? addMonths(dayValue(from), CUSTOM_RANGE_MAX_MONTHS) : null;
+	});
+
+	/** Whether a day can't be picked: outside the limits, else after today; or too far from the start. */
+	protected readonly shut = computed(() => {
+		const [limits, farthest, today, future] = [this.limits(), this.farthest(), this.todayIs(), this.future()];
+		return (date: NgbDateStruct): boolean => {
+			const day = dayValue(date);
+			if (limits ? dateProblem(day, limits) : !future && day > today) return true;
+			return farthest !== null && day > farthest;
+		};
+	});
+	readonly isDateDisabled = (date: NgbDateStruct): boolean => this.shut()(date);
+	/** Why a day can't be picked, on hover and read out; none where the page gave no limits. */
+	readonly why = (day: string): string | null => {
+		const limits = this.limits();
+		if (!limits) return null;
+		const problem = dateProblem(day, limits);
+		// A calendar holds only real days, so what stops one has a boundary.
+		if (problem)
+			return reasonText(limitReason({ why: problem.why, on: problem.boundary as string }, limits, day), this.say);
+		const farthest = this.farthest();
+		return farthest && day > farthest ? reasonText({ why: 'too_long', on: farthest, about: day }, this.say) : null;
+	};
+	protected readonly dayOf = dayValue;
+
+	/** "31 Mar 2025 – 8 May 2026: from the books start's eve to today. Up to 24 months at a time." */
+	protected readonly line = computed((): LimitsLine | null => {
+		const limits = this.limits();
+		const line = limits && limitsLine(limits, limits, this.say);
+		if (!line || this.single()) return line;
+		const most = this.say('date_line_at_a_time', { months: String(CUSTOM_RANGE_MAX_MONTHS) });
+		return { ...line, rest: `${line.rest} ${most}` };
+	});
+
+	/** The page's own range, as text: what it follows is the days, not a new object of the same days. */
+	private readonly held = computed(() => {
+		const range = this.range();
+		return range ? `${range.from} ${range.to}` : '';
+	});
+
+	constructor() {
+		inject(DateBoxI18n).reason = (day) => this.why(day);
+		effect(() => {
+			const [from = '', to = ''] = this.held().split(' ');
+			this.fromDate.set(this.dateOf(from));
+			this.toDate.set(this.dateOf(to));
+		});
+	}
 
 	ngOnInit(): void {
 		this.selected.set(this.start());
-		const range = this.range();
-		if (range) {
-			this.fromDate.set(NgbDate.from(this.formatter.parse(range.from)));
-			this.toDate.set(NgbDate.from(this.formatter.parse(range.to)));
-		}
+	}
+
+	private dateOf(day: string): NgbDate | null {
+		return NgbDate.from(this.formatter.parse(day));
 	}
 
 	/** Payfix: a month picked from the list. */
@@ -177,9 +243,11 @@ export class PeriodPicker implements OnInit {
 		return `${from} → ${to || '…'}`;
 	}
 
-	/** A menu that opens shades nothing the pointer left behind on its last visit. */
+	/** A menu that opens shades nothing the pointer left behind on its last visit, and asks what day it is. */
 	opened(open: boolean): void {
-		if (open) this.hoveredDate.set(null);
+		if (!open) return;
+		this.hoveredDate.set(null);
+		this.todayRead.set(istDay(new Date()));
 	}
 
 	choose(preset: PeriodPreset, dropdown: NgbDropdown): void {
@@ -192,6 +260,7 @@ export class PeriodPicker implements OnInit {
 	}
 
 	onDateSelection(date: NgbDate, dropdown: NgbDropdown): void {
+		if (this.isDateDisabled(date)) return;
 		if (this.single()) {
 			this.fromDate.set(date);
 			this.toDate.set(date);

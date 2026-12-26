@@ -7,6 +7,11 @@ import { NgbDate, type NgbDropdown } from '@ng-bootstrap/ng-bootstrap';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { PeriodPicker } from './period-picker';
+import english from '../../../../../public/assets/i18n/en.json';
+
+import type { DateBoundsView } from '@saha-textile/contracts';
+
+const dateWords = Object.fromEntries(Object.entries(english).filter(([key]) => key.startsWith('date_')));
 
 /**
  * Payfix (REQUEST-24): the same picker as a form field: a range or a single day that may lie ahead, shown in the
@@ -18,7 +23,7 @@ function setup(inputs: Record<string, unknown>) {
 		imports: [
 			PeriodPicker,
 			TranslocoTestingModule.forRoot({
-				langs: { en: { start_date: 'Start date', end_date: 'End date' } },
+				langs: { en: { ...dateWords, start_date: 'Start date', end_date: 'End date' } },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -195,6 +200,87 @@ describe('the custom range: one box and one calendar in the menu (RC A, owner 5 
 		fixture.detectChanges();
 		expect(picker.hoveredDate()).toBeNull();
 		expect(shaded(root)).toEqual([9, 10, 11, 12]);
+	});
+
+	it('says the first and last day a list can show, and why the others are grey (date rules, Q4)', () => {
+		const limits: DateBoundsView = {
+			field: 'order.orderedOn',
+			meaning: 'view',
+			grain: 'day',
+			first: { on: '2025-03-31', why: 'before_books' },
+			last: { on: '2026-05-08', why: 'after_today' },
+			shut: [],
+			posts: [],
+			asOf: '2026-05-08T04:55:00.000Z',
+			today: '2026-05-08',
+			horizonMonths: 12,
+			staffBackDays: 7,
+			opensOn: '2026-05-08',
+		};
+		const range = { from: '2025-03-31', to: '2025-04-02' };
+		const { fixture, picker, picked, root, dropdown } = setup({
+			start: 'custom',
+			choices: ['custom'],
+			limits,
+			range,
+		});
+		(root.querySelector('a') as HTMLElement).click();
+		fixture.detectChanges();
+		const line = () => root.querySelector('.help-text')?.textContent?.trim().replace(/\s+/g, ' ');
+		expect(line()).toBe(
+			'31 Mar 2025 – 8 May 2026: from the books start’s eve (the opening balances) to today. Up to 24 months at a time.'.replace(
+				'’',
+				"'",
+			),
+		);
+		const cell = (n: number) => dayIn(root, n).closest('.ngb-dp-day') as HTMLElement;
+		expect(cell(28).classList.contains('disabled')).toBe(true);
+		expect(cell(28).querySelector('[title]')?.getAttribute('title')).toBe('Before the books start (1 Apr 2025)');
+		expect(cell(28).getAttribute('aria-label')).toBe('Fri, 28 Mar 2025, Before the books start (1 Apr 2025)');
+		expect(cell(31).classList.contains('disabled')).toBe(false);
+		// The first day and two years are up: the days past that say so.
+		fixture.componentRef.setInput('limits', { ...limits, last: { on: '2028-01-01', why: 'after_today' } });
+		picker.onDateSelection(new NgbDate(2025, 3, 31), dropdown);
+		expect(picker.why('2027-03-31')).toBeNull();
+		expect(picker.why('2027-04-01')).toBe('Past 31 Mar 2027, the longest range at one time');
+		picker.onDateSelection(new NgbDate(2027, 4, 1), dropdown);
+		expect(picked).toEqual([]);
+		// One day is never too long.
+		fixture.componentRef.setInput('single', true);
+		fixture.detectChanges();
+		expect(line()).not.toContain('24 months');
+		// A list nothing limits has no line.
+		fixture.componentRef.setInput('limits', { ...limits, first: null, last: null });
+		fixture.detectChanges();
+		expect(line()).toBeUndefined();
+	});
+
+	it('asks what day it is each time it opens, and follows the range its page holds', () => {
+		vi.useFakeTimers({ now: new Date('2026-05-08T18:00:00.000Z'), toFake: ['Date'] });
+		const { fixture, picker, root } = setup({ start: 'custom', choices: ['custom'], range: null });
+		const tomorrow = { year: 2026, month: 5, day: 9 };
+		expect([picker.isDateDisabled(tomorrow), picker.why('2026-05-09'), picker.fromDate()]).toEqual([
+			true,
+			null,
+			null,
+		]);
+		// Midnight in India passes; the page was left open.
+		vi.setSystemTime(new Date('2026-05-08T18:31:00.000Z'));
+		(root.querySelector('a') as HTMLElement).click();
+		expect(picker.isDateDisabled(tomorrow)).toBe(false);
+		expect(picker.today()).toEqual(new NgbDate(2026, 5, 9));
+
+		fixture.componentRef.setInput('range', { from: '2026-04-01', to: '2026-04-30' });
+		fixture.detectChanges();
+		expect([picker.fromDate(), picker.toDate()]).toEqual([new NgbDate(2026, 4, 1), new NgbDate(2026, 4, 30)]);
+		// The same days in a new object leave a half-made pick alone.
+		picker.fromDate.set(new NgbDate(2026, 4, 9));
+		fixture.componentRef.setInput('range', { from: '2026-04-01', to: '2026-04-30' });
+		fixture.detectChanges();
+		expect(picker.fromDate()).toEqual(new NgbDate(2026, 4, 9));
+		fixture.componentRef.setInput('range', null);
+		fixture.detectChanges();
+		expect([picker.fromDate(), picker.toDate()]).toEqual([null, null]);
 	});
 
 	it('keeps "Custom range…" on the anchor for a page that shows the dates itself (RC2 A)', () => {

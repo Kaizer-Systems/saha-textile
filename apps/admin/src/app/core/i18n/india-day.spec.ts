@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 
-import { TranslocoService } from '@jsverse/transloco';
+import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -97,6 +97,7 @@ describe('the period presets of the accounts lists', () => {
 describe('the period picker', () => {
 	const picker = () => {
 		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({ imports: [TranslocoTestingModule.forRoot({ langs: { en: {} } })] });
 		TestBed.overrideComponent(PeriodPicker, { set: { imports: [], template: '' } });
 		return TestBed.createComponent(PeriodPicker).componentInstance;
 	};
@@ -104,7 +105,7 @@ describe('the period picker', () => {
 	it('lets today in India be picked, and nothing after it', () => {
 		vi.useFakeTimers({ now: new Date(NIGHT), toFake: ['Date'] });
 		const { today, isDateDisabled } = picker();
-		expect(today).toMatchObject({ year: 2027, month: 4, day: 1 });
+		expect(today()).toMatchObject({ year: 2027, month: 4, day: 1 });
 		expect(isDateDisabled({ year: 2027, month: 4, day: 1 })).toBe(false);
 		expect(isDateDisabled({ year: 2027, month: 4, day: 2 })).toBe(true);
 	});

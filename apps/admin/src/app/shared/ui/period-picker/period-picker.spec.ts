@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 
+import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbDate, type NgbDropdown } from '@ng-bootstrap/ng-bootstrap';
 import { DASHBOARD_CUSTOM_RANGE_MAX_MONTHS } from '@saha-textile/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +9,7 @@ import { CUSTOM_RANGE_MAX_MONTHS, PeriodPicker } from './period-picker';
 
 const setup = () => {
 	TestBed.resetTestingModule();
+	TestBed.configureTestingModule({ imports: [TranslocoTestingModule.forRoot({ langs: { en: {} } })] });
 	TestBed.overrideComponent(PeriodPicker, { set: { imports: [], template: '' } });
 	const picker = TestBed.createComponent(PeriodPicker).componentInstance;
 	const emitted: unknown[] = [];
@@ -92,7 +94,21 @@ describe('PeriodPicker', () => {
 		expect(picker.isDateDisabled({ year: 2025, month: 1, day: 16 })).toBe(true);
 
 		picker.onDateSelection(day(2023, 2, 1), menu);
-		expect(picker.isDateDisabled({ year: 2026, month: 1, day: 1 })).toBe(false);
+		expect(picker.isDateDisabled({ year: 2025, month: 2, day: 1 })).toBe(false);
+	});
+
+	it('reaches the same day 24 months on, or that month’s last day, as the API counts it', () => {
+		vi.useFakeTimers({ now: new Date(2027, 10, 7, 12) });
+		const { picker, emitted, menu } = setup();
+		// 29 February and 24 months: 28 February, never 1 March.
+		picker.onDateSelection(day(2024, 2, 29), menu);
+		expect(picker.isDateDisabled({ year: 2026, month: 2, day: 28 })).toBe(false);
+		expect(picker.isDateDisabled({ year: 2026, month: 3, day: 1 })).toBe(true);
+		// A day too far that is clicked all the same (the page's HTML was changed) is not taken.
+		picker.onDateSelection(day(2026, 3, 1), menu);
+		expect([picker.fromDate(), picker.toDate(), emitted]).toEqual([day(2024, 2, 29), null, []]);
+		picker.onDateSelection(day(2026, 2, 28), menu);
+		expect(emitted).toEqual([{ period: 'custom', from: '2024-02-29', to: '2026-02-28' }]);
 	});
 
 	it('shades the range and the hover', () => {

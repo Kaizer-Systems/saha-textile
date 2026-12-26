@@ -524,7 +524,7 @@
 				class="text-muted"
 				id="cal_sheet_too_old"
 			>
-				{{ 'cal_ask_from' | transloco: { day: dayWords(cal.data()?.askFrom ?? '') } }}
+				{{ 'cal_ask_from' | transloco: { day: dayWords(s.tooOld) } }}
 			</small>
 			}
 		</div>

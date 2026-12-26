@@ -102,6 +102,7 @@ function calendarOf(from: string, to: string, over: Partial<PersonCalendarData> 
 			leftOn: null,
 		},
 		today: '2026-12-02',
+		askFrom: null,
 		from,
 		to,
 		days: DAYS.filter((d) => d.day >= from && d.day <= to),
@@ -568,6 +569,26 @@ describe('a person’s calendar (K A)', { timeout: 20_000 }, () => {
 		c.setForm({ reason: 'x' });
 		await c.sendAsk();
 		expect(gateway.askMyChange).toHaveBeenCalledTimes(3);
+	});
+
+	it('offers nothing on a day too old to ask about, and says from which day on they may (date rules)', async () => {
+		const { c, go } = await calendar({
+			phone: true,
+			over: { days: [], lockedMonths: [], askFrom: '2026-11-25' },
+		});
+		const sheet = async (day: string) => {
+			await go(() => c.openSheet(day));
+			return [
+				inPanel('#cal_sheet_ask')?.tagName ?? null,
+				inPanel('#cal_sheet_leave')?.tagName ?? null,
+				text(inPanel('#cal_sheet_too_old')) ?? null,
+			];
+		};
+		expect(await sheet('2026-11-24')).toEqual([null, null, 'cal_ask_from']);
+		expect(c.sheetInfo()?.tooOld).toBe('2026-11-25');
+		expect(await sheet('2026-11-25')).toEqual(['BUTTON', 'BUTTON', null]);
+		// Before joining nothing is said: there was no day to ask about.
+		expect(await sheet('2019-03-10')).toEqual([null, null, null]);
 	});
 
 	it('opens no sheet or form before their templates are there; with no day open there is no sheet', async () => {

@@ -404,7 +404,7 @@ export class PersonCalendar {
 			mayAsk: day < cal.today && open && !pending,
 			mayLeave: open && !pendingLeave,
 			// Older than they may ask about: the sheet says from which day on they may.
-			tooOld: day >= cal.employee.joinedOn && !this.locked().has(monthOf(day)) && !open,
+			tooOld: day >= cal.employee.joinedOn && day < from && !this.locked().has(monthOf(day)) ? from : '',
 		};
 	});
 

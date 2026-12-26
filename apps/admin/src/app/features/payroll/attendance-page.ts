@@ -283,7 +283,8 @@ export class AttendancePage {
 	readonly locked = computed(() => !!this.grid.data()?.lockedAt);
 	readonly mayEdit = computed(() => this.auth.permissions().includes('attendance.edit'));
 	/** Older than whoever reads it may change (Settings › Date rules): the day only shows. */
-	readonly tooOld = (day: string) => day < (this.grid.data()?.changeFrom ?? '');
+	private readonly changeFrom = computed(() => this.grid.data()?.changeFrom ?? '');
+	readonly tooOld = (day: string) => day < this.changeFrom();
 	readonly unmarked = computed(() => (this.grid.data()?.people ?? []).reduce((n, p) => n + p.unmarked, 0));
 	/** Payfix: the day the month was counted to (the server's), else today here. */
 	readonly today = computed(() => this.grid.data()?.today ?? todayInIndia());
@@ -420,9 +421,7 @@ export class AttendancePage {
 						: c.kind === 'not_employed'
 							? t('att_not_employed')
 							: t(c.kind === 'unmarked' ? 'att_not_marked' : `att_status_${c.kind}`);
-		const until = this.tooOld(c.day)
-			? ` · ${t('att_change_from', { day: weekdayDate(this.grid.data()?.changeFrom ?? '') })}`
-			: '';
+		const until = this.tooOld(c.day) ? ` · ${t('att_change_from', { day: weekdayDate(this.changeFrom()) })}` : '';
 		return `${person.name} · ${weekdayDate(c.day)} · ${what}${until}`;
 	}
 

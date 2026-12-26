@@ -115,6 +115,7 @@ function grid(month: string, locationId: string): AttendanceMonthGrid {
 		today: '2026-12-02',
 		lockedAt: month === '2026-11' ? '2026-12-01T05:30:00.000Z' : null,
 		lockBlockers: [],
+		changeFrom: null,
 		offDays: days.filter((d) => weekdayOf(d) === 6),
 		holidays: [],
 		closures: [],
@@ -199,6 +200,8 @@ interface Options {
 	mayAsk?: boolean;
 	mayEdit?: boolean;
 	bare?: boolean;
+	/** The oldest day the reader may change; none unless a test says so. */
+	changeFrom?: string;
 }
 
 async function calendar(options: Options = {}) {
@@ -207,7 +210,9 @@ async function calendar(options: Options = {}) {
 	const gateway = {
 		stores: vi.fn(() => of(STORES)),
 		overview: vi.fn((ask: OverviewAsk) => of(overview(ask))),
-		grid: vi.fn((month: string, locationId: string) => of(grid(month, locationId))),
+		grid: vi.fn((month: string, locationId: string) =>
+			of({ ...grid(month, locationId), changeFrom: options.changeFrom ?? null }),
+		),
 	};
 	const insights = {
 		read: vi.fn(() =>
@@ -666,6 +671,51 @@ describe('the organisation calendar (K A)', { timeout: 20_000 }, () => {
 		reader.c.overPick('rina', '2026-12-04');
 		reader.c.endPick();
 		expect(reader.c.rosterPick()).toBeNull();
+	});
+
+	it('a day too old for its reader opens and drags nothing, and says from which day on they may change days', async () => {
+		const { c, find, go, acts } = await calendar({ month: '2026-12', changeFrom: '2026-12-02' });
+		await go(() => c.setView('week'));
+		const old = find('#cal_week_moumita_2026-12-01');
+		old?.click();
+		expect([acts, old?.title, old?.className.includes('cal-click')]).toEqual([[], 'cal_change_from', false]);
+		expect(find('#cal_week_moumita_2026-12-02')?.title).toBe('');
+		const press = (id: string) =>
+			find(id)?.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, cancelable: true }));
+		const over = (id: string) => find(id)?.dispatchEvent(new PointerEvent('pointerenter'));
+		const letGo = () => document.dispatchEvent(new PointerEvent('pointerup'));
+		press('#cal_week_moumita_2026-12-01');
+		over('#cal_week_moumita_2026-12-03');
+		letGo();
+		expect(c.rosterPick()).toBeNull();
+		// Dragged back over old days: only the days still open are picked.
+		press('#cal_week_moumita_2026-12-03');
+		over('#cal_week_moumita_2026-12-01');
+		letGo();
+		expect(c.rosterPick()?.days).toEqual(['2026-12-02', '2026-12-03']);
+
+		await go(() => c.setView('day'));
+		expect(find('#cal_day_mark_moumita')).not.toBeNull();
+		await go(() => c.move(-1));
+		expect([c.anchor(), find('#cal_day button')]).toEqual(['2026-12-01', null]);
+		expect(find('small.text-muted.d-block')?.textContent).toContain('cal_change_from');
+
+		// The panel: closing the location is not limited, marking its people is.
+		await go(() => c.openDay('2026-12-01'));
+		expect([
+			text(inPanel('#cal_roster_too_old')),
+			inPanel('#cal_roster_mark_moumita'),
+			inPanel('#cal_roster_everyone_g'),
+			inPanel('#cal_roster_closed_g')?.tagName,
+		]).toEqual(['cal_change_from', null, null, 'BUTTON']);
+		await go(() => c.openDay('2026-12-02'));
+		expect([inPanel('#cal_roster_too_old'), inPanel('#cal_roster_mark_moumita')?.tagName]).toEqual([
+			null,
+			'BUTTON',
+		]);
+		// Who changes nothing is told nothing about it.
+		const reader = await calendar({ month: '2026-12', mayAsk: false, changeFrom: '2026-12-02' });
+		expect(reader.c.tooOldNote('2026-12-01')).toBeNull();
 	});
 
 	it('draws the day as a timeline: not marked first, the red line now, a row’s buttons asking the page', async () => {

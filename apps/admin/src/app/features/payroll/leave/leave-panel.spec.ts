@@ -98,6 +98,7 @@ describe('the leave panel (L A)', () => {
 							of({
 								outcome: 'direct',
 								approvers: [],
+								open: { first: null, last: null },
 								types: [],
 								requests: [],
 								employee: { locationName: '' },

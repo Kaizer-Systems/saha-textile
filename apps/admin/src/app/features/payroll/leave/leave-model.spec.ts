@@ -25,7 +25,7 @@ import {
 } from './leave-model';
 import { frameOf } from '../calendars/calendar-model';
 
-import type { AttendanceDay, LeaveFormType, PersonCalendar } from '@saha-textile/contracts';
+import type { AttendanceDay, LeaveFormType, LeaveFormView, PersonCalendar } from '@saha-textile/contracts';
 
 /** Section 15 (L A): what the leave form shows, worked out from the types, the person's calendar and the days picked. */
 
@@ -236,13 +236,18 @@ describe('days in words', () => {
 	});
 });
 
+/** Leave with no limit back or ahead. */
+const ANY: LeaveFormView['open'] = { first: null, last: null };
+
 describe('the check and the line before Save (P11-P13b)', () => {
 	const pick = (day: string, part: 'full' | 'first' | 'second' = 'full') => ({ day, part });
-	const line = (l: LeaveFormType, days: ReturnType<typeof pick>[]) => totalLine(l, checkOf(l, days, CAL), t);
+	const line = (l: LeaveFormType, days: ReturnType<typeof pick>[], open = ANY) =>
+		totalLine(l, checkOf(l, days, CAL, open), t);
 
 	it('reads the person’s days off, what waits and the months locked', () => {
-		expect(factsOf(CAL)).toEqual({
+		expect(factsOf(CAL, { first: '2026-11-25', last: '2027-12-02' })).toEqual({
 			today: '2026-12-02',
+			open: { first: '2026-11-25', last: '2027-12-02' },
 			roll: { joinedOn: '2019-03-11', leftOn: null },
 			offDays: ['2026-12-06', '2026-12-13', '2026-12-27', '2026-12-25', '2026-12-26'],
 			asked: ['2026-12-09', '2026-12-18'],
@@ -304,11 +309,17 @@ describe('the check and the line before Save (P11-P13b)', () => {
 
 	it('what stops it: outside the roll, a locked month, days already asked, notice, halves, only days off', () => {
 		const gone = { ...CAL, employee: { ...CAL.employee, leftOn: '2026-12-10' } } as PersonCalendar;
-		expect(totalLine(CL(), checkOf(CL(), [pick('2026-12-14')], gone), t)).toMatchObject({
+		expect(totalLine(CL(), checkOf(CL(), [pick('2026-12-14')], gone, ANY), t)).toMatchObject({
 			cls: 'alert-danger',
 			icon: 'ri-close-circle-line',
 			text: 'lv_why_not_employed',
 		});
+		const near = { first: '2026-12-10', last: '2026-12-20' };
+		expect(line(CL(), [pick('2026-12-08')], near)).toMatchObject({
+			cls: 'alert-danger',
+			text: 'lv_why_too_far_back(day=Thu 10 Dec)',
+		});
+		expect(line(CL(), [pick('2026-12-21')], near).text).toBe('lv_why_too_far_ahead(day=Sun 20 Dec)');
 		expect(line(CL(), [pick('2026-11-30')]).text).toBe('lv_why_locked');
 		expect(line(CL(), [pick('2026-12-09'), pick('2026-12-18')]).text).toBe('lv_why_overlap(days=9 lv_and 18 Dec)');
 		expect(line(CL(), [pick('2026-12-18')]).text).toBe('lv_why_overlap_one(days=18 Dec)');
@@ -322,7 +333,7 @@ describe('the check and the line before Save (P11-P13b)', () => {
 });
 
 describe('the month to pick days on (P11)', () => {
-	const f = { frame: frameOf(CAL, 11 * 60 + 5), facts: factsOf(CAL), earliest: null as string | null };
+	const f = { frame: frameOf(CAL, 11 * 60 + 5), facts: factsOf(CAL, ANY), earliest: null as string | null };
 	const recOf = (day: string) => CAL.days.find((d) => d.day === day) ?? null;
 	const cell = (
 		day: string,

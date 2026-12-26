@@ -60,6 +60,8 @@ The version in force on the sale day is the newest active version whose dates co
 
 In the counter sale's own transaction, after the order, the stock and the tax invoice: the bill's lines (each line's taxable value from its tax invoice) are worked out by the rule set, and one commission entry is written for each line and step, with the rule that decided it and its pay date. The pay date is the sale date plus the result's delay, never before the end of the return window (the line's own window, else `accounts.returns.windowDays`).
 
+A sale entered later from a [paper leaf](./counter.md#a-sale-from-a-paper-book) has the leaf's day as its sale date, so the rule version, the pay date and the salesman's sales of the month are that day's. Its books entry takes that day too, or the first open day when the month is shut. When the pay date falls in a payroll month that is approved already, the next run that is prepared pays it.
+
 Entries are written for every line while commission is on, amounts of nothing too, so the salesman's sales of the month can be read from them; statements and payroll read only the lines that earn. Each entry keeps the sale's facts of the day (how it was paid, whether the buyer had a GSTIN, the salesman's designation, department and joining date, the return window), so a return works the same bill out again the same way.
 
 ## Returns and a changed salesman
@@ -117,7 +119,7 @@ Every counter bill names its salesman, so sales can be read by salesman whether 
 ## Limitations
 
 - Only counter sales earn commission.
-- A person whose leaving date is entered after their leaving month's run was approved has no later run to pay what is on hold: there is no final-settlement run.
+- A person whose leaving date is entered after their leaving month's run was approved has no later run to pay what is on hold: there is no final-settlement run. The same holds for a paper leaf of theirs entered after that approval.
 - The salesman's sales of the month, which a rule can read, count sales made while commission was on, and two bills made for one salesman at the same moment may each read the month's sales without the other.
 - A price-adjustment credit note does not change commission.
 - With no change of salesman, a credit note undone gives back what that note took. Where the rate depends on the bill's value and another credit note stands on the same bill, the rest is not worked out again.

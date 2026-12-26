@@ -7,6 +7,7 @@ import { ErrorService } from '@data-access/services/error.service';
 
 import { refusalWords } from './books-refusal';
 import {
+	DOCUMENT_FORMATS_PAGES,
 	INSIGHTS_PAGES,
 	LOCATIONS_PAGES,
 	PAGE_BUILDER_PAGES,
@@ -197,6 +198,23 @@ const GROUPS: [pages: RefusingPages, address: string, codes: Record<string, Reco
 		REPORTS_PAGES,
 		'accounts/reports/statements/profitLoss/pdf',
 		{ report_audit_not_allowed: {}, report_period_backwards: {}, statement_not_installed: {} },
+	],
+	[
+		DOCUMENT_FORMATS_PAGES,
+		'document-formats/dfm_1',
+		{
+			document_format_already_off: {},
+			document_format_delete_active: {},
+			document_format_delete_only_format: {},
+			document_format_delete_seeded: {},
+			document_format_missing: {},
+			document_format_output_unknown: {},
+			document_signature_not_found: {},
+			document_signature_not_png: {},
+			document_signature_too_big: {},
+			document_signature_wrong_size: {},
+			documents_unavailable: {},
+		},
 	],
 ];
 

@@ -104,7 +104,7 @@ describe('document formats (bundle builder brief F)', () => {
 		const bad = made.blocks.map((row) => (row.type === 'table' ? { ...row, fields: ['index'] } : row));
 		await expect(
 			svc.update(made.id, { name: 'Small slip', about: '', paper: 'a5', blocks: bad, version: 1 }, 'u1'),
-		).rejects.toMatchObject({ response: { code: 'document_format_invalid' } });
+		).rejects.toMatchObject({ response: { message: 'document_format_invalid' } });
 		const saved = await svc.update(
 			made.id,
 			{ name: 'Small slip', about: '', paper: 'a5', blocks: made.blocks, version: 1 },
@@ -113,7 +113,7 @@ describe('document formats (bundle builder brief F)', () => {
 		expect(saved.version).toBe(2);
 		await expect(
 			svc.update(made.id, { name: 'Again', about: '', paper: 'a5', blocks: made.blocks, version: 1 }, 'u1'),
-		).rejects.toMatchObject({ response: { code: 'document_format_changed' } });
+		).rejects.toMatchObject({ response: { message: 'document_format_changed' } });
 	});
 
 	it('switches one on and the other off; switching off says why it can’t', async () => {
@@ -124,10 +124,10 @@ describe('document formats (bundle builder brief F)', () => {
 			'dfm_taxInvoice_standard',
 		]);
 		await expect(svc.switchOff('dfm_deliveryChallan_standard')).rejects.toMatchObject({
-			response: { code: 'document_format_only_format' },
+			response: { message: 'document_format_only_format' },
 		});
 		await expect(svc.switchOff('dfm_taxInvoice_compact')).rejects.toMatchObject({
-			response: { code: 'document_format_switch_another' },
+			response: { message: 'document_format_switch_another' },
 		});
 		const view = await svc.view();
 		expect(view.groups.map((g) => g.group)).toEqual([
@@ -156,7 +156,7 @@ describe('document formats (bundle builder brief F)', () => {
 		expect(html).toContain('Journal voucher');
 		await expect(
 			svc.previewHtml('dfm_journal_standard', { paper: 'a4', blocks: ourBlocks('taxInvoice') }),
-		).rejects.toMatchObject({ response: { code: 'document_format_invalid' } });
+		).rejects.toMatchObject({ response: { message: 'document_format_invalid' } });
 		for (const seed of seedDocumentFormats()) expect(() => DocumentFormat.parse(seed)).not.toThrow();
 	});
 });

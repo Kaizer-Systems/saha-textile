@@ -51,6 +51,11 @@ describe('a books refusal in words (AP2)', () => {
 		expect(booksRefusalKey('series_full')).toEqual({ key: 'doc_numbering_err_series_full', params: {} });
 	});
 
+	it('says that a document could not be drawn, on whatever page prints it', () => {
+		for (const code of ['documents_unavailable', 'document_format_missing'])
+			expect(booksRefusalKey(code)).toEqual({ key: `docf_problem_${code}`, params: {} });
+	});
+
 	it('translates a books refusal and leaves any other message as it came', () => {
 		const translate = (key: string, params: Record<string, string>) => `${key}${params['role'] ?? ''}`;
 		expect(booksWords('voucher_problem:role_not_mapped:cash', translate)).toBe('books_role_not_mappedcash');

@@ -9,7 +9,9 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
+import { DOCUMENT_FORMATS_PAGES, pageProblem, pageWords } from '@core/accounts/page-refusals';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
+import { apiIssues } from '@core/purchasing/purchasing-format';
 import { DocumentFormatService } from '@data-access/services/document-format.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -21,12 +23,27 @@ import type {
 	DocumentBlock,
 	DocumentBlockSpec,
 	DocumentFormat,
+	DocumentFormatProblem,
 	DocumentOutput,
 	DocumentPaper,
 	DocumentSheet,
 	DocumentSpec,
 	SheetHeaderRow,
 } from '@saha-textile/contracts';
+
+/** What the check of a layout can find wrong with it (`DocumentFormatProblem`): each has its own note above the page. */
+const LAYOUT_PROBLEMS: ReadonlySet<string> = new Set<DocumentFormatProblem['code']>([
+	'unknown_block',
+	'wrong_output',
+	'duplicate_block',
+	'duplicate_id',
+	'field_not_allowed',
+	'locked_field_missing',
+	'required_block_hidden',
+	'required_block_missing',
+	'heading_row_overlaps',
+	'columns_invalid',
+]);
 
 /** §9: a header row's style choices (points, bold, italic). */
 const ROW_STYLES: ReadonlyArray<Pick<SheetHeaderRow, 'size' | 'bold' | 'italic'>> = [
@@ -529,7 +546,9 @@ export class FormatBuilder {
 			this.problems.set([]);
 		} catch (error) {
 			this.previewError.set(true);
-			this.problems.set(this.problemWords(error));
+			const why = pageWords(error, this.transloco, DOCUMENT_FORMATS_PAGES);
+			const problems = this.problemWords(error);
+			this.problems.set(problems.length || !why ? problems : [why]);
 		}
 	}
 
@@ -542,11 +561,11 @@ export class FormatBuilder {
 				blocks: this.blocks(),
 				...(this.previewAs() ? { as: this.previewAs() } : {}),
 			}),
-		).catch(() => null);
-		if (!blob) {
-			this.notifier.showError(this.transloco.translate('docf_pdf_failed'));
-			return;
-		}
+		).catch((error: unknown) => {
+			this.refused(error, 'docf_pdf_failed');
+			return null;
+		});
+		if (!blob) return;
 		const url = URL.createObjectURL(blob);
 		if (this.output() === 'xlsx') {
 			// §9: an Excel format's preview is the workbook itself, saved.
@@ -580,23 +599,34 @@ export class FormatBuilder {
 			await this.queryClient.invalidateQueries({ queryKey: DOCUMENT_FORMATS_QUERY_KEY });
 			this.notifier.showSuccess(this.transloco.translate('docf_saved_note', { name: saved.name }));
 		} catch (error) {
-			const code = (error as { error?: { code?: string } }).error?.code;
-			this.problems.set(this.problemWords(error));
-			this.notifier.showError(
-				this.transloco.translate(code === 'document_format_changed' ? 'docf_changed' : 'docf_save_failed'),
-			);
+			this.refused(error, 'docf_not_saved', 'docf_save_failed');
 		} finally {
 			this.saving.set(false);
 		}
 	}
 
-	private problemWords(error: unknown): string[] {
-		const problems = (error as { error?: { problems?: Array<{ code: string; field: string | null }> } }).error
-			?.problems;
-		return (problems ?? []).map((problem) =>
-			this.transloco.translate(`docf_problem_${problem.code}`, {
-				field: problem.field ? this.transloco.translate(`docf_field_${problem.field}`) : '',
-			}),
+	/**
+	 * A refused save or PDF: what the layout's own check found goes in the notes above, and the toast says it wasn't done
+	 * (`noted`); any other refusal (someone saved it first, the format is gone) is said by the toast, else that it `failed`.
+	 */
+	private refused(error: unknown, failed: string, noted = failed): void {
+		this.problems.set(this.problemWords(error));
+		this.notifier.showError(
+			this.problems().length
+				? this.transloco.translate(noted)
+				: pageProblem(error, this.transloco, DOCUMENT_FORMATS_PAGES, failed),
 		);
+	}
+
+	/** Each thing wrong with the layout, as the check behind Save, the preview and the PDF names it. */
+	private problemWords(error: unknown): string[] {
+		return apiIssues(error)
+			.filter(({ code }) => LAYOUT_PROBLEMS.has(code))
+			.map(({ code, params }) => {
+				const field = params?.['field'];
+				return this.transloco.translate(`docf_problem_${code}`, {
+					field: field ? this.transloco.translate(`docf_field_${field}`) : '',
+				});
+			});
 	}
 }

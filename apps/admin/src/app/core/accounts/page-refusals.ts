@@ -44,6 +44,16 @@ export const REPORTS_NAMED: Readonly<Record<string, string>> = {
 	export_too_large: 'import_problem_export_too_large',
 };
 
+/** Refusals of the document formats and their signatures whose words are not under `docf_problem_<code>`. */
+export const DOCUMENT_FORMATS_NAMED: Readonly<Record<string, string>> = {
+	document_format_changed: 'docf_changed',
+	document_format_not_found: 'docf_not_found',
+	document_format_only_format: 'docf_only_format',
+	document_format_switch_another: 'docf_switch_another',
+	document_signature_no_place: 'docf_sig_no_place',
+	document_signature_super_admin_only: 'docf_sig_super_admin_only',
+};
+
 type Words = Pick<TranslocoService, 'translate'>;
 
 /** One group of pages and how a step refused there is said. */
@@ -103,6 +113,14 @@ export const REPORTS_PAGES: RefusingPages = {
 	failed: 'report_problem_failed',
 };
 
+/** Settings › Document formats, the format builder and its signatures. */
+export const DOCUMENT_FORMATS_PAGES: RefusingPages = {
+	prefix: 'docf_problem_',
+	named: DOCUMENT_FORMATS_NAMED,
+	calls: /\/admin\/document-formats(\/|\?|$)/,
+	failed: 'docf_not_saved',
+};
+
 /** Every group, for a call's address (`pageCallWords`). */
 const PAGES: readonly RefusingPages[] = [
 	SETUP_PAGES,
@@ -110,6 +128,7 @@ const PAGES: readonly RefusingPages[] = [
 	LOCATIONS_PAGES,
 	PAGE_BUILDER_PAGES,
 	REPORTS_PAGES,
+	DOCUMENT_FORMATS_PAGES,
 ];
 
 /**

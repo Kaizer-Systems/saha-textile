@@ -7,6 +7,8 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { refusalWords } from '@core/accounts/books-refusal';
+import { DOCUMENT_FORMATS_PAGES, pageProblem } from '@core/accounts/page-refusals';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { AuthStore } from '@core/state/auth.store';
 import { DocumentFormatService } from '@data-access/services/document-format.service';
@@ -82,12 +84,17 @@ export class DocumentFormatsSettings {
 		try {
 			if (format.active) {
 				await firstValueFrom(this.service.switchOff(format.id)).catch((error: unknown) => {
-					const code = (error as { error?: { code?: string } }).error?.code ?? '';
+					const { key, params } = refusalWords(
+						error,
+						DOCUMENT_FORMATS_PAGES.prefix,
+						(word, values) => this.transloco.translate(word, values),
+						{ named: DOCUMENT_FORMATS_PAGES.named, failed: 'docf_switch_failed' },
+					);
 					this.note.set({
 						kind: 'warning',
 						doc: format.doc,
-						key: code === 'document_format_switch_another' ? 'docf_switch_another' : 'docf_only_format',
-						params: { doc: this.docName(format.doc) },
+						key,
+						params: { ...params, doc: this.docName(format.doc) },
 					});
 				});
 				return;
@@ -100,19 +107,18 @@ export class DocumentFormatsSettings {
 				params: { doc: this.docName(format.doc), on: result.active.name, off: result.switchedOff?.name ?? '' },
 			});
 			await this.queryClient.invalidateQueries({ queryKey: DOCUMENT_FORMATS_QUERY_KEY });
-		} catch {
-			this.notifier.showError(this.transloco.translate('docf_switch_failed'));
+		} catch (error) {
+			this.refused(error, 'docf_switch_failed');
 		} finally {
 			this.busy.set(null);
 		}
 	}
 
 	async duplicate(format: DocumentFormat): Promise<void> {
-		const copy = await firstValueFrom(this.service.duplicate(format.id)).catch(() => null);
-		if (!copy) {
-			this.notifier.showError(this.transloco.translate('docf_copy_failed'));
-			return;
-		}
+		const copy = await firstValueFrom(this.service.duplicate(format.id)).catch((error: unknown) =>
+			this.refused(error, 'docf_copy_failed'),
+		);
+		if (!copy) return;
 		await this.queryClient.invalidateQueries({ queryKey: DOCUMENT_FORMATS_QUERY_KEY });
 		this.notifier.showSuccess(this.transloco.translate('docf_copied', { name: copy.name }));
 	}
@@ -135,8 +141,8 @@ export class DocumentFormatsSettings {
 			await firstValueFrom(this.service.remove(format.id));
 			await this.queryClient.invalidateQueries({ queryKey: DOCUMENT_FORMATS_QUERY_KEY });
 			this.notifier.showSuccess(this.transloco.translate('docf_deleted', { name: format.name }));
-		} catch {
-			this.notifier.showError(this.transloco.translate('docf_delete_failed'));
+		} catch (error) {
+			this.refused(error, 'docf_delete_failed');
 		} finally {
 			this.busy.set(null);
 		}
@@ -163,8 +169,8 @@ export class DocumentFormatsSettings {
 				window.open(url, '_blank', 'noopener');
 			}
 			setTimeout(() => URL.revokeObjectURL(url), 60_000);
-		} catch {
-			this.notifier.showError(this.transloco.translate('docf_pdf_failed'));
+		} catch (error) {
+			this.refused(error, 'docf_pdf_failed');
 		} finally {
 			this.busy.set(null);
 		}
@@ -182,13 +188,16 @@ export class DocumentFormatsSettings {
 		if (!choice) return;
 		// Locations brief §9: the format makes a PDF unless a statement's Excel was chosen.
 		const made = await firstValueFrom(this.service.create({ ...choice, output: choice.output ?? 'pdf' })).catch(
-			() => null,
+			(error: unknown) => this.refused(error, 'docf_make_failed'),
 		);
-		if (!made) {
-			this.notifier.showError(this.transloco.translate('docf_make_failed'));
-			return;
-		}
+		if (!made) return;
 		await this.queryClient.invalidateQueries({ queryKey: DOCUMENT_FORMATS_QUERY_KEY });
 		await this.router.navigate(['/setting/document-formats', made.id]);
+	}
+
+	/** Why the step was refused, else that it `failed`. */
+	private refused(error: unknown, failed: string): null {
+		this.notifier.showError(pageProblem(error, this.transloco, DOCUMENT_FORMATS_PAGES, failed));
+		return null;
 	}
 }

@@ -109,6 +109,10 @@ The release step `0016-document-formats` seeds **Saha Textile standard** for eve
 
 Every document has a saved format: no format prints from code alone. When a document type has no format on a set of books, **Saha Textile standard** is saved and switched on, made from its type as the release step makes the others, the first time Settings › Document formats is opened or the document is printed. Two requests doing this at the same moment save it once. A document left with no format to print from is refused as `document_format_missing` (503).
 
+### How a refusal is said
+
+Every refusal of the formats and their signatures travels as a code in the answer's `issues`, and the admin says it once, in the reader's language (`DOCUMENT_FORMATS_PAGES` in `core/accounts/page-refusals.ts`, words `docf_problem_<code>`). A layout refused by its own check answers one issue per mistake, each with its field, and the builder lists them above the page; any other refusal of a save, a copy, a signature or a PDF is said in the notice. A page that prints a document says `documents_unavailable` and `document_format_missing` in the same words. `pnpm check:refusal-words` fails when a code has no words.
+
 ## The page (`/setting/document-formats`)
 
 One table per document under its group, with "numbers like TI/26-27/000001" from Settings › Document numbers and "N formats · exactly one active". Each row: name, paper, about, last changed, the switch with an Active or Off pill, and four actions — preview the example as a PDF, edit (opens the builder), make a copy (switched off) and download the example PDF.

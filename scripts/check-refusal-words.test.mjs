@@ -4,15 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 
-import {
-	FILES as SINGLE,
-	FOLDERS,
-	codesGivenBy,
-	judge,
-	plainCodes,
-	refusalsThrown,
-	serviceFiles,
-} from './check-refusal-words.mjs';
+import { FOLDERS, codesGivenBy, judge, plainCodes, refusalsThrown, serviceFiles } from './check-refusal-words.mjs';
 
 /**
  * The refusal-words guard: which codes it reads out of a service (a helper's own parameter, a type that lists its
@@ -84,12 +76,8 @@ for (const [file, text] of Object.entries(FILES)) {
 	mkdirSync(dirname(join(root, file)), { recursive: true });
 	writeFileSync(join(root, file), text);
 }
-// Every folder and file the check reads, so one added to its lists needs no change here.
+// Every folder the check reads, so one added to its list needs no change here.
 for (const folder of FOLDERS) mkdirSync(join(root, 'apps/api/src', folder), { recursive: true });
-for (const file of SINGLE) {
-	mkdirSync(dirname(join(root, 'apps/api/src', file)), { recursive: true });
-	writeFileSync(join(root, 'apps/api/src', file), 'export {};');
-}
 
 const files = serviceFiles(root);
 const thrown = refusalsThrown(files, root);

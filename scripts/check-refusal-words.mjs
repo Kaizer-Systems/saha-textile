@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Every refusal the services in `FOLDERS` and `FILES` can send has words in the admin (in the shop,
- * where a shopper reads it), in both languages.
+ * Every refusal the services in `FOLDERS` can send has words in the admin (in the shop, where a shopper reads it), in both
+ * languages.
  *
  * These services refuse a step with a code (`accountsRefusal('bank_account_off')`), never a sentence; the screen turns
  * the code into a word key (`bank_problem_bank_account_off`). A code with no words reaches the person raw, or as
@@ -55,6 +55,7 @@ export const FOLDERS = [
 	'counter',
 	'date-rules',
 	'disputes',
+	'documents',
 	'expense-bills',
 	'exports',
 	'gift-cards',
@@ -74,8 +75,6 @@ export const FOLDERS = [
 	'stock-out-notes',
 	'transfers',
 ];
-/** Files read by themselves: an order's papers as PDFs, beside document formats that no order page shows. */
-export const FILES = ['documents/order-documents.controller.ts'];
 const MAKERS = new Set(['accountsRefusal', 'codedRefusal', 'refusalIssue']);
 
 /**
@@ -131,12 +130,25 @@ export const SCREENS = [
 		prefix: 'cn_undo_problem_',
 		papers: true,
 	},
-	...['returns/', 'disputes/', 'invoicing/', ...FILES].map((file) => ({
+	...['returns/', 'disputes/', 'invoicing/', 'documents/order-documents.controller.ts'].map((file) => ({
 		file,
 		prefix: 'ord_problem_',
 		named: [`${ADMIN}/core/orders/order-refusal.ts`, 'ORDER_NAMED'],
 		papers: true,
 	})),
+	// Settings › Document formats: what a layout's own check finds is listed above the page (`LAYOUT_PROBLEMS`), any other
+	// refusal is said as `DOCUMENT_FORMATS_PAGES` (core/accounts/page-refusals.ts) says it.
+	{
+		file: 'documents/document-formats.service.ts',
+		by: ['check'],
+		prefix: 'docf_problem_',
+		listed: [`${ADMIN}/features/setting/document-formats/format-builder/format-builder.ts`, 'LAYOUT_PROBLEMS'],
+	},
+	{
+		file: 'documents/',
+		prefix: 'docf_problem_',
+		named: [`${ADMIN}/core/accounts/page-refusals.ts`, 'DOCUMENT_FORMATS_NAMED'],
+	},
 	{ file: 'banks/settlements.service.ts', by: ['undo', 'refuseFeeInvoiced', 'get'], prefix: 'undo_problem_' },
 	{
 		file: 'banks/settlements.service.ts',
@@ -445,7 +457,7 @@ export function serviceFiles(root = ROOT) {
 		}
 	};
 	for (const folder of FOLDERS) walk(`${API}/${folder}`);
-	return [...out, ...FILES.map((file) => `${API}/${file}`)];
+	return out;
 }
 
 /** The API's own compiler settings, with every workspace package read from its source. */

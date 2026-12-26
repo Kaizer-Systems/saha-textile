@@ -124,7 +124,19 @@ The bottom of every page and the product page's **Guaranteed Safe Checkout** blo
 - **One version for light and dark mode.** Each logo stands on its own white plate, which is part of the picture, so the same file is right in both. These are the full-colour versions, made for white: without the plate, Visa, RuPay, BHIM UPI and CCAvenue would be hard to read on a dark page.
 - **One height.** All are 36 px high, because the card brands ask that none is shown larger than the others.
 - **The shop** draws them with `shared/ui/payment-logos`; `injectPaymentLogos()` picks the list for the currency in use. With no logos (a brand answer kept from before they existed, or an API that cannot be reached), the product page's block and its heading are left out.
-- **Each environment has its own bucket.** The files have to be in the bucket of the environment that serves the shop; `pnpm spaces:copy` carries them from development to staging, and from staging to production.
+- **A missing file never shows as a broken picture.** A logo whose file does not load is taken out of the footer and of the product page's block at once, for as long as that page stays open; with none left, the block and its heading go too.
+- **Media leaves the files alone.** They have no Media record, and the nightly Spaces check lists only `media/`, so they are never counted as left behind.
+- **Each environment has its own bucket.** The files have to be in the bucket of the environment that serves the shop. No release step puts them there; a person copies the bucket before that environment's first release with the logos, and again after a logo changes:
+
+    ```bash
+    pnpm spaces:copy -- --from saha-textile-media --to saha-textile-media-staging --apply
+    ```
+
+    ```bash
+    pnpm spaces:copy -- --from saha-textile-media-staging --to saha-textile-media-production --apply --confirm saha-textile-media-production
+    ```
+
+    Without `--apply` each reports what it would copy. It copies every new or changed file of the bucket, not only the logos, and deletes nothing.
 
 ## Limitations
 

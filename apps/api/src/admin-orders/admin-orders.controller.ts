@@ -56,6 +56,7 @@ import { AdminCartService } from './admin-cart.service';
 import { AdminOrderCreateService, type CheckoutRights } from './admin-order-create.service';
 import { AdminOrdersService, statusStepPermission, type Actor } from './admin-orders.service';
 import { BusinessAddressesService } from './business-addresses.service';
+import { datePersonOf } from '../date-rules/date-person';
 import { mayPostWhenClosed } from '../ledger/may-post';
 import { BusinessReceiptsService } from './business-receipts.service';
 import { CreditReminderRound } from './credit-reminder-round';
@@ -72,6 +73,7 @@ export const actorOf = (principal: AuthenticatedPrincipal | undefined): Actor =>
 	name: null,
 	...(principal?.reach ? { act: principal.reach.act } : {}),
 	mayPostWhenClosed: mayPostWhenClosed(principal),
+	dates: datePersonOf(principal),
 });
 const rightsOf = (principal: AuthenticatedPrincipal | undefined): CheckoutRights => ({
 	belowCost: principal?.permissions.includes('stock.cost') ?? false,

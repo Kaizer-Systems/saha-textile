@@ -433,6 +433,17 @@ describe('the check a write makes', () => {
 	});
 });
 
+describe('a day that is kept whatever it says', () => {
+	it('is told what is wrong with it, by the clock of the moment, and is not refused', async () => {
+		const { service } = setup();
+		const record = shippedOnFacts(ORDER);
+		expect(await service.problem('order.shippedOn', '2026-05-05', { person: null, record, now: NOW })).toBeNull();
+		expect(await service.problem('order.shippedOn', '2999-01-01', { person: null, record })).toMatchObject({
+			why: 'after_today',
+		});
+	});
+});
+
 describe('a refusal of the role’s limit names who may enter it', () => {
 	/** A field with the limit; none of the fields built so far has one. */
 	const limited = async (over: Parameters<typeof setup>[0]) => {

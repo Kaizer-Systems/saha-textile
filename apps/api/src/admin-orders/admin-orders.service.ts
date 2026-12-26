@@ -13,6 +13,7 @@ import {
 import {
 	type AdminOrderDetail,
 	AttentionReason,
+	type DateStamp,
 	type EInvoiceWrite,
 	type EWayBillWrite,
 	type InvoiceAddressWrite,
@@ -51,6 +52,7 @@ import {
 	countryAbroad,
 	type CouponRepository,
 	type CreditNoteRepository,
+	type DateRecordFacts,
 	derivePaymentStatus,
 	dispatchWay,
 	disputeHoldReason,
@@ -123,7 +125,6 @@ import {
 	shipmentProgress,
 	type ShipmentRepository,
 	shipmentStatusOf,
-	shippedOnProblem,
 	type ShippingRuleRepository,
 	shrinkLine,
 	STATUS_MESSAGES,
@@ -151,6 +152,10 @@ import { BooksPostingService } from '../ledger/books-posting';
 import { AddressBookService } from '../addresses/address-book.service';
 import { CashReceiptLimit } from '../cash/cash-receipt-limit';
 import { codedRefusal } from '../common/coded-refusal';
+import type { DatePerson } from '../date-rules/date-person';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { stamped } from '../date-rules/date-stamp';
+import { deliveredOnFacts, shippedOnFacts } from '../date-rules/records-orders';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import {
 	ADMIN_ORDER_REPOSITORY,
@@ -206,6 +211,8 @@ export interface Actor {
 	 * session by the controller that built this. Absent for the system, a courier's news and a job: then no.
 	 */
 	mayPostWhenClosed?: boolean;
+	/** What the person's rights change about the days they may enter (`datePersonOf`). Absent for the same three. */
+	dates?: DatePerson;
 }
 
 /** What the status machine reads beside the order: its issued tax invoices, and whether tax invoices are on. */
@@ -566,6 +573,9 @@ export class AdminOrdersService implements OnModuleInit {
 		@Optional()
 		@Inject(COUPON_REPOSITORY)
 		private readonly coupons: Pick<CouponRepository, 'keepUse' | 'releaseUse'> | null = null,
+		/** The date rules (Part 9): which days may be given. The app always wires them: a missing provider stops the start. */
+		@Inject(DateRulesService)
+		private readonly dates: Pick<DateRulesService, 'check' | 'problem'> | null = null,
 	) {}
 
 	/** What the status machine reads beside the order: its issued invoices, and whether tax invoices are on. */
@@ -1311,10 +1321,30 @@ export class AdminOrdersService implements OnModuleInit {
 				codedRefusal('courier_needed', 'Type the courier and tracking number', 'shipped'),
 			);
 		}
-		if (input.shipped) this.refuseShippedOn(order, input.shipped.shippedOn, now);
+		const shippedStamp = input.shipped
+			? await this.checkParcelDay('order.shippedOn', input.shipped.shippedOn, {
+					record: shippedOnFacts(order),
+					path: 'shipped.shippedOn',
+					actor,
+					now,
+				})
+			: null;
 		if (input.to === 'delivered' && !input.delivered) {
 			throw new BadRequestException(codedRefusal('delivered_on_needed', 'Give the delivery date', 'delivered'));
 		}
+		// Delivered as a whole: the parcel still on its way (the machine allows at most one) is delivered too. A parcel
+		// that came back or was lost is not on its way and keeps its own end (A-37).
+		const onTheWay = input.delivered
+			? parcelsBefore.filter((shipment) => parcelOnTheWay(shipmentStatusOf(shipment)))
+			: [];
+		const deliveredStamp = input.delivered
+			? await this.checkParcelDay('order.deliveredOn', input.delivered.deliveredOn, {
+					record: deliveredOnFacts(order, onTheWay),
+					path: 'delivered.deliveredOn',
+					actor,
+					now,
+				})
+			: null;
 		if (input.to === 'cancelled' && !input.cancel) {
 			throw new BadRequestException(codedRefusal('cancel_reason_needed', 'Give a reason', 'cancel'));
 		}
@@ -1396,15 +1426,15 @@ export class AdminOrdersService implements OnModuleInit {
 				);
 				lines = leaving.parcel.lines;
 				parcelsAfter = [...parcelsAfter, leaving.parcel.shipment];
+				await this.listKeyedLate('order.shipped_on', order, [leaving.parcel.shipment], shippedStamp, actor);
 			}
 			if (input.delivered) {
-				// Delivered as a whole: the parcel still on its way (the machine allows at most one) is delivered too. A
-				// parcel that came back or was lost is not on its way and keeps its own end (A-37).
-				for (const open of parcelsBefore.filter((shipment) => parcelOnTheWay(shipmentStatusOf(shipment)))) {
+				for (const open of onTheWay) {
 					const done = this.delivered(open, input.delivered, 'staff', input.comment, at);
 					await this.shipments.save(done, context);
 					parcelsAfter = parcelsAfter.map((shipment) => (shipment.id === done.id ? done : shipment));
 				}
+				await this.listKeyedLate('order.delivered_on', order, onTheWay, deliveredStamp, actor);
 			}
 			// B7-RF3: a cancelled order owes nothing; its money is worked out by the one rule in this same step, after
 			// Cancel and refund has saved its vouchers (so they count as money on its way back).
@@ -2115,25 +2145,39 @@ export class AdminOrdersService implements OnModuleInit {
 	}
 
 	/**
-	 * OS-16 (audit verdict, 23 Dec 2026; lead's decision): the day a parcel is said to have left is never before the
-	 * day the order was made and never after today in India (core `shippedOnProblem`).
+	 * The day a parcel left or came, as staff give it (date rules, Part 9; OS-16 before them): the same limits its calendar
+	 * shows. Answers the day's stamp for `listKeyedLate`.
 	 */
-	private refuseShippedOn(order: Order, shippedOn: string, now: Date): void {
-		const problem = shippedOnProblem({
-			shippedOn,
-			orderDay: order.createdAt ? istDay(new Date(order.createdAt)) : null,
-			today: istDay(now),
-		});
-		if (problem)
-			throw new BadRequestException(
-				codedRefusal(
-					`shipped_on_${problem}`,
-					problem === 'after_today'
-						? 'The shipped day can’t be after today'
-						: 'The shipped day can’t be before the order was made',
-					'shipped.shippedOn',
-				),
-			);
+	private async checkParcelDay(
+		field: 'order.shippedOn' | 'order.deliveredOn',
+		day: string,
+		how: { record: DateRecordFacts; path: string; actor: Actor; now: Date },
+	): Promise<DateStamp | null> {
+		const { record, path, actor, now } = how;
+		return (await this.dates?.check(field, day, { person: actor.dates ?? null, record, now, path })) ?? null;
+	}
+
+	/**
+	 * A day keyed after it happened goes into the audit log with how many days later, in the step's own transaction:
+	 * what the accountant's lists of backdated and late entries read. One keyed on its own day needs no row.
+	 */
+	private async listKeyedLate(
+		action: 'order.shipped_on' | 'order.delivered_on',
+		order: Order,
+		parcels: readonly Shipment[],
+		stamp: DateStamp | null,
+		actor: Actor,
+	): Promise<void> {
+		if (!stamp?.keyedLate) return;
+		const parcel = parcels.map(({ number }) => number).join(', ');
+		await auditOrdersChange(
+			this.audit,
+			actor.id,
+			action,
+			'order',
+			order.id,
+			stamped({ orderNumber: order.orderNumber, parcel }, stamp),
+		);
 	}
 
 	/**
@@ -2424,7 +2468,12 @@ export class AdminOrdersService implements OnModuleInit {
 		if (disputeHoldReason(order)) throw new ConflictException(accountsRefusal('order_held_by_dispute'));
 		const pieces = parcelPieces(order.lines, existing, input.shipped);
 		this.refuseParcel(order, existing, pieces);
-		this.refuseShippedOn(order, input.shipped.shippedOn, now);
+		const stamp = await this.checkParcelDay('order.shippedOn', input.shipped.shippedOn, {
+			record: shippedOnFacts(order),
+			path: 'shipped.shippedOn',
+			actor,
+			now,
+		});
 		const at = now.toISOString();
 		const sent: { shipment: Shipment | null } = { shipment: null };
 		const saved = await this.transactions.withTransaction(async (context) => {
@@ -2440,6 +2489,7 @@ export class AdminOrdersService implements OnModuleInit {
 				context,
 			);
 			sent.shipment = parcel.shipment;
+			await this.listKeyedLate('order.shipped_on', order, [parcel.shipment], stamp, actor);
 			const next: Order = {
 				...order,
 				lines: parcel.lines,
@@ -2536,6 +2586,15 @@ export class AdminOrdersService implements OnModuleInit {
 		if (input.to === 'delivered' && !input.deliveredOn) {
 			throw new BadRequestException(codedRefusal('delivered_on_needed', 'Give the delivery date', 'deliveredOn'));
 		}
+		// The day staff give is checked. A courier's own message is never refused, whatever day it names: the parcel has
+		// come, and a day that can't be is kept as it was sent and listed in Governance › Audit.
+		const dayFacts = { record: deliveredOnFacts(order, [shipment]), path: 'deliveredOn', actor, now };
+		const day = input.to === 'delivered' ? input.deliveredOn : null;
+		const stamp = day && source === 'staff' ? await this.checkParcelDay('order.deliveredOn', day, dayFacts) : null;
+		const oddDay =
+			day && source === 'courier'
+				? await this.dates?.problem('order.deliveredOn', day, { ...dayFacts, person: null })
+				: null;
 		const at = now.toISOString();
 		const corrected: Shipment = courier ? { ...shipment, ...courier } : shipment;
 		const moved: Shipment =
@@ -2568,6 +2627,15 @@ export class AdminOrdersService implements OnModuleInit {
 			for (const parcel of await this.shipments.listByOrder(id))
 				if (parcel.id === shipmentId) refuseIfMoved(shipmentStatusOf(parcel), input.from, parcelMoved);
 			await this.shipments.save(moved, context);
+			await this.listKeyedLate('order.delivered_on', order, [shipment], stamp, actor);
+			if (oddDay)
+				await auditOrdersChange(this.audit, actor.id, 'order.courier_day_off', 'order', order.id, {
+					orderNumber: order.orderNumber,
+					parcel: shipment.number,
+					deliveredOn: day,
+					why: oddDay.why,
+					boundary: oddDay.boundary,
+				});
 			const entry = historyEntry(actor, at, 'shipment', {
 				comment: input.comment,
 				// OD11 Q4: a parcel delivered before the last sends email only.

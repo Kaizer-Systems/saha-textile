@@ -6,6 +6,7 @@ import { AuthModule } from '../auth/auth.module';
 import { CashModule } from '../cash/cash.module';
 import { CatalogModule } from '../catalog/catalog.module';
 import { CurrencyModule } from '../currency/currency.module';
+import { DateRulesModule } from '../date-rules/date-rules.module';
 import { EDocsOrderBridge, eInvoicePortFrom, eWayBillPortFrom } from '../edocs/edocs-order-bridge';
 import { EDocsModule } from '../edocs/edocs.module';
 import { GeoModule } from '../geo/geo.module';
@@ -82,6 +83,8 @@ import { RupeeOrderService } from './rupee-order.service';
 		GiftCardsModule,
 		// A-65: cash staff take on an order or a business's account, against the limit on cash from one person.
 		CashModule,
+		// Part 9: the days a parcel left and came, and the days money may be given.
+		DateRulesModule,
 	],
 	controllers: [
 		AdminOrdersController,

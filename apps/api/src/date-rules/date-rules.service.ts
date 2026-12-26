@@ -96,12 +96,21 @@ export class DateRulesService {
 	 */
 	async check(id: DateFieldId, value: string, how: DateCheck): Promise<DateStamp | null> {
 		const now = how.now ?? new Date();
-		const field: DateField = DATE_FIELDS[id];
-		const bounds = dateBounds(field, await this.facts.read(field, how.person, now), how.record);
-		const problem = dateProblem(value, bounds, how.saved);
+		const problem = await this.problem(id, value, { ...how, now });
 		if (problem) throw await this.refused(id, problem, now, how.path);
+		const field: DateField = DATE_FIELDS[id];
 		const same = !!how.saved && comparable(value, field.grain) === comparable(how.saved, field.grain);
 		return same ? null : dateStamp(field, value, istDay(now));
+	}
+
+	/**
+	 * What is wrong with a day, without refusing it: for news that is kept as it came, such as a courier's own message,
+	 * and listed for a person to look at. A person's own entry goes through `check`.
+	 */
+	async problem(id: DateFieldId, value: string, how: DateCheck): Promise<DateProblem | null> {
+		const field: DateField = DATE_FIELDS[id];
+		const facts = await this.facts.read(field, how.person, how.now ?? new Date());
+		return dateProblem(value, dateBounds(field, facts, how.record), how.saved);
 	}
 
 	/** Both ends of a from and until at once, and their order. An end left open is null. */

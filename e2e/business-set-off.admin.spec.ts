@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 
-import { dayBefore, monthPlus } from '../packages/core-domain/src/days/days';
+import { monthPlus } from '../packages/core-domain/src/days/days';
 
 import {
 	AdminApi,
@@ -280,9 +280,9 @@ test.describe('Set-off with a business that also sells to us', () => {
 		await expect(save).toBeEnabled();
 		await tds.check();
 		await expect(popup.locator('#tds_wait')).toBeVisible();
-		await popup.locator('#setoff_on').fill(dayBefore(today));
+		await pickDay(page, popup.locator('#setoff_on'), indianDay(-1));
 		await expect(popup.locator('#setoff_amount')).toHaveValue('0');
-		await popup.locator('#setoff_on').fill(today);
+		await pickDay(page, popup.locator('#setoff_on'), today);
 		await expect(popup.locator('#setoff_amount')).toHaveValue(/^2,?360(\.00)?$/);
 		await expect(tds).toBeChecked();
 		await expect(save).toBeDisabled();

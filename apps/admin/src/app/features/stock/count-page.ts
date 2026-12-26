@@ -21,6 +21,7 @@ import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PluralPipe } from '@shared/pipes/language.pipes';
 import { injectLocationReach } from '@shared/util/location-reach';
+import { NarrowScreen } from '@shared/util/narrow-screen';
 
 import { countQuantity } from './count-quantity';
 import { injectStockPlaces } from './stock-places';
@@ -82,6 +83,8 @@ export class CountPage {
 	private readonly queryClient = inject(QueryClient);
 	private readonly auth = inject(AuthStore);
 	private readonly document = inject(DOCUMENT);
+	/** A tablet or a phone, where the table's rows are cards. */
+	protected readonly narrow = inject(NarrowScreen);
 
 	readonly count = signal<StockCount | null>(null);
 	/** The stock screens' locations, read without Settings rights (brief "Locations, refunds and money from abroad" §2). */

@@ -202,7 +202,8 @@ every width, the toolbar's parts folding into More in the drawn order (K2v2-01 t
 			<table class="mb-0 table">
 				<tbody>
 					@for (b of blockers(); track b.day) {
-					<!-- K2 A: on a phone each day's cells stack, so its actions keep one whole row (never cut). -->
+					<!-- On a phone each day's cells stack. Below 1200 px its actions wrap, so none is cut: from 992 px the side
+					menu stands open and leaves the box narrower than on a tablet. -->
 					<tr>
 						<td class="d-block d-sm-table-cell text-nowrap">{{ dayWords(b.day) }}</td>
 						<td class="d-block d-sm-table-cell">
@@ -210,7 +211,7 @@ every width, the toolbar's parts folding into More in the drawn order (K2v2-01 t
 							names: b.names } }}
 						</td>
 						<td class="d-block d-sm-table-cell">
-							<div class="d-flex justify-content-sm-end flex-nowrap gap-2">
+							<div class="d-flex justify-content-sm-end flex-xl-nowrap flex-wrap gap-2">
 								@if (b.nobody) {
 								<button
 									*hasPermission="'attendance.edit'"

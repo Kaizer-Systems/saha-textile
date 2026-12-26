@@ -242,9 +242,13 @@
 							</a>
 						</small>
 						}
-						<!-- Moved after the line was counted: not part of its difference, so the reviewer sees why. -->
+						<!-- Moved after the line was counted: not part of its difference, so the reviewer sees why. On a card
+						(a tablet or a phone) the line wraps; in the table it keeps to one line, as the column's figures do. -->
 						@if (line.movedAfter; as moved) {
-						<small class="d-block text-muted">
+						<small
+							class="d-block text-muted"
+							[class.text-wrap]="narrow.is()"
+						>
 							{{ (moved < 0 ? 'count_moved_out_after' : 'count_moved_in_after') | transloco: { qty:
 							(size(moved) | stockQty: line.soldBy) } }}
 						</small>

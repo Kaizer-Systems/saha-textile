@@ -40,6 +40,7 @@ class MemoryLocations implements Pick<
 		{ userId: 'usr_anon', worksAt: ['loc_grh'] } as AdminUserLocations,
 		{ userId: 'usr_mail', worksAt: ['loc_grh'] } as AdminUserLocations,
 		{ userId: 'usr_staff', worksAt: ['loc_bar'] } as AdminUserLocations,
+		{ userId: 'usr_look', worksAt: ['loc_bar'], looksAt: ['loc_grh'] } as AdminUserLocations,
 	];
 	async list() {
 		return this.rows;
@@ -215,6 +216,17 @@ describe('a location’s page (K3)', () => {
 		expect((await service().page('loc_old', staff)).location.active).toBe(false);
 		await expect(service().page('loc_grh', staff)).rejects.toBeInstanceOf(NotFoundException);
 		await expect(service().page('loc_none', owner)).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('opens for someone who may only look there, without what its stock cost', async () => {
+		const looking = {
+			userId: 'usr_look',
+			administrator: false,
+			permissions: ['setting.index', 'stock.cost'],
+		} as never;
+		const seen = await service().page('loc_grh', looking);
+		expect([seen.location.id, seen.pieces, seen.stockValuePaise]).toEqual(['loc_grh', 412, null]);
+		expect((await service().page('loc_bar', looking)).stockValuePaise).toBe(70_000_000);
 	});
 });
 

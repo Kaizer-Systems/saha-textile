@@ -5,7 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { firstValueFrom, type Observable } from 'rxjs';
 import { describe, expect, it } from 'vitest';
 
-import { SELF_INVOICE_KEYS, SelfInvoicesGateway, selfInvoiceProblemKey } from './self-invoices.gateway';
+import { SELF_INVOICE_KEYS, SelfInvoicesGateway } from './self-invoices.gateway';
 
 describe('self-invoices gateway (D2–D4)', () => {
 	it('calls each route with its method', async () => {
@@ -70,18 +70,5 @@ describe('self-invoices gateway (D2–D4)', () => {
 		gateway.issue('s1', 2, 'A second shop').subscribe();
 		const issue = http.expectOne((r) => r.url.endsWith('/admin/accounts/self-invoices/s1/issue')).request;
 		expect(issue.body).toEqual({ version: 2, sameMonthReason: 'A second shop' });
-	});
-
-	it('turns refusal codes into word keys', () => {
-		expect(selfInvoiceProblemKey('overpayment')).toEqual({ key: 'si_problem_overpayment', params: {} });
-		expect(selfInvoiceProblemKey('self_invoice_changed')).toEqual({
-			key: 'si_problem_self_invoice_changed',
-			params: {},
-		});
-		expect(selfInvoiceProblemKey('voucher_problem:role_not_mapped:legal_fees')).toEqual({
-			key: 'si_problem_role_not_mapped',
-			params: { role: 'legal_fees' },
-		});
-		expect(selfInvoiceProblemKey('Network down')).toBeNull();
 	});
 });

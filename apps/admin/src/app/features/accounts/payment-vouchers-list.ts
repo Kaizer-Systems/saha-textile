@@ -9,7 +9,8 @@ import { firstValueFrom } from 'rxjs';
 
 import { SELF_INVOICE_KEYS, SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
 import { everyItem } from '@core/lists/every-row';
-import { apiProblem, downloadCsv, openPdf, shortDate } from '@core/purchasing/purchasing-format';
+import { SELF_INVOICE, purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { downloadCsv, openPdf, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
@@ -94,7 +95,7 @@ export class PaymentVouchersListPage {
 		try {
 			await work();
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco, SELF_INVOICE));
 		} finally {
 			this.busy.set(false);
 		}

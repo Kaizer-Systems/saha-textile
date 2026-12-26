@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AssetsGateway } from '@core/accounts/assets.gateway';
 import { speak } from '@core/accounts/cash-short.testing';
 import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { DAY_REFUSED_SAID, dayRefused } from '@core/date-rules/day-refused.testing';
 import { setDateLanguage } from '@core/i18n/date-language';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
@@ -30,6 +31,9 @@ import {
 
 import type { ReasonAsk } from '@features/purchasing/shared/reason-popup';
 import type { ExpenseBill, GstBillCredit, TaxRuleEntry } from '@saha-textile/contracts';
+
+/** The words the admin ships for a refusal; every other key comes back as itself. */
+const REFUSED = shippedWords('en', /^(eb|pur|accounts)_problem_|^bill_seen_/);
 
 /** RS-HSN-RATES as the API answers it (owner lock 12 Dec 2026): SAC 997158, a payment gateway's fee, at 18%. */
 const SAC_RATES = [
@@ -177,7 +181,7 @@ function mount(
 		imports: [
 			ExpenseBillFormPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: REFUSED },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -545,9 +549,9 @@ describe('a new expense bill (EB1)', () => {
 			.mockReturnValueOnce(throwError(() => new Error('down')));
 		const { page, notifier } = await opened({ gateway: { create } });
 		await page.save();
-		expect(notifier.showError).toHaveBeenLastCalledWith('eb_problem_use_self_invoice');
+		expect(notifier.showError).toHaveBeenLastCalledWith(REFUSED['eb_problem_use_self_invoice']);
 		await page.save();
-		expect(notifier.showError).toHaveBeenLastCalledWith('accounts_problem_period_locked');
+		expect(notifier.showError).toHaveBeenLastCalledWith(REFUSED['accounts_problem_period_locked']);
 		await page.save();
 		expect(notifier.showError).toHaveBeenLastCalledWith('Bill number taken');
 		await page.save();
@@ -669,7 +673,7 @@ describe('a saved expense bill (EB1)', () => {
 		answer.value = null;
 		await page.cancel();
 		await expect((asked[0] as ReasonAsk).act('Entered twice')).rejects.toEqual({
-			error: { message: 'eb_problem_expense_bill_not_draft' },
+			error: { message: REFUSED['eb_problem_expense_bill_not_draft'] },
 		});
 		expect(asked[0]).toMatchObject({ body: 'eb_cancel_body_draft', params: { number: 'BP-77' } });
 		expect(notifier.showSuccess).not.toHaveBeenCalled();
@@ -698,7 +702,7 @@ describe('a new bill whose posting is refused (EB1)', () => {
 		page.lines.set([line()]);
 		await page.post();
 		expect(gateway['create']).toHaveBeenCalledTimes(1);
-		expect(notifier.showError).toHaveBeenCalledWith('accounts_problem_period_locked');
+		expect(notifier.showError).toHaveBeenCalledWith(REFUSED['accounts_problem_period_locked']);
 		expect(navigate).toHaveBeenCalledWith(['/expense-bills', 'eb_9']);
 		await page.save();
 		expect(gateway['create']).toHaveBeenCalledTimes(1);
@@ -709,7 +713,7 @@ describe('a new bill whose posting is refused (EB1)', () => {
 		const post = vi.fn(() => throwError(() => refusal('expense_bill_changed')));
 		const { page, notifier, navigate } = await opened({ id: 'eb_1', gateway: { post } });
 		await page.post();
-		expect(notifier.showError).toHaveBeenCalledWith('eb_problem_expense_bill_changed');
+		expect(notifier.showError).toHaveBeenCalledWith(REFUSED['eb_problem_expense_bill_changed']);
 		expect(navigate).not.toHaveBeenCalled();
 	});
 });

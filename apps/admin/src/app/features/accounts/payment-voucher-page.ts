@@ -8,8 +8,10 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
-import { SELF_INVOICE_KEYS, SelfInvoicesGateway, selfInvoiceProblemKey } from '@core/accounts/self-invoices.gateway';
-import { apiProblem, openPdf, shortDate } from '@core/purchasing/purchasing-format';
+import { SELF_INVOICE_KEYS, SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
+import { refusedAs } from '@core/orders/order-refusal';
+import { SELF_INVOICE, purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { openPdf, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ReasonPopup } from '@features/purchasing/shared/reason-popup';
@@ -83,9 +85,7 @@ export class PaymentVoucherPage {
 			confirmClass: 'btn-danger',
 			act: (reason) =>
 				firstValueFrom(this.gateway.cancelVoucher(voucher.id, reason)).catch((error: unknown) => {
-					const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
-					const known = selfInvoiceProblemKey(message);
-					throw { error: { message: known ? this.transloco.translate(known.key, known.params) : message } };
+					throw refusedAs(purchaseRefusal(error, this.transloco, SELF_INVOICE));
 				}),
 		});
 		if (await popup.result.catch(() => null)) {
@@ -122,7 +122,7 @@ export class PaymentVoucherPage {
 		try {
 			openPdf(await firstValueFrom(this.gateway.voucherPdf(this.id())));
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco, SELF_INVOICE));
 		} finally {
 			this.busy.set(false);
 		}

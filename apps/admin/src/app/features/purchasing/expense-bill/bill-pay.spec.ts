@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AssetsGateway } from '@core/accounts/assets.gateway';
 import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
@@ -21,6 +22,9 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { ExpenseBillFormPage } from './bill-form';
 
 import type { ExpenseBill } from '@saha-textile/contracts';
+
+/** The words the admin ships for a refusal; every other key comes back as itself. */
+const REFUSED = shippedWords('en', /^(eb|pur|accounts)_problem_|^bill_seen_/);
 
 /** Paying an expense bill (brief 25 EB2): its payments, and Pay with a payment voucher issued. */
 
@@ -137,7 +141,7 @@ function mount(
 		imports: [
 			ExpenseBillFormPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: REFUSED },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -356,7 +360,7 @@ describe('paying an expense bill (EB2)', () => {
 	});
 
 	it('pays in cash with no bank and no reference, and names a refusal keeping the pop-up open', async () => {
-		const pay = vi.fn(() => throwError(() => refusal('overpayment')));
+		const pay = vi.fn(() => throwError(() => refusal('expense_bill_paid')));
 		const { fixture, page, notifier, popups } = await opened({ gateway: { pay } });
 		(el(fixture, '#eb_pay_open') as HTMLButtonElement).click();
 		await settle(fixture);
@@ -368,7 +372,7 @@ describe('paying an expense bill (EB2)', () => {
 			'eb_1',
 			expect.objectContaining({ amountINR: 0, mode: 'cash', reference: null, paidFromLedgerId: null }),
 		);
-		expect(notifier.showError).toHaveBeenCalledWith('eb_problem_overpayment');
+		expect(notifier.showError).toHaveBeenCalledWith(REFUSED['eb_problem_expense_bill_paid']);
 		expect(popup.close).not.toHaveBeenCalled();
 		(document.querySelector('.ebp-test-modal .btn-close') as HTMLButtonElement).click();
 		expect(popup.dismiss).toHaveBeenCalled();
@@ -381,7 +385,7 @@ describe('opening Pay when the banks cannot be read (EB2)', () => {
 		chart.mockReturnValueOnce(throwError(() => refusal('payment_needs_a_bank_ledger')) as never);
 		(el(fixture, '#eb_pay_open') as HTMLButtonElement).click();
 		await settle(fixture);
-		expect(notifier.showError).toHaveBeenCalledWith('eb_problem_payment_needs_a_bank_ledger');
+		expect(notifier.showError).toHaveBeenCalledWith(REFUSED['eb_problem_payment_needs_a_bank_ledger']);
 		expect([popups.length, page.banks()]).toEqual([0, []]);
 	});
 });

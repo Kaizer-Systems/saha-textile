@@ -10,12 +10,11 @@ import { selfInvoiceDay } from '@saha-textile/core-domain/self-invoice';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
-import { booksRefusalKey } from '@core/accounts/books-refusal';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
-import { SELF_INVOICE_KEYS, SelfInvoicesGateway, selfInvoiceProblemKey } from '@core/accounts/self-invoices.gateway';
-import { dateRefusal } from '@core/date-rules/date-refusal';
+import { SELF_INVOICE_KEYS, SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
 import { wordsOfDay } from '@core/i18n/date-language';
-import { apiIssueParams, apiProblem, openPdf, shortDate } from '@core/purchasing/purchasing-format';
+import { SELF_INVOICE, purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { openPdf, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { monthLabel } from '@features/payroll/payroll-format';
@@ -197,11 +196,7 @@ export class SelfInvoicePage {
 	private translateProblem(error: unknown): string {
 		// A day offered and declined: why the payment's own month could not take it.
 		if (error instanceof BookOnDeclined) return this.transloco.translate(error.message);
-		const day = dateRefusal(error, (key, params) => this.transloco.translate(key, params));
-		if (day) return day;
-		const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
-		const known = selfInvoiceProblemKey(message) ?? booksRefusalKey(message, apiIssueParams(error));
-		return known ? this.transloco.translate(known.key, known.params) : message;
+		return purchaseRefusal(error, this.transloco, SELF_INVOICE);
 	}
 
 	private async refresh(): Promise<void> {

@@ -7,9 +7,9 @@ import { todayInIndia } from '@saha-textile/core-domain/days';
 import { firstValueFrom } from 'rxjs';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
-import { ExpenseBillsGateway, expenseBillProblemKey } from '@core/purchasing/expense-bills.gateway';
-import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
-import { apiIssueParams, apiProblem, requestKey } from '@core/purchasing/purchasing-format';
+import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
+import { EXPENSE_BILL, purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { requestKey } from '@core/purchasing/purchasing-format';
 import { bankLedgers, cashLedgers } from '@features/accounts/cash-bank-ledgers';
 import { askingOverLimit } from '@features/accounts/cash-over-limit';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -275,10 +275,7 @@ export class SupplierPrepayPopup {
 						);
 			this.modal.close(done);
 		} catch (error) {
-			const known = expenseBillProblemKey(apiProblem(error, ''), apiIssueParams(error));
-			this.error.set(
-				known ? this.transloco.translate(known.key, known.params) : purchaseRefusal(error, this.transloco),
-			);
+			this.error.set(purchaseRefusal(error, this.transloco, EXPENSE_BILL));
 		} finally {
 			this.busy.set(false);
 		}

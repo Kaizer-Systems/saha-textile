@@ -10,10 +10,14 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { PaymentVoucherPage } from './payment-voucher-page';
+
+/** The words the admin ships for a refusal; every other key comes back as itself. */
+const REFUSED = shippedWords('en', /^(si|pur)_problem_/);
 
 /** A payment voucher (decision D5). */
 
@@ -69,7 +73,7 @@ function setup(
 	};
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
-		imports: [PaymentVoucherPage, TranslocoTestingModule.forRoot({ langs: { en: {} } })],
+		imports: [PaymentVoucherPage, TranslocoTestingModule.forRoot({ langs: { en: REFUSED } })],
 		providers: [
 			provideRouter([]),
 			provideTanStackQuery(new QueryClient()),
@@ -144,7 +148,7 @@ describe('a payment voucher’s page', () => {
 		await refused.page.cancel(voucher as never);
 		const refusedAsk = refused.asked.start.mock.calls[0]?.[0] as { act: (reason: string) => Promise<unknown> };
 		await expect(refusedAsk.act('x')).rejects.toMatchObject({
-			error: { message: expect.stringContaining('si_problem_month_locked') },
+			error: { message: REFUSED['si_problem_month_locked'] },
 		});
 		const other = setup('pv_1', false, { failCancel: 'Network down' });
 		await other.page.cancel(voucher as never);

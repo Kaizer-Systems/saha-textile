@@ -4,6 +4,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, Optional } 
 import {
 	gstStateName,
 	type PayrollRulesVersion,
+	type PtYearCapView,
 	type PayrollRulesWrite,
 	type CommissionEarningCounts,
 	type StatePayrollRules,
@@ -290,13 +291,18 @@ export class PayrollRulesService {
 		return rulesOf(inForce);
 	}
 
+	/** PT1: the yearly most of professional tax RS-LIMITS holds on a day; null when no such rule is installed. */
+	async ptYearCap(day: string): Promise<PtYearCapView> {
+		return { capINR: (await this.templates?.limitOn('professional_tax_year_cap', day)) ?? null };
+	}
+
 	async add(write: PayrollRulesWrite, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
 		const closed = (await this.runs.list()).filter((r) => r.status !== 'draft').map((r) => monthEnd(r.month));
 		if (closed.some((end) => write.from <= end)) throw refuse('payroll_rules_before_approved');
 		// Brief 26 PT1: no State's professional tax may pass the Constitution's yearly most (Article 276(2)), as RS-LIMITS
 		// holds it for the version's first day; with no such rule installed nothing is guessed.
-		const capINR = await this.templates?.limitOn('professional_tax_year_cap', write.from);
-		if (capINR == null) throw refuse('pt_year_cap_not_installed');
+		const { capINR } = await this.ptYearCap(write.from);
+		if (capINR === null) throw refuse('pt_year_cap_not_installed');
 		if (write.states.some((st) => ptYearMost(st) > Math.round(capINR * 100)))
 			throw refuse('pt_over_year_cap', { capINR });
 		await this.stillUsed(write, now);

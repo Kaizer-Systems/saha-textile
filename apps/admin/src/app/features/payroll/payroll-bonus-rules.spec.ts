@@ -84,7 +84,11 @@ function mount(current: PayrollRulesVersion) {
 	TestBed.resetTestingModule();
 	document.body.querySelectorAll('.bn-test-modal').forEach((node) => node.remove());
 	const opened: Opened[] = [];
-	const calls = { rules: vi.fn(() => of([current])), addRules: vi.fn(() => of(current)) };
+	const calls = {
+		rules: vi.fn(() => of([current])),
+		ptYearCap: vi.fn(() => of({ capINR: 2_500 })),
+		addRules: vi.fn(() => of(current)),
+	};
 	TestBed.configureTestingModule({
 		imports: [
 			PayrollRulesPage,

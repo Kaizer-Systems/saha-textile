@@ -130,7 +130,8 @@ the projected basis, no exemption.
 A State's set is refused on saving when one person could pay more in a year under it than RS-LIMITS'
 `professional_tax_year_cap` for the version's first day (₹2,500, Article 276(2) of the Constitution); with that rule
 not installed, saving is refused (`pt_year_cap_not_installed`) rather than a cap guessed. The editor shows the year's
-most as it is typed. "Add a State" can start from a starting set kept
+most as it is typed, beside the same rule's figure for that first day (`GET /admin/payroll/rules/pt-year-cap?on=…`);
+with no rule installed it shows no limit, and the save gives the reason. "Add a State" can start from a starting set kept
 as data in `packages/core-domain/src/payroll/pt-starting-sets.ts` (West Bengal, Maharashtra, Karnataka, and Tamil
 Nadu's half-yearly shape without slabs); once added, the set is the version's own and is edited like any other.
 

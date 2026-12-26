@@ -99,7 +99,12 @@ function mount(gateway: Record<string, unknown> = {}, permissions = ['accounts.i
 	const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	const invalidate = vi.spyOn(queries, 'invalidateQueries');
 	const opened: Opened[] = [];
-	const calls = { rules: vi.fn(() => of([OLD, NEW])), addRules: vi.fn(() => of(NEW)), ...gateway };
+	const calls = {
+		rules: vi.fn(() => of([OLD, NEW])),
+		ptYearCap: vi.fn(() => of({ capINR: 2_500 })),
+		addRules: vi.fn(() => of(NEW)),
+		...gateway,
+	};
 	TestBed.configureTestingModule({
 		imports: [
 			PayrollRulesPage,

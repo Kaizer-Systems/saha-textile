@@ -196,7 +196,8 @@ export function ptPeriodMonths(month: string, rules: StateRules): string[] {
 
 /**
  * PT1: the most one person can pay in a year under the set, worked out from its slabs (both lists, each slab's
- * differing month counted once), so a figure past the Constitution's ₹2,500 a year (Article 276) is caught.
+ * differing month counted once), so a figure past the Constitution's yearly most (Article 276(2); RS-LIMITS holds it as
+ * `professional_tax_year_cap`) is caught.
  */
 export function ptYearMost(rules: StateRules): number {
 	if (rules.ptFrequency === 'none') return 0;
@@ -212,9 +213,6 @@ export function ptYearMost(rules: StateRules): number {
 		);
 	return Math.max(most(rules.ptSlabs), most(rules.ptWomenSlabs ?? []));
 }
-
-/** The Constitution's cap on a profession tax, a year (Article 276(2)). */
-export const PT_YEAR_CAP_PAISE = 2_500_00;
 
 /** The labour welfare fund for a month under a State's set: due only in its months, for someone paid that month. */
 export function stateLwf(

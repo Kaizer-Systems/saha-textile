@@ -2,6 +2,7 @@ import type { Attendance, Employee, PayrollRun, PayrollRulesVersion, StatePayrol
 import { describe, expect, it, vi } from 'vitest';
 
 import { BUILT_IN_PAYROLL_RULES, PayrollRulesService, rulesOf } from '../src/payroll/payroll-rules.service';
+import { PayrollSetupController } from '../src/payroll/payroll-setup.controller';
 import { PayrollService } from '../src/payroll/payroll.service';
 
 /**
@@ -189,5 +190,27 @@ describe('saving rules past the Constitution’s cap (PT1)', () => {
 		await expect(service().add(write([MAHARASHTRA]), undefined, now)).resolves.toMatchObject({
 			from: '2026-12-01',
 		});
+	});
+
+	it('tells the screen the yearly most on a version’s own first day, or that no rule is installed for it', async () => {
+		const limitOn = vi.fn(async (_key: string, day: string) => (day < '2027-04-01' ? 2_500 : 3_000));
+		const rules = new PayrollRulesService(
+			{ list: async () => [] } as never,
+			{ list: async () => [] } as never,
+			{ append: vi.fn(async () => undefined) } as never,
+			null,
+			null,
+			null,
+			null,
+			{ limitOn } as never,
+		);
+		const routes = new PayrollSetupController(rules, {} as never, {} as never, {} as never);
+		await expect(routes.ptYearCap({ on: '2026-12-01' })).resolves.toEqual({ capINR: 2_500 });
+		// A changed cap is a new dated entry: a version from that day on is held to it.
+		await expect(routes.ptYearCap({ on: '2027-04-01' })).resolves.toEqual({ capINR: 3_000 });
+		expect(limitOn).toHaveBeenCalledWith('professional_tax_year_cap', '2027-04-01');
+		await expect(
+			new PayrollRulesService({} as never, {} as never, {} as never).ptYearCap('2026-12-01'),
+		).resolves.toEqual({ capINR: null });
 	});
 });

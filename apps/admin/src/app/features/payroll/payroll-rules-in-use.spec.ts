@@ -90,7 +90,14 @@ async function rules(addRules: () => unknown = () => of({})) {
 		providers: [
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
-			{ provide: PayrollGateway, useValue: { rules: vi.fn(() => of([VERSION])), addRules: vi.fn(addRules) } },
+			{
+				provide: PayrollGateway,
+				useValue: {
+					rules: vi.fn(() => of([VERSION])),
+					ptYearCap: vi.fn(() => of({ capINR: 2_500 })),
+					addRules: vi.fn(addRules),
+				},
+			},
 			{ provide: LocationsGateway, useValue: { list: vi.fn(() => of([])) } },
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: AuthStore, useValue: { permissions: signal(['accounts.index', 'accounts.lock']) } },

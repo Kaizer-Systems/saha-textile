@@ -1808,7 +1808,7 @@
 				[class.text-muted]="!overYearCap()"
 			>
 				{{ 'payroll_pt_year_most' | transloco: { amount: yearMostText() } }} @if (overYearCap()) { · {{
-				'payroll_pt_year_over' | transloco: { cap: yearCapText } }} }
+				'payroll_pt_year_over' | transloco: { cap: yearCapText() } }} }
 			</p>
 			}
 			<h6 class="mt-3">{{ 'payroll_rule_lwf' | transloco: { state: stateName(st.stateCode) } }}</h6>

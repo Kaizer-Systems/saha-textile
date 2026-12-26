@@ -3,7 +3,7 @@ import { PAYROLL_SCHEMES_2026 } from './payroll-statutory';
 import type { StateRules } from './state-rules';
 
 // The admin's payroll rules page reads these through the `payroll-rules` subpath, with the year's-most check.
-export { PT_YEAR_CAP_PAISE, ptYearMost, type PtSlab, type StateRules } from './state-rules';
+export { ptYearMost, type PtSlab, type StateRules } from './state-rules';
 
 /**
  * Brief 26 PT4 (approved 2026-11-25, decision PT-D1): the professional tax sets "Add a State" can start from. They are

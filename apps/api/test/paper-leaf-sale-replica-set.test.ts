@@ -7,6 +7,7 @@ import {
 	IssuedNumberModel,
 	LocationStockModel,
 	MongoCashRepository,
+	MongoCommissionRepository,
 	MongoTransactionManager,
 	OrderModel,
 	PaperLeafModel,
@@ -17,6 +18,10 @@ import {
 import {
 	CASH_SHEET_REASON_HEADER,
 	CashSettingsWrite,
+	CommissionRuleSet,
+	CommissionRuleSetBody,
+	CommissionRuleSetVersion,
+	CommissionSettings,
 	CounterQuoteWrite,
 	CounterSaleWrite,
 	EmployeeWrite,
@@ -32,6 +37,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { OrderStock } from '../src/admin-orders/order-stock';
 import { CashService } from '../src/cash/cash.service';
+import { CommissionPayrollService } from '../src/commission/commission-payroll.service';
 import { runWithRequest } from '../src/common/request-context';
 import { CompanyService } from '../src/company/company.service';
 import { CounterDeskService } from '../src/counter/counter-desk.service';
@@ -555,5 +561,97 @@ describe.skipIf(!canRun())('a sale entered from a paper leaf', { timeout: 120_00
 		// The other's pieces, number and voucher went with its sale.
 		expect(await StockAdjustmentModel.find({ variantId }).lean().exec()).toMatchObject([{ quantity: 2 }]);
 		expect(await stockOf(variantId)).toEqual({ onHand: 0, reserved: 0 });
+	});
+
+	/*
+	 * The salesman's commission, by hand: 5% of the leaf's ₹5,000 before tax is ₹250. It carries no GST, so November's
+	 * filed return doesn't shut its day, and a locked November sends it to the first open day:
+	 *
+	 *   28 Nov  Dr Sales commission 250 · Cr Commission payable, on hold 250   (HB/0051)
+	 *    1 Dec  the same, November locked                                      (HB/0052)
+	 *
+	 * Its pay date is the end of the return window, 28 November + 7 days = 5 December: December's payroll pays it.
+	 */
+	it('earns its salesman the commission of the leaf’s day, paid by the month its return window ends in', async () => {
+		const repo = new MongoCommissionRepository();
+		const body = CommissionRuleSetBody.parse({
+			steps: [
+				{
+					id: 'each',
+					node: {
+						kind: 'result',
+						id: 'rate',
+						result: { kind: 'percent', percent: 5, pay: { after: 'saleMonth' } },
+					},
+				},
+			],
+		});
+		const at = `${START}T06:00:00.000Z`;
+		const shop = CommissionRuleSet.parse({ id: 'crs_shop', name: 'Shop', kind: 'own', draft: body });
+		await repo.createRuleSet(shop);
+		await repo.activate(
+			{ ...shop, activeVersion: 1, revision: 1 },
+			CommissionRuleSetVersion.parse({ ruleSetId: shop.id, version: 1, body, activatedAt: at }),
+			0,
+		);
+		await repo.saveSettings(
+			CommissionSettings.parse({
+				enabled: true,
+				shops: [{ locationId: storeId, enabled: true, ruleSetId: shop.id }],
+				revision: 1,
+			}),
+			0,
+		);
+		const booked = async (orderId: string) => {
+			const [voucher, ...more] = await getMongoose()
+				.connection.collection('journalVouchers')
+				.find({ 'source.type': 'commission', 'source.id': orderId })
+				.toArray();
+			expect(more).toEqual([]);
+			return voucher;
+		};
+		const before = await books.trial(SOLD);
+		const { orderId } = await sales().sell(bill('0051'), owner);
+		const cash = await cashName();
+		expect(await since(before, SOLD)).toEqual({
+			[cash]: 5_250,
+			[DEBTORS]: -5_250,
+			'Sales commission': 250,
+			'Commission payable — on hold': -250,
+		});
+		expect((await booked(orderId))?.['date']).toBe(SOLD);
+		expect(await repo.entriesForOrder(orderId)).toMatchObject([
+			{
+				employeeId: salesmanId,
+				invoiceNumber: 'HB/0051',
+				saleDate: SOLD,
+				payDate: '2026-12-05',
+				amountINR: 250,
+				ruleSetVersion: 1,
+				status: 'open',
+			},
+		]);
+		const plan = async (month: string) =>
+			(await service(app, CommissionPayrollService).plans(month, [{ id: salesmanId, leftOn: null }])).get(
+				salesmanId,
+			);
+		expect(await plan('2026-11')).toMatchObject({ duePaise: 0, onHold: [{ month: '2026-12', paise: 25_000 }] });
+		expect(await plan('2026-12')).toMatchObject({ duePaise: 25_000, onHold: [] });
+
+		// The last case here: a month whose GST return is filed can't be opened again.
+		await service(app, LedgerService).lockPeriods(
+			PeriodLockWrite.parse({
+				months: ['2026-11'],
+				parts: ['journal'],
+				state: 'locked',
+				reason: 'November is checked',
+			}),
+			owner,
+		);
+		const later = await sales().sell(bill('0052'), owner);
+		expect((await booked(later.orderId))?.['date']).toBe(FIRST_OPEN);
+		// Its day and its pay date are the leaf's still, so it is paid no later for it.
+		expect(await repo.entriesForOrder(later.orderId)).toMatchObject([{ saleDate: SOLD, payDate: '2026-12-05' }]);
+		expect(await plan('2026-12')).toMatchObject({ duePaise: 50_000, onHold: [] });
 	});
 });

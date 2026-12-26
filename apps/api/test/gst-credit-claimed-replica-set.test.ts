@@ -239,8 +239,9 @@ describe.skipIf(!canRun())('what a GSTR-3B claimed on each bill', { timeout: 60_
 	});
 
 	it('claims a provider’s fee invoice once, through its own 2B line, and lists a bank’s charge until its own invoice is matched', async () => {
-		at('2026-08-20');
-		const before = await inputCgst('2026-08-20');
+		// A provider bills a month from its last day on.
+		at('2026-08-31');
+		const before = await inputCgst('2026-08-31');
 		const methods = service(app, PaymentMethodsService);
 		const row = (await methods.rows()).find((one) => one.gateway === 'ccavenue');
 		if (!row) throw new Error('no gateway row');
@@ -255,7 +256,7 @@ describe.skipIf(!canRun())('what a GSTR-3B claimed on each bill', { timeout: 60_
 				methodRowId: row.id,
 				month: '2026-08',
 				number: 'FEE/8',
-				date: '2026-08-12',
+				date: '2026-08-31',
 				lines: [
 					{
 						what: 'Gateway rent',
@@ -270,8 +271,8 @@ describe.skipIf(!canRun())('what a GSTR-3B claimed on each bill', { timeout: 60_
 		);
 		// Matched twice at once it posts once, and its paper can't be typed as an expense bill too.
 		await raceAtOnce(2, () => fees.match(invoice.id, owner));
-		await expect(bill('FEE/8', '2026-08-12', 4_000)).rejects.toThrow('bill_seen_before:paper:feeInvoice:FEE/8');
-		expect(await inputCgst('2026-08-20')).toBe(before + rs(360));
+		await expect(bill('FEE/8', '2026-08-31', 4_000)).rejects.toThrow('bill_seen_before:paper:feeInvoice:FEE/8');
+		expect(await inputCgst('2026-08-31')).toBe(before + rs(360));
 
 		// A bank's charge with its GST, taken from a statement; its invoice never came.
 		const charge = {
@@ -291,7 +292,7 @@ describe.skipIf(!canRun())('what a GSTR-3B claimed on each bill', { timeout: 60_
 			.withTransaction((context) => service(app, LedgerService).post(charge, context, null));
 		at('2026-09-05');
 		await import2b('2026-08', [
-			['FEE/8', '2026-08-12', 4_000],
+			['FEE/8', '2026-08-31', 4_000],
 			['BANK/8', '2026-08-31', 100],
 		]);
 		await file('GSTR-1', '2026-08', '2026-09-05');

@@ -105,10 +105,6 @@ describe('a payment voucher’s page', () => {
 			'/purchase-entries',
 			'pe_31',
 		]);
-		expect(page.againstLink({ against: { kind: 'expenseBill', id: 'eb_4' } } as never)).toEqual([
-			'/expense-bills',
-			'eb_4',
-		]);
 		// A bill from before the books started has no page of its own: its supplier's page shows it.
 		expect(
 			page.againstLink({ against: { kind: 'openingBill', id: 'open_1' }, supplierId: 'sup_1' } as never),

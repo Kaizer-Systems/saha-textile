@@ -897,9 +897,11 @@ export class Details {
 		return mrp && mrp > line.unitPriceINR ? this.t('ord_line_mrp_price', { mrp: rupees(mrp), price }) : price;
 	}
 
+	/** The buyer's phone; a counter bill's that can't be read as a number, as it was typed. */
 	buyerPhone(): string {
-		const mobile = this.order()?.buyer?.mobile;
-		if (!mobile) return '';
+		const buyer = this.order()?.buyer;
+		const mobile = buyer?.mobile;
+		if (!mobile) return buyer?.mobileAsTyped ?? '';
 		const digits = mobile.number.replace(/\D/g, '');
 		const spaced =
 			mobile.countryCallingCode === '91' && digits.length === 10

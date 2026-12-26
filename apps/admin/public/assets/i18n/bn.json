@@ -12460,6 +12460,7 @@
 	"counter_problem_counter_payments_dont_add_up": "পেমেন্ট যোগ করে বিলের সমান হচ্ছে না।",
 	"counter_problem_counter_address_needed": "ক্রেতার ঠিকানা লাগবে: বিল {{limit}} বা তার বেশি, অথবা GSTIN আছে (CGST rule 46)।",
 	"counter_problem_counter_address_needed_gstin": "ক্রেতার ঠিকানা লাগবে: বিলে GSTIN আছে (CGST rule 46)।",
+	"counter_problem_counter_phone_unreadable": "“{{phone}}” ফোন নম্বর হিসেবে পড়া যাচ্ছে না। ভারতীয় মোবাইল হলে দশটি সংখ্যা লিখুন, অন্য দেশের নম্বর হলে আগে + ও দেশের কোড দিন, যেমন +44 7700 900123।",
 	"counter_problem_counter_salesman_needed": "সেলসম্যান বেছে নিন: প্রতিটি কাউন্টার বিলে লেখা থাকে কে বিক্রি করেছেন।",
 	"counter_problem_counter_salesman_not_here": "এই ব্যক্তি আজ এই দোকানের কর্মী নন। এই দোকানের নিজের কর্মীদের একজনকে বেছে নিন।",
 	"counter_problem_counter_code_unknown": "এই SKU-র কোনো আইটেম নেই।",

@@ -8,6 +8,7 @@ export const COUNTER_CODES: ReadonlySet<string> = new Set([
 	'counter_exchange_refund_in_cash',
 	'counter_payments_dont_add_up',
 	'counter_address_needed',
+	'counter_phone_unreadable',
 	'counter_code_unknown',
 	'counter_sale_not_found',
 	'counter_salesman_needed',
@@ -49,6 +50,8 @@ export function counterProblemKey(
 				// A bill or an exchange an earlier press made: its numbers, so the person can look it up.
 				...(values['number'] ? { number: String(values['number']) } : {}),
 				...(values['invoice'] ? { invoice: String(values['invoice']) } : {}),
+				// A phone that can't be read, as it was typed.
+				...(values['phone'] ? { phone: String(values['phone']) } : {}),
 			},
 		};
 	const [code, what = '', sku = ''] = message.split(':');

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Every refusal the accounts, banks, cash, gift card, GST, opening balance, payroll, purchases, set-off, stock and TDS
- * services can send has words in the admin (in the shop, where a shopper reads it), in both languages.
+ * Every refusal the accounts, banks, cash, gift card, GST, opening balance, orders, payroll, purchases, set-off, stock
+ * and TDS services can send has words in the admin (in the shop, where a shopper reads it), in both languages.
  *
  * These services refuse a step with a code (`accountsRefusal('bank_account_off')`), never a sentence; the screen turns
  * the code into a word key (`bank_problem_bank_account_off`). A code with no words reaches the person raw, or as
@@ -45,6 +45,7 @@ export const WORDS = ['apps/admin/public/assets/i18n/en.json', 'apps/admin/publi
 export const SHOP_WORDS = ['apps/storefront/public/assets/i18n/en.json', 'apps/storefront/public/assets/i18n/bn.json'];
 /** The folders whose refusals are read. */
 export const FOLDERS = [
+	'admin-orders',
 	'banks',
 	'business-set-off',
 	'cash',
@@ -60,11 +61,35 @@ const MAKERS = new Set(['accountsRefusal', 'codedRefusal', 'refusalIssue']);
 /**
  * Which screen shows a file's refusals, and the word key it builds. The first entry that fits is used. `by`: only what
  * these functions of the file throw (a document's undo shows its refusals in its own pop-up). `strip`: text the screen
- * takes off the code first. `listed`: the screen's own list of the codes it has words for (file, name). `named`: the
- * screen's own map of the codes whose key is not built from the prefix (file, name). `contracts`: request checks the
- * same screen shows, by the start of their code. `words`: the word files the screen reads, when they are not the admin's.
+ * takes off the code first. `also`: the prefix the screen tries when its own has no words for a code. `listed`: the
+ * screen's own list of the codes it has words for (file, name). `named`: the screen's own map of the codes whose key is
+ * not built from the prefix (file, name). `contracts`: request checks the same screen shows, by the start of their code.
+ * `words`: the word files the screen reads, when they are not the admin's.
  */
 export const SCREENS = [
+	// `orderProblem` (core/orders/order-refusal.ts) on every page and pop-up of an order; the pop-ups that ask for a
+	// payment, switch an order to ₹ or close an open one give it their own prefix, and taking a receipt back is an undo.
+	{ file: 'admin-orders/receipt-undo.service.ts', prefix: 'undo_problem_' },
+	{ file: 'admin-orders/rupee-order.service.ts', prefix: 'ord_rupees_problem_' },
+	{
+		file: 'admin-orders/payment-requests.service.ts',
+		by: ['ask', 'beingMade', 'noLongerDue'],
+		prefix: 'ord_request_problem_',
+		also: 'ord_problem_',
+		named: [`${ADMIN}/core/orders/order-refusal.ts`, 'ORDER_NAMED'],
+	},
+	{
+		file: 'admin-orders/open-orders.service.ts',
+		by: ['close'],
+		prefix: 'ord_close_problem_',
+		also: 'ord_problem_',
+		named: [`${ADMIN}/core/orders/order-refusal.ts`, 'ORDER_NAMED'],
+	},
+	{
+		file: 'admin-orders/',
+		prefix: 'ord_problem_',
+		named: [`${ADMIN}/core/orders/order-refusal.ts`, 'ORDER_NAMED'],
+	},
 	{ file: 'banks/settlements.service.ts', by: ['undo', 'refuseFeeInvoiced', 'get'], prefix: 'undo_problem_' },
 	{
 		file: 'banks/settlements.service.ts',
@@ -530,7 +555,8 @@ export function judge(refusals, { root = ROOT, screens = SCREENS, elsewhere = EL
 		// What follows a colon is a value (an amount, a period), put into the words or left out.
 		const code = refusal.code.split(':')[0];
 		const named = maps.get(screen)?.get(code);
-		const own = named ?? `${screen.prefix}${screen.strip ? code.replace(screen.strip, '') : code}`;
+		const first = `${screen.prefix}${screen.strip ? code.replace(screen.strip, '') : code}`;
+		const own = named ?? (screen.also && !inWords(first) ? `${screen.also}${code}` : first);
 		// An undo has words of its own for a refusal of the books (`undo_problem_voucher_problem_period_locked`).
 		const whole = `${screen.prefix}${refusal.code.replace(/:/g, '_')}`;
 		const general = booksKey(refusal.code);
@@ -560,7 +586,7 @@ function main() {
 	const wrong = judged.filter((one) => one.problem);
 	if (!wrong.length) {
 		console.log(
-			`check-refusal-words: OK (${judged.length} refusals of accounts, banks, cash, gift cards, GST, payroll, purchases, stock and TDS, each in words)`,
+			`check-refusal-words: OK (${judged.length} refusals of accounts, banks, cash, gift cards, GST, orders, payroll, purchases, stock and TDS, each in words)`,
 		);
 		return;
 	}

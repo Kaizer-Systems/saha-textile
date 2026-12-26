@@ -161,6 +161,15 @@ describe('what the guard says', () => {
 		assert.deepEqual(new Set(judged({ screens: [] }).map((one) => one.problem)), new Set(['no-screen']));
 	});
 
+	test('a pop-up with a prefix of its own falls back on the words every page of its area shares', () => {
+		const { listed: _listed, ...screen } = SCREEN;
+		const own = said([...EVERY.filter((key) => key !== 'bank_account_off'), 'area_account_off']);
+		const asked = (also) => judged({ screens: [{ ...screen, ...also }], words: [own, own] });
+		assert.deepEqual(problems(asked({})), [['account_off', 'no-words']]);
+		assert.deepEqual(problems(asked({ also: 'area_' })), []);
+		assert.equal(asked({ also: 'area_' }).find(({ code }) => code === 'payout_empty')?.key, 'bank_payout_empty');
+	});
+
 	test('a refusal the shop shows is looked up in the shop’s own words', () => {
 		const { listed: _listed, ...screen } = SCREEN;
 		mkdirSync(join(root, 'apps/storefront'), { recursive: true });

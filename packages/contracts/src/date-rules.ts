@@ -103,8 +103,14 @@ export const DateEvent = z.enum([
 	'returnStart',
 	'returnEnd',
 	'joining',
-	/** The day the oldest staff advance still owed was given. */
+	/** The day the oldest staff advance still owed was given; for a joining day, the first one given. */
 	'advance',
+	/** The birth date and the leaving day of an employee, and the day their first pay change starts. */
+	'birth',
+	'leaving',
+	'payChange',
+	/** The last day of the financial year an income-tax regime was chosen for. */
+	'taxYearEnd',
 ]);
 export type DateEvent = z.infer<typeof DateEvent>;
 
@@ -161,6 +167,14 @@ export const PAYROLL_MONEY_DATE_FIELDS = [
 	'payroll.advanceGivenOn',
 	'payroll.advanceSettledOn',
 ] as const;
+/** Facts about a person on the payroll, and the day their opening leave was counted on. */
+export const EMPLOYEE_DATE_FIELDS = [
+	'employee.joinedOn',
+	'employee.leftOn',
+	'employee.dateOfBirth',
+	'employee.regimeChosenOn',
+	'employee.leaveAsOf',
+] as const;
 export const DATE_FIELD_IDS = [
 	...ORDER_DATE_FIELDS,
 	...SALE_EVENT_DATE_FIELDS,
@@ -168,6 +182,7 @@ export const DATE_FIELD_IDS = [
 	...BOOKS_DATE_FIELDS,
 	...AGREEMENT_DATE_FIELDS,
 	...PAYROLL_MONEY_DATE_FIELDS,
+	...EMPLOYEE_DATE_FIELDS,
 ] as const;
 export const DateFieldId = z.enum(DATE_FIELD_IDS);
 export type DateFieldId = z.infer<typeof DateFieldId>;

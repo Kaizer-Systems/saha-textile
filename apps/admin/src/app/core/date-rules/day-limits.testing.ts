@@ -5,13 +5,13 @@ import { of } from 'rxjs';
 
 import { DateRulesGateway } from './date-rules.gateway';
 
-import type { DateBoundsQuery, DateBoundsView } from '@saha-textile/contracts';
+import type { DateBoundsQuery, DateBoundsView, EmployeeDayRules } from '@saha-textile/contracts';
 
 /**
  * The date rules' answer in a page's test: today in India is `today`, and every day up to it works; `limits` says
- * otherwise. `asked` keeps what the page's boxes asked for: which date, and of which record.
+ * otherwise, and `ages` the ages for work. `asked` keeps what the page's boxes asked for: which date, and of which record.
  */
-export function dayLimits(today: string, limits: Partial<DateBoundsView> = {}) {
+export function dayLimits(today: string, limits: Partial<DateBoundsView> = {}, ages: Partial<EmployeeDayRules> = {}) {
 	const asked: DateBoundsQuery[] = [];
 	const bounds = (query: DateBoundsQuery) => {
 		asked.push(query);
@@ -32,7 +32,8 @@ export function dayLimits(today: string, limits: Partial<DateBoundsView> = {}) {
 			...limits,
 		});
 	};
-	return { asked, provider: { provide: DateRulesGateway, useValue: { bounds } } };
+	const employeeDayRules = () => of<EmployeeDayRules>({ today, youngest: [], adult: [], own: null, ...ages });
+	return { asked, provider: { provide: DateRulesGateway, useValue: { bounds, employeeDayRules } } };
 }
 
 /** A day picked in the calendar of the box that shows as `input`; nothing written into that input counts as one. */

@@ -8,6 +8,7 @@ import { BusinessDateRecords } from './records-business';
 import { MoneyDateRecords } from './records-money';
 import { OrderDateRecords } from './records-orders';
 import { PayrollDateRecords } from './records-payroll';
+import { PeopleDateRecords } from './records-people';
 import { SaleEventDateRecords } from './records-sale-events';
 
 /** What the calendar of a field says of the record it is open on. */
@@ -41,6 +42,7 @@ export class DateRecords {
 		@Inject(BooksDateRecords) books: Pick<BooksDateRecords, 'readers'>,
 		@Inject(BusinessDateRecords) businesses: Pick<BusinessDateRecords, 'readers'>,
 		@Inject(PayrollDateRecords) payroll: Pick<PayrollDateRecords, 'readers'>,
+		@Inject(PeopleDateRecords) people: Pick<PeopleDateRecords, 'readers'>,
 	) {
 		this.byField = {
 			...orders.readers,
@@ -49,6 +51,7 @@ export class DateRecords {
 			...books.readers,
 			...businesses.readers,
 			...payroll.readers,
+			...people.readers,
 		};
 	}
 

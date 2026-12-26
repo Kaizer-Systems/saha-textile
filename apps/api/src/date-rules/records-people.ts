@@ -1,0 +1,136 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type { DateFieldId, Employee, EMPLOYEE_DATE_FIELDS, EmployeeDayRules } from '@saha-textile/contracts';
+import {
+	type DateRecordFacts,
+	employeeDays,
+	type EmployeeRepository,
+	financialYearMonths,
+	istDay,
+	monthEnd,
+	type PayrollAdvanceRepository,
+} from '@saha-textile/core-domain';
+
+import { EMPLOYEE_REPOSITORY, PAYROLL_ADVANCE_REPOSITORY } from '../infra/tokens';
+import type { DateReader } from './date-records';
+import { DateRulesSettingsService } from './date-rules-settings.service';
+
+type PersonField = Extract<DateFieldId, (typeof EMPLOYEE_DATE_FIELDS)[number]>;
+export type PersonDays = Pick<
+	Employee,
+	'joinedOn' | 'joinedOnApproximate' | 'leftOn' | 'dateOfBirth' | 'taxDeclarations' | 'openingLeave'
+>;
+/** One day of a person's record that a save changes: which it is, where it stands in the request, and what limits it. */
+export interface PersonDay {
+	field: PersonField;
+	value: string;
+	path: string;
+	record: DateRecordFacts;
+}
+
+/** An income-tax regime is chosen before the year it is for ends. */
+export const regimeFacts = (year: string): DateRecordFacts => ({
+	precedes: [{ event: 'taxYearEnd', on: monthEnd(financialYearMonths(year).at(-1) as string) }],
+});
+
+const YEAR = /^\d{4}-\d{2}$/;
+
+/**
+ * The days of a person on the payroll. A joining, a leaving and a birth limit one another in the form itself, whose boxes
+ * the admin gives them to (core `employeeDays`); a calendar's own read brings what only the server knows: the first pay
+ * change and the first advance, before which nobody can have joined later. A save judges all of it at once (`daysOf`).
+ */
+@Injectable()
+export class PeopleDateRecords {
+	readonly readers: Readonly<Record<PersonField, DateReader>>;
+
+	constructor(
+		@Inject(EMPLOYEE_REPOSITORY) private readonly people: Pick<EmployeeRepository, 'get'>,
+		@Inject(PAYROLL_ADVANCE_REPOSITORY) private readonly advances: Pick<PayrollAdvanceRepository, 'list'>,
+		@Inject(DateRulesSettingsService) private readonly rules: Pick<DateRulesSettingsService, 'workingAges'>,
+	) {
+		const form = { ask: ['payroll.edit'], enter: 'payroll.edit', place: null } as const;
+		const inTheForm: DateReader = { ...form, read: async () => ({}) };
+		this.readers = {
+			'employee.joinedOn': {
+				...form,
+				read: async ({ record }) => {
+					if (!record) return {};
+					const person = await this.people.get(record);
+					return person && this.paidFrom(person);
+				},
+			},
+			'employee.leftOn': inTheForm,
+			'employee.dateOfBirth': inTheForm,
+			'employee.regimeChosenOn': {
+				...form,
+				read: async ({ record }) => (record && YEAR.test(record) ? regimeFacts(record) : null),
+			},
+			'employee.leaveAsOf': inTheForm,
+		};
+	}
+
+	/** What the employee form judges its days by. */
+	async dayRules(now = new Date()): Promise<EmployeeDayRules> {
+		return { today: istDay(now), ...(await this.rules.workingAges()) };
+	}
+
+	/** The days a save changes, each with what limits it; one sent as it was saved passes whatever the limits say now. */
+	async daysOf(before: Employee | null, sent: PersonDays, now: Date): Promise<PersonDay[]> {
+		const near = employeeDays(sent, await this.rules.workingAges(), istDay(now));
+		const paid = before && (await this.paidFrom({ ...before, joinedOnApproximate: sent.joinedOnApproximate }));
+		const days: (Omit<PersonDay, 'value'> & { value: string | null; saved: string | null | undefined })[] = [
+			{
+				field: 'employee.joinedOn',
+				value: sent.joinedOn,
+				saved: before?.joinedOn,
+				path: 'joinedOn',
+				record: {
+					...near.joinedOn,
+					precedes: [...(near.joinedOn.precedes ?? []), ...(paid?.precedes ?? [])],
+				},
+			},
+			{
+				field: 'employee.leftOn',
+				value: sent.leftOn,
+				saved: before?.leftOn,
+				path: 'leftOn',
+				record: near.leftOn,
+			},
+			{
+				field: 'employee.dateOfBirth',
+				value: sent.dateOfBirth,
+				saved: before?.dateOfBirth,
+				path: 'dateOfBirth',
+				record: near.dateOfBirth,
+			},
+			...sent.taxDeclarations.map(({ year, chosenOn }, at) => ({
+				field: 'employee.regimeChosenOn' as const,
+				value: chosenOn,
+				saved: before?.taxDeclarations.find((one) => one.year === year)?.chosenOn,
+				path: `taxDeclarations.${at}.chosenOn`,
+				record: regimeFacts(year),
+			})),
+			...(sent.openingLeave ?? []).map(({ typeKey, asOf }, at) => ({
+				field: 'employee.leaveAsOf' as const,
+				value: asOf,
+				saved: before?.openingLeave?.find((one) => one.typeKey === typeKey)?.asOf,
+				path: `openingLeave.${at}.asOf`,
+				record: {},
+			})),
+		];
+		return days.flatMap(({ value, saved, ...day }) =>
+			value === null || value === saved ? [] : [{ ...day, value }],
+		);
+	}
+
+	/** The first pay change and the first advance that stands; a joining day only guessed holds back no advance. */
+	private async paidFrom(person: Employee): Promise<DateRecordFacts> {
+		const given = (await this.advances.list(person.id)).filter(({ undone }) => !undone).map((a) => a.givenOn);
+		return {
+			precedes: [
+				{ event: 'payChange', on: person.salaryHistory?.[1]?.from },
+				{ event: 'advance', on: person.joinedOnApproximate ? null : given.sort()[0] },
+			],
+		};
+	}
+}

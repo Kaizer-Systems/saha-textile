@@ -476,6 +476,27 @@ describe('a day in a form', () => {
 		expect(note()).toBe('');
 	});
 
+	it('takes the form’s own limits with their reason, and offers no row for a birth: nobody joins on it', () => {
+		const { opener, click, answer, quick, day, line, box, fixture, draw } = setup({
+			field: 'employee.joinedOn',
+			value: '2026-05-05',
+			follows: [{ event: 'birth', on: '2012-05-06' }],
+			limits: { first: [{ on: '2026-05-06', why: 'under_age' }] },
+		});
+		click(opener());
+		answer(shippedOn({ field: 'employee.joinedOn', meaning: 'identity', first: null }));
+		expect(quick()).toEqual(['Today Fri, 8 May']);
+		const tooYoung = day('Tue, 5 May 2026');
+		expect(tooYoung.getAttribute('aria-label')).toBe(`Tue, 5 May 2026, ${en.date_why_under_age}`);
+		click(tooYoung.querySelector('[title]'));
+		expect(line()).toBe(en.date_why_under_age);
+		expect([box.classList.contains('is-invalid'), fixture.componentInstance.invalid()]).toEqual([true, true]);
+		// The birth date in the next box is put right: the limit goes with it.
+		fixture.componentRef.setInput('limits', {});
+		draw();
+		expect([box.classList.contains('is-invalid'), fixture.componentInstance.invalid()]).toEqual([false, false]);
+	});
+
 	it('speaks Bengali throughout: months, weekdays, reasons and the calendar itself', () => {
 		const { box, root, click, answer, line, menu } = setup({ value: '2026-05-08' }, 'bn');
 		expect(box.value).toBe('শুক্র, 8 মে 2026');

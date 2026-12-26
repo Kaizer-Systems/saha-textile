@@ -11,6 +11,7 @@ source_of_truth:
     - packages/core-domain/src/payroll/payroll-statutory.ts
     - packages/core-domain/src/payroll/payroll-rules.ts
     - packages/core-domain/src/payroll/opening-pay.ts
+    - packages/core-domain/src/payroll/employee-days.ts
     - packages/core-domain/src/ports/payroll.repository.ts
     - packages/adapters-db-mongo/src/repositories/payroll.repository.ts
     - apps/api/src/config/app-config.ts
@@ -24,6 +25,8 @@ source_of_truth:
     - apps/api/src/payroll/salary-revisions.ts
     - apps/api/src/payroll/increments.ts
     - apps/api/src/payroll/payroll-advances.service.ts
+    - apps/api/src/date-rules/records-people.ts
+    - apps/api/src/date-rules/person-days.ts
     - apps/admin/src/app/features/payroll/employees-page.html
     - apps/admin/src/app/features/payroll/employees-page.ts
     - apps/admin/src/app/features/payroll/opening-pay-table.html
@@ -66,6 +69,23 @@ Rules of the record:
 - **A login is one person's.** The form's **Login** list holds every admin account by name and email (`GET /admin/payroll/employees/logins`, `payroll.edit`, so the person who keeps the employees needs no right to open Users). An account linked to another employee is shown with that person's name and cannot be picked. The save refuses a login another employee has with `employee_login_taken` (409); two saves at the same moment are decided by the unique key on the login, listed in `packages/adapters-db-mongo/src/once-per.ts` and built by release step `0069-employee-login-key`. Without a login the person cannot use My attendance, and the form says so under the list; it also says so of a login that is switched off, and of one that does not hold `attendance.use`. A person taken on again has a new record: the login is first taken off the old one.
 - **Linking is logged, and unlinking loses nothing.** Each change of the login writes `payroll.employee.login` to the audit log with the login before and after. Attendance, leave and pay are kept by the employee, never by the login. Users shows the employee a login is linked to, read only, to a reader with `payroll.edit`.
 - **A person is never deleted.** A leaving day ends the roll; the record, its runs and its letters stay.
+
+### A person's days
+
+Each day of the form is picked in the calendar, which offers only the days that can be. The save judges the same days again by the same rules, whoever sends it, and refuses one with the days that would work. A day the save leaves as it was is never refused.
+
+| Day                 | Limits                                                                                                                                                                  |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Joined on           | Not before the birth, not after the leaving day, the first pay change or the first advance, and not below the youngest working age. It may lie ahead as far as plans go |
+| Left on             | From the joining day. It may lie ahead as far as plans go, for a notice                                                                                                 |
+| Date of birth       | Not after today or the joining day, and early enough for the youngest working age on that day                                                                           |
+| Regime chosen on    | Up to today, and not after the declaration's financial year                                                                                                             |
+| Opening leave as of | Up to today                                                                                                                                                             |
+
+- **The youngest working age** is the law's on the joining day (`RS-LABOUR`, `youngest_working_age`), or the company's own where Settings › Date rules names a higher one. Both ages come with the law's dates from `GET /admin/payroll/employees/day-rules`, so a joining is judged by the law of its own day. The birth date itself is never sent to ask: the form works its limits with the server's own function (`employeeDays`).
+- **An adolescent** (the youngest age reached, `adolescent_age_upto` not yet) may join: the form says that the rules for adolescents apply. The software doesn't check their hours.
+- **Without a date of birth** the age can't be checked, and the form says so for a new joining day.
+- **An approximate joining day** isn't held back by an advance given before it.
 
 ### Pay from before the books start
 

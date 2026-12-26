@@ -30,8 +30,11 @@ const inBengali = <T>(said: (say: Say) => T): T => {
 };
 afterEach(() => setDateLanguage('en'));
 
-/** Never offered as a quick row: the day an agreement was signed, since none ends on it. */
-const NO_ROW = new Set<DateEvent>(['agreementSigned']);
+/**
+ * Never offered as a quick row: a day that only ever comes after the one picked, a birth, on which nobody joins, and the
+ * day an agreement was signed, since none ends on it.
+ */
+const NO_ROW = new Set<DateEvent>(['agreementSigned', 'birth', 'leaving', 'payChange', 'taxYearEnd']);
 
 describe('every date has its words', () => {
 	it('in English and in Bengali: each field, reason and thing a day follows', () => {
@@ -46,7 +49,10 @@ describe('every date has its words', () => {
 			...DateGrain.options.map((grain) => `date_what_${grain}`),
 			...Object.values(DATE_NAMED),
 		];
-		for (const words of [en, bn] as Record<string, string>[]) expect(keys.filter((key) => !words[key])).toEqual([]);
+		for (const words of [en, bn] as Record<string, string>[]) {
+			expect(keys.filter((key) => !words[key])).toEqual([]);
+			expect([...NO_ROW].filter((event) => words[`date_quick_${event}`])).toEqual([]);
+		}
 		// "{{event}}ের আগে" reads right only behind a word that ends in দিন.
 		for (const event of DateEvent.options)
 			expect((bn as Record<string, string>)[`date_event_${event}`]).toMatch(/দিন$/);

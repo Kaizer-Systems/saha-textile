@@ -11,14 +11,16 @@ import { LocationsModule } from '../locations/locations.module';
 import { employeeStoreFor } from '../payroll/employee-store';
 import { DateFactsReader } from './date-facts';
 import { DateRecords } from './date-records';
-import { DateRulesController, DateRulesSettingsController } from './date-rules.controller';
+import { DateRulesController, DateRulesSettingsController, EmployeeDayRulesController } from './date-rules.controller';
 import { DateRulesSettingsService } from './date-rules-settings.service';
 import { DateRulesService } from './date-rules.service';
+import { PersonDaysCheck } from './person-days';
 import { BooksDateRecords } from './records-books';
 import { BusinessDateRecords } from './records-business';
 import { MoneyDateRecords } from './records-money';
 import { OrderDateRecords } from './records-orders';
 import { PayrollDateRecords } from './records-payroll';
+import { PeopleDateRecords } from './records-people';
 import { SaleEventDateRecords } from './records-sale-events';
 
 /**
@@ -27,7 +29,7 @@ import { SaleEventDateRecords } from './records-sale-events';
  */
 @Module({
 	imports: [AuthModule, AccountsTemplatesModule, CompanyModule, GstModule, LocationsModule],
-	controllers: [DateRulesController, DateRulesSettingsController],
+	controllers: [DateRulesController, DateRulesSettingsController, EmployeeDayRulesController],
 	providers: [
 		BooksDateRecords,
 		BusinessDateRecords,
@@ -39,9 +41,11 @@ import { SaleEventDateRecords } from './records-sale-events';
 		SaleEventDateRecords,
 		MoneyDateRecords,
 		PayrollDateRecords,
+		PeopleDateRecords,
+		PersonDaysCheck,
 		{ provide: EMPLOYEE_REPOSITORY, inject: [APP_CONFIG], useFactory: employeeStoreFor },
 		{ provide: PAYROLL_ADVANCE_REPOSITORY, useClass: MongoPayrollAdvanceRepository },
 	],
-	exports: [DateRulesService],
+	exports: [DateRulesService, PersonDaysCheck],
 })
 export class DateRulesModule {}

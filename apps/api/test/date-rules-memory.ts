@@ -8,6 +8,7 @@ import { BusinessDateRecords } from '../src/date-rules/records-business';
 import { MoneyDateRecords } from '../src/date-rules/records-money';
 import { OrderDateRecords } from '../src/date-rules/records-orders';
 import { PayrollDateRecords } from '../src/date-rules/records-payroll';
+import { PeopleDateRecords } from '../src/date-rules/records-people';
 import { SaleEventDateRecords } from '../src/date-rules/records-sale-events';
 
 /**
@@ -50,6 +51,11 @@ export function dateRulesOver(
 			new BooksDateRecords({ getVoucher: async () => null }, { sheet: async () => null }),
 			new BusinessDateRecords(),
 			new PayrollDateRecords({ get: async () => null }, { list: async () => [] }),
+			new PeopleDateRecords(
+				{ get: async () => null },
+				{ list: async () => [] },
+				{ workingAges: async () => ({ youngest: [], adult: [], own: null }) },
+			),
 		),
 		{ of: () => ({ locate: async () => undefined, missing: () => 'That record does not exist' }) } as never,
 		{

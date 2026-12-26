@@ -56,6 +56,7 @@ export const PAYROLL_KEYS = {
 	logins: ['payroll', 'employees', 'logins'] as const,
 	overpayments: ['payroll', 'overpayments'] as const,
 	openingPay: ['payroll', 'opening-pay'] as const,
+	employeeDayRules: ['payroll', 'employee-day-rules'] as const,
 	attendance: (month: string) => ['payroll', 'attendance', month] as const,
 	runs: ['payroll', 'runs'] as const,
 	run: (month: string) => ['payroll', 'run', month] as const,

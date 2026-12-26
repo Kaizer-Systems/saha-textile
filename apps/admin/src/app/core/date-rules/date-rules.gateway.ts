@@ -4,7 +4,13 @@ import { inject, Injectable } from '@angular/core';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { PAGE_EXPLAINS_ERRORS } from '@core/shipping/shipping.gateway';
 
-import type { DateBoundsQuery, DateBoundsView, DateRulesView, DateRulesWrite } from '@saha-textile/contracts';
+import type {
+	DateBoundsQuery,
+	DateBoundsView,
+	DateRulesView,
+	DateRulesWrite,
+	EmployeeDayRules,
+} from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
 
 /** The date rules (Part 9): which days a date may hold now, asked when its calendar opens. */
@@ -19,6 +25,14 @@ export class DateRulesGateway {
 			...PAGE_EXPLAINS_ERRORS,
 			params,
 		});
+	}
+
+	/** The ages for work, which the employee form judges a joining day and a birth date by. */
+	employeeDayRules(): Observable<EmployeeDayRules> {
+		return this.http.get<EmployeeDayRules>(
+			`${runtimeConfig.apiUrl}/admin/payroll/employees/day-rules`,
+			PAGE_EXPLAINS_ERRORS,
+		);
 	}
 
 	/** Settings › Date rules: the company's own numbers, and what the law and the books fix. */

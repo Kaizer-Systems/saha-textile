@@ -219,6 +219,18 @@ const PAYROLL_MONEY_FIELDS = {
 	'payroll.advanceSettledOn': { ...PAYROLL_PAYMENT, codes: PAID_AFTER_TODAY },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
+/**
+ * A person on the payroll. A joining or a leaving may lie ahead (an offer, a notice), as far as plans go; what else limits
+ * them is the person's own (core `employeeDays`). A birth and a chosen tax regime are facts of today or earlier.
+ */
+const EMPLOYEE_FIELDS = {
+	'employee.joinedOn': { meaning: 'identity', grain: 'day', ceiling: 'horizon' },
+	'employee.leftOn': { meaning: 'identity', grain: 'day', ceiling: 'horizon' },
+	'employee.dateOfBirth': { meaning: 'identity', grain: 'day', ceiling: 'now', opensYearsBack: 25 },
+	'employee.regimeChosenOn': { meaning: 'identity', grain: 'day', floor: 'records', ceiling: 'now' },
+	'employee.leaveAsOf': { meaning: 'identity', grain: 'day', ceiling: 'now' },
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
 /** Every date field and its rule. A field id with no rule here does not compile. */
 export const DATE_FIELDS = {
 	...ORDER_FIELDS,
@@ -227,6 +239,7 @@ export const DATE_FIELDS = {
 	...BOOKS_FIELDS,
 	...AGREEMENT_FIELDS,
 	...PAYROLL_MONEY_FIELDS,
+	...EMPLOYEE_FIELDS,
 } as const satisfies Record<DateFieldId, DateField>;
 
 /** What a box has to know of its field before it asks for the limits: its grain, and whether it ends a range. */

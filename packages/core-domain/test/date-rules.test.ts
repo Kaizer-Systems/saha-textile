@@ -694,6 +694,18 @@ describe('a form’s other boxes', () => {
 		expect(withForm(day('ruledata'), {})).toMatchObject({ first: null, last: null });
 	});
 
+	it('add limits of their own, each with its reason', () => {
+		const near = withForm(day('identity'), {
+			follows: [{ event: 'birth', on: '1990-05-03' }],
+			first: [{ on: '2004-05-03', why: 'under_age' }],
+			last: [{ on: '2026-05-01', why: 'under_age' }],
+		});
+		expect([near.first, near.last]).toEqual([
+			{ on: '2004-05-03', why: 'under_age' },
+			{ on: '2026-05-01', why: 'under_age' },
+		]);
+	});
+
 	it('a day-and-time field’s calendar opens every day that has an open moment', () => {
 		const bounds = dateBounds(
 			field({ meaning: 'ourdoc', grain: 'moment', part: 'bank' }),
@@ -869,7 +881,12 @@ describe('fields, names and settings', () => {
 			const { meaning } = DATE_FIELDS[id];
 			expect([id, dateBounds(DATE_FIELDS[id], facts()).last?.on.slice(0, 4)]).toEqual([
 				id,
-				meaning === 'validity' ? undefined : meaning === 'plan' ? '2027' : '2026',
+				// A plan ends with the horizon, and so do a joining and a leaving, which may lie ahead.
+				meaning === 'validity'
+					? undefined
+					: meaning === 'plan' || dateFieldOf(id).ceiling === 'horizon'
+						? '2027'
+						: '2026',
 			]);
 		}
 	});

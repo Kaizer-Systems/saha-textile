@@ -303,13 +303,37 @@
 					>
 						{{ 'payroll_col_joined' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="emp_joined"
-						type="date"
-						[ngModel]="f.joinedOn"
-						(ngModelChange)="patch({ joinedOn: $event })"
+					<app-date-box
+						boxId="emp_joined"
+						field="employee.joinedOn"
+						[record]="editing()?.id"
+						[required]="true"
+						[filled]="!editing()"
+						[saved]="editing()?.joinedOn"
+						[follows]="near().joinedOn.follows ?? []"
+						[precedes]="near().joinedOn.precedes ?? []"
+						[limits]="near().joinedOn"
+						[value]="f.joinedOn"
+						(valueChange)="patch({ joinedOn: $event })"
+						#joinedBox
 					/>
+					<!-- Date rules, Q19: words only; what the rules for adolescents ask isn't in the law data. -->
+					@if (adolescentUnder(); as years) {
+					<p
+						class="help-text text-warning mb-0"
+						id="emp_adolescent"
+					>
+						<i class="ri-error-warning-line"></i>
+						{{ 'payroll_adolescent_rules' | transloco: { years } }}
+					</p>
+					} @else if (ageUnknown()) {
+					<p
+						class="help-text mb-0"
+						id="emp_age_unknown"
+					>
+						{{ 'payroll_age_unknown' | transloco }}
+					</p>
+					}
 					<!-- Brief 26 OB-D2: a date set from memory, flagged for gratuity and service reports. -->
 					<div class="form-check mt-1">
 						<input
@@ -334,12 +358,15 @@
 					>
 						{{ 'payroll_left' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="emp_left"
-						type="date"
-						[ngModel]="f.leftOn ?? ''"
-						(ngModelChange)="patch({ leftOn: $event || null })"
+					<app-date-box
+						boxId="emp_left"
+						field="employee.leftOn"
+						[record]="editing()?.id"
+						[saved]="editing()?.leftOn"
+						[follows]="near().leftOn.follows ?? []"
+						[value]="f.leftOn ?? ''"
+						(valueChange)="patch({ leftOn: $event || null })"
+						#leftBox
 					/>
 				</div>
 				<div class="col-md-3">
@@ -625,7 +652,7 @@
 			</div>
 			<!-- Brief 26 OB1, OB2: leave on the day added, worked out by the State's leave rules and editable. -->
 			@if (openingRows().length) {
-			<h6 class="mt-4 mb-2">{{ 'payroll_opening_title' | transloco: { day: day(today) } }}</h6>
+			<h6 class="mt-4 mb-2">{{ 'payroll_opening_title' | transloco: { day: day(today()) } }}</h6>
 			<div class="table-responsive datatable-wrapper border-table">
 				<table class="all-package theme-table no-footer table">
 					<thead>
@@ -714,7 +741,7 @@
 						</tr>
 						<tr>
 							<td>
-								<b>{{ 'payroll_opening_balance_on' | transloco: { day: day(today) } }}</b>
+								<b>{{ 'payroll_opening_balance_on' | transloco: { day: day(today()) } }}</b>
 							</td>
 							@for (r of openingRows(); track r.key) {
 							<td [id]="'emp_open_balance_' + r.key">
@@ -952,12 +979,16 @@
 					>
 						{{ 'payroll_dob' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="emp_dob"
-						type="date"
-						[ngModel]="f.dateOfBirth"
-						(ngModelChange)="patch({ dateOfBirth: $event || null })"
+					<app-date-box
+						boxId="emp_dob"
+						field="employee.dateOfBirth"
+						[record]="editing()?.id"
+						[saved]="editing()?.dateOfBirth"
+						[precedes]="near().dateOfBirth.precedes ?? []"
+						[limits]="near().dateOfBirth"
+						[value]="f.dateOfBirth ?? ''"
+						(valueChange)="patch({ dateOfBirth: $event || null })"
+						#bornBox
 					/>
 				</div>
 				<div class="col-md-4">
@@ -967,12 +998,14 @@
 					>
 						{{ 'payroll_tax_chosen_on' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="emp_chosen_on"
-						type="date"
-						[ngModel]="declaration()?.chosenOn"
-						(ngModelChange)="setDeclaration({ chosenOn: $event || null })"
+					<app-date-box
+						boxId="emp_chosen_on"
+						field="employee.regimeChosenOn"
+						[record]="taxYear"
+						[saved]="savedChoice()"
+						[value]="declaration()?.chosenOn ?? ''"
+						(valueChange)="setDeclaration({ chosenOn: $event || null })"
+						#choiceBox
 					/>
 				</div>
 			</div>
@@ -1226,7 +1259,17 @@
 				type="button"
 				class="btn btn-theme"
 				id="emp_save"
-				[disabled]="busy() || f.name.trim().length < 2 || !f.locationId || !openingPayReady()"
+				[disabled]="
+					busy() ||
+					f.name.trim().length < 2 ||
+					!f.locationId ||
+					!f.joinedOn ||
+					!openingPayReady() ||
+					joinedBox.invalid() ||
+					leftBox.invalid() ||
+					bornBox.invalid() ||
+					choiceBox.invalid()
+				"
 				(click)="save()"
 			>
 				{{ 'save' | transloco }}

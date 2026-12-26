@@ -30,6 +30,7 @@ import { BusinessDateRecords } from '../src/date-rules/records-business';
 import { MoneyDateRecords } from '../src/date-rules/records-money';
 import { deliveredOnFacts, OrderDateRecords, orderedOnFacts, shippedOnFacts } from '../src/date-rules/records-orders';
 import { PayrollDateRecords } from '../src/date-rules/records-payroll';
+import { PeopleDateRecords } from '../src/date-rules/records-people';
 import { SaleEventDateRecords } from '../src/date-rules/records-sale-events';
 
 /** 10:25 in the morning of 8 May 2026 in India. */
@@ -153,6 +154,11 @@ function setup(
 		new PayrollDateRecords(
 			{ get: async (id) => (PEOPLE.find((one) => one.id === id) as Employee) ?? null },
 			{ list: async (id) => ADVANCES.filter((one) => one.employeeId === id) as PayrollAdvance[] },
+		),
+		new PeopleDateRecords(
+			{ get: async (id) => (PEOPLE.find((one) => one.id === id) as Employee) ?? null },
+			{ list: async (id) => ADVANCES.filter((one) => one.employeeId === id) as PayrollAdvance[] },
+			{ workingAges: async () => ({ youngest: [], adult: [], own: null }) },
 		),
 	);
 	const locate = vi.fn(async (id: string) => (id === ORDER.id ? ['loc_k'] : undefined));

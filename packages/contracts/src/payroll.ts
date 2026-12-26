@@ -195,6 +195,24 @@ export const PersonShift = z
 	.refine((s) => s.start !== s.end, { message: 'shift_ends_before_start' });
 export type PersonShift = z.infer<typeof PersonShift>;
 
+/** An age for work, in full years, on the joining days the law set it for. */
+export const WorkingAge = z.object({ from: IsoDate, to: IsoDate.nullable(), years: z.number().int() });
+export type WorkingAge = z.infer<typeof WorkingAge>;
+
+/**
+ * `GET /admin/payroll/employees/day-rules`: what the employee form judges a joining day and a birth date by. The ages
+ * come from the dated labour data; `own` is the company's youngest age (Settings › Date rules), never below the law's.
+ */
+export const EmployeeDayRules = z.object({
+	/** India's day, by the API's clock. */
+	today: IsoDate,
+	youngest: z.array(WorkingAge),
+	/** From the youngest age to this one a person is an adolescent, whose own rules apply. */
+	adult: z.array(WorkingAge),
+	own: z.number().int().nullable(),
+});
+export type EmployeeDayRules = z.infer<typeof EmployeeDayRules>;
+
 export const EmployeeWrite = z.object({
 	name: z.string().trim().min(2).max(120),
 	code: z.string().trim().max(20).default(''),

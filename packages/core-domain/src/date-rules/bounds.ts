@@ -48,9 +48,6 @@ export interface DateFacts {
 
 /** What the record itself says about one of its dates. */
 export interface DateRecordFacts extends DateNeighbours {
-	/** Limits of the area's own, each with its reason (the youngest age on the joining day). */
-	first?: readonly DateLimit[];
-	last?: readonly DateLimit[];
 	/** Days of the area's own that can't be chosen (a month whose payroll was run). */
 	shut?: readonly DateStretch[];
 	/** The part of the books it posts to, when the field alone doesn't say. */
@@ -202,7 +199,6 @@ export function dateBounds(field: DateField, facts: DateFacts, record: DateRecor
 		grain,
 		first: latest([
 			...near.first,
-			...(record.first ?? []),
 			...given([
 				...(field.claim && !record.forAnother
 					? [{ on: back(settings.claimBackDays), why: 'past_claim_limit' as const }]
@@ -213,11 +209,7 @@ export function dateBounds(field: DateField, facts: DateFacts, record: DateRecor
 				...(rule.floor ? [floors[rule.floor]()] : []),
 			]),
 		]),
-		last: earliest([
-			...near.last,
-			...(record.last ?? []),
-			...given(rule.ceiling ? [ceilings[rule.ceiling]()] : []),
-		]),
+		last: earliest([...near.last, ...given(rule.ceiling ? [ceilings[rule.ceiling]()] : [])]),
 		shut: joined([...refused, ...(record.shut ?? [])], field, (a, b) => a.why === b.why),
 		posts: joined(
 			posts,

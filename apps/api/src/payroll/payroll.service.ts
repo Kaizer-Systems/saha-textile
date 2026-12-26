@@ -124,6 +124,7 @@ import { commissionLedgers } from '../commission/commission-ledgers';
 import { CommissionPayrollService } from '../commission/commission-payroll.service';
 import { datePersonOf } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
+import { PersonDaysCheck } from '../date-rules/person-days';
 import { bonusPaidFacts, salaryPaidFacts } from '../date-rules/records-payroll';
 import {
 	ATTENDANCE_REPOSITORY,
@@ -435,6 +436,9 @@ export class PayrollService {
 		/** The date rules: the day money left. The app always wires it. */
 		@Inject(DateRulesService)
 		private readonly dates: Pick<DateRulesService, 'check'> | null = null,
+		/** The days a person joined, left and was born on, and what limits each. The app always wires it. */
+		@Inject(PersonDaysCheck)
+		private readonly personDays: Pick<PersonDaysCheck, 'check'> | null = null,
 	) {}
 
 	switchedOff(): Promise<Set<SwitchedScheme>> {
@@ -564,6 +568,7 @@ export class PayrollService {
 			updatedAt: now.toISOString(),
 			version: 0,
 		};
+		await this.personDays?.check(null, employee, datePersonOf(principal), now);
 		await this.keyed(() => this.employees.insert(employee));
 		await this.openingPay?.log(null, employee, principal, now);
 		await this.logLogin(null, employee, principal, now);
@@ -597,6 +602,7 @@ export class PayrollService {
 			bankAccount: keep(write.bankAccount, current.bankAccount),
 			updatedAt: now.toISOString(),
 		};
+		await this.personDays?.check(current, next, datePersonOf(principal), now);
 		const saved = await this.keyed(() =>
 			this.transactions.withTransaction(async (context) => {
 				// A run being approved on the old pay at this very moment: one of the two waits, then finds the other's.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { earlierUnfiledPeriod, markFiledProblem } from '../src/ledger/gst-filing-order';
+import { earlierUnfiledPeriod, gstPeriodProblem, markFiledProblem } from '../src/ledger/gst-filing-order';
 
 /** Audit 2 C-18: a GST return's periods are marked filed in order, from the month the books start. */
 
@@ -64,6 +64,43 @@ describe('marking GST returns filed in period order (C-18)', () => {
 		expect(earlierUnfiledPeriod({ ...base, month: '2027-01', filings: [] })).toBe('2026-12');
 		const late = (month: string) => (month >= '2027-02' ? monthly() : null);
 		expect(earlierUnfiledPeriod({ ...base, termsOn: late, month: '2027-01', filings: [] })).toBeNull();
+	});
+});
+
+describe('why nothing can be worked out for a period', () => {
+	const ask = (from: string, to = from, over: Partial<Parameters<typeof gstPeriodProblem>[0]> = {}) =>
+		gstPeriodProblem({
+			from,
+			to,
+			today: '2026-12-26',
+			terms: [{ from: '2027-04-01' }, { from: '2025-10-15' }],
+			booksStartMonth: null,
+			...over,
+		});
+
+	it('takes the running month, a quarter or a year already begun, and any time since the GSTIN’s own month', () => {
+		for (const [from, to] of [
+			['2026-12', '2026-12'],
+			['2026-10', '2026-12'],
+			['2026-04', '2027-03'],
+			// Registered on the 15th of October, inside that month and that year.
+			['2025-10', '2025-10'],
+			['2025-04', '2026-03'],
+		] as const)
+			expect(ask(from, to), from).toBeNull();
+		expect(ask('2020-01', '2020-01', { terms: [] })).toBeNull();
+	});
+
+	it('refuses one still to come, or one that ended before the GSTIN or the books', () => {
+		expect(ask('2027-01')).toBe('gst_period_not_begun:2027-01');
+		expect(ask('2027-04', '2028-03')).toBe('gst_period_not_begun:2027-04');
+		expect(ask('2025-09')).toBe('gst_period_before_registration:2025-10');
+		expect(ask('2024-04', '2025-03')).toBe('gst_period_before_registration:2025-10');
+		const books = { booksStartMonth: '2026-04' };
+		expect(ask('2025-04', '2026-03', books)).toBe('gst_period_before_books:2026-04');
+		expect(ask('2026-04', '2027-03', books)).toBeNull();
+		// India's 1 January.
+		expect(ask('2027-01', '2027-01', { today: '2027-01-01' })).toBeNull();
 	});
 });
 

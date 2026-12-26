@@ -72,6 +72,8 @@ const GST_PROBLEMS = new Set([
 	'gst_earlier_period_unfiled',
 	'gst_filing_quarter_month',
 	'gst_period_before_registration',
+	'gst_period_before_books',
+	'gst_period_not_begun',
 	'gst_period_not_over',
 	'gst_filed_in_future',
 	'gst_filed_before_period_end',

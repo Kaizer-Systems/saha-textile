@@ -318,6 +318,21 @@ const BOOKS_FIELDS = {
 	'gstRegistration.lutValidTill': { meaning: 'validity', grain: 'day' },
 	// A demand can be about a time before these books: they record it, and the old year stays as it was.
 	'govCorrection.month': { meaning: 'period', grain: 'month', floor: null },
+	// A whole year or quarter is over; a notice about part of a running one names its month, which the refusal says.
+	'govCorrection.year': {
+		meaning: 'period',
+		grain: 'year',
+		floor: null,
+		codes: { not_ended: 'gc_period_running' },
+	},
+	// The year a quarter lies in may still run: the quarter itself, by its last month, may not.
+	'govCorrection.quarterYear': { meaning: 'period', grain: 'year', floor: null, ceiling: 'now' },
+	'govCorrection.quarter': {
+		meaning: 'period',
+		grain: 'month',
+		floor: null,
+		codes: { not_ended: 'gc_period_running' },
+	},
 	'govCorrection.orderDate': {
 		meaning: 'theirdoc',
 		grain: 'day',

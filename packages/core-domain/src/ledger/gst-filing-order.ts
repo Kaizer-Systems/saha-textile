@@ -54,6 +54,34 @@ type TermsOn = Parameters<typeof earlierUnfiledPeriod>[0]['termsOn'];
 export const filingMonthOf = (returnType: string, month: string, scheme: 'monthly' | 'qrmp' | null): string =>
 	coveredMonths(returnType, month, scheme).at(-1) ?? month;
 
+/** The month a GSTIN is registered from, by its first terms (they stand in any order). */
+const registeredFrom = (terms: readonly { from: string }[]): string | undefined =>
+	terms.map(({ from }) => from.slice(0, 7)).sort()[0];
+
+/**
+ * Why nothing can be worked out or noted for a GSTIN's period, or null. Its figures can be looked at from the period's
+ * first month on, though it is marked filed only once it is over (`markFiledProblem`):
+ *
+ * - `gst_period_before_registration:<month>`: the GSTIN is registered from that month, later than the period;
+ * - `gst_period_before_books:<month>`: the books start in that month, later than the period;
+ * - `gst_period_not_begun:<month>`: the period's first month is still to come.
+ */
+export function gstPeriodProblem(input: {
+	/** The period's first and last month. */
+	from: string;
+	to: string;
+	today: string;
+	terms: readonly { from: string }[];
+	/** Null when a time before the books is as good: a return from the registration on. */
+	booksStartMonth: string | null;
+}): string | null {
+	const { from, to, today, booksStartMonth } = input;
+	const registered = registeredFrom(input.terms);
+	if (registered && to < registered) return `gst_period_before_registration:${registered}`;
+	if (booksStartMonth && to < booksStartMonth) return `gst_period_before_books:${booksStartMonth}`;
+	return from > today.slice(0, 7) ? `gst_period_not_begun:${from}` : null;
+}
+
 /**
  * Why a period can't be marked filed as asked, or null. A code with a month after a colon names the month it is about:
  *
@@ -77,7 +105,7 @@ export function markFiledProblem(input: {
 	filings: readonly FiledPeriod[];
 }): string | null {
 	const { returnType, month, today } = input;
-	const registered = input.terms.map((terms) => terms.from.slice(0, 7)).sort()[0];
+	const registered = registeredFrom(input.terms);
 	if (registered && month < registered) return `gst_period_before_registration:${registered}`;
 	const terms = input.termsOn(month);
 	const yearly = returnType === 'GSTR-4' || returnType === 'GSTR-9';

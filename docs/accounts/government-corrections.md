@@ -51,7 +51,9 @@ A correction holds:
 | Where it stands | open, correction filed, under appeal (with the day the appeal was filed and a note) or closed                     |
 
 A filed form fixes its tax (`gc_form_tax` otherwise), an order needs its date (`gc_order_needed`) and only an order can
-be appealed (`gc_appeal_needs_order`). The order is dated after the period it is about, the appeal on or after the order,
+be appealed (`gc_appeal_needs_order`). The year, the quarter or the month is over: a notice about part of a running year
+is entered with its month, or with a quarter that is over (`gc_period_running` says so). The order is dated after the
+period it is about, the appeal on or after the order,
 and neither after today. **Paid** is set by the payments, never by hand:
 it reads "Paid · DRC-03" once the demand is met.
 

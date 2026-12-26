@@ -34,9 +34,11 @@ import {
 import {
 	billCreditFiled,
 	cmp08FiledOutside,
+	coveredMonths,
 	creditNotAsFiled,
 	dueFromRules,
 	filingHeldBy,
+	gstPeriodProblem,
 	gstRatesOn,
 	financialYear,
 	HSN_RATE_SET,
@@ -419,6 +421,17 @@ export class GstReturnsService {
 	/** G4, G6 Prepare: the return worked out from the books now; a draft not yet approved is replaced. */
 	async prepare(write: GstReturnPrepare, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
 		const registration = await this.registration(write.gstRegistrationId);
+		// A draft can be worked out while its month or quarter still runs; one still to come has no figures.
+		const scheme = termsOn(registration, `${write.month}-01`)?.scheme ?? null;
+		const covered = coveredMonths(write.returnType, write.month, scheme);
+		const problem = gstPeriodProblem({
+			from: covered[0] ?? write.month,
+			to: covered.at(-1) ?? write.month,
+			today: istDay(now),
+			terms: registration.terms,
+			booksStartMonth: null,
+		});
+		if (problem) throw refuse(problem);
 		if (await this.filed(registration.id, write.returnType, write.month)) throw refuse('gst_return_filed');
 		const existing = await this.drafts.find(registration.id, write.returnType, write.month);
 		if (existing && !(await this.replaceable(existing))) throw refuse('gst_return_approved');

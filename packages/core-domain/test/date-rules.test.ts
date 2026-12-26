@@ -1012,12 +1012,14 @@ describe('fields, names and settings', () => {
 	it('what happened ends today and what is planned a year ahead; only what is listed here has no last day', () => {
 		const noLast: DateFieldId[] = [];
 		for (const id of Object.keys(DATE_FIELDS) as DateFieldId[]) {
-			const { meaning, ceiling = DATE_MEANING_RULES[meaning].ceiling } = dateFieldOf(id);
+			const { meaning, grain, ceiling = DATE_MEANING_RULES[meaning].ceiling } = dateFieldOf(id);
 			const last = dateBounds(DATE_FIELDS[id], facts()).last?.on.slice(0, 4);
 			// A plan ends with the horizon, and so do a joining, a leaving and a pay change, which may lie ahead; a year's
 			// holidays end with the next year.
 			const ahead = ceiling === 'horizon' || ceiling === 'next_year';
-			if (last) expect([id, last]).toEqual([id, ahead ? '2027' : '2026']);
+			// A financial year that must be over is the one before today's.
+			const yearOver = grain === 'year' && ceiling === 'over';
+			if (last) expect([id, last]).toEqual([id, ahead ? '2027' : yearOver ? '2025' : '2026']);
 			else noLast.push(id);
 		}
 		// Until when something holds, a day agreed with the other side, the books' own first day, a portal paper's own
@@ -1136,7 +1138,13 @@ describe('fields, names and settings', () => {
 		] as const)
 			expect(refusal(id, '2025-03-31'), id).toBeNull();
 		// The 2B of March 2025 lists a bill whose goods came in April.
-		for (const id of ['gstOpening.lastPeriod', 'gstr2b.month', 'govCorrection.month', 'stockReport.month'] as const)
+		for (const id of [
+			'gstOpening.lastPeriod',
+			'gstr2b.month',
+			'govCorrection.month',
+			'govCorrection.quarter',
+			'stockReport.month',
+		] as const)
 			expect(refusal(id, '2025-03'), id).toBeNull();
 		expect(refusal('assetDisposal.on', '2025-03-31')).toEqual(['before_books', 'asset_disposal_before_books']);
 	});
@@ -1165,6 +1173,18 @@ describe('fields, names and settings', () => {
 		// India's 1 April: on UTC's clock it is still 31 March.
 		expect(refusal(id, '2026-27', {}, { now: '2027-03-31T18:29:00.000Z' })?.[0]).toBe('not_ended');
 		expect(refusal(id, '2026-27', {}, { now: '2027-03-31T18:30:00.000Z' })).toBeNull();
+	});
+
+	it('the books: a demand is about a year or a quarter that is over; a quarter’s own year may still run', () => {
+		expect(refusal('govCorrection.year', '2025-26')).toBeNull();
+		expect(refusal('govCorrection.year', '2017-18')).toBeNull();
+		expect(refusal('govCorrection.year', '2026-27')).toEqual(['not_ended', 'gc_period_running']);
+		expect(refusal('govCorrection.year', '2026-99')?.[0]).toBe('not_a_day');
+		expect(refusal('govCorrection.quarterYear', '2026-27')).toBeNull();
+		expect(refusal('govCorrection.quarterYear', '2027-28')).toEqual(['after_today', 'date_after_today']);
+		// By its last month: January to March are over in May, April to June are not.
+		expect(refusal('govCorrection.quarter', '2026-03')).toBeNull();
+		expect(refusal('govCorrection.quarter', '2026-06')).toEqual(['not_ended', 'gc_period_running']);
 	});
 
 	it('the books: a policy starts from today on, an order comes from today on, and a balance is looked at from the eve', () => {

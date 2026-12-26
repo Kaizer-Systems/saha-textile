@@ -17,7 +17,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { ExportMenu, captured, type CsvWriter, type ExportSource } from '@shared/ui/export-menu/export-menu';
 
-import { gstProblem } from './gst-returns-page';
+import { gstProblemWords } from './gst-returns-page';
 
 import type { GstAnnual, GstAnnualRow, GstMonthCheck, GstYears } from '@saha-textile/contracts';
 
@@ -128,7 +128,7 @@ export class Gstr9Page {
 			this.notifier.showSuccess(this.transloco.translate('gstr9_note_saved'));
 			this.noteModal?.close();
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(gstProblem(error)));
+			this.notifier.showError(gstProblemWords(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

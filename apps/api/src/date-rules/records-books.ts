@@ -391,6 +391,9 @@ export class BooksDateRecords {
 			},
 			// The period, the order and the appeal stand in the same form, or on the page it opens from.
 			'govCorrection.month': plain('accounts.post'),
+			'govCorrection.year': plain('accounts.post'),
+			'govCorrection.quarterYear': plain('accounts.post'),
+			'govCorrection.quarter': plain('accounts.post'),
 			'govCorrection.orderDate': plain('accounts.post'),
 			'govCorrection.appealOn': plain('accounts.post'),
 			'govCorrection.paidOn': plain('accounts.post'),

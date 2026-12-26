@@ -206,6 +206,8 @@ describe('the distribute route and the new refusals', () => {
 			['gst_return_quarter_end_only', 'gst_problem_return_quarter_end_only'],
 			['gst_return_not_for_this_gstin', 'gst_problem_return_not_for_this_gstin'],
 			['gst_period_before_registration:2026-04', 'gst_problem_period_before_registration'],
+			['gst_period_before_books:2026-04', 'gst_problem_period_before_books'],
+			['gst_period_not_begun:2031-05', 'gst_problem_period_not_begun'],
 			['gstr6a_needed', 'gst_problem_gstr6a_needed'],
 			['gstr6a_other_gstin', 'gst_problem_gstr6a_other_gstin'],
 			['gstr6a_other_month', 'gst_problem_gstr6a_other_month'],

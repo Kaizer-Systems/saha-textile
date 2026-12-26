@@ -329,6 +329,9 @@ and claims nothing: the tax is paid in 3.1(d) and claimed in 4(A)(3) through its
 every document [that books input tax](#what-books-input-tax), an expense bill's credit notes taken off, and reverse
 charge, each at the GSTIN's locations.
 
+A note on a table (`POST /admin/accounts/gst/annual/notes`) is saved for a year that has begun and that the GSTIN and the
+books both know: `gst_period_not_begun`, `gst_period_before_registration` and `gst_period_before_books` refuse the rest.
+
 ## The first GSTR-3B
 
 A GSTIN whose GSTR-3Bs were filed outside the app until some month has a balance in its electronic credit ledger that only
@@ -420,8 +423,11 @@ in the same transaction, so its credit leaves the input ledgers once.
 
 A GSTIN's GSTR-1, GSTR-3B, CMP-08 and GSTR-6 are approved in period order: a period is refused
 (`gst_earlier_period_unapproved:<month>`) while an earlier period of the same return is neither approved nor marked
-filed, counted from the month the books start; drafts can always be prepared and checked. Mark filed follows the same
-order (`gst_earlier_period_unfiled:<month>`).
+filed, counted from the month the books start. Mark filed follows the same order
+(`gst_earlier_period_unfiled:<month>`). A draft waits for no earlier period: it can be prepared and checked from its own
+period's first month on, a quarterly one while its quarter runs. One for a month or a quarter still to come is refused
+(`gst_period_not_begun:<month>`), and so is one that ended before the GSTIN was registered
+(`gst_period_before_registration:<month>`).
 
 A return is approved and marked filed only once its period is over (`gst_period_not_over:<month>`): an approved return
 keeps its figures, so one approved while its month runs would miss the rest of it. A filing marked by mistake is taken

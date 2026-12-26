@@ -1,7 +1,8 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 
 import type {
 	CashChoices,
@@ -34,6 +35,9 @@ import type {
 	TodaysSheet,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
+
+/** The page says why it was refused in its own place (it may offer another day first), so no general message is shown. */
+const QUIET = { context: new HttpContext().set(QUIET_ERRORS, true) };
 
 export const CASH_KEYS = {
 	all: ['cash'] as const,
@@ -100,7 +104,7 @@ export class CashGateway {
 	}
 
 	settle(id: string, write: CashSettleWrite): Observable<CashSheetView> {
-		return this.http.post<CashSheetView>(this.api(`sheets/${this.id(id)}/settle`), write);
+		return this.http.post<CashSheetView>(this.api(`sheets/${this.id(id)}/settle`), write, QUIET);
 	}
 
 	/** `of`: the head and the bill's date a GST bill is asked about. */

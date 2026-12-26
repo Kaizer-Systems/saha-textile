@@ -4,7 +4,7 @@ import { inject, Injectable } from '@angular/core';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { PAGE_EXPLAINS_ERRORS } from '@core/shipping/shipping.gateway';
 
-import type { DateBoundsQuery, DateBoundsView } from '@saha-textile/contracts';
+import type { DateBoundsQuery, DateBoundsView, DateRulesView, DateRulesWrite } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
 
 /** The date rules (Part 9): which days a date may hold now, asked when its calendar opens. */
@@ -19,5 +19,18 @@ export class DateRulesGateway {
 			...PAGE_EXPLAINS_ERRORS,
 			params,
 		});
+	}
+
+	/** Settings › Date rules: the company's own numbers, and what the law and the books fix. */
+	settings(): Observable<DateRulesView> {
+		return this.http.get<DateRulesView>(`${runtimeConfig.apiUrl}/admin/settings/date-rules`);
+	}
+
+	saveSettings(body: DateRulesWrite): Observable<DateRulesView> {
+		return this.http.put<DateRulesView>(
+			`${runtimeConfig.apiUrl}/admin/settings/date-rules`,
+			body,
+			PAGE_EXPLAINS_ERRORS,
+		);
 	}
 }

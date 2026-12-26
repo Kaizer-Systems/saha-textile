@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest';
 
 import { DateRulesGateway } from './date-rules.gateway';
 
+import type { DateRulesWrite } from '@saha-textile/contracts';
+
 describe('the read of a date’s limits', () => {
 	it('asks for the field and its record, leaving out what there is none of', () => {
 		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
@@ -15,6 +17,22 @@ describe('the read of a date’s limits', () => {
 			.subscribe();
 		const { request } = http.expectOne((sent) => sent.url.endsWith('/admin/date-rules/bounds'));
 		expect(request.params.toString()).toBe('field=order.deliveredOn&record=ord_1');
+		http.verify();
+	});
+});
+
+describe('the settings of the date rules', () => {
+	it('are read and saved at the page’s own address', () => {
+		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		const http = TestBed.inject(HttpTestingController);
+		const gateway = TestBed.inject(DateRulesGateway);
+		gateway.settings().subscribe();
+		gateway.saveSettings({ revision: 3 } as DateRulesWrite).subscribe();
+		const asked = http.match((sent) => sent.url.endsWith('/admin/settings/date-rules'));
+		expect(asked.map(({ request }) => [request.method, request.body])).toEqual([
+			['GET', null],
+			['PUT', { revision: 3 }],
+		]);
 		http.verify();
 	});
 });

@@ -15,6 +15,7 @@ import {
 	type AdminUserRepository,
 	type AuditLogRepository,
 	type CompanyRepository,
+	countWindowFrom,
 	type DateRulesRepository,
 	eInvoiceDuty,
 	entryInForce,
@@ -160,10 +161,16 @@ export class DateRulesSettingsService {
 
 	private law(entries: TaxRuleEntry[], today: string, yearEnd: string): DateRulesView['law'] {
 		const years = (key: string) => entryInForce(entries, key, today)?.count?.value ?? null;
+		const counted = (key: string) => entryTestedOn(entries, key, { date: 'year_end', day: yearEnd });
+		const window = countWindowFrom(counted('count_window') ?? {});
 		return {
 			youngestAge: years('youngest_working_age'),
 			adultAge: years('adolescent_age_upto'),
-			countRollDays: entryTestedOn(entries, 'count_roll_days', { date: 'year_end', day: yearEnd })?.days ?? null,
+			countRollDays: counted('count_roll_days')?.days ?? null,
+			countWindow: window && {
+				from: `${yearEnd.slice(0, 8)}${String(window.fromDayOfLastMonth).padStart(2, '0')}`,
+				to: addDays(yearEnd, window.daysAfterYearEnd),
+			},
 		};
 	}
 

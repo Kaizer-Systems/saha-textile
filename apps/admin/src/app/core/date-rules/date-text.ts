@@ -29,6 +29,9 @@ export const timeText = (moment: string): string =>
 export const monthText = (value: string): string =>
 	grainOf(value) === 'year' ? value : part(`${dayOf(value).slice(0, 7)}-01`, { month: 'long', year: 'numeric' });
 
+/** "31 March": a day of every year. */
+export const dayMonthText = (day: string): string => part(day, { day: 'numeric', month: 'long' });
+
 /** "Mon, 4 May 2026"; without its year, "Mon, 4 May". */
 export function weekdayText(day: string, year = true): string {
 	const date = shortDate(day);

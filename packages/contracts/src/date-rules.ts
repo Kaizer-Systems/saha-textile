@@ -255,6 +255,8 @@ export const DateRulesView = z.object({
 		youngestAge: z.number().int().nullable(),
 		adultAge: z.number().int().nullable(),
 		countRollDays: z.number().int().nullable(),
+		/** The days round the year's end on which a full count needs no working back or forward. */
+		countWindow: z.object({ from: IsoDate, to: IsoDate }).nullable(),
 	}),
 	/** The last day of the financial year a count is worked back or forward to. */
 	yearEnd: IsoDate,

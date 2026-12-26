@@ -78,6 +78,10 @@ export default [
 		loadComponent: () => import('./purchases/purchase-settings').then((m) => m.PurchaseSettings),
 	},
 	{
+		path: 'date-rules',
+		loadComponent: () => import('./date-rules/date-rules-settings').then((m) => m.DateRulesSettingsPage),
+	},
+	{
 		path: 'shop-details',
 		loadComponent: () => import('./shop-details/shop-details').then((m) => m.ShopDetailsSettings),
 	},

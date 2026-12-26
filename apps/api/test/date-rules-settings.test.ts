@@ -72,7 +72,12 @@ describe('Settings › Date rules: what is shown', () => {
 		});
 		expect([view.countRollDays, view.law, view.yearEnd, view.updatedByName]).toEqual([
 			null,
-			{ youngestAge: 14, adultAge: 18, countRollDays: 30 },
+			{
+				youngestAge: 14,
+				adultAge: 18,
+				countRollDays: 30,
+				countWindow: { from: '2027-03-01', to: '2027-04-15' },
+			},
 			'2027-03-31',
 			null,
 		]);
@@ -108,7 +113,12 @@ describe('Settings › Date rules: what is shown', () => {
 
 	it('shows no law where no entry is in force', async () => {
 		const view = await setup({ law: {} }).service.view(NOW);
-		expect(view.law).toEqual({ youngestAge: null, adultAge: null, countRollDays: null });
+		expect(view.law).toEqual({
+			youngestAge: null,
+			adultAge: null,
+			countRollDays: null,
+			countWindow: null,
+		});
 		expect(view.rows.filter(({ inForceOn, source }) => inForceOn || source)).toEqual([]);
 		// The months are in force but no year's return can be dated: they are said without a first day.
 		const { service } = setup({ law: { 'RS-GST': GST_LAW.entries } });

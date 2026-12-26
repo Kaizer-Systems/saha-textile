@@ -327,6 +327,21 @@ describe('the read a calendar makes when it opens', () => {
 		who = person('order.ship', 'event.edit', 'order.create'),
 	) => setup().service.bounds(query, who, reach, NOW);
 
+	it('gives the day a customer asked to wait for from today to the furthest plan, for any order there is', async () => {
+		const asked = { field: 'order.shipOnOrAfter', record: ORDER.id } as const;
+		const seller = person('order.edit');
+		expect(await ask(asked, everywhere, seller)).toMatchObject({
+			meaning: 'plan',
+			grain: 'day',
+			first: { on: '2026-05-08', why: 'before_now' },
+			last: { on: '2027-05-08', why: 'beyond_horizon' },
+			shut: [],
+			posts: [],
+		});
+		await expect(ask({ ...asked, record: 'ord_9' }, everywhere, seller)).rejects.toBeInstanceOf(NotFoundException);
+		await expect(ask({ field: asked.field }, everywhere, seller)).rejects.toBeInstanceOf(NotFoundException);
+	});
+
 	it('gives a parcel’s days from the order’s day to today', async () => {
 		expect(await ask({ field: 'order.shippedOn', record: ORDER.id })).toEqual({
 			field: 'order.shippedOn',

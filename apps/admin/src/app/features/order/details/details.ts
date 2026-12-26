@@ -1,5 +1,14 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, type ElementRef, afterRenderEffect, computed, inject, signal, viewChild } from '@angular/core';
+import {
+	Component,
+	type ElementRef,
+	afterRenderEffect,
+	computed,
+	inject,
+	linkedSignal,
+	signal,
+	viewChild,
+} from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
@@ -31,6 +40,7 @@ import { askConfirmComment, askReason } from '@features/purchasing/shared/popups
 import { ActsAtDirective, RecordAtDirective } from '@shared/directives/acts-at.directive';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { EWayBillActionsView } from '@shared/ui/ewb-actions/ewb-actions';
 import { orderLocations } from '@shared/util/location-reach';
 
@@ -121,6 +131,7 @@ function firstName(name: string): string {
 		WholeNumbersPipe,
 		ActsAtDirective,
 		RecordAtDirective,
+		DateBox,
 		EWayBillActionsView,
 		HasPermissionDirective,
 		NgTemplateOutlet,
@@ -232,6 +243,17 @@ export class Details {
 	 */
 	readonly places = computed(() => orderLocations(this.order()));
 	readonly busy = signal<string | null>(null);
+
+	/** Who may change the order may say when it is to go. */
+	readonly mayPlan = computed(() => this.auth.permissions().includes('order.edit'));
+	/** Ship on or after as its box holds it: the order's own, until a pick is saved. */
+	readonly shipDay = linkedSignal(() => this.order()?.shipOnOrAfter ?? '');
+	/** Who asked for the wait and when, while the day is still to come. */
+	readonly shipAfterNote = computed(() => {
+		if (!this.detail()?.shipAfter?.ahead) return null;
+		const set = this.history().find(({ kind }) => kind === 'shipOnOrAfter');
+		return set ? { name: this.historyLine(set).by, date: this.day(set.at) } : null;
+	});
 
 	readonly steps = STEPS;
 	readonly stepAt = computed(() => {
@@ -1183,6 +1205,21 @@ export class Details {
 		});
 		if (done) await this.refresh('ord_status_saved');
 		else await this.queryClient.invalidateQueries({ queryKey: [...ORDERS_KEY] });
+	}
+
+	/** Ship on or after, saved as it is picked or cleared; one that is refused goes back to the day the order has. */
+	async shipOnOrAfter(order: Order, day: string): Promise<void> {
+		await this.run('shipAfter', async () => {
+			try {
+				await firstValueFrom(
+					this.gateway.setShipOnOrAfter(order.id, { day: day || null, revision: order.revision }),
+				);
+			} catch (error) {
+				this.shipDay.set(order.shipOnOrAfter ?? '');
+				throw error;
+			}
+			await this.refresh(day ? 'ord_ship_after_saved' : 'ord_ship_after_cleared');
+		});
 	}
 
 	async addComment(): Promise<void> {

@@ -145,6 +145,7 @@ function render(options: { lang?: string; popups?: unknown[]; permissions?: stri
 		comment: vi.fn(() => of({})),
 		checkRequest: vi.fn(() => of({ recorded: false })),
 		packTick: vi.fn(() => of({})),
+		setShipOnOrAfter: vi.fn(() => of({})),
 		packingSlip: vi.fn(() => of(new Blob(['%PDF']))),
 		receiptPdf: vi.fn(() => of(new Blob(['%PDF']))),
 		disputeReceiptPdf: vi.fn(() => of(new Blob(['%PDF']))),
@@ -1246,6 +1247,51 @@ describe('the order page: actions', () => {
 			'ord_invoice_address_saved',
 			'ord_comment_saved',
 		]);
+	});
+
+	it('ship on or after: saved as it is picked or cleared, and back to the order’s own day when refused', async () => {
+		const set = { kind: 'shipOnOrAfter', at: '2026-05-08T05:00:00.000Z', by: 'adm_1', to: '2026-05-12' };
+		const planned = detail(
+			{ shipOnOrAfter: '2026-05-12', history: [set, { kind: 'comment', at: '2026-05-08T05:01:00.000Z' }] },
+			{ shipAfter: { day: '2026-05-12', ahead: true }, staff: { adm_1: 'Moulik Patra' } },
+		);
+		const { page, gateway, notifier } = render({ permissions: ['order.edit'] });
+		expect([page.shipDay(), page.shipAfterNote(), page.mayPlan()]).toEqual(['', null, true]);
+		data.set(planned);
+		expect([page.shipDay(), page.shipAfterNote()]).toEqual(['2026-05-12', { name: 'Moulik', date: '8 May 2026' }]);
+		await page.shipOnOrAfter(planned.order, '2026-05-20');
+		await page.shipOnOrAfter(planned.order, '');
+		expect(gateway.setShipOnOrAfter.mock.calls).toEqual([
+			['ord_1', { day: '2026-05-20', revision: 4 }],
+			['ord_1', { day: null, revision: 4 }],
+		]);
+		expect(notifier.showSuccess.mock.calls).toEqual([['ord_ship_after_saved'], ['ord_ship_after_cleared']]);
+		// Refused: the box goes back to the day the order has, whether it has one or not.
+		gateway.setShipOnOrAfter.mockReturnValue(throwError(() => new Error('refused')));
+		for (const [order, day] of [
+			[planned.order, '2026-05-12'],
+			[detail().order, ''],
+		] as const) {
+			page.shipDay.set('2026-05-20');
+			await page.shipOnOrAfter(order, '2026-05-20');
+			expect([page.shipDay(), page.busy()]).toEqual([day, null]);
+		}
+		expect(notifier.showError).toHaveBeenCalledTimes(2);
+		// The day has come, or the row that says who set it isn't there: no note.
+		data.set(detail({ history: [set] }, { shipAfter: { day: '2026-05-12', ahead: false } }));
+		expect(page.shipAfterNote()).toBeNull();
+		data.set(detail({}, { shipAfter: { day: '2026-05-12', ahead: true } }));
+		expect(page.shipAfterNote()).toBeNull();
+		expect(render().page.mayPlan()).toBe(false);
+	});
+
+	it('the history says the day to ship on or after, and that it was cleared', () => {
+		data.set(detail());
+		const { page } = render();
+		const line = (to: string | null) =>
+			page.historyLine({ kind: 'shipOnOrAfter', at: '2026-05-08T05:00:00.000Z', to } as never);
+		expect(line('2026-05-12')).toMatchObject({ lead: 'ord_ship_after', text: '12 May 2026' });
+		expect(line(null)).toMatchObject({ lead: 'ord_ship_after', text: 'ord_hist_ship_after_cleared' });
 	});
 
 	it('opens the rupee order "Switch to ₹" made, whether or not its payment request was sent', async () => {

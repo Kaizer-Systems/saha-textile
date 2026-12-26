@@ -117,7 +117,12 @@ export const DateEvent = z.enum([
 export type DateEvent = z.infer<typeof DateEvent>;
 
 /** The date fields of an area, one list each. Core gives every one a rule, the API a reader, the admin its words. */
-export const ORDER_DATE_FIELDS = ['order.orderedOn', 'order.shippedOn', 'order.deliveredOn'] as const;
+export const ORDER_DATE_FIELDS = [
+	'order.orderedOn',
+	'order.shipOnOrAfter',
+	'order.shippedOn',
+	'order.deliveredOn',
+] as const;
 export const SALE_EVENT_DATE_FIELDS = ['saleEvent.startsAt', 'saleEvent.endsAt'] as const;
 /** Money of an order or a customer: when it came in, went back, or was fought over. */
 export const MONEY_DATE_FIELDS = [

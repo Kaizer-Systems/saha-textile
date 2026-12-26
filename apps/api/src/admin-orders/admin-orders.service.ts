@@ -35,6 +35,7 @@ import {
 	type RaiseEDocumentResult,
 	type Shipment,
 	type ParcelPiece,
+	type ShipOnOrAfterWrite,
 	type ShippedWrite,
 	type StatusChangeWrite,
 	type StockOutNote,
@@ -236,6 +237,9 @@ export interface MachineFacts {
 
 /** Statuses in which every piece of an order is still with us (A-46: what a payment dispute can hold back). */
 const STILL_HERE: readonly Order['status'][] = ['open', 'awaiting_payment', 'placed', 'processing', 'packed'];
+/** A piece of the order is still here to be sent: all of them, or those no parcel holds yet. */
+const stillToSend = (order: Order, parcels: Pick<ParcelProgress, 'canAddParcel'>): boolean =>
+	STILL_HERE.includes(order.status) || parcels.canAddParcel;
 
 /** The status machine's view of an order. */
 export function machineOrder(
@@ -1012,7 +1016,8 @@ export class AdminOrdersService implements OnModuleInit {
 			// Picture 5: each line's rows (a line with pieces left out is two), from the one rule the buyer's page reads too.
 			lineTrail: lineTrail(order, facts.invoiced ?? new Map()),
 			...(facts.taxInvoicesOn === false ? { taxInvoicesOff: true } : {}),
-			...(held && (STILL_HERE.includes(order.status) || parcels.canAddParcel) ? { disputeHold: held } : {}),
+			...(held && stillToSend(order, parcels) ? { disputeHold: held } : {}),
+			...(stillToSend(order, parcels) ? { shipAfter: shipAfterOf(order, now) } : {}),
 			...(moneyUsed.length
 				? {
 						replacedBy: replacedByOrders(order).map((other) =>
@@ -1647,6 +1652,35 @@ export class AdminOrdersService implements OnModuleInit {
 		};
 		await refuseStale(
 			() => this.orders.update(next, revision, undefined, metaOf(next)),
+			'Someone else changed this order first',
+		);
+		return this.detail(id, now);
+	}
+
+	/**
+	 * Ship on or after (date rules, QD): the day the customer asked to wait for, from today to the company's furthest plan;
+	 * null clears it, whatever the day. It holds nothing back: checking, packing and shipping before it only warn.
+	 */
+	async setShipOnOrAfter(id: string, input: ShipOnOrAfterWrite, actor: Actor, now = new Date()) {
+		const order = await this.get(id);
+		const saved = order.shipOnOrAfter ?? null;
+		if (!stillToSend(order, parcelProgressOf(order, await this.shipments.listByOrder(id)))) {
+			throw new ConflictException(
+				codedRefusal('nothing_to_ship', 'Everything on this order has left, or it was cancelled', 'day'),
+			);
+		}
+		if (input.day)
+			await this.dates?.check('order.shipOnOrAfter', input.day, {
+				person: actor.dates ?? null,
+				record: {},
+				saved,
+				now,
+				path: 'day',
+			});
+		const entry = historyEntry(actor, now.toISOString(), 'shipOnOrAfter', { from: saved, to: input.day });
+		const next: Order = { ...order, shipOnOrAfter: input.day, history: [...order.history, entry] };
+		await refuseStale(
+			() => this.orders.update(next, input.revision, undefined, metaOf(next)),
 			'Someone else changed this order first',
 		);
 		return this.detail(id, now);
@@ -3027,6 +3061,12 @@ const round2 = (value: number): number => roundMoney(value);
 /** The coupon shares the order's lines carry, in rupees. */
 function lineCoupons(lines: readonly OrderLine[]): number {
 	return round2(lines.reduce((sum, line) => sum + line.couponINR, 0));
+}
+
+/** The day the customer asked to wait for, and whether it is still to come in India. */
+function shipAfterOf(order: Pick<Order, 'shipOnOrAfter'>, now: Date): NonNullable<AdminOrderDetail['shipAfter']> {
+	const day = order.shipOnOrAfter ?? null;
+	return { day, ahead: day !== null && day > istDay(now) };
 }
 
 export function historyEntry(

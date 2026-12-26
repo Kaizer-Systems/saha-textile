@@ -106,6 +106,8 @@ When an order is saved, [order routing](../admin/order-routing.md) gives it one 
 
 The order page shows one stock-out note for each place a paid order goes from. A note is made the first time someone who works at one of the order's places opens the page while the order is Placed or Processing. A person who can only look reads the notes as they stand and makes nothing. An order that is Not assigned has no note until it is given a place. A counter sale has no note.
 
+While the day the customer asked to wait for is still ahead, the note says so before anything is checked, because its check makes the tax invoice; it can be checked all the same ([Ship on or after](../admin/orders-list-and-order-page.md#ship-on-or-after)).
+
 ### What a note lists
 
 Every physical line that goes from the note's place and is not decided: products, a set's pieces, free items and extras. A set's own line is not a piece.

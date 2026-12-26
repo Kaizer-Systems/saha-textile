@@ -66,10 +66,12 @@ export interface DateField extends Partial<DateMeaningRule> {
  * Orders. The day an order was taken posts nothing: its money and its invoice have days of their own. So only the books'
  * start, today and a closed year limit it (the answer to "the order's own day", 26 Dec 2026), never a locked month or a
  * filed return. A parcel's own days are what happened: dispatch makes no invoice and moves no books, so no month lock
- * touches them, and nobody's rights shorten them, since no accountant could enter them instead.
+ * touches them, and nobody's rights shorten them, since no accountant could enter them instead. The day a customer asked
+ * to wait for is a plan.
  */
 const ORDER_FIELDS = {
 	'order.orderedOn': { meaning: 'event', grain: 'day', roleLimit: false, shut: 'closed_year' },
+	'order.shipOnOrAfter': { meaning: 'plan', grain: 'day' },
 	'order.shippedOn': {
 		meaning: 'event',
 		grain: 'day',

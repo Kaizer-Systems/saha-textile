@@ -108,6 +108,11 @@
 			</ng-template>
 		</select2>
 	</div>
+	} @if (to() === 'packed') {
+	<app-order-ship-early
+		[detail]="d"
+		step="pack"
+	/>
 	} } @if (mode() === 'updateParcel' && parcelOptions().length) {
 	<!-- OD11 A4: the parcel's own next steps, as the theme dropdown; left empty, its status stays as it is. -->
 	<label
@@ -192,6 +197,12 @@
 			</div>
 		</div>
 	</div>
+	@if (shipping()) {
+	<app-order-ship-early
+		[detail]="d"
+		step="ship"
+	/>
+	}
 	<div class="row g-3 mb-3">
 		<div class="col-md-6">
 			<label

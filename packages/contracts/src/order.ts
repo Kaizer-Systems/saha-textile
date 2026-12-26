@@ -402,6 +402,8 @@ export const OrderHistoryEntry = z.object({
 		'moneyLeft',
 		/** A counter bill's salesman was changed (from → to names), with the reason (Salesman and commission brief). */
 		'salesman',
+		/** Date rules: the day to ship on or after was set, changed (from → to days) or cleared (no `to`). */
+		'shipOnOrAfter',
 	]),
 	from: z.string().nullable().default(null),
 	to: z.string().nullable().default(null),
@@ -686,6 +688,17 @@ export const Order = z.object({
 		.string()
 		.regex(/^\d{4}-\d{2}-\d{2}$/)
 		.refine(isCalendarDate, 'must be a calendar date')
+		.optional(),
+	/**
+	 * Date rules (Part 9, QD): the customer asked to have the pieces no sooner than this day in India. A plan: checking,
+	 * packing or shipping before it warns and refuses nothing. Null or left out: any day. Who set it, and when, is in the
+	 * history. Not `holdUntil`, the checkout's own hold of the stock.
+	 */
+	shipOnOrAfter: z
+		.string()
+		.regex(/^\d{4}-\d{2}-\d{2}$/)
+		.refine(isCalendarDate, 'must be a calendar date')
+		.nullable()
 		.optional(),
 	createdAt: IsoDateTime.optional(),
 	updatedAt: IsoDateTime.optional(),

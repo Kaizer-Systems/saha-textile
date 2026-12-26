@@ -19,7 +19,10 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { askConfirm } from '@features/purchasing/shared/popups';
 
+import { OrderShipEarly } from './order-ship-early';
+
 import type {
+	AdminOrderDetail,
 	StockOutCloseWrite,
 	StockOutNote,
 	StockOutNoteView,
@@ -102,7 +105,15 @@ const waitsForNote = (mark: PieceMark): boolean =>
  */
 @Component({
 	selector: 'app-order-stock-out-notes',
-	imports: [TranslocoModule, RupeesPipe, StockQuantityPipe, NgTemplateOutlet, AdminDatePipe, RouterLink],
+	imports: [
+		TranslocoModule,
+		RupeesPipe,
+		StockQuantityPipe,
+		NgTemplateOutlet,
+		AdminDatePipe,
+		RouterLink,
+		OrderShipEarly,
+	],
 	templateUrl: './order-stock-out-notes.html',
 })
 export class OrderStockOutNotes {
@@ -114,6 +125,8 @@ export class OrderStockOutNotes {
 	private readonly auth = inject(AuthStore);
 
 	readonly orderId = input.required<string>();
+	/** The order as the page read it, for the day its customer asked to wait for. */
+	readonly order = input<AdminOrderDetail | null>(null);
 	/** The order is being packed, so a note is expected: the card says so while it is read (OA-21). */
 	readonly expected = input(false);
 	/**

@@ -3,8 +3,8 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { AdminApi, ensureShopTakesUpi, type Json, UPI_METHOD } from './business-setup';
 import { withDatabase } from './database';
 import { calendar, dayCell, dayInWords, indianDay, openCalendar, pickDay, tamper } from './date-box';
-import { placeOrder } from './order-steps';
-import { ADMIN, ADMIN_STATE, API_URL, typeInPicker } from './support';
+import { checkoutByUpi, placeOrder } from './order-steps';
+import { ADMIN, ADMIN_STATE, API_URL } from './support';
 
 /**
  * The day money came in (date rules, Q7), on the three forms that take it: Record payment, Create order and a receipt
@@ -69,21 +69,7 @@ const FORMS: MoneyForm[] = [
 		what: 'Create order',
 		path: /^\/admin\/orders$/,
 		open: async (page) => {
-			await page.goto(`${ADMIN}/order/create`);
-			await page.waitForLoadState('networkidle');
-			const buyer = await withDatabase((db) =>
-				db.collection('customers').findOne({ _id: BUYER.customerId as never }),
-			);
-			await page.locator('app-order-buyer-card .select2-selection').click();
-			await typeInPicker(page, String(buyer?.['email']));
-			await page.locator('.select2-results__option', { hasText: String(buyer?.['email']) }).click();
-			await page.locator('app-order-product-card button.add-button:not([disabled])').first().click();
-			await expect(page.locator('.cart-listing li')).toHaveCount(1);
-			await page.locator('a.payment-btn', { hasText: /checkout/i }).click();
-			await page.locator(`#pay_${UPI_METHOD}`).check();
-			await expect(page.locator('#pay_amount_ck')).not.toHaveValue('');
-			await page.locator('#pay_ref_ck').fill(REFERENCE);
-			return { save: page.locator('button.payment-btn') };
+			return { save: await checkoutByUpi(page, BUYER.customerId, REFERENCE) };
 		},
 		day: '#pay_on_ck',
 		holder: (body) => (body['payment'] as { payment: { receivedOn: string } }).payment,

@@ -89,7 +89,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1378 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1379 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -919,6 +919,7 @@ invoices and order documents.
 | `POST` | `/admin/orders/:id/parcels`                             | `order.ship`                                     | Send another parcel with pieces still at the shop                                                             |
 | `POST` | `/admin/orders/:id/parcels/:shipmentId/status`          | `order.ship`                                     | Mark one parcel out for delivery or delivered                                                                 |
 | `POST` | `/admin/orders/:id/comments`                            | `order.edit`                                     | Add a staff comment to the order history                                                                      |
+| `PUT`  | `/admin/orders/:id/ship-on-or-after`                    | `order.edit`                                     | Set or clear the day the customer asked to have the order shipped on or after                                 |
 | `PUT`  | `/admin/orders/:id/pack-ticks`                          | `order.check`                                    | Tick or untick one piece on the Pack list                                                                     |
 | `PUT`  | `/admin/orders/:id/invoice-address`                     | `order.address`                                  | Add the staff-only Indian invoice address                                                                     |
 | `GET`  | `/admin/orders/:id/payments/prefill`                    | `order.payment`                                  | The amount the Record payment popup opens with (amount due now)                                               |

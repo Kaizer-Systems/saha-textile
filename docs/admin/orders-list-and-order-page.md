@@ -4,7 +4,7 @@ description: Orders › All orders with its tiles, filters and search, and the o
 status: implemented
 audience: [backend, frontend, operator]
 last_verified: '2026-12-26'
-search_keywords: orders list all orders needs attention awaiting payment to pack part shipped part delivered order page update status record payment request online payment payment link pay page check payment status cancel request invoice address history summary held money left over buyer card comment order.index order.payment order.send
+search_keywords: orders list all orders needs attention awaiting payment to pack part shipped part delivered order page update status record payment request online payment payment link pay page check payment status cancel request invoice address history summary held money left over buyer card comment ship on or after later delay wait order.index order.payment order.send
 source_of_truth:
     - packages/contracts/src/order-admin.ts
     - packages/contracts/src/order-payment.ts
@@ -87,6 +87,7 @@ An address can narrow the list: `/order?from=…&to=…&productId=…&state=…&
 | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Alerts                                                      | A payment dispute or chargeback that holds the order, open or lost, **Invoice address needed** with **Add invoice address**, **Payment to check**, and the open-order banner.                                                                                                                                                                      |
 | Title                                                       | "Order ST-… · placed 22 Dec 2026", the status, **Update status** and **Add comment**.                                                                                                                                                                                                                                                              |
+| **Ship on or after**                                        | The day the customer asked to wait for, while a piece is still here. See [Ship on or after](#ship-on-or-after).                                                                                                                                                                                                                                    |
 | Items                                                       | Each line with its picture, options, price, quantity, total and **Line status**; a set with its pieces beneath it.                                                                                                                                                                                                                                 |
 | **Ships from**                                              | Where the order goes from, with **Confirm** and **Change**. See [Order routing](./order-routing.md#the-ships-from-card).                                                                                                                                                                                                                           |
 | Stock-out notes                                             | One per place, to check each piece and make the tax invoice. See [Order fulfilment](../business-flows/order-fulfilment.md#step-2-the-stock-out-note).                                                                                                                                                                                              |
@@ -131,6 +132,16 @@ Admin order lines keep their options, their add-ons (stitching at the price char
 - **Cancelled** asks a reason: The customer asked, Out of stock, Payment not received, Fraud suspected, or Something else. A cancel that gives money back opens **Cancel and refund**; with a tax invoice made it reads **Cancel with a credit note**.
 
 The pop-up for one parcel lists that parcel's own steps the same way. Left empty, the parcel keeps its status and only its courier details are saved. The rules of every step, the refusal a stale tab gets and the parcel routes are in [Order fulfilment](../business-flows/order-fulfilment.md).
+
+### Ship on or after
+
+When a customer asks to have an order later, the day goes into **Ship on or after**, under the page's title. It is a plan, and it holds nothing back:
+
+- The day is picked from the calendar, from today to the company's furthest plan (Settings › Date rules), and is saved as it is picked. The API refuses any other day (`date_before_now`, `date_beyond_horizon`). The box's × clears it, whatever the day.
+- While the day is still ahead, the page says who set it and when, and a warning stands where the order would go sooner: on each open stock-out note, whose check makes the tax invoice; at **Packed** and **Shipped** in **Update status**; and in **Send another parcel**. Each step can still be taken.
+- "The order's comment says why" is added when the order has a staff comment.
+- The box is there while a piece is still to be sent: until the order ships, and on a part sent order for the pieces left. It goes once everything has left or the order is cancelled (`nothing_to_ship`).
+- Setting it takes `order.edit`, at one of the order's locations. The history keeps each day set and each time it was cleared. The customer's own page does not show it.
 
 ### Comments
 
@@ -243,7 +254,7 @@ Once a tax invoice of the order is issued, the invoice keeps the address it prin
 
 ## History
 
-The History is a list: when and who, then what happened, then a chip for each message that went to the customer. It records the order being created, each status step with its details, comments, payments and payment requests, lines added or removed, the invoice address, e-documents, parcels, coupons, disputes, where the order goes from, pieces left out or swapped, each tax invoice, held money given back or used, and a salesman changed. Its words are a map over the contract's own list of history kinds, so a kind without words does not compile.
+The History is a list: when and who, then what happened, then a chip for each message that went to the customer. It records the order being created, each status step with its details, comments, payments and payment requests, lines added or removed, the invoice address, the day to ship on or after, e-documents, parcels, coupons, disputes, where the order goes from, pieces left out or swapped, each tax invoice, held money given back or used, and a salesman changed. Its words are a map over the contract's own list of history kinds, so a kind without words does not compile.
 
 ## How the page stays right
 
@@ -256,31 +267,32 @@ The History is a list: when and who, then what happened, then a chip for each me
 
 Routes on one order check the order's own locations: `see` to read, `act` to change.
 
-| Method and path                                               | Permission                                     | What it does                                           |
-| ------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------ |
-| `GET /admin/orders`                                           | `order.index`                                  | The list with its counts and tiles (`OrderListQuery`). |
-| `GET /admin/orders/:id`                                       | `order.index`                                  | Everything the order page shows.                       |
-| `POST /admin/orders/:id/status`                               | `order.update`, `order.ship` or `order.cancel` | One step on the status machine.                        |
-| `POST /admin/orders/:id/comments`                             | `order.edit`                                   | Add a staff comment.                                   |
-| `PUT /admin/orders/:id/invoice-address`                       | `order.address`                                | Add the Indian invoice address.                        |
-| `GET /admin/orders/:id/payments/prefill`                      | `order.payment`                                | The amount Record payment opens with.                  |
-| `POST /admin/orders/:id/payments`                             | `order.payment`                                | Record a payment typed by hand.                        |
-| `POST /admin/orders/:id/payments/:paymentId/received`         | `order.payment`                                | Mark a waiting bank transfer received.                 |
-| `GET /admin/orders/:id/payments/:paymentId/receipt`           | `order.index`                                  | The receipt voucher as a PDF.                          |
-| `GET /admin/orders/:id/requests/preview`                      | `order.send`                                   | What a payment request would be, and why it cannot go. |
-| `POST /admin/orders/:id/requests`                             | `order.send`                                   | Ask the gateway to send its payment request.           |
-| `POST /admin/orders/:id/requests/:requestId/check`            | `order.payment`                                | Check payment status with the gateway.                 |
-| `POST /admin/orders/:id/requests/:requestId/cancel`           | `order.send`                                   | Cancel the request.                                    |
-| `GET /admin/orders/:id/requests/:requestId/message`           | `order.send`                                   | The exact SMS or email before it is sent.              |
-| `POST /admin/orders/:id/requests/:requestId/send`             | `order.send`                                   | Send the shop's own SMS or email about the request.    |
-| `POST /admin/orders/:id/e-invoice/raise`, `PUT …/e-invoice`   | `edocs.generate`                               | Generate the e-invoice, or type its IRN by hand.       |
-| `POST /admin/orders/:id/e-way-bill/raise`, `PUT …/e-way-bill` | `edocs.generate`                               | Generate the e-way bill, or type it by hand.           |
-| `GET /admin/orders/:id/wallet-entries`                        | `order.index`                                  | The order's wallet entries.                            |
-| `GET /admin/orders/:id/packing-slip`                          | `order.index`                                  | The pack list as a PDF.                                |
-| `PATCH /admin/orders/:orderId/salesman`                       | `order.edit`                                   | Change a counter bill's salesman.                      |
-| `GET /admin/customers/:id/money-held`                         | `customer.index`, `order.index`                | A customer's orders holding money.                     |
-| `GET /admin/businesses/:id/money-held`                        | `business.index`, `order.index`                | A business account's orders holding money.             |
-| `GET /storefront/pay/:token`                                  | Public                                         | What the pay page shows for a payment link.            |
+| Method and path                                               | Permission                                     | What it does                                                |
+| ------------------------------------------------------------- | ---------------------------------------------- | ----------------------------------------------------------- |
+| `GET /admin/orders`                                           | `order.index`                                  | The list with its counts and tiles (`OrderListQuery`).      |
+| `GET /admin/orders/:id`                                       | `order.index`                                  | Everything the order page shows.                            |
+| `POST /admin/orders/:id/status`                               | `order.update`, `order.ship` or `order.cancel` | One step on the status machine.                             |
+| `POST /admin/orders/:id/comments`                             | `order.edit`                                   | Add a staff comment.                                        |
+| `PUT /admin/orders/:id/ship-on-or-after`                      | `order.edit`                                   | Set the day to ship on or after, or clear it (`day: null`). |
+| `PUT /admin/orders/:id/invoice-address`                       | `order.address`                                | Add the Indian invoice address.                             |
+| `GET /admin/orders/:id/payments/prefill`                      | `order.payment`                                | The amount Record payment opens with.                       |
+| `POST /admin/orders/:id/payments`                             | `order.payment`                                | Record a payment typed by hand.                             |
+| `POST /admin/orders/:id/payments/:paymentId/received`         | `order.payment`                                | Mark a waiting bank transfer received.                      |
+| `GET /admin/orders/:id/payments/:paymentId/receipt`           | `order.index`                                  | The receipt voucher as a PDF.                               |
+| `GET /admin/orders/:id/requests/preview`                      | `order.send`                                   | What a payment request would be, and why it cannot go.      |
+| `POST /admin/orders/:id/requests`                             | `order.send`                                   | Ask the gateway to send its payment request.                |
+| `POST /admin/orders/:id/requests/:requestId/check`            | `order.payment`                                | Check payment status with the gateway.                      |
+| `POST /admin/orders/:id/requests/:requestId/cancel`           | `order.send`                                   | Cancel the request.                                         |
+| `GET /admin/orders/:id/requests/:requestId/message`           | `order.send`                                   | The exact SMS or email before it is sent.                   |
+| `POST /admin/orders/:id/requests/:requestId/send`             | `order.send`                                   | Send the shop's own SMS or email about the request.         |
+| `POST /admin/orders/:id/e-invoice/raise`, `PUT …/e-invoice`   | `edocs.generate`                               | Generate the e-invoice, or type its IRN by hand.            |
+| `POST /admin/orders/:id/e-way-bill/raise`, `PUT …/e-way-bill` | `edocs.generate`                               | Generate the e-way bill, or type it by hand.                |
+| `GET /admin/orders/:id/wallet-entries`                        | `order.index`                                  | The order's wallet entries.                                 |
+| `GET /admin/orders/:id/packing-slip`                          | `order.index`                                  | The pack list as a PDF.                                     |
+| `PATCH /admin/orders/:orderId/salesman`                       | `order.edit`                                   | Change a counter bill's salesman.                           |
+| `GET /admin/customers/:id/money-held`                         | `customer.index`, `order.index`                | A customer's orders holding money.                          |
+| `GET /admin/businesses/:id/money-held`                        | `business.index`, `order.index`                | A business account's orders holding money.                  |
+| `GET /storefront/pay/:token`                                  | Public                                         | What the pay page shows for a payment link.                 |
 
 The routes for stock-out notes, invoices, parcels, cancels and held money are in [Order fulfilment](../business-flows/order-fulfilment.md#api); Ships from in [Order routing](./order-routing.md#api); open orders in [Create order](./create-order.md#api).
 
@@ -294,6 +306,7 @@ The routes for stock-out notes, invoices, parcels, cancels and held money are in
 | `order_cancelled`                                                                 | 409           | A payment cannot be recorded on a cancelled order.                                                                                            |
 | `payment_over_balance`                                                            | 409           | More than is due (`params.dueINR`, less transfers on their way): mark it as an advance.                                                       |
 | `payment_missing`, `payment_not_pending`                                          | 404, 409      | The payment does not exist, or is not waiting.                                                                                                |
+| `nothing_to_ship`                                                                 | 409           | Ship on or after was set or cleared on an order with no piece left to send, or a cancelled one.                                               |
 | `abroad_export_off`, `abroad_bank_transfer_only`, `abroad_nothing_credited`       | 409, 400, 400 | Money from abroad is taken only while export is on, only as a bank transfer, and only when something was credited.                            |
 | `nothing_due`, `more_than_due`, `whole_rupees`                                    | 409           | A request needs an amount due, no more than is due, and whole rupees for a part amount.                                                       |
 | `gateway_not_configured`                                                          | 409           | The gateway for the currency is not set up.                                                                                                   |

@@ -803,6 +803,10 @@ export const OrderCommentWrite = z.object({
 });
 export type OrderCommentWrite = z.infer<typeof OrderCommentWrite>;
 
+/** The day to ship the order on or after, as the customer asked; null clears it. */
+export const ShipOnOrAfterWrite = z.object({ day: IsoDate.nullable(), revision: z.number().int().nonnegative() });
+export type ShipOnOrAfterWrite = z.infer<typeof ShipOnOrAfterWrite>;
+
 /* ---------------------------------------------------------------------------------------------- */
 /* Open orders                                                                                     */
 /* ---------------------------------------------------------------------------------------------- */
@@ -936,6 +940,12 @@ export const AdminOrderDetail = z.object({
 	 * order is not paid again). Absent when none does, and once nothing is left to pack or send.
 	 */
 	disputeHold: z.enum(['disputeOpen', 'disputeLost']).optional(),
+	/**
+	 * Ship on or after (`Order.shipOnOrAfter`), while a piece is still here: `day` as it is set, and whether it is still
+	 * `ahead` of today in India, which is when checking, packing or shipping warns. Worked out at each request; absent once
+	 * everything has left or the order is cancelled.
+	 */
+	shipAfter: z.object({ day: IsoDate.nullable(), ahead: z.boolean() }).optional(),
 	payments: z.array(OrderPayment),
 	requests: z.array(PaymentRequest),
 	shipments: z.array(Shipment),

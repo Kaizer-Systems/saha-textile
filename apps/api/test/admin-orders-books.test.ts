@@ -13,6 +13,7 @@ import {
 	NOT_CONNECTED_EINVOICE,
 	NOT_CONNECTED_EWAYBILL,
 	orderSettingsInUse,
+	StaleRevisionError,
 	type EInvoicePort,
 } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
@@ -801,6 +802,110 @@ describe('pack list, comments and the invoice address', () => {
 			),
 		).rejects.toMatchObject({
 			response: { issues: [{ code: 'invoice_address_india', params: { countryCode: 'IN' } }] },
+		});
+	});
+});
+
+describe('ship on or after (date rules, QD)', () => {
+	const TOMORROW = '2026-11-21';
+	/** The date rules as they answer, with every day they were asked about. */
+	const judged = (service: object, refused?: Error) => {
+		const check = vi.fn(async (..._asked: unknown[]) => {
+			if (refused) throw refused;
+			return {};
+		});
+		Object.assign(service, { dates: { check } });
+		return check;
+	};
+
+	it('saves the day the customer asked for, changes it and clears it, each with who and when', async () => {
+		const { service, current } = harness();
+		const check = judged(service);
+		const seller = { ...actor, dates: { accountant: false, mayPostWhenClosed: false } };
+		const set = await service.setShipOnOrAfter('ord_1', { day: TOMORROW, revision: 0 }, seller, NOW);
+		expect(set.shipAfter).toEqual({ day: TOMORROW, ahead: true });
+		expect(set.order.shipOnOrAfter).toBe(TOMORROW);
+		await service.setShipOnOrAfter('ord_1', { day: '2026-12-05', revision: 1 }, actor, NOW);
+		expect(check.mock.calls).toEqual([
+			['order.shipOnOrAfter', TOMORROW, { person: seller.dates, record: {}, saved: null, now: NOW, path: 'day' }],
+			['order.shipOnOrAfter', '2026-12-05', { person: null, record: {}, saved: TOMORROW, now: NOW, path: 'day' }],
+		]);
+		// Clearing asks no rule: any day may go.
+		const cleared = await service.setShipOnOrAfter('ord_1', { day: null, revision: 2 }, actor, NOW);
+		expect(cleared.shipAfter).toEqual({ day: null, ahead: false });
+		expect(check).toHaveBeenCalledTimes(2);
+		expect(current().history.map(({ kind, by, from, to }) => [kind, by, from, to])).toEqual([
+			['shipOnOrAfter', 'adm_1', null, TOMORROW],
+			['shipOnOrAfter', 'adm_1', TOMORROW, '2026-12-05'],
+			['shipOnOrAfter', 'adm_1', '2026-12-05', null],
+		]);
+	});
+
+	it('saves nothing the date rules refuse', async () => {
+		const { service, current } = harness();
+		judged(service, new Error('date_before_now'));
+		await expect(service.setShipOnOrAfter('ord_1', { day: '2026-11-01', revision: 0 }, actor, NOW)).rejects.toThrow(
+			'date_before_now',
+		);
+		expect(current()).toMatchObject({ history: [], revision: 0 });
+	});
+
+	it('is still ahead until its own day begins in India, whatever hour UTC has', async () => {
+		const order = makeOrder({ shipOnOrAfter: TOMORROW });
+		const ahead = async (at: string) => (await harness({ order }).service.detail('ord_1', new Date(at))).shipAfter;
+		expect(await ahead('2026-11-20T18:29:59.999Z')).toEqual({ day: TOMORROW, ahead: true });
+		expect(await ahead('2026-11-20T18:30:00.000Z')).toEqual({ day: TOMORROW, ahead: false });
+	});
+
+	it('is about pieces still here: some left of a part sent order, none of one that has left or was cancelled', async () => {
+		const parcel = (quantity: number) =>
+			({
+				id: 'shp_1',
+				orderId: 'ord_1',
+				number: 'ST-2611-482190/P1',
+				lineIds: ['l1'],
+				pieces: [{ lineId: 'l1', quantity }],
+				status: 'shipped',
+				shippedOn: '2026-11-20',
+				deliveredOn: null,
+			}) as unknown as Shipment;
+		const sent = (quantity: number, pieces: number) => {
+			const made = harness({
+				order: makeOrder({
+					status: 'shipped',
+					shipOnOrAfter: TOMORROW,
+					lines: [{ ...line, quantity: pieces }],
+				}),
+			});
+			made.shipments.push(parcel(quantity));
+			judged(made.service);
+			return made;
+		};
+		expect((await sent(1, 3).service.detail('ord_1', NOW)).shipAfter).toEqual({ day: TOMORROW, ahead: true });
+		const kept = await sent(1, 3).service.setShipOnOrAfter('ord_1', { day: null, revision: 0 }, actor, NOW);
+		expect(kept.shipAfter).toEqual({ day: null, ahead: false });
+		for (const gone of [
+			sent(3, 3),
+			harness({ order: makeOrder({ status: 'cancelled', shipOnOrAfter: TOMORROW }) }),
+		]) {
+			expect((await gone.service.detail('ord_1', NOW)).shipAfter).toBeUndefined();
+			for (const day of [TOMORROW, null])
+				await expect(
+					gone.service.setShipOnOrAfter('ord_1', { day, revision: 0 }, actor, NOW),
+				).rejects.toMatchObject({ response: { issues: [{ code: 'nothing_to_ship', path: 'day' }] } });
+			expect(gone.current().history).toEqual([]);
+		}
+	});
+
+	it('is not saved over somebody else’s change', async () => {
+		const { service } = harness();
+		Object.assign((service as unknown as { orders: object }).orders, {
+			update: async () => {
+				throw new StaleRevisionError('Order', 'ord_1');
+			},
+		});
+		await expect(service.setShipOnOrAfter('ord_1', { day: null, revision: 0 }, actor)).rejects.toMatchObject({
+			response: { issues: [{ code: 'stale_revision' }] },
 		});
 	});
 });

@@ -33,6 +33,7 @@ import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
 
+import { OrderShipEarly } from './order-ship-early';
 import { readPayingLedgers, type NoLedgers } from '../../accounts/cash-bank-ledgers';
 import { RefundByHandPopup } from '../../accounts/refund-by-hand-popup';
 import { RefundWaysTable } from '../../accounts/refund-ways-table';
@@ -124,6 +125,7 @@ interface StepNote {
 		TranslocoModule,
 		Select2,
 		DateBox,
+		OrderShipEarly,
 		NumberDirective,
 		SetOffChoice,
 		TitleCaseDirective,

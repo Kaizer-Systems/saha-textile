@@ -3,7 +3,7 @@ title: Server scaler
 description: The on-server scaler's two halves, its health checks, its scaling decisions, the servers' health watchers and Cloudflare rotation, the files it reads and writes, and how it is installed and tested.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/server-scaler/src/scaler.ts
     - apps/server-scaler/src/rules.ts

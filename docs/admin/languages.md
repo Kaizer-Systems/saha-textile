@@ -4,7 +4,7 @@ wide: true
 description: Adding, switching and removing languages for the admin and the shop, the rules the API applies, the to-do counts, the 301s for a language the shop stops showing, and the 30-day reminder before stored text is erased.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - packages/contracts/src/language.ts
     - packages/core-domain/src/catalog/language-rules.ts
@@ -28,6 +28,7 @@ Settings › Languages (`/setting/languages`) holds every language the shop and 
 | Admin  | Staff may turn the admin itself into this language from the header's language menu.                                                                                             |
 | Shop   | The shop shows it at `/xx/…`, in its language menu, in the sitemap and in Google alternates. The badge reads **Draft** (never shown since it was added), **On** or **Off**.     |
 | To do  | Everything still empty in the language that stops the shop showing it. The red count opens the list by area; each line's **Open** shows that list filtered to the missing text. |
+| Added  | The day the language was added, in India. English shows a dash.                                                                                                                 |
 
 The page and every change need `language.manage`, which the Administrator role holds by default. Every signed-in admin reads the working list (`GET /admin/languages`), because every form shows every added language.
 

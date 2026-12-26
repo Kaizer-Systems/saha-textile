@@ -3,14 +3,14 @@ title: Documentation status model
 description: The five page statuses used in the portal.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-26'
 source_of_truth:
     - scripts/validate-developer-portal.mjs
 ---
 
 # Documentation status model
 
-Every portal page declares one status. The status describes how the page relates to the implementation, not the quality of the writing.
+Every portal page declares one status. The status describes how the page relates to the implementation, not the quality of the writing. The pages of Engineering Live Context are sources themselves and declare none.
 
 | Status          | Meaning                                                                        | What you can assume                                        |
 | --------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------- |

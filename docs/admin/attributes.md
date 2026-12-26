@@ -4,7 +4,7 @@ wide: true
 description: Attributes and their values, the reusable lists that product options are picked from, with the attribute form, default role and style, hiding a value, how a renamed value reaches the products that use it, and the routes.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: attributes attribute values colour size fabric default role style swatch use as a filter hide value search words option groups
 source_of_truth:
     - apps/admin/src/app/features/attribute
@@ -42,7 +42,7 @@ Columns: **Name** and the date the attribute was created, with search. **Add Att
 | **Attribute Name**  | Required in English. Per language.                                                                                                                          |
 | **Default role**    | **Filter and product fact**, **Variation: creates a row per value**, **Add-on: an extra choice** or **Bundle option**.                                      |
 | **Style**           | One of the twelve looks, with a preview that changes as a style is picked. A colour look gives every value a colour box; a picture look gives it a picture. |
-| **Use as a filter** | On: the attribute may be offered as a filter on category pages.                                                                                             |
+| **Use as a filter** | On: the attribute may be offered as a filter on category pages. The list beside it is the look the filter starts with: checkbox, swatch, chips or radio.    |
 
 Each value has:
 
@@ -54,8 +54,8 @@ Each value has:
 | **URL slug**               | Edited in English only. A value's code is taken from it when the value is first saved, and stays.                                     |
 | **Search words**           | Other spellings and words in any language that should find the value.                                                                 |
 | Swatch picture             | Shown for picture looks. A default picture from the Media Library, which can be cut to a square; see [Swatch cuts](./swatch-cuts.md). |
-| **Hide** / **Show**        | A hidden value stays on the products that use it and is not offered to other products.                                                |
-| **Remove**                 | Takes the value off the list. Refused on save while a product uses the value.                                                         |
+| **Hide** / **Show**        | On a saved value. A hidden value stays on the products that use it and is not offered to other products.                              |
+| **Remove**                 | On a value that has never been saved: its row goes. A saved value is hidden instead.                                                  |
 
 **Add Value** adds a row.
 

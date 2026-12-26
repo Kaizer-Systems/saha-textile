@@ -77,25 +77,25 @@ Run `pnpm lint` and `pnpm typecheck` before a change is finished.
 
 Each guard runs alone under its own name and as part of `pnpm lint`. Each script names its allow marker or allowlist file for a deliberate exception.
 
-| Command                          | Fails when                                                                                                               |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `pnpm check:nitro-handlers`      | A file in the storefront's server routes or middleware is not a request handler                                          |
-| `pnpm check:naming`              | An identifier or text uses the brand name in shortened form                                                              |
-| `pnpm check:account-naming`      | Customer and operator account names are mixed up                                                                         |
-| `pnpm check:browser-auth`        | Browser code holds a token, sends a bearer header or calls across audiences                                              |
-| `pnpm check:i18n-parity`         | A translation key is missing from one language file                                                                      |
-| `pnpm check:route-contracts`     | A route has an unnamed request shape or an unstable operation id                                                         |
-| `pnpm check:route-authorization` | An admin route declares no permission                                                                                    |
-| `pnpm check:route-inventory`     | The route inventory page differs from the controllers. `pnpm docs:routes` rewrites the page                              |
-| `pnpm check:permission-registry` | A permission code is used outside the registry                                                                           |
-| `pnpm check:icon-titles`         | An icon-only admin action has no translated hover name                                                                   |
-| `pnpm check:law-values`          | Shipping source holds a State code, legal date, rate or money limit as a literal                                         |
-| `pnpm check:single-copy`         | Code is right only while one copy of a part runs. `pnpm report:single-copy` lists every finding without failing          |
-| `pnpm check:release-steps`       | The data migrations are out of id order, repeated, or missing from [Release steps](../deployment/release-steps.md)       |
-| `pnpm check:query-fields`        | A database query filters on a field its model's schema does not declare, or cannot be read                               |
-| `pnpm check:refusal-words`       | A refusal the accounts, banks, cash, gift card, GST, payroll or TDS services can send has no words in the language files |
-| `pnpm check:infisical-names`     | The settings the code reads differ from the Infisical names inventory                                                    |
-| `pnpm check:e2e-types`           | The browser tests or their helpers have a type error                                                                     |
+| Command                          | Fails when                                                                                                                                        |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm check:nitro-handlers`      | A file in the storefront's server routes or middleware is not a request handler                                                                   |
+| `pnpm check:naming`              | An identifier or text uses the brand name in shortened form                                                                                       |
+| `pnpm check:account-naming`      | Customer and operator account names are mixed up                                                                                                  |
+| `pnpm check:browser-auth`        | Browser code holds a token, sends a bearer header or calls across audiences                                                                       |
+| `pnpm check:i18n-parity`         | A translation key is missing from one language file                                                                                               |
+| `pnpm check:route-contracts`     | A route has an unnamed request shape or an unstable operation id                                                                                  |
+| `pnpm check:route-authorization` | An admin route declares no permission                                                                                                             |
+| `pnpm check:route-inventory`     | The route inventory page differs from the controllers. `pnpm docs:routes` rewrites the page                                                       |
+| `pnpm check:permission-registry` | A permission code is used outside the registry                                                                                                    |
+| `pnpm check:icon-titles`         | An icon-only admin action has no translated hover name                                                                                            |
+| `pnpm check:law-values`          | Shipping source holds a State code, legal date, rate or money limit as a literal                                                                  |
+| `pnpm check:single-copy`         | Code is right only while one copy of a part runs. `pnpm report:single-copy` lists every finding without failing                                   |
+| `pnpm check:release-steps`       | The data migrations are out of id order, repeated, or missing from [Release steps](../deployment/release-steps.md)                                |
+| `pnpm check:query-fields`        | A database query filters on a field its model's schema does not declare, or cannot be read                                                        |
+| `pnpm check:refusal-words`       | A refusal the accounts, banks, cash, gift card, GST, order, payroll, purchases, stock or TDS services can send has no words in the language files |
+| `pnpm check:infisical-names`     | The settings the code reads differ from the Infisical names inventory                                                                             |
+| `pnpm check:e2e-types`           | The browser tests or their helpers have a type error                                                                                              |
 
 ## Test
 

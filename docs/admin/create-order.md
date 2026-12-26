@@ -215,15 +215,17 @@ What the person holds changes what the server allows: `stock.cost` (a zone price
 | `address_missing`          | 400    | The saved address chosen does not exist.                                                                                |
 | `delivery_not_allowed`     | 409    | The shop does not send orders there; `params.reason` says why.                                                          |
 | `delivery_outside_state`   | 409    | The place the order would go from is under the GST composition scheme and the delivery is in another State.             |
-| `cannot_ship`              | 409    | A piece cannot go to the delivery address.                                                                              |
+| `cannot_ship`              | 409    | Pieces cannot go to the delivery address; `params.skus` lists them.                                                     |
 | `method_off`               | 409    | The payment method cannot be used; `params.reason` is one of the reasons above.                                         |
 | `checkout_amount_changed`  | 409    | The total, or what the wallet or held money takes, changed since the screen read it. `params` carries before and after. |
-| `payment_over_balance`     | 400    | A typed payment is more than is due after the wallet and held money.                                                    |
+| `payment_over_rest`        | 400    | A typed payment is more than is left after the wallet and held money; `params.restINR` is what is left.                 |
 | `held_money_none`          | 409    | Nothing is held on the other order.                                                                                     |
 | `held_money_other_buyer`   | 409    | The held money is another buyer's.                                                                                      |
 | `held_money_rupees_only`   | 409    | Held money can be used on a rupee order only.                                                                           |
 | `wallet_balance_changed`   | 409    | The wallet's balance changed inside the save.                                                                           |
 | `checkout_expected_needed` | 400    | The wallet or held money is used and the request carries no `expected` figures.                                         |
+
+The admin says each of these in words, in English and Bengali, with the pieces, the amount or the reason the refusal carries (`orderProblem`, `apps/admin/src/app/core/orders/order-refusal.ts`). A list of SKUs too long for a refusal's text ends at a whole SKU with "…". When the checkout's price request itself is refused, the same words stand in place of the totals.
 
 ## Order settings read here
 

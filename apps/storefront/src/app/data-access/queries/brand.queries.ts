@@ -59,8 +59,8 @@ export interface StorefrontBrand extends BrandLogos {
 	loaders: StorefrontLoader[];
 	/** Whether the top bar shows the light/dark switch. */
 	modeSwitch: boolean;
-	/** The payment logos for a shopper paying in rupees, and for one paying in another currency. */
-	paymentLogos: { rupees: PaymentLogo[]; otherCurrencies: PaymentLogo[] };
+	/** Every way to pay the shop accepts, the same for every shopper. */
+	paymentLogos: PaymentLogo[];
 }
 
 const NO_LOGOS: BrandLogos = { logo: null, logoDark: null, seal: null, sealDark: null, icons: {}, iconsDark: {} };
@@ -75,7 +75,7 @@ export const NO_BRAND: StorefrontBrand = {
 	themeColor: '#417394',
 	adminThemeColor: '#0da487',
 	loaders: [],
-	paymentLogos: { rupees: [], otherCurrencies: [] },
+	paymentLogos: [],
 };
 
 /** The Brand Kit. An unreachable API answers "no brand", so screens fall back to the shop name. */

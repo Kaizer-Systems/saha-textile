@@ -12,7 +12,7 @@ const visa = {
 
 describe('payment logos in the shop brand', () => {
 	it('are none where an older answer has no such part', () => {
-		expect(StorefrontBrand.shape.paymentLogos.parse(undefined)).toEqual({ rupees: [], otherCurrencies: [] });
+		expect(StorefrontBrand.shape.paymentLogos.parse(undefined)).toEqual([]);
 	});
 
 	it('need a name, because it is the picture’s alternative text', () => {

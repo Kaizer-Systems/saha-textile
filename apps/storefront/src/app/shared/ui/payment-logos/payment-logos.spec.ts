@@ -1,23 +1,17 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-
-import { SettingStore } from '@core/state/setting.store';
 
 import { PaymentLogos } from './payment-logos';
 
 const logo = (name: string) => ({ name, url: `/${name}.webp`, srcset: `/${name}.webp 1x`, width: 60, height: 36 });
 vi.mock('@data-access/queries/brand.queries', () => ({
 	injectBrandQuery: () => ({
-		data: () => ({ paymentLogos: { rupees: [logo('Visa'), logo('RuPay')], otherCurrencies: [] } }),
+		data: () => ({ paymentLogos: [logo('Visa'), logo('RuPay')] }),
 	}),
 }));
 
 const create = () => {
-	TestBed.configureTestingModule({
-		providers: [{ provide: SettingStore, useValue: { selectedCurrency: signal(null) } }],
-	});
 	const fixture = TestBed.createComponent(PaymentLogos);
 	fixture.detectChanges();
 	const pictures = () => [...(fixture.nativeElement as HTMLElement).querySelectorAll('img')];

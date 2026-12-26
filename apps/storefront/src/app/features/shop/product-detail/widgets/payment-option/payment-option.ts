@@ -19,6 +19,6 @@ export class PaymentOption {
 	//  This input is used in a control flow expression (e.g. `@if` or `*ngIf`)
 	//  and migrating would break narrowing currently.
 	readonly option = input<ISiteConfig | null>();
-	/** The ways this shopper can pay; with none, the block and its heading stay away. */
+	/** The ways to pay the shop accepts; with none, the block and its heading stay away. */
 	readonly logos = injectPaymentLogos();
 }

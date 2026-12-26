@@ -321,10 +321,6 @@ export type ResolvedBrandLogos = z.infer<typeof ResolvedBrandLogos>;
 export const PaymentLogo = BrandImage.extend({ name: z.string() });
 export type PaymentLogo = z.infer<typeof PaymentLogo>;
 
-/** The payment logos by what the shopper pays in, so the shop never shows a way they cannot use. */
-export const PaymentLogos = z.object({ rupees: z.array(PaymentLogo), otherCurrencies: z.array(PaymentLogo) });
-export type PaymentLogos = z.infer<typeof PaymentLogos>;
-
 /** `GET /storefront/brand`. With nothing uploaded, screens show `shopName` as text. */
 export const StorefrontBrand = ResolvedBrandLogos.extend({
 	shopName: z.string(),
@@ -343,8 +339,8 @@ export const StorefrontBrand = ResolvedBrandLogos.extend({
 	adminThemeColor: z.string(),
 	/** The active loading animations; empty: the shop shows its small spinner. */
 	loaders: z.array(StorefrontLoader).default([]),
-	/** Shown at the bottom of every page and under Add to cart. */
-	paymentLogos: PaymentLogos.default({ rupees: [], otherCurrencies: [] }),
+	/** Every way to pay the shop accepts, the same for every shopper; shown at the bottom of every page. */
+	paymentLogos: z.array(PaymentLogo).default([]),
 });
 export type StorefrontBrand = z.infer<typeof StorefrontBrand>;
 

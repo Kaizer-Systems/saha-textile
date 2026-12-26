@@ -36,7 +36,7 @@ export const NO_BRAND: StorefrontBrand = {
 	themeColor: '#417394',
 	adminThemeColor: '#0da487',
 	loaders: [],
-	paymentLogos: { rupees: [], otherCurrencies: [] },
+	paymentLogos: [],
 };
 
 @Injectable({ providedIn: 'root' })

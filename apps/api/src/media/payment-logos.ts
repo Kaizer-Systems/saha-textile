@@ -1,4 +1,4 @@
-import type { PaymentLogo, PaymentLogos } from '@saha-textile/contracts';
+import type { PaymentLogo } from '@saha-textile/contracts';
 
 /** A logo's name, its size on screen, and its files by pixel density: the first at 1x, the next at 2x, then 3x. */
 type LogoFiles = readonly [name: string, width: number, height: number, files: readonly string[]];
@@ -13,7 +13,7 @@ type LogoFiles = readonly [name: string, width: number, height: number, files: r
  */
 const FOLDER = 'brand/payment-logos';
 
-const RUPEES: readonly LogoFiles[] = [
+const LOGOS: readonly LogoFiles[] = [
 	['Visa', 60, 36, ['visa-60w-8d8cca99', 'visa-120w-d3c41821', 'visa-180w-538040a7']],
 	['Mastercard', 60, 36, ['mastercard-60w-fdb0c23f', 'mastercard-120w-c59d1c8f', 'mastercard-180w-d903188b']],
 	['RuPay', 60, 36, ['rupay-60w-205ae330', 'rupay-120w-ce403244', 'rupay-180w-3e8676a4']],
@@ -25,15 +25,15 @@ const RUPEES: readonly LogoFiles[] = [
 	],
 	['BHIM UPI', 112, 36, ['bhim-upi-112w-d4158b63', 'bhim-upi-224w-bfa0b13e', 'bhim-upi-336w-76b09702']],
 	['CCAvenue', 92, 36, ['ccavenue-92w-ce9823a4', 'ccavenue-184w-f80f2d5c']],
-];
-
-const OTHER_CURRENCIES: readonly LogoFiles[] = [
 	['PayPal', 58, 36, ['paypal-58w-5bad11d1', 'paypal-116w-95e6075c', 'paypal-174w-90d2338d']],
 ];
 
-/** The logos with their CDN addresses: the rupee gateway's brands, and PayPal for every other currency. */
-export function paymentLogos(getUrl: (key: string) => string): PaymentLogos {
-	const resolved = ([name, width, height, files]: LogoFiles): PaymentLogo => {
+/**
+ * The logos with their CDN addresses: everything the shop accepts, the rupee gateway's brands and PayPal, the same list
+ * for every shopper whatever currency they chose.
+ */
+export function paymentLogos(getUrl: (key: string) => string): PaymentLogo[] {
+	return LOGOS.map(([name, width, height, files]) => {
 		const urls = files.map((file) => getUrl(`${FOLDER}/${file}.webp`));
 		return {
 			name,
@@ -42,6 +42,5 @@ export function paymentLogos(getUrl: (key: string) => string): PaymentLogos {
 			width,
 			height,
 		};
-	};
-	return { rupees: RUPEES.map(resolved), otherCurrencies: OTHER_CURRENCIES.map(resolved) };
+	});
 }

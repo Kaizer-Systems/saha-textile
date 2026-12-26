@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * Every refusal the accounts, banks, cash, date rule, dispute, gift card, GST, invoice, opening balance, orders, payroll,
- * purchases, returns, set-off, stock and TDS services can send has words in the admin (in the shop, where a shopper reads
- * it), in both languages.
+ * Every refusal the accounts, banks, business, cash, coupon, date rule, dispute, gift card, GST, invoice, opening balance,
+ * orders, order settings, payroll, price zone, purchases, returns, set-off, stock and TDS services can send has words in
+ * the admin (in the shop, where a shopper reads it), in both languages.
  *
  * These services refuse a step with a code (`accountsRefusal('bank_account_off')`), never a sentence; the screen turns
  * the code into a word key (`bank_problem_bank_account_off`). A code with no words reaches the person raw, or as
@@ -57,6 +57,7 @@ export const FOLDERS = [
 	'gst',
 	'invoicing',
 	'ledger',
+	'orders-setup',
 	'party-openings',
 	'payroll',
 	'purchasing',
@@ -249,6 +250,21 @@ export const SCREENS = [
 		file: 'payroll/',
 		prefix: 'payroll_problem_',
 		contracts: { files: ['payroll.ts', 'attendance-calendars.ts', 'leave-requests.ts'], start: /_/ },
+	},
+	// Settings › Document numbering (its page keeps a list); a number refused while a document is posted is the books' to
+	// say, on whatever page posts it.
+	{
+		file: 'orders-setup/order-settings.service.ts',
+		by: ['administratorOnly', 'saveNumbering', 'confirmOpening', 'setOpeningNumber'],
+		prefix: 'doc_numbering_err_',
+		listed: [`${ADMIN}/core/orders/numbering.gateway.ts`, 'KNOWN_REFUSALS'],
+	},
+	// `pageProblem` (core/accounts/page-refusals.ts) on the pages of businesses, price zones, coupons and order settings.
+	{
+		file: 'orders-setup/',
+		prefix: 'setup_problem_',
+		also: 'pur_problem_',
+		named: [`${ADMIN}/core/accounts/page-refusals.ts`, 'SETUP_NAMED'],
 	},
 	// `purchaseRefusal` (core/purchasing/purchase-refusal.ts) on every purchases and stock page; the pop-ups that undo a
 	// step give it their own prefix.
@@ -534,6 +550,10 @@ const BOOKS_NAMED = {
 	payment_needs_a_bank_ledger: 'books_payment_needs_a_bank_ledger',
 	payment_choose_bank_ledger: 'books_payment_choose_bank_ledger',
 	cash_box_below_zero: 'cash_problem_cash_box_below_zero',
+	number_already_issued: 'doc_numbering_err_number_already_issued',
+	number_year_unknown: 'doc_numbering_err_number_year_unknown',
+	numbering_settings_unreadable: 'doc_numbering_err_numbering_settings_unreadable',
+	series_full: 'doc_numbering_err_series_full',
 };
 
 /** The words the books' own refusals have on every screen (`booksRefusalKey` in the admin's `books-refusal.ts`). */
@@ -665,7 +685,7 @@ function main() {
 	const wrong = judged.filter((one) => one.problem);
 	if (!wrong.length) {
 		console.log(
-			`check-refusal-words: OK (${judged.length} refusals of accounts, banks, cash, disputes, gift cards, GST, invoices, orders, payroll, purchases, returns, stock and TDS, each in words)`,
+			`check-refusal-words: OK (${judged.length} refusals of accounts, banks, businesses, cash, coupons, disputes, gift cards, GST, invoices, order settings, orders, payroll, price zones, purchases, returns, stock and TDS, each in words)`,
 		);
 		return;
 	}

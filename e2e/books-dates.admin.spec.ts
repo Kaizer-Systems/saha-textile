@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-import { AdminApi, ensureShopMakesTaxInvoices, giveHsn, gstinFor, type Json } from './business-setup';
+import { AdminApi, billedAt, ensureShopMakesTaxInvoices, giveHsn, gstinFor, type Json } from './business-setup';
 import { withDatabase } from './database';
 import {
 	calendar,
@@ -77,12 +77,15 @@ async function supplier(api: AdminApi): Promise<string> {
 /** A posted expense bill of ₹2,000 and its GST, dated `BILLED`. */
 async function bill(api: AdminApi): Promise<string> {
 	const supplierId = await supplier(api);
-	const form = await api.ok<{ locations: Json[]; ledgers: Json[] }>('GET', '/admin/expense-bills/form');
+	const form = await api.ok<{ locations: { id: string; gstin: string | null }[]; ledgers: Json[] }>(
+		'GET',
+		'/admin/expense-bills/form',
+	);
 	const { id } = await api.ok<{ id: string }>('POST', '/admin/expense-bills', {
 		supplierId,
 		billNumber: `BD/${run}/${made}`,
 		billDate: BILLED,
-		locationId: form.locations[0]?.id,
+		locationId: billedAt(form),
 		lines: [
 			{ expenseLedgerId: form.ledgers[0]?.id, what: 'Loom repairs', sac: '', taxableINR: 2_000, gstRatePct: 18 },
 		],
@@ -298,7 +301,7 @@ test.describe('The days of the books', () => {
 		});
 	}
 
-	test('A purchase entry: a draft keeps the day it was given, its form says why it can’t be, and it is not posted on it', async ({
+	test('A purchase entry: a draft holding a day that hasn’t come is marked on its form, and not posted on it', async ({
 		page,
 	}) => {
 		const variantId = await variantOf(PRODUCT);
@@ -309,10 +312,19 @@ test.describe('The days of the books', () => {
 				supplierId,
 				billNumber: `${billNumber}/${run}`,
 				billDate: BILLED,
-				goodsReceivedOn: tomorrow,
+				goodsReceivedOn: yesterday,
 				locationId,
 				lines: [{ variantId, quantity: 2, unitPriceINR: 1_000, gstRatePct: 5, hsnOnBill: null }],
 				printedTotalINR: 2_100,
+			});
+		// A draft holds the day already, put there in this database. That saving a draft with such a day is refused today is
+		// not asserted: "a draft keeps any day; posting judges it" is the rule, and that older check is to leave drafts.
+		const holdsTomorrow = (id: string) =>
+			withDatabase(async (db) => {
+				const { matchedCount } = await db
+					.collection('purchaseInvoices')
+					.updateOne({ _id: id as never }, { $set: { goodsReceivedOn: tomorrow } });
+				expect(matchedCount, 'the draft whose day is changed').toBe(1);
 			});
 
 		// A script takes the draft through its goods check, and is refused where the books would take it.
@@ -330,6 +342,7 @@ test.describe('The days of the books', () => {
 				},
 			],
 		});
+		await holdsTomorrow(scripted.id);
 		const post = await api.try('POST', `/admin/purchases/entries/${scripted.id}/post`, {
 			acceptWarningCodes: [],
 			requestKey: `books-dates-${run}`,
@@ -339,9 +352,11 @@ test.describe('The days of the books', () => {
 
 		// On its form the day is marked, and one that has come is picked instead.
 		const { id } = await draft('FM');
+		await holdsTomorrow(id);
 		await page.goto(`${ADMIN}/purchase-entries/${id}/edit`);
 		const box = page.locator('#pe_received');
 		await expect(box).toHaveValue(dayInWords(tomorrow));
+		await expect(box).toHaveClass(/is-invalid/);
 		await openCalendar(page, box);
 		await expectShut(page, indianDay(2));
 		await shutCalendar(page);

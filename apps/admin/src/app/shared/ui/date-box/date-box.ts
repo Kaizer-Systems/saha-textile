@@ -264,6 +264,7 @@ export class DateBox implements ControlValueAccessor, OnInit, Validator {
 			follows: things(this.follows()),
 			precedes: things(this.precedes()),
 			start: this.sent(this.start() ?? ''),
+			startIs: this.rule().startIs,
 			end: this.sent(this.end() ?? ''),
 			...this.limits(),
 		});

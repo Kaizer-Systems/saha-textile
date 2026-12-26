@@ -2,6 +2,7 @@ import { BrandSettings } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ChangeSignals } from '../src/infra/cluster/change-signals';
+import { UnconfiguredStorageAdapter } from '../src/infra/unconfigured-storage.adapter';
 import { BRAND_MAX_AGE_MS, BRAND_TOPIC, BrandService } from '../src/media/brand.service';
 import { paymentLogos } from '../src/media/payment-logos';
 import { clusterHarness } from './cluster-harness';
@@ -83,6 +84,24 @@ describe('BrandService', () => {
 			loaders: [],
 			paymentLogos: paymentLogos((key) => `https://cdn.test/${key}`),
 		});
+	});
+
+	it('answers without the payment logos where object storage is not set up, and hides no other fault of it', async () => {
+		const over = (storage: unknown) =>
+			new BrandService(
+				{ get: async (key: string) => (key === 'brand' ? kit({ shopName: 'Shop' }) : null) } as never,
+				{} as never,
+				storage as never,
+				{} as never,
+			);
+		const brand = await over(new UnconfiguredStorageAdapter()).storefront();
+		expect([brand.shopName, brand.paymentLogos]).toEqual(['Shop', []]);
+		const broken = {
+			getUrl: () => {
+				throw new Error('The address of the CDN is no address');
+			},
+		};
+		await expect(over(broken).storefront()).rejects.toThrow('The address of the CDN is no address');
 	});
 
 	it('gives the shop its active loaders with their files on the CDN, and nothing for a kit saved before loaders', async () => {

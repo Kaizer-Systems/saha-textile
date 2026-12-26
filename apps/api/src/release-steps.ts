@@ -8,6 +8,7 @@ import {
 	disconnectMongo,
 	giftCardLineKeyStep,
 	invoicedLineKeyStep,
+	openingStockDayStep,
 	orderToInvoiceCheckStep,
 	refundMoneyCheckStep,
 	MongoChangeSignalRepository,
@@ -40,6 +41,8 @@ const MARK: Record<ReleaseStepEvent['phase'], string> = {
  * - `--without-search` leaves the search step out, for a Mac with no search engine running.
  * - `--postal-places` adds the order globe's postal places, loaded once per map version from the
  *   environment's bucket (`deploy.sh` passes it; local runs and test stacks leave it out).
+ * - `--opening-stock-day` moves opening stock keyed before loads had a day of their own to the day before the books
+ *   start; without it that step only says what it would do. Only a person gives it, once, after a backup.
  * - `--release <id>` names the release the law rule sets it installs are recorded against (`deploy.sh` passes the
  *   release folder's name; a run without it is `local-<time>`).
  *
@@ -67,6 +70,8 @@ function releaseSteps(guard: ReleaseGuard): ReleaseStep[] {
 		// from or still go the way they did before stock-out notes, listed at every release.
 		invoicedLineKeyStep(),
 		orderToInvoiceCheckStep(),
+		// Owner, 26 Dec 2026: opening stock stands on the day before the books start. It only says so until a person asks.
+		openingStockDayStep({ move: process.argv.includes('--opening-stock-day') }),
 		// RI (owner-approved 12 Dec 2026): new law rule sets, and newer law versions that change no recorded document.
 		templateInstallsReleaseStep(releaseIdOf(process.argv)),
 	];

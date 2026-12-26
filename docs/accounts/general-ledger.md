@@ -127,6 +127,7 @@ after today in India.** A refusal names the day sent, why it can't be used, and 
 | A month locked by hand; the last month of the old books when the company changes its kind                               | The month the books start                                                                              | The last month that is over                 |
 | Books closed up to (Settings › Purchases and stock)                                                                     | Any day                                                                                                | The last day of the last month that is over |
 | The last GST return filed elsewhere                                                                                     | Any month                                                                                              | The month before the first one filed here   |
+| Goods in opening stock (Received on)                                                                                    | Any day                                                                                                | The day before the books start              |
 | The month a self-invoice is for                                                                                         | The month the books start                                                                              | The month of its supply                     |
 
 Plans are the exception, since they are for a day still to come:

@@ -735,6 +735,7 @@ describe('the days of the books, as their calendars ask for them', () => {
 		'purchase_return.settle',
 		'setting.edit',
 		'setting.index',
+		'stock.opening',
 		'stock_report.index',
 	);
 	const ask = (query: DateBoundsQuery, who = bookkeeper, over: Parameters<typeof setup>[0] = {}) =>

@@ -249,7 +249,8 @@ test.describe('Gift cards: buy → issue → add → spend → refund (brief "Gi
 				sent.push(request.postDataJSON() as Json);
 		});
 		await fillCard(page);
-		await page.locator('label', { hasText: 'On a date' }).click();
+		// Its own heading: "Send it to someone" says "now or on a date" too.
+		await page.locator('label', { has: page.getByText('On a date', { exact: true }) }).click();
 		const day = page.locator('#gc_day');
 		const refused = page.locator('#gc_when_fields [role="alert"]');
 		const add = page.locator('#gc_add_to_cart');

@@ -6,11 +6,15 @@ import {
 	GST_YEAR_SET,
 	addDays,
 	annualRows,
+	coveredMonths,
 	fyMonths,
 	gstPeriodProblem,
 	gstYearOf,
+	iffBeyond,
 	istDay,
+	quarterOf,
 	tablesTotal,
+	termsOn,
 	type CompanyRepository,
 	type GstAnnualNoteRepository,
 	type GstReturnDraftRepository,
@@ -121,8 +125,25 @@ export class GstAnnualService {
 		const ofYear = drafts.filter((d) => months.includes(d.month) && filed(d));
 		const gstr1 = ofYear.filter((d) => d.returnType === 'GSTR-1');
 		const gstr3b = ofYear.filter((d) => d.returnType === 'GSTR-3B');
+		// A quarterly filer's returns hold three months, so they stand beside three months of the books, on one line.
+		const periods = months
+			.map((month) => {
+				const scheme = termsOn(registration, `${quarterOf(month).last}-01`)?.scheme ?? null;
+				const covered = coveredMonths('GSTR-3B', month, scheme);
+				return covered.length ? covered : [month];
+			})
+			.filter((covered, index) => covered.at(-1) === months[index]);
+		// Its IFFs report what the quarter's GSTR-1 leaves out: the two together are what was filed. A month that has a
+		// GSTR-1 of its own has no IFF.
+		const iffs = ofYear
+			.filter((d) => d.returnType === 'IFF')
+			.flatMap((d) => {
+				const quarter = periods.find((covered) => covered.slice(0, -1).includes(d.month))?.at(-1);
+				if (!quarter) return [];
+				return [{ quarter, ...iffBeyond(d.portal, gstr1.find((one) => one.month === quarter)?.portal ?? {}) }];
+			});
 		const rows = annualRows({
-			gstr1,
+			gstr1: [...gstr1, ...iffs],
 			gstr3b,
 			books: {
 				summary: booksYear.summary,
@@ -133,17 +154,20 @@ export class GstAnnualService {
 		});
 		const supplyTables = [...GSTR1_SUPPLY_TABLES, ...GSTR1_EXPORT_TABLES];
 		const monthChecks = await Promise.all(
-			months.map(async (month) => {
+			periods.map(async (covered) => {
+				const month = covered.at(-1) as string;
 				const one = gstr1.find((d) => d.month === month);
 				const three = gstr3b.find((d) => d.month === month);
-				const books = await this.returns.gstr1Between(registration, `${month}-01`, monthEnd(month), month);
+				const books = await this.returns.gstr1Between(registration, `${covered[0]}-01`, monthEnd(month), month);
+				const filedTax = (summaries: readonly { summary: GstReturnDraft['summary'] }[]) =>
+					summaries.reduce((sum, { summary }) => sum + tablesTotal(summary, supplyTables).tax, 0);
 				return {
 					month,
-					gstr1Tax: one ? tablesTotal(one.summary, supplyTables).tax : null,
+					gstr1Tax: one ? filedTax([one, ...iffs.filter(({ quarter }) => quarter === month)]) : null,
 					gstr3bTax: three ? tablesTotal(three.summary, ['3.1a', '3.1b']).tax : null,
-					booksTax: tablesTotal(books.summary, supplyTables).tax,
+					booksTax: filedTax([books]),
 					gstr3bCredit: three ? tablesTotal(three.summary, ['4A']).tax : null,
-					booksCredit: credit.get(month) ?? 0,
+					booksCredit: covered.reduce((sum, m) => sum + (credit.get(m) ?? 0), 0),
 				};
 			}),
 		);

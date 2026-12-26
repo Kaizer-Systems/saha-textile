@@ -104,13 +104,13 @@ describe('the round', () => {
 		]);
 	});
 
-	it('reads on past a full page, up to ten of each status', async () => {
+	it('reads on to the end, however many refunds wait', async () => {
 		const many = (count: number) => Array.from({ length: count }, (_, i) => voucher(`v${i + 1}`));
 		const two = setup(many(150));
 		await expect(two.round.sweep(NOW)).resolves.toMatchObject({ asked: 150 });
 		const most = setup(many(1_100));
-		await expect(most.round.sweep(NOW)).resolves.toMatchObject({ asked: 1_000 });
-		expect(most.lists.filter((row) => row.status === 'waiting_for_gateway')).toHaveLength(10);
+		await expect(most.round.sweep(NOW)).resolves.toMatchObject({ asked: 1_100 });
+		expect(new Set(most.asked).size).toBe(1_100);
 	});
 
 	it('stops between two refunds when it is told to', async () => {

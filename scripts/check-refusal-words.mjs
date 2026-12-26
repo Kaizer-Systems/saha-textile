@@ -387,6 +387,13 @@ export const SCREENS = [
 	},
 	// `purchaseRefusal` (core/purchasing/purchase-refusal.ts) on every purchases and stock page; the pop-ups that undo a
 	// step give it their own prefix.
+	// Settings › Company, where the books' start is moved.
+	{
+		file: 'purchasing/opening-stock-days.ts',
+		by: ['refuseMove'],
+		prefix: 'co_problem_',
+		listed: [`${ADMIN}/features/setting/company/company-profile.ts`, 'BOOKS_START_REFUSALS'],
+	},
 	{ file: 'purchasing/purchase-return-undo.service.ts', prefix: 'pr_problem_' },
 	{ file: 'purchasing/purchase-return-write-off.service.ts', prefix: 'pr_problem_' },
 	{ file: 'purchasing/stock-adjustment-pages.ts', prefix: 'sa_problem_' },

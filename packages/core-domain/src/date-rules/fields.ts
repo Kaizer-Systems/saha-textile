@@ -1,4 +1,12 @@
-import type { BookPart, DateFieldId, DateGrain, DateLateKind, DateMeaning, DateWhy } from '@saha-textile/contracts';
+import type {
+	BookPart,
+	DateEvent,
+	DateFieldId,
+	DateGrain,
+	DateLateKind,
+	DateMeaning,
+	DateWhy,
+} from '@saha-textile/contracts';
 
 /**
  * Where a field's first day comes from, apart from the record itself. `books`: the day the books start. `books_eve`:
@@ -61,6 +69,8 @@ export interface DateField extends Partial<DateMeaningRule> {
 	 * "now" may be a few minutes old by then.
 	 */
 	ends?: true;
+	/** An end whose start is something that happened: the reason says that, not "the start". */
+	startIs?: DateEvent;
 	/**
 	 * A moment that is copied to the minute from somewhere (an e-way bill's end on the portal), so its box offers every
 	 * hour and minute. A plan is set to a quarter hour.
@@ -272,6 +282,8 @@ const BOOKS_FIELDS = {
 		codes: { before_event: 'opening_due_before_bill' },
 	},
 	'partyOpeningPayment.paidOn': PAID,
+	// Goods the shop held when the books started came on any day up to the one before; the load itself stands on that day.
+	'openingStock.receivedOn': { meaning: 'theirdoc', grain: 'day', floor: null, shut: null },
 	'bankTransfer.date': { meaning: 'event', grain: 'day', late: 'money', part: 'bank' },
 	// The bank's own lines, kept as they came; what is posted for one follows the books' own months.
 	'bankStatement.lineDate': { meaning: 'theirdoc', grain: 'day', floor: null, shut: null },
@@ -460,7 +472,7 @@ const ORDER_PAPER_FIELDS = {
 	'edocs.eInvoiceEnabledFrom': { meaning: 'validity', grain: 'day' },
 	'eInvoice.ackDate': PORTAL_PAPER,
 	'eWayBill.generatedOn': PORTAL_PAPER,
-	'eWayBill.validUntil': { meaning: 'validity', grain: 'day' },
+	'eWayBill.validUntil': { meaning: 'validity', grain: 'day', startIs: 'ewb_made' },
 	'eWayBill.partBValidUntil': PORTAL_END,
 	'eWayBill.extendedUntil': PORTAL_END,
 	'eWayBill.transportDocDate': PORTAL_PAPER,
@@ -476,7 +488,7 @@ const ORDER_PAPER_FIELDS = {
 const TRANSFER_FIELDS = {
 	'transfer.neededBy': { meaning: 'plan', grain: 'day' },
 	'transfer.ewayBillMadeAt': { ...PORTAL_PAPER, grain: 'moment', exact: true },
-	'transfer.ewayBillValidUntil': PORTAL_END,
+	'transfer.ewayBillValidUntil': { ...PORTAL_END, startIs: 'ewb_made' },
 	'transfer.claimReceivedOn': { ...BOOKS_MONEY, part: 'stock' },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 

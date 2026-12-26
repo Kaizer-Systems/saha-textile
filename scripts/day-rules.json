@@ -893,15 +893,12 @@
 		},
 		"POST /admin/payment-methods/:id/bank": {
 			"from": "paymentMethod.bankFrom"
+		},
+		"POST /admin/opening-stock": {
+			"rows[].receivedOn": "openingStock.receivedOn"
 		}
 	},
 	"toDo": {
-		"books": {
-			"work": "The books, purchases, suppliers, tax returns, assets and stock",
-			"routes": {
-				"POST /admin/opening-stock": ["rows[].receivedOn"]
-			}
-		},
 		"people": {
 			"work": "Payroll and attendance, the company, marketing, the pages of the shop, and Insights",
 			"routes": {}

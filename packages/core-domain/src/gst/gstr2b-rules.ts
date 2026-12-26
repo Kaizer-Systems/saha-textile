@@ -2,7 +2,7 @@ import type { GstReturnCredit, TaxRuleEntry } from '@saha-textile/contracts';
 
 import { normalizeBillNumber } from '../purchasing/purchase-rules';
 import { entryInForce } from '../templates/rule-lookup';
-import { anyHead, settleDocument, type Rule37Bill, type Rule37Reversal } from './credit-moves';
+import { anyHead, settleDocument, wholeTax, type Rule37Bill, type Rule37Reversal } from './credit-moves';
 import { financialYear } from './gst-calendar';
 import { billsForNote, noteCandidates, onlyBillOf, type NoteTie } from './supplier-note-ties';
 import { monthPlus, readDayMonthYear } from '../days/days';
@@ -24,6 +24,9 @@ import { monthPlus, readDayMonthYear } from '../days/days';
  *   earlier returns already took counts, whichever way it goes.
  * - A bill under reverse charge finds its line like any other and claims nothing through it: we pay its tax and claim it
  *   through its self-invoice. The supplier marks such a line itself; one it did not mark claims nothing either.
+ * - The part of a bill's tax that is never credit (s.17(5)) is on its line like the rest: 2B gives the whole tax, so the
+ *   whole is what a line is compared with. Only the rest is claimed; the blocked part is listed beside it (`blocked`),
+ *   for the return to put in 4(A)(5) and take out again in 4(B)(1) (Circular 170/02/2022, para 4.3).
  *
  * `match2b` works a month out from every 2B imported up to it, so a bill's credit counts once: in the month a line of it
  * was accepted. A line nobody recorded anything for, and that was not accepted by itself, is looked at again each month
@@ -98,6 +101,8 @@ export interface BooksBill {
 	igst: number;
 	cgst: number;
 	sgst: number;
+	/** The part of its tax that is never credit (s.17(5)), beside the tax above; absent: none of it. */
+	blocked?: TaxHeads;
 	/** We pay the tax on it (NB-09): its credit comes from its self-invoice, never from a 2B line. */
 	reverseCharge?: boolean;
 }
@@ -117,6 +122,7 @@ export interface Gstr2bRow {
 	/** The line or our bill is under reverse charge: it claims nothing. */
 	reverseCharge: boolean;
 	itcAvailable: boolean;
+	/** Our bill with its whole tax, the part that is never credit too. */
 	books: (TaxHeads & { taxable: number }) | null;
 	twoB: (TaxHeads & { taxable: number }) | null;
 	entryId: string | null;
@@ -130,6 +136,11 @@ export interface Gstr2bRow {
 	before?: TaxHeads | null;
 	/** What accepting the line does to the month's credit: more, or less with a minus. */
 	effect?: TaxHeads | null;
+	/**
+	 * What accepting it does to the tax the return claims and takes back at once (s.17(5)): it is never in `effect`. Null
+	 * when the bill or note has none.
+	 */
+	blocked?: TaxHeads | null;
 	/**
 	 * The most credit the line takes back, by head, when the portal lets us say how much (null when it doesn't), and
 	 * what was stated (null: the whole of it).
@@ -283,6 +294,9 @@ const each = (of: (head: keyof TaxHeads) => number): TaxHeads => ({
 	sgst: of('sgst'),
 });
 const sumOf = (tax: TaxHeads): number => tax.igst + tax.cgst + tax.sgst;
+/** What a document stands at once `by` is added to it. */
+const after = (from: TaxHeads | null | undefined, by: TaxHeads): TaxHeads =>
+	each((head) => (from?.[head] ?? 0) + by[head]);
 /** Takes an amount (with its sign turned by `sign`) off what is kept for a bill, never below nil. */
 const lessen = (kept: Map<string, TaxHeads>, id: string, by: TaxHeads, sign: 1 | -1): void => {
 	const from = kept.get(id);
@@ -305,11 +319,20 @@ export interface Gstr2bSoFar {
 	 * What the month's approved return did, by bill id and by note (`noteKey`); null when it has none. A line it did not
 	 * count waits for the next month. Each is used up by the first line that finds it.
 	 */
-	filed: { bills: Map<string, TaxHeads>; notes: Map<string, TaxHeads> } | null;
+	filed: {
+		bills: Map<string, TaxHeads>;
+		notes: Map<string, TaxHeads>;
+		/** What it claimed and took back at once, by bill id or by note. */
+		blocked: Map<string, TaxHeads>;
+	} | null;
 	/** Whether a bill of a day may still be claimed in this month's return (s.16(4)). */
 	claimable: (billDate: string) => boolean;
 	/** A supplier's note (`noteNumberKey`) → the bill our books tie it to. */
 	noteBill: ReadonlyMap<string, string>;
+	/** A supplier's note (`noteNumberKey`) → the part of its tax our books keep out of the credit (s.17(5)). */
+	noteBlocked: ReadonlyMap<string, TaxHeads>;
+	/** Bill id or note (`noteKey`) → the blocked tax put in and taken out of the returns so far. */
+	blocked: Map<string, TaxHeads>;
 	/** The GST return rules (RS-GST-RETURNS). */
 	rules: readonly TaxRuleEntry[];
 	/** The credit each line takes back as stated on the portal, by line key. */
@@ -336,6 +359,8 @@ const FROM_NOTHING = (): Gstr2bSoFar => ({
 	filed: null,
 	claimable: () => true,
 	noteBill: new Map(),
+	noteBlocked: new Map(),
+	blocked: new Map(),
 	rules: [],
 	giveBacks: {},
 	fromMonth: new Map(),
@@ -411,7 +436,7 @@ export function reconcile2b(
 					(amends === null ? undefined : billOf(line, amends, amendsOn, true)));
 		if (bill) used.add(bill.entryId);
 		const twoB = { taxable: line.taxable, igst: line.igst, cgst: line.cgst, sgst: line.sgst };
-		const books = bill ? { taxable: bill.taxable, igst: bill.igst, cgst: bill.cgst, sgst: bill.sgst } : null;
+		const books = bill ? { taxable: bill.taxable, ...wholeTax(bill) } : null;
 		const reverseCharge = line.reverseCharge || !!bill?.reverseCharge;
 		// Both under reverse charge: the tax is ours to pay and is not the supplier's to state, so the value settles it.
 		const compared = line.reverseCharge && bill?.reverseCharge ? (['taxable'] as const) : AMOUNTS;
@@ -452,19 +477,34 @@ export function reconcile2b(
 		// What was taken before for the document an amendment amends, and what the line comes to by itself.
 		let before: TaxHeads | null = null;
 		let own: TaxHeads | null = null;
+		// The same two of the part that is never credit: on a bill, what the line holds beyond the claim.
+		const document = bill?.entryId ?? ownNote;
+		const blockedBefore = soFar.blocked.get(bill || amends === null ? document : amendedNote);
+		let ownBlocked = NONE;
 		if (line.kind !== 'invoice') {
 			if (amends !== null) before = soFar.notes.get(amendedNote) ?? null;
-			own = counts ? each((head) => (line.kind === 'credit' ? -line[head] : line[head])) : NONE;
+			const part = counts ? soFar.noteBlocked.get(noteNumberKey(line.supplierGstin, line.number)) : undefined;
+			const never = each((head) => Math.min(part?.[head] ?? 0, line[head]));
+			const signed = (amount: number) => (line.kind === 'credit' ? 0 - amount : amount);
+			ownBlocked = each((head) => signed(never[head]));
+			own = counts ? each((head) => signed(line[head] - never[head])) : NONE;
 		} else if (bill) {
 			before = takenOn(bill.entryId);
-			own = counts ? each((head) => Math.min(bill[head], line[head])) : NONE;
+			const claims = counts ? each((head) => Math.min(bill[head], line[head])) : NONE;
+			own = claims;
+			const never = bill.blocked ?? NONE;
+			if (counts) ownBlocked = each((head) => Math.min(never[head], line[head] - claims[head]));
 		}
+		let blocked = each((head) => ownBlocked[head] - (blockedBefore?.[head] ?? 0));
 		let effect = own && each((head) => own[head] - (before?.[head] ?? 0));
 		// A bill claimed before whose line comes once more may claim what is left of it; only an amendment takes back.
 		if (effect && before && bill && amends === null)
 			effect = each((head) => Math.max(0, (effect as TaxHeads)[head]));
-		if (effect && bill && before && !soFar.claimable(bill.billDate))
-			effect = each((head) => Math.min(0, (effect as TaxHeads)[head]));
+		if (effect && bill && before && !soFar.claimable(bill.billDate)) {
+			const [claims, never] = [effect, blocked];
+			effect = each((head) => Math.min(0, claims[head]));
+			blocked = each((head) => Math.min(0, never[head]));
+		}
 		// A note our books don't hold takes back no more than stands on its bill, and, unless stated otherwise, not what
 		// went back already when the bill was entered again with less tax.
 		let lessDropped: TaxHeads | null = null;
@@ -506,7 +546,12 @@ export function reconcile2b(
 		const stated = soFar.giveBacks[line.key] ?? (noteOnUnclaimed && !decided ? NONE : lessDropped);
 		const giveBack = mostBack && action === 'accept' ? stated : null;
 		if (effect && giveBack) effect = each((head) => 0 - giveBack[head]);
-		if (opensLater) effect = NONE;
+		// What the portal was told to take back is all it takes: none of it is tax that was never credit.
+		if (soFar.giveBacks[line.key]) blocked = NONE;
+		if (opensLater) {
+			effect = NONE;
+			blocked = NONE;
+		}
 		// The month's return is approved: it did what it says, and a line it did not count waits for the next month.
 		if (soFar.filed && effect) {
 			const did = bill ? soFar.filed.bills : soFar.filed.notes;
@@ -521,10 +566,17 @@ export function reconcile2b(
 				effect = NONE;
 				mostBack = null;
 			}
+			// What it says of the part that is never credit too: a return never goes back for that part alone.
+			blocked = soFar.filed.blocked.get(id) ?? NONE;
+			soFar.filed.blocked.set(id, NONE);
 		}
 
 		// Accepted: what the bill or note stands at from here on.
-		const after = (from: TaxHeads | null, by: TaxHeads) => each((head) => (from?.[head] ?? 0) + by[head]);
+		if ((action === 'accept' || soFar.filed) && anyHead(blocked)) {
+			const stands = after(blockedBefore, blocked);
+			soFar.blocked.set(document, stands);
+			if (!bill) soFar.blocked.set(amendedNote, stands);
+		}
 		if (line.kind !== 'invoice' && own && effect) {
 			// A note not accepted did nothing; one amending a note no 2B here holds stays unknown until a person decides.
 			const standing = action === 'accept' ? after(before, effect) : amends === null ? NONE : before;
@@ -556,6 +608,7 @@ export function reconcile2b(
 			fromMonth: soFar.fromMonth.get(line.key) ?? null,
 			before,
 			effect,
+			blocked: anyHead(blocked) ? blocked : null,
 			mostBack,
 			giveBack: action === 'accept' ? giveBack : null,
 			creditFrom: opensLater ? bill.creditFrom : null,
@@ -575,7 +628,7 @@ export function reconcile2b(
 				date: bill.billDate,
 				reverseCharge: false,
 				itcAvailable: true,
-				books: { taxable: bill.taxable, igst: bill.igst, cgst: bill.cgst, sgst: bill.sgst },
+				books: { taxable: bill.taxable, ...wholeTax(bill) },
 				twoB: null,
 				entryId: bill.entryId,
 				entryNumber: bill.entryNumber,
@@ -617,6 +670,8 @@ export interface Match2bInput {
 	/** Whether a bill of a day may still be claimed in a month's return (s.16(4)); left out, always. */
 	claimable?: (billDate: string, month: string) => boolean;
 	noteBill?: ReadonlyMap<string, string>;
+	/** A supplier's note (`noteNumberKey`) → the part of its tax our books keep out of the credit (s.17(5)). */
+	noteBlocked?: ReadonlyMap<string, TaxHeads>;
 	/** False works out a return approved before notes were tied to bills: every note counted as accepted. */
 	tieNotes?: boolean;
 	/** RS-GST with RS-YEARS. */
@@ -672,19 +727,15 @@ export function match2b(input: Match2bInput): Match2b {
 	const held = new Map<string, TaxHeads>();
 	const documents = new Map<string, CreditDocument>();
 	const notes = new Map<string, TaxHeads>();
+	const blocked = new Map<string, TaxHeads>();
 	const loose = new Map<string, TaxHeads>();
 	const dropped = new Map<string, TaxHeads>();
 	const pendingSince = new Map<string, string>();
 	const waiting = new Map<string, { line: Gstr2bLine; month: string }>();
 	/** Bill id → the line its credit was accepted on. */
 	const accepted = new Map<string, { line: Gstr2bLine; month: string }>();
-	const move = (to: Map<string, TaxHeads>, id: string, tax: TaxHeads, sign: 1 | -1 = 1) => {
-		const from = to.get(id);
-		to.set(
-			id,
-			each((head) => (from?.[head] ?? 0) + sign * tax[head]),
-		);
-	};
+	const move = (to: Map<string, TaxHeads>, id: string, tax: TaxHeads, sign: 1 | -1 = 1) =>
+		to.set(id, after(to.get(id), sign === 1 ? tax : each((head) => 0 - tax[head])));
 	const documentOf = (bill: BooksBill): CreditDocument => ({
 		supplierGstin: bill.supplierGstin,
 		supplierName: bill.supplierName,
@@ -704,10 +755,13 @@ export function match2b(input: Match2bInput): Match2b {
 	const returns = (input.returns ?? []).map((one) => {
 		const bills = new Map<string, TaxHeads>();
 		const itsNotes = new Map<string, TaxHeads>();
+		const itsBlocked = new Map<string, TaxHeads>();
+		const noteOf = (row: GstReturnCredit) => noteKey(row.supplierGstin, row.number, row.date, input.law);
 		for (const row of one.credit)
 			if (row.why === 'claimed') move(bills, idOf(row), row.tax);
-			else if (row.why === 'note')
-				move(itsNotes, noteKey(row.supplierGstin, row.number, row.date, input.law), row.tax);
+			else if (row.why === 'note') move(itsNotes, noteOf(row), row.tax);
+			else if (row.why === 'blocked') move(itsBlocked, idOf(row), row.tax);
+			else if (row.why === 'note_blocked') move(itsBlocked, noteOf(row), row.tax);
 		return {
 			...one,
 			last: [...one.months].sort().at(-1) as string,
@@ -716,7 +770,7 @@ export function match2b(input: Match2bInput): Match2b {
 					.filter((row) => row.why === 'claimed')
 					.map((row) => billKey(row.supplierGstin, row.number, row.date)),
 			),
-			filed: { bills, notes: itsNotes },
+			filed: { bills, notes: itsNotes, blocked: itsBlocked },
 			/** Supplier's note → the bill the return set it against. */
 			noteBills: new Map(
 				one.credit
@@ -807,6 +861,8 @@ export function match2b(input: Match2bInput): Match2b {
 			filed: itsReturn?.filed ?? null,
 			claimable: (day) => claimable(day, doc.month),
 			noteBill: input.noteBill ?? new Map(),
+			noteBlocked: input.noteBlocked ?? new Map(),
+			blocked,
 			rules: input.rules ?? [],
 			giveBacks: doc.giveBacks ?? {},
 			fromMonth: new Map(carried.map(({ line, month }) => [line.key, month])),
@@ -861,8 +917,9 @@ export function match2b(input: Match2bInput): Match2b {
 			const on = one.noteBills.get(key);
 			if (on && anyHead(tax)) move(loose, on, tax);
 		}
+		for (const [id, tax] of one.filed.blocked) move(blocked, id, tax);
 		for (const row of one.credit) {
-			if (row.why === 'note') continue;
+			if (row.why === 'note' || row.why === 'note_blocked' || row.why === 'blocked') continue;
 			const id = idOf(row);
 			const { supplierGstin, supplierName, number, date, billId } = row;
 			if (!documents.has(id))
@@ -941,9 +998,9 @@ export function match2b(input: Match2bInput): Match2b {
 		const found = new Map<string, GstReturnCredit>();
 		const byBill = new Map<string, TaxHeads>();
 		for (const row of rows) {
-			if (row.action !== 'accept' || !row.effect || !anyHead(row.effect)) continue;
+			if (row.action !== 'accept' || !row.effect) continue;
 			const bill = row.entryId ? billById.get(row.entryId) : undefined;
-			const why = row.kind === 'invoice' ? ('claimed' as const) : ('note' as const);
+			const invoice = row.kind === 'invoice';
 			const document = bill
 				? documentOf(bill)
 				: {
@@ -954,9 +1011,17 @@ export function match2b(input: Match2bInput): Match2b {
 						billId: row.tie?.billId ?? null,
 					};
 			const key = bill?.entryId ?? row.key;
-			const sum = each((head) => (found.get(key)?.tax[head] ?? 0) + (row.effect as TaxHeads)[head]);
-			found.set(key, { why, ...document, tax: sum });
-			if (bill) byBill.set(bill.entryId, sum);
+			/** Adds to what the month did to the document for one reason. */
+			const add = (why: GstReturnCredit['why'], by: TaxHeads) => {
+				const tax = after(found.get(`${why}|${key}`)?.tax, by);
+				found.set(`${why}|${key}`, { why, ...document, tax });
+				return tax;
+			};
+			if (anyHead(row.effect)) {
+				const claimedHere = add(invoice ? 'claimed' : 'note', row.effect);
+				if (bill) byBill.set(bill.entryId, claimedHere);
+			}
+			if (row.blocked) add(invoice ? 'blocked' : 'note_blocked', row.blocked);
 		}
 		return { credit: [...found.values()].filter((one) => anyHead(one.tax)), byBill };
 	};

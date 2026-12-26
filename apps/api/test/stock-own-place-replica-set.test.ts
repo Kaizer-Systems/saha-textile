@@ -80,7 +80,7 @@ describe.skipIf(!canRun())('a place gives out only the pieces it has', () => {
 		asker = await addStaff(app, 'adm_asks', 'Store manager', ['stock.view', 'stock.adjust'], [warehouse, store]);
 		await addCatalogue();
 		await service(app, OpeningStockService).post(
-			[{ row: 1, sku: SAREE.sku, quantity: 200, unitCostINR: COST, receivedOn: '2026-04-01', note: '' }],
+			[{ row: 1, sku: SAREE.sku, quantity: 200, unitCostINR: COST, receivedOn: '2026-03-31', note: '' }],
 			`opening-${key()}`,
 			OWNER_ID,
 		);

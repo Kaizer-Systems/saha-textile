@@ -5,7 +5,7 @@ import { compile } from 'sass';
 import { describe, expect, it } from 'vitest';
 
 import { colourOf, darkRulesOnly, isDarkSelector, stripDarkRules, withoutDarkRules } from './dark-theme.mjs';
-import { AA_TEXT, contrast } from '../src/app/core/brand/theme-shades';
+import { AA_TEXT, channels, contrast, over } from '../src/app/core/brand/theme-shades';
 
 const THEME = `
 @charset "UTF-8";
@@ -175,64 +175,174 @@ describe('the real admin theme', () => {
 		}
 	});
 
+	const lightRoot = postcss.parse(theme);
+	withoutDarkRules(lightRoot);
+	/** How closely a selector names its element: ids, then classes, then tags. */
+	const weight = (selector: string) =>
+		[/#[\w-]+/g, /\.[\w-]+|\[[^\]]+\]|:(?!not\(|:)[\w-]+/g, /(?<![\w.#:[-])[a-z][\w-]*/g].reduce(
+			(sum, kind) => sum * 100 + (selector.match(kind)?.length ?? 0),
+			0,
+		);
+	const strongestFirst = new Map<string, { selector: string; value: string; rank: number }[]>();
+	/** Everything the admin's two stylesheets say about a property, the light one read first, as in the browser. */
+	const rulesFor = (prop: string) => {
+		const known = strongestFirst.get(prop);
+		if (known) return known;
+		const found: { selector: string; value: string; rank: number }[] = [];
+		for (const root of [lightRoot, darkRoot]) {
+			root.walkDecls(prop, (decl) => {
+				const rule = decl.parent as postcss.Rule;
+				// Only the plain states: no hover, no before or after, no rule for one screen width.
+				if (rule.parent?.type !== 'root') return;
+				for (const selector of rule.selectors.filter((one) => !/:(?!not\()/.test(one)))
+					found.unshift({ selector, value: decl.value, rank: weight(selector) + (decl.important ? 1e6 : 0) });
+			});
+		}
+		// The sort keeps the order of equals, so the last written stands before the ones above it.
+		found.sort((a, b) => b.rank - a.rank);
+		strongestFirst.set(prop, found);
+		return found;
+	};
 	/**
-	 * What the browser paints on an element: of the dark rules that match it, forced ones first, then the one that names
-	 * it most closely, then the last one written. An element is judged where it stands, because the theme writes some
+	 * What the browser paints on an element: of the rules that match it, forced ones first, then the one that names it
+	 * most closely, then the last one written. An element is judged where it stands, because the theme writes some
 	 * rules for everything on a page.
 	 */
-	const painted = (element: Element, prop: string) => {
-		const weight = (selector: string) =>
-			[/#[\w-]+/g, /\.[\w-]+|\[[^\]]+\]|:(?!not\(|:)[\w-]+/g, /(?<![\w.#:[-])[a-z][\w-]*/g].reduce(
-				(sum, kind) => sum * 100 + (selector.match(kind)?.length ?? 0),
-				0,
-			);
-		let best: { value: string; rank: number } | undefined;
-		darkRoot.walkDecls(prop, (decl) => {
-			const rule = decl.parent as postcss.Rule;
-			// Only the plain states: no hover, no before or after.
-			for (const selector of rule.selectors.filter((s) => !/:(?!not\()/.test(s) && element.matches(s))) {
-				const rank = weight(selector) + (decl.important ? 1_000_000 : 0);
-				if (rank >= (best?.rank ?? 0)) best = { value: decl.value, rank };
-			}
-		});
-		return best?.value ?? '';
+	const painted = (element: Element, prop: string) =>
+		rulesFor(prop).find((rule) => element.matches(rule.selector))?.value ?? '';
+	/** The same for what an element takes from the ones around it: its words' colour, a named colour. */
+	const inherited = (element: Element, prop: string): string => {
+		for (let at: Element | null = element; at; at = at.parentElement) {
+			const value = painted(at, prop);
+			if (value) return value;
+		}
+		return '';
 	};
+	const themeColour = /--theme-color:\s*(#[0-9a-f]{6})/.exec(theme)?.[1] ?? '';
+	/** A colour as `#rrggbb`, as it looks on a ground: names followed, mixes mixed, see-through white laid over it. */
+	const asSeen = (value: string, element: Element, ground = '#000000'): string => {
+		if (value === 'var(--theme-color)') return themeColour;
+		const name = /^var\((--[\w-]+)\)$/.exec(value)?.[1];
+		if (name) return asSeen(inherited(element, name), element, ground);
+		const [, top, share, under] = /^color-mix\(in srgb, (\S+) (\d+)%, (\S+)\)$/.exec(value) ?? [];
+		if (top && share && under) return over(asSeen(top, element), asSeen(under, element), Number(share) / 100);
+		const strength = /^rgba\(255, 255, 255, ([\d.]+)\)$/.exec(value)?.[1];
+		if (strength) return over('#ffffff', ground, Number(strength));
+		return value.replace(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/, '#$1$1$2$2$3$3');
+	};
+	/** Puts a piece of a screen into the dark page while `look` reads it: on a page's card, or in a popup beside it. */
+	const inTheDark = (html: string, look: (at: Element) => void, place: 'page' | 'popup' = 'page') => {
+		const outer = document.createElement('div');
+		outer.innerHTML =
+			place === 'page'
+				? `<div class="page-wrapper"><div class="page-body-wrapper"><div class="page-body"><div class="card">
+					<div class="card-body">${html}</div></div></div></div></div>`
+				: `<div class="modal"><div class="modal-dialog"><div class="modal-content"><div class="modal-body">${html}</div></div></div></div>`;
+		document.body.classList.add('dark-only');
+		document.body.append(outer);
+		try {
+			look(outer);
+		} finally {
+			outer.remove();
+			document.body.classList.remove('dark-only');
+		}
+	};
+	const HEX = /^#[0-9a-f]{6}$/;
 
 	it('draws the grey note box as a dark surface whose words, help lines and links can be read', () => {
-		const page = document.createElement('div');
-		page.className = 'page-wrapper';
-		page.innerHTML = `<div class="page-body-wrapper"><div class="page-body"><div class="card"><div class="card-body">
-			<div class="alert alert-light border">Words <a href="/">a link</a></div>
+		inTheDark(
+			`<div class="alert alert-light border">Words <a href="/">a link</a></div>
 			<div class="alert alert-light border-success border">An extra day</div>
-			<div class="alert alert-light inverse">Words</div>
-		</div></div></div></div>`;
-		document.body.classList.add('dark-only');
-		document.body.append(page);
-		const [box, green, inverse] = [...page.querySelectorAll('.alert-light')] as [Element, Element, Element];
-
-		const ground = painted(box, 'background-color');
-		const words = painted(box, 'color');
-		// The contrast sum reads whole `#rrggbb` colours only: any other way of writing one must not pass by accident.
-		expect([ground, words]).toEqual([1, 2].map(() => expect.stringMatching(/^#[0-9a-f]{6}$/)));
-		expect(contrast(words, ground), 'words').toBeGreaterThanOrEqual(AA_TEXT);
-		expect(contrast(declared('body.dark-only', '--admin-muted') ?? '', ground), 'help').toBeGreaterThanOrEqual(
-			AA_TEXT,
+			<div class="alert alert-light inverse">Words</div>`,
+			(at) => {
+				const [box, green, inverse] = [...at.querySelectorAll('.alert-light')] as [Element, Element, Element];
+				const ground = painted(box, 'background-color');
+				const words = painted(box, 'color');
+				// The contrast sum reads whole `#rrggbb` colours only: any other way of writing one must not pass by accident.
+				expect([ground, words]).toEqual([1, 2].map(() => expect.stringMatching(HEX)));
+				expect(contrast(words, ground), 'words').toBeGreaterThanOrEqual(AA_TEXT);
+				expect(contrast(asSeen('var(--admin-muted)', box), ground), 'help').toBeGreaterThanOrEqual(AA_TEXT);
+				// The ink of a link is the theme colour itself in dark mode.
+				const link = box.querySelector('a') as Element;
+				expect(painted(link, 'color')).toBe('var(--theme-ink)');
+				expect(declared('body.dark-only', '--theme-ink')).toBe('var(--theme-color)');
+				expect(contrast(asSeen('var(--theme-ink)', link), ground), 'links').toBeGreaterThanOrEqual(AA_TEXT);
+				// A box marked green (an extra working day in the calendar) keeps a green line on the same ground.
+				expect(painted(green, 'background-color')).toBe(ground);
+				expect(painted(green, 'border-color')).toBe('rgba(var(--bs-success-rgb), var(--bs-border-opacity))');
+				expect(painted(box, 'border-color')).toBe('#1d3436');
+				// The theme's inverse kind keeps its own words and no ground.
+				expect(painted(inverse, 'background-color')).toBe('transparent');
+				expect(painted(inverse, 'color')).toBe('rgba(255, 255, 255, 0.6)');
+			},
 		);
-		// The ink of a link is the theme colour itself in dark mode.
-		expect(painted(box.querySelector('a') as Element, 'color')).toBe('var(--theme-ink)');
-		expect(declared('body.dark-only', '--theme-ink')).toBe('var(--theme-color)');
-		const themeColour = /--theme-color:\s*(#[0-9a-f]{6})/.exec(theme)?.[1] ?? '';
-		expect(contrast(themeColour, ground), 'links').toBeGreaterThanOrEqual(AA_TEXT);
-		// A box marked green (an extra working day in the calendar) keeps a green line on the same ground.
-		expect(painted(green, 'background-color')).toBe(ground);
-		expect(painted(green, 'border-color')).toBe('rgba(var(--bs-success-rgb), var(--bs-border-opacity))');
-		expect(painted(box, 'border-color')).toBe('#1d3436');
-		// The theme's inverse kind keeps its own words and no ground.
-		expect(painted(inverse, 'background-color')).toBe('transparent');
-		expect(painted(inverse, 'color')).toBe('rgba(255, 255, 255, 0.6)');
+	});
 
-		page.remove();
-		document.body.classList.remove('dark-only');
+	it.each(['page', 'popup'] as const)(
+		'gives a marked row a dark ground every word on it reads on, on a %s',
+		(place) => {
+			const row = (kind: string) => `<tr class="table-${kind}"><td>
+			<h6 class="mb-0">Tant Saree</h6><small class="text-muted">ST-1</small><small class="text-warning">1 kept</small>
+			<a class="theme-color" href="/">PE/26-27/000004</a><strong class="text-danger">-1</strong>
+			<strong class="text-success">+1</strong></td><td>101</td></tr>`;
+			inTheDark(
+				`<table class="theme-table table"><tbody>${['danger', 'warning', 'success'].map(row).join('')}</tbody></table>`,
+				(at) => {
+					const grounds = [...at.querySelectorAll('tr')].map((line) => {
+						const cell = line.querySelector('td') as Element;
+						const ground = asSeen(inherited(cell, '--bs-table-bg'), line);
+						expect(ground, line.className).toMatch(HEX);
+						// The cell is painted with the row's ground, and nothing lies over it, also under the cursor.
+						expect(painted(cell, 'background-color')).toBe('var(--bs-table-bg)');
+						for (const state of ['striped', 'active', 'hover'])
+							expect(inherited(cell, `--bs-table-${state}-bg`)).toBe('transparent');
+						for (const word of line.querySelectorAll('td, h6, small, a, strong')) {
+							const ink = asSeen(inherited(word, 'color'), word, ground);
+							expect(ink, word.outerHTML).toMatch(HEX);
+							expect(
+								contrast(ink, ground),
+								`${line.className}: ${word.outerHTML}`,
+							).toBeGreaterThanOrEqual(AA_TEXT);
+						}
+						return channels(ground);
+					});
+					// Each ground still says what it means: red, amber (red and green over blue), green.
+					const [red, amber, green] = grounds as [number[], number[], number[]];
+					expect(Math.max(...red)).toBe(red[0]);
+					expect(amber[1]).toBeGreaterThan(2 * (amber[2] as number));
+					expect(Math.max(...green)).toBe(green[1]);
+				},
+				place,
+			);
+		},
+	);
+
+	it('writes a marked card of a phone’s list in the light words, not in black on the dark card', () => {
+		inTheDark('<div class="h-100 rounded border p-2 table-danger">Invoice address needed</div>', (at) => {
+			const card = at.querySelector('.table-danger') as Element;
+			const ground = asSeen(painted(at.querySelector('.card') as Element, 'background-color'), card);
+			expect(ground).toMatch(HEX);
+			expect(contrast(asSeen(inherited(card, 'color'), card, ground), ground)).toBeGreaterThanOrEqual(AA_TEXT);
+		});
+	});
+
+	it('keeps the colour of a line drawn in a colour, on a plain box, a badge and a field', () => {
+		for (const name of ['primary', 'secondary', 'success', 'info', 'warning', 'danger']) {
+			inTheDark(
+				`<div class="rounded border border-${name} p-2">Packed</div><span class="badge bg-light border border-${name}">H</span>
+				<input class="form-control border-${name}" />`,
+				(at) => {
+					for (const one of at.querySelectorAll(`.border-${name}`))
+						expect(painted(one, 'border-color')).toBe(
+							`rgba(var(--bs-${name}-rgb), var(--bs-border-opacity))`,
+						);
+				},
+			);
+		}
+		// A plain line stays the dark grey of every other line.
+		inTheDark('<div class="rounded border p-2">Draft</div>', (at) =>
+			expect(painted(at.querySelector('.border') as Element, 'border-color')).toBe('#1d3436'),
+		);
 	});
 
 	it('leaves no dark rule in the main stylesheet', () => {

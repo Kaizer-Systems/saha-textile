@@ -14,6 +14,7 @@ import { MailboxSettingsPanel } from './mailbox-settings';
 import {
 	dayEnd,
 	dayStart,
+	lastDay,
 	emptyFilterForm,
 	filterActions,
 	filterForm,
@@ -181,7 +182,11 @@ describe('filter form helpers (G1)', () => {
 
 	it('reads and writes days in India time', () => {
 		expect(dayStart('2026-10-20')).toBe('2026-10-19T18:30:00.000Z');
-		expect(dayEnd('2026-10-25')).toBe('2026-10-25T18:29:59.000Z');
+		expect(dayEnd('2026-10-25')).toBe('2026-10-25T18:30:00.000Z');
+		expect(lastDay('2026-10-25T18:30:00.000Z')).toBe('2026-10-25');
+		// One Gmail kept with an end a second earlier shows the same day.
+		expect(lastDay('2026-10-25T18:29:59.000Z')).toBe('2026-10-25');
+		expect(lastDay(null)).toBe('');
 		expect(dayStart('')).toBeNull();
 		expect(dayEnd('')).toBeNull();
 		expect(istDay('2026-10-19T18:30:00.000Z')).toBe('2026-10-20');

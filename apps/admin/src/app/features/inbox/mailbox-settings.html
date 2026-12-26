@@ -273,7 +273,7 @@
 				type="date"
 				class="form-control"
 				id="inbox_vacation_last"
-				[value]="istDay(v.endTime)"
+				[value]="lastDay(v.endTime)"
 				(change)="setDay('endTime', $any($event.target).value)"
 			/>
 		</div>

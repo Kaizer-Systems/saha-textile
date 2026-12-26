@@ -24,6 +24,7 @@ import {
 	filterMatch,
 	filterWrite,
 	istDay,
+	lastDay,
 } from './mailbox-settings-form';
 
 import type { InboxLabel, MailboxFilter, MailboxVacation } from '@saha-textile/contracts';
@@ -68,6 +69,7 @@ export class MailboxSettingsPanel {
 	readonly busy = signal(false);
 	readonly filterMatch = filterMatch;
 	readonly istDay = istDay;
+	readonly lastDay = lastDay;
 
 	private readonly query = injectQuery(() => {
 		const mailboxId = this.mailboxId();

@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 import { MediaLibraryGateway } from '@core/media-library/media-library.gateway';
+import { AuthStore } from '@core/state/auth.store';
 
 import { FmShare, shareAddress } from './fm-share';
 import { FmStorageDetails, STORAGE_ROWS } from './fm-storage-details';
@@ -46,6 +47,7 @@ const setup = (answer: object, stopAnswer: 'yes' | 'no' = 'yes') => {
 	TestBed.configureTestingModule({
 		providers: [
 			{ provide: MediaLibraryGateway, useValue: gateway },
+			{ provide: AuthStore, useValue: { permissions: () => ['attachment.share'] } },
 			{ provide: NgbActiveModal, useValue: { close: vi.fn(), dismiss: vi.fn() } },
 			{ provide: NgbModal, useValue: modals },
 			{ provide: QueryClient, useValue: { invalidateQueries: vi.fn() } },
@@ -97,7 +99,8 @@ describe('Share (A35–A35D)', () => {
 		expect(gateway.createLink).toHaveBeenCalledWith('med_pdf', {
 			expiry: 'date',
 			who: 'admins',
-			expiresAt: new Date('2026-12-31T23:59:59').toISOString(),
+			// To the end of that day in India, wherever the admin's computer is.
+			expiresAt: '2026-12-31T18:29:59.999Z',
 		});
 	});
 

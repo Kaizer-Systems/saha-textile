@@ -1,4 +1,4 @@
-import { istDay as indiaDay } from '@saha-textile/core-domain/days';
+import { firstMomentAfter, firstMomentOf, istDay as indiaDay } from '@saha-textile/core-domain/days';
 
 import type { MailboxFilter, MailboxFilterWrite } from '@saha-textile/contracts';
 
@@ -126,11 +126,17 @@ export function istDay(iso: string | null): string {
 	return iso ? indiaDay(iso) : '';
 }
 
-/** The start of an India-time day, or the end of one, as the API takes it; null for no day. */
+/** An automatic reply's first day as the moment it starts; null for no day. */
 export function dayStart(day: string): string | null {
-	return day ? new Date(`${day}T00:00:00+05:30`).toISOString() : null;
+	return day ? firstMomentOf(day) : null;
 }
 
+/** Its last day as the moment it stops: Gmail answers what comes before that, so the whole day is answered. */
 export function dayEnd(day: string): string | null {
-	return day ? new Date(`${day}T23:59:59+05:30`).toISOString() : null;
+	return day ? firstMomentAfter(day) : null;
+}
+
+/** The last day of a reply that stops at a moment, as its date box holds it; empty for none. */
+export function lastDay(stopsAt: string | null): string {
+	return stopsAt ? indiaDay(new Date(Date.parse(stopsAt) - 1)) : '';
 }

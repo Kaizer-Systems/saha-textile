@@ -2,6 +2,7 @@ import { Component, type TemplateRef, computed, inject, signal, viewChild } from
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { lastMomentOf } from '@saha-textile/core-domain/days';
 import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2 } from 'ng-select2-component';
@@ -128,7 +129,7 @@ export class FmShare {
 		const body: ShareLinkCreate = {
 			expiry: this.expiry(),
 			who: this.who(),
-			...(this.expiry() === 'date' ? { expiresAt: this.endOfDay(this.date()) } : {}),
+			...(this.expiry() === 'date' ? { expiresAt: lastMomentOf(this.date()) } : {}),
 			...(this.who() === 'anyone' && this.askPassword() && this.password() ? { password: this.password() } : {}),
 		} as ShareLinkCreate;
 		await this.work(async () => {
@@ -147,7 +148,7 @@ export class FmShare {
 			await lastValueFrom(
 				this.gateway.updateLink(change.id, {
 					expiry: change.expiry,
-					...(change.expiry === 'date' ? { expiresAt: this.endOfDay(change.date) } : {}),
+					...(change.expiry === 'date' ? { expiresAt: lastMomentOf(change.date) } : {}),
 				}),
 			);
 			this.changing.set(null);
@@ -184,11 +185,6 @@ export class FmShare {
 		} catch {
 			this.error.set(this.transloco.translate('fm_share_copy_failed'));
 		}
-	}
-
-	/** “On a date…” means to the end of that day, in the admin's own time. */
-	private endOfDay(day: string): string {
-		return new Date(`${day}T23:59:59`).toISOString();
 	}
 
 	private async work(job: () => Promise<void>): Promise<void> {

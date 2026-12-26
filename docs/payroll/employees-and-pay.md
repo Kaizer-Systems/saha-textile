@@ -243,7 +243,7 @@ Payroll › Advances and loans lists everyone who was given an advance, with wha
 2. Keeps the advance (`payrollAdvances`).
 3. Adds the amount to what the person owes (`advanceDueINR`) and sets the monthly recovery (`advancePerMonthINR`).
 
-A person whose last day is behind them is refused (`employee_has_left`); someone working their notice can still be given one. The ledger paid from must be a bank or overdraft account or cash in hand (`pay_from_cash_or_bank`), and the day given may not be after today (`paid_in_future`). Books without a Staff advance ledger refuse with `books_not_set_up`. Each is checked before anything is posted.
+A person whose last day is behind them is refused (`employee_has_left`); someone working their notice can still be given one. The ledger paid from must be a bank or overdraft account or cash in hand (`pay_from_cash_or_bank`), and the day given is one from the joining day (`date_before_event`) to today in India (`paid_in_future`); a joining date only guessed limits nothing. As with every payment here, somebody without the Post vouchers permission (`accounts.post`) may date it back only as many days as the date rules give staff, and the refusal (`date_past_role_limit`) names who may enter an older one. Books without a Staff advance ledger refuse with `books_not_set_up`. Each is checked before anything is posted.
 
 An advance in cash leaves a cash box at a location the giver works at (`location_out_of_scope`), and counts with the person's other cash of the day: above the income-tax limit it is given only with an answer, which the advance keeps ([Cash paid to one person](../accounts/cash.md#cash-paid-to-one-person)).
 
@@ -293,7 +293,7 @@ Payroll › Advances and loans has a second tab, **Paid over**, that lists them:
 | `POST /admin/payroll/overpayments/:month/:employeeId` | `payroll.post`  | Records the money once, at most the month's net pay: Staff advance Dr, Salaries and wages Cr on the day recorded, at the location the run paid the person. Later runs recover it monthly |
 | `POST /admin/payroll/overpayments/settle/:employeeId` | `payroll.post`  | For someone who has left, or a cash shortage to be repaid in cash: received back into a bank or cash ledger, or written off with its reason to **Salary overpaid, written off**          |
 
-Someone still on the roll repays everything else through the payroll (`payroll_overpayment_on_roll`). A settlement is never more than is owed (`payroll_overpayment_over_due`) and never dated after today (`paid_in_future`). The month's gross and TDS are listed as the run posted them, for the accountant to decide any revision of the TDS return.
+Someone still on the roll repays everything else through the payroll (`payroll_overpayment_on_roll`). A settlement is never more than is owed (`payroll_overpayment_over_due`), and its day is one from the joining day (`date_before_event`) to today in India (`paid_in_future`). The month's gross and TDS are listed as the run posted them, for the accountant to decide any revision of the TDS return.
 
 ## API
 
@@ -349,8 +349,9 @@ The overpayment routes are in the table above.
 | `books_not_set_up`                                                                            | The chart has no Staff advance ledger                                                                             |
 | `payroll_overpayment_not_found` (404), `payroll_overpayment_recorded` (409)                   | The person was not paid over that month, or it is already recorded                                                |
 | `payroll_overpayment_over_net`, `payroll_overpayment_over_due`, `payroll_overpayment_on_roll` | The amount is above the month's net or what is owed, or the person is still on the roll                           |
-| `cash_move_needs_bank`, `paid_in_future`                                                      | A settlement names a ledger that is neither bank nor cash, or a day after today                                   |
-| `pay_from_cash_or_bank`, `paid_in_future`                                                     | An advance names a ledger that is neither bank nor cash, or a day after today                                     |
+| `cash_move_needs_bank`                                                                        | A settlement names a ledger that is neither bank nor cash                                                         |
+| `pay_from_cash_or_bank`                                                                       | An advance names a ledger that is neither bank nor cash                                                           |
+| `paid_in_future`, `date_before_event`, `date_past_role_limit`                                 | An advance or a settlement is dated after today, before the joining day, or further back than the person may      |
 | `employee_login_taken` (409)                                                                  | The login is already linked to another employee                                                                   |
 
 ## How to extend it

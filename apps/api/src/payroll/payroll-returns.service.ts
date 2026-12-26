@@ -63,6 +63,9 @@ import {
 	STATUTORY_FILING_REPOSITORY,
 } from '../infra/tokens';
 import { CommissionPayrollService } from '../commission/commission-payroll.service';
+import { datePersonOf } from '../date-rules/date-person';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { statutoryFiledFacts } from '../date-rules/records-payroll';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { payslipData, pfChargesShare } from '../documents/payslip-print';
 import { accountsRefusal } from '../ledger/accounts-refusal';
@@ -130,6 +133,8 @@ export class PayrollReturnsService {
 		 */
 		@Inject(CommissionPayrollService)
 		private readonly commission: Pick<CommissionPayrollService, 'salesBehind'> | null = null,
+		/** The date rules: the day a return was filed. The app always wires it. */
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'> | null = null,
 	) {}
 
 	/**
@@ -569,7 +574,7 @@ export class PayrollReturnsService {
 		};
 	}
 
-	/** S7 Mark filed: once per return, after it is ready. */
+	/** S7 Mark filed: once per return, after it is ready, on a day from its last one to today. */
 	async markFiled(
 		kind: StatutoryKind,
 		period: string,
@@ -585,6 +590,12 @@ export class PayrollReturnsService {
 		const state = found.stateCode;
 		if (found.status === 'filed') throw new ConflictException(accountsRefusal('statutory_already_filed'));
 		if (found.status === 'later') throw refuse('statutory_not_due_yet');
+		await this.dates?.check('payroll.statutoryFiledOn', write.filedOn, {
+			person: datePersonOf(principal),
+			record: statutoryFiledFacts(found.periodTo),
+			now,
+			path: 'filedOn',
+		});
 		try {
 			await this.filings.insert({
 				kind,

@@ -46,6 +46,9 @@ import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { isBank } from '../cash/cash-books';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { datePersonOf } from '../date-rules/date-person';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { statutoryPaidFacts } from '../date-rules/records-payroll';
 import { GstReturnsService } from '../gst/gst-returns.service';
 import {
 	COMPANY_REPOSITORY,
@@ -97,6 +100,8 @@ export class StatutoryPaymentsService {
 		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(EditLogService) private readonly log: Pick<EditLogService, 'append'>,
+		/** The date rules: the challan's day. The app always wires it. */
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'> | null = null,
 	) {}
 
 	/**
@@ -123,8 +128,12 @@ export class StatutoryPaymentsService {
 		const amount = paise(write.amountINR);
 		const paidBefore = found.paidPaise ?? 0;
 		if (amount > found.amountPaise - paidBefore) throw refuse('statutory_payment_over_due');
-		if (write.paidOn > istDay(now)) throw refuse('paid_in_future');
-		if (write.paidOn < `${period}-01`) throw refuse('statutory_paid_before_period');
+		await this.dates?.check('payroll.statutoryPaidOn', write.paidOn, {
+			person: datePersonOf(principal),
+			record: statutoryPaidFacts(period),
+			now,
+			path: 'paidOn',
+		});
 		if (!isBank(await this.ledger.chart(), write.paidFromLedgerId)) throw refuse('cash_move_needs_bank');
 		const locationId = defaultStockLocation(await this.locations.list());
 		if (!locationId) throw refuse('books_need_a_location');

@@ -829,6 +829,40 @@ describe('the stamp a write keeps, and where an empty box opens', () => {
 	});
 });
 
+describe('payroll’s money', () => {
+	const april = { follows: [{ event: 'payMonth' as const, on: '2026-04-01' }] };
+
+	it('left on a day from what it pays for to today, never one still to come', () => {
+		const paid = dateBounds(DATE_FIELDS['payroll.paidOn'], facts(), april);
+		expect([paid.first?.on, paid.last?.on]).toEqual(['2026-04-01', '2026-05-08']);
+		expect(dateProblem('2026-05-08', paid)).toBeNull();
+		expect(dateProblem('2026-05-09', paid)?.why).toBe('after_today');
+		expect(dateProblem('2027-04-30', paid)?.why).toBe('after_today');
+		expect(dateProblem('2026-03-31', paid)).toMatchObject({ why: 'before_event', event: 'payMonth' });
+		// Midnight in India makes the next day today, whatever the time is elsewhere.
+		const at = (now: string) => dateBounds(DATE_FIELDS['payroll.paidOn'], facts({ now }), april).last?.on;
+		expect([at('2026-05-08T18:29:59.999Z'), at('2026-05-08T18:30:00.000Z')]).toEqual(['2026-05-08', '2026-05-09']);
+	});
+
+	it('keeps its true day in a locked month: the books take it on the first open day', () => {
+		const locked = dateBounds(
+			DATE_FIELDS['payroll.paidOn'],
+			facts({ locks: [lock('2026-04', 'locked', { part: 'payroll' })] }),
+			april,
+		);
+		expect(dateProblem('2026-04-30', locked)).toBeNull();
+		expect(locked.posts).toMatchObject([
+			{ from: '2026-04-01', to: '2026-04-30', how: 'moved', postOn: '2026-05-01' },
+		]);
+		// A return marked filed posts nothing.
+		const filed = dateBounds(
+			DATE_FIELDS['payroll.statutoryFiledOn'],
+			facts({ locks: [lock('2026-04', 'locked', { part: 'payroll' })] }),
+		);
+		expect(filed.posts).toEqual([]);
+	});
+});
+
 describe('fields, names and settings', () => {
 	it('every field has a last day today: none may be dated without end but the day a loan falls due', () => {
 		for (const id of Object.keys(DATE_FIELDS) as DateFieldId[]) {
@@ -912,6 +946,10 @@ describe('fields, names and settings', () => {
 		expect(dateRefusalCode('gstSetOff.paidOn', 'after_today')).toBe('date_after_today');
 		expect(dateRefusalCode('depreciation.month', 'before_books')).toBe('depreciation_before_books');
 		expect(dateRefusalCode('voucherReversal.date', 'before_event')).toBe('voucher_problem:reverse_on_before_date');
+		for (const id of ['paidOn', 'bonusPaidOn', 'statutoryPaidOn', 'advanceGivenOn', 'advanceSettledOn'] as const)
+			expect(dateRefusalCode(`payroll.${id}`, 'after_today')).toBe('paid_in_future');
+		expect(dateRefusalCode('payroll.statutoryPaidOn', 'before_event')).toBe('statutory_paid_before_period');
+		expect(dateRefusalCode('payroll.statutoryFiledOn', 'after_today')).toBe('date_after_today');
 	});
 
 	it('the youngest age is the company’s, never below the law’s', () => {

@@ -30,6 +30,7 @@ import { CashModule } from '../cash/cash.module';
 import { CatalogModule } from '../catalog/catalog.module';
 import { CommissionModule } from '../commission/commission.module';
 import { MoneyHeldModule } from '../admin-orders/money-held.module';
+import { DateRulesModule } from '../date-rules/date-rules.module';
 import { DisputesModule } from '../disputes/disputes.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { TransfersModule } from '../transfers/transfers.module';
@@ -92,6 +93,8 @@ export { employeeStoreFor };
 		MoneyHeldModule,
 		// The worklist's live products whose HSN gives no GST rate.
 		CatalogModule,
+		// The date rules: the day money left, for every payment here.
+		DateRulesModule,
 	],
 	controllers: [
 		PayrollController,

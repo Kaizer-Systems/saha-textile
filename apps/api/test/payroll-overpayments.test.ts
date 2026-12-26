@@ -3,6 +3,7 @@ import type { Employee, PayrollAdvance } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PayrollAdvancesService } from '../src/payroll/payroll-advances.service';
+import { dateRulesOver, refusedDay } from './date-rules-memory';
 
 /**
  * Audit F-20 with audit 2's C-09 (12 Dec 2026): a month already run is never worked out again. Someone paid for more
@@ -90,6 +91,7 @@ function build(options: { employees?: Employee[]; given?: PayrollAdvance[]; ledg
 		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }) } as never,
 		// The box is at a place the giver works at, and the payment within the day's limit (payroll-cash-limit.test.ts).
 		{ leaves: async (id: string) => ({ id }), answerFor: async () => null } as never,
+		dateRulesOver(),
 	);
 	return { service, employees, advances, ledger, people };
 }
@@ -309,7 +311,7 @@ describe('settling what someone who has left owes (F-20)', () => {
 		]);
 	});
 
-	it('refuses someone still on the roll, more than is owed, a day ahead, a stale person, a ledger not money, no books', async () => {
+	it('refuses someone still on the roll, more than is owed, a day it can’t be, a stale person, a ledger not money, no books', async () => {
 		const write = {
 			how: 'collected' as const,
 			amountINR: 100,
@@ -324,7 +326,23 @@ describe('settling what someone who has left owes (F-20)', () => {
 				.catch((e: unknown) => code(e));
 		expect(await settle([person('emp_on', 'On roll', { advanceDueINR: 500 })])).toBe('payroll_overpayment_on_roll');
 		expect(await settle([owing], { amountINR: 36_129.02 })).toBe('payroll_overpayment_over_due');
-		expect(await settle([owing], { on: '2027-04-11' })).toBe('paid_in_future');
+		// It is 10 April 2027, and they joined on 1 April 2025: paid back on a day between the two.
+		for (const [on, refused] of [
+			['2027-04-11', 'paid_in_future'],
+			['2025-03-31', 'date_before_event'],
+		] as const)
+			expect(
+				await refusedDay(
+					build({ employees: [owing] }).service.settleOverpayment(owing.id, { ...write, on }, ca, now),
+				),
+			).toEqual({
+				code: refused,
+				path: 'on',
+				field: 'payroll.advanceSettledOn',
+				sent: on,
+				first: '2025-04-01',
+				last: '2027-04-10',
+			});
 		expect(await settle([owing], { version: 1 })).toBe('employee_changed');
 		expect(await settle([owing], { ledgerId: 'led_salaries' })).toBe('cash_move_needs_bank');
 		expect(await settle([owing], {}, [])).toBe('books_not_set_up');

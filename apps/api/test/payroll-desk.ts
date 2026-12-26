@@ -8,6 +8,7 @@ import type {
 
 import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.service';
 import { PayrollService } from '../src/payroll/payroll.service';
+import { dateRulesOver } from './date-rules-memory';
 
 /** A payroll with its people, sheets, runs and a counted set of books: the set-up of the run's own money tests. */
 
@@ -16,7 +17,14 @@ export const NOW = new Date('2027-04-05T06:00:00.000Z');
 /** Someone who approves, posts, pays and undoes payroll, and puts attendance right. */
 export const HEAD = {
 	userId: 'adm_head',
-	permissions: ['payroll.approve', 'payroll.post', 'payroll.edit', 'attendance.edit', 'accounts.lock'],
+	permissions: [
+		'payroll.approve',
+		'payroll.post',
+		'payroll.edit',
+		'attendance.edit',
+		'accounts.post',
+		'accounts.lock',
+	],
 } as never;
 
 export const person = (id: string, over: Partial<Employee> = {}): Employee => ({
@@ -201,7 +209,8 @@ export interface DeskOptions {
 /** One API copy's payroll over the stores and the books. */
 export function payrollDesk({ stores, books, transactions, more = [], rules }: DeskOptions): PayrollService {
 	const inOrder = { withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }) };
-	const rest = [null, null, null, null, null, null];
+	// Last of all, the date rules: every desk judges a day as the app does.
+	const rest = [null, null, null, null, null, null, null, null, dateRulesOver()];
 	return new PayrollService(
 		...([
 			stores.employees,

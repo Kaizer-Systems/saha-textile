@@ -38,6 +38,9 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { CashPayments } from '../cash/cash-payments';
+import { datePersonOf } from '../date-rules/date-person';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { staffMoneyFacts } from '../date-rules/records-payroll';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { cashPaymentsOf, isCashOrBank, movesAsCash } from './money-ledger';
@@ -69,6 +72,8 @@ export class PayrollAdvancesService {
 		/** Audit A-70: an advance in cash: the box's place, and the day's limit on cash to one person. */
 		@Inject(CashPayments)
 		private readonly cash: Pick<CashPayments, 'leaves' | 'answerFor'> | null = null,
+		/** The date rules: the day an advance was given or paid back. The app always wires it. */
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'> | null = null,
 	) {}
 
 	/**
@@ -291,7 +296,12 @@ export class PayrollAdvancesService {
 		if (!gone && !inCashINR) throw refuse('payroll_overpayment_on_roll');
 		if (write.amountINR > (gone ? employee.advanceDueINR : inCashINR) + 0.005)
 			throw refuse('payroll_overpayment_over_due');
-		if (write.on > istDay(now)) throw refuse('paid_in_future');
+		await this.dates?.check('payroll.advanceSettledOn', write.on, {
+			person: datePersonOf(principal),
+			record: staffMoneyFacts(employee),
+			now,
+			path: 'on',
+		});
 		// What was to be repaid in cash goes first; what an approved run is about to take is not settled as well.
 		const owed = {
 			advanceDueINR: roundMoney(employee.advanceDueINR - write.amountINR),
@@ -348,7 +358,7 @@ export class PayrollAdvancesService {
 
 	/**
 	 * S9 Give an advance: a payment from cash or bank to Staff advance, recovered through payroll. The money leaves a
-	 * cash or bank ledger and no other (`pay_from_cash_or_bank`), on a day that has come (`paid_in_future`); in cash,
+	 * cash or bank ledger and no other (`pay_from_cash_or_bank`), on a day from joining to today (`paid_in_future`); in cash,
 	 * from a box at a location the giver works at and within the day's limit on cash to one person, or answered. The person
 	 * is saved over the version the form read, inside the payment's transaction: a second press of the same form finds
 	 * the version moved on and gives nothing (`employee_changed`), and two presses at once leave one advance, the
@@ -364,7 +374,12 @@ export class PayrollAdvancesService {
 		if (employee.version !== write.version) throw new ConflictException(accountsRefusal('employee_changed'));
 		// Someone working their notice is still paid, and their last pay recovers it.
 		if (hasLeft(employee, istDay(now))) throw refuse('employee_has_left');
-		if (write.givenOn > istDay(now)) throw refuse('paid_in_future');
+		await this.dates?.check('payroll.advanceGivenOn', write.givenOn, {
+			person: datePersonOf(principal),
+			record: staffMoneyFacts(employee),
+			now,
+			path: 'givenOn',
+		});
 		const chart = await this.ledger.chart();
 		if (!isCashOrBank(chart, write.ledgerId)) throw refuse('pay_from_cash_or_bank');
 		const inCash = await movesAsCash(this.cash, chart, write.ledgerId, principal);

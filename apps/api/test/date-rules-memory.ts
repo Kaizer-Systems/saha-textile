@@ -7,6 +7,7 @@ import { BooksDateRecords } from '../src/date-rules/records-books';
 import { BusinessDateRecords } from '../src/date-rules/records-business';
 import { MoneyDateRecords } from '../src/date-rules/records-money';
 import { OrderDateRecords } from '../src/date-rules/records-orders';
+import { PayrollDateRecords } from '../src/date-rules/records-payroll';
 import { SaleEventDateRecords } from '../src/date-rules/records-sale-events';
 
 /**
@@ -48,6 +49,7 @@ export function dateRulesOver(
 			),
 			new BooksDateRecords({ getVoucher: async () => null }, { sheet: async () => null }),
 			new BusinessDateRecords(),
+			new PayrollDateRecords({ get: async () => null }),
 		),
 		{ of: () => ({ locate: async () => undefined, missing: () => 'That record does not exist' }) } as never,
 		{

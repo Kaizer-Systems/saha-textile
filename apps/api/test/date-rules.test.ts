@@ -6,6 +6,7 @@ import {
 	type DateFieldId,
 	DateRulesSettings,
 	DateWhy,
+	type Employee,
 	type GstReturnFiling,
 	type JournalVoucher,
 	type Order,
@@ -27,6 +28,7 @@ import { BooksDateRecords } from '../src/date-rules/records-books';
 import { BusinessDateRecords } from '../src/date-rules/records-business';
 import { MoneyDateRecords } from '../src/date-rules/records-money';
 import { deliveredOnFacts, OrderDateRecords, orderedOnFacts, shippedOnFacts } from '../src/date-rules/records-orders';
+import { PayrollDateRecords } from '../src/date-rules/records-payroll';
 import { SaleEventDateRecords } from '../src/date-rules/records-sale-events';
 
 /** 10:25 in the morning of 8 May 2026 in India. */
@@ -49,6 +51,11 @@ const NOTES = [
 ];
 /** One entered on Wednesday, one dated ahead of today before the rules refused it. */
 const VOUCHER_DAYS: Record<string, string> = { jv_1: '2026-05-06', jv_ahead: '2026-06-10' };
+/** Two on the staff: one's joining day is known, the other's was set from memory. */
+const PEOPLE = [
+	{ id: 'emp_1', joinedOn: '2026-02-10' },
+	{ id: 'emp_2', joinedOn: '2026-05-01', joinedOnApproximate: true },
+];
 const person = (...permissions: string[]): AuthenticatedPrincipal =>
 	({ userId: 'usr_1', sessionId: 's', audience: 'admin', role: 'staff', permissions }) as AuthenticatedPrincipal;
 const everywhere: PlaceReach = { see: EVERY_PLACE, act: EVERY_PLACE };
@@ -137,6 +144,7 @@ function setup(
 			{ sheet: async (id) => (id === 'cs_1' ? ({ date: '2026-05-05' } as CashSheet) : null) },
 		),
 		new BusinessDateRecords(),
+		new PayrollDateRecords({ get: async (id) => (PEOPLE.find((one) => one.id === id) as Employee) ?? null }),
 	);
 	const locate = vi.fn(async (id: string) => (id === ORDER.id ? ['loc_k'] : undefined));
 	const holders = over.holders ?? {};
@@ -300,6 +308,47 @@ describe('the read a calendar makes when it opens', () => {
 		expect(start.last?.why).toBe('beyond_horizon');
 		expect((await ask({ field: 'saleEvent.endsAt', record: 'evt_1' })).opensOn).toBe('2026-05-08');
 		await expect(ask({ field: 'saleEvent.endsAt', record: 'evt_9' })).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('gives payroll’s money its days: from what it pays for to today, by the month, the year, the return or the person', async () => {
+		const payer = person('payroll.post', 'accounts.post');
+		const first = async (field: DateFieldId, record: string) => {
+			const { first: from, last } = await ask({ field, record }, everywhere, payer);
+			expect(last).toEqual({ on: '2026-05-08', why: 'after_today' });
+			return [from?.on, from?.event];
+		};
+		expect([
+			await first('payroll.paidOn', '2026-04'),
+			await first('payroll.bonusPaidOn', '2026-27'),
+			await first('payroll.statutoryPaidOn', '2026-04'),
+			// A TDS quarter is filed after its last month.
+			await first('payroll.statutoryFiledOn', '2026-03'),
+			await first('payroll.advanceGivenOn', 'emp_1'),
+			await first('payroll.advanceSettledOn', 'emp_1'),
+			// Joined "about 1 May": a guess limits nothing, the books' start does.
+			await first('payroll.advanceGivenOn', 'emp_2'),
+		]).toEqual([
+			['2026-04-01', 'payMonth'],
+			['2026-04-01', 'bonusYear'],
+			['2026-04-01', 'returnStart'],
+			['2026-03-31', 'returnEnd'],
+			['2026-02-10', 'joining'],
+			['2026-02-10', 'joining'],
+			['2025-04-01', undefined],
+		]);
+		for (const [field, record] of [
+			['payroll.paidOn', '2026-13'],
+			['payroll.paidOn', undefined],
+			['payroll.bonusPaidOn', '2026'],
+			['payroll.bonusPaidOn', undefined],
+			['payroll.statutoryFiledOn', 'pf'],
+			['payroll.advanceGivenOn', 'emp_9'],
+			['payroll.advanceSettledOn', undefined],
+		] as const)
+			await expect(ask({ field, ...(record ? { record } : {}) }, everywhere, payer)).rejects.toBeInstanceOf(
+				NotFoundException,
+			);
+		await expect(ask({ field: 'payroll.paidOn', record: '2026-04' })).rejects.toBeInstanceOf(ForbiddenException);
 	});
 
 	it('answers nobody without a right to the field’s own screen', async () => {
@@ -622,27 +671,19 @@ describe('a day that is kept whatever it says', () => {
 });
 
 describe('a refusal of the role’s limit names who may enter it', () => {
-	/** A field of the tests' own order, given the limit for the time of the test. */
-	const limited = async (over: Parameters<typeof setup>[0]) => {
-		const field = DATE_FIELDS['order.orderedOn'] as { roleLimit: boolean };
-		const before = field.roleLimit;
-		field.roleLimit = true;
-		try {
-			return await refusal(
-				setup(over).service.check('order.orderedOn', '2026-04-30', {
-					person: datePersonOf(person('order.create')),
-					now: NOW,
-				}),
-			);
-		} finally {
-			field.roleLimit = before;
-		}
-	};
+	/** An advance given on 30 April, recorded on 8 May by somebody who doesn't post by hand. */
+	const limited = (over: Parameters<typeof setup>[0]) =>
+		refusal(
+			setup(over).service.check('payroll.advanceGivenOn', '2026-04-30', {
+				person: datePersonOf(person('payroll.post')),
+				now: NOW,
+			}),
+		);
 
 	it('the people who hold the step’s right and post by hand too, three at most', async () => {
 		const holders = {
 			'accounts.post': ['u_ravi', 'u_moulik', 'u_long', 'u_sunita', 'u_books'],
-			'order.create': ['u_sunita', 'u_moulik', 'u_counter', 'u_long', 'u_ravi'],
+			'payroll.post': ['u_sunita', 'u_moulik', 'u_counter', 'u_long', 'u_ravi'],
 		};
 		const names = { u_ravi: 'Ravi', u_moulik: 'Moulik', u_sunita: 'Sunita', u_long: 'A'.repeat(60) };
 		expect(await limited({ holders, names })).toMatchObject({
@@ -652,7 +693,7 @@ describe('a refusal of the role’s limit names who may enter it', () => {
 	});
 
 	it('nobody is named when nobody holds both', async () => {
-		const refused = await limited({ holders: { 'accounts.post': ['u_books'], 'order.create': ['u_counter'] } });
+		const refused = await limited({ holders: { 'accounts.post': ['u_books'], 'payroll.post': ['u_counter'] } });
 		expect(refused['code']).toBe('date_past_role_limit');
 		expect(refused['params']).not.toHaveProperty('ask');
 	});
@@ -663,7 +704,12 @@ describe('what a refusal carries', () => {
 		({ why: 'before_event', sent: '2026-05-01', boundary: '2026-05-04', event: 'order', ...over }) as DateProblem;
 
 	it('never more than the eight values the API’s answer lets through', () => {
-		const fields: DateFieldId[] = ['order.shippedOn', 'order.deliveredOn', 'order.orderedOn'];
+		const fields: DateFieldId[] = [
+			'order.shippedOn',
+			'order.deliveredOn',
+			'order.orderedOn',
+			'payroll.statutoryPaidOn',
+		];
 		const open = { works: { first: '2026-05-04', last: '2026-05-08' } };
 		const none = { works: null, none: { on: '2026-05-31', why: 'before_event', event: 'shipped' } };
 		for (const id of fields)

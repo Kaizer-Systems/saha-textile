@@ -59,6 +59,7 @@ import {
 	codeWages,
 	commissionEarning,
 	commissionGratuityPaise,
+	type DateRecordFacts,
 	daysOfMonth,
 	daysOnRoll,
 	employedOn,
@@ -120,6 +121,9 @@ import { ClaimsService } from '../cash/claims.service';
 import { codedRefusal } from '../common/coded-refusal';
 import { commissionLedgers } from '../commission/commission-ledgers';
 import { CommissionPayrollService } from '../commission/commission-payroll.service';
+import { datePersonOf } from '../date-rules/date-person';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { bonusPaidFacts, salaryPaidFacts } from '../date-rules/records-payroll';
 import {
 	ATTENDANCE_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -427,6 +431,9 @@ export class PayrollService {
 		/** Audit A-70: pay and a bonus in cash: the box's place, and the day's limit on cash to one person. */
 		@Inject(CashPayments)
 		private readonly cash: Pick<CashPayments, 'leaves' | 'answersFor'> | null = null,
+		/** The date rules: the day money left. The app always wires it. */
+		@Inject(DateRulesService)
+		private readonly dates: Pick<DateRulesService, 'check'> | null = null,
 	) {}
 
 	switchedOff(): Promise<Set<SwitchedScheme>> {
@@ -936,7 +943,12 @@ export class PayrollService {
 		if (!parts.length) throw new ConflictException(accountsRefusal('bonus_paid'));
 		if (parts.reduce((sum, p) => sum + p.paise, 0) !== write.restPaise)
 			throw new ConflictException(accountsRefusal('bonus_changed'));
-		const inCash = await this.paidFrom(write.bankLedgerId, write.paidOn, principal, now);
+		const inCash = await this.paidFrom(
+			write.bankLedgerId,
+			{ field: 'payroll.bonusPaidOn', on: write.paidOn, record: bonusPaidFacts(year) },
+			principal,
+			now,
+		);
 		const by = principal?.userId ?? null;
 		// Each person's last location in the year's rows, as the year's bonus reads them.
 		const lastAt = new Map<string, string>();
@@ -1459,17 +1471,18 @@ export class PayrollService {
 	}
 
 	/**
-	 * Money that left the company (net pay, the bonus) left a cash or bank ledger, on a day that has come: any other
-	 * ledger, or a day after today, is refused before anything is posted. Whether it left as cash is the answer; a cash
-	 * box is one at a location the person works at.
+	 * Money that left the company (net pay, the bonus) left a cash or bank ledger, on a day from what it pays for to today:
+	 * any other ledger or day is refused before anything is posted. Whether it left as cash is the answer; a cash box is
+	 * one at a location the person works at.
 	 */
 	private async paidFrom(
 		ledgerId: string,
-		paidOn: string,
+		paid: { field: 'payroll.paidOn' | 'payroll.bonusPaidOn'; on: string; record: DateRecordFacts },
 		principal: AuthenticatedPrincipal | undefined,
 		now: Date,
 	): Promise<boolean> {
-		if (paidOn > istDay(now)) throw refuse('paid_in_future');
+		const { field, on, record } = paid;
+		await this.dates?.check(field, on, { person: datePersonOf(principal), record, now, path: 'paidOn' });
 		const chart = await this.ledger.chart();
 		if (!isCashOrBank(chart, ledgerId)) throw refuse('pay_from_cash_or_bank');
 		return movesAsCash(this.cash, chart, ledgerId, principal);
@@ -1823,7 +1836,12 @@ export class PayrollService {
 		if (!write.bankLedgerId || !write.paidOn) throw refuse('payroll_bank_needed');
 		if (!run.rows.length) throw refuse('payroll_wrong_step');
 		const bank = write.bankLedgerId;
-		const inCash = await this.paidFrom(bank, write.paidOn, principal, now);
+		const inCash = await this.paidFrom(
+			bank,
+			{ field: 'payroll.paidOn', on: write.paidOn, record: salaryPaidFacts(month) },
+			principal,
+			now,
+		);
 		const pans = new Map((await this.employees.list()).map((e) => [e.id, e.pan]));
 		const payable = await this.ledgerFor('salaryPayable', by);
 		// Post credited Salary payable location by location, each with its own people's net pay; paying it clears the

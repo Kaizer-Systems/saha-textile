@@ -7,6 +7,7 @@ import { indiaMoment } from '@saha-textile/core-domain/days';
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { utcToIstInput } from '@core/i18n/ist-time';
 import { LanguageNamePipe } from '@shared/pipes/language.pipes';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import {
 	ARRANGEMENT_PIECES,
@@ -55,12 +56,14 @@ export const BANNER_PROFILE = 'banner_keep_shape';
 @Component({
 	selector: 'app-pb-section-form',
 	templateUrl: './pb-section-form.html',
-	imports: [LanguageNamePipe, TranslocoModule],
+	imports: [DateBox, LanguageNamePipe, TranslocoModule],
 })
 export class PbSectionForm {
 	private readonly modals = inject(NgbModal);
 	private readonly transloco = inject(TranslocoService);
 	readonly section = input.required<PageSection>();
+	/** The section as the draft has it saved: a day that stands there may stay until the layout goes live. */
+	readonly saved = input<PageSection | null>(null);
 	readonly locale = input.required<string>();
 	readonly readOnly = input(false);
 	readonly changed = output<PageSection>();
@@ -116,8 +119,8 @@ export class PbSectionForm {
 	}
 
 	/** SG-20: from / until, as India time in the field, stored in UTC. */
-	when(field: 'from' | 'until'): string {
-		const value = this.section()[field];
+	when(field: 'from' | 'until', section: PageSection | null = this.section()): string {
+		const value = section?.[field];
 		return value ? toLocalInput(value) : '';
 	}
 
@@ -219,12 +222,12 @@ export class PbSectionForm {
 	}
 }
 
-/** An ISO time as `YYYY-MM-DDTHH:mm` in India time, for a datetime-local field. */
+/** An ISO time as `YYYY-MM-DDTHH:mm` in India time, for a date box. */
 export function toLocalInput(iso: string): string {
 	return utcToIstInput(iso);
 }
 
-/** A datetime-local value read as India time, as an ISO time in UTC. */
+/** A date box's day and time in India, as an ISO time in UTC. */
 export function fromLocalInput(value: string): string {
 	return indiaMoment(value.slice(0, 10), value.slice(11, 16));
 }

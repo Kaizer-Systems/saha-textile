@@ -1,10 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import type { DateFieldId, PermissionCode, SHOP_PLAN_DATE_FIELDS } from '@saha-textile/contracts';
+import type { DateFieldId, PAGE_DATE_FIELDS, PermissionCode, SHOP_PLAN_DATE_FIELDS } from '@saha-textile/contracts';
 import { comparable } from '@saha-textile/core-domain';
 
 import type { DateReader } from './date-records';
 
-type ShopPlanField = Extract<DateFieldId, (typeof SHOP_PLAN_DATE_FIELDS)[number]>;
+type ShopPlanField = Extract<DateFieldId, (typeof SHOP_PLAN_DATE_FIELDS | typeof PAGE_DATE_FIELDS)[number]>;
 
 /**
  * A moment as it is kept: one text for it, in UTC, however it was sent. The engine and the database compare these texts,
@@ -31,6 +31,8 @@ export class ShopPlanDateRecords {
 		const zoneRule = inTheForm('price_zone.edit', 'price_zone.create', 'price_zone.index');
 		const banner = inTheForm('theme_option.edit', 'theme_option.index');
 		const bundle = inTheForm('product.edit');
+		const pageSwitch = inTheForm('page_builder.go_live', 'page_builder.go_live_home');
+		const pageSection = inTheForm('theme_option.edit', 'page_builder.draft_home', 'theme_option.index');
 		this.readers = {
 			'coupon.validFrom': coupon,
 			'coupon.validUntil': coupon,
@@ -40,6 +42,10 @@ export class ShopPlanDateRecords {
 			'banner.endsAt': banner,
 			'bundle.sellsFrom': bundle,
 			'bundle.sellsUntil': bundle,
+			'pageSwitch.from': pageSwitch,
+			'pageSwitch.until': pageSwitch,
+			'pageSection.from': pageSection,
+			'pageSection.until': pageSection,
 		};
 	}
 }

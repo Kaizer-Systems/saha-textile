@@ -37,6 +37,7 @@ import {
 	layoutSummary,
 	linkProblems,
 	goneBlockProblems,
+	handBackEntry,
 	linkedBlockIds,
 	liveEntry,
 	livePeriods,
@@ -45,10 +46,10 @@ import {
 	pageTypeRules,
 	previousLiveEntry,
 	registeredPageTypes,
-	scheduleWithGoLive,
 	scheduleWithout,
 	shopPath,
 	shopPathTarget,
+	showDayProblems,
 	withLinkedBlocks,
 	endMoment,
 	type AdminUserRoleAssignmentRepository,
@@ -76,6 +77,7 @@ import {
 } from '../infra/tokens';
 import { AccessService } from '../access/access.service';
 import { codedRefusal } from '../common/coded-refusal';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import { LanguageStore } from '../languages/language-store';
 import { PageBuilderService, drawsBuilder } from './page-builder.service';
 
@@ -143,6 +145,9 @@ export class PageGoLiveService {
 		@Optional()
 		@Inject(AccessService)
 		private readonly access: Pick<AccessService, 'isAdministrator'> | null = null,
+		/** Not optional where the app wires it. The worker builds this by hand: a Go Live that waits was judged when asked. */
+		@Inject(DateRulesService)
+		private readonly dates: Pick<DateRulesService, 'checkRange' | 'limits'> | null = null,
 	) {}
 
 	// ── Checks ──────────────────────────────────────────────────────────────────────────────────────
@@ -208,6 +213,22 @@ export class PageGoLiveService {
 		];
 	}
 
+	/**
+	 * The days its sections and pictures show, judged as the layout goes live; one it was last live with stays. Asked at
+	 * Go Live alone: a day that passes later is no fault of what shows, nor of one waiting for its pictures.
+	 */
+	private async showDays(layout: PageLayout, sections: readonly PageSection[], now: Date): Promise<LayoutProblem[]> {
+		if (!this.dates) return [];
+		// Nobody's rights move a plan's limits.
+		const asked = { person: null, now };
+		const [from, to, before] = await Promise.all([
+			this.dates.limits('pageSection.from', asked),
+			this.dates.limits('pageSection.until', asked),
+			layout.lastLiveRevisionId ? this.layouts.revision(layout.lastLiveRevisionId) : null,
+		]);
+		return showDayProblems(sections, before?.sections ?? [], { from, to }, now);
+	}
+
 	/** SG-19: `page_builder.go_live` on every page, or this page type's own Go Live code. */
 	private async canGoLive(permissions: readonly string[], pageType: string): Promise<boolean> {
 		return mayGoLivePage(permissions, pageType);
@@ -232,6 +253,7 @@ export class PageGoLiveService {
 			this.layouts.layouts(layout.pageType, WHOLE_PAGE),
 			this.problems(layout.pageType, sections, now),
 		]);
+		problems.push(...(await this.showDays(layout, sections, now)));
 		const schedule = page?.schedule ?? [];
 		const live = (await this.builderOn(layout.pageType, page, now)) ? liveEntry(schedule, now) : null;
 		const liveRevision = live ? await this.layouts.revision(live.revisionId) : null;
@@ -315,11 +337,19 @@ export class PageGoLiveService {
 		const draft = await this.layouts.revision(layout.draftRevisionId);
 		if (!draft) throw new NotFoundException('No such draft');
 		const sections = await this.goingLive(draft.sections);
-		const problems = await this.problems(layout.pageType, sections, now);
+		const problems = [
+			...(await this.problems(layout.pageType, sections, now)),
+			...(await this.showDays(layout, sections, now)),
+		];
 		const blocking = problems.filter((problem) => !(request.whenReady && waits(problem)));
 		if (blocking.length) {
 			throw new BadRequestException(goLiveRefusal(blocking));
 		}
+		await this.dates?.checkRange(
+			{ from: 'pageSwitch.from', to: 'pageSwitch.until' },
+			{ from: request.from, to: request.until },
+			{ person: null, now },
+		);
 		// Linked blocks drawn in: that content is a revision of its own, and it is what goes live.
 		let revisionId = draft.id;
 		if (!same(sections, draft.sections)) {
@@ -339,19 +369,14 @@ export class PageGoLiveService {
 		const entry: ScheduleEntry = {
 			revisionId,
 			layoutId: id,
-			from: request.from ?? now.toISOString(),
+			// "Now" picked a little while ago starts now: at its own moment, a switch made since then would win over it.
+			from: request.from && Date.parse(request.from) > now.getTime() ? request.from : now.toISOString(),
 			until: request.until,
 			by: actor,
 		};
 		const handBack = await this.handBack(layout, request);
-		const page = await this.layouts.page(layout.pageType, WHOLE_PAGE);
-		const planned = scheduleWithGoLive({ schedule: page?.schedule ?? [], entry, handBack, now });
-		if (typeof planned === 'string') {
-			throw new BadRequestException(
-				codedRefusal(planned, 'That time cannot be used', planned === 'starts_in_past' ? 'from' : 'until'),
-			);
-		}
 		if (problems.some(waits)) {
+			const page = await this.layouts.page(layout.pageType, WHOLE_PAGE);
 			const waiting: PendingGoLive = { entry, handBack, requestedAt: now.toISOString() };
 			await this.layouts.setPending(
 				layout.pageType,
@@ -384,18 +409,8 @@ export class PageGoLiveService {
 		handBack: { revisionId: string; layoutId: string } | null,
 		now: Date,
 	): Promise<void> {
-		const also: ScheduleEntry[] =
-			handBack && entry.until
-				? [
-						{
-							revisionId: handBack.revisionId,
-							layoutId: handBack.layoutId,
-							from: endMoment(entry.until).toISOString(),
-							until: null,
-							by: entry.by,
-						},
-					]
-				: [];
+		const back = handBackEntry(entry, handBack);
+		const also = back ? [back] : [];
 		// The page is drawn by the builder from the moment this switch starts (drawsBuilder): now, or at its time.
 		await this.layouts.goLive({ pageType, target: WHOLE_PAGE, entry, also, at: now.toISOString() });
 		// FX-8: the shop is asked for the page just after each switch, and now when this one shows at once.

@@ -27,7 +27,7 @@ afterEach(() => {
 
 it('the calendar of any of them reads limits that need no record', async () => {
 	const { readers } = new ShopPlanDateRecords();
-	expect(await Promise.all(Object.values(readers).map((reader) => reader.read({})))).toEqual(Array(8).fill({}));
+	expect(await Promise.all(Object.values(readers).map((reader) => reader.read({})))).toEqual(Array(12).fill({}));
 });
 
 describe('a coupon’s start and end', () => {

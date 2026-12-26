@@ -199,7 +199,7 @@ export const PiecePicture = z
 				path: ['decorative'],
 			});
 		}
-		if (picture.from && picture.until && picture.from >= picture.until) {
+		if (picture.from && picture.until && Date.parse(picture.from) >= Date.parse(picture.until)) {
 			ctx.addIssue({ code: 'custom', message: 'a picture must stop showing after it starts', path: ['until'] });
 		}
 	});
@@ -389,7 +389,7 @@ export const ScheduleEntry = z
 		by: Id.nullable().default(null),
 	})
 	.superRefine((entry, ctx) => {
-		if (entry.until && entry.until <= entry.from) {
+		if (entry.until && Date.parse(entry.until) <= Date.parse(entry.from)) {
 			ctx.addIssue({ code: 'custom', message: 'a switch must end after it starts', path: ['until'] });
 		}
 	});
@@ -496,6 +496,17 @@ export const LayoutProblemView = z.object({
 	needed: z.number().optional(),
 	fixes: z.array(z.object({ ink: WordInk, backing: WordBacking, ratio: z.number() })).optional(),
 	versionId: z.string().nullable().optional(),
+	/** A day it can't show from or until (`field`): why, the limit it crossed, and the days that work or why none does. */
+	day: z
+		.object({
+			why: z.string(),
+			sent: z.string(),
+			boundary: z.string().nullable(),
+			works: z.object({ first: z.string().nullable(), last: z.string().nullable() }).nullable(),
+			none: z.object({ on: z.string(), why: z.string() }).optional(),
+			today: z.string(),
+		})
+		.optional(),
 });
 export type LayoutProblemView = z.infer<typeof LayoutProblemView>;
 
@@ -736,7 +747,7 @@ export const GoLiveRequest = z
 		whenReady: z.boolean().default(false),
 	})
 	.superRefine((request, ctx) => {
-		if (request.until && request.from && request.until <= request.from) {
+		if (request.until && request.from && Date.parse(request.until) <= Date.parse(request.from)) {
 			ctx.addIssue({ code: 'custom', message: 'a switch must end after it starts', path: ['until'] });
 		}
 	});

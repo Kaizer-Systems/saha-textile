@@ -202,6 +202,16 @@ export const SHOP_PLAN_DATE_FIELDS = [
 	'bundle.sellsFrom',
 	'bundle.sellsUntil',
 ] as const;
+/**
+ * The pages of the shop: when a layout goes live and when it ends, and when a section or a picture of it shows. A draft
+ * may hold any day; they are judged when it goes live.
+ */
+export const PAGE_DATE_FIELDS = [
+	'pageSwitch.from',
+	'pageSwitch.until',
+	'pageSection.from',
+	'pageSection.until',
+] as const;
 export const DATE_FIELD_IDS = [
 	...ORDER_DATE_FIELDS,
 	...SALE_EVENT_DATE_FIELDS,
@@ -213,6 +223,7 @@ export const DATE_FIELD_IDS = [
 	...PAY_CHANGE_DATE_FIELDS,
 	...ATTENDANCE_DATE_FIELDS,
 	...SHOP_PLAN_DATE_FIELDS,
+	...PAGE_DATE_FIELDS,
 ] as const;
 export const DateFieldId = z.enum(DATE_FIELD_IDS);
 export type DateFieldId = z.infer<typeof DateFieldId>;

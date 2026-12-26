@@ -1,5 +1,7 @@
 import type { ScheduleEntry } from '@saha-textile/contracts';
 
+import { endMoment } from '../days/days';
+
 /**
  * Cache warming at a switch (Page Builder FX-6, FX-8). The schedule is data, so the shop changes at the switch moment
  * without any job; the job only asks for the page in each shop language just after it, so the first shopper after a
@@ -23,11 +25,8 @@ export function switchesWithin(schedule: readonly ScheduleEntry[], now: Date, ho
 	const end = start + horizonMs;
 	const moments = new Set<number>();
 	for (const entry of schedule) {
-		for (const iso of [entry.from, entry.until]) {
-			if (!iso) continue;
-			const at = Date.parse(iso);
-			if (at > start && at <= end) moments.add(at);
-		}
+		const ends = entry.until ? [endMoment(entry.until).getTime()] : [];
+		for (const at of [Date.parse(entry.from), ...ends]) if (at > start && at <= end) moments.add(at);
 	}
 	return [...moments].sort((a, b) => a - b).map((at) => new Date(at));
 }

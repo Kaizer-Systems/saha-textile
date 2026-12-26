@@ -285,6 +285,14 @@ const SHOP_PLAN_FIELDS = {
 	'bundle.sellsUntil': { ...ENDS, grain: 'day' },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
+/** The pages of the shop: when a layout goes live and ends, and when a section or a picture of it shows. */
+const PAGE_FIELDS = {
+	'pageSwitch.from': STARTS,
+	'pageSwitch.until': ENDS,
+	'pageSection.from': STARTS,
+	'pageSection.until': ENDS,
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
 /** Every date field and its rule. A field id with no rule here does not compile. */
 export const DATE_FIELDS = {
 	...ORDER_FIELDS,
@@ -297,6 +305,7 @@ export const DATE_FIELDS = {
 	...PAY_CHANGE_FIELDS,
 	...ATTENDANCE_FIELDS,
 	...SHOP_PLAN_FIELDS,
+	...PAGE_FIELDS,
 } as const satisfies Record<DateFieldId, DateField>;
 
 /** What a box has to know of its field before it asks for the limits: its grain, and whether it ends a range. */

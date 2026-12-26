@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { ErrorService } from '@data-access/services/error.service';
 
-import { fieldRefusals, issueRefusal, purchaseRefusal } from './purchase-refusal';
+import { fieldRefusals, issueRefusal, purchaseCallWords, purchaseRefusal } from './purchase-refusal';
 import { PURCHASE_REFUSALS, refusedPurchase } from './purchase-refusals.testing';
 
 /** A refused step of purchases and stock is said in the reader's language, with its figures (S63, parts 1 and 2). */
@@ -134,7 +134,7 @@ describe('why a purchases or stock step was refused', () => {
 	});
 
 	it('is said by the general notice for the purchases and stock calls only', () => {
-		const { notice } = words('bn');
+		const { notice, transloco } = words('bn');
 		const reversed = refusedPurchase('already_reversed');
 		expect(notice(reversed, '/api/v1/admin/purchases/entries/pe_1')).toBe(
 			PURCHASE_REFUSALS.bn['pur_problem_already_reversed'],
@@ -145,5 +145,6 @@ describe('why a purchases or stock step was refused', () => {
 		// The same code from another area is about something else there.
 		expect(notice(reversed, '/api/v1/admin/ledger/vouchers/v_1')).toBe('In English');
 		expect(notice(reversed)).toBe('In English');
+		expect(purchaseCallWords(null, transloco)).toBeNull();
 	});
 });

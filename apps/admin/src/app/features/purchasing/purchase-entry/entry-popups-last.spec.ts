@@ -100,6 +100,38 @@ describe('Post this entry: the confirmation (p09)', () => {
 		expect(close).toHaveBeenCalledWith({ id: 'pe_1', status: 'posted' });
 	});
 
+	it('says why the first open day was refused too, and why its own month could not take it when that day is declined', async () => {
+		const shut = {
+			error: {
+				issues: [
+					{
+						code: 'voucher_problem:period_locked',
+						message: 'voucher_problem:period_locked',
+						params: { bookOn: '2026-12-01' },
+					},
+				],
+			},
+		};
+		const answer = (yes: boolean) => ({
+			provide: NgbModal,
+			useValue: { open: () => ({ componentInstance: { start: vi.fn() }, result: Promise.resolve(yes) }) },
+		});
+		const later = { error: { issues: [{ code: 'later', message: 'Posted by someone else' }] } };
+		const post = vi
+			.fn()
+			.mockReturnValueOnce(throwError(() => shut))
+			.mockReturnValueOnce(throwError(() => later));
+		const taken = mount(PostConfirm, { post }, [answer(true)]).popup;
+		taken.start(entry, preview as never);
+		await taken.post();
+		expect(post).toHaveBeenLastCalledWith('pe_1', expect.objectContaining({ bookOn: '2026-12-01' }));
+		expect([taken.error(), taken.busy()]).toEqual(['Posted by someone else', false]);
+		const declined = mount(PostConfirm, { post: () => throwError(() => shut) }, [answer(false)]).popup;
+		declined.start(entry, preview as never);
+		await declined.post();
+		expect(declined.error()).toBe('book_on_declined_period_locked');
+	});
+
 	it('shows why posting was refused', async () => {
 		const { popup } = mount(PostConfirm, {
 			post: vi.fn(() => throwError(() => ({ error: { issues: [{ code: 'x', message: 'Books are closed' }] } }))),

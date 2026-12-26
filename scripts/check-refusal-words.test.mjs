@@ -36,6 +36,11 @@ const FILES = {
 		type Problem = 'payout_empty' | 'payout_negative';
 		declare const problem: Problem | null;
 		declare const typed: string;
+		interface Refusal<Code extends string> { code: Code; detail: string }
+		const refusalIssue = (code: string, message: string) => ({ code, message });
+		const refuseProblem = <Code extends string>(wrong: Refusal<Code>) =>
+			new ConflictException({ issues: [refusalIssue(wrong.code, wrong.detail)] });
+		declare function lineProblem(): Refusal<'line_empty' | 'line_twice'> | null;
 		export class BanksService {
 			one(off: boolean) {
 				throw refuse(off ? 'account_off' : 'account_unknown');
@@ -46,6 +51,13 @@ const FILES = {
 			used(reasons: string) {
 				throw new ConflictException(accountsRefusal(\`account_in_use:\${reasons}\`));
 			}
+			line() {
+				const wrong = lineProblem();
+				if (wrong) throw refuseProblem(wrong);
+			}
+			rows() {
+				return [refusalIssue('row_needs_price', 'In English')];
+			}
 			rule() {
 				throw refuse(typed);
 			}
@@ -54,7 +66,7 @@ const FILES = {
 			}
 		}`,
 	'apps/admin/src/app/bank.ts': `
-		export const LISTED = new Set(['account_off', 'account_in_use', 'rule_needs_words', 'rule_too_long']);
+		export const LISTED = new Set(['account_off', 'account_in_use', 'rule_needs_words', 'rule_too_long', 'line_empty', 'line_twice', 'row_needs_price']);
 		export const NAMED = { account_unknown: 'account_gone' };`,
 };
 for (const [file, text] of Object.entries(FILES)) {
@@ -82,6 +94,9 @@ const EVERY = [
 	'bank_payout_negative',
 	'bank_rule_needs_words',
 	'bank_rule_too_long',
+	'bank_line_empty',
+	'bank_line_twice',
+	'bank_row_needs_price',
 ];
 const judged = (more = {}) =>
 	judge(thrown, {
@@ -94,7 +109,7 @@ const judged = (more = {}) =>
 const problems = (list) => list.filter((one) => one.problem).map(({ code, problem }) => [code, problem]);
 
 describe('what the guard reads', () => {
-	test('a code handed to a helper, every answer of a type, and a code before its value', () => {
+	test('a code handed to a helper by itself or in a problem, every answer of a type, and a code before its value', () => {
 		assert.deepEqual(
 			thrown.map(({ by, code }) => [by, code]),
 			[
@@ -103,6 +118,9 @@ describe('what the guard reads', () => {
 				['payout', 'payout_empty'],
 				['payout', 'payout_negative'],
 				['used', 'account_in_use:{}'],
+				['line', 'line_empty'],
+				['line', 'line_twice'],
+				['rows', 'row_needs_price'],
 				['rule', null],
 			],
 		);

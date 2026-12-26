@@ -11,6 +11,7 @@ import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
+import { refusalCode } from '@core/accounts/books-refusal';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { choiceFromPlan, choiceFromWay, type OwnWay, type RefundRowChoice } from '@core/accounts/refund-choice';
 import { creditNoteTableOf, tableWays } from '@core/accounts/refund-table';
@@ -375,6 +376,11 @@ export class CreditNotePage {
 		return month ? wordsOfDay(month, { month: 'long', year: 'numeric' }) : '';
 	}
 
+	/** Date rules, QG: the words for this kind of note, a commercial one having its own. */
+	kindWord(key: string, n: Pick<CreditNote, 'commercial'>): string {
+		return n.commercial ? `${key}_commercial` : key;
+	}
+
 	taxOf(n: Pick<CreditNote, 'cgstINR' | 'sgstINR' | 'igstINR'>): number {
 		return Math.round((n.cgstINR + n.sgstINR + n.igstINR) * 100) / 100;
 	}
@@ -421,6 +427,9 @@ export class CreditNotePage {
 			await this.queryClient.invalidateQueries({ queryKey: RETURN_KEYS.creditNote(this.id()) });
 			if (done) this.notifier.showSuccess(this.transloco.translate(done));
 		} catch (error) {
+			// QG: the note is another kind than the page shows, so the page reads it again before anyone issues it.
+			if (refusalCode(error) === 'credit_note_kind_changed')
+				await this.queryClient.invalidateQueries({ queryKey: RETURN_KEYS.creditNote(this.id()) });
 			this.notifier.showError(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
@@ -444,7 +453,7 @@ export class CreditNotePage {
 
 	issue(note: CreditNote): Promise<void> {
 		return this.run(
-			async () => void (await firstValueFrom(this.gateway.issue(note.id, note.version))),
+			async () => void (await firstValueFrom(this.gateway.issue(note.id, note.version, note.commercial))),
 			'cn_issued',
 		);
 	}

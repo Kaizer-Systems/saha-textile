@@ -56,6 +56,10 @@ describe('the list columns', () => {
 
 	it('words each cell: numbers, methods, modes, kinds, reasons, money, stock and who', () => {
 		expect(listCell(row(), 'number', t)).toBe('<h6 class="mb-0">RC/26-27/000014</h6>');
+		// Date rules, QG: a credit note that lowers no GST says so under its number.
+		expect(listCell(row({ tab: 'creditNotes', extra: { commercial: 'yes' } }), 'number', t)).toBe(
+			'<h6 class="mb-0">RC/26-27/000014</h6><small class="d-block text-muted">al_commercial</small>',
+		);
 		expect(listCell(row({ number: null, status: 'draft' }), 'number', t)).toContain('al_draft');
 		expect(listCell(row({ number: null, status: 'pending' }), 'number', t)).toContain('al_no_number');
 		expect(listCell(row(), 'party', t)).toBe('Meera &lt;Sharma&gt;');

@@ -178,10 +178,15 @@ function method(row: AccountsListRow, t: Words): string {
 /** One cell of a row as the table shows it (escaped HTML). */
 export function listCell(row: AccountsListRow, field: string, t: Words): string {
 	switch (field) {
-		case 'number':
+		case 'number': {
+			// Date rules, QG: a credit or debit note that lowers no GST says so under its number.
+			const kind = extraText(row, 'commercial')
+				? `<small class="d-block text-muted">${escapeHtml(t('al_commercial'))}</small>`
+				: '';
 			return row.number
-				? `<h6 class="mb-0">${escapeHtml(row.number)}</h6>`
+				? `<h6 class="mb-0">${escapeHtml(row.number)}</h6>${kind}`
 				: `<span class="text-muted">${escapeHtml(t(row.status === 'draft' ? 'al_draft' : 'al_no_number'))}</span>`;
+		}
 		case 'date':
 			return escapeHtml(shortDate(row.date));
 		case 'method':

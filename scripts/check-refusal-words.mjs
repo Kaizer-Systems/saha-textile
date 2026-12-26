@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Every refusal the services in `FOLDERS` and the single files beside them can send has words in the admin (in the shop,
+ * Every refusal the services in `FOLDERS` and `FILES` can send has words in the admin (in the shop,
  * where a shopper reads it), in both languages.
  *
  * These services refuse a step with a code (`accountsRefusal('bank_account_off')`), never a sentence; the screen turns
@@ -74,6 +74,8 @@ export const FOLDERS = [
 	'stock-out-notes',
 	'transfers',
 ];
+/** Files read by themselves: an order's papers as PDFs, beside document formats that no order page shows. */
+export const FILES = ['documents/order-documents.controller.ts'];
 const MAKERS = new Set(['accountsRefusal', 'codedRefusal', 'refusalIssue']);
 
 /**
@@ -129,7 +131,7 @@ export const SCREENS = [
 		prefix: 'cn_undo_problem_',
 		papers: true,
 	},
-	...['returns/', 'disputes/', 'invoicing/'].map((file) => ({
+	...['returns/', 'disputes/', 'invoicing/', ...FILES].map((file) => ({
 		file,
 		prefix: 'ord_problem_',
 		named: [`${ADMIN}/core/orders/order-refusal.ts`, 'ORDER_NAMED'],
@@ -443,7 +445,7 @@ export function serviceFiles(root = ROOT) {
 		}
 	};
 	for (const folder of FOLDERS) walk(`${API}/${folder}`);
-	return out;
+	return [...out, ...FILES.map((file) => `${API}/${file}`)];
 }
 
 /** The API's own compiler settings, with every workspace package read from its source. */

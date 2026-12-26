@@ -17,6 +17,7 @@ import {
 	SkillLevel,
 	StatePayrollRules,
 	StructureComponentWrite,
+	WageNoticeWrite,
 } from '../src/payroll';
 
 /** Revising pay (brief 26 SR1–SR4): CTC structures, dated salaries, minimum wages by skill, and a revision's breakup. */
@@ -405,5 +406,24 @@ describe('increments, many at once (brief 26 SR3)', () => {
 			'employee_changed',
 		);
 		refused(IncrementRowResult.safeParse({ employeeId: 'emp_2', ok: false }).success);
+	});
+});
+
+describe('a minimum-wage notice as it is sent', () => {
+	const notice = {
+		stateCode: '19',
+		dated: '2027-02-20',
+		number: '12/MW/2W-1/2027',
+		from: '2027-01-01',
+		levels: { unskilled: 10_400_00 },
+	};
+
+	it('takes a level left out, and refuses one without any least pay or without its number', () => {
+		expect(WageNoticeWrite.parse(notice)).toEqual(notice);
+		for (const levels of [{}, { unskilled: 0 }])
+			expect(WageNoticeWrite.safeParse({ ...notice, levels }).error?.issues[0]?.message).toBe(
+				'wage_notice_needs_a_level',
+			);
+		refused(WageNoticeWrite.safeParse({ ...notice, number: ' ' }).success);
 	});
 });

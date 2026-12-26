@@ -705,6 +705,16 @@ describe('opened from a minimum-wage notice', () => {
 		]);
 	});
 
+	it('has nobody to raise where the only one below it is paid by hand', async () => {
+		const byHand = { why: 'changed' as const, on: '2027-02-01', months: ['2027-01'], inr: 400 };
+		const people = [below('e3', null, { byHand })];
+		const { page, find } = await opened(viewed({ people, paidIn: null, months: [], owedINR: 0, byHandINR: 400 }));
+		expect([page.people(), page.kind(), page.pct(), page.from()]).toEqual([[], 'percent', 0, '2027-01-01']);
+		expect(text(find('#inc_notice'))).toBe(
+			'From the minimum-wage notice of 20 Feb 2027. People below it: 0. To be paid by hand: Mitali Sen (₹400).',
+		);
+	});
+
 	it('gives way to a % typed for one person, and to another plan for everybody', async () => {
 		const two = viewed({ people: [below('e1', {}), below('e3', { pct: 6, structure: heads(10_600) })] });
 		const ways = (input: IncrementRowsInputValue) => input.rows.map((row) => row.way);

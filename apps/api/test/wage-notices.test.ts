@@ -1,12 +1,5 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import {
-	WageNoticeWrite,
-	type Employee,
-	type PayrollRulesVersion,
-	type StatePayrollRules,
-	type WageNotice,
-} from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
@@ -14,6 +7,14 @@ import { BUILT_IN_PAYROLL_RULES, PayrollRulesService } from '../src/payroll/payr
 import { SalaryRevisionsService } from '../src/payroll/salary-revisions';
 import { WageNoticesController, WageNoticesService } from '../src/payroll/wage-notices';
 import { dateRulesOver, refusedDay } from './date-rules-memory';
+
+import type {
+	Employee,
+	PayrollRulesVersion,
+	StatePayrollRules,
+	WageNotice,
+	WageNoticeWrite,
+} from '@saha-textile/contracts';
 
 /**
  * The brief's own example (answered 26 Dec 2026): a notice of 20 Feb 2027 raises the least pay from ₹10,000 to ₹10,400
@@ -312,15 +313,6 @@ describe('a minimum-wage notice', () => {
 });
 
 describe('the notice as it is sent', () => {
-	it('takes a level left out, and refuses a notice without any least pay or without its number', () => {
-		expect(WageNoticeWrite.parse(NOTICE)).toEqual(NOTICE);
-		expect(WageNoticeWrite.safeParse({ ...NOTICE, levels: {} }).error?.issues[0]?.message).toBe(
-			'wage_notice_needs_a_level',
-		);
-		expect(WageNoticeWrite.safeParse({ ...NOTICE, levels: { unskilled: 0 } }).success).toBe(false);
-		expect(WageNoticeWrite.safeParse({ ...NOTICE, number: ' ' }).success).toBe(false);
-	});
-
 	it('is worked out and saved by who may lock the books and see payroll, and read by who sees payroll', () => {
 		const service = { preview: vi.fn(), save: vi.fn(), view: vi.fn() };
 		const routes = new WageNoticesController(service as never);

@@ -86,7 +86,7 @@ export class IncrementsPage {
 	/** The minimum-wage notice the page was opened from, with who is still below it. */
 	readonly notice = injectQuery(() => ({
 		queryKey: [...PAYROLL_KEYS.all, 'wage-notice', this.noticeId],
-		queryFn: () => firstValueFrom(this.gateway.wageNotice(this.noticeId ?? '')),
+		queryFn: () => firstValueFrom(this.gateway.wageNotice(this.noticeId as string)),
 		enabled: !!this.noticeId,
 	}));
 	private readonly raises = computed(

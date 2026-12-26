@@ -3919,6 +3919,27 @@ answered/unanswered all stay without them being acted upon in application logic.
 - **Option names say what they want.** "Your rule", "Your list" and similar names were read as "you decide". They now
   read "Another rule. Please write it in the box."
 
+## Developer decision (2026-12-26) — follow-up boxes around CA answers, and a warning when words are missing
+
+The developer, on answers that contradict each other: "put these questions together in one container, add a css rule for
+the container highlight color to be red in addition to the other color rules already there, keep the answers already
+marked and then add a footnote within the container stating the contradiction. each individual question within that
+container will still have the option to switch their own answers and an addition of a custom text block for the entire
+container too in relation to the two questions combined. and this entire container to be marked as a separate unanswered
+question with parental hierarchy over these two within it." On answers that are not enough: "yellow containers stating
+more details required and stating why their current marked answers dont answer the question. and what more is needed from
+the owner/CA." The picture brief of the same day was approved as drawn.
+
+- **Nine of the fourteen questions above get their answers back, inside a box.** D3.5 stands with D3.1 in the red box;
+  A2.6, A4.2, B1.3, B2.4, B4.3, C2.6, D7.13 and D9.3 each have a yellow one. The other five (B8.7, B8.11, C2.4, D4.3 with
+  D4.5, and D7.11) stay plain unanswered questions.
+- **A box is one more question.** It is counted, saved and commented on by itself. If a box and an answer inside it differ,
+  the box counts.
+- **An option that asks for words warns when there are none** (asked whether it should: "yes"). Saved without words, the
+  question stays unanswered.
+- **The boxes' words are not in the repository**, because they quote the answers.
+- How it works: `docs/tooling/live-ca-questionnaire.md` (Follow-up boxes).
+
 ## Developer decision (2026-12-26) — chrony always runs, on every server
 
 Asked whether chrony, the program that keeps a server's clock right, should run only twice a day, the developer agreed to

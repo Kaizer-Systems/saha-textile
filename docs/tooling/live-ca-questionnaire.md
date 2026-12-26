@@ -11,6 +11,7 @@ source_of_truth:
     - apps/developer-portal/src/theme/DocItem/TOC
     - scripts/ca-questionnaire/live-questions.mjs
     - scripts/ca-questionnaire/live-links.json
+    - scripts/ca-questionnaire/live-boxes.mjs
     - scripts/serve-developer-portal-persistent.mjs
     - docs/engineering-live-context/questions-for-our-ca.mdx
     - scripts/portal/mac-door.mjs
@@ -37,6 +38,7 @@ source_of_truth:
 | Page          | `apps/developer-portal/src/components/CaQuestionnaire` | The cards, the switch, live updates; `logic.ts` holds its rules                            |
 | On this page  | `apps/developer-portal/src/theme/DocItem/TOC`          | Shows the questionnaire's sections for the round on screen                                 |
 | Answers       | `apps/portal-service`                                  | A small Node program with one SQLite file, under `/live/`                                  |
+| Boxes         | `scripts/ca-questionnaire/live-boxes.mjs`              | Turns the follow-up boxes' file into questions, with a reason for each box it refuses      |
 
 ## Questions
 
@@ -47,15 +49,38 @@ With all questions showing, the page holds every word of the round page: its ope
 ## Answers
 
 - **One shared answer per question.** Anyone of the three can change it. Each save records the login ID, the role and the time, and nothing is deleted: the card's History lists every save, newest first.
-- **Answered** means a saved answer with an option ticked, a note, or a table cell filled in. Final, Provisional (with a date) and Out of scope (with who should answer) are optional and shown on the card's badge.
+- **Answered** means a saved answer with an option ticked, a note, or a table cell filled in, and with words where the ticked option asks for them (see below). Final, Provisional (with a date) and Out of scope (with who should answer) are optional and shown on the card's badge.
 - **An answer is not a go-ahead to build.** The answers are reviewed again with the owner and the CA. Until the developer says that an answer is verified, no application code, setting or rule data follows it, whatever its badge says.
 - **An answer that says nothing goes back to unanswered.** Examples: an option that asks for words was ticked and nothing was written, a question was skipped as not applicable, or only one of its two parts was ticked. The question is rewritten in fuller words, the card says "Rewritten · please answer again", and the old answer stays in History.
+- **An option that asks for words needs them.** The questions file marks each option that asks for words: **Custom**, or one that says "please write", "please name", "please list" and the like before its For and Against (`needsWords` in `live-questions.mjs`). Save on such an option with an empty box and empty cells saves nothing at first: the card asks, with **Write it now** and **Save without words**. Saved without words, the tick is kept, and the question stays under Unanswered with the badge "Words missing". Answers read from the filled PDF are exempt, because nobody saw this warning when filling it: they count as they were given.
 - **Unsaved changes** give the card an orange border and "Not saved yet". The card stays where it is, even with Unanswered on, until it is saved. Leaving the page with unsaved changes asks first.
 - **Two people at once.** Each save carries the version it started from. If someone saved the same question meanwhile, the save is refused and the card offers their answer, or saving this one over it.
 - **Live.** Each save and comment reaches every open page as a server-sent event. The top of the page shows who else has it open.
 - **Undo** puts back the answer before a save, as one more line in History, for a few seconds after the save.
 - **Download answers** (the developer only): the Word form of the round with every answer filled in, built by the same code as the blank form sent to the CA, and a JSON file of all answers, history and comments.
 - **Round 4 and round 2.** A round 2 question that round 4 moves, such as `B6.4`, shows a grey card that counts as answered in round 2, with a link to its round 4 question. One that round 4 changes keeps its answer, with a strip naming the round 4 question.
+
+## Follow-up boxes
+
+A follow-up box is a question about answers already given. It stands around their cards and is a question of its own, with its own options, text box, history and comments:
+
+- **Red, "These answers don't agree"**: two or more answers that can't both hold. The note under their cards says why.
+- **Yellow, "More details needed"**: one answer that is not enough yet. The note above its card says why, and what is still needed from the owner or the CA.
+
+The rules, in `logic.ts`:
+
+- **The box and its questions are answered separately.** The answers inside keep their ticks and words and can be changed there. Changing one does not answer the box, and answering the box changes none of them.
+- **If the box and an answer inside it differ, the box counts.**
+- **It counts as one more question.** Under Unanswered, an open box shows with its questions inside. Under Answered, those questions show as cards of their own, each with a line to its box. Once answered, the box turns green and shows under Answered with its questions inside.
+- **A red box stands at the first of its questions.** At the place of the others, a line leads to the box.
+
+The words of the boxes quote the owner's answers, so they are not in the repository: they live in the answers file, are part of `/live/state`, the JSON download, the restore on the server and the Word form (each box after the last of its questions). They come from a file kept outside the repository:
+
+```bash
+pnpm portal:answers boxes <boxes.json>
+```
+
+The file is the whole list, in any order: each box has `of` (the question keys), `tone` (`conflict` or `more`), `text` (its question), `why`, `options` (a name and what it means), and, where needed, `need` and `table`. Loading it again replaces every box. A box that somebody has answered or commented on can't be left out of a new list. When its words change, its answer says the question was reworded, as on any card.
 
 ## Signing in
 

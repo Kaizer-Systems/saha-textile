@@ -8,7 +8,7 @@ import type { EventHub } from './events.js';
 import { INTERNAL, Refusal, headerOf, jsonBody, sendJson } from './http.js';
 import type { LoginsStore } from './logins-store.js';
 import { type Login, ROLE_LABELS } from './logins.js';
-import { type Question, type QuestionsFile, cellProblem, tickProblem } from './questions.js';
+import { type Question, type QuestionsFile, cellProblem, tickProblem, withBoxes } from './questions.js';
 import { type Settings, messageOf } from './settings.js';
 import { type AnswersStore, type Person, STATUSES } from './store.js';
 import { exportAll, flatten, importProblems, transferSchema, unknownQuestions } from './transfer.js';
@@ -154,13 +154,15 @@ export function createHandler(deps: AppDeps): (req: IncomingMessage, res: Server
 /** What /live/ answers, by method and address, to someone signed in. */
 function liveRoutes(deps: AppDeps, { questions, store }: Questionnaire): Map<string, Handler> {
 	const at = () => deps.now().toISOString();
+	/** The page's questions and the follow-up boxes, read again each time: the Mac's command may have changed them. */
+	const all = () => withBoxes(questions, store.boxes());
 
 	/** A change's body, as the questionnaire's page sends it. */
 	const body = <T extends z.ZodType>(req: IncomingMessage, schema: T, limit?: number): Promise<z.infer<T>> =>
 		jsonBody(req, schema, { header: ['x-portal-answers', '1'], devOrigin: deps.settings.devOrigin, limit });
 
 	function questionOf(qkey: string): Question {
-		const question = questions.questions[qkey];
+		const question = all().questions[qkey];
 		if (question === undefined) throw new Refusal(404, 'no_question', 'There is no such question.');
 		return question;
 	}
@@ -303,7 +305,8 @@ function liveRoutes(deps: AppDeps, { questions, store }: Questionnaire): Map<str
 			async ({ res, url, person }) => {
 				developerOnly(person);
 				const key = url.searchParams.get('round');
-				const round = questions.rounds.find((candidate) => candidate.key === key);
+				const file = all();
+				const round = file.rounds.find((candidate) => candidate.key === key);
 				if (round === undefined)
 					throw new Refusal(
 						400,
@@ -312,15 +315,15 @@ function liveRoutes(deps: AppDeps, { questions, store }: Questionnaire): Map<str
 					);
 				const code = await deps.word();
 				const day = DAY.format(deps.now());
-				const file = code.buildWord(questionnaireOf(round, questions.questions), {
+				const form = code.buildWord(questionnaireOf(round, file.questions), {
 					title: `Saha Textile: questions for the CA, ${round.title.toLowerCase()} (answers on ${day})`,
-					answers: wordAnswers(round, questions.questions, store.state().answers),
+					answers: wordAnswers(round, file.questions, store.state().answers),
 				});
 				res.writeHead(200, {
 					'content-type': DOCX,
 					'content-disposition': `attachment; filename="saha-textile-ca-answers-${round.key}-${day}.docx"`,
 				});
-				res.end(file);
+				res.end(form);
 			},
 		],
 	]);

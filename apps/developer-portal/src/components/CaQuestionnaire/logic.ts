@@ -22,15 +22,32 @@ export type Block =
 	| { kind: 'paragraph'; text: string }
 	| { kind: 'list'; items: ListItem[] }
 	| { kind: 'table'; head: string[]; rows: string[][] };
+export interface Option {
+	key: string;
+	part: string | null;
+	/** It asks for words of one's own ("Please write the rate"), so its tick alone says too little. */
+	words: boolean;
+}
 export interface Question {
 	key: string;
 	round: string;
 	id: string;
 	text: string;
 	blocks: Block[];
-	options: { key: string; part: string | null }[];
+	options: Option[];
 	cells: string[];
 	hash: string;
+}
+/**
+ * A follow-up box (approved brief, 26 Dec 2026): a question of its own around the questions `of`, in red where their
+ * answers don't agree and in yellow where an answer needs more details. Its words come with the answers, not from the
+ * round pages, because they describe the owner's answers and the repository is public.
+ */
+export interface Box extends Question {
+	of: string[];
+	tone: 'conflict' | 'more';
+	why: string;
+	need: string;
 }
 export type SectionItem =
 	{ kind: 'subsection'; title: string } | { kind: 'block'; block: Block } | { kind: 'question'; key: string };
@@ -55,6 +72,8 @@ export interface LiveQuestions {
 	questions: Record<string, Question>;
 	links: Links;
 }
+/** What it takes to say whether a question is answered. */
+export type Asked = Pick<LiveQuestions, 'questions' | 'links'>;
 export interface Draft {
 	ticked: string[];
 	note: string;
@@ -85,17 +104,45 @@ export function hasContent(draft: Draft | undefined): boolean {
 	);
 }
 
-/** Answered: a saved answer that says something, or a question round 4 moved (nothing to answer in its own round). */
-export function isAnswered(key: string, answers: Record<string, Answer>, links: Links): boolean {
-	return key in links.moved || hasContent(answers[key]);
+/** The ticked option that asks for words, while the text box and the table are both empty; otherwise null. */
+export function wordsMissing(question: Question, draft: Draft): Option | null {
+	if (!hasContent(draft) || hasContent({ ...draft, ticked: [] })) return null;
+	return question.options.find((option) => option.words && draft.ticked.includes(option.key)) ?? null;
+}
+
+/** That option in words: "Option (c), Another rule,", without the name when it is a whole sentence. */
+export function optionName(question: Question, option: Option): string {
+	const letter = option.key.slice((option.part ?? '').length);
+	const words = question.blocks
+		.flatMap((block) => (block.kind === 'list' ? block.items : []))
+		.find((item) => `${item.part ?? ''}${item.option}` === option.key)?.text;
+	const name = /^\*\*\(\w+\) (.+?)\*\*/
+		.exec(words ?? '')?.[1]
+		?.replace(/\s*\((?:Recommended|how our system)[^)]*\)/, '')
+		.replace(/[.:]$/, '');
+	return `Option (${letter})${option.part ? ` of part (${option.part})` : ''}${name && name.length <= 60 ? `, ${name},` : ''}`;
+}
+
+/**
+ * Whether an answer is enough for its question: it says something, and an option that asks for words has them. The
+ * answers of the filled PDF count as they were given: the form never asked again.
+ */
+export function isEnough(question: Question | undefined, answer: Answer | undefined): boolean {
+	if (!question || !answer || !hasContent(answer)) return false;
+	return answer.from === 'pdf' || !wordsMissing(question, answer);
+}
+
+/** Answered: a saved answer that is enough, or a question round 4 moved (nothing to answer in its own round). */
+export function isAnswered(key: string, answers: Record<string, Answer>, live: Asked): boolean {
+	return key in live.links.moved || isEnough(live.questions[key], answers[key]);
 }
 
 export function counts(
 	keys: string[],
 	answers: Record<string, Answer>,
-	links: Links,
+	live: Asked,
 ): { all: number; answered: number; unanswered: number } {
-	const answered = keys.filter((key) => isAnswered(key, answers, links)).length;
+	const answered = keys.filter((key) => isAnswered(key, answers, live)).length;
 	return { all: keys.length, answered, unanswered: keys.length - answered };
 }
 
@@ -115,11 +162,41 @@ export function shows(
 	key: string,
 	filter: Filter,
 	answers: Record<string, Answer>,
-	links: Links,
+	live: Asked,
 	held: ReadonlySet<string>,
 ): boolean {
 	if (filter === 'all' || held.has(key)) return true;
-	return isAnswered(key, answers, links) === (filter === 'answered');
+	return isAnswered(key, answers, live) === (filter === 'answered');
+}
+
+/** The questions with the boxes among them, each before the first of its own questions. */
+export function withBoxes(live: LiveQuestions, boxes: Box[]): LiveQuestions {
+	if (!boxes.length) return live;
+	return {
+		...live,
+		questions: { ...live.questions, ...Object.fromEntries(boxes.map((box) => [box.key, box])) },
+		rounds: live.rounds.map((round) => ({
+			...round,
+			sections: round.sections.map((section) => ({
+				...section,
+				items: section.items.flatMap((item): SectionItem[] => {
+					const own = item.kind === 'question' ? boxes.filter((box) => box.of[0] === item.key) : [];
+					return [...own.map((box): SectionItem => ({ kind: 'question', key: box.key })), item];
+				}),
+			})),
+		})),
+	};
+}
+
+/**
+ * Where a question stands on the page. While its box shows, it is drawn inside the box: nothing is left at its own
+ * place right under the box, and any other place gets one line pointing up. Without its box it is a card of its own:
+ * under Answered while the box is still open, and under Unanswered once the box is answered and it is not.
+ */
+export function spotOf(key: string, boxes: Box[], showing: (key: string) => boolean): 'card' | 'inside' | 'pointer' {
+	const box = boxes.find((one) => one.of.includes(key));
+	if (!box || !showing(box.key)) return 'card';
+	return box.of[0] === key ? 'inside' : 'pointer';
 }
 
 /**

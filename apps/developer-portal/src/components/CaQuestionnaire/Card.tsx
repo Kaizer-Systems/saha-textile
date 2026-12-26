@@ -1,14 +1,19 @@
 /**
  * One question's card (approved brief, 23 Dec 2026): the question in full, its options, the answer box, the status,
  * History, Comments and Save answer, all inside one box that turns green once a saved answer says something.
+ *
+ * A follow-up box (approved brief, 26 Dec 2026) is the same card around the cards of its own questions, with why it is
+ * there and its own options, text box and Save answer. Saving an option that asks for words without any is asked about
+ * once: write them, or save the tick alone and stay unanswered.
  */
-import React, { type ReactNode, useEffect, useState } from 'react';
+import React, { type ReactNode, useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
 
 import type { Client, Comment, HistoryEntry } from './api';
 import {
 	type Answer,
 	type Block,
+	type Box,
 	type Draft,
 	type Question,
 	type Role,
@@ -18,11 +23,14 @@ import {
 	draftOf,
 	hasContent,
 	inline,
+	isEnough,
 	named,
+	optionName,
 	roleLabel,
 	statusLabel,
 	tick,
 	when,
+	wordsMissing,
 } from './logic';
 import styles from './styles.module.css';
 
@@ -46,6 +54,11 @@ const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 export interface CardProps {
 	question: Question;
+	/** The question is a follow-up box: `inside` holds the cards of its own questions. */
+	box?: Box;
+	inside?: ReactNode;
+	/** The box that asks more about this question, when it isn't drawn around it here. */
+	partOf?: Box;
 	answer: Answer | undefined;
 	draft: Draft | undefined;
 	conflict: Answer | undefined;
@@ -287,8 +300,32 @@ function historyLine(entry: HistoryEntry): string {
 	}
 }
 
+/** Why a box is there and what it needs; in the past tense once it has its answer. */
+function Why({ box, answered }: { box: Box; answered: boolean }): ReactNode {
+	const conflict = box.tone === 'conflict';
+	const lead = conflict
+		? `Why these ${box.of.length === 2 ? 'two' : 'answers'} don’t agree.`
+		: answered
+			? 'Why we asked again.'
+			: 'Why this answer isn’t enough yet.';
+	return (
+		<div className={styles.why}>
+			<Html
+				as="p"
+				html={`<b>${lead}</b> ${inline(box.why)}`}
+			/>
+			{box.need ? (
+				<Html
+					as="p"
+					html={`<b>${answered ? 'What we needed.' : 'What we still need.'}</b> ${inline(box.need)}`}
+				/>
+			) : null}
+		</div>
+	);
+}
+
 export default function Card(props: CardProps): ReactNode {
-	const { question, answer, draft, conflict, client } = props;
+	const { question, answer, draft, conflict, client, box } = props;
 	const [panel, setPanel] = useState<{ history: HistoryEntry[] | null; comments: Comment[] | null }>({
 		history: null,
 		comments: null,
@@ -296,9 +333,19 @@ export default function Card(props: CardProps): ReactNode {
 	const [reply, setReply] = useState<{ text: string; to: Comment | null }>({ text: '', to: null });
 	const [theirs, setTheirs] = useState(false);
 	const editing = draft ?? draftOf(answer);
-	const answered = !props.movedTo && hasContent(answer);
+	const [asked, setAsked] = useState<'save' | 'mine' | null>(null);
+	const area = useRef<HTMLTextAreaElement>(null);
+	const answered = !props.movedTo && isEnough(question, answer);
+	const missing = wordsMissing(question, editing);
 	const dirty = draft !== undefined;
 	const disabled = !props.canWrite;
+
+	const run = (how: 'save' | 'mine') => {
+		setAsked(null);
+		if (how === 'save') props.onSave();
+		else props.onSaveMine();
+	};
+	const save = (how: 'save' | 'mine') => (missing ? setAsked(how) : run(how));
 
 	// An open panel follows new saves and comments.
 	useEffect(() => {
@@ -334,12 +381,19 @@ export default function Card(props: CardProps): ReactNode {
 	const head = (
 		<div className={styles.head}>
 			<span className={clsx('portalBadge', styles.id)}>{question.id}</span>
+			{box && !answered ? (
+				<span className={clsx('portalBadge', styles.tone)}>
+					{box.tone === 'conflict' ? 'These answers don’t agree' : 'More details needed'}
+				</span>
+			) : null}
 			{props.movedTo ? (
 				<span className={clsx('portalBadge', styles.done)}>Moved to round 4 {idOf(props.movedTo)}</span>
 			) : answered ? (
 				<span className={clsx('portalBadge', styles.done)}>
 					Answered{answer?.status ? ` · ${statusLabel(answer.status)}` : ''}
 				</span>
+			) : hasContent(answer) ? (
+				<span className={clsx('portalBadge', styles.again)}>Words missing</span>
 			) : props.rewritten ? (
 				<span className={clsx('portalBadge', styles.again)}>Rewritten · please answer again</span>
 			) : (
@@ -363,7 +417,7 @@ export default function Card(props: CardProps): ReactNode {
 							<li key={`${entry.rev}-${entry.action}-${entry.at}`}>
 								<b>{entry.action.startsWith('import') ? day(entry.at) : when(entry.at)}</b>,{' '}
 								{historyLine(entry)}
-								{entry.reason && entry.action !== 'import' ? (
+								{entry.reason && (entry.action !== 'import' || entry.rev > 1) ? (
 									<span className={styles.whenLine}> {entry.reason}</span>
 								) : null}
 							</li>
@@ -456,14 +510,49 @@ export default function Card(props: CardProps): ReactNode {
 	return (
 		<article
 			id={`q-${question.key}`}
-			className={clsx(styles.card, answered && !dirty && styles.answered, dirty && styles.draft)}
+			className={clsx(
+				styles.card,
+				box && styles.box,
+				box?.tone === 'conflict' && styles.conflict,
+				answered && !dirty && styles.answered,
+				dirty && styles.draft,
+			)}
 		>
 			{head}
 			<Html
 				as="p"
 				className={styles.q}
-				html={inline(question.text)}
+				html={inline(box ? `**${question.text}**` : question.text)}
 			/>
+			{box ? (
+				<>
+					{box.tone === 'more' ? (
+						<Why
+							box={box}
+							answered={answered}
+						/>
+					) : null}
+					<div className={styles.inside}>{props.inside}</div>
+					{box.tone === 'conflict' ? (
+						<Why
+							box={box}
+							answered={answered}
+						/>
+					) : null}
+				</>
+			) : null}
+			{props.partOf ? (
+				<p className={styles.strip}>
+					<b>{props.partOf.id}</b> asks more about this answer.{' '}
+					<button
+						type="button"
+						className={styles.link}
+						onClick={() => props.onGo(props.partOf?.key ?? '')}
+					>
+						Show it
+					</button>
+				</p>
+			) : null}
 			{props.changedBy ? (
 				<p className={styles.strip}>
 					Round 4 question{' '}
@@ -491,15 +580,18 @@ export default function Card(props: CardProps): ReactNode {
 			) : null}
 			<div className={styles.body}>
 				<Body
-					question={question}
+					question={
+						box ? { ...box, blocks: box.blocks.filter((block) => block.kind !== 'paragraph') } : question
+					}
 					draft={editing}
 					disabled={disabled}
 					onChange={props.onChange}
 				/>
 			</div>
 			<label className={styles.field}>
-				<span>Your answer, or a note</span>
+				<span>{box ? 'Your answer to this box, or a note' : 'Your answer, or a note'}</span>
 				<textarea
+					ref={area}
 					rows={Math.max(2, Math.ceil(editing.note.length / 80) + 1)}
 					placeholder="Write here, or leave empty."
 					value={editing.note}
@@ -578,9 +670,44 @@ export default function Card(props: CardProps): ReactNode {
 						<button
 							className="portalButton portalButton--primary"
 							type="button"
-							onClick={props.onSaveMine}
+							onClick={() => save('mine')}
 						>
 							Save mine instead
+						</button>
+					</div>
+				</div>
+			) : null}
+			{asked && missing ? (
+				<div
+					className="alert alert--warning"
+					role="status"
+				>
+					<p>
+						<b>
+							{optionName(question, missing)} needs your words, and the{' '}
+							{question.cells.length ? 'box and the table are' : 'box is'} empty.
+						</b>{' '}
+						Please write it in the box {question.cells.length ? 'or the table ' : ''}above, or pick another
+						option. Nothing is saved yet.
+					</p>
+					<div className={styles.actions}>
+						<button
+							className="portalButton portalButton--primary"
+							type="button"
+							onClick={() => {
+								setAsked(null);
+								area.current?.focus();
+							}}
+						>
+							Write it now
+						</button>
+						<button
+							className="portalButton portalButton--secondary"
+							type="button"
+							disabled={disabled}
+							onClick={() => run(asked)}
+						>
+							Save without words
 						</button>
 					</div>
 				</div>
@@ -686,7 +813,7 @@ export default function Card(props: CardProps): ReactNode {
 						className="portalButton portalButton--primary"
 						type="button"
 						disabled={disabled || (!dirty && !conflict)}
-						onClick={props.onSave}
+						onClick={() => save('save')}
 					>
 						Save answer
 					</button>

@@ -8,6 +8,8 @@
  * - A card turns green once it has a saved answer that says something (brief question 1, A). One shared answer per
  *   question (question 2, A). One green, with Final or Provisional on the badge (question 3, A). Answered cards stay
  *   full height (question 4, A).
+ * - A follow-up box (approved brief, 26 Dec 2026) is a question of its own, drawn as a red or yellow card around the
+ *   questions it is about. The boxes come with the answers, and `withBoxes` puts them among the questions here.
  */
 import React, { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
@@ -19,9 +21,11 @@ import Card from './Card';
 import {
 	type Answer,
 	type Block,
+	type Box,
 	type Draft,
 	type Filter,
 	type LiveQuestions,
+	type Question,
 	type Round,
 	counts,
 	differs,
@@ -35,11 +39,14 @@ import {
 	sectionKeys,
 	sectionParts,
 	shows,
+	spotOf,
+	withBoxes,
 } from './logic';
 import styles from './styles.module.css';
 import { setPageToc } from './toc';
 
 const DATA = live as LiveQuestions;
+const NO_BOXES: Box[] = [];
 const HOLD_MS = 6000;
 /** Where this tab keeps what was being written while the portal is locked. */
 const UNSAVED = 'caq-unsaved';
@@ -168,7 +175,12 @@ export default function CaQuestionnaire(): ReactNode {
 			meRef.current = who;
 			setState(now);
 			setDown(false);
-			const back = restored(sessionStorage.getItem(UNSAVED), idOf(who), DATA.questions, now.answers);
+			const back = restored(
+				sessionStorage.getItem(UNSAVED),
+				idOf(who),
+				withBoxes(DATA, now.boxes).questions,
+				now.answers,
+			);
 			sessionStorage.removeItem(UNSAVED);
 			if (!back) return;
 			setDrafts((mine) => ({ ...back.drafts, ...mine }));
@@ -239,11 +251,17 @@ export default function CaQuestionnaire(): ReactNode {
 	}, []);
 
 	const answers = state?.answers ?? {};
-	const round: Round = DATA.rounds.find((one) => one.key === roundKey) ?? (DATA.rounds[0] as Round);
+	const boxes = state?.boxes ?? NO_BOXES;
+	const live = useMemo(() => withBoxes(DATA, boxes), [boxes]);
+	const round: Round = live.rounds.find((one) => one.key === roundKey) ?? (live.rounds[0] as Round);
 	const keys = useMemo(() => roundKeys(round), [round]);
-	const total = counts(keys, answers, DATA.links);
+	const total = counts(keys, answers, live);
 	const heldSet = useMemo(() => new Set([...Object.keys(held), ...Object.keys(drafts)]), [held, drafts]);
-	const visible = (key: string) => shows(key, filter, answers, DATA.links, heldSet);
+	const inView = (key: string) => shows(key, filter, answers, live, heldSet);
+	/** Just saved under Unanswered: one line says so, in place of the card. */
+	const leaving = (key: string) => filter === 'unanswered' && key in held;
+	const spot = (key: string) => spotOf(key, boxes, (box) => inView(box) && !leaving(box));
+	const visible = (key: string) => spot(key) !== 'card' || inView(key);
 	const rewritten = useMemo(() => new Set(state?.rewritten ?? []), [state?.rewritten]);
 	const canWrite = Boolean(api && me && state && !down);
 
@@ -277,7 +295,7 @@ export default function CaQuestionnaire(): ReactNode {
 	};
 
 	const save = async (key: string, baseRev: number | null) => {
-		const question = DATA.questions[key];
+		const question = live.questions[key];
 		const draft = drafts[key];
 		if (!api || !question || !draft) return;
 		setProblem(null);
@@ -287,7 +305,7 @@ export default function CaQuestionnaire(): ReactNode {
 			settle(key, answer);
 			const until = Date.now() + HOLD_MS;
 			setUndoable((now) => ({ ...now, [key]: until }));
-			if (filter === 'unanswered' && isAnswered(key, { [key]: answer }, DATA.links))
+			if (filter === 'unanswered' && isAnswered(key, { [key]: answer }, live))
 				setHeld((now) => ({ ...now, [key]: until }));
 			window.setTimeout(() => {
 				setUndoable(({ [key]: _gone, ...rest }) => rest);
@@ -332,12 +350,62 @@ export default function CaQuestionnaire(): ReactNode {
 		setFilter(key);
 		remember('caq-filter', key);
 	};
+	const look = (key: string) => document.getElementById(`q-${key}`)?.scrollIntoView({ block: 'start' });
 	const go = (key: string) => {
-		const target = DATA.questions[key];
+		const target = live.questions[key];
 		if (!target) return;
 		pickRound(target.round);
 		pickFilter('all');
-		window.setTimeout(() => document.getElementById(`q-${key}`)?.scrollIntoView({ block: 'start' }), 60);
+		window.setTimeout(() => look(key), 60);
+	};
+
+	const card = (question: Question, more: { box?: Box; inside?: ReactNode; partOf?: Box } = {}): ReactNode => {
+		const { key } = question;
+		return (
+			<Card
+				key={key}
+				question={question}
+				{...more}
+				answer={answers[key]}
+				draft={drafts[key]}
+				conflict={conflicts[key]}
+				rewritten={rewritten.has(key)}
+				movedTo={DATA.links.moved[key]}
+				changedBy={DATA.links.changes[key]}
+				replaces={DATA.links.replaces[key]}
+				history={state?.history[key] ?? 0}
+				comments={state?.comments[key]}
+				canWrite={canWrite}
+				undoable={Boolean(undoable[key])}
+				client={api}
+				onChange={(draft) => change(key, draft)}
+				onSave={() => void save(key, key in bases ? (bases[key] ?? null) : (answers[key]?.rev ?? null))}
+				onUndo={() => void undo(key)}
+				onUseTheirs={() => settle(key, conflicts[key] ?? (answers[key] as Answer))}
+				onSaveMine={() => void save(key, conflicts[key]?.rev ?? null)}
+				onGo={go}
+			/>
+		);
+	};
+	/** "D3.5 is in the red box above, together with D3.1." */
+	const pointer = (question: Question, box: Box): ReactNode => {
+		const others = box.of.filter((key) => key !== question.key).map((key) => live.questions[key]?.id ?? '');
+		const colour = isAnswered(box.key, answers, live) ? 'green' : box.tone === 'conflict' ? 'red' : 'yellow';
+		return (
+			<p
+				key={question.key}
+				className={styles.strip}
+			>
+				<b>{question.id}</b> is in the {colour} box above, together with {others.join(' and ')}.{' '}
+				<button
+					type="button"
+					className={styles.link}
+					onClick={() => look(box.key)}
+				>
+					Show it
+				</button>
+			</p>
+		);
 	};
 
 	const pill = (one: { key: Filter; label: string }, n: number) => (
@@ -398,8 +466,8 @@ export default function CaQuestionnaire(): ReactNode {
 				className={clsx('tabs', styles.tabs)}
 				role="tablist"
 			>
-				{DATA.rounds.map((one) => {
-					const n = counts(roundKeys(one), answers, DATA.links);
+				{live.rounds.map((one) => {
+					const n = counts(roundKeys(one), answers, live);
 					return (
 						<li
 							key={one.key}
@@ -467,7 +535,7 @@ export default function CaQuestionnaire(): ReactNode {
 				: null}
 			{shown.map(({ section, items }) => {
 				const inSection = sectionKeys(section);
-				const done = inSection.filter((key) => isAnswered(key, answers, DATA.links)).length;
+				const done = inSection.filter((key) => isAnswered(key, answers, live)).length;
 				const parts: ReactNode[] = [];
 				items.forEach((item, i) => {
 					if (item.kind === 'subsection') {
@@ -493,9 +561,16 @@ export default function CaQuestionnaire(): ReactNode {
 						return;
 					}
 					const key = item.key;
-					const question = DATA.questions[key];
+					const question = live.questions[key];
 					if (!question) return;
-					if (held[key] && filter === 'unanswered') {
+					const around = boxes.find((one) => one.of.includes(key));
+					const at = spot(key);
+					if (at === 'inside') return;
+					if (at === 'pointer' && around) {
+						parts.push(pointer(question, around));
+						return;
+					}
+					if (leaving(key)) {
 						parts.push(
 							<div
 								key={key}
@@ -521,31 +596,17 @@ export default function CaQuestionnaire(): ReactNode {
 						);
 						return;
 					}
+					const box = boxes.find((one) => one.key === key);
 					parts.push(
-						<Card
-							key={key}
-							question={question}
-							answer={answers[key]}
-							draft={drafts[key]}
-							conflict={conflicts[key]}
-							rewritten={rewritten.has(key)}
-							movedTo={DATA.links.moved[key]}
-							changedBy={DATA.links.changes[key]}
-							replaces={DATA.links.replaces[key]}
-							history={state?.history[key] ?? 0}
-							comments={state?.comments[key]}
-							canWrite={canWrite}
-							undoable={Boolean(undoable[key])}
-							client={api}
-							onChange={(draft) => change(key, draft)}
-							onSave={() =>
-								void save(key, key in bases ? (bases[key] ?? null) : (answers[key]?.rev ?? null))
-							}
-							onUndo={() => void undo(key)}
-							onUseTheirs={() => settle(key, conflicts[key] ?? (answers[key] as Answer))}
-							onSaveMine={() => void save(key, conflicts[key]?.rev ?? null)}
-							onGo={go}
-						/>,
+						box
+							? card(box, {
+									box,
+									inside: box.of.flatMap((inner) => {
+										const own = live.questions[inner];
+										return own ? [card(own)] : [];
+									}),
+								})
+							: card(question, { partOf: around }),
 					);
 				});
 				return (

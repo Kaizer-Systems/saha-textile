@@ -22,6 +22,7 @@ function recordingMac(over: Partial<MacDeps> = {}) {
 	const generated: string[] = [];
 	const served: Record<string, string | undefined>[] = [];
 	const seeded: { env: Record<string, string | undefined>; file: string }[] = [];
+	const boxed: { env: Record<string, string | undefined>; file: string }[] = [];
 	const sent: { env: Record<string, string | undefined>; origin: string }[] = [];
 	const deps: MacDeps = {
 		env: { PORTAL_ACCESS_AUD: 'kept' },
@@ -37,13 +38,17 @@ function recordingMac(over: Partial<MacDeps> = {}) {
 			seeded.push({ env, file });
 			return 0;
 		},
+		boxes: async (env, file) => {
+			boxed.push({ env, file });
+			return 0;
+		},
 		send: async (env, origin) => {
 			sent.push({ env, origin });
 			return 0;
 		},
 		...over,
 	};
-	return { deps, said, generated, served, seeded, sent };
+	return { deps, said, generated, served, seeded, boxed, sent };
 }
 
 /** A stand-in for live-questions.mjs that writes `{}` to the file it is given and answers `code`. */
@@ -94,6 +99,16 @@ describe('pnpm portal:answers', () => {
 		expect(typed.served).toEqual([]);
 	});
 
+	it('puts the boxes of a file named where the command was typed on the page', async () => {
+		const mac = recordingMac();
+		expect(await macMain(['boxes', 'boxes.json'], mac.deps)).toBe(0);
+		expect(mac.boxed[0]?.file).toBe('/typed/here/boxes.json');
+		expect(mac.boxed[0]?.env['PORTAL_ANSWERS_QUESTIONS']).toBe(mac.generated[0]);
+		expect(mac.served).toEqual([]);
+		expect(await macMain(['boxes'], mac.deps)).toBe(1);
+		expect(mac.said).toEqual(['Usage: pnpm portal:answers boxes <boxes.json>']);
+	});
+
 	it('sends the Mac’s answers to the portal named, with the questions written first', async () => {
 		const mac = recordingMac({ send: async () => 1 });
 		expect(await macMain(['send', 'https://docs.example.test'], mac.deps)).toBe(1);
@@ -117,8 +132,8 @@ describe('pnpm portal:answers', () => {
 		expect(await macMain(['toString'], mac.deps)).toBe(1);
 		expect(mac.said).toEqual([
 			'Usage: pnpm portal:answers send <portal origin, such as https://docs.sahatextile.com>',
-			'Usage: pnpm portal:answers [seed <answers.json> | send <portal origin>]',
-			'Usage: pnpm portal:answers [seed <answers.json> | send <portal origin>]',
+			'Usage: pnpm portal:answers [seed <answers.json> | boxes <boxes.json> | send <portal origin>]',
+			'Usage: pnpm portal:answers [seed <answers.json> | boxes <boxes.json> | send <portal origin>]',
 		]);
 		expect(mac.generated).toEqual([]);
 		expect(mac.served).toEqual([]);
@@ -163,10 +178,12 @@ describe('the real Mac', () => {
 		deps.serve({ PORTAL_ANSWERS_DATA_DIR: '/d', PORTAL_ANSWERS_QUESTIONS: '/q', PORTAL_ANSWERS_ALLOW_LOCAL: '1' });
 		expect(starts).toHaveBeenCalledOnce();
 		expect(deps.seed({}, 'answers.json')).toBe(1);
+		expect(await deps.boxes({}, 'boxes.json')).toBe(1);
 		expect(await deps.send({}, 'https://docs.example.test')).toBe(1);
 		deps.log('hello');
 		expect(said).toEqual([
 			'Not loaded: set PORTAL_ANSWERS_DATA_DIR and PORTAL_ANSWERS_QUESTIONS.',
+			expect.stringMatching(/^The boxes were not changed: /),
 			'Not sent: set PORTAL_ANSWERS_DATA_DIR and PORTAL_ANSWERS_QUESTIONS.',
 			'hello',
 		]);

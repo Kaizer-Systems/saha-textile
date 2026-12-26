@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { type Login, hashPin } from '../src/logins.js';
-import { type QuestionsFile, parseQuestions } from '../src/questions.js';
+import { type Box, type QuestionsFile, boxSchema, parseQuestions } from '../src/questions.js';
 import type { Person } from '../src/store.js';
 
 /** The repo's root, from this folder. */
@@ -89,6 +89,37 @@ export async function sampleQuestions(): Promise<QuestionsFile> {
 		questions,
 		links: code.readLinks({ moved: { 'r2:B6.4': 'r4:W1.4' }, changes: {} }, questions),
 	});
+}
+
+/** Two made-up follow-up boxes, as their file holds them: two answers that disagree, and one that needs details. */
+export const BOXES = [
+	{
+		of: ['r2:B1.1'],
+		tone: 'more',
+		text: 'Which codes?',
+		why: 'The table is empty.',
+		need: 'A code for the saree.',
+		table: { head: ['Item', 'Code'], rows: [['Saree', '']] },
+		options: [
+			['In the table.', 'For: exact.'],
+			['Something else.', 'Please write it in the box.'],
+		],
+	},
+	{
+		of: ['r2:A1.2', 'r2:A1.1'],
+		tone: 'conflict',
+		text: 'One way or the other?',
+		why: 'A1.1 says one thing, A1.2 another.',
+		options: [['As A1.1.', '']],
+	},
+];
+
+/** Those boxes as questions, made by the repo's own live-boxes.mjs, in page order. */
+export async function sampleBoxes(): Promise<Box[]> {
+	const code = (await import(pathToFileURL(join(ROOT, 'scripts/ca-questionnaire/live-boxes.mjs')).href)) as {
+		boxQuestions(list: unknown, live: QuestionsFile): unknown[];
+	};
+	return code.boxQuestions(BOXES, await sampleQuestions()).map((box) => boxSchema.parse(box));
 }
 
 /** A fresh folder under the system's temporary folder, and a way to remove it. */

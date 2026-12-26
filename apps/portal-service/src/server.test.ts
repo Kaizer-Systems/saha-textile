@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { LOGINS, PIN, accessTeam, sampleQuestions, tempFolder } from '../test/kit.js';
+import { LOGINS, PIN, accessTeam, emptyContent, sampleBoxes, sampleQuestions, tempFolder } from '../test/kit.js';
 import { ACCESS_HEADER, AccessCheck } from './access.js';
 import { Door } from './door.js';
 import { EventHub } from './events.js';
@@ -14,7 +14,7 @@ import { type QuestionsFile } from './questions.js';
 import { IMPORT_LIMIT, createHandler } from './server.js';
 import type { Settings } from './settings.js';
 import { AnswersStore } from './store.js';
-import { type WordCode, loadWordCode } from './word-export.js';
+import { type WordAnswer, type WordCode, type WordQuestionnaire, loadWordCode } from './word-export.js';
 
 const NOW = new Date('2026-12-23T08:00:00.000Z');
 const DEV_ORIGIN = 'http://localhost:3215';
@@ -547,6 +547,32 @@ describe('downloads', () => {
 			'attachment; filename="saha-textile-ca-answers-r2-2026-12-23.docx"',
 		);
 		expect(file.text.startsWith('PK')).toBe(true);
+	});
+
+	it('takes answers to a follow-up box, and prints the boxes after their questions in the Word form', async () => {
+		const printed: { questionnaire: WordQuestionnaire; answers: Record<string, WordAnswer> }[] = [];
+		const word = async (): Promise<WordCode> => ({
+			buildWord: (questionnaire, { answers }) => {
+				printed.push({ questionnaire, answers });
+				return new Uint8Array();
+			},
+		});
+		const target = await app({ word });
+		const [, box] = await sampleBoxes();
+		if (box === undefined) throw new Error('no sample box');
+		const body = { ...emptyContent(box.hash), qkey: box.key, baseRev: null, ticked: ['b'], note: 'By hand.' };
+		expect((await post(target, '/live/answers', body, AS_CA)).json()).toMatchObject({ error: 'no_question' });
+		target.store.setBoxes([box], NOW.toISOString());
+		expect((await call(target, '/live/state', { headers: AS_CA })).json()).toMatchObject({ boxes: [box] });
+		expect((await post(target, '/live/answers', body, AS_CA)).status).toBe(200);
+		expect((await call(target, '/live/download.docx?round=r2')).status).toBe(200);
+		const [form] = printed;
+		expect(form?.questionnaire.sections[1]?.items).toMatchObject([
+			{ kind: 'question', id: 'B1.1' },
+			{ kind: 'question', id: 'Follow-up to B1.1', text: 'Which codes?' },
+			{ kind: 'question', id: 'B6.4' },
+		]);
+		expect(form?.answers['Follow-up to B1.1']).toMatchObject({ ticked: ['b'], note: 'By hand.' });
 	});
 });
 

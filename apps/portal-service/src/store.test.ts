@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { CA, DEVELOPER, OWNER, emptyContent, tempFolder } from '../test/kit.js';
+import { CA, DEVELOPER, OWNER, emptyContent, sampleBoxes, tempFolder } from '../test/kit.js';
 import { type AnswerContent, AnswersStore, type SeedLine } from './store.js';
 
 const AT = '2026-12-23T08:00:00.000Z';
@@ -276,5 +276,26 @@ describe('a seed', () => {
 		expect(() => store.seedOnce('seed:other', twice, LATER)).toThrow();
 		expect(store.current('r2:A1.1')).toBeNull();
 		expect(store.seq()).toBe(1);
+	});
+});
+
+describe('follow-up boxes', () => {
+	it('are replaced as a whole, but never one that people have answered or commented on', async () => {
+		const [red, yellow] = await sampleBoxes();
+		if (red === undefined || yellow === undefined) throw new Error('no sample boxes');
+		expect(store.state().boxes).toEqual([]);
+		expect(store.setBoxes([red, yellow], AT)).toEqual({ kind: 'set', seq: 1 });
+		expect(store.state().boxes).toEqual([red, yellow]);
+		expect(store.setBoxes([yellow], AT)).toEqual({ kind: 'set', seq: 2 });
+		expect(store.boxes()).toEqual([yellow]);
+		store.setBoxes([red, yellow], AT);
+		store.save(red.key, null, content({ ticked: ['a'] }), CA, AT);
+		store.addComment(yellow.key, 'Which one?', null, OWNER, AT);
+		expect(store.setBoxes([], LATER)).toEqual({ kind: 'in_use', qkeys: [red.key, yellow.key] });
+		expect(store.boxes()).toHaveLength(2);
+		const reworded = { ...red, why: 'In other words.', hash: 'other' };
+		expect(store.setBoxes([yellow, reworded], LATER)).toMatchObject({ kind: 'set' });
+		expect(store.boxes()).toEqual([yellow, reworded]);
+		expect(store.current(red.key)).toMatchObject({ ticked: ['a'], qhash: 'h1' });
 	});
 });

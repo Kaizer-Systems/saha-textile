@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 
 import { ROLES, type Role } from './logins.js';
+import { type Box, boxSchema } from './questions.js';
 
 /**
  * The answers' one SQLite file, `answers.db` in the data folder (node:sqlite, WAL).
@@ -20,7 +21,8 @@ import { ROLES, type Role } from './logins.js';
  * - `qhash` is the hash of the question's words an answer was given for, kept as issued on purpose, so a question
  *   reworded later shows as such until someone answers again;
  * - `by_role` / `resolved_role` and `by_login` / `resolved_login` are the person's role and login ID on the day, kept as
- *   issued on purpose beside their email: a history still names who answered after a login is changed or removed.
+ *   issued on purpose beside their email: a history still names who answered after a login is changed or removed;
+ * - `boxes` holds the follow-up boxes themselves, not a copy: `pnpm portal:answers boxes <file>` replaces them all.
  */
 
 export const STATUSES = ['final', 'provisional', 'out_of_scope'] as const;
@@ -99,6 +101,8 @@ export interface State {
 	comments: Record<string, CommentCounts>;
 	/** Questions with a `rewritten` history line. */
 	rewritten: string[];
+	/** The follow-up boxes, in page order. */
+	boxes: Box[];
 }
 
 /** One line a seed writes: an `import` becomes the current answer (rev 1); the others are history only (rev 0). */
@@ -121,6 +125,8 @@ export type CommentResult =
 export type ResolveResult =
 	| { kind: 'resolved'; qkey: string; comment: Comment; counts: CommentCounts; seq: number | null }
 	| { kind: 'missing' };
+/** `in_use`: boxes left out of the new set that people have already answered or commented on. */
+export type BoxesResult = { kind: 'set'; seq: number } | { kind: 'in_use'; qkeys: string[] };
 export type SeedResult =
 	{ kind: 'loaded'; seq: number } | { kind: 'already'; at: string } | { kind: 'busy'; qkeys: string[] };
 
@@ -133,6 +139,7 @@ export interface ImportData {
 	history: { qkey: string; line: ExportedHistoryLine }[];
 	/** By id, so a reply always follows what it replies to. */
 	comments: { qkey: string; comment: Comment }[];
+	boxes: Box[];
 }
 export interface ImportCounts {
 	answers: number;
@@ -165,6 +172,8 @@ const MIGRATIONS = [
 	ALTER TABLE history ADD COLUMN by_login TEXT NOT NULL DEFAULT '';
 	ALTER TABLE comments ADD COLUMN by_login TEXT NOT NULL DEFAULT '';
 	ALTER TABLE comments ADD COLUMN resolved_login TEXT NOT NULL DEFAULT '';`,
+	// 26 Dec 2026: follow-up boxes around questions whose answers disagree or need more details.
+	`CREATE TABLE boxes (qkey TEXT PRIMARY KEY, place INTEGER NOT NULL, box TEXT NOT NULL, at TEXT NOT NULL);`,
 ];
 
 /** A JSON text column, read back through its schema. */
@@ -270,6 +279,8 @@ const commentRow = z
 		} satisfies Comment,
 	}));
 
+const boxRow = z.object({ box: json(boxSchema) }).transform((row) => row.box);
+
 const countsRow = z.object({ qkey: z.string(), total: z.number(), open: z.number() });
 
 export class AnswersStore {
@@ -353,7 +364,41 @@ export class AnswersStore {
 				this.allCounts().map((row) => [row.qkey, { total: row.total, open: row.open }]),
 			),
 			rewritten,
+			boxes: this.boxes(),
 		};
+	}
+
+	/** The follow-up boxes, in page order. */
+	boxes(): Box[] {
+		return this.db
+			.prepare('SELECT box FROM boxes ORDER BY place')
+			.all()
+			.map((row) => boxRow.parse(row));
+	}
+
+	private insertBoxes(boxes: readonly Box[], at: string): void {
+		const insert = this.db.prepare('INSERT INTO boxes (qkey, place, box, at) VALUES (?, ?, ?, ?)');
+		boxes.forEach((box, place) => insert.run(box.key, place, JSON.stringify(box), at));
+	}
+
+	/**
+	 * Puts `boxes` in place of the ones there are. A box people have answered or commented on cannot be left out: its
+	 * history would belong to a question nobody can see. One whose words change keeps its answer, shown as reworded.
+	 */
+	setBoxes(boxes: readonly Box[], at: string): BoxesResult {
+		return this.tx(() => {
+			const kept = new Set(boxes.map((box) => box.key));
+			const used = this.db.prepare(
+				'SELECT qkey FROM history WHERE qkey = ? UNION SELECT qkey FROM comments WHERE qkey = ?',
+			);
+			const qkeys = this.boxes()
+				.map((box) => box.key)
+				.filter((key) => !kept.has(key) && used.get(key, key) !== undefined);
+			if (qkeys.length > 0) return { kind: 'in_use', qkeys };
+			this.db.exec('DELETE FROM boxes');
+			this.insertBoxes(boxes, at);
+			return { kind: 'set', seq: this.bumpSeq() };
+		});
 	}
 
 	private insertAnswer(qkey: string, rev: number, content: AnswerContent, person: Person, at: string): void {
@@ -571,7 +616,7 @@ export class AnswersStore {
 				.parse(
 					this.db
 						.prepare(
-							'SELECT (SELECT COUNT(*) FROM answers) + (SELECT COUNT(*) FROM history) + (SELECT COUNT(*) FROM comments) AS total',
+							'SELECT (SELECT COUNT(*) FROM answers) + (SELECT COUNT(*) FROM history) + (SELECT COUNT(*) FROM comments) + (SELECT COUNT(*) FROM boxes) AS total',
 						)
 						.get(),
 				);
@@ -602,6 +647,7 @@ export class AnswersStore {
 						...resolved,
 					);
 			}
+			this.insertBoxes(data.boxes, at);
 			const meta = this.db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)');
 			meta.run('seq', String(data.seq));
 			meta.run('imported', JSON.stringify({ at, exportedAt: data.exportedAt }));

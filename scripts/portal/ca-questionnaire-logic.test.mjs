@@ -15,7 +15,9 @@ import {
 	hereLabel,
 	inline,
 	isAnswered,
+	isEnough,
 	named,
+	optionName,
 	restored,
 	roleLabel,
 	roleName,
@@ -23,9 +25,12 @@ import {
 	sectionKeys,
 	sectionParts,
 	shows,
+	spotOf,
 	statusLabel,
 	tick,
 	when,
+	withBoxes,
+	wordsMissing,
 } from '../../apps/developer-portal/src/components/CaQuestionnaire/logic.ts';
 
 const links = { moved: { 'r2:B6.4': 'r4:W1.4' }, changes: {}, replaces: { 'r4:W1.4': ['r2:B6.4'] } };
@@ -51,10 +56,10 @@ const question = {
 	text: 'Two things',
 	blocks: [],
 	options: [
-		{ key: 'ia', part: 'i' },
-		{ key: 'ib', part: 'i' },
-		{ key: 'iia', part: 'ii' },
-		{ key: 'iib', part: 'ii' },
+		{ key: 'ia', part: 'i', words: false },
+		{ key: 'ib', part: 'i', words: false },
+		{ key: 'iia', part: 'ii', words: false },
+		{ key: 'iib', part: 'ii', words: true },
 	],
 	cells: [],
 	hash: 'h',
@@ -62,9 +67,16 @@ const question = {
 const plain = {
 	...question,
 	options: [
-		{ key: 'a', part: null },
-		{ key: 'b', part: null },
+		{ key: 'a', part: null, words: false },
+		{ key: 'b', part: null, words: false },
+		{ key: 'c', part: null, words: true },
 	],
+};
+const live = {
+	links,
+	questions: Object.fromEntries(
+		['r2:A1.1', 'r2:A1.2', 'r2:B6.4'].map((key) => [key, { ...plain, key, id: key.slice(3) }]),
+	),
 };
 
 describe('what counts as answered', () => {
@@ -79,15 +91,69 @@ describe('what counts as answered', () => {
 	});
 
 	it('a question round 4 moved counts as answered in its own round', () => {
-		assert.equal(isAnswered('r2:B6.4', {}, links), true);
-		assert.equal(isAnswered('r2:A1.1', { 'r2:A1.1': answer() }, links), true);
-		assert.equal(isAnswered('r2:A1.1', { 'r2:A1.1': answer({ ticked: [] }) }, links), false);
-		assert.equal(isAnswered('r2:A1.2', {}, links), false);
+		assert.equal(isAnswered('r2:B6.4', {}, live), true);
+		assert.equal(isAnswered('r2:A1.1', { 'r2:A1.1': answer() }, live), true);
+		assert.equal(isAnswered('r2:A1.1', { 'r2:A1.1': answer({ ticked: [] }) }, live), false);
+		assert.equal(isAnswered('r2:A1.2', {}, live), false);
 	});
 
 	it('counts a round and its switch', () => {
-		const got = counts(['r2:A1.1', 'r2:A1.2', 'r2:B6.4'], { 'r2:A1.1': answer() }, links);
+		const got = counts(['r2:A1.1', 'r2:A1.2', 'r2:B6.4'], { 'r2:A1.1': answer() }, live);
 		assert.deepEqual(got, { all: 3, answered: 2, unanswered: 1 });
+	});
+});
+
+describe('an option that asks for words', () => {
+	const list = (...texts) => ({
+		kind: 'list',
+		items: texts.map(([option, text, part = null]) => ({ level: 0, ordered: false, text, option, part })),
+	});
+	const asking = {
+		...plain,
+		blocks: [
+			{ kind: 'paragraph', text: 'Read this.' },
+			list(
+				['a', '**(a) Yes.**'],
+				['b', '**(b) No.**'],
+				['c', '**(c) Another rule (Recommended).** Please write it.'],
+			),
+		],
+	};
+	const ticked = (key, over = {}) => ({ ...EMPTY_DRAFT, ticked: [key], ...over });
+
+	it('needs a note or a filled cell beside its tick', () => {
+		assert.equal(wordsMissing(asking, EMPTY_DRAFT), null);
+		assert.equal(wordsMissing(asking, ticked('a')), null);
+		assert.equal(wordsMissing(asking, ticked('c')).key, 'c');
+		assert.equal(wordsMissing(asking, ticked('c', { note: ' ' })).key, 'c');
+		assert.equal(wordsMissing(asking, ticked('c', { note: 'Ours.' })), null);
+		assert.equal(wordsMissing(asking, ticked('c', { cells: { t0r0c1: '5%' } })), null);
+	});
+
+	it('leaves its question unanswered until it has them, except where the filled PDF was read', () => {
+		assert.equal(isEnough(asking, answer({ ticked: ['c'], from: null })), false);
+		assert.equal(isEnough(asking, answer({ ticked: ['c'], from: null, note: 'Ours.' })), true);
+		assert.equal(isEnough(asking, answer({ ticked: ['c'], from: 'pdf' })), true);
+		assert.equal(isEnough(asking, answer({ ticked: [], from: 'pdf' })), false);
+		assert.equal(isEnough(asking, undefined), false);
+		assert.equal(isEnough(undefined, answer()), false);
+		const saved = { 'r2:A1.1': answer({ ticked: ['c'], from: null }) };
+		assert.equal(isAnswered('r2:A1.1', saved, live), false);
+		assert.equal(shows('r2:A1.1', 'unanswered', saved, live, new Set()), true);
+	});
+
+	it('is named as the page shows it', () => {
+		const [yes, , another] = asking.options;
+		assert.equal(optionName(asking, another), 'Option (c), Another rule,');
+		assert.equal(optionName(asking, yes), 'Option (a), Yes,');
+		const long = {
+			...asking,
+			blocks: [list(['a', `**(a) ${'A whole sentence of its own, and more. '.repeat(2)}**`])],
+		};
+		assert.equal(optionName(long, yes), 'Option (a)');
+		assert.equal(optionName({ ...asking, blocks: [] }, yes), 'Option (a)');
+		const parts = { ...question, blocks: [list(['b', '**(b) Custom.**', 'ii'])] };
+		assert.equal(optionName(parts, parts.options[3]), 'Option (b) of part (ii), Custom,');
 	});
 });
 
@@ -95,14 +161,50 @@ describe('the switch', () => {
 	const answers = { 'r2:A1.1': answer() };
 	it('All shows everything; Answered and Unanswered split', () => {
 		const none = new Set();
-		assert.equal(shows('r2:A1.2', 'all', answers, links, none), true);
-		assert.equal(shows('r2:A1.1', 'answered', answers, links, none), true);
-		assert.equal(shows('r2:A1.2', 'answered', answers, links, none), false);
-		assert.equal(shows('r2:A1.2', 'unanswered', answers, links, none), true);
-		assert.equal(shows('r2:A1.1', 'unanswered', answers, links, none), false);
+		assert.equal(shows('r2:A1.2', 'all', answers, live, none), true);
+		assert.equal(shows('r2:A1.1', 'answered', answers, live, none), true);
+		assert.equal(shows('r2:A1.2', 'answered', answers, live, none), false);
+		assert.equal(shows('r2:A1.2', 'unanswered', answers, live, none), true);
+		assert.equal(shows('r2:A1.1', 'unanswered', answers, live, none), false);
 	});
 	it('a card being changed, or held for its saved line, stays where it is', () => {
-		assert.equal(shows('r2:A1.1', 'unanswered', answers, links, new Set(['r2:A1.1'])), true);
+		assert.equal(shows('r2:A1.1', 'unanswered', answers, live, new Set(['r2:A1.1'])), true);
+	});
+});
+
+describe('follow-up boxes', () => {
+	const box = { ...plain, key: 'r2:+A1.1+A1.3', id: 'Follow-up to A1.1 and A1.3', of: ['r2:A1.1', 'r2:A1.3'] };
+	const ask = (key) => ({ kind: 'question', key });
+	const section = (id, items) => ({ id, title: id, items });
+	const page = {
+		...live,
+		rounds: [
+			{
+				key: 'r2',
+				title: 'Rounds 2 and 3',
+				intro: [],
+				sections: [
+					section('a', [{ kind: 'subsection', title: 'A1' }, ask('r2:A1.1'), ask('r2:A1.2'), ask('r2:A1.3')]),
+					section('b', [ask('r2:B6.4')]),
+				],
+			},
+		],
+	};
+
+	it('stand before the first of their questions, and count as one more', () => {
+		const all = withBoxes(page, [box]);
+		assert.deepEqual(roundKeys(all.rounds[0]), [box.key, 'r2:A1.1', 'r2:A1.2', 'r2:A1.3', 'r2:B6.4']);
+		assert.deepEqual(all.rounds[0].sections[0].items[0], { kind: 'subsection', title: 'A1' });
+		assert.equal(all.questions[box.key], box);
+		const saved = { 'r2:A1.1': answer() };
+		assert.deepEqual(counts(roundKeys(all.rounds[0]), saved, all), { all: 5, answered: 2, unanswered: 3 });
+		assert.equal(withBoxes(page, []), page);
+	});
+
+	it('draw their questions inside while they show; else each is a card of its own', () => {
+		const spots = (showing) => ['r2:A1.1', 'r2:A1.2', 'r2:A1.3'].map((key) => spotOf(key, [box], () => showing));
+		assert.deepEqual(spots(true), ['inside', 'card', 'pointer']);
+		assert.deepEqual(spots(false), ['card', 'card', 'card']);
 	});
 });
 

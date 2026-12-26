@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import type { QuestionsFile } from './questions.js';
+import { type QuestionsFile, boxSchema, withBoxes } from './questions.js';
 import { ROLES } from './logins.js';
 import { type AnswersStore, type ImportData, STATUSES } from './store.js';
 
@@ -51,6 +51,8 @@ const commentSchema = z.object({
 export const transferSchema = z.object({
 	exportedAt: z.string(),
 	seq: z.number().int().min(0),
+	/** The follow-up boxes; a download from before there were any has none. */
+	boxes: z.array(boxSchema).default([]),
 	rounds: z.array(
 		z.object({
 			key: z.string(),
@@ -73,6 +75,7 @@ export function exportAll(store: AnswersStore, questions: QuestionsFile, now: Da
 	return {
 		exportedAt: now.toISOString(),
 		seq: state.seq,
+		boxes: state.boxes,
 		rounds: questions.rounds.map((round) => ({
 			key: round.key,
 			title: round.title,
@@ -89,6 +92,7 @@ export function flatten(transfer: Transfer): ImportData & { filedUnder: string[]
 	return {
 		seq: transfer.seq,
 		exportedAt: transfer.exportedAt,
+		boxes: transfer.boxes,
 		answers: rounds.flatMap((round) => Object.values(round.answers)),
 		filedUnder: rounds.flatMap((round) => Object.keys(round.answers)),
 		history: rounds.flatMap((round) =>
@@ -104,15 +108,17 @@ export function flatten(transfer: Transfer): ImportData & { filedUnder: string[]
 	};
 }
 
-/** The questions a download names that the questions file does not hold. */
+/** The questions a download names that neither the questions file nor its own boxes hold. */
 export function unknownQuestions(data: ImportData & { filedUnder: string[] }, questions: QuestionsFile): string[] {
 	const named = [
 		...data.filedUnder,
 		...data.answers.map((answer) => answer.qkey),
 		...data.history.map((entry) => entry.qkey),
 		...data.comments.map((entry) => entry.qkey),
+		...data.boxes.flatMap((box) => box.of),
 	];
-	return [...new Set(named)].filter((qkey) => questions.questions[qkey] === undefined).sort();
+	const known = withBoxes(questions, data.boxes).questions;
+	return [...new Set(named)].filter((qkey) => known[qkey] === undefined).sort();
 }
 
 /** Why a download cannot be restored as it is (an answer filed twice or elsewhere, a revision twice, a stray reply). */

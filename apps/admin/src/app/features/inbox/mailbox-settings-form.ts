@@ -1,3 +1,5 @@
+import { istDay as indiaDay } from '@saha-textile/core-domain/days';
+
 import type { MailboxFilter, MailboxFilterWrite } from '@saha-textile/contracts';
 
 /** The filter form (G1): what to match, and what to do, as the screen's boxes hold it. */
@@ -119,11 +121,9 @@ export function filterMatch(filter: MailboxFilter): string {
 	return parts.filter(Boolean).join(' ');
 }
 
-const IST_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' });
-
 /** A moment as its India-time day, as a date box holds it (`2026-10-20`); empty for none. */
 export function istDay(iso: string | null): string {
-	return iso ? IST_DAY.format(new Date(iso)) : '';
+	return iso ? indiaDay(iso) : '';
 }
 
 /** The start of an India-time day, or the end of one, as the API takes it; null for no day. */

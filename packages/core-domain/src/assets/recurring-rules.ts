@@ -1,5 +1,7 @@
 import type { RecurringEntry } from '@saha-textile/contracts';
 
+import { dayAfter } from '../days/days';
+
 /**
  * Rent and recurring entries (accounts brief R5). Pure: the days a schedule falls on. A schedule falls on a day of the
  * month (1–28, so every month has it) or on the month's last day.
@@ -60,9 +62,4 @@ export function daysMissed(
 /** The days missed with more added, each once, oldest first. */
 export function withDaysMissed(entry: Pick<RecurringEntry, 'missedOn'>, days: readonly string[]): string[] {
 	return [...new Set([...entry.missedOn, ...days])].sort();
-}
-
-/** The day after a day (a reversal the next morning). */
-export function dayAfter(on: string): string {
-	return new Date(Date.parse(`${on}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 }

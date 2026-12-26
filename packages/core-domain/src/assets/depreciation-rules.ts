@@ -8,7 +8,8 @@
 
 import type { AssetFirstMonthBasis, AssetFirstMonthChoice, AssetMonthCharge } from '@saha-textile/contracts';
 
-import { daysBetween, financialYearOfDay } from '../purchasing/fiscal-year';
+import { daysBetween, monthPlus } from '../days/days';
+import { financialYearOfDay } from '../purchasing/fiscal-year';
 
 export interface AssetCategoryPreset {
 	key: string;
@@ -103,9 +104,6 @@ export function monthsFrom(first: string, last: string): string[] {
 /** How many days a month has. */
 export const daysInMonth = (month: string): number =>
 	new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
-
-/** The month `count` months after a month (before it, when below zero). */
-export const monthPlus = (month: string, count: number): string => monthAt(monthIndex(month) + count);
 
 /**
  * The written down value rate a year that brings cost to residual over the life (Schedule II). The rate exists only for

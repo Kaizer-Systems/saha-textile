@@ -2,7 +2,7 @@ import { Component, computed, inject, linkedSignal, signal } from '@angular/core
 import { Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { plusDays } from '@saha-textile/core-domain/gift-cards';
+import { addDays, todayInIndia } from '@saha-textile/core-domain/days';
 import { firstValueFrom } from 'rxjs';
 
 import { refusalCode } from '@core/auth/refusal-code';
@@ -13,7 +13,6 @@ import {
 	refusalParams,
 	sendAtOf,
 	shortDay,
-	todayInIndia,
 	wholeMoney,
 } from '@core/gift-cards/gift-card-words';
 import { GiftCardsGateway, injectGiftCardPageQuery } from '@core/gift-cards/gift-cards.gateway';
@@ -279,7 +278,7 @@ export class GiftCardPage {
 	/** Fills the date box with tomorrow the first time "On a date" is chosen, so it opens on a day to come. */
 	pickWhen(when: 'now' | 'date'): void {
 		this.when.set(when);
-		if (when === 'date' && !this.day()) this.day.set(plusDays(this.today, 1));
+		if (when === 'date' && !this.day()) this.day.set(addDays(this.today, 1));
 	}
 
 	/** Add to Cart (stays here, the bag opens) or Buy Now (straight to checkout). */

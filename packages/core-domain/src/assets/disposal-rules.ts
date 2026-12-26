@@ -1,5 +1,6 @@
 import type { AssetDisposalFigures, AssetExtraGst } from '@saha-textile/contracts';
 
+import { monthPlus } from '../days/days';
 import { wholeRupeePaise } from '../orders/whole-rupees';
 import { roundPaise, toPaise } from '../purchasing/money';
 import { ASSET_SALE_RESULT } from './asset-ledgers';
@@ -7,7 +8,6 @@ import {
 	chargedFromDay,
 	chargeMonths,
 	daysInMonth,
-	monthPlus,
 	monthsFrom,
 	wdvRate,
 	type AssetState,

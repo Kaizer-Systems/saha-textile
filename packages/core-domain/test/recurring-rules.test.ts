@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-	dayAfter,
 	daysMissed,
 	dayInMonth,
 	firstOnOrAfter,
@@ -9,6 +8,7 @@ import {
 	nextDayToMake,
 	withDaysMissed,
 } from '../src/assets/recurring-rules';
+import { dayAfter } from '../src/days/days';
 
 /** Rent and recurring entries (accounts brief R5): the days a schedule falls on, a day of the month or its last day. */
 

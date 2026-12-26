@@ -4,7 +4,7 @@ wide: true
 description: Category, search, product-detail, semantic option, variant, add-on, bundle, pricing, and stock journey.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/storefront/src/app/pages/collections
     - apps/storefront/src/app/pages/product/[slug].page.ts
@@ -139,7 +139,7 @@ A set is a product of type `bundle`, built in the admin's bundle builder (`apps/
 
 **Routes.** `GET /admin/catalog/products/:idOrSlug/bundle/builder`, `POST …/bundle/draft`, `PUT …/bundle/build` and `PUT …/bundle/details`; the price methods have `GET`, `POST`, `PUT` and `DELETE` under `/admin/catalog/bundle-price-methods`. Go Live runs the builder's checks. Warnings include a garment piece whose share of the set price falls under another GST rate than its own price (`garment_band`); the rates and their price bands are read from the dated HSN rate rule set, never from a figure in code.
 
-In the cart, a set's pieces, free items and extras sit beneath its line. Coupons and sale events treat sets through their own **Sets (bundles)** switch.
+In the cart, a set's pieces, free items and extras sit beneath its line. Coupons and sale events treat sets through their own **Sets (bundles)** switch. A priced set names the sale that lowered it, on the set and on each piece it pays for; when no sale is on the set itself but a piece's own sale brings its price down, only that piece names it.
 
 ## Related products
 

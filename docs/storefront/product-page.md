@@ -4,7 +4,7 @@ wide: true
 description: How the shop's product page lays out its first screen on phones and laptops, the photo gallery, option looks and table, the measurement row, the buy bar and its sheets, and set pages with their piece rows, picks, optional pieces and set price.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/storefront/src/app/features/shop/product-detail/product-detail.ts
     - apps/storefront/src/app/features/shop/product-detail/buy-box/buy-box.ts

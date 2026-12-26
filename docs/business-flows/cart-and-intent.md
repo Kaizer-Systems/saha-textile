@@ -4,7 +4,7 @@ wide: true
 description: Guest and customer carts, the merge at sign-in, the return to the page a guard stopped, the Notify me request kept across sign-in, cart lifetimes, and the cart page without a connection.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/storefront/src/app/core/state/cart
     - apps/api/src/cart
@@ -75,6 +75,8 @@ A line holds at most 99 pieces. For fabric sold by the metre the quantity is who
 A set (bundle) is a line whose chosen pieces, free items and extras show beneath it; core prices them together, and they fold away on phones. Two sets with different picks are two lines.
 
 A gift card is a line of its own every time, one card a line, because each card goes to its own person. The API checks and prices it by the gift card rules (the sale is on, the design is live, the amount is in whole hundreds within the range), refuses an incomplete choice with `gift_card_line_invalid` and a quantity other than one with `gift_card_one_per_line`, and shows the line as `unavailable` once its design or the sale stops. A gift card line is changed by removing it and choosing again on the gift card page. See [Gift cards](/business-flows/gift-cards).
+
+A priced line names the running sale event that set its price (`sale`), and a set's piece the sale that lowered its share; the order line keeps that name when the order is placed. No sale, no name.
 
 A line of a made-to-order product reads `madeToOrder` in the priced cart, from the product's own switch each time the cart is priced; checkout marks the order line with it.
 

@@ -63,7 +63,7 @@ const words = {
 function setup(
 	page: LocationPage | Error = pageOf(),
 	params: Record<string, string> = { id: 'loc_grh' },
-	permissions: string[] = ['stock.cost', 'cash.index', 'accounts.index'],
+	permissions: string[] = ['stock.cost', 'cash.index', 'accounts.index', 'location.edit'],
 ) {
 	const gateway = {
 		page: vi.fn(() => (page instanceof Error ? throwError(() => page) : of(page))),

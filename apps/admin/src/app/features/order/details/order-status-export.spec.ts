@@ -116,6 +116,7 @@ describe('Shipped › Export', () => {
 		courier(popup);
 		expect(popup.canSave()).toBe(false);
 		popup.billNumber.set('5512310');
+		popup.billDate.set('2026-12-05');
 		popup.portCode.set('INCCU4');
 		expect(popup.exporting()).toBe(true);
 		expect(popup.canSave()).toBe(true);

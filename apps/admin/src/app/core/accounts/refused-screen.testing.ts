@@ -51,7 +51,8 @@ interface Setup {
 
 /**
  * For specs only: a page as its class alone (no template), every word read from the shipped files, every step it asks
- * its gateways for refused with `refusal`; `notices` are the errors its toast showed.
+ * its gateways for refused with `refusal`; `notices` are the errors its toast showed. Nothing succeeds here, so a page
+ * that says it did, closes its pop-up or goes elsewhere fails its spec.
  */
 export function refusedScreen<T>(
 	type: Type<T>,
@@ -74,13 +75,10 @@ export function refusedScreen<T>(
 					snapshot: { paramMap: params, queryParamMap: convertToParamMap({}) },
 				},
 			},
-			{ provide: Router, useValue: { navigate: async () => true } },
+			{ provide: Router, useValue: {} },
 			{ provide: NgbModal, useValue: {} },
-			{ provide: NgbActiveModal, useValue: { close: () => undefined } },
-			{
-				provide: NotificationService,
-				useValue: { showSuccess: () => undefined, showError: (text: string) => void notices.push(text) },
-			},
+			{ provide: NgbActiveModal, useValue: {} },
+			{ provide: NotificationService, useValue: { showError: (text: string) => void notices.push(text) } },
 			{ provide: AuthStore, useValue: { permissions: signal(permissions) } },
 			{
 				provide: TranslocoService,

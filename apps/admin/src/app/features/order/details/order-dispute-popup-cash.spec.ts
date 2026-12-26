@@ -59,6 +59,7 @@ describe('a dispute’s money paid back in cash', () => {
 		);
 		popup.bankLedgerId.set('led_cash');
 		popup.reference.set('CR-0044');
+		popup.on.set('2026-12-18');
 		expect(popup.canSave()).toBe(true);
 		await popup.save();
 		expect(popup.error()).toBe('books_cash_over_limit_day(₹2,00,000|₹2,04,500)');

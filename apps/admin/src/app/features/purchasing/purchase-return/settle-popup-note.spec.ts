@@ -79,6 +79,9 @@ describe('the credit note of a return being settled', () => {
 		expect(find<HTMLButtonElement>('#settle_save').disabled).toBe(false);
 		await type('#settle_reference', 'CN/9');
 		expect([said(), page.amount(), page.noteUnread()]).toEqual(['settle_note_used', '600', false]);
+		// A credit note without the total printed on it settles nothing.
+		await type('#settle_note_total', '');
+		expect(find<HTMLButtonElement>('#settle_save').disabled).toBe(true);
 	});
 
 	it('keeps the reason of a refused save on screen when the note cannot be read again', async () => {

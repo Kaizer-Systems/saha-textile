@@ -16,14 +16,15 @@ const wrongDigit = (gstin: string) => gstin.slice(0, 14) + (gstin[14] === 'A' ? 
 describe('inventory settings, edges', () => {
 	function build(before: Record<string, unknown> = {}, roles: Record<string, unknown> = {}) {
 		const settings = InventorySettings.parse(before);
-		const repository = { get: async () => settings, save: vi.fn(async () => undefined) };
+		const repository = { get: async () => settings, save: vi.fn(async (_next: unknown) => undefined) };
 		const support = {
 			record: vi.fn(async () => undefined),
 			nameOf: async () => 'Rina',
 			findRole: async (id: string) => roles[id] ?? null,
 			roleLabels: async () => ({}),
 		};
-		return { service: new InventorySettingsService(repository as never, support as never), settings, support };
+		const service = new InventorySettingsService(repository as never, support as never);
+		return { service, settings, support, saved: repository.save };
 	}
 	const write = (settings: InventorySettings, over: Record<string, unknown> = {}) =>
 		({ ...settings, ...over }) as never;
@@ -40,6 +41,16 @@ describe('inventory settings, edges', () => {
 			},
 		);
 		expect(support.record).toHaveBeenCalledTimes(2);
+	});
+
+	it('leaves the year-end count’s distance to Settings › Date rules unless the save names it', async () => {
+		const { service, settings, saved } = build({ yearEndCount: { rollDays: 45 } });
+		const { yearEndCount, ...rest } = settings;
+		await service.update(write(rest as InventorySettings, { heldReminderDays: 21 }), 'adm_1');
+		expect(saved.mock.lastCall?.[0]).toMatchObject({ heldReminderDays: 21 });
+		expect(saved.mock.lastCall?.[0]).not.toHaveProperty('yearEndCount');
+		await service.update(write(settings), 'adm_1');
+		expect(saved.mock.lastCall?.[0]).toMatchObject({ yearEndCount });
 	});
 
 	it('refuses a step role that no longer exists', async () => {

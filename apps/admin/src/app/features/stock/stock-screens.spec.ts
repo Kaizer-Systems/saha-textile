@@ -714,7 +714,8 @@ describe('Adjust stock (i04, i04b)', () => {
 
 		gateway.places.mockReturnValueOnce(throwError(() => new Error('down')));
 		const nowhere = await popup(undefined, stockRow(), {});
-		expect([nowhere.c.noPlace(), nowhere.c.choices()]).toEqual([true, []]);
+		// Places that could not be read (the shared notice says so) are not said to be none.
+		expect([nowhere.c.noPlace(), nowhere.c.choices()]).toEqual([false, []]);
 	});
 
 	it('adds up to six photos, and saves or shows why not', async () => {

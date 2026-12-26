@@ -16,6 +16,7 @@ import { AuthInterceptor } from '@core/interceptors/auth.interceptor';
 import { ClientBuildInterceptor } from '@core/interceptors/client-build.interceptor';
 import { GlobalErrorHandlerInterceptor } from '@core/interceptors/global-error-handler.interceptor';
 import { LoaderInterceptor } from '@core/interceptors/loader.interceptor';
+import { RefusalBodyInterceptor } from '@core/interceptors/refusal-body.interceptor';
 
 import { appConfig } from './app.config';
 import { routes } from './app.routes';
@@ -46,12 +47,14 @@ describe('the admin’s providers', () => {
 		expect(TestBed.inject(AdminRolesGateway)).toBeInstanceOf(HttpAdminRolesGateway);
 	});
 
-	it('handle a request in order: the session, the build, a refusal, the loader', () => {
+	it('handle a request in order: the session, the build, a refusal, the loader, a refused download’s reason', () => {
 		expect(TestBed.inject(HTTP_INTERCEPTORS).map((interceptor) => interceptor.constructor)).toEqual([
 			AuthInterceptor,
 			ClientBuildInterceptor,
 			GlobalErrorHandlerInterceptor,
 			LoaderInterceptor,
+			// Last, so that the others already find the reason of a refused download read out of the file it came as.
+			RefusalBodyInterceptor,
 		]);
 	});
 

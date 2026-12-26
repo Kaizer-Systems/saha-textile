@@ -38,6 +38,13 @@ const codeOf = (body: unknown): string =>
 		(body as { issues?: Array<{ code?: string }> })?.issues?.[0]?.code ??
 		'') as string;
 
+/** A refusal whole: its status, its code and the code's own values. A crash has no code, so it is never taken for one. */
+const refusalOf = ({ status, body }: { status: number; body: unknown }) => {
+	const issue = (body as { error?: { issues?: Array<{ code?: string; params?: Record<string, unknown> }> } })?.error
+		?.issues?.[0];
+	return { status, code: issue?.code, params: issue?.params };
+};
+
 /** Kolkata, the default address for shop customers and the Indian invoice address. */
 const kolkata = (name: string, mobile: string) => ({
 	fullName: name,
@@ -797,7 +804,10 @@ test.describe('The whole business, end to end', () => {
 		}>('GET', `/admin/orders/cards?businessId=${business.id}&q=Katan&currency=INR`);
 		const card = cards.items.find((row) => row.productId === PRODUCT);
 		expect(card?.zonePrice?.kind).toBe('priced');
-		const quote = await api.ok<{ lines: Array<{ unitPriceINR: number }>; totals: { totalINR: number } }>(
+		const quote = await api.ok<{
+			lines: Array<{ sku: string; unitPriceINR: number }>;
+			totals: { totalINR: number };
+		}>(
 			'POST',
 			'/admin/orders/checkout/quote',
 			orderBody(buyer, { method: 'onAccount', creditOverrideReason: null }, { delivery }),
@@ -821,8 +831,7 @@ test.describe('The whole business, end to end', () => {
 		// Over the ₹20,000 limit: refused, then allowed once with a reason by someone with the override.
 		const big = orderBody(buyer, { method: 'onAccount', creditOverrideReason: null }, { delivery }, 12);
 		const refused = await api.try('POST', '/admin/orders', big);
-		expect(refused.status).toBeGreaterThanOrEqual(400);
-		expect(JSON.stringify(refused.body)).toMatch(/overLimit|method_off/);
+		expect(refusalOf(refused)).toEqual({ status: 409, code: 'method_off', params: { reason: 'overLimit' } });
 		const allowed = await place(api, {
 			...big,
 			payment: { method: 'onAccount', creditOverrideReason: 'Owner agreed on the phone' },
@@ -879,7 +888,7 @@ test.describe('The whole business, end to end', () => {
 			'/admin/orders',
 			orderBody(buyer, { method: 'onAccount', creditOverrideReason: null }, { delivery }),
 		);
-		expect(held.status).toBeGreaterThanOrEqual(400);
+		expect(refusalOf(held)).toEqual({ status: 409, code: 'method_off', params: { reason: 'creditOnHold' } });
 		const paidUpi = await api.try('POST', '/admin/orders/checkout/quote', orderBody(buyer, upi(1), { delivery }));
 		expect(paidUpi.status).toBeLessThan(300);
 		await api.ok('POST', `/admin/businesses/${business.id}/standing`, {
@@ -887,7 +896,7 @@ test.describe('The whole business, end to end', () => {
 			reason: 'Account closed',
 		});
 		const blocked = await api.try('POST', '/admin/orders', orderBody(buyer, upi(5_000), { delivery }));
-		expect(blocked.status).toBeGreaterThanOrEqual(400);
+		expect(refusalOf(blocked)).toEqual({ status: 409, code: 'business_blocked' });
 		await api.ok('POST', `/admin/businesses/${business.id}/standing`, { standing: 'active', reason: 'Settled up' });
 
 		// A zone that doesn't price this saree: greyed card, and the order can't be placed.
@@ -920,7 +929,11 @@ test.describe('The whole business, end to end', () => {
 		);
 		expect(greyed.items.find((row) => row.productId === PRODUCT)?.zonePrice?.kind).toBe('noPrice');
 		const unpriced = await api.try('POST', '/admin/orders', orderBody(buyer, upi(5_000), { delivery }));
-		expect(unpriced.status).toBeGreaterThanOrEqual(400);
+		expect(refusalOf(unpriced)).toEqual({
+			status: 409,
+			code: 'cart_problems',
+			params: { skus: quote.lines[0]?.sku },
+		});
 
 		// The business page shows both orders on its account and the receipt.
 		await page.goto(`${ADMIN}/businesses/${business.id}`);

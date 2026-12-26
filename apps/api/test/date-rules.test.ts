@@ -747,7 +747,6 @@ describe('the days of the books, as their calendars ask for them', () => {
 		'purchaseReturn.settledOn': 'pr_1',
 		'purchaseReturn.noteDate': 'pr_1',
 		'selfInvoicePayment.paidOn': 'si_1',
-		'expenseBillPayment.paidOn': 'eb_1',
 		'expenseBillSetOff.date': 'eb_1',
 		'expenseBillNote.date': 'eb_1',
 		'advanceUse.date': 'pe_1',
@@ -812,7 +811,8 @@ describe('the days of the books, as their calendars ask for them', () => {
 	it('a payment, a settlement and a note follow the paper they are for', async () => {
 		const first = async (field: DateFieldId, record = RECORDS[field]) => (await ask({ field, record })).first;
 		const after = (event: string, on: string) => ({ on, why: 'before_event', event });
-		expect(await first('expenseBillPayment.paidOn')).toEqual(after('bill', '2026-05-02'));
+		// Money paid before an expense bill's day is an advance until then: only the books' own first day limits it.
+		expect((await first('expenseBillPayment.paidOn', 'eb_1'))?.why).toBe('before_books');
 		expect(await first('expenseBillSetOff.date')).toEqual(after('bill', '2026-05-02'));
 		expect(await first('expenseBillNote.date')).toEqual(after('bill', '2026-05-02'));
 		expect(await first('selfInvoicePayment.paidOn')).toEqual(after('supplied', '2026-05-03'));

@@ -151,16 +151,16 @@ Plans are the exception, since they are for a day still to come:
 - **An entry already dated after today**, saved before these checks, is reversed on its own day and on no other, on its own
   page or by its document's undo, so its money goes back on the day it was booked.
 
-| Code                                                                 | When                                                                                                                  |
-| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `date_after_today`; `paid_in_future` for a payment to a supplier     | the day is after today                                                                                                |
-| `date_before_books`; `opening_paid_before_books` for an opening bill | the day is before the books start                                                                                     |
-| `voucher_problem:reverse_on_before_date`                             | a reversal, or the day a voucher turns itself round, comes before the voucher                                         |
-| `date_before_event`                                                  | the day is before what it follows; some days keep an older code of their own, such as `expense_bill_paid_before_bill` |
-| `date_after_event`                                                   | the day is after what it may not pass                                                                                 |
-| `date_beyond_horizon`                                                | a plan lies further ahead than the planning horizon                                                                   |
-| `date_past_role_limit`, `date_past_claim_limit`                      | the day is further back than staff, or a claim, may go                                                                |
-| `date_not_ended`, `depreciation_before_books`                        | depreciation of a month still running, or before the books                                                            |
+| Code                                                                 | When                                                                                                         |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `date_after_today`; `paid_in_future` for a payment to a supplier     | the day is after today                                                                                       |
+| `date_before_books`; `opening_paid_before_books` for an opening bill | the day is before the books start                                                                            |
+| `voucher_problem:reverse_on_before_date`                             | a reversal, or the day a voucher turns itself round, comes before the voucher                                |
+| `date_before_event`                                                  | the day is before what it follows; some days keep an older code of their own, such as `paid_before_received` |
+| `date_after_event`                                                   | the day is after what it may not pass                                                                        |
+| `date_beyond_horizon`                                                | a plan lies further ahead than the planning horizon                                                          |
+| `date_past_role_limit`, `date_past_claim_limit`                      | the day is further back than staff, or a claim, may go                                                       |
+| `date_not_ended`, `depreciation_before_books`                        | depreciation of a month still running, or before the books                                                   |
 
 ### Entries dated before the books start
 
@@ -256,16 +256,16 @@ A payment recorded with a method from Settings › Payment methods lands in that
 
 `BooksPostingService` (`apps/api/src/ledger/books-posting.ts`) posts these inside the step that saves the document, in the same transaction, so the document and its voucher are saved together or not at all. It posts once the books are set up (Settings › Company); before that the documents are saved without vouchers and **Post them** catches them up, which itself refuses with `books_not_set_up` until then:
 
-| Step                                | Posting                                                                                                                 | Key                                       |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| Purchases › Post                    | Stock in hand and input CGST/SGST or IGST against Suppliers, rounding either way                                        | `purchaseEntry:<id>`                      |
-| Void of a posted entry              | the entry's voucher reversed, on the day it is voided                                                                   | `purchaseEntry:<id>:void`                 |
-| Record payment on a purchase entry  | Suppliers against cash or the bank set                                                                                  | `supplierPayment:<id>`                    |
-| Reverse a supplier payment          | that payment's voucher reversed                                                                                         | `supplierPayment:<id>:reversed`           |
-| Send a purchase return (debit note) | Suppliers against stock in hand and input tax                                                                           | `purchaseReturn:<id>`                     |
-| A debit note settled by refund      | the bank set against Suppliers (credit notes and later bills post nothing more)                                         | `purchaseReturn:<id>:refund:<settlement>` |
-| A payment received on an order      | where the money landed against Customer advance before the order's tax invoice, against the customer's account after it | `receipt:<payment id>`                    |
-| A business receipt on its account   | where the money landed against Customers                                                                                | `businessReceipt:<document id>`           |
+| Step                                | Posting                                                                                                                                                 | Key                                       |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| Purchases › Post                    | Stock in hand and input CGST/SGST or IGST against Suppliers, rounding either way                                                                        | `purchaseEntry:<id>`                      |
+| Void of a posted entry              | the entry's voucher reversed, on the day it is voided                                                                                                   | `purchaseEntry:<id>:void`                 |
+| Record payment on a purchase entry  | Suppliers against cash or the bank set; before the goods came, an advance until that day ([two entries](./expense-bills.md#a-bill-paid-before-its-day)) | `supplierPayment:<id>`, `:then`           |
+| Reverse a supplier payment          | that payment's voucher reversed                                                                                                                         | `supplierPayment:<id>:reversed`           |
+| Send a purchase return (debit note) | Suppliers against stock in hand and input tax                                                                                                           | `purchaseReturn:<id>`                     |
+| A debit note settled by refund      | the bank set against Suppliers (credit notes and later bills post nothing more)                                                                         | `purchaseReturn:<id>:refund:<settlement>` |
+| A payment received on an order      | where the money landed against Customer advance before the order's tax invoice, against the customer's account after it                                 | `receipt:<payment id>`                    |
+| A business receipt on its account   | where the money landed against Customers                                                                                                                | `businessReceipt:<document id>`           |
 
 A bill whose input tax can't be claimed carries that tax in the stock cost. Purchases and supplier money post against the default stock location.
 

@@ -158,7 +158,7 @@ export const suppliedMonthFacts = (receivedOn: string): DateRecordFacts => ({
 	precedes: [{ event: 'supplied', on: receivedOn }],
 });
 
-/** An expense bill is paid, and the supplier's credit note on it is dated, on or after the bill's own day. */
+/** The supplier's credit note on an expense bill is dated, and an advance set against it, on or after the bill's own day. */
 export const billPaidFacts = (bill: Pick<ExpenseBill, 'billDate'>): DateRecordFacts => ({
 	follows: [{ event: 'bill', on: bill.billDate }],
 });
@@ -312,10 +312,7 @@ export class BooksDateRecords {
 			},
 			'expenseBill.billDate': bill,
 			'expenseBill.assetPutToUseOn': bill,
-			'expenseBillPayment.paidOn': {
-				...plain('purchase.payment', 'expenseBill'),
-				read: ({ record }) => by(record, (id) => expenseBills.get(id), billPaidFacts),
-			},
+			'expenseBillPayment.paidOn': plain('purchase.payment', 'expenseBill'),
 			// The advance's day comes from the form that shows what is held.
 			'expenseBillSetOff.date': {
 				...plain('accounts.edit', 'expenseBill'),

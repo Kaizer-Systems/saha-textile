@@ -45,7 +45,6 @@ import {
 	soldCostPosting,
 	stockAdjustmentPosting,
 	supplierPaymentFrom,
-	supplierPaymentPosting,
 	supplierRefundPosting,
 	takenBackDebts,
 	toPaise,
@@ -85,6 +84,7 @@ import { RETURN_PAPER_TITLES, returnPaperOf } from '../documents/purchase-prints
 import { GstLocations } from '../gst/gst-locations';
 import { accountsRefusal } from './accounts-refusal';
 import { LedgerService, type PostingRequest } from './ledger.service';
+import { billPaymentLines } from './paid-before-bill';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 
 interface Posting {
@@ -536,10 +536,13 @@ export class BooksPostingService {
 		throw new BadRequestException(accountsRefusal(bank.problem));
 	}
 
-	/** A supplier paid: their account against the bank or cash the payment names, or what "Where money lands" sets. */
+	/**
+	 * A supplier paid: their account against the bank or cash the payment names, or what "Where money lands" sets. Paid
+	 * before the goods came, it is an advance until then (`billPaymentLines`).
+	 */
 	async supplierPaid(
 		payment: SupplierPayment,
-		entry: Pick<PurchaseEntry, 'number' | 'supplierName'>,
+		entry: Pick<PurchaseEntry, 'id' | 'number' | 'supplierName' | 'goodsReceivedOn'>,
 		context: TransactionContext,
 		by: string | null,
 		/**
@@ -552,17 +555,27 @@ export class BooksPostingService {
 		const from = payment.paidFromLedgerId
 			? { id: payment.paidFromLedgerId }
 			: await this.lands((landing) => supplierPaymentFrom(payment.mode, landing));
-		return this.post(
-			supplierPaymentPosting(payment.amountINR, from, payment.tdsINR),
+		return this.ledger.post(
 			{
 				date: payment.paidOn,
 				narration: `Payment to ${entry.supplierName} for ${entry.number}`,
 				source: { type: 'supplierPayment', id: payment.id, number: entry.number },
-				key: `supplierPayment:${payment.id}`,
-				mayPostWhenClosed: !!how.mayPostWhenClosed,
-				bookOn: how.bookOn ?? null,
+				idempotencyKey: `supplierPayment:${payment.id}`,
+				...(await billPaymentLines(
+					this.ledger,
+					{
+						key: `purchaseEntry:${entry.id}`,
+						day: entry.goodsReceivedOn,
+						called: `${entry.number} · ${entry.supplierName}`,
+					},
+					{ ...payment, from },
+					await this.stockLocation(),
+					context,
+					by,
+				)),
+				...(how.mayPostWhenClosed ? { mayPostWhenClosed: true } : {}),
+				...(how.bookOn ? { late: { bookOn: how.bookOn } } : {}),
 			},
-			await this.stockLocation(),
 			context,
 			by,
 		);

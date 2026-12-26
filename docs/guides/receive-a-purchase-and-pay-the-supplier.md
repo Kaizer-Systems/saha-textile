@@ -146,7 +146,7 @@ On the posted entry, press **Print barcode labels**. The label sheet lists every
 1. Open the posted entry and press **Record payment**. The same button is on the supplier's page, where it asks which **Bill** to pay.
 2. The pop-up shows **Bill total**, **Paid so far** and **Left to pay**. For a micro or small supplier it also shows the last day the law gives to pay the bill.
 3. Type the **Amount**. A part payment is fine; the entry shows Part paid until the rest is in.
-4. Set **Paid on**. It cannot be after today or before the books start.
+4. Set **Paid on**. It cannot be after today or before the books start. A day before the goods came is fine: the books hold the money as an advance to the supplier until that day.
 5. Choose **How**: **Bank transfer (NEFT / RTGS / IMPS)**, **UPI**, **Cheque** or **Cash**.
 6. Choose the bank or cash ledger it is **Paid from**.
 7. Type the **Reference**: the UTR, the UPI reference or the cheque number. Never a bank account number.

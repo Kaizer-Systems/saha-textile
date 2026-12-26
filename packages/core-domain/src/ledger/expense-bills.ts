@@ -1,5 +1,6 @@
 import type { ExpenseBillLine, PaymentVoucher, SelfInvoiceRateLine } from '@saha-textile/contracts';
 
+import { supplierPaymentPosting } from '../invoicing/self-invoice-rules';
 import { roundMoney } from '../pricing/money';
 
 /**
@@ -332,6 +333,24 @@ export function advanceSetOffPosting(amountINR: number, advancesLedgerId: string
 		{ ledger: { role: 'creditors_control' }, debitPaise: paise(amountINR) },
 		{ ledger: { id: advancesLedgerId }, creditPaise: paise(amountINR) },
 	];
+}
+
+/**
+ * A bill paid before the books owed anything on it (B-04): the money that left is an advance on its own day (`paid`), and is
+ * set against the bill on the bill's own (`against`). TDS taken with it is part of both. `settledINR`: what it takes off a
+ * bill from abroad, at the bill's own rate; the exchange difference is then booked with the bill, not with the advance.
+ */
+export function paidBeforeBillPosting(
+	payment: { amountINR: number; tdsINR: number; settledINR?: number | null },
+	advancesLedgerId: string,
+	paidFrom: { role: string } | { id: string },
+): { paid: PostingLine[]; against: PostingLine[] } {
+	const heldINR = roundMoney(payment.amountINR + payment.tdsINR);
+	const [, ...left] = supplierPaymentPosting(payment.amountINR, paidFrom, payment.tdsINR);
+	return {
+		paid: [{ ledger: { id: advancesLedgerId }, debitPaise: paise(heldINR) }, ...left],
+		against: foreignPaymentPosting(payment.settledINR ?? heldINR, heldINR, { id: advancesLedgerId }),
+	};
 }
 
 /** H3: "Used this month" of a recharge billed at once: the expense debited, Prepaid expenses credited. */

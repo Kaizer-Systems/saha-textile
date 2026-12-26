@@ -1131,7 +1131,6 @@ describe('fields, names and settings', () => {
 			['purchaseReturn.settledOn', 'sent_back', 'settled_before_sent'],
 			['purchaseReturn.noteDate', 'bill', 'date_before_event'],
 			['selfInvoicePayment.paidOn', 'supplied', 'paid_before_received'],
-			['expenseBillPayment.paidOn', 'bill', 'expense_bill_paid_before_bill'],
 			['expenseBillNote.date', 'bill', 'expense_bill_note_before_bill'],
 			['advanceUse.date', 'advance', 'advance_before_bill'],
 			['partyOpening.dueOn', 'bill', 'opening_due_before_bill'],

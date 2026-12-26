@@ -122,6 +122,18 @@ async function openContra(page: Page): Promise<{ save: Locator }> {
 	return { save: page.locator('#voucher_post') };
 }
 
+/** A bill's own Pay pop-up, whole but for the day the money left. */
+async function openPayment(page: Page, billId: string): Promise<{ save: Locator }> {
+	await page.goto(`${ADMIN}/expense-bills/${billId}`);
+	await page.locator('#eb_pay_open').click();
+	const popup = page.locator('.modal-content');
+	await popup.locator('#eb_pay_reference').fill(`UTR${run}`);
+	// It asks which bank pays only when there are several.
+	const banks = popup.locator('#eb_pay_from');
+	if (await banks.count()) await banks.selectOption({ label: BANK });
+	return { save: popup.locator('#eb_pay_confirm') };
+}
+
 /** The whole label of the choice that names this account. */
 const optionOf = async (page: Page, select: string, name: string): Promise<string> =>
 	(await page.locator(`${select} option`, { hasText: name }).textContent())?.trim() ?? '';
@@ -158,16 +170,7 @@ const FORMS: DatedForm[] = [
 	{
 		what: 'A payment on a supplier’s bill',
 		path: /^\/admin\/expense-bills\/[^/]+\/pay$/,
-		open: async (page, api) => {
-			await page.goto(`${ADMIN}/expense-bills/${await bill(api)}`);
-			await page.locator('#eb_pay_open').click();
-			const popup = page.locator('.modal-content');
-			await popup.locator('#eb_pay_reference').fill(`UTR${run}`);
-			// It asks which bank pays only when there are several.
-			const banks = popup.locator('#eb_pay_from');
-			if (await banks.count()) await banks.selectOption({ label: BANK });
-			return { save: popup.locator('#eb_pay_confirm') };
-		},
+		open: async (page, api) => openPayment(page, await bill(api)),
 		day: '#eb_pay_paid_on',
 		sent: 'paidOn',
 		starts: today,
@@ -176,7 +179,6 @@ const FORMS: DatedForm[] = [
 		refused: [
 			[tomorrow, 'paid_in_future'],
 			[YEAR_ON, 'paid_in_future'],
-			[indianDay(-3), 'expense_bill_paid_before_bill'],
 		],
 	},
 	{
@@ -417,6 +419,43 @@ test.describe('The days of the books', () => {
 		});
 		expect(refused.status).toBe(400);
 		expect(JSON.stringify(refused.body)).toContain('date_not_ended');
+	});
+
+	test('A bill paid before its own day: the money is an advance until the bill’s day, and the bill is paid', async ({
+		page,
+	}) => {
+		const id = await bill(api);
+		const { save } = await openPayment(page, id);
+		const before = indianDay(-3);
+		await pickDay(page, page.locator('#eb_pay_paid_on'), before);
+		await save.click();
+		await expect(page.locator('.modal-content')).toHaveCount(0);
+		const paid = await api.ok<{ paidINR: number; paymentVouchers: { id: string }[] }>(
+			'GET',
+			`/admin/expense-bills/${id}`,
+		);
+		expect(paid.paidINR).toBe(2_360);
+		// Its two entries: ₹2,360 held by the supplier from the day it left, and set against the bill on the bill's day.
+		const entries = await withDatabase(async (db) => {
+			const advances = await db.collection('ledgers').findOne({
+				$or: [{ systemKey: 'advances_to_suppliers' }, { roles: 'advances_to_suppliers' }],
+			});
+			const vouchers = await db
+				.collection('journalVouchers')
+				.find({ 'source.type': 'paymentVoucher', 'source.id': paid.paymentVouchers[0]?.id })
+				.sort({ date: 1 })
+				.toArray();
+			return vouchers.map((voucher) => [
+				voucher['date'],
+				(voucher['lines'] as { ledgerId: string; debitPaise: number; creditPaise: number }[])
+					.filter((line) => line.ledgerId === String(advances?._id))
+					.map((line) => (line.debitPaise - line.creditPaise) / 100),
+			]);
+		});
+		expect(entries).toEqual([
+			[before, [2_360]],
+			[BILLED, [-2_360]],
+		]);
 	});
 
 	test('A bank transfer of a locked month: a no keeps the form as typed, a yes books it on the first open day', async ({

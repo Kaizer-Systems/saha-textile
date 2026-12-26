@@ -233,11 +233,11 @@ const BOOKS_FIELDS = {
 	},
 	// The month the supply is for: never one after the day it was received.
 	'selfInvoice.forMonth': { meaning: 'period', grain: 'month', ceiling: 'now' },
-	// Money paid ahead of the supply, or of the bill, is an advance to the supplier.
+	// Money paid ahead of a bill is an advance until the bill's day; ahead of a supply whose tax is ours, one of its own.
 	'selfInvoicePayment.paidOn': { ...PAID, codes: { ...PAID.codes, before_event: 'paid_before_received' } },
 	'expenseBill.billDate': THEIR_BILL,
 	'expenseBill.assetPutToUseOn': PUT_TO_USE,
-	'expenseBillPayment.paidOn': { ...PAID, codes: { ...PAID.codes, before_event: 'expense_bill_paid_before_bill' } },
+	'expenseBillPayment.paidOn': PAID,
 	'expenseBillSetOff.date': PAID,
 	'expenseBillNote.date': {
 		...THEIR_BILL,

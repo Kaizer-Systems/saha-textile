@@ -215,6 +215,12 @@ export interface PostingRequest {
 	late?: 'automatic' | 'never' | { bookOn: string };
 	/** The day newly keyed and how late, for a document with no line of its own in the edit log: the voucher's line says it. */
 	stamp?: DateStamp | null;
+	/**
+	 * The same document's second entry, on a later day: a payment made before its bill is an advance, and is set against the
+	 * bill on the bill's own day. It is posted with the first and never before it, is turned round with it, and goes to the
+	 * first open day by itself when its month is shut.
+	 */
+	then?: Pick<PostingRequest, 'date' | 'narration' | 'lines'> | null;
 }
 
 /** What each line moves for the period locks: cash, a bank, or (a ledger the chart no longer has too) something else. */
@@ -230,6 +236,10 @@ const classesOf = (
 
 /** The key of the voucher that claims a late bill's parked input tax, beside the bill's own voucher. */
 export const claimKey = (documentKey: string): string => `${documentKey}:claim`;
+/** The key of a document's second entry (`PostingRequest.then`), beside its own voucher. */
+export const thenKey = (documentKey: string): string => `${documentKey}:then`;
+/** The vouchers that stand beside a document's own and are turned round with it. */
+const BESIDE_IT = [claimKey, thenKey] as const;
 
 const swapSides = (line: Pick<JournalLine, 'debitPaise' | 'creditPaise'>) => ({
 	debitPaise: line.creditPaise,
@@ -812,7 +822,7 @@ export class LedgerService {
 				};
 			}),
 		);
-		const { yearEndAdjustment, mayPostWhenClosed = false, late, ...voucher } = request;
+		const { yearEndAdjustment, mayPostWhenClosed = false, late, then, ...voucher } = request;
 		const kind = request.kind ?? 'document';
 		const check = { byHand: false, mayPostWhenClosed, yearEndAdjustment: !!yearEndAdjustment };
 		// A-27's year-end adjustment goes into its closing year's last day by its own rule.
@@ -845,6 +855,20 @@ export class LedgerService {
 				check,
 				by,
 				context,
+			);
+		if (then)
+			await this.post(
+				{
+					...then,
+					kind,
+					date: then.date > posted.date ? then.date : posted.date,
+					source: voucher.source,
+					idempotencyKey: thenKey(request.idempotencyKey),
+					mayPostWhenClosed,
+					late: 'automatic',
+				},
+				context,
+				by,
 			);
 		return posted;
 	}
@@ -1481,7 +1505,8 @@ export class LedgerService {
 	 * with the rest (MC-08: nothing is worked out again). A voucher already reversed (this undo run before, or a
 	 * reversal made on the voucher page before such entries were locked there) is not reversed again: its reversal is
 	 * returned. Of a voucher edited there, the version in force is the one turned round. A late bill's claim voucher
-	 * (`<key>:claim`, the late-document rule) is turned round with it, on the later of the day asked and its own day.
+	 * (`<key>:claim`, the late-document rule) and a document's second entry (`<key>:then`) are turned round with it, each
+	 * on the later of the day asked and its own day.
 	 */
 	async reverseByKey(
 		documentKey: string,
@@ -1496,19 +1521,21 @@ export class LedgerService {
 		const reversal = original.reversedById
 			? await this.books.getVoucher(original.reversedById)
 			: await this.reverseForDocument(original.id, write, context, by, mayPostWhenClosed);
-		const claim = await this.books.findVoucherByKey(claimKey(documentKey), context);
-		if (claim && !claim.reversedById)
-			await this.reverseForDocument(
-				claim.id,
-				{
-					date: write.date > claim.date ? write.date : claim.date,
-					reason: write.reason,
-					idempotencyKey: claimKey(write.idempotencyKey),
-				},
-				context,
-				by,
-				mayPostWhenClosed,
-			);
+		for (const beside of BESIDE_IT) {
+			const voucher = await this.books.findVoucherByKey(beside(documentKey), context);
+			if (voucher && !voucher.reversedById)
+				await this.reverseForDocument(
+					voucher.id,
+					{
+						date: write.date > voucher.date ? write.date : voucher.date,
+						reason: write.reason,
+						idempotencyKey: beside(write.idempotencyKey),
+					},
+					context,
+					by,
+					mayPostWhenClosed,
+				);
+		}
 		return reversal;
 	}
 
@@ -1531,8 +1558,10 @@ export class LedgerService {
 		for (const key of keys) {
 			const voucher = await this.standing(await this.books.findVoucherByKey(key));
 			if (voucher && !voucher.reversedById) vouchers.push(voucher);
-			const claim = await this.books.findVoucherByKey(claimKey(key));
-			if (claim && !claim.reversedById) vouchers.push(claim);
+			for (const beside of BESIDE_IT) {
+				const other = await this.books.findVoucherByKey(beside(key));
+				if (other && !other.reversedById) vouchers.push(other);
+			}
 		}
 		if (on > today && !vouchers.some((voucher) => voucher.date === on)) return 'undo_in_future';
 		const holds = await this.entryHolds(vouchers.map((voucher) => voucher.id));

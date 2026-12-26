@@ -199,10 +199,11 @@ describe('Update status (st01–st05)', () => {
 		expect(popup.canSave()).toBe(false);
 		popup.courierName.set('DTDC');
 		popup.trackingNumber.set('D475');
+		// The day is picked: its box fills in today once it has asked for the days that work.
+		expect(popup.canSave()).toBe(false);
+		popup.shippedOn.set('2026-11-24');
 		expect(popup.canSave()).toBe(true);
 		pick(popup, 'delivered');
-		expect(popup.canSave()).toBe(true);
-		popup.deliveredOn.set('');
 		expect(popup.canSave()).toBe(false);
 		pick(popup, null);
 		expect(popup.needs('courier')).toBe(false);
@@ -223,6 +224,7 @@ describe('Update status (st01–st05)', () => {
 		expect(shipped.orders.changeStatus).not.toHaveBeenCalled();
 		shipped.popup.courierName.set(' DTDC ');
 		shipped.popup.trackingNumber.set('D475');
+		shipped.popup.shippedOn.set('2026-11-24');
 		await shipped.popup.save();
 		expect(shipped.orders.changeStatus).toHaveBeenLastCalledWith(
 			'ord_1',
@@ -250,6 +252,7 @@ describe('Update status (st01–st05)', () => {
 		delivered.popup.start(detail({ allowedNext: [option('delivered')] }));
 		await settled();
 		pick(delivered.popup, 'delivered');
+		delivered.popup.deliveredOn.set('2026-11-24');
 		delivered.popup.receivedBy.set('Ananya');
 		await delivered.popup.save();
 		expect(delivered.orders.changeStatus).toHaveBeenLastCalledWith(
@@ -279,11 +282,13 @@ describe('Update status (st01–st05)', () => {
 
 	it('says why a step was refused, in words when it knows the refusal', async () => {
 		for (const [message, shown] of [
-			['invoice_problem:no_hsn:BAN-3', 'inv_problem_no_hsn'],
-			['refund_needs_cash_or_bank', 'rf_problem_refund_needs_cash_or_bank'],
+			['invoice_problem:hsn_missing:BAN-3', 'BAN-3 has no HSN code.'],
+			['refund_needs_cash_or_bank', 'Choose a cash or bank ledger to pay from.'],
 			['Someone else changed the order', 'Someone else changed the order'],
 		]) {
 			const { popup } = setup({ error: { error: { message } } });
+			// The admin's own words: a code is only known by the words it has.
+			speak('en');
 			popup.start(detail({ allowedNext: [option('processing')] }));
 			await settled();
 			pick(popup, 'processing');
@@ -420,6 +425,7 @@ describe('Cancel and refund a paid order (C1)', () => {
 		const typed = (popup: OrderStatusPopup) => {
 			popup.courierName.set('DTDC');
 			popup.trackingNumber.set('D475');
+			popup.shippedOn.set('2026-11-24');
 		};
 
 		it('fills in every piece still here, so one parcel is the default (A1)', async () => {
@@ -618,6 +624,7 @@ describe('Cancel and refund a paid order (C1)', () => {
 			);
 			await settled();
 			one.popup.pickParcelTo({ value: 'delivered' } as never);
+			one.popup.deliveredOn.set('2026-11-24');
 			expect(one.popup.toldLine()).toContain('ord_told_parcel_delivered_one');
 			await one.popup.save();
 			expect(one.orders.moveParcel.mock.lastCall?.[2]).toMatchObject({ to: 'delivered', receivedBy: null });

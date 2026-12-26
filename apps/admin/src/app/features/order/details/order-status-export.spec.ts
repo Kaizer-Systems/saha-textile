@@ -61,6 +61,7 @@ function setup() {
 const courier = (popup: OrderStatusPopup) => {
 	popup.courierName.set('DHL Express');
 	popup.trackingNumber.set('4417 0981 22');
+	popup.shippedOn.set('2026-12-05');
 };
 
 describe('Shipped › Export', () => {

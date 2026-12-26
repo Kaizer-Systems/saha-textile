@@ -6,6 +6,7 @@ import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { speak } from '@core/accounts/cash-short.testing';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
@@ -269,9 +270,11 @@ describe('Cancel and refund after the server answered (B7-RF3)', () => {
 		expect(again.popup.firstOpen()?.refusal).toBe('E31');
 		expect(again.close).not.toHaveBeenCalled();
 		const down = await setup({ retry: 'down' });
+		// The admin's own words: a code is only known by the words it has.
+		speak('en');
 		await down.popup.save();
 		await down.popup.retryOpen();
-		expect(down.popup.error()).toContain('rf_problem_refund_voucher_already_refunded');
+		expect(down.popup.error()).toBe('This refund has already gone back.');
 		const ok = await setup();
 		await ok.popup.save();
 		await ok.popup.retryOpen();

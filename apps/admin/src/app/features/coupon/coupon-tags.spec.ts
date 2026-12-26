@@ -25,7 +25,7 @@ vi.mock('@data-access/queries/category.queries', () => ({
 }));
 vi.mock('@core/coupons/coupons.gateway', async (original) => ({
 	...(await original<object>()),
-	injectCouponListQuery: (query: () => unknown) => (query(), { data: () => undefined }),
+	injectSwitchedOnCouponsQuery: () => ({ data: () => undefined }),
 	injectWelcomeCouponQuery: () => ({ data: () => null }),
 }));
 

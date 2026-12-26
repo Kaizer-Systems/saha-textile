@@ -76,7 +76,8 @@ import {
 	payslipHeads,
 	proofDue,
 	taxForYear,
-	pfEstablishmentCharges,
+	pfBaseOf,
+	pfMonthOf,
 	ptPeriodMonths,
 	ptPersonOf,
 	PAYROLL_EXPENSE_ROLES,
@@ -147,7 +148,7 @@ import { AttendanceDaysService } from './attendance-days';
 import { cashPaymentsOf, holdsMoney, isCashOrBank, movesAsCash } from './money-ledger';
 import { OpeningPayService } from './opening-pay';
 import { PayrollRulesService } from './payroll-rules.service';
-import { applyEdits, taxKept } from './payslip-edits';
+import { applyEdits, chargesOf, taxKept } from './payslip-edits';
 import { switchedOffSchemes } from './switched-off';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
@@ -400,7 +401,7 @@ export class PayrollService {
 		>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
-		@Inject(PayrollRulesService) private readonly rules: Pick<PayrollRulesService, 'forMonth'>,
+		@Inject(PayrollRulesService) private readonly rules: Pick<PayrollRulesService, 'forMonth' | 'usedBy'>,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(DocumentNumbersService) private readonly numbers: Pick<DocumentNumbersService, 'issue'>,
 		@Optional()
@@ -1276,7 +1277,15 @@ export class PayrollService {
 		now: Date,
 	): Promise<PayrollRun> {
 		const people = new Map((await this.employees.list()).map((e) => [e.id, e]));
-		const { pay: rules, schemes, states, incomeTax, bonus, earnings } = await this.rules.forMonth(month);
+		const {
+			pay: rules,
+			pfCeilings,
+			schemes,
+			states,
+			incomeTax,
+			bonus,
+			earnings,
+		} = await this.rules.forMonth(month);
 		const off = await this.switchedOff();
 		// Sales commission: what falls due by the month's end, the take-backs to recover and what stays on hold; in the
 		// leaving month, everything (S8). Earned commission is paid whether or not Sales commission is still on (R3-5).
@@ -1378,7 +1387,10 @@ export class PayrollService {
 			const extraPaise = extraDays.reduce((sum, x) => sum + x.paise, 0);
 			// Paid with this month beside the heads: arrears (XA: extra days topped up ride with them, inside the gross and
 			// never in PF wages) and extra-day pay.
-			const beside: Pick<PayInput, 'arrears' | 'extraPaise'> = {
+			const part = partOfMonth(month, { joinedOn: e.joinedOn, leftOn: e.leftOn ?? null });
+			const beside: Pick<PayInput, 'arrears' | 'extraPaise' | 'pfMonth'> = {
+				// This month's own PF ceilings; the months still to come have the rules' one ceiling.
+				...pfMonthOf(pfCeilings, part),
 				...(owed.paise || owed.extraPaise
 					? { arrears: { grossPaise: owed.paise + owed.extraPaise, pfWagesPaise: owed.pfWagesPaise } }
 					: {}),
@@ -1386,7 +1398,7 @@ export class PayrollService {
 			};
 			const figures = (
 				paidDays: number,
-				more: Pick<PayInput, 'arrears' | 'extraPaise' | 'commission'> = {},
+				more: Pick<PayInput, 'arrears' | 'extraPaise' | 'commission' | 'pfMonth'> = {},
 			): MonthFigures => {
 				const p = monthPay({ ...base, paidDays, tdsPaise: 0, ...more });
 				const earning = more.commission;
@@ -1453,7 +1465,6 @@ export class PayrollService {
 				lwf.employeePaise -
 				pay.advancePaise;
 			const settled = plan ? settleCommissionRun(plan, room) : null;
-			const part = partOfMonth(month, { joinedOn: e.joinedOn, leftOn: e.leftOn ?? null });
 			const paidBack = claimsForMonth(e.id, month, claims, allRuns);
 			const onPayslip =
 				!!plan && !!settled && (plan.duePaise > 0 || plan.takeBacks.length > 0 || plan.onHold.length > 0);
@@ -1515,12 +1526,10 @@ export class PayrollService {
 			};
 			// Brief 26 PE2: a draft worked out again keeps each payslip's edits, applied to the fresh figures.
 			const edits = edited.get(e.id);
-			return [edits ? applyEdits(made, edits, { e, month, rules, stateRules, off, incomeTax }) : made];
+			const ctx = { e, month, rules, pfCeilings, stateRules, off, incomeTax };
+			return [edits ? applyEdits(made, edits, ctx) : made];
 		});
-		const charges = pfEstablishmentCharges(
-			rows.filter((r) => r.pfEmployeePaise > 0).map((r) => Math.min(r.pfWagesPaise, rules.pfWageCapPaise)),
-			schemes,
-		);
+		const charges = chargesOf(rows, rules, schemes);
 		return {
 			id: existing?.id ?? `pay_${randomUUID()}`,
 			month,
@@ -1806,9 +1815,8 @@ export class PayrollService {
 				byLocation.set(row.locationId, [...(byLocation.get(row.locationId) ?? []), row]);
 			// The employer's EPF admin charges and EDLI, shared by each location's PF wages.
 			const groups = [...byLocation.entries()];
-			const { pay } = await this.rules.forMonth(month);
-			const capped = (r: PayrollRow) =>
-				r.pfEmployeePaise > 0 ? Math.min(r.pfWagesPaise, pay.pfWageCapPaise) : 0;
+			const { pay } = await this.rules.usedBy(run);
+			const capped = (r: PayrollRow) => (r.pfEmployeePaise > 0 ? pfBaseOf(r, pay) : 0);
 			const pfShare = allocate(
 				(run.pfAdminPaise ?? 0) + (run.edliPaise ?? 0),
 				groups.map(([, rows]) => sum(rows, capped)),

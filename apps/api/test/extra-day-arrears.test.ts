@@ -121,7 +121,7 @@ function revisions(
 	const service = new SalaryRevisionsService(
 		{ get: async () => person, save: vi.fn(async (e: Employee) => (saved.push(e), e)) } as never,
 		{ get: async () => null } as never,
-		{ forMonth: async () => RULES } as never,
+		{ forMonth: async () => RULES, usedBy: async () => RULES } as never,
 		{ list: async () => runs } as never,
 		{ list: async () => [{ id: 'loc_gariahat', stateCode: '19' }] } as never,
 		{ append: audit } as never,
@@ -308,7 +308,7 @@ describe('the run that pays them (XA)', () => {
 			{} as never,
 			{} as never,
 			{ append: async () => undefined } as never,
-			{ forMonth: async () => RULES } as never,
+			{ forMonth: async () => RULES, usedBy: async () => RULES } as never,
 			{ list: async () => [{ id: 'loc_gariahat', stateCode: '19' }] } as never,
 			{ issue: async () => 'PS/26-27/000001' } as never,
 		);

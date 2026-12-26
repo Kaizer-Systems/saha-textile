@@ -164,7 +164,10 @@ function build(options: Options = {}) {
 		ledger as never,
 		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }) } as never,
 		audit as never,
-		{ forMonth: async () => rulesOf(BUILT_IN_PAYROLL_RULES) } as never,
+		{
+			forMonth: async () => rulesOf(BUILT_IN_PAYROLL_RULES),
+			usedBy: async () => rulesOf(BUILT_IN_PAYROLL_RULES),
+		} as never,
 		{ list: async () => options.locations ?? [] } as never,
 		{ issue: async () => 'PS/26-27/000001' } as never,
 		null,

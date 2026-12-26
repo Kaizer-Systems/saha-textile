@@ -218,7 +218,10 @@ function payroll() {
 		{} as never,
 		{} as never,
 		{ append: async () => undefined } as never,
-		{ forMonth: async () => rulesOf(BUILT_IN_PAYROLL_RULES) } as never,
+		{
+			forMonth: async () => rulesOf(BUILT_IN_PAYROLL_RULES),
+			usedBy: async () => rulesOf(BUILT_IN_PAYROLL_RULES),
+		} as never,
 		{
 			list: async () => [
 				{ id: 'loc_bar', stateCode: '19' },
@@ -310,9 +313,10 @@ describe('income tax as part of the payroll rules (TX2)', () => {
 		const versions = await service.list();
 		expect(versions.map((v) => [v.id, v.incomeTax?.cessPct])).toEqual([
 			['prs_built_in', BUILT_IN_INCOME_TAX.cessPct],
+			['prs_built_in_2026-09-17', BUILT_IN_INCOME_TAX.cessPct],
 			['prs_2026_10', BUILT_IN_INCOME_TAX.cessPct],
 			['prs_2027', 5],
 		]);
-		expect(versions[1]?.incomeTax).toBe(BUILT_IN_INCOME_TAX);
+		expect(versions[2]?.incomeTax).toBe(BUILT_IN_INCOME_TAX);
 	});
 });

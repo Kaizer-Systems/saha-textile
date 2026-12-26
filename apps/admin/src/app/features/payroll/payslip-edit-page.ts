@@ -11,6 +11,8 @@ import {
 	NO_EDITS,
 	payslipChecks,
 	payslipFromLines,
+	pfCeilingParts,
+	pfMonthOf,
 	ptPersonOf,
 	rupeesInWords,
 	statePt,
@@ -47,8 +49,9 @@ export const DEDUCTION_KINDS = ['after_tax', 'before_tax', 'tax_adjustment'] as 
 const EMPTY: PayslipEditsInput = { heads: {}, added: [], deductions: {}, reasons: {} };
 
 /**
- * The payslip as the rules made it: kept on an edited row, else the row itself, with its PF wages, its pension and the
- * year its tax was worked on, as the API keeps it at the first edit. Without the year, an edit left the tax as it was.
+ * The payslip as the rules made it: kept on an edited row, else the row itself, with its PF wages, the wages its PF was
+ * worked on, its pension and the year its tax was worked on, as the API keeps it at the first edit. Without the year, an
+ * edit left the tax as it was.
  */
 export function rulesOf(row: PayrollRow): PayslipByRules {
 	return (
@@ -65,6 +68,7 @@ export function rulesOf(row: PayrollRow): PayslipByRules {
 			netPaise: row.netPaise,
 			pfWagesPaise: row.pfWagesPaise,
 			epsPaise: row.epsPaise,
+			...(row.pfBasePaise === undefined ? {} : { pfBasePaise: row.pfBasePaise }),
 			...(row.tax ? { tax: row.tax } : {}),
 		}
 	);
@@ -287,6 +291,8 @@ export class PayslipEditPage {
 			esiOn: e.esiOn && !this.switchedOff().has('esi'),
 			// The admin's compiler reads the contract's nested fields as optional; the version parsed by the API has them.
 			rules: v as unknown as Parameters<typeof payslipFromLines>[0]['rules'],
+			// A month a new PF ceiling starts inside is worked in parts, as the run works it.
+			...pfMonthOf(pfCeilingParts(this.month(), this.versions.data() ?? []), row.employed),
 			ptFor: this.ptFor,
 			tdsPaise: base.tdsPaise,
 			// The year's tax worked again on the pay as edited, by the rules in force.

@@ -28,6 +28,8 @@ import {
 	minimumWageShortfall,
 	payslipChecks,
 	payslipFromLines,
+	pfBaseOf,
+	pfMonthOf,
 	pfEstablishmentCharges,
 	ptPersonOf,
 	statePt,
@@ -43,6 +45,7 @@ import {
 	type PayrollRules,
 	type PayrollRunRepository,
 	type PayrollSchemes,
+	type PfCeilingPart,
 	type SalaryStructure,
 	type StateRules,
 	type SwitchedScheme,
@@ -103,6 +106,7 @@ export function byRulesOf(row: PayrollRow): PayslipByRules {
 		netPaise: row.netPaise,
 		pfWagesPaise: row.pfWagesPaise,
 		epsPaise: row.epsPaise,
+		...(row.pfBasePaise === undefined ? {} : { pfBasePaise: row.pfBasePaise }),
 		...(row.tax ? { tax: row.tax } : {}),
 	};
 }
@@ -131,13 +135,17 @@ export function applyEdits(
 		e: Employee;
 		month: string;
 		rules: PayrollRules;
+		/** The month's PF ceilings when one starts inside it, as the run reads them. */
+		pfCeilings: readonly PfCeilingPart[];
 		stateRules: StateRules | null;
 		off: ReadonlySet<SwitchedScheme>;
 		incomeTax: IncomeTaxRules;
 	},
 ): PayrollRow {
 	const base: PayslipByRules = row.byRules ?? byRulesOf(row);
-	const { edits: _e, byRules: _b, checks: _c, otherDeductionsPaise: _o, reimbursementsPaise: _r, ...plain } = row;
+	const { edits: _e, byRules: _b, checks: _c, otherDeductionsPaise: _o, reimbursementsPaise: _r, ...kept } = row;
+	// The wages PF is worked on are the edited payslip's, or the rules' again: never the last edit's.
+	const { pfBasePaise: _p, ...plain } = kept;
 	if (unedited(edits)) return { ...plain, ...restore(base) };
 	const person = ptPersonOf(ctx.e, ctx.month);
 	// The State's tax on a changed gross; the run's own figure while the gross is the rules' (the gross professional
@@ -167,6 +175,7 @@ export function applyEdits(
 		pfOn: ctx.e.pfOn && !ctx.off.has('pf'),
 		esiOn: ctx.e.esiOn && !ctx.off.has('esi'),
 		rules: ctx.rules,
+		...pfMonthOf(ctx.pfCeilings, row.employed),
 		ptFor,
 		tdsPaise: base.tdsPaise,
 		tax: base.tax?.input ? { year: { ...base.tax, input: base.tax.input }, rules: ctx.incomeTax } : null,
@@ -189,6 +198,7 @@ export function applyEdits(
 		...plain,
 		grossPaise: lines.grossPaise,
 		pfWagesPaise: lines.pfWagesPaise,
+		pfBasePaise: lines.pfBasePaise,
 		pfEmployeePaise: lines.pfEmployeePaise,
 		pfEmployerPaise: lines.pfEmployerPaise,
 		epsPaise: lines.epsPaise,
@@ -213,6 +223,7 @@ function restore(b: PayslipByRules): Partial<PayrollRow> {
 	return {
 		...(b.pfWagesPaise === undefined ? {} : { pfWagesPaise: b.pfWagesPaise }),
 		...(b.epsPaise === undefined ? {} : { epsPaise: b.epsPaise }),
+		...(b.pfBasePaise === undefined ? {} : { pfBasePaise: b.pfBasePaise }),
 		...(b.tax ? { tax: b.tax } : {}),
 		headsPaise: b.headsPaise,
 		grossPaise: b.grossPaise,
@@ -227,10 +238,10 @@ function restore(b: PayslipByRules): Partial<PayrollRow> {
 	};
 }
 
-/** The employer's EPF admin charges and EDLI on the run's rows as they stand. */
+/** The employer's EPF admin charges and EDLI on the PF wages the run's rows were worked on, as they stand. */
 export function chargesOf(rows: readonly PayrollRow[], pay: PayrollRules, schemes: PayrollSchemes) {
 	return pfEstablishmentCharges(
-		rows.filter((r) => r.pfEmployeePaise > 0).map((r) => Math.min(r.pfWagesPaise, pay.pfWageCapPaise)),
+		rows.filter((r) => r.pfEmployeePaise > 0).map((r) => pfBaseOf(r, pay)),
 		schemes,
 	);
 }
@@ -339,11 +350,12 @@ export class PayslipEditsService {
 		const row = run.rows.find((r) => r.employeeId === employeeId);
 		const e = await this.employees.get(employeeId);
 		if (!row || !e) throw new NotFoundException(accountsRefusal('payroll_row_not_found'));
-		const { pay, schemes, states, incomeTax } = await this.rules.forMonth(month);
+		const { pay, pfCeilings, schemes, states, incomeTax } = await this.rules.forMonth(month);
 		const next = applyEdits(row, edits, {
 			e,
 			month,
 			rules: pay,
+			pfCeilings,
 			stateRules: stateRulesFor(states, row.stateCode ?? e.ptState),
 			// The schemes switched off for this run, as Prepare read them: every payslip of a draft follows the same
 			// switches until the draft is prepared again.

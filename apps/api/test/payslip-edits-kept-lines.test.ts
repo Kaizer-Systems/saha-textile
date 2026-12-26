@@ -141,14 +141,14 @@ function service() {
 		{} as never,
 		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({}) } as never,
 		{ append: async () => undefined } as never,
-		{ forMonth: async () => RULES } as never,
+		{ forMonth: async () => RULES, usedBy: async () => RULES } as never,
 		{ list: async () => [{ id: 'loc_kolkata', stateCode: '19' }] } as never,
 		{ issue: async () => 'PS/26-27/000001' } as never,
 	);
 	const editor = new PayslipEditsService(
 		runs as never,
 		people as never,
-		{ forMonth: async () => RULES } as never,
+		{ forMonth: async () => RULES, usedBy: async () => RULES } as never,
 		{ append: vi.fn(async () => undefined) } as never,
 		{ accept: vi.fn() } as never,
 	);
@@ -275,7 +275,15 @@ describe('an edited payslip keeps the run’s arrears, extra-day pay and welfare
 		// No scheme switched off in Settings › Features.
 		const off: ReadonlySet<SwitchedScheme> = new Set();
 		const { pay: rules, states, incomeTax } = RULES;
-		const ctx = { e: PRIYA, month: '2026-11', rules, stateRules: states[0] ?? null, off, incomeTax };
+		const ctx = {
+			e: PRIYA,
+			month: '2026-11',
+			rules,
+			pfCeilings: [],
+			stateRules: states[0] ?? null,
+			off,
+			incomeTax,
+		};
 		const row: PayrollRow = {
 			employeeId: 'emp_priya',
 			name: 'Priya Test',

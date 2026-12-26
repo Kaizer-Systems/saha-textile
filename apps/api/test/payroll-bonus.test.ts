@@ -472,6 +472,7 @@ describe('the bonus routes and rules (BN1)', () => {
 		).list();
 		expect(versions.map((v) => [v.id, v.bonus])).toEqual([
 			['prs_built_in', BUILT_IN_PAYROLL_RULES.bonus],
+			['prs_built_in_2026-09-17', BUILT_IN_PAYROLL_RULES.bonus],
 			['prs_2026_10', BONUS_2026],
 		]);
 	});

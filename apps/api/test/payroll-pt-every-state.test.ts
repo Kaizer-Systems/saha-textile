@@ -132,7 +132,7 @@ function payroll() {
 		{} as never,
 		{} as never,
 		{ append: async () => undefined } as never,
-		{ forMonth: async () => RULES } as never,
+		{ forMonth: async () => RULES, usedBy: async () => RULES } as never,
 		{ list: async () => LOCATIONS } as never,
 		{ issue: async () => 'PS/26-27/000001' } as never,
 	);

@@ -178,7 +178,10 @@ function build(
 			get: async () =>
 				options.shop === undefined ? { legalName: 'K.R. Marketing', tradeName: 'Saha Textile' } : options.shop,
 		} as never,
-		{ forMonth: async () => options.rules ?? rulesOf(BUILT_IN_PAYROLL_RULES) } as never,
+		{
+			forMonth: async () => options.rules ?? rulesOf(BUILT_IN_PAYROLL_RULES),
+			usedBy: async () => options.rules ?? rulesOf(BUILT_IN_PAYROLL_RULES),
+		} as never,
 		advances as never,
 		formats as never,
 		null,

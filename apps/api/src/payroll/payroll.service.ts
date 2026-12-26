@@ -23,6 +23,7 @@ import {
 	type BonusYear,
 	type BonusYearRow,
 	type CashOverLimit,
+	type DateStamp,
 	type IncomeTaxView,
 	type PayrollRow,
 	type PayrollRun,
@@ -122,6 +123,7 @@ import { ClaimsService } from '../cash/claims.service';
 import { codedRefusal } from '../common/coded-refusal';
 import { commissionLedgers } from '../commission/commission-ledgers';
 import { CommissionPayrollService } from '../commission/commission-payroll.service';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { datePersonOf } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { PersonDaysCheck } from '../date-rules/person-days';
@@ -436,7 +438,7 @@ export class PayrollService {
 		private readonly cash: Pick<CashPayments, 'leaves' | 'answersFor'> | null = null,
 		/** The date rules: the day money left. The app always wires it. */
 		@Inject(DateRulesService)
-		private readonly dates: Pick<DateRulesService, 'check'> | null = null,
+		private readonly dates: DayChecks | null = null,
 		/** The days a person joined, left and was born on, and what limits each. The app always wires it. */
 		@Inject(PersonDaysCheck)
 		private readonly personDays: Pick<PersonDaysCheck, 'check'> | null = null,
@@ -1025,7 +1027,7 @@ export class PayrollService {
 		if (!parts.length) throw new ConflictException(accountsRefusal('bonus_paid'));
 		if (parts.reduce((sum, p) => sum + p.paise, 0) !== write.restPaise)
 			throw new ConflictException(accountsRefusal('bonus_changed'));
-		const inCash = await this.paidFrom(
+		const { inCash, stamp } = await this.paidFrom(
 			write.bankLedgerId,
 			{ field: 'payroll.bonusPaidOn', on: write.paidOn, record: bonusPaidFacts(year) },
 			principal,
@@ -1084,6 +1086,7 @@ export class PayrollService {
 						// A month's payroll is dated by rule (its last day): when that month is shut it moves to the first open day by itself.
 						late: 'automatic',
 						idempotencyKey: bonusEntryKey(year, write.requestKey),
+						stamp,
 						mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 						lines,
 					},
@@ -1554,20 +1557,20 @@ export class PayrollService {
 
 	/**
 	 * Money that left the company (net pay, the bonus) left a cash or bank ledger, on a day from what it pays for to today:
-	 * any other ledger or day is refused before anything is posted. Whether it left as cash is the answer; a cash box is
-	 * one at a location the person works at.
+	 * any other ledger or day is refused before anything is posted. The answer is whether it left as cash (a cash box is
+	 * one at a location the person works at) and the day's stamp, for the payment's line in the edit log.
 	 */
 	private async paidFrom(
 		ledgerId: string,
 		paid: { field: 'payroll.paidOn' | 'payroll.bonusPaidOn'; on: string; record: DateRecordFacts },
 		principal: AuthenticatedPrincipal | undefined,
 		now: Date,
-	): Promise<boolean> {
+	): Promise<{ inCash: boolean; stamp: DateStamp | null }> {
 		const { field, on, record } = paid;
-		await this.dates?.check(field, on, { person: datePersonOf(principal), record, now, path: 'paidOn' });
+		const stamp = await checkDay(this.dates, field, on, principal, { record, now, path: 'paidOn' });
 		const chart = await this.ledger.chart();
 		if (!isCashOrBank(chart, ledgerId)) throw refuse('pay_from_cash_or_bank');
-		return movesAsCash(this.cash, chart, ledgerId, principal);
+		return { inCash: await movesAsCash(this.cash, chart, ledgerId, principal), stamp };
 	}
 
 	/**
@@ -1921,7 +1924,7 @@ export class PayrollService {
 		if (!write.bankLedgerId || !write.paidOn) throw refuse('payroll_bank_needed');
 		if (!run.rows.length) throw refuse('payroll_wrong_step');
 		const bank = write.bankLedgerId;
-		const inCash = await this.paidFrom(
+		const { inCash, stamp } = await this.paidFrom(
 			bank,
 			{ field: 'payroll.paidOn', on: write.paidOn, record: salaryPaidFacts(month) },
 			principal,
@@ -1960,6 +1963,7 @@ export class PayrollService {
 					narration: `Salaries paid for ${month}`,
 					source: { type: 'payrollPay', id: run.id, number: null },
 					idempotencyKey: `payrollPay:${month}`,
+					stamp,
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 					...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
 					lines,

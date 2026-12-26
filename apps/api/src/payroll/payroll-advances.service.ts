@@ -38,7 +38,7 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { CashPayments } from '../cash/cash-payments';
-import { datePersonOf } from '../date-rules/date-person';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { staffMoneyFacts, staffRepaidFacts } from '../date-rules/records-payroll';
 import { accountsRefusal } from '../ledger/accounts-refusal';
@@ -73,7 +73,7 @@ export class PayrollAdvancesService {
 		@Inject(CashPayments)
 		private readonly cash: Pick<CashPayments, 'leaves' | 'answerFor'> | null = null,
 		/** The date rules: the day an advance was given or paid back. The app always wires it. */
-		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'> | null = null,
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	/**
@@ -296,8 +296,7 @@ export class PayrollAdvancesService {
 		if (!gone && !inCashINR) throw refuse('payroll_overpayment_on_roll');
 		if (write.amountINR > (gone ? employee.advanceDueINR : inCashINR) + 0.005)
 			throw refuse('payroll_overpayment_over_due');
-		await this.dates?.check('payroll.advanceSettledOn', write.on, {
-			person: datePersonOf(principal),
+		const stamp = await checkDay(this.dates, 'payroll.advanceSettledOn', write.on, principal, {
 			record: staffRepaidFacts(employee, await this.advances.list(employeeId)),
 			now,
 			path: 'on',
@@ -333,6 +332,7 @@ export class PayrollAdvancesService {
 						narration: `${employee.name}: ${gone ? 'owed after leaving' : 'owed in cash'}, ${money ? 'received back' : 'written off'} · ${write.reason}`,
 						source: { type: 'payrollOverpaymentSettle', id, number: null },
 						idempotencyKey: `payrollOverpaymentSettle:${id}`,
+						stamp,
 						mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 						...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
 						lines: [
@@ -375,8 +375,7 @@ export class PayrollAdvancesService {
 		if (employee.version !== write.version) throw new ConflictException(accountsRefusal('employee_changed'));
 		// Someone working their notice is still paid, and their last pay recovers it.
 		if (hasLeft(employee, istDay(now))) throw refuse('employee_has_left');
-		await this.dates?.check('payroll.advanceGivenOn', write.givenOn, {
-			person: datePersonOf(principal),
+		const stamp = await checkDay(this.dates, 'payroll.advanceGivenOn', write.givenOn, principal, {
 			record: staffMoneyFacts(employee),
 			now,
 			path: 'givenOn',
@@ -415,6 +414,7 @@ export class PayrollAdvancesService {
 						narration: `Advance to ${employee.name}`,
 						source: { type: 'payrollAdvance', id, number: null },
 						idempotencyKey: advanceKey(id),
+						stamp,
 						mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 						...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
 						lines: [

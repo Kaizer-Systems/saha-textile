@@ -46,7 +46,7 @@ import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { isBank } from '../cash/cash-books';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { datePersonOf } from '../date-rules/date-person';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { statutoryPaidFacts } from '../date-rules/records-payroll';
 import { GstReturnsService } from '../gst/gst-returns.service';
@@ -101,7 +101,7 @@ export class StatutoryPaymentsService {
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(EditLogService) private readonly log: Pick<EditLogService, 'append'>,
 		/** The date rules: the challan's day. The app always wires it. */
-		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'> | null = null,
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	/**
@@ -128,8 +128,7 @@ export class StatutoryPaymentsService {
 		const amount = paise(write.amountINR);
 		const paidBefore = found.paidPaise ?? 0;
 		if (amount > found.amountPaise - paidBefore) throw refuse('statutory_payment_over_due');
-		await this.dates?.check('payroll.statutoryPaidOn', write.paidOn, {
-			person: datePersonOf(principal),
+		const stamp = await checkDay(this.dates, 'payroll.statutoryPaidOn', write.paidOn, principal, {
 			record: statutoryPaidFacts(period),
 			now,
 			path: 'paidOn',
@@ -168,6 +167,7 @@ export class StatutoryPaymentsService {
 						}).map((line) => ({ ...line, locationId })),
 						source: { type: 'statutoryPayment', id: key, number: write.reference },
 						idempotencyKey: postingKey,
+						stamp,
 						mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 						...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
 					},

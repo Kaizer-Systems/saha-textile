@@ -209,6 +209,8 @@ export interface PostingRequest {
 	 * never moved or offered another day, and is refused plainly when that day is shut.
 	 */
 	late?: 'automatic' | 'never' | { bookOn: string };
+	/** The day newly keyed and how late, for a document with no line of its own in the edit log: the voucher's line says it. */
+	stamp?: DateStamp | null;
 }
 
 /** The key of the voucher that claims a late bill's parked input tax, beside the bill's own voucher. */

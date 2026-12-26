@@ -203,7 +203,10 @@ export class OrderStatusPopup {
 	readonly noLedgers = signal<NoLedgers | null>(null);
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
-	readonly today = todayInIndia();
+	/** Read when it is used: the page may stay open past midnight. */
+	get today(): string {
+		return todayInIndia();
+	}
 	readonly rupees = rupees;
 	/**
 	 * OD11 (brief approved 28 Nov): `status` moves the order; `parcel` sends another parcel once it has shipped;

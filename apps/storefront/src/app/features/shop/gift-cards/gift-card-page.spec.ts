@@ -187,8 +187,12 @@ describe('the gift card page (brief S1)', () => {
 
 	it('asks for the name, their email address and mobile number, and a time to come before the card goes in the bag', () => {
 		vi.useFakeTimers({ toFake: ['Date'] });
-		vi.setSystemTime(new Date('2026-12-07T06:00:00Z'));
+		// Opened ten minutes before midnight in India, and used the next morning.
+		vi.setSystemTime(new Date('2026-12-06T18:20:00Z'));
 		const { page } = render();
+		expect(page.today).toBe('2026-12-06');
+		vi.setSystemTime(new Date('2026-12-07T06:00:00Z'));
+		expect(page.today).toBe('2026-12-07');
 		pageData.set(PAGE);
 		expect(page.shownProblems()).toEqual({});
 		page.tried.set(true);

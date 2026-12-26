@@ -318,7 +318,14 @@ describe('a line of equipment on an expense bill (H5)', () => {
 		});
 		page.billDate.set('');
 		page.setLineKind(1, 'asset');
-		expect(page.lines()[1]?.asset?.putToUseOn).toBe(page.today);
+		// The page stays open past midnight in India: the next line switched begins on the new day.
+		vi.useFakeTimers({ now: new Date('2026-12-31T18:29:59Z'), toFake: ['Date'] });
+		page.setLineKind(1, 'asset');
+		expect(page.lines()[1]?.asset?.putToUseOn).toBe('2026-12-31');
+		vi.setSystemTime(new Date('2026-12-31T18:30:00Z'));
+		page.setLineKind(1, 'asset');
+		expect(page.lines()[1]?.asset?.putToUseOn).toBe('2027-01-01');
+		vi.useRealTimers();
 	});
 });
 

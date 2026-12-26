@@ -128,7 +128,10 @@ export class GiftCardPage {
 	readonly when = signal<'now' | 'date'>('now');
 	readonly day = signal('');
 	readonly time = signal('08:00');
-	readonly today = todayInIndia();
+	/** Read when it is used: the page may stay open past midnight. */
+	get today(): string {
+		return todayInIndia();
+	}
 	/** The last day a card can be set to go, as the server's own rule has it. */
 	readonly lastDay = computed(() => {
 		const until = this.page()?.sendUntil;

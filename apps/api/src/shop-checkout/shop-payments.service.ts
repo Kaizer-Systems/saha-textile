@@ -52,6 +52,7 @@ import {
 	type TransactionManagerPort,
 	walletOwner,
 	walletPayment,
+	istDay,
 } from '@saha-textile/core-domain';
 
 import { historyEntry, metaOf, type Actor, AdminOrdersService } from '../admin-orders/admin-orders.service';
@@ -94,7 +95,6 @@ const SYSTEM: Actor = { id: null, name: 'System' };
 const PAID = new Set<PaymentAttempt['state']>(['authorized', 'captured']);
 /** The flags an attempt leaves on its order that its own final answer takes off again. */
 const UNTIL_ANSWERED = new Set(['paymentNotRecorded', 'paymentNotFinal']);
-const istDay = (at: Date): string => new Date(at.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 
 /** A PayPal webhook event, as far as this code reads it. */
 interface PayPalEvent {

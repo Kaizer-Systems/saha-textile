@@ -7,6 +7,8 @@ import type {
 	TaxInvoice,
 } from '@saha-textile/contracts';
 
+import { monthEnd } from '../days/days';
+
 import { splitTax } from './tax-invoice-rules';
 
 /**
@@ -208,8 +210,7 @@ export function invoiceShipping(invoice: Pick<TaxInvoice, 'shippingINR' | 'lines
 
 /** The first and last day of a month: `2026-11` → 2026-11-01 to 2026-11-30. */
 export function monthRange(month: string): { from: string; to: string } {
-	const last = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
-	return { from: `${month}-01`, to: `${month}-${String(last).padStart(2, '0')}` };
+	return { from: `${month}-01`, to: monthEnd(month) };
 }
 
 /** A one-sum bill covers a partner's parcels when the courier typed on the parcel names that partner. */

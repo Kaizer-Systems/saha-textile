@@ -10,13 +10,9 @@
  */
 import { coveredMonths, returnsFor } from '../gst/gst-schemes';
 import { monthsBetween } from './ledger-rules';
+import { monthEnd, monthPlus } from '../days/days';
 
 const IN_ORDER: ReadonlySet<string> = new Set(['GSTR-1', 'GSTR-3B', 'CMP-08', 'GSTR-6']);
-
-const previousMonth = (month: string): string => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
-};
 
 /**
  * The earliest earlier period (named by its month, a quarter by its last month) of the same return for the same GSTIN
@@ -40,7 +36,7 @@ export function earlierUnfiledPeriod(input: {
 	if (!start) return null;
 	const scheme = input.termsOn(input.month)?.scheme ?? null;
 	const first = coveredMonths(input.returnType, input.month, scheme)[0] ?? input.month;
-	for (const month of monthsBetween(start, previousMonth(first))) {
+	for (const month of monthsBetween(start, monthPlus(first, -1))) {
 		const terms = input.termsOn(month);
 		if (!terms || !returnsFor(terms.kind, terms.scheme).some((type) => type === input.returnType)) continue;
 		// A quarterly return is filed for its quarter, named by the quarter's last month.
@@ -50,12 +46,6 @@ export function earlierUnfiledPeriod(input: {
 	}
 	return null;
 }
-
-/** The last day of a `YYYY-MM` month. */
-const lastDayOf = (month: string): string => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-};
 
 type FiledPeriod = { returnType: string; month: string; months: readonly string[] };
 type TermsOn = Parameters<typeof earlierUnfiledPeriod>[0]['termsOn'];
@@ -91,7 +81,7 @@ export function markFiledProblem(input: {
 		return 'gst_return_not_for_this_gstin';
 	const last = filingMonthOf(returnType, month, terms?.scheme ?? null);
 	if (last !== month) return `gst_filing_quarter_month:${last}`;
-	const end = lastDayOf(month);
+	const end = monthEnd(month);
 	if (today <= end) return `gst_period_not_over:${month}`;
 	if (filedOn > today) return 'gst_filed_in_future';
 	if (returnType === 'PMT-06' ? filedOn < `${month}-01` : filedOn <= end) return 'gst_filed_before_period_end';

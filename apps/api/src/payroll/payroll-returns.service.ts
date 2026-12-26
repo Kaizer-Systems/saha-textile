@@ -40,6 +40,9 @@ import {
 	TDS_DUE_RULE_SET,
 	tdsDueOn,
 	tdsReturnPeriod,
+	daysInMonth,
+	istDay,
+	monthEnd,
 	type CompanyRepository,
 	type EmployeeRepository,
 	type LocationRepository,
@@ -70,11 +73,7 @@ import { switchedOffSchemes } from './switched-off';
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const paise = (inr: number) => Math.round(inr * 100);
 const whole = (p: number) => Math.round(p / 100);
-const daysIn = (month: string) => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 0)).getUTCDate();
-};
-const istMonth = (now: Date) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 7);
+const istMonth = (now: Date) => istDay(now).slice(0, 7);
 const sum = <T>(rows: readonly T[], pick: (r: T) => number) => rows.reduce((s, r) => s + pick(r), 0);
 const structurePaise = (e: Employee) => ({
 	basic: paise(e.structure.basic),
@@ -203,7 +202,7 @@ export class PayrollReturnsService {
 				employee: people.get(row.employeeId) ?? null,
 				locationName: (await this.locations.get(row.locationId))?.name ?? '',
 				stateName: state ? (GST_STATES.find((s) => s.code === state)?.name ?? state) : '',
-				daysInMonth: daysIn(month),
+				daysInMonth: daysInMonth(month),
 				paidOn: run.paidOn ?? null,
 				rulesFrom: run.rulesFrom,
 				pfChargesPaise: pfChargesShare(run, row),
@@ -223,7 +222,7 @@ export class PayrollReturnsService {
 	async schemes(month: string): Promise<SchemeLine[]> {
 		const { pay, schemes } = await this.rules.forMonth(month);
 		const start = `${month}-01`;
-		const end = `${month}-${String(daysIn(month)).padStart(2, '0')}`;
+		const end = monthEnd(month);
 		const onRoll = (await this.employees.list()).filter(
 			(e) => e.joinedOn <= end && (!e.leftOn || e.leftOn >= start),
 		);
@@ -253,7 +252,7 @@ export class PayrollReturnsService {
 		if (!row) throw new NotFoundException(accountsRefusal('payslip_not_found'));
 		const employee = (await this.employees.list()).find((e) => e.id === employeeId);
 		const { pay } = await this.rules.forMonth(month);
-		const days = daysIn(month);
+		const days = daysInMonth(month);
 		const heads =
 			row.headsPaise ??
 			(employee ? payslipHeads(structurePaise(employee), days, row.paidDays, row.grossPaise) : {});
@@ -496,7 +495,7 @@ export class PayrollReturnsService {
 		if (run.status !== 'posted' && run.status !== 'paid') throw refuse('payroll_not_posted');
 		if (kind === 'pf') {
 			const { pay } = await this.rules.forMonth(period);
-			const days = daysIn(period);
+			const days = daysInMonth(period);
 			return {
 				fileName: `ECR-${period}.txt`,
 				text: ecrFile(

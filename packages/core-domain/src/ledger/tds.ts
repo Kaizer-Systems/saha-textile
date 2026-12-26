@@ -8,6 +8,7 @@ import type {
 	TdsQuote,
 } from '@saha-textile/contracts';
 
+import { monthPlus } from '../days/days';
 import { incomeTaxDeducted } from '../payroll/payslip-edits';
 import { roundMoney } from '../pricing/money';
 import { incomeTaxYearOf } from '../templates/law-values';
@@ -171,8 +172,7 @@ export function financialYearStart(day: string, years: readonly TaxRuleEntry[]):
 
 /** The twelve months of a law year, in order, from its first day (`incomeTaxYearOf`'s answer). */
 export function monthsOfYear(year: { from: string }): string[] {
-	const [y, m] = year.from.split('-').map(Number) as [number, number];
-	return Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(y, m - 1 + i, 1)).toISOString().slice(0, 7));
+	return Array.from({ length: 12 }, (_, i) => monthPlus(year.from, i));
 }
 
 /**

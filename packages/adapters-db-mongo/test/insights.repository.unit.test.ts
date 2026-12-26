@@ -4,8 +4,6 @@ import { describe, expect, it } from 'vitest';
 import {
 	asDay,
 	installedTaxRules,
-	daysBetween,
-	isoAt,
 	paypalFeeINR,
 	productTerms,
 	conditionMatch,
@@ -37,8 +35,6 @@ describe('insights adapter helpers', () => {
 		expect(asDay('2031-03-01T20:00:00.000Z')).toBe('2031-03-02');
 		expect(asDay('2031')).toBeNull();
 		expect(asDay(undefined)).toBeNull();
-		expect(isoAt('2031-03-02')).toBe('2031-03-01T18:30:00.000Z');
-		expect(daysBetween('2031-03-01', '2031-03-05')).toBe(4);
 	});
 
 	it('names a supplier by trade name, short name, legal name or id', () => {

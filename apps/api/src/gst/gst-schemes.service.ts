@@ -21,6 +21,8 @@ import {
 	quarterOf,
 	reportedInIff,
 	termsOn,
+	monthEnd,
+	monthPlus,
 	type CompanyRepository,
 	type ExpenseBillRepository,
 	type CompositionPurchase,
@@ -56,15 +58,6 @@ const add = (a: TaxHeads, b: TaxHeads): TaxHeads => ({
 	cgst: a.cgst + b.cgst,
 	sgst: a.sgst + b.sgst,
 });
-/** The month `n` months before a `YYYY-MM` month. */
-const monthsBefore = (month: string, n: number) => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m - 1 - n, 1)).toISOString().slice(0, 7);
-};
-const monthEnd = (month: string) => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-};
 
 /** GSTR-1 worked out between two days (the returns service's own), leaving out what an IFF already reported. */
 export type Gstr1Between = (
@@ -365,10 +358,7 @@ export class GstSchemesService {
 		year: { label: string; firstMonth: string },
 	): Promise<SchemeWork> {
 		const start = `${year.firstMonth}-01`;
-		const quarters = [3, 6, 9, 12].map((back) => {
-			const [y, m] = month.split('-').map(Number) as [number, number];
-			return new Date(Date.UTC(y, m - 1 - (12 - back), 1)).toISOString().slice(0, 7);
-		});
+		const quarters = [3, 6, 9, 12].map((back) => monthPlus(month, back - 12));
 		const cmp = await Promise.all(quarters.map((q) => this.drafts.find(registration.id, 'CMP-08', q)));
 		const [entries, rcm, places] = await Promise.all([
 			this.entries.postedBetween(start, monthEnd(month)),
@@ -442,8 +432,8 @@ export class GstSchemesService {
 		// Rule 39: the recipients' turnover in the financial year before the month's: its twelve months.
 		const thisYear = financialYear(write.month, await gstLaw(this.templates));
 		if (!thisYear) throw refuse('gst_year_not_in_rules');
-		const lastYearEnds = monthsBefore(thisYear.lastMonth, 12);
-		let weights = await turnover(`${monthsBefore(lastYearEnds, 11)}-01`, monthEnd(lastYearEnds));
+		const lastYearEnds = monthPlus(thisYear.lastMonth, -12);
+		let weights = await turnover(`${monthPlus(lastYearEnds, -11)}-01`, monthEnd(lastYearEnds));
 		if (weights.some((w) => w <= 0)) {
 			const last = previousQuarterEnd(write.month);
 			weights = await turnover(`${quarterOf(last).months[0]}-01`, monthEnd(last));

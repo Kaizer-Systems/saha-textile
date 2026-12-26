@@ -14,12 +14,6 @@ import { BOOKS_INR_MAX, BOOKS_PAISE_MAX, shopOnDocument } from '@saha-textile/co
 import {
 	placeAddress,
 	istDay,
-	type DocumentRendererPort,
-	type PurchaseEntryRepository,
-	type PurchaseOrderRepository,
-	type StockReadRepository,
-	type SupplierItemCodeRepository,
-	type SupplierRepository,
 	billedUnits,
 	describeUnits,
 	formatRupees,
@@ -30,6 +24,14 @@ import {
 	roundPaise,
 	supplierOnPaper,
 	toPaise,
+	addDays,
+	daysBetween,
+	type DocumentRendererPort,
+	type PurchaseEntryRepository,
+	type PurchaseOrderRepository,
+	type StockReadRepository,
+	type SupplierItemCodeRepository,
+	type SupplierRepository,
 } from '@saha-textile/core-domain';
 
 import {
@@ -349,11 +351,7 @@ export class PurchaseOrdersService {
 	async copy(id: string, actor: string | null): Promise<PurchaseOrder> {
 		const order = await this.load(id);
 		const today = this.support.today();
-		const days = Math.max(
-			1,
-			Math.round((Date.parse(order.expectedBy) - Date.parse(istDay(order.createdAt))) / 86_400_000),
-		);
-		const expected = new Date(Date.parse(`${today}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+		const expected = addDays(today, Math.max(1, daysBetween(istDay(order.createdAt), order.expectedBy)));
 		return this.create(
 			{
 				supplierId: order.supplierId,
@@ -619,7 +617,7 @@ export class PurchaseOrdersService {
 	): Promise<PurchaseOrder[]> {
 		const settings = await this.support.settings();
 		const today = this.support.today();
-		const expected = new Date(Date.parse(`${today}T00:00:00Z`) + 14 * 86_400_000).toISOString().slice(0, 10);
+		const expected = addDays(today, 14);
 		const made: PurchaseOrder[] = [];
 		for (const group of groups) {
 			made.push(

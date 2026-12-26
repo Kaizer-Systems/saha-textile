@@ -35,7 +35,6 @@ import {
 	istDay,
 	latestVersion,
 	monthsThrough,
-	nextDay,
 	ownersGroupIds,
 	type AuditLogRepository,
 	type CompanyRepository,
@@ -45,6 +44,7 @@ import {
 	type PeriodLockRepository,
 	type TransactionManagerPort,
 	EVERY_PLACE,
+	dayAfter,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
@@ -179,7 +179,7 @@ export class ConvertService {
 			from: profile.kind,
 			to: query.kind,
 			lastDay: query.lastDay,
-			openingDate: nextDay(query.lastDay),
+			openingDate: dayAfter(query.lastDay),
 			rows: plan.rows,
 			targets: plan.targets,
 			problems: plan.problems,
@@ -299,7 +299,7 @@ export class ConvertService {
 					this.ledger.post(
 						{
 							kind: 'opening',
-							date: nextDay(write.lastDay),
+							date: dayAfter(write.lastDay),
 							narration: `Opening balances after converting to ${write.kind}`,
 							source: { type: 'convert', id: `convert:${write.lastDay}` },
 							idempotencyKey: `convert:${write.lastDay}`,

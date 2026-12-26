@@ -1,5 +1,6 @@
 import type { OrderBalance, OrderPayment, PaymentRequestStatus } from '@saha-textile/contracts';
 
+import { addDays } from '../days/days';
 import { roundMoney } from '../pricing/money';
 
 import { smsDestination } from './order-notices';
@@ -212,9 +213,7 @@ export function canOrderAtAll(standing: 'active' | 'creditOnHold' | 'blocked'): 
 
 /** The due date of an order on account: the order day plus the business's credit days. */
 export function onAccountDueDate(orderDay: string, creditDays: number): string {
-	const date = new Date(`${orderDay}T00:00:00Z`);
-	date.setUTCDate(date.getUTCDate() + creditDays);
-	return date.toISOString().slice(0, 10);
+	return addDays(orderDay, creditDays);
 }
 
 /* ---------------------------------------------------------------------------------------------- */

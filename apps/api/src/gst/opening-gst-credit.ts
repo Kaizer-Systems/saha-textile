@@ -7,13 +7,10 @@ import {
 	EVERY_PLACE,
 	type PlaceSet,
 	type TaxHeads,
+	dayBefore,
 } from '@saha-textile/core-domain';
 
 import { COMPANY_REPOSITORY, GENERAL_LEDGER_REPOSITORY, LOCATION_REPOSITORY } from '../infra/tokens';
-
-/** The day before a `YYYY-MM-DD` day. */
-const dayBefore = (day: string): string =>
-	new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 
 /** What a GSTIN's first GSTR-3B here starts from. */
 export interface GstOpening {

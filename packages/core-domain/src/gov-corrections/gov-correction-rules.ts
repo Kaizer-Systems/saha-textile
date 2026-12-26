@@ -17,6 +17,7 @@ import type {
 } from '@saha-textile/contracts';
 
 import type { KindEffects } from '../company/company-rules';
+import { monthEnd, monthPlus } from '../days/days';
 
 /**
  * Accounts › Government corrections (brief "Refunds, fees and draft entries" round 3, E7/E7b/E9/E10, approved 19 Dec
@@ -182,22 +183,14 @@ export function periodLabel(period: GovCorrectionPeriod): string {
 	return `${MONTHS[Number(month) - 1]} ${year}`;
 }
 
-/** A day `months` months after another's first of the month, less a day: the last day of a span of months. */
-function spanEnd(year: number, month: number, months: number): string {
-	return new Date(Date.UTC(year, month - 1 + months, 0)).toISOString().slice(0, 10);
-}
-
 /**
  * The last day of the period a correction belongs to, the year's boundaries from the company's own year start (owner
  * lock, 12 Dec 2026): a year, a quarter of it, or a month.
  */
 export function periodEnd(period: GovCorrectionPeriod, startMonth: number): string {
-	if (period.kind === 'month') {
-		const [year, month] = period.month.split('-').map(Number) as [number, number];
-		return spanEnd(year, month, 1);
-	}
-	const year = Number(period.year.slice(0, 4));
-	return spanEnd(year, startMonth, period.kind === 'year' ? 12 : 3 * period.quarter);
+	if (period.kind === 'month') return monthEnd(period.month);
+	const first = `${period.year.slice(0, 4)}-${String(startMonth).padStart(2, '0')}`;
+	return monthEnd(monthPlus(first, (period.kind === 'year' ? 12 : 3 * period.quarter) - 1));
 }
 
 /** What the list's Belongs to reads: the period, and the return when there is one ("Oct 2025 · GSTR-1"). */

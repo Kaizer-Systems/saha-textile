@@ -1,6 +1,5 @@
 import type { InsightMarket, Order, OrderLine, TaxRuleEntry } from '@saha-textile/contracts';
 
-import { indiaDay } from '../catalog/search-analytics';
 import { leftOutPaise } from '../orders/order-money';
 import { leftOutOf } from '../orders/stock-out-notes';
 import { billedUnits } from '../purchasing/purchase-entry-math';
@@ -8,6 +7,7 @@ import { hsnRateOn } from '../templates/law-values';
 import { fyOf, fyQuarterOf, indiaHour, monthKey, weekdayOf, weekStart } from './periods';
 import { chargesNoGst, type SaleTaxSetup } from './sale-tax';
 import { continentOf, type InsightPlaceFacts, type InsightSalesPlace, type InsightShipTo, placeOf } from './places';
+import { istDay } from '../days/days';
 
 /**
  * The daily summaries behind every Insights figure: one row per
@@ -205,7 +205,7 @@ export function buildSalesRows(order: Order, ctx: InsightRowContext): InsightSal
 	const lines = order.lines.filter((line) => line.role !== 'bundle' && line.quantity > leftOutOf(line));
 	const nets = lines.map(lineNet);
 	const orderNet = nets.reduce((total, net) => total + net, 0);
-	const day = indiaDay(ctx.placedAt);
+	const day = istDay(ctx.placedAt);
 	const delivery = order.addresses?.delivery;
 	const shipTo = shipToOf(order, ctx);
 	const place = shipTo ? placeOf(shipTo, ctx.place?.(shipTo) ?? null) : NO_PLACE;

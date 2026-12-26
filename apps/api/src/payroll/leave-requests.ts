@@ -27,6 +27,7 @@ import {
 import {
 	checkLeave,
 	everyPlaceOf,
+	istDay,
 	leaveMost,
 	type AdminUserRepository,
 	type AdminUserRoleAssignmentRepository,
@@ -55,7 +56,7 @@ import {
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
-import { AttendanceDaysService, blankDay, changedDay, istDay } from './attendance-days';
+import { AttendanceDaysService, blankDay, changedDay } from './attendance-days';
 import { monthsOf } from './attendance-calendars';
 import { AtPlace, NotPlaceBound } from '../locations/place.decorator';
 

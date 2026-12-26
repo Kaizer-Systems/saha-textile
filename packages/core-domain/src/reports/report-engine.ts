@@ -16,6 +16,7 @@ import {
 	type ReportBucket,
 	summarise,
 } from './report-shape';
+import { addDays, monthPlus } from '../days/days';
 
 export type ReportFieldType = 'text' | 'number' | 'money' | 'date' | 'percent';
 export type ReportDatasetKey =
@@ -400,13 +401,6 @@ function conditionFields(group: ReportConditionGroup): string[] {
 	];
 }
 
-const shiftDays = (day: string, n: number) =>
-	new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
-const previousMonth = (day: string) => {
-	const [y, m] = day.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7);
-};
-
 /** N9: the tests that read the row's own text or another field, or the day the report is run. */
 function passesMore(row: ReportRow, field: ReportField, f: ReportCondition, today: string): boolean | null {
 	const raw = row[field.key] ?? null;
@@ -424,11 +418,11 @@ function passesMore(row: ReportRow, field: ReportField, f: ReportCondition, toda
 		case 'notContains':
 			return !text.includes(first);
 		case 'lastDays':
-			return text !== '' && text >= shiftDays(today, -Math.max(0, Number(f.values[0]) || 0)) && text <= today;
+			return text !== '' && text >= addDays(today, -Math.max(0, Number(f.values[0]) || 0)) && text <= today;
 		case 'thisMonth':
 			return text.slice(0, 7) === today.slice(0, 7);
 		case 'prevMonth':
-			return text.slice(0, 7) === previousMonth(today);
+			return text.slice(0, 7) === monthPlus(today, -1);
 		case 'timeBetween': {
 			const [from = '', to = ''] = f.values;
 			return from <= to ? text >= from && text <= to : text >= from || text <= to;

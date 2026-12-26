@@ -1,4 +1,5 @@
 import type { CompanyProfile, YearTurnover } from '@saha-textile/contracts';
+import { dayAfter } from '../days/days';
 
 /**
  * DT-03 (owner-approved 12 Dec 2026, corrected on the second pass): the books start day is never empty. It is required
@@ -12,8 +13,6 @@ import type { CompanyProfile, YearTurnover } from '@saha-textile/contracts';
 export const BOOKS_START_NEEDED = 'books_start_needed';
 
 export type BooksStartRefusal = 'books_start_after_first_entry' | 'books_start_earlier_super_admin';
-
-const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 
 /** The first day of the financial year a day falls in, for a year starting in `yearStartMonth` (4: April). */
 export function yearStartOf(day: string, yearStartMonth = 4): string {
@@ -81,7 +80,7 @@ export function booksFactsOf(posted: readonly PostedDays[]): BooksFacts {
 			if (!facts.openingBalancesOn || row.last > facts.openingBalancesOn) facts.openingBalancesOn = row.last;
 			continue;
 		}
-		const day = row.kind === 'opening' ? nextDay(row.first) : row.first;
+		const day = row.kind === 'opening' ? dayAfter(row.first) : row.first;
 		if (!facts.earliestEntryOn || day < facts.earliestEntryOn) facts.earliestEntryOn = day;
 	}
 	return facts;
@@ -98,7 +97,7 @@ export function proposeBooksStart(facts: BooksFacts): {
 	basis: 'opening_balances' | 'earliest_entry' | 'none';
 } {
 	if (facts.openingBalancesOn) {
-		const after = nextDay(facts.openingBalancesOn);
+		const after = dayAfter(facts.openingBalancesOn);
 		if (!facts.earliestEntryOn || facts.earliestEntryOn >= after)
 			return { proposed: after, basis: 'opening_balances' };
 	}
@@ -124,7 +123,7 @@ export function booksStartMoveProblem(
 ): BooksStartRefusal | null {
 	const { earliestEntryOn, openingBalancesOn } = input;
 	if (earliestEntryOn && input.next > earliestEntryOn) return 'books_start_after_first_entry';
-	if (openingBalancesOn && input.next > nextDay(openingBalancesOn)) return 'books_start_after_first_entry';
+	if (openingBalancesOn && input.next > dayAfter(openingBalancesOn)) return 'books_start_after_first_entry';
 	if (input.current && input.next < input.current && !input.superAdmin) return 'books_start_earlier_super_admin';
 	return null;
 }

@@ -30,6 +30,7 @@ import {
 	type CreditByReturn,
 	type Rule37Bill,
 	type TaxHeads,
+	monthEnd,
 } from '@saha-textile/core-domain';
 
 import { GstReturnDraftModel } from '../models/bank.model';
@@ -51,10 +52,6 @@ import { newestRules } from './reverse-charge-bills-to-check';
 
 const rupees = (paise: number): string => `${paise < 0 ? '−' : ''}₹${(Math.abs(paise) / 100).toFixed(2)}`;
 const said = (tax: TaxHeads): string => `IGST ${rupees(tax.igst)}, CGST ${rupees(tax.cgst)}, SGST ${rupees(tax.sgst)}`;
-const monthEnd = (month: string): string => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-};
 /** Whether a bill was in the books at a moment: posted by then, and not cancelled yet. */
 const stoodAt = (at: string, bill: { postedAt: string | null; undoneAt: string | null }): boolean =>
 	!!bill.postedAt && bill.postedAt <= at && (!bill.undoneAt || bill.undoneAt > at);

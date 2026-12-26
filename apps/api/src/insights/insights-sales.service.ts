@@ -43,7 +43,6 @@ import {
 	bucketStart,
 	bucketStarts,
 	cohortTable,
-	type DeliveryZone,
 	deliveryZone,
 	demandScores,
 	emptySums,
@@ -51,10 +50,7 @@ import {
 	financialYearOfDay,
 	granularityFor,
 	growthRate,
-	type InsightGroup,
 	insightProfit,
-	type InsightSlice,
-	type InsightSums,
 	lastYear,
 	lift,
 	measureValue,
@@ -66,9 +62,14 @@ import {
 	seasonalEstimate,
 	seasonsWithin,
 	stockDays,
-	type ShippingRuleRepository,
 	tidy,
 	weekStart,
+	monthPlus,
+	type DeliveryZone,
+	type InsightGroup,
+	type InsightSlice,
+	type InsightSums,
+	type ShippingRuleRepository,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -459,7 +460,7 @@ export class InsightsSalesService {
 			years: [fy - 2, fy - 1, fy].map((year) => ({
 				fy: year,
 				months: Array.from({ length: 12 }, (_, index) => {
-					const month = new Date(Date.UTC(year, startMonth - 1 + index, 1)).toISOString().slice(0, 7);
+					const month = monthPlus(`${year}-01`, startMonth - 1 + index);
 					return month > today.slice(0, 7) ? null : tidy(byMonth.get(month) ?? 0);
 				}),
 			})),
@@ -614,9 +615,7 @@ export class InsightsSalesService {
 		await this.ctx.fresh();
 		const today = this.ctx.today();
 		const customers = await this.allCustomers(today);
-		const firstMonth = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 12, 1))
-			.toISOString()
-			.slice(0, 7);
+		const firstMonth = monthPlus(today, -11);
 		const table = cohortTable(
 			customers.map((customer) => ({ months: customer.orders.map((order) => order.day.slice(0, 7)) })),
 			today.slice(0, 7),

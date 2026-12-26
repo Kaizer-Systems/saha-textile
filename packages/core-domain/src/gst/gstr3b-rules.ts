@@ -1,5 +1,6 @@
 import type { TaxRuleEntry, VoucherSourceType } from '@saha-textile/contracts';
 
+import { dayAfter, daysBetween } from '../days/days';
 import { entriesInForce } from '../templates/rule-lookup';
 
 import type { Rule37Reversal } from './credit-moves';
@@ -322,10 +323,6 @@ const adjusted = (adjustments: readonly Gstr3bAdjustment[], table: Gstr3bAdjustm
 	adjustments.filter((a) => a.table === table).reduce((sum, a) => add(sum, a), zero());
 const amt = (t: TaxHeads) => ({ iamt: rupees(t.igst), camt: rupees(t.cgst), samt: rupees(t.sgst), csamt: 0 });
 
-const DAY_MS = 86_400_000;
-const dayNumber = (day: string) => Date.parse(`${day}T00:00:00Z`) / DAY_MS;
-const dayOf = (n: number) => new Date(n * DAY_MS).toISOString().slice(0, 10);
-
 /**
  * Audit V-04 (s.50(3), rule 37): the interest suggested in table 5.1 on credit rule 37 takes back: each bill's reversed
  * tax, head by head, at RS-GST's `interest_wrong_itc` rate (per cent a year, of 365 days) for each day from the day
@@ -342,24 +339,23 @@ export function rule37Interest(
 	const interest = zero();
 	let bills = 0;
 	let uncovered = 0;
-	const end = dayNumber(returnDueOn);
 	for (const reversal of reversals) {
-		const start = dayNumber(reversal.dueOn) + 1;
-		if (end < start) continue;
+		const start = dayAfter(reversal.dueOn);
+		if (returnDueOn < start) continue;
 		bills += 1;
 		let covered = 0;
-		for (let day = start; day <= end;) {
-			const entry = entriesInForce(rates, dayOf(day))[0];
-			const until = entry?.to ? Math.min(end, dayNumber(entry.to)) : end;
+		for (let day = start; day <= returnDueOn;) {
+			const entry = entriesInForce(rates, day)[0];
+			const until = entry?.to && entry.to < returnDueOn ? entry.to : returnDueOn;
 			if (entry) {
-				const days = until - day + 1;
+				const days = daysBetween(day, until) + 1;
 				covered += days;
 				for (const head of HEADS)
 					interest[head] += Math.round((reversal.tax[head] * entry.ratePercent * days) / (100 * 365));
-				day = until + 1;
-			} else day += 1;
+				day = dayAfter(until);
+			} else day = dayAfter(day);
 		}
-		if (covered < end - start + 1) uncovered += 1;
+		if (covered < daysBetween(start, returnDueOn) + 1) uncovered += 1;
 	}
 	return { interest, bills, uncovered };
 }

@@ -25,12 +25,22 @@ import {
 	type TemplateInstall,
 } from '@saha-textile/contracts';
 import {
-	addDays,
 	billedUnits,
 	buildCreditRows,
 	buildSalesRows,
 	eachDay,
 	emptySums,
+	InsightStaleRevisionError,
+	insightCustomerKey,
+	hsnSoldUnder,
+	latestVersion,
+	priceBandOf,
+	roundMoney,
+	saleTaxSetup,
+	istDay,
+	daysBetween,
+	firstMomentOf,
+	firstMomentAfter,
 	type InsightCreditNote,
 	type InsightCreditPart,
 	type InsightCreditSums,
@@ -44,20 +54,12 @@ import {
 	type InsightRefreshMode,
 	type InsightRefreshState,
 	type InsightSalesRow,
-	InsightStaleRevisionError,
 	type InsightSlice,
 	type InsightStockItem,
 	type InsightSummaryLine,
 	type InsightSums,
 	type InsightSupplierFacts,
 	type InsightsRepository,
-	indiaDay,
-	insightCustomerKey,
-	hsnSoldUnder,
-	latestVersion,
-	priceBandOf,
-	roundMoney,
-	saleTaxSetup,
 	type SaleTaxLocation,
 	type SaleTaxRegistration,
 	type SaleTaxSetup,
@@ -376,16 +378,11 @@ function sumsOf(row: Record<string, unknown>): InsightSums {
 		sums[field] = Number(row[field]);
 	return sums;
 }
-
-export const daysBetween = (from: string, to: string) =>
-	Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
 export const asDay = (value: unknown): string | null => {
-	if (value instanceof Date) return indiaDay(value);
-	if (typeof value === 'string' && value.length >= 10) return value.length === 10 ? value : indiaDay(new Date(value));
+	if (value instanceof Date) return istDay(value);
+	if (typeof value === 'string' && value.length >= 10) return value.length === 10 ? value : istDay(new Date(value));
 	return null;
 };
-/** The ISO instant a day starts in India, for collections that keep times as text. */
-export const isoAt = (day: string): string => new Date(`${day}T00:00:00+05:30`).toISOString();
 const amountOf = (payment: { amountINR?: number }): number =>
 	typeof payment.amountINR === 'number' ? payment.amountINR : 0;
 export const supplierName = (doc: Record<string, unknown>): string =>
@@ -1002,7 +999,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 					'dims.orderId': { $nin: [...but] },
 					$or: [
 						{ 'dims.customerType': 'new' },
-						{ date: { $in: [...new Set([...firsts.values()].map((first) => indiaDay(new Date(first))))] } },
+						{ date: { $in: [...new Set([...firsts.values()].map((first) => istDay(new Date(first))))] } },
 					],
 				},
 			},
@@ -1530,7 +1527,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 		for (const layer of layers) {
 			// Oldest first, so the first layer with pieces left is the one that has been on the shelf longest.
 			if (layer.quantityRemaining > 0 && !oldest.has(layer.variantId))
-				oldest.set(layer.variantId, indiaDay(layer.receivedAt as Date));
+				oldest.set(layer.variantId, istDay(layer.receivedAt as Date));
 			value.set(layer.variantId, (value.get(layer.variantId) ?? 0) + layer.unitCostINR * layer.quantityRemaining);
 			if (layer.purchaseInvoiceId)
 				supplierOf.set(
@@ -1578,8 +1575,8 @@ export class MongoInsightsRepository implements InsightsRepository {
 			{
 				variantId: { $in: [...variantIds] },
 				createdAt: {
-					$gte: new Date(`${range.from}T00:00:00+05:30`),
-					$lt: new Date(`${addDays(range.to, 1)}T00:00:00+05:30`),
+					$gte: new Date(firstMomentOf(range.from)),
+					$lt: new Date(firstMomentAfter(range.to)),
 				},
 			},
 			{ variantId: 1, balanceAfter: 1, createdAt: 1 },
@@ -1590,7 +1587,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 		const closing = new Map<string, Map<string, number>>();
 		for (const move of moves) {
 			const byDay = closing.get(move.variantId) ?? new Map<string, number>();
-			byDay.set(indiaDay(move.createdAt), count(move.variantId, move.balanceAfter));
+			byDay.set(istDay(move.createdAt), count(move.variantId, move.balanceAfter));
 			closing.set(move.variantId, byDay);
 		}
 		const out = new Map<string, Array<number | null>>();
@@ -1618,7 +1615,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 			{
 				$match: {
 					...(variantIds ? { variantId: { $in: variantIds } } : {}),
-					createdAt: { $lt: new Date(`${day}T00:00:00+05:30`) },
+					createdAt: { $lt: new Date(firstMomentOf(day)) },
 				},
 			},
 			{ $sort: { createdAt: -1 } },
@@ -1635,8 +1632,8 @@ export class MongoInsightsRepository implements InsightsRepository {
 					source: { $in: ['purchase_invoice', 'opening_stock'] },
 					quantityDelta: { $gt: 0 },
 					createdAt: {
-						$gte: new Date(`${range.from}T00:00:00+05:30`),
-						$lt: new Date(`${addDays(range.to, 1)}T00:00:00+05:30`),
+						$gte: new Date(firstMomentOf(range.from)),
+						$lt: new Date(firstMomentAfter(range.to)),
 					},
 				},
 			},
@@ -1661,8 +1658,8 @@ export class MongoInsightsRepository implements InsightsRepository {
 					source: 'purchase_invoice',
 					quantityDelta: { $gt: 0 },
 					createdAt: {
-						$gte: new Date(`${range.from}T00:00:00+05:30`),
-						$lt: new Date(`${addDays(range.to, 1)}T00:00:00+05:30`),
+						$gte: new Date(firstMomentOf(range.from)),
+						$lt: new Date(firstMomentAfter(range.to)),
 					},
 				},
 				{ createdAt: 1 },
@@ -1673,13 +1670,13 @@ export class MongoInsightsRepository implements InsightsRepository {
 		const inRange = (day: string | null): day is string => day !== null && day >= range.from && day <= range.to;
 		return {
 			orders: [...new Set(orders.map((order) => asDay(order.sentAt ?? order.createdAt)).filter(inRange))].sort(),
-			arrivals: [...new Set(arrivals.map((move) => indiaDay(move.createdAt)))].sort(),
+			arrivals: [...new Set(arrivals.map((move) => istDay(move.createdAt)))].sort(),
 		};
 	}
 
 	async suppliers(range: InsightRange): Promise<InsightSupplierFacts[]> {
-		const from = isoAt(range.from);
-		const to = isoAt(addDays(range.to, 1));
+		const from = firstMomentOf(range.from);
+		const to = firstMomentAfter(range.to);
 		const [orders, entries, returns] = await Promise.all([
 			// A draft has not been ordered yet, and a return counts once its goods have gone back.
 			PurchaseOrderModel.find({ status: { $nin: ['draft', 'cancelled'] }, createdAt: { $gte: from, $lt: to } })
@@ -1775,8 +1772,8 @@ export class MongoInsightsRepository implements InsightsRepository {
 		const orders = await OrderModel.find(
 			{
 				createdAt: {
-					$gte: new Date(`${range.from}T00:00:00+05:30`),
-					$lt: new Date(`${addDays(range.to, 1)}T00:00:00+05:30`),
+					$gte: new Date(firstMomentOf(range.from)),
+					$lt: new Date(firstMomentAfter(range.to)),
 				},
 				status: { $ne: 'open' },
 			},
@@ -1844,9 +1841,9 @@ export class MongoInsightsRepository implements InsightsRepository {
 			const delivery = order?.addresses?.delivery;
 			return {
 				orderId: item.orderId,
-				shippedOn: item.shippedOn.slice(0, 10),
-				deliveredOn: item.deliveredOn.slice(0, 10),
-				days: Math.max(0, daysBetween(item.shippedOn.slice(0, 10), item.deliveredOn.slice(0, 10))),
+				shippedOn: item.shippedOn,
+				deliveredOn: item.deliveredOn,
+				days: Math.max(0, daysBetween(item.shippedOn, item.deliveredOn)),
 				country: delivery?.countryCode ?? order?.shipping?.deliveryCountry ?? null,
 				state: delivery?.subdivisionCode ?? delivery?.state ?? null,
 				city: delivery?.city ?? null,
@@ -1885,8 +1882,8 @@ export class MongoInsightsRepository implements InsightsRepository {
 				{
 					$match: {
 						addedAt: {
-							$gte: new Date(`${range.from}T00:00:00+05:30`),
-							$lt: new Date(`${addDays(range.to, 1)}T00:00:00+05:30`),
+							$gte: new Date(firstMomentOf(range.from)),
+							$lt: new Date(firstMomentAfter(range.to)),
 						},
 					},
 				},
@@ -1901,8 +1898,8 @@ export class MongoInsightsRepository implements InsightsRepository {
 	 */
 	async alerts(range: InsightRange): Promise<Map<string, number>> {
 		const within = {
-			$gte: new Date(`${range.from}T00:00:00+05:30`),
-			$lt: new Date(`${addDays(range.to, 1)}T00:00:00+05:30`),
+			$gte: new Date(firstMomentOf(range.from)),
+			$lt: new Date(firstMomentAfter(range.to)),
 		};
 		return this.countByProduct(
 			StockAlertModel.aggregate<{ _id: string; count: number }>([
@@ -1970,13 +1967,13 @@ export class MongoInsightsRepository implements InsightsRepository {
 				}>
 			>()
 			.exec();
-		const today = indiaDay(new Date());
+		const today = istDay(new Date());
 		return docs.map((doc) => ({
 			id: doc._id,
 			name: doc.title?.en ? doc.title : { en: String(doc.name ?? doc._id) },
 			kind: doc.type,
-			from: indiaDay(new Date(doc.startsAt)),
-			to: doc.endsAt ? indiaDay(new Date(doc.endsAt)) : today,
+			from: istDay(new Date(doc.startsAt)),
+			to: doc.endsAt ? istDay(new Date(doc.endsAt)) : today,
 			discounts: Number(doc.saleRecord?.discountINR ?? 0),
 		}));
 	}
@@ -2085,7 +2082,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 				: null;
 			const locationId = layer.locationId ?? null;
 			return {
-				day: indiaDay(layer.receivedAt as Date),
+				day: istDay(layer.receivedAt as Date),
 				path: main ? (categories.get(main) ?? [main]) : [],
 				dims: {
 					product: productId,

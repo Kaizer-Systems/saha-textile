@@ -10,6 +10,7 @@ import type {
 import { roundMoney } from '../pricing/money';
 import { applySaleRule } from './sale-rule';
 import { OFFER_ACTIONS, actionsFor, amountOf, type BundleFacts } from './rules';
+import { todayInIndia } from '../days/days';
 
 /**
  * A set's price (owner decisions 21–22 Nov 2026). The set's price method (a record from the price method list)
@@ -147,11 +148,6 @@ export function includedKeys(level: QuoteLevel, offered: readonly string[] = lev
 		.slice(0, level.take);
 }
 
-/** Today in India, for date rules. */
-export function istToday(now: Date = new Date()): string {
-	return new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
-}
-
 function round(value: number, to: QuoteBundle['roundTo']): number {
 	if (to === 'one') return Math.round(value);
 	if (to === 'ten') return Math.round(value / 10) * 10;
@@ -198,7 +194,7 @@ function factsFor(
 
 /** The price of one set for a choice. Never throws: problems come back in `problems` with `ok: false`. */
 export function quoteBundle(bundle: QuoteBundle, choice: QuoteChoice = {}, now: Date = new Date()): BundleQuote {
-	const today = istToday(now);
+	const today = todayInIndia(now);
 	const problems: QuoteProblem[] = [];
 	const askedExtras = [...new Set(choice.extras ?? [])].filter((key) => bundle.extras.some((e) => e.key === key));
 

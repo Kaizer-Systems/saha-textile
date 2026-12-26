@@ -3,7 +3,7 @@ import { Component, PLATFORM_ID, computed, inject, signal } from '@angular/core'
 import { toObservable } from '@angular/core/rxjs-interop';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { indianDay } from '@saha-textile/core-domain/gift-cards';
+import { istDay } from '@saha-textile/core-domain/days';
 import { Observable, firstValueFrom } from 'rxjs';
 
 import { refusalCode } from '@core/auth/refusal-code';
@@ -119,7 +119,7 @@ export class Notification {
 
 	private row(channel: OfferChannel, view: OfferSwitchView): OfferRow {
 		const lang = this.transloco.getActiveLang();
-		const date = view.since ? shortDay(indianDay(new Date(view.since)), lang, true) : '';
+		const date = view.since ? shortDay(istDay(new Date(view.since)), lang, true) : '';
 		const address = view.address ?? '';
 		let key = view.on ? 'ofr_row_on' : view.since ? 'ofr_row_off_since' : 'ofr_row_off';
 		if (!view.address) key = `ofr_row_no_${channel}`;

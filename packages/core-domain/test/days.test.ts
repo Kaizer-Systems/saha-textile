@@ -6,7 +6,9 @@ import {
 	addMonths,
 	dayAfter,
 	dayBefore,
+	dayOfMonth,
 	daysBetween,
+	daysInMonth,
 	firstMomentAfter,
 	firstMomentOf,
 	lastMomentOf,
@@ -142,6 +144,18 @@ describe('days', () => {
 		['2026-12-26', 1, '2027-01-26'],
 	])('%s and %i months is %s', (day, months, then) => {
 		expect(addMonths(day, months)).toBe(then);
+	});
+
+	it('counts the days of a month, from the month or a day in it', () => {
+		expect(['2027-01', '2027-02', '2027-04', '2028-02', '2100-02'].map(daysInMonth)).toEqual([31, 28, 30, 29, 28]);
+		expect(daysInMonth('2028-02-10')).toBe(29);
+	});
+
+	it('takes a day of a month by its number, or the month’s last day', () => {
+		expect(dayOfMonth('2027-04', 31)).toBe('2027-04-30');
+		expect(dayOfMonth('2027-02', 29)).toBe('2027-02-28');
+		expect(dayOfMonth('2028-02-10', 29)).toBe('2028-02-29');
+		expect(dayOfMonth('2028-12', 7)).toBe('2028-12-07');
 	});
 
 	it.each([

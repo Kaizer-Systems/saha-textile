@@ -1,9 +1,10 @@
 import type { GstReturnCredit, TaxRuleEntry } from '@saha-textile/contracts';
 
-import { eachHead, HEADS, nextMonth, nilHeads, type Rule37Bill } from './credit-moves';
+import { eachHead, HEADS, nilHeads, type Rule37Bill } from './credit-moves';
 import { creditNotAsFiled } from './filed-outside';
 import { match2b, type BooksBill, type CreditByReturn, type Match2bInput, type TaxHeads } from './gstr2b-rules';
 import { reversalGrounds } from './gstr3b-rules';
+import { monthEnd, monthPlus } from '../days/days';
 
 /**
  * The credit list of a GSTR-3B approved before returns kept one (release step 0103): worked out again from the bills as
@@ -17,10 +18,6 @@ import { reversalGrounds } from './gstr3b-rules';
  */
 
 const add = (a: TaxHeads, b: TaxHeads, sign: 1 | -1 = 1): TaxHeads => eachHead((head) => a[head] + sign * b[head]);
-const lastDay = (month: string): string => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-};
 
 /** A return as it was approved, as far as its bills' credit goes. */
 interface ApprovedReturn {
@@ -53,24 +50,20 @@ export function billCreditOf(draft: ApprovedReturn, rules: readonly TaxRuleEntry
 /** Rule 37 as those returns counted it: the credit taken back on a bill in a month, and the credit given again. */
 function rule37OnEveryBill(bill: Rule37Bill, tax: TaxHeads, month: string): { taken: TaxHeads; back: TaxHeads } {
 	const none = { taken: nilHeads(), back: nilHeads() };
-	const reverseIn = nextMonth(bill.dueOn.slice(0, 7));
+	const reverseIn = monthPlus(bill.dueOn.slice(0, 7), 1);
 	if (reverseIn > month || bill.totalPaise <= 0) return none;
 	const paid = (after: string, by: string) =>
 		bill.payments.filter((p) => p.paidOn > after && p.paidOn <= by).reduce((sum, p) => sum + p.paise, 0);
 	const owedAtDue = Math.max(0, bill.totalPaise - bill.creditedPaise - paid('', bill.dueOn));
 	const part = (amount: number) => eachHead((head) => Math.round((tax[head] * amount) / bill.totalPaise));
 	const here = reverseIn === month;
-	const before = here ? bill.dueOn : lastDay(previous(month));
+	const before = here ? bill.dueOn : monthEnd(monthPlus(month, -1));
 	const earlier = here ? 0 : paid(bill.dueOn, before);
 	return {
 		taken: here ? part(owedAtDue) : none.taken,
-		back: part(Math.max(0, Math.min(paid(before, lastDay(month)), owedAtDue - earlier))),
+		back: part(Math.max(0, Math.min(paid(before, monthEnd(month)), owedAtDue - earlier))),
 	};
 }
-const previous = (month: string): string => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7);
-};
 
 export function creditOfApprovedReturn(
 	input: Omit<Match2bInput, 'month' | 'returns' | 'unpaid'> & {

@@ -3,6 +3,7 @@ import type { RcmChoice, SelfInvoice, TaxRuleEntry } from '@saha-textile/contrac
 import { addDays, daysBetween } from '../purchasing/fiscal-year';
 import { reverseChargeCovers, supplierBillStandsIn } from '../templates/reverse-charge-rules';
 import { entryInForce, entryTestedOn } from '../templates/rule-lookup';
+import { monthPlus } from '../days/days';
 
 const paise = (rupees: number): number => Math.round(rupees * 100);
 const rupees = (p: number): number => p / 100;
@@ -80,11 +81,6 @@ export function selfInvoiceProblems(input: {
 	return problems;
 }
 
-const nextMonth = (month: string): string => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 7);
-};
-
 /**
  * Audit C4-1.11: the day that puts a self-invoice's tax in a GST return, by the GST return rules (RS-GST-RETURNS
  * `rcm_tax_period`, on the self-invoice's own day): that day itself, or (`earliest`) the first payment's when it came
@@ -107,7 +103,7 @@ export function reverseChargeTaxDay(input: {
 	if (!first || first >= issuedOn || entryInForce(input.rules, 'rcm_tax_period', issuedOn)?.code !== 'earliest')
 		return issuedOn;
 	let month = first.slice(0, 7);
-	while (month < issuedOn.slice(0, 7) && filed(month)) month = nextMonth(month);
+	while (month < issuedOn.slice(0, 7) && filed(month)) month = monthPlus(month, 1);
 	if (month === first.slice(0, 7)) return first;
 	return month === issuedOn.slice(0, 7) ? issuedOn : `${month}-01`;
 }

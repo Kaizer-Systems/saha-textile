@@ -7,7 +7,6 @@ import {
 	firstOpenGstMonth,
 	fullCount,
 	fullCountBasis,
-	lastDayOfMonth,
 	physicalAtYearEnd,
 	yearEndStockRows,
 } from '../src/ledger/year-end-stock';
@@ -128,14 +127,6 @@ describe('the GST month an input tax reversal goes into (A-27 second-pass review
 });
 
 describe('days and years read from the company’s settings', () => {
-	it('ends a month on its last day', () => {
-		expect([lastDayOfMonth('2027-02'), lastDayOfMonth('2028-02'), lastDayOfMonth('2027-12')]).toEqual([
-			'2027-02-28',
-			'2028-02-29',
-			'2027-12-31',
-		]);
-	});
-
 	it('spans a financial year from the company’s first month, April or another', () => {
 		expect(financialYearSpan('2026-27', 4)).toMatchObject({ from: '2026-04-01', to: '2027-03-31' });
 		expect(financialYearSpan('2026-27', 4).months).toHaveLength(12);

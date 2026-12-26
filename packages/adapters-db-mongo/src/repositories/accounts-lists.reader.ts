@@ -7,7 +7,7 @@ import {
 	type AccountsListTab,
 	type DayBookChip,
 } from '@saha-textile/contracts';
-import type { AccountsListsReader } from '@saha-textile/core-domain';
+import { istDay, type AccountsListsReader, firstMomentAfter, firstMomentOf } from '@saha-textile/core-domain';
 
 import { COLLECTION_NAMES } from '../collection-names';
 import { LedgerEntryModel, PaymentModel } from '../models/orders-build.model';
@@ -74,13 +74,9 @@ interface Source {
 }
 
 const escapeRegex = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** The UTC instants an India day range runs between, for fields kept as date-times. */
-const istStart = (day: string): string => new Date(`${day}T00:00:00+05:30`).toISOString();
-const istEnd = (day: string): string =>
-	new Date(new Date(`${day}T00:00:00+05:30`).getTime() + 86_400_000).toISOString();
 const between = (field: string, from: string, to: string): Filter => ({ [field]: { $gte: from, $lte: to } });
 const instants = (field: string, from: string, to: string): Filter => ({
-	[field]: { $gte: istStart(from), $lt: istEnd(to) },
+	[field]: { $gte: firstMomentOf(from), $lt: firstMomentAfter(to) },
 });
 const istDayOf = (instant: unknown) => ({
 	$dateToString: { date: { $toDate: instant }, format: '%Y-%m-%d', timezone: 'Asia/Kolkata' },
@@ -93,8 +89,7 @@ const text = (value: unknown): string | null => (typeof value === 'string' && va
 const num = (value: unknown): number | null => (typeof value === 'number' ? value : null);
 const field = (doc: Doc, path: string): unknown =>
 	path.split('.').reduce<unknown>((at, key) => (at as Record<string, unknown> | null)?.[key] ?? null, doc);
-const dayOfInstant = (iso: unknown): string =>
-	new Date(new Date(String(iso)).getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+const dayOfInstant = (iso: unknown): string => istDay(String(iso));
 
 const blank = {
 	number: null,

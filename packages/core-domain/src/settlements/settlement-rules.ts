@@ -6,6 +6,7 @@ import type {
 	SettlementRowWrite,
 } from '@saha-textile/contracts';
 
+import { dayBefore } from '../days/days';
 import { receiptLanding, type LedgerRef, type MoneyRow } from '../ledger/money-postings';
 
 /**
@@ -103,7 +104,7 @@ export function payoutProblem(
 
 /** Revision 6, C2: the card sales a card machine's batch pays: its own day, else the day before the payout. */
 export function cardSalesDay(row: Pick<SettlementRowWrite, 'date' | 'salesDate'>): string {
-	return row.salesDate ?? new Date(Date.parse(`${row.date}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+	return row.salesDate ?? dayBefore(row.date);
 }
 
 /**

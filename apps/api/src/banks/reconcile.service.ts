@@ -50,6 +50,8 @@ import {
 	ruleEntryRows,
 	ruleProblem,
 	suggestMatch,
+	EVERY_PLACE,
+	addDays,
 	type AuditLogRepository,
 	type BankRepository,
 	type BankStatementRepository,
@@ -62,7 +64,6 @@ import {
 	type Suggestion,
 	type TransactionContext,
 	type TransactionManagerPort,
-	EVERY_PLACE,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -78,8 +79,7 @@ import {
 } from '../infra/tokens';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { codedRefusal } from '../common/coded-refusal';
-import { hsnRates } from '../gst/gst-law-entries';
-import { gstLaw } from '../gst/gst-law-entries';
+import { hsnRates, gstLaw } from '../gst/gst-law-entries';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
 import { LedgerService } from '../ledger/ledger.service';
@@ -93,9 +93,6 @@ const WINDOW_DAYS = 7;
 const SEARCH_DAYS = 180;
 /** The app's own rules carry this date until someone changes them. */
 const BUILT_IN_SINCE = '2026-11-24T00:00:00.000Z';
-
-const shift = (day: string, days: number) =>
-	new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
 type Found = Suggestion | { kind: 'entries'; voucherIds: string[]; why: string; sure: boolean; ruleId: null };
 /** Refunds brief D1: an entry the app suggests making, drafted until a person confirms it. */
@@ -377,8 +374,8 @@ export class ReconcileService implements OnModuleInit {
 		if (!ledger) return [];
 		const rows = await this.books.statementLines(
 			ledger.id,
-			shift(period.from, -WINDOW_DAYS),
-			shift(period.to, WINDOW_DAYS),
+			addDays(period.from, -WINDOW_DAYS),
+			addDays(period.to, WINDOW_DAYS),
 			EVERY_PLACE,
 		);
 		const found: Candidate[] = [];
@@ -406,7 +403,7 @@ export class ReconcileService implements OnModuleInit {
 		const open = lines.filter((line) => line.status !== 'accepted');
 		const amounts = new Set(open.map((line) => line.inPaise || line.outPaise));
 		const [entries, held, rules] = await Promise.all([
-			this.entries(account, shift(period.from, -WINDOW_DAYS), shift(period.to, WINDOW_DAYS)),
+			this.entries(account, addDays(period.from, -WINDOW_DAYS), addDays(period.to, WINDOW_DAYS)),
 			this.repo.heldVoucherIds(account.id, ['accepted']),
 			this.rules(),
 		]);
@@ -614,7 +611,7 @@ export class ReconcileService implements OnModuleInit {
 		const account = await this.account(id);
 		const to = istDay(now);
 		const [entries, held] = await Promise.all([
-			this.entries(account, shift(to, -SEARCH_DAYS), to),
+			this.entries(account, addDays(to, -SEARCH_DAYS), to),
 			this.repo.heldVoucherIds(id, ['accepted']),
 		]);
 		const words = normalText(q);
@@ -638,7 +635,7 @@ export class ReconcileService implements OnModuleInit {
 	 */
 	async brs(id: string, asAt: string): Promise<Brs> {
 		const account = await this.account(id);
-		const bookPaise = await this.books.balanceBefore(account.ledgerId, shift(asAt, 1), EVERY_PLACE);
+		const bookPaise = await this.books.balanceBefore(account.ledgerId, addDays(asAt, 1), EVERY_PLACE);
 		const first = await this.repo.earliestLine(id);
 		if (!first || first.date > asAt)
 			return {

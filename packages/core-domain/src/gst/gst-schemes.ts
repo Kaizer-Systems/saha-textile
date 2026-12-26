@@ -3,6 +3,7 @@ import { normalizeBillNumber } from '../purchasing/purchase-rules';
 import type { TaxHeads } from './gstr2b-rules';
 import type { Rule37Reversal } from './credit-moves';
 import type { Gstr3bInput, InwardSupplies } from './gstr3b-rules';
+import { monthPlus } from '../days/days';
 
 /**
  * The other kinds of GST taxpayer (accounts brief G1, G2, G3, G7; owner 25 Nov "yes build it"). Pure; amounts are
@@ -32,23 +33,18 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : ''
 /** The portal's period for a `YYYY-MM` month: `MMYYYY`. */
 export const portalPeriod = (month: string): string => `${month.slice(5, 7)}${month.slice(0, 4)}`;
 
-const addMonths = (month: string, n: number): string => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
-};
-
 /** Whether a month ends a GST quarter (June, September, December, March). */
 export const isQuarterEnd = (month: string): boolean => ['03', '06', '09', '12'].includes(month.slice(5, 7));
 
 /** The quarter a month falls in: its three months in order, and the last one, which names the quarter. */
 export function quarterOf(month: string): { months: [string, string, string]; last: string } {
 	const into = (Number(month.slice(5, 7)) - 1) % 3;
-	const first = addMonths(month, -into);
-	return { months: [first, addMonths(first, 1), addMonths(first, 2)], last: addMonths(first, 2) };
+	const first = monthPlus(month, -into);
+	return { months: [first, monthPlus(first, 1), monthPlus(first, 2)], last: monthPlus(first, 2) };
 }
 
 /** The quarter before a month's quarter, named by its last month. */
-export const previousQuarterEnd = (month: string): string => addMonths(quarterOf(month).last, -3);
+export const previousQuarterEnd = (month: string): string => monthPlus(quarterOf(month).last, -3);
 
 /* ------------------------------------------------------------------ QRMP: IFF and the quarter's GSTR-1 */
 

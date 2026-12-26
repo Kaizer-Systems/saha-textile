@@ -634,7 +634,7 @@ export class DemoOrdersRun {
 	}
 
 	private async apply(plan: DemoOrderPlan, step: DemoStep, at: string): Promise<void> {
-		const day = new Date(Date.parse(at) + (5 * 60 + 30) * 60 * 1000).toISOString().slice(0, 10);
+		const day = istDay(at);
 		const id = this.ids.get(plan.n) as string;
 		switch (step) {
 			case 'create':

@@ -13,6 +13,7 @@ import {
 	type CommissionRepository,
 	type CommissionRunPlan,
 	type TransactionContext,
+	daysBetween,
 } from '@saha-textile/core-domain';
 
 import { COMMISSION_REPOSITORY } from '../infra/tokens';
@@ -31,10 +32,6 @@ export interface CommissionClearing {
 }
 
 const changed = () => new ConflictException(accountsRefusal('payroll_commission_changed'));
-
-/** Whole days from one `YYYY-MM-DD` day to a later one. */
-const daysBetween = (from: string, to: string): number =>
-	Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 
 /**
  * Sales commission in a payroll run (Salesman and commission brief, d3; decisions S6, S7, S8, R3-5). Prepare reads each

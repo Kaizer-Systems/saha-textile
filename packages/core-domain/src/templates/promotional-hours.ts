@@ -1,5 +1,7 @@
 import type { PromotionalSmsHoursRule, SmsPlace, SmsSendingWindow } from '@saha-textile/contracts';
 
+import { addDays } from '../days/days';
+
 import { PROMOTIONAL_SMS_HOURS_BY_COUNTRY, startingHours } from './promotional-hours-by-country';
 
 /**
@@ -71,7 +73,6 @@ export const PROMOTIONAL_SMS_HOURS: readonly PromotionalSmsHoursRule[] = [
 export const PROMOTIONAL_WINDOW_SEARCH_DAYS = 14;
 /** Days looked at from the first day of an entry that starts after the search days. */
 const LATER_ENTRY_DAYS = 7;
-const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
 
 /** What a moment reads on one zone's clock. */
@@ -153,8 +154,7 @@ function makeFormat(zone: string): Intl.DateTimeFormat | null {
 }
 
 /** A date some days on (or back). */
-export const addSmsDays = (date: string, days: number): string =>
-	new Date(Date.parse(`${date}T00:00:00.000Z`) + days * DAY_MS).toISOString().slice(0, 10);
+export const addSmsDays = addDays;
 
 /** The ISO weekday of a date, Monday = 1. */
 export const smsWeekdayOf = (date: string): number => ((new Date(`${date}T00:00:00.000Z`).getUTCDay() + 6) % 7) + 1;

@@ -6,13 +6,10 @@ import {
 	type OpeningStockRepository,
 	openingStockInBooks,
 	EVERY_PLACE,
+	dayBefore,
 } from '@saha-textile/core-domain';
 
 import { COMPANY_REPOSITORY, GENERAL_LEDGER_REPOSITORY, OPENING_STOCK_REPOSITORY } from '../infra/tokens';
-
-/** The day before a `YYYY-MM-DD` day. */
-const dayBefore = (day: string): string =>
-	new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 
 /**
  * Audit F-05: opening stock is loaded on its own screen (pieces and cost layers) and its value is keyed into the books

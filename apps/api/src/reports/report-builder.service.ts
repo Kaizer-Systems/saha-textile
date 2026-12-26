@@ -26,10 +26,13 @@ import {
 	firstMomentAfter,
 	firstMomentOf,
 	INSIGHT_REPORT_DATASETS,
+	istDay,
+	monthEnd,
 	REPORT_DATASETS,
 	resolveRole,
 	runReport,
 	specProblems,
+	todayInIndia,
 	type InsightReportDataset,
 	type AdminUserRepository,
 	type AdminUserRoleAssignmentRepository,
@@ -102,9 +105,8 @@ export function saleTimeline(entries: readonly AuditLogEntry[]): (e: AuditLogEnt
 
 /** AU2: the starting audit reports as saved reports, for this month (a moving period), never edited or deleted. */
 export function auditTemplates(now: Date): ReportDefinition[] {
-	const ist = new Date(now.getTime() + 5.5 * 3_600_000);
-	const month = ist.toISOString().slice(0, 7);
-	const last = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth() + 1, 0)).getUTCDate();
+	const today = istDay(now);
+	const month = today.slice(0, 7);
 	return AUDIT_REPORT_TEMPLATES.map((t) => ({
 		id: `${BUILT_IN_PREFIX}${t.code.slice(3).toLowerCase()}`,
 		name: `${t.code} · ${t.name}`,
@@ -130,7 +132,7 @@ export function auditTemplates(now: Date): ReportDefinition[] {
 		},
 		periodPreset: 'this_month',
 		from: `${month}-01`,
-		to: `${month}-${String(last).padStart(2, '0')}`,
+		to: monthEnd(month),
 		openTo: 'all',
 		roleIds: [],
 		createdBy: null,
@@ -465,7 +467,7 @@ export class ReportBuilderService {
 			? await this.insightRows(dataset as InsightReportDataset, run.from, run.to, principal)
 			: await this.rows(dataset, run.from, run.to, await this.visible(principal));
 		// Brief 26 N9: "in the last N days", this month and last month count from India's today.
-		const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+		const today = todayInIndia();
 		// Owner lock (12 Dec 2026): quarter and financial-year groups follow the company's books year (Settings › Company).
 		const yearStartMonth = yearStartMonthOf(await this.company.getProfile());
 		return runReport(

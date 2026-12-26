@@ -1,6 +1,7 @@
 import type { BusinessKind, DeedTerm, InterestBasis, ProfitChoice, ProfitChoiceOption } from '@saha-textile/contracts';
 
 import { partnerRemunerationLimitINR, type PartnerPayRules } from '../company/company-rules';
+import { dayAfter } from '../days/days';
 
 /**
  * Where the year's profit goes at year close (brief 25 YC1–YC3, approved 2026-11-25). Pure: the choices each kind of
@@ -84,12 +85,9 @@ export function deedOn(book: DeedBook, day: string): DeedRules | null {
 	return book.deedFrom === null || day >= book.deedFrom ? book : null;
 }
 
-const nextDay = (day: string): string =>
-	new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-
 function daysOf(from: string, to: string): string[] {
 	const days: string[] = [];
-	for (let day = from; day <= to; day = nextDay(day)) days.push(day);
+	for (let day = from; day <= to; day = dayAfter(day)) days.push(day);
 	return days;
 }
 

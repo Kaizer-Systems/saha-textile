@@ -22,10 +22,10 @@ import {
 	amountProblem,
 	designLabel,
 	hundredsAround,
-	indianDay,
 	roundMoney,
 	shopOccasions,
 	soldCardExpiry,
+	istDay,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
@@ -159,7 +159,7 @@ export class GiftCardCatalogueService {
 	 * season first, each with its live designs that have their art.
 	 */
 	async shopPage(locale: string, now = new Date()): Promise<ShopGiftCardPage> {
-		const today = indianDay(now);
+		const today = istDay(now);
 		const [settings, occasions, designs] = await Promise.all([
 			this.settings(),
 			this.store.listOccasions(),

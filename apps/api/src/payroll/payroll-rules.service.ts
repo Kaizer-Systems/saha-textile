@@ -22,6 +22,9 @@ import {
 	rulesInUseCode,
 	SALES_COMMISSION_COUNTS_2026,
 	stateRulesOf,
+	monthEnd,
+	istDay,
+	monthPlus,
 	type AuditLogRepository,
 	type CalendarDayRepository,
 	type EmployeeRepository,
@@ -51,10 +54,6 @@ import {
 import { accountsRefusal } from '../ledger/accounts-refusal';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
-const monthEnd = (month: string) => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-};
 
 /** The built-in 2026-27 income-tax rules as a version holds them (TX2). */
 export const BUILT_IN_INCOME_TAX: NonNullable<PayrollRulesVersion['incomeTax']> = {
@@ -230,14 +229,12 @@ export class PayrollRulesService {
 	private async stillUsed(write: PayrollRulesWrite, now: Date): Promise<void> {
 		if (!this.employees || !this.locations) return;
 		const before = (await this.list()).filter((v) => v.from < write.from).at(-1) ?? BUILT_IN_PAYROLL_RULES;
-		const today = new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+		const today = istDay(now);
 		const [people, places] = await Promise.all([this.employees.list(), this.locations.list()]);
 		const stateOf = new Map(places.map((l) => [l.id, l.stateCode]));
 		const month = today.slice(0, 7);
-		const next = new Date(`${month}-01T00:00:00Z`);
-		next.setUTCMonth(next.getUTCMonth() + 1);
 		const days = this.calendar
-			? [...(await this.calendar.month(month)), ...(await this.calendar.month(next.toISOString().slice(0, 7)))]
+			? [...(await this.calendar.month(month)), ...(await this.calendar.month(monthPlus(month, 1)))]
 			: [];
 		const uses = rulesInUse(before.states, write.states, {
 			people: people

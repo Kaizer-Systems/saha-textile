@@ -28,9 +28,7 @@ import {
 	commissionVersionOn,
 	commissionWeekdayOf,
 	evaluateCommission,
-	lastDayOf,
 	lineDiscountPercent,
-	nextMonth,
 	payrollMonthOf,
 	planCommissionTakeBack,
 	premadeCommissionRuleSetId,
@@ -252,9 +250,6 @@ describe('commission pay dates (S6) and payroll months', () => {
 		expect(commissionPayDate('2026-03-28', { after: 'saleMonth' }, 7)).toBe('2026-04-04');
 		expect(commissionPayDate('2026-05-02', { after: 'days', days: 90 }, 7)).toBe('2026-07-31');
 		expect(commissionPayDate('2026-05-02', { after: 'days', days: null }, 10)).toBe('2026-05-12');
-		expect(nextMonth('2026-12')).toBe('2027-01');
-		expect(nextMonth('2026-05')).toBe('2026-06');
-		expect(lastDayOf('2026-02')).toBe('2026-02-28');
 		expect(payrollMonthOf('2026-05-09', new Set(['2026-05', '2026-06']))).toBe('2026-07');
 		expect(payrollMonthOf('2026-05-09', new Set())).toBe('2026-05');
 		expect(sharePaise(100, [1, 1, 1])).toEqual([34, 33, 33]);

@@ -33,6 +33,9 @@ import {
 	statePt,
 	stateRulesFor,
 	taxForYear,
+	monthEnd,
+	dayAfter,
+	daysInMonth,
 	type AuditLogRepository,
 	type CompanyRepository,
 	type EmployeeRepository,
@@ -59,8 +62,6 @@ import { switchedOffSchemes } from './switched-off';
 import { NotPlaceBound } from '../locations/place.decorator';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
-const monthEnd = (month: string) =>
-	`${month}-${String(new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()).padStart(2, '0')}`;
 
 /** A year's tax as a payslip keeps it: what it came to, and what it was worked from. */
 export function taxKept(year: TaxYear, rules: IncomeTaxRules): NonNullable<PayrollRow['tax']> {
@@ -267,10 +268,8 @@ export class PayslipEditsService {
 		const run = await this.runs.get(month);
 		if (!run) throw new NotFoundException(accountsRefusal('payroll_run_not_found'));
 		if (run.status === 'draft') throw refuse('payroll_run_not_published');
-		const next = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1))
-			.toISOString()
-			.slice(0, 10);
-		const days = Number(monthEnd(month).slice(8));
+		const next = dayAfter(monthEnd(month));
+		const days = daysInMonth(month);
 		const out: { employeeId: string; ok: boolean; problem: string | null }[] = [];
 		for (const id of employeeIds) {
 			const row = run.rows.find((r) => r.employeeId === id);

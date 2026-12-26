@@ -1,3 +1,4 @@
+import { addDays, dayAfter, dayBefore, daysBetween, monthEnd, monthPlus } from '../days/days';
 /**
  * Leave types and their rules (brief 26 LV1, LV2, OB1, OB2; approved 2026-11-26). Pure. Each State's set in a dated
  * payroll-rules version holds its leave types; each type holds ordered rules, the first whose condition matches the
@@ -60,41 +61,23 @@ export function ruleFor(type: LeaveType, person: { designation?: string; departm
 	);
 }
 
-const iso = (y: number, m: number, d: number) => new Date(Date.UTC(y, m - 1, d)).toISOString().slice(0, 10);
-const daysBetween = (from: string, to: string) =>
-	Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
+/** The days from one to another, both counted. */
+const daysThrough = (from: string, to: string) => daysBetween(from, to) + 1;
 
 /** The type's year that holds a day: its first and last days. */
 export function leaveYearOn(year: LeaveYear, day: string, joinedOn: string): { start: string; end: string } {
 	const [y, m] = day.split('-').map(Number) as [number, number];
 	if ('fromJoining' in year) {
-		const [, jm, jd] = joinedOn.split('-').map(Number) as [number, number, number];
-		const thisYear = iso(y, jm, jd);
-		const start = thisYear <= day ? thisYear : iso(y - 1, jm, jd);
-		const sy = Number(start.slice(0, 4));
-		return { start, end: iso(sy + 1, jm, jd - 1) };
+		// Joined on 29 February: the year starts on 1 March where there is no 29th.
+		const from = (of: number) => addDays(`${of}-${joinedOn.slice(5, 7)}-01`, Number(joinedOn.slice(8, 10)) - 1);
+		const first = from(y) <= day ? y : y - 1;
+		return { start: from(first), end: dayBefore(from(first + 1)) };
 	}
 	const startYear = m >= year.startMonth ? y : y - 1;
-	const start = iso(startYear, year.startMonth, 1);
-	const end = iso(startYear, year.startMonth + year.months, 0);
+	let first = `${startYear}-${String(year.startMonth).padStart(2, '0')}`;
 	// A year shorter than twelve months may end before the day; step on to the one holding it.
-	return end < day ? stepOn(year, start, day) : { start, end };
-}
-
-/** A year of fewer than twelve months: the run of such years from `start` that holds `day`. */
-function stepOn(
-	year: { startMonth: number; months: number },
-	start: string,
-	day: string,
-): { start: string; end: string } {
-	let [sy, sm] = start.split('-').map(Number) as [number, number];
-	for (;;) {
-		const end = iso(sy, sm + year.months, 0);
-		if (end >= day) return { start: iso(sy, sm, 1), end };
-		const next = new Date(Date.UTC(sy, sm - 1 + year.months, 1));
-		sy = next.getUTCFullYear();
-		sm = next.getUTCMonth() + 1;
-	}
+	while (monthEnd(monthPlus(first, year.months - 1)) < day) first = monthPlus(first, year.months);
+	return { start: `${first}-01`, end: monthEnd(monthPlus(first, year.months - 1)) };
 }
 
 export function roundLeave(days: number, rounding: LeaveRule['rounding']): number {
@@ -115,19 +98,19 @@ export function creditSoFar(rule: LeaveRule, input: { joinedOn: string; asOf: st
 	const year = leaveYearOn(rule.year, input.asOf, input.joinedOn);
 	const from = input.joinedOn > year.start ? input.joinedOn : year.start;
 	if (from > input.asOf) return 0;
-	const elapsed = daysBetween(from, input.asOf);
+	const elapsed = daysThrough(from, input.asOf);
 	const worked = input.daysWorked ?? workedByCalendar(elapsed);
 	if (rule.waitDays && worked < rule.waitDays) return 0;
 	const c = rule.credit;
 	let days = 0;
 	if (c.kind === 'year_start') {
 		const joinedIn = input.joinedOn > year.start;
-		const yearDays = daysBetween(year.start, year.end);
+		const yearDays = daysThrough(year.start, year.end);
 		const share =
 			!joinedIn || rule.joiners === 'none'
 				? 1
 				: rule.joiners === 'days_left'
-					? daysBetween(input.joinedOn, year.end) / yearDays
+					? daysThrough(input.joinedOn, year.end) / yearDays
 					: monthsFrom(input.joinedOn, year.end) / monthsFrom(year.start, year.end);
 		days = c.days * share;
 	} else if (c.kind === 'monthly') {
@@ -164,8 +147,6 @@ export interface OpeningLeave {
 	taken: number;
 }
 
-const dayAfter = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-
 /**
  * The attendance a person's days worked are counted from: the first day it holds for them, and the days worked
  * between two days (both counted; a day present is one, a half day half).
@@ -195,7 +176,7 @@ function daysWorkedTo(
 	const afterOpening = opening && opening.asOf >= from ? dayAfter(opening.asOf) : from;
 	const counted = [from, afterOpening, attendance.since].sort().at(-1) as string;
 	if (counted > upTo) return undefined;
-	const before = counted > from ? workedByCalendar(daysBetween(from, counted) - 1) : 0;
+	const before = counted > from ? workedByCalendar(daysThrough(from, counted) - 1) : 0;
 	return before + attendance.between(counted, upTo);
 }
 

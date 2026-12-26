@@ -13,6 +13,7 @@ import type {
 import { istDay } from '../purchasing/fiscal-year';
 import { rolesOf } from './roles';
 import { GST_LINE_ROLES, INPUT_TAX_HEAD_ROLES, voucherSourceRule } from './voucher-sources';
+import { dayBefore, monthPlus } from '../days/days';
 
 /**
  * Voucher rules (accounts brief Q, T; owner-approved 2026-11-23). Pure: the API refuses a post with them and the
@@ -138,11 +139,6 @@ export function monthTakes(
 	return state === 'open' || (state === 'closed_for_staff' && mayPostWhenClosed);
 }
 
-const monthAfter = (month: string): string => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
-};
-
 /** Where a document's voucher goes when its own month can't take all of it (`lateDocumentPlan`). */
 export interface LateDocumentPlan {
 	/** The day the voucher is dated: the document's true day, or the first open day when its month is shut. */
@@ -197,10 +193,10 @@ export function lateDocumentPlan(input: {
 		});
 		const rest = lines.filter((line) => !heads.includes(line));
 		if (heads.length && !filedIn(month, rest))
-			for (let m = monthAfter(month); m <= lastMonth; m = monthAfter(m))
+			for (let m = monthPlus(month, 1); m <= lastMonth; m = monthPlus(m, 1))
 				if (!filedIn(m, heads) && takes(m)) return { postOn: day, moved: false, claimMonth: m };
 	}
-	for (let m = monthAfter(month); m <= lastMonth; m = monthAfter(m))
+	for (let m = monthPlus(month, 1); m <= lastMonth; m = monthPlus(m, 1))
 		if (takes(m) && !filedIn(m)) return { postOn: `${m}-01`, moved: true, claimMonth: null };
 	return null;
 }
@@ -280,8 +276,7 @@ export interface VoucherCheckContext {
 }
 
 /** The day before the books start, on which the earlier books closed: "2025-04-01" → "2025-03-31". */
-export const booksEve = (booksStartOn: string): string =>
-	new Date(Date.parse(`${booksStartOn}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+export const booksEve = (booksStartOn: string): string => dayBefore(booksStartOn);
 
 /**
  * V-18 (side point): whether a voucher's lines cancel out on every ledger at every location (cash debited and credited

@@ -1,5 +1,7 @@
 import type { TaxRuleEntry } from '@saha-textile/contracts';
 
+import { monthPlus } from '../days/days';
+
 import { financialYear } from './gst-calendar';
 
 /**
@@ -25,11 +27,7 @@ export function fyMonths(year: string, law: readonly TaxRuleEntry[]): string[] {
 	const start = Number(year.slice(0, 4));
 	for (let m = 1; m <= 12; m += 1) {
 		const span = financialYear(`${start}-${String(m).padStart(2, '0')}`, law);
-		if (span?.label === year)
-			return Array.from({ length: 12 }, (_, i) => {
-				const [y, mm] = span.firstMonth.split('-').map(Number) as [number, number];
-				return new Date(Date.UTC(y, mm - 1 + i, 1)).toISOString().slice(0, 7);
-			});
+		if (span?.label === year) return Array.from({ length: 12 }, (_, i) => monthPlus(span.firstMonth, i));
 	}
 	return [];
 }

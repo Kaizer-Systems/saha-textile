@@ -54,6 +54,7 @@ import { GIFT_CARD_LEDGERS } from '../gift-cards/gift-card-rules';
 import { TRANSFER_LEDGERS } from '../locations/transfer-rules';
 import { MONEY_ON_ITS_WAY_GROUP } from '../payments/payment-methods';
 import { GOV_CORRECTION_CHART_LEDGERS, PRIOR_PERIOD_GROUP } from '../gov-corrections/gov-correction-rules';
+import { dayBefore } from '../days/days';
 
 /** The five kinds in Settings › Company, with each one's own chart template code. */
 export const KIND_CHART_CODES: Record<BusinessKind, string> = {
@@ -192,7 +193,6 @@ const RCM_ENTRIES: TaxRuleEntry[] = [
 
 /** The day the shop-rent entry stopped falling on a buyer under composition (Notification 07/2025-CT(Rate)). */
 const RENT_NOT_ON_COMPOSITION = '2025-01-16';
-const dayBefore = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 
 /**
  * RS-RCM v2 (audit A-03): the same services, rates and dates, each saying whose supplies it is for and which registered

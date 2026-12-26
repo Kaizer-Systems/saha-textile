@@ -22,29 +22,31 @@ import {
 import {
 	addPicked,
 	financialYearOfDay,
-	type AuditLogRepository,
-	type BillParcelsRepository,
 	billNet,
 	billParcelTotals,
-	type CompanyRepository,
-	type CreditNoteRepository,
-	type DebitNoteRepository,
-	type ExpenseBillRepository,
-	type GeneralLedgerRepository,
 	giveReason,
 	invoiceShipping,
 	matchUpload,
 	monthRange,
 	noteDelivery,
-	type ParcelFact,
 	repeatedRows,
-	type RepeatedRow,
 	rolesOf,
 	sameCourier,
+	EVERY_PLACE,
+	monthEnd,
+	monthPlus,
+	type AuditLogRepository,
+	type BillParcelsRepository,
+	type CompanyRepository,
+	type CreditNoteRepository,
+	type DebitNoteRepository,
+	type ExpenseBillRepository,
+	type GeneralLedgerRepository,
+	type ParcelFact,
+	type RepeatedRow,
 	type ShipmentRepository,
 	type SupplierRepository,
 	type TaxInvoiceRepository,
-	EVERY_PLACE,
 } from '@saha-textile/core-domain';
 
 import { accountsRefusal } from '../ledger/accounts-refusal';
@@ -331,10 +333,7 @@ export class DeliveryBillsService {
 	async candidates(id: string): Promise<BillParcelCandidate[]> {
 		const bill = await this.linkable(id);
 		const month = bill.billDate.slice(0, 7);
-		const before = monthRange(month).from;
-		const previous = new Date(`${before}T00:00:00Z`);
-		previous.setUTCMonth(previous.getUTCMonth() - 1);
-		const sent = await this.shipments.listShippedBetween(previous.toISOString().slice(0, 10), monthRange(month).to);
+		const sent = await this.shipments.listShippedBetween(`${monthPlus(month, -1)}-01`, monthEnd(month));
 		const covered = new Set(
 			(await this.standingLinks(sent.map((parcel) => parcel.id))).flatMap(({ link }) =>
 				link.rows.map((row) => row.shipmentId),

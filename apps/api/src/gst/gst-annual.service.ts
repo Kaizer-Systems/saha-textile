@@ -15,6 +15,7 @@ import {
 	type GstReturnDraftRepository,
 	type GstReturnRepository,
 	type SelfInvoiceRepository,
+	monthEnd,
 } from '@saha-textile/core-domain';
 
 import {
@@ -31,10 +32,6 @@ import { GstReturnsService } from './gst-returns.service';
 import { Gstr3bInputs } from './gstr3b-inputs';
 
 const paise = (inr: number) => Math.round(inr * 100);
-const monthEnd = (month: string) => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-};
 const heads = (t: { igst: number; cgst: number; sgst: number }) => t.igst + t.cgst + t.sgst;
 
 /** How many years gone by the screens offer. */

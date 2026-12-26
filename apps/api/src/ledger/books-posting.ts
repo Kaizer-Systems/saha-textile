@@ -32,7 +32,6 @@ import {
 	firstOpenGstMonth,
 	istDay,
 	lapsedCreditKey,
-	lastDayOfMonth,
 	owedAgainKey,
 	purchaseEntryPosting,
 	purchaseReturnPosting,
@@ -64,6 +63,7 @@ import {
 	type SiteSettingsRepository,
 	type TaxInvoiceRepository,
 	type TransactionContext,
+	monthEnd,
 } from '@saha-textile/core-domain';
 
 import {
@@ -271,7 +271,7 @@ export class BooksPostingService {
 			await this.ledger.closedForInputTax(registration),
 		);
 		if (!month || month === toDay.slice(0, 7)) return toDay;
-		return month === fromDay.slice(0, 7) ? fromDay : lastDayOfMonth(month);
+		return month === fromDay.slice(0, 7) ? fromDay : monthEnd(month);
 	}
 
 	/** Whether documents post to the books now (they do once the books are set up, Settings › Company). */

@@ -2,6 +2,8 @@ import { existsSync } from 'node:fs';
 import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 
+import { todayInIndia } from '@saha-textile/core-domain';
+
 import { COLLECTION_NAMES } from '../../src/collection-names';
 import * as modelExports from '../../src/models/index';
 import { UsageGraph, type Layer, type SourceInput } from './api-usage';
@@ -183,7 +185,7 @@ export function buildCatalogue(options: BuildOptions) {
 	const fieldCount = catalogueModels.reduce((total, entry) => total + entry.fields.length, 0);
 	return {
 		schemaVersion: 2,
-		generatedAt: options.today ?? new Date().toISOString().slice(0, 10),
+		generatedAt: options.today ?? todayInIndia(),
 		status: 'generated-from-models',
 		sourcePolicy: options.samples
 			? 'Mongoose source metadata and the API source; sample documents from the API sandbox’s demo data only, secrets hidden.'

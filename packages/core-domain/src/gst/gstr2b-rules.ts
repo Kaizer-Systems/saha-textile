@@ -2,9 +2,10 @@ import type { GstReturnCredit, TaxRuleEntry } from '@saha-textile/contracts';
 
 import { normalizeBillNumber } from '../purchasing/purchase-rules';
 import { entryInForce } from '../templates/rule-lookup';
-import { anyHead, nextMonth, settleDocument, type Rule37Bill, type Rule37Reversal } from './credit-moves';
+import { anyHead, settleDocument, type Rule37Bill, type Rule37Reversal } from './credit-moves';
 import { financialYear } from './gst-calendar';
 import { billsForNote, noteCandidates, onlyBillOf, type NoteTie } from './supplier-note-ties';
+import { monthPlus } from '../days/days';
 
 /**
  * GSTR-2B against our purchases (accounts brief G5). Pure: the 2B file downloaded from the GST portal is read into
@@ -966,7 +967,7 @@ export function match2b(input: Match2bInput): Match2b {
 	const docs = new Map(input.imports.map((one) => [one.month, one]));
 	const empty = (month: string): Gstr2bMonth => ({ month, lines: [], decisions: {} });
 	const first = [...docs.keys(), ...returnOf.keys(), input.month].sort()[0] as string;
-	for (let month = first; month < input.month; month = nextMonth(month)) {
+	for (let month = first; month < input.month; month = monthPlus(month, 1)) {
 		const rows = matched(docs.get(month) ?? empty(month));
 		const itsReturn = returnOf.get(month);
 		if (!itsReturn) settle(month, claimsOf(rows).byBill);

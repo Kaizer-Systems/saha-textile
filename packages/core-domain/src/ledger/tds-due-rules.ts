@@ -1,6 +1,7 @@
 import type { TaxRuleEntry } from '@saha-textile/contracts';
 
 import { dueDayOf } from '../templates/due-day';
+import { daysInMonth, monthPlus } from '../days/days';
 
 /**
  * Owner lock (12 Dec 2026): no law value in code. When a month's TDS is paid by challan, when a quarter's TDS return
@@ -13,15 +14,6 @@ export const TDS_DUE_RULE_SET = 'RS-TDS-DUE';
 export type TdsDueKind = 'TDS-PAYMENT' | 'TDS-RETURN' | 'TAN-APPLY';
 
 type DueRule = TaxRuleEntry & { due: NonNullable<TaxRuleEntry['due']> };
-
-const addMonths = (month: string, n: number) => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
-};
-const lastDay = (month: string) => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 0)).getUTCDate();
-};
 
 /** The rule for a period among some rules: a one-off extension for it first, else the standing one in force. */
 function ruleFor(rules: readonly DueRule[], period: string): DueRule | undefined {
@@ -99,8 +91,8 @@ export function tdsReturnPeriod(entries: readonly TaxRuleEntry[], month: string)
 	const end = ends.find((c) => c >= calendarMonth) ?? ends[0];
 	if (end === undefined) return null;
 	const before = ends[(ends.indexOf(end) - 1 + ends.length) % ends.length] as number;
-	const to = addMonths(month, end - calendarMonth + (end < calendarMonth ? 12 : 0));
-	return { from: addMonths(to, 1 - ((end - before + 12) % 12 || 12)), to };
+	const to = monthPlus(month, end - calendarMonth + (end < calendarMonth ? 12 : 0));
+	return { from: monthPlus(to, 1 - ((end - before + 12) % 12 || 12)), to };
 }
 
 /**
@@ -110,7 +102,7 @@ export function tdsReturnPeriod(entries: readonly TaxRuleEntry[], month: string)
 export function tdsReturnPeriodDays(entries: readonly TaxRuleEntry[], day: string): [string, string] | null {
 	const period = tdsReturnPeriod(entries, day.slice(0, 7));
 	if (!period) return null;
-	return [`${period.from}-01`, `${period.to}-${String(lastDay(period.to)).padStart(2, '0')}`];
+	return [`${period.from}-01`, `${period.to}-${String(daysInMonth(period.to)).padStart(2, '0')}`];
 }
 
 /**

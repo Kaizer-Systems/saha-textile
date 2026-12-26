@@ -91,6 +91,9 @@ import {
 	SWITCHED_SCHEMES,
 	settleCommissionRun,
 	wagesWithCommission,
+	istDay,
+	monthEnd,
+	daysInMonth,
 	type AttendanceRepository,
 	type BroughtInMonth,
 	type CommissionRunPlan,
@@ -109,7 +112,6 @@ import {
 	type TaxYearInput,
 	type TransactionContext,
 	type TransactionManagerPort,
-	istDay,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -149,11 +151,6 @@ const advanceOver = (name: string, askedPaise: number, duePaise: number) =>
 const prepareAgain = (names: readonly string[]) =>
 	new ConflictException(accountsRefusal('payroll_prepare_again', { names: names.join(', ') }));
 const paise = (inr: number) => Math.round(inr * 100);
-const daysIn = (month: string) => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 0)).getUTCDate();
-};
-const monthEnd = (month: string) => `${month}-${String(daysIn(month)).padStart(2, '0')}`;
 /**
  * The approved run that would take more of a person's advance than `duePaise` (what a payroll may take of it) when it
  * is posted, with what it takes: what is due is not lowered below that until the run is posted.
@@ -634,7 +631,7 @@ export class PayrollService {
 		if (saved) return saved;
 		return {
 			month,
-			daysInMonth: daysIn(month),
+			daysInMonth: daysInMonth(month),
 			rows: await this.expectedRows(month),
 			lockedAt: null,
 			lockedBy: null,
@@ -677,7 +674,7 @@ export class PayrollService {
 		if (write.lock && !before?.lockedAt) throw refuse('attendance_lock_on_days');
 		if (before && before.version !== write.version)
 			throw new ConflictException(accountsRefusal('attendance_changed'));
-		const days = daysIn(month);
+		const days = daysInMonth(month);
 		if (write.rows.some((r) => r.paidDays > days)) throw refuse('attendance_days_over');
 		// F-20: no one is paid for days they were not employed (joining to leaving), nor for an extra day outside them.
 		const people = new Map((await this.employees.list()).map((e) => [e.id, e]));
@@ -741,7 +738,7 @@ export class PayrollService {
 			conveyance: paise(e.structure.conveyance),
 			other: paise(e.structure.other),
 		};
-		const days = daysIn(month);
+		const days = daysInMonth(month);
 		// Worked both ways as the run would deduct: a switched-off PF or ESI isn't taken (owner, 2 Dec 2026).
 		const off = await this.switchedOff();
 		const p = monthPay({

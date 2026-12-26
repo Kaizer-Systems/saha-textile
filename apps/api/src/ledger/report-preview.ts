@@ -18,6 +18,7 @@ import {
 	reportRows,
 	type CompanyRepository,
 	type ReportColumn,
+	dayBefore,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
@@ -30,10 +31,6 @@ import { API_TAGS } from '../openapi-tags';
 import { accountsRefusal } from './accounts-refusal';
 import { LedgerService } from './ledger.service';
 import { NotPlaceBound } from '../locations/place.decorator';
-
-/** The day before another (both YYYY-MM-DD). */
-const dayBefore = (day: string): string =>
-	new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 
 /**
  * Report templates' "Preview with this company" (accounts templates plan AT6): the draft, or else the newest version,

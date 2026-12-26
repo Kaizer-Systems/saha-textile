@@ -136,15 +136,24 @@ export function monthEnd(dayOrMonth: string): string {
 	return addDays(`${monthPlus(dayOrMonth, 1)}-01`, -1);
 }
 
+/** How many days a month has, given the month or any day in it. */
+export function daysInMonth(dayOrMonth: string): number {
+	return Number(monthEnd(dayOrMonth).slice(8, 10));
+}
+
+/** A day of a month by its number, the month's last day when it is shorter: the 31st of April is the 30th. */
+export function dayOfMonth(month: string, day: number): string {
+	const last = monthEnd(month);
+	const wanted = `${month.slice(0, 7)}-${two(day)}`;
+	return wanted < last ? wanted : last;
+}
+
 /**
  * The same day some months later, or earlier. A day the month doesn't have is its last day: 31 January and a month is
  * 28 February, or 29 in a leap year; 29 February and twelve months is 28 February.
  */
 export function addMonths(day: string, months: number): string {
-	const month = monthPlus(day, months);
-	const same = `${month}-${day.slice(8, 10)}`;
-	const last = monthEnd(month);
-	return same < last ? same : last;
+	return dayOfMonth(monthPlus(day, months), Number(day.slice(8, 10)));
 }
 
 /**

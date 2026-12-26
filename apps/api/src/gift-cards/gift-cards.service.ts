@@ -49,17 +49,14 @@ import {
 	giftCardUndoneOnCancel,
 	cardExpiresOn,
 	cardStatus,
-	daysApart,
 	drawLots,
 	drawOrder,
 	drawsToReturn,
 	giftCardPayment,
-	indianDay,
 	istDay,
 	lotsWithReturned,
 	normalizeCode,
 	paymentDraws,
-	plusDays,
 	promoBackShares,
 	refundBacks,
 	refundPreviewLots,
@@ -82,6 +79,8 @@ import {
 	type OrderPaymentRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
+	addDays,
+	daysBetween,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
@@ -314,7 +313,7 @@ export class GiftCardsService {
 		now: Date,
 	): Promise<{ card: GiftCard; ours: boolean }> {
 		const at = now.toISOString();
-		const soldOn = indianDay(now);
+		const soldOn = istDay(now);
 		const expiresOn = soldCardExpiry(soldOn, months);
 		const code = this.codes.newCode();
 		const id = `gc_${randomUUID()}`;
@@ -538,7 +537,7 @@ export class GiftCardsService {
 		if (!sent) return false;
 		// The email takes time: only the moment it went is written, so a claim, a spend or a stop made meanwhile stays.
 		if (!card.sentAt) await this.cards.markCardSent(card.id, now.toISOString());
-		await this.refresh(card.id, indianDay(now));
+		await this.refresh(card.id, istDay(now));
 		if (!card.sentAt && card.orderId) await this.closeOrder(card.orderId, now);
 		return true;
 	}
@@ -564,7 +563,7 @@ export class GiftCardsService {
 				HttpStatus.TOO_MANY_REQUESTS,
 			);
 		const card = await this.findTyped(input);
-		const today = indianDay(now);
+		const today = istDay(now);
 		const wrong = async (): Promise<never> => {
 			await this.cards.addWrongCode(customerId, now.toISOString());
 			throw new BadRequestException(codedRefusal('gift_card_code_wrong', 'That code does not work', 'code'));
@@ -652,7 +651,7 @@ export class GiftCardsService {
 		const found = link ? await this.findTyped({ link }) : null;
 		if (!found || found.refundedAt)
 			throw new NotFoundException(codedRefusal('gift_card_not_found', 'No such card', 'link'));
-		const today = indianDay(now);
+		const today = istDay(now);
 		const card = await this.refresh(found.id, today);
 		const design = card.designId
 			? (await this.catalogue.listDesigns()).find((d) => d.id === card.designId)
@@ -694,7 +693,7 @@ export class GiftCardsService {
 		convert: (amountINR: number) => number,
 		now = new Date(),
 	): Promise<GiftCardPlan> {
-		const today = indianDay(now);
+		const today = istDay(now);
 		const lots = lotsWithReturned(await this.usableLots(customerId), input.waiting);
 		const balanceINR = spendableINR(lots, today);
 		if (balanceINR <= 0) return { view: null, draws: [], promoPaise: 0 };
@@ -736,7 +735,7 @@ export class GiftCardsService {
 	): Promise<{ payment: OrderPayment | null; discounts: GiftCardDraw[] }> {
 		const customerId = order.buyer?.customerId ?? order.userId;
 		if (!customerId || !draws.length) return { payment: null, discounts: [] };
-		const today = indianDay(now);
+		const today = istDay(now);
 		const at = now.toISOString();
 		let balance = paise(await this.balanceOf(customerId, today, context));
 		for (const draw of draws) {
@@ -837,7 +836,7 @@ export class GiftCardsService {
 		// B10-PROMO: promotional money a cancel already gave back as a new lot is not given to its old lot as well.
 		const draws = drawsToReturn(order, spent);
 		if (!draws.length) return;
-		const today = indianDay(now);
+		const today = istDay(now);
 		const at = now.toISOString();
 		for (const payment of spent) {
 			await this.payments.save({ ...payment, state: 'void' }, context);
@@ -930,7 +929,7 @@ export class GiftCardsService {
 		context: TransactionContext,
 		now: Date,
 	): Promise<OrderPayment[]> {
-		const today = indianDay(now);
+		const today = istDay(now);
 		const at = now.toISOString();
 		const changed = payments.map((payment) => ({
 			...payment,
@@ -1022,7 +1021,7 @@ export class GiftCardsService {
 		context: TransactionContext,
 		now: Date,
 	): Promise<{ lots: GiftCardRefundLot[]; payment: OrderPayment }> {
-		const today = indianDay(now);
+		const today = istDay(now);
 		const at = now.toISOString();
 		const draws = (payment.giftCardDraws ?? []).map((draw) => ({ ...draw }));
 		const lots: GiftCardRefundLot[] = [];
@@ -1117,7 +1116,7 @@ export class GiftCardsService {
 		context: TransactionContext,
 		now: Date,
 	): Promise<{ draws: GiftCardDraw[]; backs: GiftCardPromoBack[] }> {
-		const today = indianDay(now);
+		const today = istDay(now);
 		const at = now.toISOString();
 		const draws = (order.giftCardDiscounts ?? []).map((draw) => ({ ...draw }));
 		const backs: GiftCardPromoBack[] = [];
@@ -1231,7 +1230,7 @@ export class GiftCardsService {
 		context: TransactionContext,
 		now: Date,
 	): Promise<GiftCardDraw[]> {
-		const today = indianDay(now);
+		const today = istDay(now);
 		const at = now.toISOString();
 		const draws = (order.giftCardDiscounts ?? []).map((draw) => ({ ...draw }));
 		for (const back of backs) {
@@ -1275,7 +1274,7 @@ export class GiftCardsService {
 
 	/** Account › Gift cards and wallet: the balance, the next lapse, every lot with its card, the statement's cards. */
 	async mine(customerId: string, locale: string, walletINR: number, now = new Date()): Promise<ShopGiftCards> {
-		const today = indianDay(now);
+		const today = istDay(now);
 		const [lots, held, designs] = await Promise.all([
 			this.cards.lotsOfCustomer(customerId),
 			this.cards.cardsHeldBy(customerId),
@@ -1352,8 +1351,8 @@ export class GiftCardsService {
 	/* ------------------------------------------------------------------ the admin */
 
 	async list(query: AdminGiftCardListQuery, now = new Date()): Promise<AdminGiftCardList> {
-		const today = indianDay(now);
-		const soonUntil = plusDays(today, 30);
+		const today = istDay(now);
+		const soonUntil = addDays(today, 30);
 		const monthStart = `${today.slice(0, 8)}01`;
 		// "Lapsed this year" counts from the first day of the books year, which starts in the company's own month.
 		const fyStart = financialYearOfDay(today, yearStartMonthOf((await this.company?.getProfile()) ?? null)).from;
@@ -1414,7 +1413,7 @@ export class GiftCardsService {
 	}
 
 	async detail(id: string, now = new Date()): Promise<AdminGiftCardDetail> {
-		const today = indianDay(now);
+		const today = istDay(now);
 		const card = await this.card(id);
 		const [lots, entries, designs] = await Promise.all([
 			this.cards.lotsOfCard(id),
@@ -1474,7 +1473,7 @@ export class GiftCardsService {
 				throw new ConflictException(
 					codedRefusal('gift_card_already_stopped', 'This card is already stopped', 'id'),
 				);
-			const saved = await this.refresh(id, indianDay(now), context);
+			const saved = await this.refresh(id, istDay(now), context);
 			await this.entry(
 				{
 					cardId: id,
@@ -1486,7 +1485,7 @@ export class GiftCardsService {
 					amountINR: 0,
 					cardBalanceINR: saved.leftINR,
 					balanceINR: card.heldBy?.customerId
-						? await this.balanceOf(card.heldBy.customerId, indianDay(now), context)
+						? await this.balanceOf(card.heldBy.customerId, istDay(now), context)
 						: 0,
 					orderId: card.orderId,
 					orderNumber: card.orderNumber,
@@ -1543,7 +1542,7 @@ export class GiftCardsService {
 		const [lot] = await this.cards.lotsOfCard(id, context);
 		await this.cards.takeFromLot((lot as GiftCardLot).id, paise((lot as GiftCardLot).leftINR), context);
 		await this.queue?.cancel(id);
-		const saved = await this.refresh(id, indianDay(now), context);
+		const saved = await this.refresh(id, istDay(now), context);
 		const voucher = await this.books.giftCardSaleUndone(
 			{ id, last4: card.last4, amountINR: card.amountINR, orderNumber: card.orderNumber ?? '' },
 			null,
@@ -1592,7 +1591,7 @@ export class GiftCardsService {
 		actor: Actor,
 		now = new Date(),
 	): Promise<PromotionalGiftCardIssued> {
-		const today = indianDay(now);
+		const today = istDay(now);
 		if (write.expiresOn < today)
 			throw new BadRequestException(codedRefusal('gift_card_expiry_past', 'Pick a day from today', 'expiresOn'));
 		const holder = write.customerId ? await this.customers.findById(write.customerId) : null;
@@ -1706,7 +1705,7 @@ export class GiftCardsService {
 	 * and chips that passed their date are brought up to date. Every step is safe to repeat.
 	 */
 	async sweep(now = new Date()): Promise<{ issued: number; sent: number; lapsed: number; reminded: number }> {
-		const today = indianDay(now);
+		const today = istDay(now);
 		let issued = 0;
 		for (const order of (await this.orders.listGiftCardsToIssue?.(50)) ?? [])
 			issued += (await this.issueForOrder(order.id, now)).length;
@@ -1798,7 +1797,7 @@ export class GiftCardsService {
 		// A reminder is due only for a lot on an account (`reminderDue`), so it has its holder's id.
 		const holder = await this.customers.findById(lot.customerId as string);
 		if (!holder) return false;
-		const result = await this.notices.remind(card, lot, holder, { round, days: daysApart(today, lot.expiresOn) });
+		const result = await this.notices.remind(card, lot, holder, { round, days: daysBetween(today, lot.expiresOn) });
 		if (result === 'sent') await this.cards.markReminded(lot.id, round);
 		else await this.cards.holdReminder(lot.id, { days: round, on: today, reason: result });
 		return result === 'sent';

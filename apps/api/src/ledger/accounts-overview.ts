@@ -20,6 +20,9 @@ import {
 	stillWaiting,
 	GST_LAW_SET,
 	selfInvoicesDueSoon,
+	addDays,
+	dayBefore,
+	monthEnd,
 	type AccountsListsReader,
 	type BankStatementRepository,
 	type CashRepository,
@@ -52,15 +55,6 @@ import { EveryPlaceOnly } from '../locations/place.decorator';
 /** The returns a month's GST is paid with: GSTR-3B, PMT-06 under QRMP outside a quarter's end, CMP-08 under composition. */
 const PAID_WITH = ['GSTR-3B', 'PMT-06', 'CMP-08'] as const;
 
-/** The day before an India day, as YYYY-MM-DD. */
-const dayBefore = (day: string): string =>
-	new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-/** The first day of the month after a YYYY-MM month. */
-const nextMonthStart = (month: string): string => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
-};
-
 /** Months whose every part of the books is locked (T1), latest last. */
 function lockedMonths(locks: readonly PeriodLock[]): string[] {
 	const byMonth = new Map<string, PeriodLock[]>();
@@ -81,9 +75,6 @@ const WAITING: ReadonlyArray<{ kind: OverviewWaiting['kind']; tab: AccountsListT
 
 /** The open start of "every day the books have had" (a day before any books): a read that is not about a period. */
 const EVERY_DAY_FROM = '1900-01-01';
-
-const shiftDays = (day: string, days: number) =>
-	new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
 /**
  * Accounts › Overview (accounts brief Q0): cash, bank, who owes whom today, the month's GST and whether the month is
@@ -148,7 +139,7 @@ export class AccountsOverviewService {
 	): Promise<AccountsOverview> {
 		const today = istDay(now);
 		const month = query.month ?? today.slice(0, 7);
-		const monthEnd = dayBefore(nextMonthStart(month));
+		const monthsLast = monthEnd(month);
 		// The year's profit is the books year's, which starts in the company's own month (Settings › Company).
 		const yearStart = financialYearOfDay(today, yearStartMonthOf((await this.company?.getProfile()) ?? null)).from;
 		const balances = (day: string) => this.ledger.balances(day, principal);
@@ -156,7 +147,7 @@ export class AccountsOverviewService {
 			await Promise.all([
 				this.ledger.chart(),
 				balances(today),
-				balances(monthEnd < today ? monthEnd : today),
+				balances(monthsLast < today ? monthsLast : today),
 				balances(dayBefore(`${month}-01`)),
 				balances(dayBefore(yearStart)),
 				this.periods.list(),
@@ -194,8 +185,8 @@ export class AccountsOverviewService {
 		let unpaid = 0;
 		if (this.payments && this.settlements) {
 			const received = await this.payments.listGatewayReceived(
-				shiftDays(today, -UNSETTLED_LOOKBACK_DAYS),
-				shiftDays(today, -UNSETTLED_AFTER_DAYS),
+				addDays(today, -UNSETTLED_LOOKBACK_DAYS),
+				addDays(today, -UNSETTLED_AFTER_DAYS),
 			);
 			// The same rule as the list on Accounts › Settlements: paid only in part still waits (C-13).
 			unpaid = stillWaiting(received, await this.settlements.paidOutOf(received.map((p) => p.id))).length;

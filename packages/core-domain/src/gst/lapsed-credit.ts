@@ -7,6 +7,7 @@ import { billClaimEndsOn, claimPeriodOf, type ReturnScheme } from './gst-law';
 import { anyHead, eachHead } from './credit-moves';
 import { billMatchKey, type BooksBill, type CreditByReturn, type TaxHeads } from './gstr2b-rules';
 import type { GstPostingRow } from './gstr3b-rules';
+import { dayAfter } from '../days/days';
 
 /**
  * Audit 2 C-07 (s.16(4)): credit on a bill can be claimed only in a GSTR-3B filed by the day its claim ends (RS-GST's
@@ -51,12 +52,6 @@ export const LAPSED_CREDIT_LEDGER = {
 	name: 'Input tax not claimable (time-barred)',
 	groupKey: 'indirect_expenses',
 } as const;
-
-const dayAfter = (day: string): string => {
-	const at = new Date(`${day}T00:00:00Z`);
-	at.setUTCDate(at.getUTCDate() + 1);
-	return at.toISOString().slice(0, 10);
-};
 
 const later = (a: string, b: string): string => (a > b ? a : b);
 

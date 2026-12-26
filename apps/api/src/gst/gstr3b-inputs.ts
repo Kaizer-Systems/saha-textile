@@ -25,6 +25,7 @@ import {
 	isdCreditInBooks,
 	reversedInBooks,
 	unpaidLimitDay,
+	monthEnd,
 	type GeneralLedgerRepository,
 	type Gstr3bInput,
 	type ExpenseBillRepository,
@@ -103,8 +104,7 @@ export class Gstr3bInputs {
 
 	async collect(gstRegistrationId: string, month: string): Promise<Gstr3bBooks> {
 		const first = `${month}-01`;
-		const [y, m] = month.split('-').map(Number) as [number, number];
-		const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+		const last = monthEnd(month);
 		const [places, law, twoB] = await Promise.all([
 			this.places.under(gstRegistrationId),
 			gstLaw(this.templates),

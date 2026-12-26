@@ -70,6 +70,10 @@ import {
 	shiftOf,
 	workedShare,
 	storeCalendar,
+	addDays,
+	dayAfter,
+	istDay,
+	dayBefore,
 	type AttendanceDayRepository,
 	type AttendanceRepository,
 	type AuditLogRepository,
@@ -105,18 +109,14 @@ import { PayrollRulesService } from './payroll-rules.service';
 import { AtPlace, NotPlaceBound, PlaceNamed, WithinReach } from '../locations/place.decorator';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
-export const istDay = (now: Date) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 const monthOf = (day: string) => day.slice(0, 7);
 /** The day after the last any leave can be asked for: the end of the range read for leave waiting. */
 const FAR = '2999-12-31';
-const addDays = (day: string, n: number) =>
-	new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 /** A day someone marked or set; a record kept only for a request (or one turned down) is not. */
 export const isSet = (d: AttendanceDay) => !!(d.inAt || d.markedBy || d.changedBy);
 /** On the payroll in a month: joined by its end and not gone before it began. */
 export const onRoll = (e: Employee, month: string) =>
 	e.joinedOn <= (daysOfMonth(month).at(-1) as string) && (!e.leftOn || e.leftOn >= `${month}-01`);
-const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 export const blankDay = (e: Pick<Employee, 'id' | 'locationId'>, day: string): AttendanceDay => ({
 	id: `${e.id}_${day}`,
 	employeeId: e.id,
@@ -335,7 +335,7 @@ export class AttendanceDaysService {
 			const year = leaveYearOn(rule.year, today, e.joinedOn);
 			const fromOpening = !!opening && opening.asOf >= year.start && opening.asOf <= year.end;
 			// The days earned on extra working days (N6) are left out of "taken": they are leave given, not used.
-			const from = fromOpening ? nextDay(opening.asOf) : year.start;
+			const from = fromOpening ? dayAfter(opening.asOf) : year.start;
 			const used =
 				(fromOpening ? opening.taken : 0) +
 				taken(type.key, false)(from, year.end) +
@@ -663,7 +663,7 @@ export class AttendanceDaysService {
 		const today = istDay(now);
 		const shift0 = (await this.monthContext(monthOf(today))).shiftFor(e);
 		// Brief 26 PN-D3: after midnight, Mark out closes a shift begun the evening before when it is still open.
-		const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+		const yesterday = dayBefore(today);
 		const open = crossesMidnight(shift0) ? await this.days.get(e.id, yesterday) : null;
 		const day = open?.inAt && !open.outAt ? yesterday : today;
 		await this.refuseLocked(monthOf(day));
@@ -793,7 +793,7 @@ export class AttendanceDaysService {
 			{ offDays: string[]; holidays: { day: string }[]; closures: { day: string }[] }
 		>();
 		const out: string[] = [];
-		for (let d = ask.from; d <= ask.to; d = nextDay(d)) {
+		for (let d = ask.from; d <= ask.to; d = dayAfter(d)) {
 			if (!rule.taking.countOffsBetween) {
 				const month = monthOf(d);
 				// The person's own weekly offs (their own shift), not only the store's.

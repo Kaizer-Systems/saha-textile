@@ -1,3 +1,5 @@
+import { daysInMonth } from '../days/days';
+
 /**
  * Attendance day by day (brief 26 AT1-AT3; approved 2026-11-26). Pure. Each person marks their own day in and out
  * (the server's time); the store's shift says when a day is present, a half day or absent; leave days carry their
@@ -46,8 +48,7 @@ export function shiftOf(shifts: readonly StoreShift[] | undefined, locationId: s
 
 /** Every day of a month (`2026-11`), as `YYYY-MM-DD`. */
 export function daysOfMonth(month: string): string[] {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	const count = new Date(Date.UTC(y, m, 0)).getUTCDate();
+	const count = daysInMonth(month);
 	return Array.from({ length: count }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`);
 }
 

@@ -1,38 +1,11 @@
 import type { DashboardMonthlyQuery, DashboardPeriodQuery, DashboardRange } from '@saha-textile/contracts';
 
+import { addDays, dayBefore, firstMomentAfter, firstMomentOf, istDay, monthEnd, monthPlus } from '../days/days';
+import { weekStart } from '../insights/periods';
 import { financialYearOfDay } from '../purchasing/fiscal-year';
 
-/**
- * The shop works in India time, which has no daylight saving, so one fixed offset is exact.
- * A day or month on the admin home page always starts at midnight there, not at UTC midnight.
- */
-const INDIA_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/** A UTC instant for midnight on a calendar day in India. Out-of-range parts roll over. */
-function indiaMidnight(year: number, month: number, day: number): Date {
-	return new Date(Date.UTC(year, month, day) - INDIA_OFFSET_MS);
-}
-
-/** The calendar fields of an instant, as read on a clock in India. */
-function indiaCalendar(instant: Date): { year: number; month: number; day: number; weekday: number } {
-	const shifted = new Date(instant.getTime() + INDIA_OFFSET_MS);
-	return {
-		year: shifted.getUTCFullYear(),
-		month: shifted.getUTCMonth(),
-		day: shifted.getUTCDate(),
-		weekday: shifted.getUTCDay(),
-	};
-}
-
-function range(from: Date, to: Date): DashboardRange {
-	return { from: from.toISOString(), to: to.toISOString() };
-}
-
-function customRange(fromDay: string, toDay: string): DashboardRange {
-	const start = new Date(`${fromDay}T00:00:00.000Z`).getTime() - INDIA_OFFSET_MS;
-	const end = new Date(`${toDay}T00:00:00.000Z`).getTime() - INDIA_OFFSET_MS + DAY_MS;
-	return range(new Date(start), new Date(end));
+function range(from: Date | string, to: Date | string): DashboardRange {
+	return { from: new Date(from).toISOString(), to: new Date(to).toISOString() };
 }
 
 /**
@@ -43,68 +16,47 @@ function customRange(fromDay: string, toDay: string): DashboardRange {
  * a week starts on Monday. Periods that are still running end at `now`.
  */
 export function resolveDashboardPeriod(query: DashboardPeriodQuery, now: Date): DashboardRange {
-	const { year, month, day, weekday } = indiaCalendar(now);
-	const quarterStart = month - (month % 3);
+	const today = istDay(now);
+	const month = today.slice(0, 7);
+	const quarterStart = monthPlus(month, -((Number(month.slice(5, 7)) - 1) % 3));
+	const monthStarts = (which: string) => firstMomentOf(`${which}-01`);
 
 	switch (query.period) {
 		case 'custom':
 			// The contract refuses a custom period without both days.
-			return customRange(query.from as string, query.to as string);
+			return range(firstMomentOf(query.from as string), firstMomentAfter(query.to as string));
 		case 'last_30_days':
-			return range(indiaMidnight(year, month, day - 29), now);
+			return range(firstMomentOf(addDays(today, -29)), now);
 		case 'last_month':
-			return range(indiaMidnight(year, month - 1, 1), indiaMidnight(year, month, 1));
+			return range(monthStarts(monthPlus(month, -1)), monthStarts(month));
 		case 'last_quarter':
-			return range(indiaMidnight(year, quarterStart - 3, 1), indiaMidnight(year, quarterStart, 1));
+			return range(monthStarts(monthPlus(quarterStart, -3)), monthStarts(quarterStart));
 		case 'current_quarter':
-			return range(indiaMidnight(year, quarterStart, 1), now);
+			return range(monthStarts(quarterStart), now);
 		case 'today':
-			return range(indiaMidnight(year, month, day), now);
+			return range(firstMomentOf(today), now);
 		case 'last_week': {
-			const thisMonday = day - ((weekday + 6) % 7);
-			return range(indiaMidnight(year, month, thisMonday - 7), indiaMidnight(year, month, thisMonday));
+			const thisMonday = weekStart(today);
+			return range(firstMomentOf(addDays(thisMonday, -7)), firstMomentOf(thisMonday));
 		}
 		case 'this_year':
-			return range(indiaMidnight(year, 0, 1), now);
+			return range(monthStarts(`${today.slice(0, 4)}-01`), now);
 		case 'last_12_months':
-			return range(indiaMidnight(year, month - 11, 1), now);
+			return range(monthStarts(monthPlus(month, -11)), now);
 	}
 }
 
 /** The twelve `YYYY-MM` months of the chart, oldest first, ending with this month in India. */
 export function dashboardChartMonths(now: Date): string[] {
-	const { year, month } = indiaCalendar(now);
-	return Array.from({ length: 12 }, (_, index) => {
-		const date = new Date(Date.UTC(year, month - 11 + index, 1));
-		return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
-	});
-}
-
-/** `YYYY-MM` for a month counted from January of a year; out-of-range months roll over. */
-function monthKey(year: number, month: number): string {
-	const date = new Date(Date.UTC(year, month, 1));
-	return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+	const month = istDay(now).slice(0, 7);
+	return Array.from({ length: 12 }, (_, index) => monthPlus(month, index - 11));
 }
 
 /** Every `YYYY-MM` from the first month to the last, both included. */
 function monthsFrom(first: string, last: string): string[] {
-	const [year, month] = first.split('-').map(Number) as [number, number];
 	const months: string[] = [];
-	for (let index = 0; ; index += 1) {
-		const key = monthKey(year, month - 1 + index);
-		if (key > last) return months;
-		months.push(key);
-	}
-}
-
-/** The India calendar day of an instant, `YYYY-MM-DD`. */
-function indiaDay(instant: Date): string {
-	return new Date(instant.getTime() + INDIA_OFFSET_MS).toISOString().slice(0, 10);
-}
-
-/** Midnight in India at the start of a `YYYY-MM-DD` day. */
-function dayStart(day: string): Date {
-	return new Date(new Date(`${day}T00:00:00.000Z`).getTime() - INDIA_OFFSET_MS);
+	for (let month = first; month <= last; month = monthPlus(month, 1)) months.push(month);
+	return months;
 }
 
 /**
@@ -117,24 +69,27 @@ export function resolveDashboardMonths(
 	now: Date,
 	yearStartMonth: number,
 ): { range: DashboardRange; months: string[] } {
-	const today = indiaDay(now);
+	const today = istDay(now);
 	const thisYear = financialYearOfDay(today, yearStartMonth);
 	switch (query.period) {
 		case 'custom': {
 			// The contract refuses a custom period without both days.
 			const from = query.from as string;
 			const to = query.to as string;
-			return { range: customRange(from, to), months: monthsFrom(from.slice(0, 7), to.slice(0, 7)) };
+			return {
+				range: range(firstMomentOf(from), firstMomentAfter(to)),
+				months: monthsFrom(from.slice(0, 7), to.slice(0, 7)),
+			};
 		}
 		case 'this_fy':
 			return {
-				range: range(dayStart(thisYear.from), now),
+				range: range(firstMomentOf(thisYear.from), now),
 				months: monthsFrom(thisYear.from.slice(0, 7), today.slice(0, 7)),
 			};
 		case 'last_fy': {
-			const lastYear = financialYearOfDay(addDay(thisYear.from, -1), yearStartMonth);
+			const lastYear = financialYearOfDay(dayBefore(thisYear.from), yearStartMonth);
 			return {
-				range: range(dayStart(lastYear.from), dayStart(thisYear.from)),
+				range: range(firstMomentOf(lastYear.from), firstMomentOf(thisYear.from)),
 				months: monthsFrom(lastYear.from.slice(0, 7), lastYear.to.slice(0, 7)),
 			};
 		}
@@ -144,11 +99,6 @@ export function resolveDashboardMonths(
 				months: dashboardChartMonths(now),
 			};
 	}
-}
-
-/** A day before or after a `YYYY-MM-DD` day. */
-function addDay(day: string, days: number): string {
-	return new Date(new Date(`${day}T00:00:00.000Z`).getTime() + days * DAY_MS).toISOString().slice(0, 10);
 }
 
 /** The same month a year earlier: `2026-05` → `2025-05`. */
@@ -162,8 +112,6 @@ export function monthAYearEarlier(month: string): string {
  */
 export function yearEarlierRange(months: readonly string[]): DashboardRange {
 	const first = monthAYearEarlier(months[0] as string);
-	const [year, month] = monthAYearEarlier(months[months.length - 1] as string)
-		.split('-')
-		.map(Number) as [number, number];
-	return range(dayStart(`${first}-01`), indiaMidnight(year, month, 1));
+	const last = monthAYearEarlier(months[months.length - 1] as string);
+	return range(firstMomentOf(`${first}-01`), firstMomentAfter(monthEnd(last)));
 }

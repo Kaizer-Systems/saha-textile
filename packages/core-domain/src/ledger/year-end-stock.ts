@@ -15,6 +15,7 @@
  */
 
 import { daysBetween } from '../purchasing/fiscal-year';
+import { dayBefore, monthPlus } from '../days/days';
 
 /** How a warehouse's year-end stock was settled. */
 export type YearEndStockHow = 'counted_on_year_end' | 'worked_back' | 'worked_forward' | 'cycle_counts' | 'not_counted';
@@ -133,7 +134,7 @@ export function closingYearOfCount(
 	yearOf: (day: string) => { label: string; from: string },
 ): { label: string; yearEnd: string } | null {
 	const own = yearOf(countedOn);
-	const yearEnd = new Date(Date.parse(`${own.from}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+	const yearEnd = dayBefore(own.from);
 	const distance = daysBetween(yearEnd, countedOn);
 	if (distance <= 0 || distance > rollDays) return null;
 	return { label: yearOf(yearEnd).label, yearEnd };
@@ -145,17 +146,6 @@ export function closingYearOfCount(
  * every month is filed.
  */
 export function firstOpenGstMonth(fromMonth: string, toMonth: string, filed: ReadonlySet<string>): string | null {
-	for (let month = fromMonth; month <= toMonth; month = nextMonth(month)) if (!filed.has(month)) return month;
+	for (let month = fromMonth; month <= toMonth; month = monthPlus(month, 1)) if (!filed.has(month)) return month;
 	return null;
-}
-
-const nextMonth = (month: string): string => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
-};
-
-/** The last day of a month ("2027-02" → "2027-02-28"). */
-export function lastDayOfMonth(month: string): string {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
 }

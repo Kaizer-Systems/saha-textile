@@ -1,6 +1,7 @@
 import type { AccountGroup, BusinessKind, Ledger } from '@saha-textile/contracts';
 
 import { rolesOf } from './roles';
+import { dayAfter } from '../days/days';
 
 /**
  * Convert: changing the kind of business once the books exist (Postings and Convert brief AC1, AC2; AC-D1 the same
@@ -30,14 +31,9 @@ export interface ConvertLine {
 	creditPaise: number;
 }
 
-/** The day after a day. */
-export function nextDay(day: string): string {
-	return new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-}
-
 /** Whether a day is the last of its month (the old books close at a month's end). */
 export function isMonthEnd(day: string): boolean {
-	return nextDay(day).endsWith('-01');
+	return dayAfter(day).endsWith('-01');
 }
 
 /** Every month from the first to the last, both included (`YYYY-MM`). */

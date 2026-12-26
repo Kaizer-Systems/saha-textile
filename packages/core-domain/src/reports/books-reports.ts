@@ -16,6 +16,7 @@ import { voucherSettledINR } from '../ledger/expense-bills';
 import { openingDueOn } from '../ledger/party-openings';
 import { istDay } from '../purchasing/fiscal-year';
 import { isOpeningBillOwed, type PayablePaper } from '../purchasing/supplier-account';
+import { daysBetween } from '../days/days';
 
 export interface AgeingBuckets {
 	notDue: number;
@@ -25,9 +26,6 @@ export interface AgeingBuckets {
 	over90: number;
 	total: number;
 }
-
-const daysBetween = (from: string, to: string) =>
-	Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 
 /** What a party owes, by how long past its due day each amount is on `asAt` (paise). */
 export function ageingBuckets(rows: readonly { dueOn: string; duePaise: number }[], asAt: string): AgeingBuckets {

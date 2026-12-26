@@ -1,6 +1,7 @@
 import type { GstReturnCredit } from '@saha-textile/contracts';
 
 import type { TaxHeads } from './gstr2b-rules';
+import { monthEnd, monthPlus } from '../days/days';
 
 /**
  * What a GSTR-3B does to the credit of each supplier's document, and what stands on a document after the returns that
@@ -40,16 +41,6 @@ export interface Rule37Reversal {
 	tax: TaxHeads;
 }
 
-/** The month after a `YYYY-MM` month. */
-export function nextMonth(month: string): string {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 7);
-}
-const lastDayOf = (month: string): string => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-};
-
 /**
  * Rule 37(2), as amended from 1 October 2022: a bill not paid in full by the day its unpaid limit ends (`dueOn`) has the
  * credit on the part unpaid then taken back in the return for the month after the one the limit ends in (4B(2)). Paying
@@ -63,7 +54,7 @@ export function unpaidCredit(
 	held: TaxHeads,
 	month: string,
 ): { taken: TaxHeads; back: TaxHeads } {
-	const reverseIn = nextMonth(bill.dueOn.slice(0, 7));
+	const reverseIn = monthPlus(bill.dueOn.slice(0, 7), 1);
 	if (reverseIn > month || bill.totalPaise <= 0) return { taken: nilHeads(), back: { ...held } };
 	const owedOn = (day: string) =>
 		Math.max(
@@ -73,7 +64,7 @@ export function unpaidCredit(
 				bill.payments.filter((p) => p.paidOn <= day).reduce((sum, p) => sum + p.paise, 0),
 		);
 	const part = (owed: number) => eachHead((head) => Math.round((credit[head] * owed) / bill.totalPaise));
-	const stays = part(owedOn(lastDayOf(month)));
+	const stays = part(owedOn(monthEnd(month)));
 	if (reverseIn === month && !anyHead(held)) {
 		const taken = part(owedOn(bill.dueOn));
 		return { taken, back: eachHead((head) => taken[head] - stays[head]) };

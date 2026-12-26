@@ -5,6 +5,7 @@
  * Profit and loss account. Year-closing lines never count in balances, so every report reads the year as it was.
  */
 
+import { monthEnd } from '../days/days';
 import { placeIn, type PlaceSet } from '../locations/location-rules';
 import { appropriationLedgerIds } from './profit-share';
 import { rolesOf } from './roles';
@@ -252,8 +253,7 @@ export function financialYearSpan(label: string, startMonth: number): { from: st
 		const index = startMonth - 1 + i;
 		return `${start + Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
 	});
-	const [y, m] = (months[11] as string).split('-').map(Number) as [number, number];
-	return { from: `${months[0]}-01`, to: new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10), months };
+	return { from: `${months[0]}-01`, to: monthEnd(months[11] as string), months };
 }
 
 /**

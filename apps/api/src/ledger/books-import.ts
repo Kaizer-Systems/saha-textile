@@ -37,6 +37,7 @@ import {
 	type LedgerMatch,
 	type LocationRepository,
 	type TransactionManagerPort,
+	dayBefore,
 } from '@saha-textile/core-domain';
 
 import { Principal } from '../auth/ownership';
@@ -56,7 +57,6 @@ import { LedgerService } from './ledger.service';
 import { EveryPlaceOnly } from '../locations/place.decorator';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
-const dayBefore = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 
 /** The file read into ledgers: a Tally masters export, or a trial balance in our template's columns. */
 export function readFile(input: Pick<ImportInput, 'source' | 'text'>): ImportedLedger[] {

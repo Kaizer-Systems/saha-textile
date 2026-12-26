@@ -30,6 +30,10 @@ import {
 	calendarDayOf,
 	daysOfMonth,
 	tallyDay,
+	everyPlaceOf,
+	monthPlus,
+	istDay,
+	indiaClockOf,
 	type AdminUserRepository,
 	type AdminUserRoleAssignmentRepository,
 	type AttendanceDayRepository,
@@ -41,7 +45,6 @@ import {
 	type LocationRepository,
 	type PayrollRunRepository,
 	type RoleRepository,
-	everyPlaceOf,
 } from '@saha-textile/core-domain';
 
 import { AccessService } from '../access/access.service';
@@ -61,25 +64,21 @@ import {
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
-import { AttendanceDaysService, blankDay, isSet, istDay, shiftWords } from './attendance-days';
+import { AttendanceDaysService, blankDay, isSet, shiftWords } from './attendance-days';
 import { AtPlace, NotPlaceBound, WithinReach } from '../locations/place.decorator';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const monthOf = (day: string) => day.slice(0, 7);
 /** The months a range touches, `YYYY-MM`, in order. */
 export function monthsOf(from: string, to: string): string[] {
-	const [y, m] = from.split('-').map(Number) as [number, number];
 	const out: string[] = [];
-	for (let i = 0; ; i += 1) {
-		const month = new Date(Date.UTC(y, m - 1 + i, 1)).toISOString().slice(0, 7);
-		if (month > monthOf(to)) return out;
-		out.push(month);
-	}
+	for (let month = monthOf(from); month <= monthOf(to); month = monthPlus(month, 1)) out.push(month);
+	return out;
 }
 /** Minutes since midnight in India. */
 const istMinutes = (now: Date) => {
-	const t = new Date(now.getTime() + 5.5 * 3_600_000);
-	return t.getUTCHours() * 60 + t.getUTCMinutes();
+	const [hours, minutes] = indiaClockOf(now).split(':').map(Number) as [number, number];
+	return hours * 60 + minutes;
 };
 const rupees = (s: Employee['structure']) => s.basic + s.da + s.hra + s.special + s.conveyance + s.other;
 /** A type given on request (maternity): no balance, shown in a legend only once someone takes it. */
@@ -345,9 +344,8 @@ export class AttendanceCalendarsService {
 	/** The next four holidays at the person's location after today, within a year. */
 	private async holidaysAhead(e: Employee, today: string): Promise<PersonCalendar['holidaysAhead']> {
 		const ahead: PersonCalendar['holidaysAhead'] = [];
-		const [y, m] = today.split('-').map(Number) as [number, number];
 		for (let i = 0; i < 12 && ahead.length < 4; i += 1) {
-			const month = new Date(Date.UTC(y, m - 1 + i, 1)).toISOString().slice(0, 7);
+			const month = monthPlus(today, i);
 			const calendar = (await this.attendance.monthContext(month)).calendarFor(e);
 			ahead.push(...calendar.holidays.filter((h) => h.day > today));
 		}

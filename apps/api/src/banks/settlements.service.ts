@@ -51,6 +51,7 @@ import {
 	machineWayOf,
 	methodChargeFor,
 	usedAtOf,
+	addDays,
 	type LedgerRef,
 	type AdminOrderRepository,
 	type AuditLogRepository,
@@ -92,9 +93,6 @@ import { PaymentMethodsService } from '../payment-methods/payment-methods.servic
 
 const refuse = (code: string, params?: Record<string, string>) =>
 	new BadRequestException(accountsRefusal(code, params));
-
-const shift = (day: string, days: number) =>
-	new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
 /**
  * F-23 (audit, 6 Dec 2026): the payments a payout row can pay, by the kind of payout. A gateway or UPI provider
@@ -1026,8 +1024,8 @@ export class SettlementsService {
 		const [page, received] = await Promise.all([
 			this.repo.list(query, machineIds),
 			this.payments.listGatewayReceived(
-				shift(today, -UNSETTLED_LOOKBACK_DAYS),
-				shift(today, -UNSETTLED_AFTER_DAYS),
+				addDays(today, -UNSETTLED_LOOKBACK_DAYS),
+				addDays(today, -UNSETTLED_AFTER_DAYS),
 			),
 		]);
 		const waiting = stillWaiting(received, await this.repo.paidOutOf(received.map((p) => p.id)));

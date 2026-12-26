@@ -8,6 +8,7 @@ import type {
 } from '@saha-textile/contracts';
 
 import { REGISTRATION_LIMITS_V3 } from '../company/registration-limits';
+import { dayAfter } from '../days/days';
 import { LIMITS_V2 } from './starter-packs';
 
 /**
@@ -105,7 +106,7 @@ const periods = (
 	for (const step of steps) {
 		const to = step.to ?? ACT_1961_END;
 		out.push({ ...step, from: start, to, code: section, source: act1961(section, extra) });
-		start = new Date(Date.parse(`${to}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+		start = dayAfter(to);
 	}
 	const last = steps.at(-1) as (typeof steps)[number];
 	out.push({ ...last, from: ACT_2025_FROM, to: null, code: '393', source: ACT_2025 });

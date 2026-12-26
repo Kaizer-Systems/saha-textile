@@ -1,7 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { indianDay } from '@saha-textile/core-domain/gift-cards';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -47,8 +47,8 @@ export function entriesIn(
 	now: Date = new Date(),
 ): GiftCardEntry[] {
 	if (period === 'all') return [...entries];
-	const year = indianDay(now).slice(0, 4);
-	return entries.filter((entry) => indianDay(new Date(entry.at)).startsWith(year));
+	const year = istDay(now).slice(0, 4);
+	return entries.filter((entry) => istDay(new Date(entry.at)).startsWith(year));
 }
 
 /** How full a lot's bar is: what is left of what it held, 0–100. */
@@ -114,7 +114,7 @@ export class AccountGiftCards {
 
 	/** The day in India a statement row happened on. */
 	entryDay(entry: Pick<GiftCardEntry, 'at'>): string {
-		return this.day(indianDay(new Date(entry.at)));
+		return this.day(istDay(new Date(entry.at)));
 	}
 
 	chip(lot: ShopGiftCardLot) {

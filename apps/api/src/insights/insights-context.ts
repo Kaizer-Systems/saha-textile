@@ -13,13 +13,13 @@ import {
 	type AdminUserRepository,
 	type AdminUserRoleAssignmentRepository,
 	type CompanyRepository,
-	indiaDay,
 	InsightRangeError,
 	type InsightSlice,
 	type InsightsRepository,
 	type JobLeasePort,
 	resolveInsightRange,
 	type RoleRepository,
+	istDay,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -144,7 +144,7 @@ export class InsightsContext {
 	}
 
 	today(): string {
-		return indiaDay(this.now());
+		return istDay(this.now());
 	}
 
 	/** Resolves after `ms` (a page waiting for another copy's refresh). */

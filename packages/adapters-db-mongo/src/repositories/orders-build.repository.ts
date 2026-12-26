@@ -35,6 +35,8 @@ import {
 	orderSettingsInUse,
 	supplierSideMissing,
 	earliestOpenEnd,
+	firstMomentAfter,
+	firstMomentOf,
 	type AdminOrderRepository,
 	type BusinessRepository,
 	type CouponRepository,
@@ -95,9 +97,6 @@ function fromDoc(doc: OrdersBuildDoc | null): Record<string, unknown> | null {
 	const { _id, ...rest } = doc;
 	return { id: _id, ...rest };
 }
-
-/** India midnight of a `YYYY-MM-DD` day, as an instant. */
-const indiaDayStart = (day: string): Date => new Date(`${day}T00:00:00+05:30`);
 
 /* ---------------------------------------------------------------------------------------------- */
 /* Orders                                                                                          */
@@ -200,8 +199,8 @@ function baseOrderFilter(query: OrderListQuery, kinds: readonly string[] | null)
 	if (query.currency) filter.currency = query.currency;
 	if (query.from || query.to) {
 		const range: Record<string, Date> = {};
-		if (query.from) range.$gte = indiaDayStart(query.from);
-		if (query.to) range.$lt = new Date(indiaDayStart(query.to).getTime() + 86_400_000);
+		if (query.from) range.$gte = new Date(firstMomentOf(query.from));
+		if (query.to) range.$lt = new Date(firstMomentAfter(query.to));
 		filter.createdAt = range;
 	}
 	if (query.productId) filter['lines.productId'] = query.productId;
@@ -1401,8 +1400,8 @@ export class MongoLedgerRepository implements LedgerRepository {
 		range: { from?: string; to?: string; page: number; pageSize: number },
 	): Promise<{ rows: LedgerEntry[]; total: number; openingINR: number }> {
 		const at: Record<string, string> = {};
-		if (range.from) at.$gte = indiaDayStart(range.from).toISOString();
-		if (range.to) at.$lt = new Date(indiaDayStart(range.to).getTime() + 86_400_000).toISOString();
+		if (range.from) at.$gte = firstMomentOf(range.from);
+		if (range.to) at.$lt = firstMomentAfter(range.to);
 		const filter: FilterQuery<OrdersBuildDoc> = { businessId, side, ...(Object.keys(at).length ? { at } : {}) };
 		const [docs, total, opening] = await Promise.all([
 			LedgerEntryModel.find(filter)
@@ -1414,7 +1413,7 @@ export class MongoLedgerRepository implements LedgerRepository {
 			LedgerEntryModel.countDocuments(filter).exec(),
 			range.from
 				? LedgerEntryModel.aggregate<{ total: number }>([
-						{ $match: { businessId, side, at: { $lt: indiaDayStart(range.from).toISOString() } } },
+						{ $match: { businessId, side, at: { $lt: firstMomentOf(range.from) } } },
 						{ $group: { _id: null, total: { $sum: '$amountINR' } } },
 					]).exec()
 				: Promise.resolve([] as Array<{ total: number }>),

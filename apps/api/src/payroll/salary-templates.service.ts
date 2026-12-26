@@ -11,6 +11,7 @@ import type {
 } from '@saha-textile/contracts';
 import {
 	gratuityProvision,
+	istDay,
 	monthPay,
 	SALARY_HEADS,
 	structureFromCtc,
@@ -65,7 +66,7 @@ export class SalaryTemplatesService {
 		now = new Date(),
 		person: { pfOn: boolean; esiOn: boolean } = { pfOn: true, esiOn: true },
 	): Promise<StructurePreview> {
-		const month = new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 7);
+		const month = istDay(now).slice(0, 7);
 		const { pay: rules, schemes } = await this.rules.forMonth(month);
 		const off = await switchedOffSchemes(this.company);
 		const split = structureFromCtc(inPaise(components), Math.round(paise(ctcYearINR) / 12), (s) => {

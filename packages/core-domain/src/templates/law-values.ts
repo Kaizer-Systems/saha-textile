@@ -1,5 +1,7 @@
 import type { BusinessKind, DocumentFieldRule, TaxRuleEntry, YearEndWindow } from '@saha-textile/contracts';
 
+import { addDays, dayBefore } from '../days/days';
+
 import { dueDayOf } from './due-day';
 import { entriesInForce, entryInForce } from './rule-lookup';
 
@@ -21,17 +23,13 @@ export function yearEndLimitDay(
 	yearStartMonth: number,
 ): string | null {
 	if (!entry.due) return null;
-	const [year, month] = documentDay.split('-').map(Number) as [number, number];
-	const startYear = month >= yearStartMonth ? year : year - 1;
-	// The year's last month is the month before its first, a year on (March for an April year).
-	const lastMonthIndex = yearStartMonth - 2 + 12;
-	return dueDayOf(entry.due, new Date(Date.UTC(startYear, lastMonthIndex, 1)).toISOString().slice(0, 7));
+	return dueDayOf(entry.due, yearFrom(documentDay, yearStartMonth).to.slice(0, 7));
 }
 
 /** The day an entry's `days` after a day ends (rule 37: a bill's date plus 180 days), or null without `days`. */
 export function daysAfter(entry: Pick<TaxRuleEntry, 'days'>, day: string): string | null {
 	if (!entry.days) return null;
-	return new Date(Date.parse(`${day}T00:00:00Z`) + entry.days * 86_400_000).toISOString().slice(0, 10);
+	return addDays(day, entry.days);
 }
 
 /** A window entry's window (RS-STOCK's `count_window`), or null without one. */
@@ -133,7 +131,7 @@ export function yearFrom(day: string, month: number): { label: string; from: str
 	const [year, dayMonth] = day.split('-').map(Number) as [number, number];
 	const start = dayMonth >= month ? year : year - 1;
 	const mm = String(month).padStart(2, '0');
-	const end = new Date(Date.UTC(start + 1, month - 1, 0)).toISOString().slice(0, 10);
+	const end = dayBefore(`${start + 1}-${mm}-01`);
 	const label = month === 1 ? String(start) : `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
 	return { label, from: `${start}-${mm}-01`, to: end };
 }

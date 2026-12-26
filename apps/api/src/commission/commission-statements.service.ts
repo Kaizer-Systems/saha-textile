@@ -11,12 +11,12 @@ import {
 	commissionStanding,
 	financialYearOf,
 	istDay,
-	lastDayOf,
 	sumCommissionFigures,
 	type CommissionRepository,
 	type EmployeeRepository,
 	type LocationRepository,
 	type PayrollRunRepository,
+	monthEnd,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -210,7 +210,7 @@ export class CommissionStatementsService {
 		setting: StatementSetting,
 	): CommissionStatement {
 		const year = financialYearOf(month);
-		const end = lastDayOf(month);
+		const end = monthEnd(month);
 		const rows: CommissionStatementRow[] = own
 			.filter((entry) => entry.saleDate <= end || entry.payDate <= end)
 			.map((entry) => ({ ...entry, ...commissionStanding(entry, month, setting.approved) }))

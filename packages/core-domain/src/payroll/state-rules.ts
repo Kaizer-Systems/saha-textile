@@ -1,4 +1,4 @@
-import { dayAfter, monthEnd } from '../days/days';
+import { dayAfter, dayOfMonth, monthEnd, monthPlus } from '../days/days';
 
 import type { Holiday } from './attendance-days';
 import type { LeaveType } from './leave';
@@ -229,10 +229,5 @@ export function stateLwf(
 
 /** When a State's professional tax or welfare fund for a month falls due: its day in the following month. */
 export function stateDue(kind: 'pt' | 'lwf', month: string, rules: StateRules): string {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	const ny = m === 12 ? y + 1 : y;
-	const nm = m === 12 ? 1 : m + 1;
-	const last = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
-	const day = Math.min(kind === 'pt' ? rules.ptDueDay : rules.lwfDueDay, last);
-	return `${ny}-${String(nm).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+	return dayOfMonth(monthPlus(month, 1), kind === 'pt' ? rules.ptDueDay : rules.lwfDueDay);
 }

@@ -1,5 +1,6 @@
 import type { NotificationPlanPeriod } from '@saha-textile/contracts';
 
+import { dayAfter, monthEnd } from '../days/days';
 import { addDays, istDay, istDayBounds } from '../purchasing/fiscal-year';
 
 /**
@@ -21,6 +22,5 @@ function nextStart(period: NotificationPlanPeriod, day: string): string {
 		const weekday = new Date(`${day}T00:00:00Z`).getUTCDay() || 7;
 		return addDays(day, 8 - weekday);
 	}
-	const [year, month] = day.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
+	return dayAfter(monthEnd(day));
 }

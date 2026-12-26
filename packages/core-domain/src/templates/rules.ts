@@ -16,6 +16,7 @@ import { reportProblems } from './report-rules';
 import { expenseRolesOf } from './reverse-charge-rules';
 import { kindEffects } from '../company/company-rules';
 import { entriesInForce, overlappingKeys, sameThing } from './rule-lookup';
+import { dayBefore } from '../days/days';
 
 /** AT1, AT2: a template is open for a kind of company when it is shared or lists that kind; otherwise locked, with why. */
 export function lockState(
@@ -390,9 +391,4 @@ export function publishDraft(template: AccountsTemplate, by: string | null, now:
 				v.validTo === null && v.validFrom < validFrom ? { ...v, validTo: dayBefore(validFrom) } : v,
 			);
 	return { ...template, versions: [...versions, next], draft: null, updatedAt: now };
-}
-
-/** The day before a day: an older version ends the day before the newer one starts. */
-function dayBefore(day: string): string {
-	return new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 }

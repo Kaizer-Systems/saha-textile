@@ -22,6 +22,7 @@ import {
 	type PayrollRunRepository,
 	type SetupItem,
 	type SiteSettingsRepository,
+	istDay,
 } from '@saha-textile/core-domain';
 
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
@@ -41,9 +42,6 @@ import {
 } from '../infra/tokens';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 import { PayrollRulesService } from './payroll-rules.service';
-
-/** India's date today. */
-const indiaDay = (now: Date) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /** Where each kind of setup row opens. */
 const OPENS: Record<SetupItem['check'], (item: SetupItem) => string[]> = {
@@ -174,7 +172,7 @@ export class SetupChecksService {
 	}
 
 	async items(now = new Date()): Promise<SetupItem[]> {
-		const today = indiaDay(now);
+		const today = istDay(now);
 		const [places, people, runs, rules, accounts, boxes] = await Promise.all([
 			this.locations.list(),
 			this.employees.list(),
@@ -230,7 +228,7 @@ export class SetupChecksService {
 
 	/** The worklist rows of the "Setup to finish" tab. */
 	async rows(now = new Date()): Promise<WorklistRow[]> {
-		const since = indiaDay(now);
+		const since = istDay(now);
 		return (await this.items(now)).map((item) => ({
 			id: `setup:${item.check}:${item.key}`,
 			kind: 'setup',

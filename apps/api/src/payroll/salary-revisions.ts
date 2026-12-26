@@ -56,6 +56,7 @@ import {
 	type SalaryStructure,
 	type SalaryTemplateRepository,
 	type WageHead,
+	monthPlus,
 } from '@saha-textile/core-domain';
 import type { FastifyReply } from 'fastify';
 
@@ -102,10 +103,6 @@ const rupeesOf = (s: SalaryStructure): Employee['structure'] => ({
 });
 const daysIn = (month: string) =>
 	new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
-const nextMonth = (month: string) => {
-	const d = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1));
-	return d.toISOString().slice(0, 7);
-};
 
 /** The way in, in paise. */
 function wayOf(input: SalaryRevisionInput): RevisionWay {
@@ -353,7 +350,7 @@ export class SalaryRevisionsService {
 					? {
 							inr: inr(due.paise),
 							months: due.months,
-							paidIn: nextMonth(latest),
+							paidIn: monthPlus(latest, 1),
 							extraDays: extra.map((d) => ({
 								month: d.month,
 								day: d.day,

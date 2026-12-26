@@ -41,6 +41,7 @@ import {
 	type Rule37Bill,
 	type SupplierNotePair,
 	type TaxHeads,
+	monthEnd,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
@@ -96,10 +97,6 @@ export interface WorkingMonth {
 /** Months from one `YYYY-MM` to another. */
 const monthsApart = (from: string, to: string) =>
 	(Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5)) - Number(from.slice(5));
-const monthEnd = (month: string) => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-};
 
 /**
  * GSTR-2B against our purchases (accounts brief G5). The 2B file downloaded from the portal is imported per GSTIN and

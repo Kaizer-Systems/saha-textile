@@ -7,7 +7,6 @@ import {
 	convertRows,
 	isMonthEnd,
 	monthsThrough,
-	nextDay,
 	ownersGroupIds,
 } from '../src/ledger/convert';
 
@@ -31,8 +30,7 @@ const ledgers = [
 ] as never;
 
 describe('days and months', () => {
-	it('knows the next day, a month’s end, and the months up to a day', () => {
-		expect(nextDay('2027-03-31')).toBe('2027-04-01');
+	it('knows a month’s end, and the months up to a day', () => {
 		expect([isMonthEnd('2027-03-31'), isMonthEnd('2027-03-30'), isMonthEnd('2028-02-29')]).toEqual([
 			true,
 			false,

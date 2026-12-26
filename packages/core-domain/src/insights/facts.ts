@@ -1,7 +1,5 @@
 import { type InsightConditionTree, conditionsPass } from './conditions';
-
-const daysBetween = (from: string, to: string) =>
-	Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+import { daysBetween } from '../days/days';
 
 /**
  * Facts for the chart builder's returns, stock, purchases and running-costs sources: one row per thing counted

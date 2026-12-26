@@ -3,6 +3,8 @@
  * charges, the West Bengal labour welfare fund, the gratuity provision, salary structure templates, payslip lines,
  * statutory due dates, the files each portal takes, and an advance's recovery schedule. Money is paise.
  */
+import { dayOfMonth, monthPlus } from '../days/days';
+
 import { codeWages, structureTotal, type SalaryStructure } from './payroll-rules';
 
 export const SALARY_HEADS = ['basic', 'da', 'hra', 'conveyance', 'special', 'other'] as const;
@@ -233,14 +235,7 @@ export function payslipHeads(
 	return out;
 }
 
-const pad = (n: number) => String(n).padStart(2, '0');
-const nextMonthDay = (month: string, day: number) => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	const ny = m === 12 ? y + 1 : y;
-	const nm = m === 12 ? 1 : m + 1;
-	const last = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
-	return `${ny}-${pad(nm)}-${pad(Math.min(day, last))}`;
-};
+const nextMonthDay = (month: string, day: number) => dayOfMonth(monthPlus(month, 1), day);
 
 export type StatutoryKind = 'pf' | 'esi' | 'pt' | 'lwf' | 'tds';
 

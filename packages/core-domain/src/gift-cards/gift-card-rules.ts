@@ -18,7 +18,7 @@ import type {
 import { rolesOf } from '../ledger/roles';
 import { wholeRupeesDown } from '../orders/whole-rupees';
 import type { ReportBooks } from '../templates/report-rules';
-import { daysApart, indianDay, plusDays } from './gift-card-basics';
+import { addDays, daysBetween, istDay } from '../days/days';
 
 /**
  * Gift card rules (brief "Gift cards", approved 7 Dec 2026; owner, REQUEST.md messages 9–11): pure. The API asks them
@@ -200,7 +200,7 @@ export function refundLotDate(
 	if (draw.lotKind === 'promotional') return { until: draw.expiresOn, why: { rule: 'promotional' } };
 	if (draw.lotKind === 'refund')
 		return { until: draw.expiresOn, why: { rule: 'once', lotExpiresOn: draw.expiresOn } };
-	const grace = plusDays(refundDay, REFUND_GRACE_DAYS);
+	const grace = addDays(refundDay, REFUND_GRACE_DAYS);
 	return grace > draw.expiresOn
 		? { until: grace, why: { rule: 'grace', cardExpiresOn: draw.expiresOn, days: REFUND_GRACE_DAYS } }
 		: { until: draw.expiresOn, why: { rule: 'card_date', cardExpiresOn: draw.expiresOn } };
@@ -424,7 +424,7 @@ export interface ReminderRound {
 export function reminderRounds(today: string): ReminderRound[] {
 	return REMINDER_DAYS.map((days, index) => {
 		const next = REMINDER_DAYS[index + 1];
-		return { days, from: plusDays(today, next === undefined ? 0 : next + 1), to: plusDays(today, days) };
+		return { days, from: addDays(today, next === undefined ? 0 : next + 1), to: addDays(today, days) };
 	});
 }
 
@@ -440,14 +440,14 @@ export function reminderDue(
 	if (!lot.customerId || paise(lot.leftINR) <= 0) return null;
 	const round = reminderRounds(today).find(({ from, to }) => from <= lot.expiresOn && lot.expiresOn <= to);
 	if (!round || lot.reminded.includes(round.days)) return null;
-	const own = plusDays(lot.expiresOn, -round.days);
-	const here = addedAt ? indianDay(new Date(addedAt)) : lot.addedOn;
+	const own = addDays(lot.expiresOn, -round.days);
+	const here = addedAt ? istDay(new Date(addedAt)) : lot.addedOn;
 	return own >= lot.addedOn && own >= here ? round.days : null;
 }
 
 /** The days the reminders go out for a lot. */
 export function reminderDays(expiresOn: string): string[] {
-	return REMINDER_DAYS.map((days) => plusDays(expiresOn, -days));
+	return REMINDER_DAYS.map((days) => addDays(expiresOn, -days));
 }
 
 /* ------------------------------------------------------------------ a card's state */
@@ -484,7 +484,7 @@ export function cardExpiresOn(card: Pick<GiftCard, 'expiresOn'>, lots: readonly 
 
 /** Whether a card with money left lapses within 30 days. */
 export function expiringSoon(lots: readonly GiftCardLot[], today: string): boolean {
-	return lots.some((lot) => spendable(lot, today) && daysApart(today, lot.expiresOn) <= EXPIRING_SOON_DAYS);
+	return lots.some((lot) => spendable(lot, today) && daysBetween(today, lot.expiresOn) <= EXPIRING_SOON_DAYS);
 }
 
 /** Whether a card falls under an admin list's filter. */

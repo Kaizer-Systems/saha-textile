@@ -1,3 +1,4 @@
+import { addDays } from '../days/days';
 /**
  * The leave forms (Portal Animation Brief section 15, L A; owner, 5 Dec 2026). Pure. A request picks days on a
  * calendar, together or apart, each whole or its first or second half (half a day is the smallest part); this works
@@ -64,9 +65,6 @@ export interface LeaveCheck {
 	state: 'none' | 'ok' | 'limit' | 'over';
 	problems: LeaveProblem[];
 }
-
-const addDays = (day: string, n: number) =>
-	new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 /** A part's days: a whole day is 1, a half 0.5. */
 export const partDays = (part: LeavePart) => (part === 'full' ? 1 : 0.5);

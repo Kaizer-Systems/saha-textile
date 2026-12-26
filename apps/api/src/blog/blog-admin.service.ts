@@ -33,7 +33,9 @@ import {
 	sanitizeArticleHtml,
 	servesProfile,
 } from '@saha-textile/core-domain';
+import { istDay } from '@saha-textile/core-domain/days';
 
+import { DateRulesService } from '../date-rules/date-rules.service';
 import { LanguageStore } from '../languages/language-store';
 import {
 	AUDIT_LOG_REPOSITORY,
@@ -101,6 +103,8 @@ export class BlogAdminService {
 		@Optional()
 		@Inject(LANGUAGE_COVERAGE_REPOSITORY)
 		private readonly coverage: LanguageCoverageRepository | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'> | null = null,
 	) {}
 
 	// ── Posts ──────────────────────────────────────────────────────────────────
@@ -132,6 +136,7 @@ export class BlogAdminService {
 	async create(body: BlogPostWrite, actorUserId: string | null): Promise<AdminBlogPostRow> {
 		const english = body.title['en']?.trim();
 		if (!english) throw new BadRequestException('A post needs an English title');
+		await this.checkDay(body.publishedAt, null);
 		const slug = await this.freeSlug(body.slug ?? blogSlugFrom(english), null);
 		const post = BlogPost.parse({
 			id: `blg_${randomUUID()}`,
@@ -152,6 +157,7 @@ export class BlogAdminService {
 	async update(id: string, body: BlogPostWrite, actorUserId: string | null): Promise<AdminBlogPostRow> {
 		const current = await this.requirePost(id);
 		if (!body.title['en']?.trim()) throw new BadRequestException('A post needs an English title');
+		await this.checkDay(body.publishedAt, current.publishedAt);
 		const slug = body.slug && body.slug !== current.slug ? await this.freeSlug(body.slug, id) : current.slug;
 		const next = BlogPost.parse({
 			...current,
@@ -215,6 +221,12 @@ export class BlogAdminService {
 			});
 		}
 		await this.record(actorUserId, 'blog.post.delete', id, { slug: post.slug });
+	}
+
+	/** The day a post carries: any past one, and one to come no further ahead than plans go. An unchanged one stays. */
+	private async checkDay(sent: string | null | undefined, saved: string | null): Promise<void> {
+		if (!sent) return;
+		await this.dates?.check('blogPost.publishedAt', istDay(sent), { person: null, saved: saved && istDay(saved) });
 	}
 
 	private async gaps(post: BlogPost) {

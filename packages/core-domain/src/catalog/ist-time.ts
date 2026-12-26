@@ -1,5 +1,3 @@
-import { endMoment } from '../days/days';
-
 /**
  * India time for shoppers (owner, 2026-11-09): the moment shows as fixed IST text, the same for
  * everyone in the world, and the countdown is a remaining time, which needs no time zone.
@@ -49,9 +47,6 @@ export function formatIst(iso: string, locale: string): string {
 	return `${day} ${MONTHS_EN[shifted.getUTCMonth()]} ${year}, ${twelve}:${minute} ${hour < 12 ? 'AM' : 'PM'} IST`;
 }
 
-/** The last moment something with this end still runs: an end at midnight belongs to the day before it. */
-const stillRunning = (end: string): string => new Date(endMoment(end).getTime() - 1).toISOString();
-
 interface IstDay {
 	day: number;
 	month: number;
@@ -83,7 +78,7 @@ export function istDayRange(startsAt: string | null, endsAt: string | null, loca
 	const bn = locale === 'bn';
 	const months = bn ? MONTHS_BN : MONTHS_EN;
 	const day = (iso: string) => dayRange(istDay(iso), istDay(iso), months);
-	const last = endsAt && stillRunning(endsAt);
+	const last = endsAt && new Date(new Date(endsAt).getTime() - 1).toISOString();
 	if (startsAt && last) return dayRange(istDay(startsAt), istDay(last), months);
 	if (last) return bn ? `${day(last)} পর্যন্ত` : `Until ${day(last)}`;
 	if (startsAt) return bn ? `${day(startsAt)} থেকে` : `From ${day(startsAt)}`;

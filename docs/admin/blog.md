@@ -4,7 +4,7 @@ wide: true
 description: The Blog screens of the admin, with the post list and its actions, the post form field by field, blog categories and tags, the permissions each screen asks for and the routes behind them.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: blog posts all blogs add blog cover image summary article publish date sticky featured author go live take off shop blog categories blog tags
 source_of_truth:
     - apps/admin/src/app/features/blog
@@ -56,7 +56,7 @@ Every action on ticked posts asks for confirmation first. Ticks stay through sea
 | **Featured**                                           | No           | Marks the post as featured                                                                                                                           |
 | **Sticky**                                             | No           | Lists the post before the others                                                                                                                     |
 | **Author**                                             | Yes          | The byline                                                                                                                                           |
-| **Publish date**                                       | No           | Set when the post goes live. An earlier date back-dates the post; a later date schedules it.                                                         |
+| **Publish date**                                       | No           | Set when the post goes live. Picked in the calendar: an earlier date back-dates the post, a later one, up to the planning horizon, schedules it.                                                         |
 | **Meta Title**                                         | Yes          | Empty: the title followed by "\| Saha Textile"                                                                                                       |
 | **Meta Description**                                   | Yes          | Empty: the summary                                                                                                                                   |
 | **Meta Image**                                         | No           | The picture link previews show. Empty: the cover.                                                                                                    |

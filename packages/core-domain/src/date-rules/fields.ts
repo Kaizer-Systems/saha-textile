@@ -293,6 +293,21 @@ const PAGE_FIELDS = {
 	'pageSection.until': ENDS,
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
+/** What the office plans on its other screens. */
+const OFFICE_FIELDS = {
+	// A post may carry the day it was first written or printed; one still to come is shown from that day.
+	'blogPost.publishedAt': { ...STARTS, grain: 'day', floor: null },
+	'shareLink.expiresAt': { ...ENDS, grain: 'day' },
+	// Somebody already away may say since when.
+	'vacation.startTime': { ...STARTS, grain: 'day', floor: null },
+	'vacation.endTime': { ...ENDS, grain: 'day' },
+	'inboxSearch.date': { meaning: 'view', grain: 'day', floor: null },
+	// A country's rule may have been in force long before it is entered here, and may be known years ahead.
+	'smsHours.from': { meaning: 'ruledata', grain: 'day' },
+	'smsHours.to': { ...ENDS, grain: 'day', ceiling: null },
+	'smsHours.tryDay': { meaning: 'ruledata', grain: 'day' },
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
 /** Every date field and its rule. A field id with no rule here does not compile. */
 export const DATE_FIELDS = {
 	...ORDER_FIELDS,
@@ -306,6 +321,7 @@ export const DATE_FIELDS = {
 	...ATTENDANCE_FIELDS,
 	...SHOP_PLAN_FIELDS,
 	...PAGE_FIELDS,
+	...OFFICE_FIELDS,
 } as const satisfies Record<DateFieldId, DateField>;
 
 /** What a box has to know of its field before it asks for the limits: its grain, and whether it ends a range. */

@@ -1,5 +1,16 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, DestroyRef, computed, effect, inject, input, linkedSignal, signal, untracked } from '@angular/core';
+import {
+	Component,
+	DestroyRef,
+	computed,
+	effect,
+	inject,
+	input,
+	linkedSignal,
+	signal,
+	untracked,
+	viewChildren,
+} from '@angular/core';
 import { DomSanitizer, type SafeHtml } from '@angular/platform-browser';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -8,8 +19,10 @@ import { Select2 } from 'ng-select2-component';
 import { Editor, NgxEditorModule, type Toolbar, toHTML } from 'ngx-editor';
 import { type Subscription, firstValueFrom } from 'rxjs';
 
+import { dateSaid } from '@core/date-rules/date-refusal';
 import { INBOX_KEY, MailboxGateway } from '@core/mailboxes/mailbox.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { translatedOptions } from '@shared/ui/select/translated-options';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
@@ -49,7 +62,7 @@ const SAVE_FAILED: Readonly<Record<number, string>> = {
 	selector: 'app-mailbox-settings',
 	templateUrl: './mailbox-settings.html',
 	styleUrls: ['./inbox.scss'],
-	imports: [TranslocoModule, NgxEditorModule, Select2],
+	imports: [DateBox, TranslocoModule, NgxEditorModule, Select2],
 })
 export class MailboxSettingsPanel {
 	private readonly gateway = inject(MailboxGateway);
@@ -66,6 +79,8 @@ export class MailboxSettingsPanel {
 
 	readonly tab = signal<'filters' | 'vacation' | 'signature'>('filters');
 	readonly problem = signal<string | null>(null);
+	/** A day of the automatic reply the API refused, in words, for the problem that says it. */
+	readonly refusedDay = signal('');
 	readonly busy = signal(false);
 	readonly filterMatch = filterMatch;
 	readonly istDay = istDay;
@@ -149,6 +164,16 @@ export class MailboxSettingsPanel {
 		if (vacation) this.vacation.set({ ...vacation, [field]: value });
 	}
 
+	private readonly replyBoxes = viewChildren(DateBox);
+
+	/** A day that may stay: one the reply is on with. A reply that is off holds any, so then its boxes judge nothing. */
+	keptDay(reply: MailboxVacation, field: 'startTime' | 'endTime'): string {
+		const saved = this.settings()?.vacation;
+		const kept = !reply.enabled ? reply : saved?.enabled ? saved : null;
+		if (!kept) return '';
+		return field === 'startTime' ? istDay(kept.startTime) : lastDay(kept.endTime);
+	}
+
 	setDay(field: 'startTime' | 'endTime', day: string) {
 		this.editVacation(field, field === 'startTime' ? dayStart(day) : dayEnd(day));
 	}
@@ -160,6 +185,7 @@ export class MailboxSettingsPanel {
 			this.problem.set('inbox_vacation_need_message');
 			return;
 		}
+		if (this.replyBoxes().some((box) => box.invalid())) return;
 		if (vacation.startTime && vacation.endTime && vacation.endTime < vacation.startTime) {
 			this.problem.set('inbox_vacation_end_before_start');
 			return;
@@ -233,7 +259,9 @@ export class MailboxSettingsPanel {
 		try {
 			await change();
 		} catch (error) {
-			this.problem.set(SAVE_FAILED[statusOf(error)] ?? 'inbox_settings_failed');
+			const day = dateSaid(error, (key, params) => this.transloco.translate(key, params ?? {}));
+			this.refusedDay.set(day?.params['why'] ?? '');
+			this.problem.set(day?.key ?? SAVE_FAILED[statusOf(error)] ?? 'inbox_settings_failed');
 			if (statusOf(error) === 404) void this.query.refetch();
 			return false;
 		} finally {

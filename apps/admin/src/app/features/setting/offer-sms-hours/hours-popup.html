@@ -58,12 +58,13 @@
 			>
 				{{ 'sms_hours_from' | transloco }}
 			</label>
-			<input
-				type="date"
-				class="form-control"
-				id="h_from"
-				[value]="from()"
-				(change)="from.set(text($event))"
+			<app-date-box
+				boxId="h_from"
+				field="smsHours.from"
+				[(value)]="from"
+				[limits]="fromLimits()"
+				[end]="to()"
+				[required]="true"
 			/>
 			<p class="help-text mb-0">{{ 'sms_hours_from_help' | transloco }}</p>
 		</div>
@@ -74,12 +75,11 @@
 			>
 				{{ 'sms_hours_until' | transloco }}
 			</label>
-			<input
-				type="date"
-				class="form-control"
-				id="h_to"
-				[value]="to()"
-				(change)="to.set(text($event))"
+			<app-date-box
+				boxId="h_to"
+				field="smsHours.to"
+				[(value)]="to"
+				[start]="from()"
 			/>
 			<p class="help-text mb-0">{{ 'sms_hours_until_help' | transloco }}</p>
 		</div>

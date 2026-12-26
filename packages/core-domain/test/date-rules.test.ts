@@ -911,17 +911,15 @@ describe('payroll’s money', () => {
 });
 
 describe('fields, names and settings', () => {
-	it('every field has a last day today: none may be dated without end but the day a loan falls due', () => {
+	it('every field has a last day today, but the day a loan falls due and the days of a law’s own hours', () => {
 		for (const id of Object.keys(DATE_FIELDS) as DateFieldId[]) {
-			const { meaning } = DATE_FIELDS[id];
+			const { meaning, ceiling } = dateFieldOf(id);
+			// A plan ends with the horizon, and so do a joining, a leaving and a pay change, which may lie ahead.
+			const ahead = ceiling === 'horizon' || (meaning === 'plan' && ceiling !== null);
+			const open = ceiling === null || meaning === 'validity' || meaning === 'ruledata';
 			expect([id, dateBounds(DATE_FIELDS[id], facts()).last?.on.slice(0, 4)]).toEqual([
 				id,
-				// A plan ends with the horizon, and so do a joining, a leaving and a pay change, which may lie ahead.
-				meaning === 'plan' || dateFieldOf(id).ceiling === 'horizon'
-					? '2027'
-					: meaning === 'validity'
-						? undefined
-						: '2026',
+				ahead ? '2027' : open ? undefined : '2026',
 			]);
 		}
 	});

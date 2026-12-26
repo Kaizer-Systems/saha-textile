@@ -24,7 +24,7 @@
 	class="alert alert-warning"
 	role="alert"
 >
-	{{ key | transloco }}
+	{{ key | transloco: { why: refusedDay() } }}
 </div>
 } @if (loading()) {
 <div class="table-loader position-static">
@@ -254,12 +254,13 @@
 			>
 				{{ 'inbox_vacation_first_day' | transloco }}
 			</label>
-			<input
-				type="date"
-				class="form-control"
-				id="inbox_vacation_first"
+			<app-date-box
+				boxId="inbox_vacation_first"
+				field="vacation.startTime"
 				[value]="istDay(v.startTime)"
-				(change)="setDay('startTime', $any($event.target).value)"
+				[saved]="keptDay(v, 'startTime')"
+				[end]="lastDay(v.endTime)"
+				(valueChange)="setDay('startTime', $event)"
 			/>
 		</div>
 		<div class="col-sm-6">
@@ -269,12 +270,13 @@
 			>
 				{{ 'inbox_vacation_last_day' | transloco }}
 			</label>
-			<input
-				type="date"
-				class="form-control"
-				id="inbox_vacation_last"
+			<app-date-box
+				boxId="inbox_vacation_last"
+				field="vacation.endTime"
 				[value]="lastDay(v.endTime)"
-				(change)="setDay('endTime', $any($event.target).value)"
+				[saved]="keptDay(v, 'endTime')"
+				[start]="istDay(v.startTime)"
+				(valueChange)="setDay('endTime', $event)"
 			/>
 		</div>
 	</div>

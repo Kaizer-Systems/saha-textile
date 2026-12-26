@@ -16,7 +16,9 @@ import {
 	type MailboxTokenStore,
 	mailboxRights,
 } from '@saha-textile/core-domain';
+import { istDay, lastDayOf } from '@saha-textile/core-domain/days';
 
+import { DateRulesService } from '../date-rules/date-rules.service';
 import { MAILBOX_ACCESS_REPOSITORY, MAILBOX_PORT, MAILBOX_REPOSITORY, MAILBOX_TOKEN_STORE } from '../infra/tokens';
 import { MailboxBookkeeping, needsReconnect } from './mailbox-support';
 
@@ -25,6 +27,12 @@ export const SETTINGS_CHANGED = 'mailbox.settings_changed';
 
 /** A signature with pictures is changed in Gmail: the compose box's cleaning would drop them. */
 const HAS_PICTURES = /<img\b/i;
+
+/** An automatic reply's first and last day in India. Gmail keeps the moment it stops, after the whole of the last one. */
+const replyDays = ({ startTime, endTime }: Pick<MailboxVacation, 'startTime' | 'endTime'>) => ({
+	from: startTime && istDay(startTime),
+	to: endTime && lastDayOf(endTime),
+});
 
 interface Opened {
 	mailbox: Mailbox;
@@ -45,6 +53,8 @@ export class MailboxSettingsService {
 		@Inject(MAILBOX_ACCESS_REPOSITORY) private readonly access: MailboxAccessRepository,
 		@Inject(MAILBOX_TOKEN_STORE) private readonly tokens: MailboxTokenStore,
 		private readonly books: MailboxBookkeeping,
+		/** Not optional where the app wires it. */
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'checkRange'> | null = null,
 	) {}
 
 	async read(adminUserId: string, mailboxId: string): Promise<MailboxSettings> {
@@ -100,8 +110,20 @@ export class MailboxSettingsService {
 		await this.audit(adminUserId, mailboxId, 'filter_deleted', { filterId });
 	}
 
+	/**
+	 * Saves the automatic reply. Its days are judged while it is on: those it is on with already may stay, so an end that
+	 * has passed since is refused only when the reply is switched on again.
+	 */
 	async saveVacation(adminUserId: string, mailboxId: string, write: MailboxVacationWrite): Promise<MailboxVacation> {
 		const { mailbox, credentials } = await this.open(adminUserId, mailboxId);
+		if (write.enabled) {
+			const current = await this.books.guard(mailbox, () => this.gmail.getVacation(credentials));
+			await this.dates?.checkRange({ from: 'vacation.startTime', to: 'vacation.endTime' }, replyDays(write), {
+				person: null,
+				saved: current.enabled ? replyDays(current) : undefined,
+				paths: { from: 'startTime', to: 'endTime' },
+			});
+		}
 		const saved = await this.books.guard(mailbox, () => this.gmail.updateVacation(credentials, write));
 		await this.audit(adminUserId, mailboxId, 'vacation', { enabled: saved.enabled });
 		return saved;

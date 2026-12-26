@@ -16,6 +16,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { PluralPipe } from '@shared/pipes/language.pipes';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { flagOf } from '@shared/ui/postal-address-form/postal-address-form';
 
 import { HoursPopup } from './hours-popup';
@@ -73,7 +74,7 @@ interface ShownRow {
 @Component({
 	selector: 'app-offer-sms-hours',
 	templateUrl: './offer-sms-hours.html',
-	imports: [AdminDatePipe, HasPermissionDirective, PageWrapper, PluralPipe, Select2, TranslocoModule],
+	imports: [AdminDatePipe, DateBox, HasPermissionDirective, PageWrapper, PluralPipe, Select2, TranslocoModule],
 })
 export class OfferSmsHoursSettings {
 	private readonly gateway = inject(OfferSmsHoursGateway);
@@ -93,9 +94,9 @@ export class OfferSmsHoursSettings {
 
 	readonly showEnded = signal(false);
 	readonly checked = signal(FIRST_CHECKED);
-	/** The day typed in the check; until one is, today. */
-	private readonly typedDay = signal<string | null>(null);
-	readonly day = computed(() => this.typedDay() ?? this.pageQuery.data()?.today ?? '');
+	/** The day picked in the check; until one is, today. */
+	readonly pickedDay = signal<string | null>(null);
+	readonly day = computed(() => this.pickedDay() ?? this.pageQuery.data()?.today ?? '');
 	readonly whenQuery = injectQuery(() => ({
 		queryKey: OFFER_SMS_HOURS_KEYS.when(this.checked(), this.day()),
 		queryFn: () => lastValueFrom(this.gateway.when(this.checked(), this.day())),
@@ -224,11 +225,6 @@ export class OfferSmsHoursSettings {
 			note: this.noteWords(when),
 		};
 	});
-
-	setDay(event: Event): void {
-		const { value } = event.target as HTMLInputElement;
-		this.typedDay.set(/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value) ? value : null);
-	}
 
 	setZone(zone: string): void {
 		if (zone && zone !== this.zoneByHand()) this.zoneMutation.mutate({ country: this.checked(), zone });

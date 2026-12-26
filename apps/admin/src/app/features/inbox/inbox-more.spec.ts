@@ -677,11 +677,13 @@ describe('Inbox redesign: rail, drawer, search options, switcher and list (24 No
 		page.searchOptionsOpened(true);
 		expect(page.searchFields()).toMatchObject({ from: 'rahul', hasAttachment: true });
 		page.setSearchField('subject', 'invoice');
-		page.searchWithOptions();
+		const options = { close: vi.fn() };
+		page.searchWithOptions(options);
 		expect(router.navigate).toHaveBeenLastCalledWith(['/inbox', 'care', 'all'], {
 			queryParams: { q: 'from:rahul subject:invoice has:attachment' },
 		});
-		page.createFilter();
+		page.createFilter(options);
+		expect(options.close).toHaveBeenCalledTimes(2);
 		expect(page.filterPrefill()).toEqual({
 			from: 'rahul',
 			to: '',

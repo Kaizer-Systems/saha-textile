@@ -212,6 +212,20 @@ export const PAGE_DATE_FIELDS = [
 	'pageSection.from',
 	'pageSection.until',
 ] as const;
+/**
+ * What the office plans on its other screens: a blog post's own day, a share link's and an automatic reply's days, and
+ * the days of a country's hours for offer SMS. The Inbox's search looks around a day, and the hours can be tried on one.
+ */
+export const OFFICE_DATE_FIELDS = [
+	'blogPost.publishedAt',
+	'shareLink.expiresAt',
+	'vacation.startTime',
+	'vacation.endTime',
+	'inboxSearch.date',
+	'smsHours.from',
+	'smsHours.to',
+	'smsHours.tryDay',
+] as const;
 export const DATE_FIELD_IDS = [
 	...ORDER_DATE_FIELDS,
 	...SALE_EVENT_DATE_FIELDS,
@@ -224,6 +238,7 @@ export const DATE_FIELD_IDS = [
 	...ATTENDANCE_DATE_FIELDS,
 	...SHOP_PLAN_DATE_FIELDS,
 	...PAGE_DATE_FIELDS,
+	...OFFICE_DATE_FIELDS,
 ] as const;
 export const DateFieldId = z.enum(DATE_FIELD_IDS);
 export type DateFieldId = z.infer<typeof DateFieldId>;

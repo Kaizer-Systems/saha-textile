@@ -201,13 +201,12 @@
 			</div>
 			@if (expiry() === 'date') {
 			<div class="col-md-5 offset-md-5">
-				<input
-					type="date"
-					class="form-control"
-					id="fm_share_date"
-					[attr.aria-label]="'fm_share_expiry_date' | transloco"
-					[value]="date()"
-					(change)="date.set($any($event.target).value)"
+				<app-date-box
+					#newEnd
+					boxId="fm_share_date"
+					field="shareLink.expiresAt"
+					[label]="'fm_share_expiry_date' | transloco"
+					[(value)]="date"
 				/>
 			</div>
 			}
@@ -309,11 +308,13 @@
 								(update)="changing.set({ id: link.id, expiry: $any($event.value), date: change.date })"
 							/>
 							@if (change.expiry === 'date') {
-							<input
-								type="date"
-								class="form-control form-control-sm"
-								[attr.aria-label]="'fm_share_expiry_date' | transloco"
-								(change)="changing.set({ id: link.id, expiry: change.expiry, date: $any($event.target).value })"
+							<app-date-box
+								#changedEnd
+								field="shareLink.expiresAt"
+								[label]="'fm_share_expiry_date' | transloco"
+								[value]="change.date"
+								[saved]="lastDay(link.expiresAt)"
+								(valueChange)="changing.set({ id: link.id, expiry: change.expiry, date: $event })"
 							/>
 							}
 							<button

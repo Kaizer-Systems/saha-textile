@@ -1,10 +1,19 @@
 import { Injectable } from '@nestjs/common';
-import type { DateFieldId, PAGE_DATE_FIELDS, PermissionCode, SHOP_PLAN_DATE_FIELDS } from '@saha-textile/contracts';
+import type {
+	DateFieldId,
+	OFFICE_DATE_FIELDS,
+	PAGE_DATE_FIELDS,
+	PermissionCode,
+	SHOP_PLAN_DATE_FIELDS,
+} from '@saha-textile/contracts';
 import { comparable } from '@saha-textile/core-domain';
 
 import type { DateReader } from './date-records';
 
-type ShopPlanField = Extract<DateFieldId, (typeof SHOP_PLAN_DATE_FIELDS | typeof PAGE_DATE_FIELDS)[number]>;
+type ShopPlanField = Extract<
+	DateFieldId,
+	(typeof SHOP_PLAN_DATE_FIELDS | typeof PAGE_DATE_FIELDS | typeof OFFICE_DATE_FIELDS)[number]
+>;
 
 /**
  * A moment as it is kept: one text for it, in UTC, however it was sent. The engine and the database compare these texts,
@@ -13,8 +22,8 @@ type ShopPlanField = Extract<DateFieldId, (typeof SHOP_PLAN_DATE_FIELDS | typeof
 export const momentAsKept = (at: string | null): string | null => at && comparable(at, 'moment');
 
 /**
- * When something of the shop runs. Its two days stand in one form, which gives each calendar the other's day, so a read
- * here has nothing of its own to add.
+ * When something of the shop or the office runs. Its two days stand in one form, which gives each calendar the other's
+ * day, so a read here has nothing of its own to add.
  */
 @Injectable()
 export class ShopPlanDateRecords {
@@ -33,6 +42,8 @@ export class ShopPlanDateRecords {
 		const bundle = inTheForm('product.edit');
 		const pageSwitch = inTheForm('page_builder.go_live', 'page_builder.go_live_home');
 		const pageSection = inTheForm('theme_option.edit', 'page_builder.draft_home', 'theme_option.index');
+		const mailbox = inTheForm('mailbox.use');
+		const smsHours = inTheForm('setting.edit', 'setting.index');
 		this.readers = {
 			'coupon.validFrom': coupon,
 			'coupon.validUntil': coupon,
@@ -46,6 +57,14 @@ export class ShopPlanDateRecords {
 			'pageSwitch.until': pageSwitch,
 			'pageSection.from': pageSection,
 			'pageSection.until': pageSection,
+			'blogPost.publishedAt': inTheForm('blog.edit', 'blog.create', 'blog.index'),
+			'shareLink.expiresAt': inTheForm('attachment.share'),
+			'vacation.startTime': mailbox,
+			'vacation.endTime': mailbox,
+			'inboxSearch.date': mailbox,
+			'smsHours.from': smsHours,
+			'smsHours.to': smsHours,
+			'smsHours.tryDay': smsHours,
 		};
 	}
 }

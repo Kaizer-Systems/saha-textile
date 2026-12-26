@@ -382,6 +382,8 @@ const BOOKS_FIELDS = {
 	'recurring.startOn': { meaning: 'plan', grain: 'day' },
 	// An end may be set to a day gone by: the entry has then stopped.
 	'recurring.endOn': { meaning: 'plan', grain: 'day', floor: null },
+	// The turnover of a year that is over; one from before the books decides the first year's TDS duty.
+	'yearTurnover.financialYear': { meaning: 'period', grain: 'year', floor: null },
 	// What stands in the books already says how far it can move (`booksStartMoveProblem`).
 	'booksImport.startOn': { meaning: 'identity', grain: 'day' },
 	// Balances looked at on a day.

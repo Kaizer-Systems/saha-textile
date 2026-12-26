@@ -85,7 +85,8 @@ describe('days, moments, months and years', () => {
 		expect(isDateValue('2026-13', 'month')).toBe(false);
 		expect(isDateValue('2026-27', 'year')).toBe(true);
 		expect(isDateValue('2026', 'year')).toBe(true);
-		expect(isDateValue('26-27', 'year')).toBe(false);
+		expect(isDateValue('2099-00', 'year')).toBe(true);
+		for (const text of ['26-27', '2026-05', '2026-26', '2026-28']) expect(isDateValue(text, 'year')).toBe(false);
 		expect(isDateValue('2026-05-08T11:00:00+05:30', 'moment')).toBe(true);
 		expect(isDateValue('2026-02-30T11:00:00Z', 'moment')).toBe(false);
 		expect(isDateValue('2026-05-08T25:00:00Z', 'moment')).toBe(false);
@@ -1154,6 +1155,16 @@ describe('fields, names and settings', () => {
 		const supplied: DateRecordFacts = { precedes: [{ event: 'supplied', on: '2026-04-20' }] };
 		expect(refusal('selfInvoice.forMonth', '2026-04', supplied)).toBeNull();
 		expect(refusal('selfInvoice.forMonth', '2026-05', supplied)?.[0]).toBe('after_event');
+	});
+
+	it('the books: a turnover is confirmed for a year that is over, one before the books too', () => {
+		const id = 'yearTurnover.financialYear';
+		for (const year of ['2025-26', '2024-25', '2017-18']) expect(refusal(id, year), year).toBeNull();
+		for (const year of ['2026-27', '2031-32']) expect(refusal(id, year)).toEqual(['not_ended', 'date_not_ended']);
+		expect(refusal(id, '2026-05')?.[0]).toBe('not_a_day');
+		// India's 1 April: on UTC's clock it is still 31 March.
+		expect(refusal(id, '2026-27', {}, { now: '2027-03-31T18:29:00.000Z' })?.[0]).toBe('not_ended');
+		expect(refusal(id, '2026-27', {}, { now: '2027-03-31T18:30:00.000Z' })).toBeNull();
 	});
 
 	it('the books: a policy starts from today on, an order comes from today on, and a balance is looked at from the eve', () => {

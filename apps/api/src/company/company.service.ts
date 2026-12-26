@@ -308,12 +308,24 @@ export class CompanyService implements OnModuleInit {
 		return choices;
 	}
 
-	/** MC-01: the owner or the CA confirms a year's turnover (a later confirmation of the same year replaces it). */
-	async confirmTurnover(write: YearTurnoverWrite, actorId: string | null, canEdit: boolean): Promise<YearTurnover[]> {
+	/**
+	 * MC-01: the owner or the CA confirms the turnover of a year that is over, one before the books included (a later
+	 * confirmation of the same year replaces it).
+	 */
+	async confirmTurnover(
+		write: YearTurnoverWrite,
+		actorId: string | null,
+		canEdit: boolean,
+		now = new Date(),
+	): Promise<YearTurnover[]> {
 		if (!canEdit) throw new ForbiddenException('company_edit_needed');
 		const before = await this.repository.getProfile();
 		if (!before) throw new ConflictException(accountsRefusal('company_profile_needed'));
-		const at = new Date().toISOString();
+		await checkDay(this.dates, 'yearTurnover.financialYear', write.financialYear, undefined, {
+			now,
+			path: 'financialYear',
+		});
+		const at = now.toISOString();
 		const record: YearTurnover = {
 			financialYear: write.financialYear,
 			businessINR: write.businessINR,

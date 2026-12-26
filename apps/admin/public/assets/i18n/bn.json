@@ -19724,6 +19724,7 @@
 	"date_field_assetFirstMonth_from": "শুরু",
 	"date_field_recurring_startOn": "শুরু",
 	"date_field_recurring_endOn": "শেষ",
+	"date_field_yearTurnover_financialYear": "অর্থবর্ষ",
 	"date_field_booksImport_startOn": "খাতা শুরু",
 	"date_field_booksView_asAt": "তারিখ",
 	"date_field_feeInvoiceList_month": "মাস",

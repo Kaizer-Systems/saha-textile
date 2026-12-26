@@ -404,6 +404,7 @@ export class BooksDateRecords {
 			'assetFirstMonth.from': plain('company.edit'),
 			'recurring.startOn': plain('accounts.edit'),
 			'recurring.endOn': plain('accounts.edit'),
+			'yearTurnover.financialYear': plain('company.edit'),
 			'booksImport.startOn': plain('accounts.post'),
 			'booksView.asAt': { ...plain('accounts.index'), read: () => viewedBooks(books) },
 			'feeInvoiceList.month': plain('accounts.index'),

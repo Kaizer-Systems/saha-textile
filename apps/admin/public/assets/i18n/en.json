@@ -19724,6 +19724,7 @@
 	"date_field_assetFirstMonth_from": "From",
 	"date_field_recurring_startOn": "From",
 	"date_field_recurring_endOn": "Until",
+	"date_field_yearTurnover_financialYear": "Financial year",
 	"date_field_booksImport_startOn": "Books start on",
 	"date_field_booksView_asAt": "As at",
 	"date_field_feeInvoiceList_month": "Month",

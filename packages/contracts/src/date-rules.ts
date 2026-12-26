@@ -271,6 +271,7 @@ export const BOOKS_DATE_FIELDS = [
 	'depreciation.month',
 	'recurring.startOn',
 	'recurring.endOn',
+	'yearTurnover.financialYear',
 	'booksImport.startOn',
 	'booksView.asAt',
 	'feeInvoiceList.month',

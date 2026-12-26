@@ -60,7 +60,7 @@ The days of Settings › Company are picked in the date box, and the API judges 
 | **A new deed from a date** | `company.deedFrom`      | from the day after the deed in force began, up to today                                                                         |
 | A director's **Since**     | `company.directorSince` | today or earlier                                                                                                                |
 
-Each year's turnover for the whole PAN, split into business and profession, is confirmed in April for the year just ended (`GET`/`PUT /admin/company/turnover`); the TDS duty reads the year before a payment's. A company's books year starts in the month `RS-YEARS` gives (`books_year_fixed_by_law` otherwise).
+Each year's turnover for the whole PAN, split into business and profession, is confirmed in April for the year just ended (`GET`/`PUT /admin/company/turnover`). The year has to be over, by India's day; one from before the books start is taken, since the first year's duty needs it. The TDS duty reads the year before a payment's. A company's books year starts in the month `RS-YEARS` gives (`books_year_fixed_by_law` otherwise).
 
 Saving the company profile or a GST registration writes one edit log row (retention tier `books`) naming each field that changed with its value before and after; a save that changed nothing writes none.
 

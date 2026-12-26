@@ -34,9 +34,12 @@ export interface ShopEventDoc {
 	startedAt: Date | null;
 	endedAt: Date | null;
 	cancelledAt: Date | null;
+	messageQueuedAt?: Date | null;
 	messageSentAt: Date | null;
 	launchReport: unknown;
 	saleRecord: unknown;
+	/** Counts the event's changes; missing (an event made before it was counted) reads as 0. */
+	revision?: number;
 	/** SHA-256 of the admin's popup preview link, and when it stops working. Never sent out. */
 	previewTokenHash?: string | null;
 	previewExpiresAt?: Date | null;
@@ -68,9 +71,11 @@ const ShopEventSchema = new Schema<ShopEventDoc>(
 		startedAt: { type: Date, default: null },
 		endedAt: { type: Date, default: null },
 		cancelledAt: { type: Date, default: null },
+		messageQueuedAt: { type: Date, default: null },
 		messageSentAt: { type: Date, default: null },
 		launchReport: { type: Schema.Types.Mixed, default: null },
 		saleRecord: { type: Schema.Types.Mixed, default: null },
+		revision: { type: Number, default: 0 },
 		previewTokenHash: { type: String, default: null },
 		previewExpiresAt: { type: Date, default: null },
 	},

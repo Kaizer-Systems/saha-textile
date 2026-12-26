@@ -68,13 +68,13 @@
 					[labelClass]="'form-label-title col-sm-3 mb-0'"
 					[gridClass]="'col-sm-9'"
 				>
-					<input
-						class="form-control"
-						id="po_expected"
-						type="date"
-						[min]="today"
-						[ngModel]="expectedBy()"
-						(ngModelChange)="expectedBy.set($event); changed()"
+					<app-date-box
+						boxId="po_expected"
+						field="purchaseOrder.expectedBy"
+						[required]="true"
+						[saved]="order()?.expectedBy"
+						[value]="expectedBy()"
+						(valueChange)="expectedBy.set($event); changed()"
 					/>
 					<p class="help-text">{{ 'po_expected_help' | transloco }}</p>
 				</app-form-fields>
@@ -154,22 +154,30 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th style="width: 300px">{{ 'item' | transloco }}</th>
-					<th class="text-end">{{ 'last_bought_at_head' | transloco }}</th>
 					<th
-						class="text-end"
+						class="holds-name"
+						style="width: 300px"
+					>
+						{{ 'item' | transloco }}
+					</th>
+					<th class="holds-money text-end">{{ 'last_bought_at_head' | transloco }}</th>
+					<th
+						class="holds-entry text-end"
 						style="width: 150px"
 					>
 						{{ 'qty' | transloco }}
 					</th>
 					<th
-						class="text-end"
+						class="holds-entry text-end"
 						style="width: 150px"
 					>
 						{{ 'agreed_price' | transloco }}
 					</th>
-					<th class="text-end">{{ 'line_value' | transloco }}</th>
-					<th style="width: 60px"></th>
+					<th class="holds-money text-end">{{ 'line_value' | transloco }}</th>
+					<th
+						class="holds-actions"
+						style="width: 60px"
+					></th>
 				</tr>
 			</thead>
 			<tbody>
@@ -188,10 +196,16 @@
 							/>
 							}
 							<div>
-								<h6 class="mb-0">{{ line.title }}</h6>
+								<h6
+									class="name-lines mb-0"
+									[title]="line.title"
+								>
+									{{ line.title }}
+								</h6>
 								<small class="text-muted">
-									{{ line.sku }}@if (line.optionsLabel) { · {{ line.optionsLabel }} } @if (line.soldBy
-									=== 'metre') { · {{ 'sold_by_the_metre' | transloco }} }
+									<span class="d-inline text-nowrap">{{ line.sku }}</span>
+									@if (line.optionsLabel) { · {{ line.optionsLabel }} } @if (line.soldBy === 'metre')
+									{ · {{ 'sold_by_the_metre' | transloco }} }
 								</small>
 								@if (touched() && lineProblems()[i]; as problem) {
 								<div class="small text-danger mt-1">

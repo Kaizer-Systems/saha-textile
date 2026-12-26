@@ -187,7 +187,8 @@
 							(change)="setSources(l, k, $any($event.target).value)"
 						/>
 						}
-						<p class="help-text mb-0">{{ 'rb_sources_help' | transloco }}</p>
+						<p class="help-text mb-2">{{ 'rb_sources_help' | transloco }}</p>
+						<p class="help-text mb-0">{{ 'rb_sources_rest_help' | transloco }}</p>
 						} @else {
 						<p class="text-muted mb-0">{{ 'rb_pick' | transloco }}</p>
 						}
@@ -202,13 +203,13 @@
 					>
 						{{ 'tb_valid_from' | transloco }}
 					</label>
-					<input
-						type="date"
-						class="form-control"
-						id="rb_valid_from"
+					<app-date-box
+						boxId="rb_valid_from"
+						field="ruleData.validFrom"
+						[required]="true"
 						[disabled]="!canEdit()"
-						[ngModel]="validFrom()"
-						(ngModelChange)="validFrom.set($event); dirty.set(true)"
+						[value]="validFrom()"
+						(valueChange)="validFrom.set($event); dirty.set(true)"
 					/>
 				</div>
 				<div class="col-md-8">
@@ -239,12 +240,11 @@
 					>
 						{{ 'rb_as_at' | transloco }}
 					</label>
-					<input
-						type="date"
-						class="form-control"
-						id="rb_as_at"
-						[ngModel]="asAt()"
-						(ngModelChange)="asAt.set($event)"
+					<app-date-box
+						boxId="rb_as_at"
+						field="booksView.asAt"
+						[value]="asAt()"
+						(valueChange)="asAt.set($event)"
 					/>
 				</div>
 				<button
@@ -264,17 +264,24 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'rb_line' | transloco }}</th>
-							<th class="text-end">{{ day(pv.asAt) }}</th>
+							<th class="holds-name">{{ 'rb_line' | transloco }}</th>
+							<th class="holds-money text-end">{{ day(pv.asAt) }}</th>
 							@if (pv.lastAsAt) {
-							<th class="text-end">{{ day(pv.lastAsAt) }}</th>
+							<th class="holds-money text-end">{{ day(pv.lastAsAt) }}</th>
 							}
 						</tr>
 					</thead>
 					<tbody>
 						@for (r of pv.rows; track r.key) {
 						<tr>
-							<td [style.padding-left.px]="12 + r.depth * 16">{{ r.label }}</td>
+							<td [style.padding-left.px]="12 + r.depth * 16">
+								<span
+									class="name-lines"
+									[title]="r.label"
+								>
+									{{ r.label }}
+								</span>
+							</td>
 							<td class="text-end text-nowrap">{{ rupees(r.thisYearPaise) }}</td>
 							@if (pv.lastAsAt) {
 							<td class="text-end text-nowrap">{{ rupees(r.lastYearPaise ?? 0) }}</td>
@@ -282,7 +289,14 @@
 						</tr>
 						@for (n of r.ledgers; track $index) {
 						<tr class="small text-muted">
-							<td [style.padding-left.px]="28 + r.depth * 16">{{ n.name }}</td>
+							<td [style.padding-left.px]="28 + r.depth * 16">
+								<span
+									class="name-lines"
+									[title]="n.name"
+								>
+									{{ n.name }}
+								</span>
+							</td>
 							<td class="text-end text-nowrap">{{ rupees(n.thisYearPaise) }}</td>
 							@if (pv.lastAsAt) {
 							<td class="text-end text-nowrap">{{ rupees(n.lastYearPaise ?? 0) }}</td>

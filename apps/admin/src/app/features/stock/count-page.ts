@@ -8,16 +8,19 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { RupeesPipe, StockQuantityPipe, apiProblem, openPdf } from '@core/purchasing/purchasing-format';
+import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { RupeesPipe, ShortDatePipe, StockQuantityPipe, openPdf } from '@core/purchasing/purchasing-format';
 import { STOCK_KEYS, StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { askReason } from '@features/purchasing/shared/popups';
 import { ScanPopup } from '@features/purchasing/shared/scan-popup';
 import { parseQuantity } from '@features/purchasing/shared/variant-grid';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PluralPipe } from '@shared/pipes/language.pipes';
+import { injectLocationReach } from '@shared/util/location-reach';
 
 import { countQuantity } from './count-quantity';
 import { injectStockPlaces } from './stock-places';
@@ -65,6 +68,7 @@ export function changedEntries(
 		PluralPipe,
 		RouterModule,
 		RupeesPipe,
+		ShortDatePipe,
 		StockQuantityPipe,
 		TranslocoModule,
 	],
@@ -87,6 +91,12 @@ export class CountPage {
 		const id = this.count()?.locationId ?? null;
 		return { every: !id, name: this.places.nameOf(id) };
 	});
+	private readonly reach = injectLocationReach();
+	/**
+	 * The locations the count belongs to, for greying its actions: its own, or every open location for a count of
+	 * every location (the server judges such a count by all of them, and each step needs Works here at each).
+	 */
+	readonly countedAt = computed(() => this.count()?.locationId ?? this.reach.everyOpen());
 	readonly typed = signal<ReadonlyMap<string, { text: string; note: string }>>(new Map());
 	readonly recount = signal<ReadonlySet<string>>(new Set());
 	readonly busy = signal(false);
@@ -94,6 +104,18 @@ export class CountPage {
 	readonly highlighted = signal<string | null>(null);
 	readonly canPost = computed(() => this.auth.permissions().includes('stock_count.post'));
 	readonly canApprove = computed(() => this.auth.permissions().includes('stock.approve'));
+	/** A posted count that changed stock, not reversed yet, seen by the super admin (the API decides again). */
+	readonly canReverse = computed(() => {
+		const count = this.count();
+		return (
+			!!count &&
+			count.status === 'posted' &&
+			!count.reversal &&
+			count.totals.differences > 0 &&
+			this.auth.administrator() &&
+			this.canApprove()
+		);
+	});
 
 	readonly pending = computed(() => changedEntries(this.count()?.lines ?? [], this.typed()));
 	readonly notCounted = computed(() =>
@@ -121,7 +143,7 @@ export class CountPage {
 		try {
 			this.set(await firstValueFrom(this.gateway.count(id)));
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		}
 	}
 
@@ -145,6 +167,9 @@ export class CountPage {
 		);
 		this.recount.set(new Set());
 	}
+
+	/** What moved after a line was counted, without its sign: the words say in or out. */
+	readonly size = Math.abs;
 
 	/** Short, over or net with pieces and metres kept apart. */
 	qty(pieces: number, tenths: number): string {
@@ -197,7 +222,7 @@ export class CountPage {
 			void this.queryClient.invalidateQueries({ queryKey: STOCK_KEYS.approvals });
 			this.notifier.showSuccess(this.transloco.translate(done));
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
@@ -238,6 +263,31 @@ export class CountPage {
 		const ids = this.recount().size ? [...this.recount()] : this.differing().map((line) => line.variantId);
 		if (!count || !ids.length) return Promise.resolve();
 		return this.act(() => firstValueFrom(this.gateway.recount(count.id, ids)), 'count_sent_back');
+	}
+
+	/** Turns every difference the count posted round, with the reason; the count stays, marked reversed. */
+	async reverse(): Promise<void> {
+		const count = this.count();
+		if (!count) return;
+		const reversed = (await askReason(this.modals, {
+			title: 'sa_reverse_title',
+			body: 'count_reverse_body',
+			params: { number: count.number },
+			label: 'sa_reverse_reason',
+			confirm: 'sa_reverse',
+			confirmClass: 'btn-danger',
+			act: (reason) =>
+				firstValueFrom(this.gateway.reverseCount(count.id, reason)).catch((error: unknown) => {
+					// The pop-up shows the message as it is: hand it the sentence in Reverse's own words.
+					throw { error: { message: purchaseRefusal(error, this.transloco, 'count_problem_') } };
+				}),
+		})) as StockCount | null;
+		if (!reversed) return;
+		this.set(reversed);
+		void this.queryClient.invalidateQueries({ queryKey: STOCK_KEYS.counts });
+		void this.queryClient.invalidateQueries({ queryKey: STOCK_KEYS.stock });
+		void this.queryClient.invalidateQueries({ queryKey: STOCK_KEYS.approvals });
+		this.notifier.showSuccess(this.transloco.translate('sa_reversed_done'));
 	}
 
 	post(): Promise<void> {

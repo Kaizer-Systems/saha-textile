@@ -1,13 +1,11 @@
 import { isPlatformBrowser } from '@angular/common';
 import { Component, PLATFORM_ID, TemplateRef, inject, viewChild } from '@angular/core';
-import { toObservable } from '@angular/core/rxjs-interop';
 
 import { TranslocoModule } from '@jsverse/transloco';
 import { ModalDismissReasons, NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { Observable } from 'rxjs';
 
-import { SiteConfigStore } from '@core/state/site-config.store';
-import { ISiteConfig } from '@data-access/interfaces/site-config.interface';
+import { ACTIVE_LOCALE } from '@core/i18n/active-locale';
+import { PageService } from '@data-access/services/page.service';
 
 import { Button } from '../../button/button';
 
@@ -20,14 +18,25 @@ import { Button } from '../../button/button';
 export class DeliveryReturnModal {
 	private modalService = inject(NgbModal);
 	private platformId = inject<Object>(PLATFORM_ID);
+	private pages = inject(PageService);
+	private locale = inject(ACTIVE_LOCALE);
 
 	readonly DeliveryReturnModal = viewChild<TemplateRef<string>>('deliveryReturnModal');
-
-	siteConfig$: Observable<ISiteConfig> = toObservable(inject(SiteConfigStore).siteConfig) as Observable<ISiteConfig>;
 
 	public closeResult: string;
 	public modalOpen: boolean = false;
 	public policy: string;
+
+	/**
+	 * Opens on the shop's own Refund and Returns page (Admin › Pages), in the page language, so the pop-up and the
+	 * page say the same thing. A failed read shows the shop's usual notice and opens nothing.
+	 */
+	openReturns(): void {
+		this.pages.getPage('refund-returns', this.locale).subscribe({
+			next: (page) => void this.openModal(page.content),
+			error: () => undefined,
+		});
+	}
 
 	async openModal(value: string) {
 		if (isPlatformBrowser(this.platformId)) {

@@ -23,10 +23,12 @@ import { OpsService } from './ops.service';
 import { TIMED_JOB_HISTORY, TimedJobsService } from './timed-jobs.service';
 
 /**
- * The operations address (`/ops`) for the Release Console: its reads, and the "background jobs paused" notice it sets
- * during a Redis move, which the admin reads at `/admin/jobs-paused` (round-7 brief part F), and the environment-wide
- * locks the server scripts take (F-GLOBAL-LOCK, F-BACKUP-ONCE), the servers' health watchers (R3-E d), and the
- * environment's public certificate the edges hand between them (F-CERT-ONCE).
+ * The operations address (`/ops`), behind `OpsTokenGuard`'s two keys. For the Release Console, with its own key
+ * (`@OpsCaller('console')`): its reads, and the "background jobs paused" notice it sets during a Redis move, which the
+ * admin reads at `/admin/jobs-paused` (round-7 brief part F). For the servers themselves, with their key and on the
+ * private network only (`@OpsCaller('servers')`): the environment-wide locks the server scripts take (F-GLOBAL-LOCK,
+ * F-BACKUP-ONCE), the servers' health watchers (R3-E d), the scaler's sale events, and the environment's public
+ * certificate the edges hand between them (F-CERT-ONCE).
  */
 @Module({
 	controllers: [

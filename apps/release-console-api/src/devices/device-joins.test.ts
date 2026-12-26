@@ -9,6 +9,9 @@ import { DeviceJoinsController } from './device-joins.controller.js';
 import { DeviceJoins, JOIN_MINUTES, MAX_WRONG_CODES, tidyCode } from './device-joins.js';
 import { DevicesStore } from './devices-store.js';
 import { DevicesService } from './devices.service.js';
+import { AccountCodes } from '../accounts/account-codes.js';
+import { AccountsStore } from '../accounts/accounts-store.js';
+import { setUpBy, signIn } from '../accounts/person.fixture.js';
 import { KeySourceService } from '../keys/key-source.js';
 import { LockService } from '../lock/lock.service.js';
 import { PublicAddress } from '../server-mode/public-address.js';
@@ -25,15 +28,17 @@ function setUp(publicUrl: string | null = PUBLIC) {
 	process.env['CONSOLE_KEYS_FILE'] = join(process.env['CONSOLE_DATA_DIR'], 'console.env');
 	writeFileSync(process.env['CONSOLE_KEYS_FILE'], publicUrl ? `CONSOLE_PUBLIC_URL=${publicUrl}\n` : '');
 	const store = new ConsoleStore();
-	const lock = new LockService(store);
+	const accounts = new AccountsStore(store);
+	const lock = new LockService(store, accounts);
 	const devices = new DevicesStore(store);
 	const push = { keys: vi.fn(() => null), deviceAdded: vi.fn(async () => 1), forget: vi.fn() };
 	const address = new PublicAddress(new KeySourceService());
-	const service = new DevicesService(devices, lock, store, push as unknown as PushService, address);
-	const joins = new DeviceJoins(devices, service, lock, store, push as unknown as PushService, address);
+	const service = new DevicesService(devices, lock, store, push as unknown as PushService, address, accounts);
+	const joins = new DeviceJoins(devices, service, lock, store, push as unknown as PushService, address, accounts);
+	const codes = new AccountCodes(store);
 	let now = NOW;
 	joins.now = () => now;
-	const session = lock.setup(PIN);
+	const session = setUpBy(lock, PIN);
 	// The asking device: a Mac with its passkey here.
 	const mac = new SoftAuthenticator(-7, 'localhost', 'http://localhost:4400');
 	const t = service.addOptions(session, 'Mac');
@@ -51,10 +56,12 @@ function setUp(publicUrl: string | null = PUBLIC) {
 		push,
 		service,
 		joins,
+		accounts,
+		codes,
 		session,
 		asking,
 		at: (ms: number) => (now = ms),
-		controller: new DeviceJoinsController(joins),
+		controller: new DeviceJoinsController(joins, codes),
 	};
 }
 type T = ReturnType<typeof setUp>;
@@ -170,7 +177,7 @@ describe('adding another device by QR code (devices brief 2 · A)', () => {
 		const t = setUp();
 		const started = t.joins.start(t.session, null);
 		const token = tokenOf(started.url);
-		const other = t.lock.open();
+		const other = t.lock.open('pin', null, t.lock.accountOf(t.session)?.id as string);
 		expect(() => t.joins.view(other, started.id)).toThrow(/No such request/);
 		expect(() => t.joins.approve(t.session, started.id, PIN)).toThrow(/not made its passkey/);
 		t.at(NOW + JOIN_MINUTES * 60_000 + 1);
@@ -189,7 +196,7 @@ describe('adding another device by QR code (devices brief 2 · A)', () => {
 		for (let i = 0; i < MAX_WRONG_CODES; i++) expect(() => t.joins.byCode('ZZZ-ZZZ')).toThrow();
 		expect(() => t.joins.visit(tokenOf(fresh.url))).toThrow(/used or has ended/);
 		// A session on a device that is not listed asks unnamed, and the log calls it "a signed-in device".
-		const pinOnly = t.lock.unlock(PIN);
+		const pinOnly = signIn(t.lock, PIN);
 		const unnamed = t.joins.start(pinOnly, null);
 		expect(t.joins.visit(tokenOf(unnamed.url)).askedBy).toBeNull();
 		makePasskey(t, tokenOf(unnamed.url));

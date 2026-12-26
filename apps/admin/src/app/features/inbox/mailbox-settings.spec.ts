@@ -7,6 +7,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { refusedStep, said } from '@core/accounts/refused-screen.testing';
 import { MailboxGateway } from '@core/mailboxes/mailbox.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -14,6 +15,7 @@ import { MailboxSettingsPanel } from './mailbox-settings';
 import {
 	dayEnd,
 	dayStart,
+	lastDay,
 	emptyFilterForm,
 	filterActions,
 	filterForm,
@@ -74,6 +76,15 @@ const settings = (fields: Record<string, unknown> = {}) => ({
 	signature: { address: 'care@shop.test', html: '<p>Team</p>', editable: true },
 	...fields,
 });
+
+/** A refusal as the API answers it: its status, its code and values. */
+const refused = (status: number, code: string, params: Record<string, string | number> = {}) =>
+	throwError(() => new HttpErrorResponse({ status, error: refusedStep(code, params).error }));
+/** From here on the page speaks the admin's own words, not their keys: a code finds its words only among those. */
+const speak = (lang: 'en' | 'bn' = 'en') =>
+	vi
+		.spyOn(TestBed.inject(TranslocoService), 'translate')
+		.mockImplementation(((key: string, params?: Record<string, unknown>) => said(lang, key, params)) as never);
 
 const setup = () => {
 	const gateway = {
@@ -181,7 +192,11 @@ describe('filter form helpers (G1)', () => {
 
 	it('reads and writes days in India time', () => {
 		expect(dayStart('2026-10-20')).toBe('2026-10-19T18:30:00.000Z');
-		expect(dayEnd('2026-10-25')).toBe('2026-10-25T18:29:59.000Z');
+		expect(dayEnd('2026-10-25')).toBe('2026-10-25T18:30:00.000Z');
+		expect(lastDay('2026-10-25T18:30:00.000Z')).toBe('2026-10-25');
+		// One Gmail kept with an end a second earlier shows the same day.
+		expect(lastDay('2026-10-25T18:29:59.000Z')).toBe('2026-10-25');
+		expect(lastDay(null)).toBe('');
 		expect(dayStart('')).toBeNull();
 		expect(dayEnd('')).toBeNull();
 		expect(istDay('2026-10-19T18:30:00.000Z')).toBe('2026-10-20');
@@ -198,15 +213,18 @@ describe('MailboxSettingsPanel (G1)', () => {
 		state.result?.set({ pending: true });
 		flush();
 		expect(page.loading()).toBe(true);
-		for (const [status, key] of [
-			[409, 'inbox_settings_reconnect'],
-			[403, 'inbox_settings_no_right'],
-			[502, 'inbox_gmail_unavailable'],
+		const spoken = speak();
+		for (const [status, code, key] of [
+			[409, 'mailbox_reconnect_for_settings', 'inbox_settings_reconnect'],
+			[403, 'mailbox_right_missing_settings', 'inbox_settings_no_right'],
+			[404, 'mailbox_not_found', 'mbx_problem_mailbox_not_found'],
+			[502, 'gmail_not_answering', 'inbox_gmail_unavailable'],
 		] as const) {
-			state.result?.set({ error: new HttpErrorResponse({ status }) });
+			state.result?.set({ error: new HttpErrorResponse({ status, error: refusedStep(code).error }) });
 			flush();
-			expect(page.failure()).toBe(key);
+			expect(page.failure()).toEqual({ key, params: {} });
 		}
+		spoken.mockRestore();
 		expect(page.userLabels().map((label) => label.id)).toEqual(['Label_1']);
 		expect(page.labelOptions().map((option) => option.value)).toEqual(['', 'Label_1']);
 		expect(page.labelOptions()[0].label).toBe('inbox_filter_no_label');
@@ -218,7 +236,7 @@ describe('MailboxSettingsPanel (G1)', () => {
 		load();
 		page.startFilter(null);
 		await page.saveFilter();
-		expect(page.problem()).toBe('inbox_filter_need');
+		expect(page.problem()).toEqual({ key: 'inbox_filter_need', params: {} });
 		page.editFilter('from', '@courier.in');
 		page.editFilter('skipInbox', true);
 		await page.saveFilter();
@@ -232,9 +250,10 @@ describe('MailboxSettingsPanel (G1)', () => {
 		expect(client.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['inbox'] });
 
 		page.startFilter(filter('f1') as never);
-		gateway.addFilter.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 404 })));
+		const spoken = speak();
+		gateway.addFilter.mockReturnValueOnce(refused(404, 'filter_gone'));
 		await page.saveFilter();
-		expect(page.problem()).toBe('inbox_filter_gone');
+		expect(page.problem()).toEqual({ key: 'inbox_filter_gone', params: {} });
 		expect(state.refetch).toHaveBeenCalled();
 		expect(page.filterEdit()?.replaces).toBe('f1');
 
@@ -242,9 +261,10 @@ describe('MailboxSettingsPanel (G1)', () => {
 		await page.deleteFilter(filter('f1') as never);
 		expect(gateway.deleteFilter).toHaveBeenCalledWith('mbx-care', 'f1');
 		expect(page.filterToDelete()).toBeNull();
-		gateway.deleteFilter.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 403 })));
+		gateway.deleteFilter.mockReturnValueOnce(refused(403, 'forwarding_filter'));
 		await page.deleteFilter(filter('fwd') as never);
-		expect(page.problem()).toBe('inbox_filter_forwarding');
+		expect(page.problem()).toEqual({ key: 'inbox_filter_forwarding', params: {} });
+		spoken.mockRestore();
 		expect(page.actionsOf(filter('f1') as never)[1]?.params).toEqual({ name: 'Orders' });
 	});
 
@@ -254,12 +274,12 @@ describe('MailboxSettingsPanel (G1)', () => {
 		expect(page.vacation()).toEqual(vacation);
 		page.editVacation('enabled', true);
 		await page.saveVacation();
-		expect(page.problem()).toBe('inbox_vacation_need_message');
+		expect(page.problem()?.key).toBe('inbox_vacation_need_message');
 		page.editVacation('message', 'Closed for Puja');
 		page.setDay('startTime', '2026-10-25');
 		page.setDay('endTime', '2026-10-20');
 		await page.saveVacation();
-		expect(page.problem()).toBe('inbox_vacation_end_before_start');
+		expect(page.problem()?.key).toBe('inbox_vacation_end_before_start');
 		page.setDay('endTime', '2026-10-28');
 		await page.saveVacation();
 		expect(gateway.saveVacation).toHaveBeenCalledWith(
@@ -268,7 +288,7 @@ describe('MailboxSettingsPanel (G1)', () => {
 		);
 		gateway.saveVacation.mockReturnValueOnce(throwError(() => new Error('offline')));
 		await page.saveVacation();
-		expect(page.problem()).toBe('inbox_settings_failed');
+		expect(page.problem()?.key).toBe('inbox_settings_failed');
 	});
 
 	it('edits the signature in the editor, and only shows one with pictures', async () => {
@@ -303,7 +323,7 @@ describe('MailboxSettingsPanel: a filter from the Inbox search, and every quiet 
 	it('opens the Filters tab with a filter started from the Inbox’s search options (redesign R3)', () => {
 		const { page, fixture, flush } = setup();
 		page.tab.set('vacation');
-		page.problem.set('inbox_filter_need');
+		page.problem.set({ key: 'inbox_filter_need', params: {} });
 		fixture.componentRef.setInput('prefill', { from: 'rahul', query: 'parcel', hasAttachment: true });
 		flush();
 		expect(page.tab()).toBe('filters');
@@ -328,7 +348,7 @@ describe('MailboxSettingsPanel: a filter from the Inbox search, and every quiet 
 		page.editFilter('from', 'x');
 		expect(page.filterEdit()).toBeNull();
 		await page.saveFilter();
-		expect(page.problem()).toBe('inbox_filter_need');
+		expect(page.problem()?.key).toBe('inbox_filter_need');
 		state.result?.set({ data: settings(), error: new HttpErrorResponse({ status: 502 }) });
 		flush();
 		expect(page.failure()).toBeNull();

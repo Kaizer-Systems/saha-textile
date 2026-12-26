@@ -164,6 +164,13 @@ describe('why the shop cancelled an order itself (owner, 2026-11-27)', () => {
 			cancelReason: 'notPaid',
 			soldTitles: [],
 		});
+		// Replaced by the shopper's newer order: it names that order, and never says they failed to pay, also after a
+		// payment lands on it and is given back.
+		const replaced = status({ reason: 'notPaid', replacedBy: 'ST/26-27/0002' });
+		const byNewer = { cancelReason: null, replacedByOrder: 'ST/26-27/0002', soldTitles: [] };
+		expect(cancelled([replaced])).toMatchObject(byNewer);
+		const givenBack = { at: AT, by: null, kind: 'payment', detail: { refund: 'R1', outcome: 'accepted' } };
+		expect(cancelled([replaced, givenBack])).toMatchObject(byNewer);
 	});
 
 	it('names the lines that sold before the payment came in, on the cancel or on a refund after a not-paid cancel', () => {
@@ -195,18 +202,12 @@ describe('why the shop cancelled an order itself (owner, 2026-11-27)', () => {
 
 describe('expired payment requests: the remaining cases', () => {
 	it('is the timed job payment-request-round: one copy a minute, a run row only when it marked a link (N-03)', async () => {
-		const requests = {
-			listExpired: vi.fn(async () => [{ number: 'PR-1', orderId: 'ord_1', gateway: 'ccavenue' }]),
-			save: async () => undefined,
-		};
-		const orders = { get: async () => ({ revision: 1 }), settle: async () => undefined };
-		const transactions = { withTransaction: (work: (context: object) => Promise<unknown>) => work({}) };
+		const due = { number: 'PR-1', orderId: 'ord_1', gateway: 'ccavenue' };
+		const requests = { listExpired: vi.fn(async () => [due] as never), listToAskAgain: async () => [] };
+		const links = { closeAtEnd: async () => 'expired', expire: async () => true, askAgain: async () => undefined };
 		const a = clusterHarness('copy-a');
 		const shared = clusterHarness('copy-b', Date.now, a.shared).jobs;
-		const copies = [a.jobs, shared].map(
-			(jobs) =>
-				new PaymentRequestSweep(orders as never, requests as never, transactions as never, {} as never, jobs),
-		);
+		const copies = [a.jobs, shared].map((jobs) => new PaymentRequestSweep(requests, links as never, jobs));
 		copies.forEach((copy) => copy.onModuleInit());
 		expect(a.jobs.registered()).toEqual(['payment-request-round']);
 		const polls = await Promise.all([a.jobs.poll('payment-request-round'), shared.poll('payment-request-round')]);
@@ -218,48 +219,37 @@ describe('expired payment requests: the remaining cases', () => {
 		const lease = a.leases.rows.get('payment-request-round');
 		expect(lease?.nextRunAt?.getTime()).toBe((lease?.acquiredAt?.getTime() ?? 0) + REQUEST_SWEEP_MS);
 		// A quiet minute leaves no row.
-		requests.listExpired.mockResolvedValueOnce([]);
+		requests.listExpired.mockResolvedValueOnce([] as never);
 		a.due('payment-request-round');
 		expect(await a.jobs.poll('payment-request-round')).toBe('ran');
 		expect(a.runs.rows).toHaveLength(1);
 	});
 
 	it('stops between requests when the round is told to stop', async () => {
-		const requests = { listExpired: vi.fn(async () => [{ number: 'PR-1', orderId: 'ord_1' }]) };
-		const orders = { get: vi.fn() };
-		const sweep = new PaymentRequestSweep(
-			orders as never,
-			requests as never,
-			{} as never,
-			{} as never,
-			{} as never,
-		);
+		const due = [{ number: 'PR-1', orderId: 'ord_1' }] as never;
+		const requests = { listExpired: async () => due, listToAskAgain: async () => due };
+		const links = { closeAtEnd: vi.fn(), expire: vi.fn(), askAgain: vi.fn() };
 		const stop = new AbortController();
 		stop.abort();
-		expect(await sweep.sweep(new Date(), stop.signal)).toBe(0);
-		expect(orders.get).not.toHaveBeenCalled();
+		expect(await new PaymentRequestSweep(requests, links, {} as never).sweep(new Date(), stop.signal)).toBe(0);
+		expect(links.closeAtEnd).not.toHaveBeenCalled();
+		expect(links.askAgain).not.toHaveBeenCalled();
 	});
 
-	it('carries on past a request it cannot mark, and past a list it cannot read, whatever is thrown', async () => {
-		const requests = {
-			listExpired: vi.fn(async () => [
-				{ number: 'PR-1', orderId: 'ord_1' },
-				{ number: 'PR-2', orderId: 'ord_2' },
-			]),
-			save: async () => undefined,
-		};
-		const orders = {
-			get: vi.fn().mockRejectedValueOnce(new Error('order gone')).mockRejectedValueOnce('not an error'),
-		};
-		const transactions = { withTransaction: (work: (context: object) => Promise<unknown>) => work({}) };
-		const sweep = new PaymentRequestSweep(
-			orders as never,
-			requests as never,
-			transactions as never,
-			{} as never,
-			{} as never,
-		);
-		expect(await sweep.sweep()).toBe(0);
+	it('carries on past a request it cannot mark or ask about, and past a list it cannot read, whatever is thrown', async () => {
+		const due = [
+			{ number: 'PR-1', orderId: 'ord_1' },
+			{ number: 'PR-2', orderId: 'ord_2' },
+			{ number: 'PR-3', orderId: 'ord_3' },
+		] as never;
+		const requests = { listExpired: vi.fn(async () => due), listToAskAgain: async () => due };
+		const fails = () =>
+			vi.fn().mockRejectedValueOnce(new Error('order gone')).mockRejectedValueOnce('not an error');
+		const links = { closeAtEnd: async () => 'expired', expire: fails(), askAgain: fails() };
+		const sweep = new PaymentRequestSweep(requests, links as never, {} as never);
+		links.expire.mockResolvedValueOnce(true);
+		expect(await sweep.sweep()).toBe(1);
+		expect(links.askAgain).toHaveBeenCalledTimes(3);
 		requests.listExpired.mockRejectedValueOnce(new Error('database down'));
 		expect(await sweep.sweep()).toBe(0);
 		requests.listExpired.mockRejectedValueOnce('not an error');

@@ -44,8 +44,22 @@ export const WorklistKind = z.enum([
 	// give it back or use it, and an order waiting for a manager to choose where it goes from.
 	'money_held',
 	'order_waiting',
+	// A tax invoice on credit that nobody has sent to its buyer: its payment reminders start with that first send.
+	'invoice_not_sent',
+	// Audit A-13: an item with more pieces kept for orders at a location than the location has.
+	'stock_below_zero',
 	// Audit L-09 (built 23 Dec 2026): a refund whose gateway has given no answer for the set number of days.
 	'refund_waiting',
+	// Audit V-10 (owner, 24 Dec 2026): a bank account the books show below nothing, or past its overdraft limit.
+	'bank_below_zero',
+	// Audit IB-3: a voucher whose "Reverse on" day has gone by and whose reversal the books have not taken.
+	'reversal_waiting',
+	// A live product whose HSN gives no GST rate today: it would sell, and its tax invoice could not be made.
+	'hsn_no_rate',
+	// A live product whose measurement template was deleted: its made-to-measure options are off the shop.
+	'addon_template_gone',
+	// A bill of a micro or small supplier whose last day to be paid by law (MSMED Act 2006, s.15) is near or past.
+	'pay_by_law',
 ]);
 export type WorklistKind = z.infer<typeof WorklistKind>;
 

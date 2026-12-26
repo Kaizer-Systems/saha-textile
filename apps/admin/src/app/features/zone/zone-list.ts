@@ -6,7 +6,8 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { SETUP_PAGES, pageProblem } from '@core/accounts/page-refusals';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { ZONES_KEY, ZonesGateway, injectZonesQuery } from '@core/zones/zones.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askConfirm } from '@features/purchasing/shared/popups';
@@ -49,13 +50,13 @@ export function zonePill(status: AdminZoneRow['status']): string {
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'zone_name' | transloco }}</th>
-							<th>{{ 'zone_code' | transloco }}</th>
-							<th>{{ 'ord_col_status' | transloco }}</th>
-							<th class="text-end">{{ 'zone_rules' | transloco }}</th>
-							<th class="text-end">{{ 'biz_businesses' | transloco }}</th>
-							<th>{{ 'zone_updated' | transloco }}</th>
-							<th>
+							<th class="holds-name">{{ 'zone_name' | transloco }}</th>
+							<th class="holds-number">{{ 'zone_code' | transloco }}</th>
+							<th class="holds-pill">{{ 'ord_col_status' | transloco }}</th>
+							<th class="holds-count text-end">{{ 'zone_rules' | transloco }}</th>
+							<th class="holds-count text-end">{{ 'biz_businesses' | transloco }}</th>
+							<th class="holds-date">{{ 'zone_updated' | transloco }}</th>
+							<th class="holds-count">
 								<span class="visually-hidden">{{ 'zone_actions' | transloco }}</span>
 							</th>
 						</tr>
@@ -65,7 +66,12 @@ export function zonePill(status: AdminZoneRow['status']): string {
 							<tr>
 								<td>
 									<a [routerLink]="['/zones', zone.id]">
-										<h6 class="mb-0">{{ zone.name }}</h6>
+										<h6
+											class="name-lines mb-0"
+											[title]="zone.name"
+										>
+											{{ zone.name }}
+										</h6>
 									</a>
 									@if (zone.problems.length) {
 										<small class="text-danger">
@@ -146,7 +152,7 @@ export class ZoneList {
 			void this.queryClient.invalidateQueries({ queryKey: [...ZONES_KEY] });
 			this.notifier.showSuccess(this.transloco.translate('zone_deleted'));
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(pageProblem(error, this.transloco, SETUP_PAGES));
 		}
 	}
 }

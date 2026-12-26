@@ -4,6 +4,7 @@ import { Router, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbOffcanvas } from '@ng-bootstrap/ng-bootstrap';
+import { addDays } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,7 +14,7 @@ import { InsightsGateway } from '@core/insights/insights.gateway';
 import { AuthStore } from '@core/state/auth.store';
 
 import { CalHeader } from './cal-header';
-import { addDays, daysBetween, monthOf, weekdayOf } from './calendar-model';
+import { daysThrough, monthOf, weekdayOf } from './calendar-model';
 import { OrgCalendar, type RosterPick, byCode, byRow, quarterMonths, unmarkedFirst } from './org-calendar';
 
 import type { AttendanceDay, AttendanceMonthGrid, AttendanceOverview } from '@saha-textile/contracts';
@@ -77,7 +78,7 @@ function overview(ask: OverviewAsk): AttendanceOverview {
 			{ key: 'ML', name: 'Maternity leave', onRequest: true },
 		],
 		seasons: SEASONS,
-		days: daysBetween(ask.from, ask.to).map((day) => {
+		days: daysThrough(ask.from, ask.to).map((day) => {
 			const sunday = weekdayOf(day) === 6;
 			return {
 				day,
@@ -95,7 +96,7 @@ function overview(ask: OverviewAsk): AttendanceOverview {
 				leave: day === '2026-10-07' ? { CL: 1 } : {},
 			};
 		}),
-		months: [...new Set(daysBetween(ask.from, ask.to).map(monthOf))].map((month) => ({
+		months: [...new Set(daysThrough(ask.from, ask.to).map(monthOf))].map((month) => ({
 			month,
 			locked: month <= '2026-11',
 			run: month === '2026-10' ? ('paid' as const) : month === '2026-11' ? ('posted' as const) : null,
@@ -107,13 +108,14 @@ function overview(ask: OverviewAsk): AttendanceOverview {
 const SHIFT = { key: 'DAY', name: 'Day shift', start: '10:30', end: '19:30', graceMinutes: 10 };
 /** A store's month: Rina in on the days she marked, Moumita without marks, Tapas on sick leave on 2 Dec. */
 function grid(month: string, locationId: string): AttendanceMonthGrid {
-	const days = daysBetween(`${month}-01`, `${month}-${month === '2026-11' ? '30' : '31'}`);
+	const days = daysThrough(`${month}-01`, `${month}-${month === '2026-11' ? '30' : '31'}`);
 	return {
 		month,
 		locationId,
 		today: '2026-12-02',
 		lockedAt: month === '2026-11' ? '2026-12-01T05:30:00.000Z' : null,
 		lockBlockers: [],
+		changeFrom: null,
 		offDays: days.filter((d) => weekdayOf(d) === 6),
 		holidays: [],
 		closures: [],
@@ -198,6 +200,8 @@ interface Options {
 	mayAsk?: boolean;
 	mayEdit?: boolean;
 	bare?: boolean;
+	/** The oldest day the reader may change; none unless a test says so. */
+	changeFrom?: string;
 }
 
 async function calendar(options: Options = {}) {
@@ -206,7 +210,9 @@ async function calendar(options: Options = {}) {
 	const gateway = {
 		stores: vi.fn(() => of(STORES)),
 		overview: vi.fn((ask: OverviewAsk) => of(overview(ask))),
-		grid: vi.fn((month: string, locationId: string) => of(grid(month, locationId))),
+		grid: vi.fn((month: string, locationId: string) =>
+			of({ ...grid(month, locationId), changeFrom: options.changeFrom ?? null }),
+		),
 	};
 	const insights = {
 		read: vi.fn(() =>
@@ -667,6 +673,52 @@ describe('the organisation calendar (K A)', { timeout: 20_000 }, () => {
 		expect(reader.c.rosterPick()).toBeNull();
 	});
 
+	it('a day too old for its reader opens and drags nothing, and says from which day on they may change days', async () => {
+		const { c, find, all, go, acts } = await calendar({ month: '2026-12', changeFrom: '2026-12-02' });
+		await go(() => c.setView('week'));
+		const old = find('#cal_week_moumita_2026-12-01');
+		old?.click();
+		expect([acts, old?.title, old?.className.includes('cal-click')]).toEqual([[], 'cal_change_from', false]);
+		expect(find('#cal_week_moumita_2026-12-02')?.title).toBe('');
+		const press = (id: string) =>
+			find(id)?.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, cancelable: true }));
+		const over = (id: string) => find(id)?.dispatchEvent(new PointerEvent('pointerenter'));
+		const letGo = () => document.dispatchEvent(new PointerEvent('pointerup'));
+		press('#cal_week_moumita_2026-12-01');
+		over('#cal_week_moumita_2026-12-03');
+		letGo();
+		expect(c.rosterPick()).toBeNull();
+		// Dragged back over old days: only the days still open are picked.
+		press('#cal_week_moumita_2026-12-03');
+		over('#cal_week_moumita_2026-12-01');
+		letGo();
+		expect(c.rosterPick()?.days).toEqual(['2026-12-02', '2026-12-03']);
+
+		await go(() => c.setView('day'));
+		expect(find('#cal_day_mark_moumita')).not.toBeNull();
+		await go(() => c.move(-1));
+		expect([c.anchor(), find('#cal_day button')]).toEqual(['2026-12-01', null]);
+		// The line under the table; the ones above it are each row's shift.
+		expect(all('small.text-muted.d-block').at(-1)?.textContent).toContain('cal_change_from');
+
+		// The panel: closing the location is not limited, marking its people is.
+		await go(() => c.openDay('2026-12-01'));
+		expect([
+			text(inPanel('#cal_roster_too_old')),
+			inPanel('#cal_roster_mark_moumita'),
+			inPanel('#cal_roster_everyone_g'),
+			inPanel('#cal_roster_closed_g')?.tagName,
+		]).toEqual(['cal_change_from', null, null, 'BUTTON']);
+		await go(() => c.openDay('2026-12-02'));
+		expect([inPanel('#cal_roster_too_old'), inPanel('#cal_roster_mark_moumita')?.tagName]).toEqual([
+			null,
+			'BUTTON',
+		]);
+		// Who changes nothing is told nothing about it.
+		const reader = await calendar({ month: '2026-12', mayAsk: false, changeFrom: '2026-12-02' });
+		expect(reader.c.tooOldNote('2026-12-01')).toBeNull();
+	});
+
 	it('draws the day as a timeline: not marked first, the red line now, a row’s buttons asking the page', async () => {
 		const { c, find, all, go, acts } = await calendar({ month: '2026-12' });
 		await go(() => c.setView('day'));
@@ -693,7 +745,9 @@ describe('the organisation calendar (K A)', { timeout: 20_000 }, () => {
 		await go(() => c.move(-1));
 		expect([text(find('#cal_day thead th:nth-child(3)')), find('.cal-tl-now')]).toEqual(['cal_the_day', null]);
 		await go(() => c.picked.set(['s']));
-		expect(text(find('#cal_day tbody td'))).toBe('payroll_no_employees');
+		// Under the table, which scrolls sideways on a phone.
+		expect(find('#cal_day tbody tr')).toBeNull();
+		expect(text(find('.table-responsive:has(#cal_day) + p'))).toBe('payroll_no_employees');
 		const reader = await calendar({ month: '2026-12', mayAsk: false });
 		await reader.go(() => reader.c.setView('day'));
 		expect(reader.find('#cal_day button')).toBeNull();

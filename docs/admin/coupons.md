@@ -4,7 +4,7 @@ wide: true
 description: The Coupons list, the six-tab coupon builder with its Check it preview, who may use a coupon, how coupons combine, and the API behind them.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/admin/src/app/features/coupon
     - apps/admin/src/app/core/coupons/coupons.gateway.ts
@@ -13,6 +13,7 @@ source_of_truth:
     - apps/api/src/admin-orders/admin-orders.controller.ts
     - packages/contracts/src/coupon.ts
     - packages/core-domain/src/orders/coupon-engine.ts
+    - packages/core-domain/src/orders/coupon-use.ts
     - packages/adapters-db-mongo/src/collection-names.ts
 ---
 
@@ -46,21 +47,21 @@ The list needs `coupon.index`. It has filter buttons with counts (**All**, **On*
 
 - **Add Coupon** (`coupon.create`) opens the builder.
 - The status switch (`coupon.edit`) turns one coupon on or off.
-- The row actions are **Edit the coupon** (`coupon.edit`) and **Make a copy to edit** (`coupon.create`), which opens the builder with every field copied, the code empty and the coupon off.
+- The row actions are **Edit the coupon** (`coupon.edit`) and **Make a copy to edit** (`coupon.create`), which opens the builder with every field copied but the code and the two dates, and the coupon off. The copy has no dates, so it doesn't end with the old coupon.
 - Ticking rows offers **Turn on** and **Turn off** (`coupon.edit`) and the table's delete (`coupon.destroy`) for every ticked coupon, across pages. A coupon used on an order is never deleted: it is switched off instead, and a note names the refused codes (**Not changed: … A coupon used on orders is switched off, never deleted.**).
 
 ## The builder
 
 `/coupon/create` and `/coupon/edit/:id` hold one form in six tabs.
 
-| Tab                  | Holds                                                                                                                                                                                                                                                                                      |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **General**          | **Code** (letters, digits and hyphens, 3 to 24, saved in capitals; shoppers type it at checkout), **Title** (staff only) and **Welcome coupon for newsletter guests** (see below).                                                                                                         |
-| **Discount**         | **% off**, **₹ off** or **Free delivery**, **Amount**, and **At most** (the cap, percentage coupons only).                                                                                                                                                                                 |
-| **Items**            | **Which items**: **Whole order**, **Categories** (with **Include sub-categories**) or **Products**; **Leave out** (products never discounted); **Pieces already on sale**; **Sets (bundles)**; **Minimum order**.                                                                          |
-| **Who can use it**   | **Everyone**, **First order only**, **Chosen customers** or **Chosen businesses**. **Only for customers who get our offers by** **Email** / **SMS** (see below). **Where**: **Shop checkout (the shopper types the code)** and **Admin orders (staff apply it)**; at least one must be on. |
-| **Dates and limits** | **From** and **Until** (the end must be after the start), **Uses per customer** (default 1; empty is unlimited) and **Uses in all** (empty is unlimited).                                                                                                                                  |
-| **Combining**        | **Combines with other coupons**, **Usable on zone prices**, and a read-only note on **Order of use**: percentage coupons first, then ₹ off, then free delivery.                                                                                                                            |
+| Tab                  | Holds                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **General**          | **Code** (letters, digits and hyphens, 3 to 24, saved in capitals; shoppers type it at checkout), **Title** (staff only) and **Welcome coupon for newsletter guests** (see below).                                                                                                                                                                                                                                      |
+| **Discount**         | **% off**, **₹ off** or **Free delivery**, **Amount**, and **At most** (the cap, percentage coupons only).                                                                                                                                                                                                                                                                                                              |
+| **Items**            | **Which items**: **Whole order**, **Categories** (with **Include sub-categories**), **Tags** (every product with one of the picked [tags](./catalogue-setup.md#tags), as they are on the day of the order) or **Products**; **Leave out** (products never discounted); **Pieces already on sale**; **Sets (bundles)**; **Minimum order**.                                                                               |
+| **Who can use it**   | **Everyone**, **First order only**, **Chosen customers** or **Chosen businesses**. **Only for customers who get our offers by** **Email** / **SMS** (see below). **Where**: **Shop checkout (the shopper types the code)** and **Admin orders (staff apply it)**; at least one must be on.                                                                                                                              |
+| **Dates and limits** | **From** and **Until**, picked in the calendar: from now on, the end after the start, no further ahead than the planning horizon of Settings › Date rules. An end of 11:59 pm counts to midnight. A date already saved stays as it is, so a running coupon can be edited, and switched off and on, without a new start. **Uses per customer** (default 1; empty is unlimited) and **Uses in all** (empty is unlimited). |
+| **Combining**        | **Combines with other coupons**, **Usable on zone prices**, and a read-only note on **Order of use**: percentage coupons first, then ₹ off, then free delivery.                                                                                                                                                                                                                                                         |
 
 A coupon made with **Add Coupon** starts as a 10% off, whole-order coupon with sale pieces and zone prices left out, for everyone, on both channels, once per customer, not combining and switched off.
 
@@ -71,6 +72,12 @@ A coupon made with **Add Coupon** starts as a 10% off, whole-order coupon with s
 **Only for customers who get our offers by** **Email** / **SMS**: both empty (the default) is no limit. Ticked, the code works only for a signed-in customer whose offers switch for that channel is on, read when the code is applied and again when the order is placed; with both ticked, either one is enough. The choice is hidden and cleared for **Chosen businesses** (a business has no offer switches; the API refuses the pair with `offers_not_for_businesses`). **Check it** reads it as **Only for customers who get our offers by email** (or **by SMS**, or **by email or SMS**). The welcome coupon has **Email** ticked.
 
 Two buttons save: **Save as draft** keeps the coupon off, and **Save and switch on** turns it on. A coupon that has been used on orders keeps its usage count; its code stays unique across all coupons.
+
+### When a use counts, and when it comes back
+
+**Used / limit** counts one use for each order that has the coupon, from the moment the order is made, an order still waiting for payment included. A use comes back, to the coupon and to its buyer, when the whole order is cancelled before any parcel left, paid or not, and when a shop order's 15 minutes to pay run out. A shopper who goes back from the payment page, changes something and pays again keeps the coupon: the new order takes the use over and the first one is cancelled, unless a payment for it may be on its way. It never comes back for a return, for a parcel that came back or was lost, or when only a part of an order is cancelled. The steps are in [Checkout](/business-flows/checkout#when-a-coupons-use-is-taken-spent-and-given-back).
+
+When the last use goes to another order while staff are on the admin checkout, **Place order** is refused (`coupon_used_up`), nothing is saved, the page says whose limit it was ("PUJA500 can't be used · all its uses are taken", or "this buyer has used it already") and prices the order again without the coupon.
 
 ### Why a coupon is refused at checkout
 
@@ -91,7 +98,7 @@ The engine returns one of these refusals, shown to the shopper or to staff as th
 
 A save without a `revision` is refused (`revision_required`), as is one made on an older revision ("Someone else saved this coupon first"). A code already used by another coupon is refused with `coupon_code_taken` (`409`). Creating, saving, switching and bulk actions are audited (`coupon.create`, `coupon.update`, `coupon.turn_on`, `coupon.turn_off`, `coupon.bulk_*`).
 
-Coupons live in `coupons` and each use in `couponUses`. The write contract is `CouponWrite` in `packages/contracts/src/coupon.ts`; it rejects a percentage outside 1 to 100, a non-whole rupee amount, a cap on anything but a percentage coupon, and an end date at or before the start. The engine is `packages/core-domain/src/orders/coupon-engine.ts`.
+Coupons live in `coupons` and each use in `couponUses` (`held` while its order waits for payment). The write contract is `CouponWrite` in `packages/contracts/src/coupon.ts`; it rejects a percentage outside 1 to 100, a non-whole rupee amount, a cap on anything but a percentage coupon, and an end date at or before the start. The engine is `packages/core-domain/src/orders/coupon-engine.ts`.
 
 ## Limitations
 

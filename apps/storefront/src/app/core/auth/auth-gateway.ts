@@ -212,7 +212,8 @@ export abstract class StorefrontAuthGateway {
 	 *
 	 * Called when the registration screen is LEFT without finishing, so a half-finished record —
 	 * and, on a shared machine, somebody else's verified address — does not resume days later on
-	 * the next visit. A reload is not leaving.
+	 * the next visit. A reload is not leaving, and while another tab still shows the signup the page
+	 * does not call this.
 	 */
 	abstract discardSignup(): Observable<void>;
 
@@ -233,9 +234,9 @@ export abstract class StorefrontAuthGateway {
 	 * Creates the account from the values the SERVER verified.
 	 *
 	 * Deliberately takes no identifiers. Everything comes from the pending record, so this call
-	 * cannot name an address at the moment an account is minted. It carries the password (when the
-	 * signup began with one), the needed terms box and the one optional offers box, read when Sign Up
-	 * is pressed (consent brief, 23 Dec 2026).
+	 * cannot name an address at the moment an account is minted. It carries the name, the password (when
+	 * the signup began with one), the needed terms box and the one optional offers box, all read when
+	 * Sign Up is pressed (consent brief, 23 Dec 2026).
 	 */
 	abstract finaliseSignup(input: FinaliseSignupRequest): Observable<AuthSessionResult>;
 
@@ -286,7 +287,7 @@ export abstract class StorefrontAuthGateway {
 	 * Resolves identically whether or not the account exists — the API answers generically on
 	 * purpose, so the UI must not infer existence from success.
 	 */
-	abstract requestLoginOtp(identifier: string, purpose: 'login' | 'register'): Observable<void>;
+	abstract requestLoginOtp(identifier: string, purpose: 'login'): Observable<void>;
 
 	abstract verifyLoginOtp(input: LoginOtpVerifyInput): Observable<AuthSessionResult>;
 

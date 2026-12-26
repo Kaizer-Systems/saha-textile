@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { DATA_MIGRATIONS } from '../src/release/data-migrations';
 
-/** Each listed step hands over to its migration; the migrations themselves are tested on the database. */
+/**
+ * Each listed step hands over to its migration; the migrations themselves are tested on the database. A new step adds
+ * two lines here: its module's stand-in, and its function at its place in the expected order.
+ */
 const { calls, step } = vi.hoisted(() => {
 	const calls: string[] = [];
 	return { calls, step: (name: string) => async () => void calls.push(name) };
@@ -14,6 +17,9 @@ vi.mock('../src/migrations/bundles-v2', () => ({
 	showProductsOnShop: step('showProductsOnShop'),
 }));
 vi.mock('../src/migrations/document-formats', () => ({ seedDocumentFormatsStep: step('seedDocumentFormatsStep') }));
+vi.mock('../src/migrations/countries-not-offered', () => ({
+	listCountriesNotOnMsg91: step('listCountriesNotOnMsg91'),
+}));
 vi.mock('../src/migrations/email-template-ids', () => ({ fillEmailTemplateIds: step('fillEmailTemplateIds') }));
 vi.mock('../src/migrations/fx-launch-symbols', () => ({
 	writeLaunchCurrencySymbols: step('writeLaunchCurrencySymbols'),
@@ -28,6 +34,9 @@ vi.mock('../src/migrations/newsletter-confirm-template', () => ({
 vi.mock('../src/migrations/newsletter-confirm-template-id', () => ({
 	fillNewsletterConfirmTemplateId: step('fillNewsletterConfirmTemplateId'),
 }));
+vi.mock('../src/migrations/offer-sms-hours-settled', () => ({
+	settleOfferSmsHours: step('settleOfferSmsHours'),
+}));
 vi.mock('../src/migrations/order-number-format', () => ({
 	setOwnerOrderNumberFormat: step('setOwnerOrderNumberFormat'),
 }));
@@ -37,6 +46,9 @@ vi.mock('../src/migrations/orders-businesses-zones', () => ({
 vi.mock('../src/migrations/mailbox-rights', () => ({ giveMailboxAccessRights: step('giveMailboxAccessRights') }));
 vi.mock('../src/migrations/payment-voucher-tds-fields', () => ({
 	addPaymentVoucherTdsFields: step('addPaymentVoucherTdsFields'),
+}));
+vi.mock('../src/migrations/payment-reminder-schedule', () => ({
+	followFirstSendForPaymentReminders: step('followFirstSendForPaymentReminders'),
 }));
 vi.mock('../src/migrations/payroll-expense-roles', () => ({
 	givePayrollExpenseRoles: step('givePayrollExpenseRoles'),
@@ -98,6 +110,9 @@ vi.mock('../src/migrations/document-formats-signatures', () => ({
 vi.mock('../src/migrations/wallet-refund-policy', () => ({
 	updateWalletRefundPolicy: step('updateWalletRefundPolicy'),
 }));
+vi.mock('../src/migrations/paypal-refund-words', () => ({
+	takePayPalShareOutOfPolicies: step('takePayPalShareOutOfPolicies'),
+}));
 vi.mock('../src/migrations/variant-picture-version', () => ({
 	fillVariantPictureVersions: step('fillVariantPictureVersions'),
 }));
@@ -106,6 +121,174 @@ vi.mock('../src/migrations/starter-template-sources', () => ({
 }));
 vi.mock('../src/migrations/website-stock', () => ({
 	keepStoreStockOffTheWebsite: step('keepStoreStockOffTheWebsite'),
+}));
+vi.mock('../src/migrations/users-and-roles-moves', () => ({
+	carryStepsMovedByThePlaceGuard: step('carryStepsMovedByThePlaceGuard'),
+}));
+vi.mock('../src/migrations/purchase-return-note-series', () => ({
+	givePurchaseReturnsTheirOwnSeries: step('givePurchaseReturnsTheirOwnSeries'),
+}));
+vi.mock('../src/migrations/vouchers-per-registration', () => ({
+	countVouchersPerRegistration: step('countVouchersPerRegistration'),
+}));
+vi.mock('../src/migrations/number-series-that-repeat', () => ({
+	listNumberSeriesThatRepeat: step('listNumberSeriesThatRepeat'),
+}));
+vi.mock('../src/migrations/order-child-number-keys', () => ({
+	keepOrderChildNumbersOnce: step('keepOrderChildNumbersOnce'),
+}));
+vi.mock('../src/migrations/line-registration-stamps', () => ({
+	stampLinesWithTheirRegistration: step('stampLinesWithTheirRegistration'),
+}));
+vi.mock('../src/migrations/accounts-once-keys', () => ({
+	keepChallansAndImportsOnce: step('keepChallansAndImportsOnce'),
+}));
+vi.mock('../src/migrations/invoice-credit-due-days', () => ({
+	fillInvoiceCreditDueDays: step('fillInvoiceCreditDueDays'),
+}));
+vi.mock('../src/migrations/features-at-start', () => ({
+	startNewDatabaseWithFeaturesOn: step('startNewDatabaseWithFeaturesOn'),
+}));
+vi.mock('../src/migrations/receipts-reversed-apart', () => ({
+	listReceiptsReversedApartFromTheirOrders: step('listReceiptsReversedApartFromTheirOrders'),
+}));
+vi.mock('../src/migrations/email-pictures-first-home', () => ({
+	listEmailPicturesAtFirstHome: step('listEmailPicturesAtFirstHome'),
+}));
+vi.mock('../src/migrations/account-hold-not-on-account', () => ({
+	takeBackChargesOfOrdersNotOnAccount: step('takeBackChargesOfOrdersNotOnAccount'),
+}));
+vi.mock('../src/migrations/receipt-tds-rows-left-out', () => ({
+	addReceiptTdsRowsLeftOut: step('addReceiptTdsRowsLeftOut'),
+}));
+vi.mock('../src/migrations/payroll-records-to-check', () => ({
+	listSalaryPaymentsBookedAtOneLocation: step('listSalaryPaymentsBookedAtOneLocation'),
+	listPenaltyMonthsOnNamedShifts: step('listPenaltyMonthsOnNamedShifts'),
+	listTaxAdjustmentsHeldAsOtherDeductions: step('listTaxAdjustmentsHeldAsOtherDeductions'),
+}));
+vi.mock('../src/migrations/employee-login-key', () => ({
+	keepOneLoginPerEmployee: step('keepOneLoginPerEmployee'),
+}));
+vi.mock('../src/migrations/counter-bill-line-categories', () => ({
+	fillCounterBillLineCategories: step('fillCounterBillLineCategories'),
+}));
+vi.mock('../src/migrations/pay-links-not-stored', () => ({
+	blankStoredPayLinks: step('blankStoredPayLinks'),
+}));
+vi.mock('../src/migrations/saved-addresses-to-correct', () => ({
+	listSavedAddressesToCorrect: step('listSavedAddressesToCorrect'),
+}));
+vi.mock('../src/migrations/paypal-fee-and-exchange', () => ({
+	keepPayPalFeeAndExchangeApart: step('keepPayPalFeeAndExchangeApart'),
+}));
+vi.mock('../src/migrations/checkout-order-key', () => ({
+	keepOneOrderPerCheckout: step('keepOneOrderPerCheckout'),
+}));
+vi.mock('../src/migrations/suppliers-to-complete', () => ({
+	listSuppliersToComplete: step('listSuppliersToComplete'),
+}));
+vi.mock('../src/migrations/supplier-bill-keys', () => ({
+	fillSupplierBillRegister: step('fillSupplierBillRegister'),
+}));
+vi.mock('../src/migrations/suppliers-on-papers', () => ({
+	keepSuppliersOnPapers: step('keepSuppliersOnPapers'),
+}));
+vi.mock('../src/migrations/parcel-end-states', () => ({
+	markParcelsThatCameBackOrWereLost: step('markParcelsThatCameBackOrWereLost'),
+}));
+vi.mock('../src/migrations/insights-credit-rows', () => ({
+	remakeInsightsRows: step('remakeInsightsRows'),
+}));
+vi.mock('../src/migrations/set-stock-worked-out-again', () => ({
+	workOutEverySetAgain: step('workOutEverySetAgain'),
+}));
+vi.mock('../src/migrations/extras-with-see', () => ({
+	giveSeeWithExtras: step('giveSeeWithExtras'),
+}));
+vi.mock('../src/migrations/msg91-sms-template-ids', () => ({
+	fillMsg91SmsTemplateIds: step('fillMsg91SmsTemplateIds'),
+}));
+vi.mock('../src/migrations/fixed-asset-ledgers', () => ({
+	giveFixedAssetLedgersTheirRoles: step('giveFixedAssetLedgersTheirRoles'),
+}));
+vi.mock('../src/migrations/tds-deductions-tied', () => ({
+	tieTdsDeductions: step('tieTdsDeductions'),
+}));
+vi.mock('../src/migrations/emails-approved-at-msg91', () => ({
+	approveEmailsMsg91Approved: step('approveEmailsMsg91Approved'),
+}));
+vi.mock('../src/migrations/coupon-uses-follow-orders', () => ({
+	keepCheckoutKeyAndCouponUsesInStep: step('keepCheckoutKeyAndCouponUsesInStep'),
+}));
+vi.mock('../src/migrations/bills-to-check', () => ({ listBillsToCheck: step('listBillsToCheck') }));
+vi.mock('../src/migrations/planned-reversals-to-check', () => ({
+	listPlannedReversalsNotMade: step('listPlannedReversalsNotMade'),
+}));
+vi.mock('../src/migrations/books-start-with-import', () => ({
+	compareBooksStartWithImport: step('compareBooksStartWithImport'),
+}));
+vi.mock('../src/migrations/gst-credit-by-return', () => ({
+	keepWhatReturnsClaimed: step('keepWhatReturnsClaimed'),
+}));
+vi.mock('../src/migrations/payout-holds', () => ({
+	givePayoutsTheirReferences: step('givePayoutsTheirReferences'),
+}));
+vi.mock('../src/migrations/advances-read-wrongly', () => ({
+	listAdvancesReadWrongly: step('listAdvancesReadWrongly'),
+}));
+vi.mock('../src/migrations/tds-challans-by-line', () => ({
+	tieChallansToTheirLines: step('tieChallansToTheirLines'),
+}));
+vi.mock('../src/migrations/debts-left-on-advances', () => ({
+	listDebtsLeftOnAdvances: step('listDebtsLeftOnAdvances'),
+}));
+vi.mock('../src/migrations/staff-advances-off-their-entries', () => ({
+	listAdvancesOffTheirEntries: step('listAdvancesOffTheirEntries'),
+}));
+vi.mock('../src/migrations/counter-phones-as-numbers', () => ({
+	readCounterPhonesAsNumbers: step('readCounterPhonesAsNumbers'),
+}));
+vi.mock('../src/migrations/reverse-charge-bills-to-check', () => ({
+	listReverseChargeBillsToCheck: step('listReverseChargeBillsToCheck'),
+}));
+vi.mock('../src/migrations/last-prices-paid', () => ({
+	keepLastPricesPaid: step('keepLastPricesPaid'),
+}));
+vi.mock('../src/migrations/transferred-pieces-entry', () => ({
+	linkTransferredPieces: step('linkTransferredPieces'),
+}));
+vi.mock('../src/migrations/recurring-entries-stuck', () => ({
+	moveStuckRecurringEntriesOn: step('moveStuckRecurringEntriesOn'),
+}));
+vi.mock('../src/migrations/payment-vouchers-of-reversed-payments', () => ({
+	cancelVouchersOfReversedPayments: step('cancelVouchersOfReversedPayments'),
+}));
+vi.mock('../src/migrations/dispute-holds', () => ({
+	holdOrdersOfOpenDisputes: step('holdOrdersOfOpenDisputes'),
+}));
+vi.mock('../src/migrations/credit-note-gave-back', () => ({
+	keepWhatCreditNoteRefundsGaveBack: step('keepWhatCreditNoteRefundsGaveBack'),
+}));
+vi.mock('../src/migrations/account-money-catch-up', () => ({
+	bringAccountsToTheirOrdersMoney: step('bringAccountsToTheirOrdersMoney'),
+}));
+vi.mock('../src/migrations/search-word-name-keys', () => ({
+	fillSearchWordNameKeys: step('fillSearchWordNameKeys'),
+}));
+vi.mock('../src/migrations/bonus-paid-in-one-entry', () => ({
+	keepBonusesPaidInOneEntry: step('keepBonusesPaidInOneEntry'),
+}));
+vi.mock('../src/migrations/demo-tags-off-products', () => ({
+	takeDemoTagsOffProducts: step('takeDemoTagsOffProducts'),
+}));
+vi.mock('../src/migrations/open-orders-own-figures', () => ({
+	bringOpenedOrdersToTheirOwnFigures: step('bringOpenedOrdersToTheirOwnFigures'),
+}));
+vi.mock('../src/migrations/invoice-emails-approved', () => ({
+	approveInvoiceEmails: step('approveInvoiceEmails'),
+}));
+vi.mock('../src/migrations/set-offs-outside-the-books', () => ({
+	listSetOffsOutsideBooks: step('listSetOffsOutsideBooks'),
 }));
 
 describe('the release data migrations list', () => {
@@ -155,6 +338,69 @@ describe('the release data migrations list', () => {
 			'prepareRolesForUsersAndRoles',
 			'preparePeopleForUsersAndRoles',
 			'chargeOnAccountOrdersFromInvoices',
+			'carryStepsMovedByThePlaceGuard',
+			'givePurchaseReturnsTheirOwnSeries',
+			'countVouchersPerRegistration',
+			'listNumberSeriesThatRepeat',
+			'keepOrderChildNumbersOnce',
+			'stampLinesWithTheirRegistration',
+			'keepChallansAndImportsOnce',
+			'fillInvoiceCreditDueDays',
+			'startNewDatabaseWithFeaturesOn',
+			'listReceiptsReversedApartFromTheirOrders',
+			'listEmailPicturesAtFirstHome',
+			'takeBackChargesOfOrdersNotOnAccount',
+			'addReceiptTdsRowsLeftOut',
+			'listSalaryPaymentsBookedAtOneLocation',
+			'listPenaltyMonthsOnNamedShifts',
+			'keepOneLoginPerEmployee',
+			'listTaxAdjustmentsHeldAsOtherDeductions',
+			'fillCounterBillLineCategories',
+			'followFirstSendForPaymentReminders',
+			'blankStoredPayLinks',
+			'listSavedAddressesToCorrect',
+			'keepPayPalFeeAndExchangeApart',
+			'keepOneOrderPerCheckout',
+			'listSuppliersToComplete',
+			'fillSupplierBillRegister',
+			'keepSuppliersOnPapers',
+			'markParcelsThatCameBackOrWereLost',
+			'remakeInsightsRows',
+			'workOutEverySetAgain',
+			'giveSeeWithExtras',
+			'fillMsg91SmsTemplateIds',
+			'giveFixedAssetLedgersTheirRoles',
+			'tieTdsDeductions',
+			'approveEmailsMsg91Approved',
+			'keepCheckoutKeyAndCouponUsesInStep',
+			'compareBooksStartWithImport',
+			'listBillsToCheck',
+			'listPlannedReversalsNotMade',
+			'listReverseChargeBillsToCheck',
+			'keepWhatReturnsClaimed',
+			'givePayoutsTheirReferences',
+			'listAdvancesReadWrongly',
+			'remakeInsightsRows',
+			'listCountriesNotOnMsg91',
+			'settleOfferSmsHours',
+			'keepLastPricesPaid',
+			'linkTransferredPieces',
+			'moveStuckRecurringEntriesOn',
+			'cancelVouchersOfReversedPayments',
+			'keepWhatCreditNoteRefundsGaveBack',
+			'bringAccountsToTheirOrdersMoney',
+			'fillSearchWordNameKeys',
+			'holdOrdersOfOpenDisputes',
+			'keepBonusesPaidInOneEntry',
+			'takeDemoTagsOffProducts',
+			'bringOpenedOrdersToTheirOwnFigures',
+			'approveInvoiceEmails',
+			'listSetOffsOutsideBooks',
+			'listDebtsLeftOnAdvances',
+			'tieChallansToTheirLines',
+			'listAdvancesOffTheirEntries',
+			'readCounterPhonesAsNumbers',
+			'takePayPalShareOutOfPolicies',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

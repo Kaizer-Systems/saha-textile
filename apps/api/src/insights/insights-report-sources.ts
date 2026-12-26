@@ -7,6 +7,7 @@ import {
 	REPORT_COST_FIELDS,
 	type ReportRow,
 	type ReportValue,
+	tidy,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -35,7 +36,7 @@ function describe(line: InsightSummaryLine, name: Names, order: string, customer
 		date: line.date,
 		month: line.date.slice(0, 7),
 		weekday: WEEKDAYS[d.weekday] as string,
-		hour: String(d.hour).padStart(2, '0'),
+		hour: d.hour === null ? null : String(d.hour).padStart(2, '0'),
 		order,
 		customer,
 		customerType: d.customerType,
@@ -56,6 +57,8 @@ function describe(line: InsightSummaryLine, name: Names, order: string, customer
 		saleEvent: name('saleEvent', d.saleEventId),
 		coupon: d.coupons.join(', ') || null,
 		supplier: name('supplier', d.supplierId),
+		// A counter bill's salesman, by the name the bill keeps; none on other orders.
+		salesman: d.salesman ?? null,
 	};
 }
 
@@ -190,7 +193,7 @@ export class InsightsReportSources {
 		if (dataset === 'returns')
 			return lines.map((line) => ({
 				...described(line),
-				returnedPieces: line.metrics['returnedPieces'] ?? 0,
+				returnedPieces: tidy(line.metrics['returnedPieces'] ?? 0),
 				returned: paise(line.metrics['returns'] ?? 0),
 			}));
 		const rows = lines.map((line) => ({
@@ -224,7 +227,10 @@ export class InsightsReportSources {
 	}
 
 	private async stock(level: number): Promise<Row[]> {
-		const items = await this.repo.stock();
+		// What is on sale, and what is not on sale but still on the shelf or on order.
+		const items = (await this.repo.stock()).filter(
+			(item) => item.onSale || item.inStock !== 0 || item.onOrder > 0 || item.valueAtCost > 0,
+		);
 		const kinds = [...new Set(items.map((item) => kindOf(item, level)))].filter((key): key is string => !!key);
 		const leaves = [...new Set(items.map((item) => item.categoryPath[item.categoryPath.length - 1]))].filter(
 			(key): key is string => !!key,
@@ -254,9 +260,9 @@ export class InsightsReportSources {
 	private async purchases(range: InsightRange): Promise<Row[]> {
 		return (await this.repo.suppliers(range)).map((fact) => ({
 			supplier: fact.name,
-			orderedPieces: fact.orderedPieces,
-			receivedPieces: fact.receivedPieces,
-			returnedPieces: fact.returnedPieces,
+			orderedPieces: tidy(fact.orderedPieces),
+			receivedPieces: tidy(fact.receivedPieces),
+			returnedPieces: tidy(fact.returnedPieces),
 			leadDays: fact.leadDays.length
 				? Math.round((fact.leadDays.reduce((total, days) => total + days, 0) / fact.leadDays.length) * 10) / 10
 				: null,

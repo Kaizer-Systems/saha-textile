@@ -2,6 +2,7 @@ import { RecurringEntry } from '@saha-textile/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
+import { moveStuckRecurringEntriesOn } from '../src/migrations/recurring-entries-stuck';
 import { RecurringEntryModel } from '../src/models/bank.model';
 import { MongoRecurringEntryRepository } from '../src/repositories/fixed-asset.repository';
 import { MongoTransactionManager } from '../src/transaction-manager';
@@ -79,6 +80,30 @@ describe.skipIf(!hasMongoEnv())('recurring entries (integration, rs0)', () => {
 			}),
 		).rejects.toThrow('draft_failed');
 		expect(await repo.get('rec_dbtest_b')).toMatchObject({ nextOn: '2027-01-05', version: 1 });
+	});
+
+	it('moves an entry that stood still to its next day and keeps the days it missed, once (0113)', async () => {
+		const made = { startOn: '2026-11-01', day: 5, lastMadeOn: '2026-12-05', lastDraftId: 'vd_1' };
+		await repo.insert(entry('stuck', { ...made, what: 'Shop rent', nextOn: '2026-12-05' }));
+		await repo.insert(entry('paused', { ...made, nextOn: '2026-12-05', active: false }));
+		await repo.insert(entry('ended', { ...made, nextOn: '2026-12-05', endOn: '2027-01-31' }));
+		await repo.insert(entry('ahead', { ...made, nextOn: '2027-01-05' }));
+		const now = new Date('2027-03-05T06:00:00.000Z');
+		const said = await moveStuckRecurringEntriesOn(now);
+		expect(said).toContain('Shop rent: next on 2027-03-05, no draft was made for 2027-01-05, 2027-02-05');
+		// 5 March is today: the round makes that one by itself.
+		expect(await repo.get('rec_dbtest_stuck')).toMatchObject({
+			nextOn: '2027-03-05',
+			lastMadeOn: '2026-12-05',
+			missedOn: ['2027-01-05', '2027-02-05'],
+			version: 1,
+		});
+		expect(await repo.get('rec_dbtest_paused')).toMatchObject({ nextOn: '2027-03-05', missedOn: [] });
+		expect(await repo.get('rec_dbtest_ended')).toMatchObject({ missedOn: ['2027-01-05'] });
+		expect(await repo.get('rec_dbtest_ahead')).toMatchObject({ nextOn: '2027-01-05', version: 0 });
+		await moveStuckRecurringEntriesOn(now);
+		expect(await repo.get('rec_dbtest_stuck')).toMatchObject({ nextOn: '2027-03-05', version: 1 });
+		await Promise.all(['stuck', 'paused', 'ended', 'ahead'].map((id) => repo.remove(`rec_dbtest_${id}`)));
 	});
 
 	it('removes an entry, saying whether there was one', async () => {

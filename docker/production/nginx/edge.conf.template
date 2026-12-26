@@ -16,9 +16,16 @@ gzip_vary on;
 gzip_types text/plain text/css text/xml application/javascript application/json application/xml
 	application/manifest+json application/rss+xml image/svg+xml font/ttf font/otf;
 
-# Docker's DNS, read again every second: each part's copies are found by name (the upstreams
-# below), so a copy that starts or stops joins or leaves within a second, with no reload.
+# Docker's DNS, asked again once its answer is a second old (every two seconds, as Nginx counts
+# it): each part's copies are found by name (the upstreams below), so a copy that starts or stops
+# joins or leaves within two seconds, with no reload.
 resolver 127.0.0.11 valid=1s ipv6=off;
+# While no copy answers to a part's name, Docker's DNS passes the question on to the server's own
+# resolver. Only "no such name" empties the part's list. After any other answer (a failure, a
+# refusal, none in time) Nginx keeps the list it had and asks again only after this limit, 30
+# seconds unless set: for that long the edge would see no copy come or go, and a copy that came
+# back at another address would get nothing. A second is also how long it waits for an answer.
+resolver_timeout 1s;
 
 # A plain request sends no Connection header, so the connection to the copy stays open for the
 # next request (upstream keep-alive); only a WebSocket upgrade asks for one.
@@ -27,7 +34,7 @@ map $http_upgrade $connection_upgrade { default upgrade; '' ''; }
 # --- Each public part's copies (droplet brief R2-A) ------------------------------------------
 # One upstream per part. Its servers are in an include file the server writes, not in this file:
 # snippets/upstreams/<service>.conf names the part's copies, by the service's Docker name in normal
-# running (every copy Docker knows under it, re-read every second), or one line per copy while a
+# running (every copy Docker knows under it, asked for again every two seconds), or one line per copy while a
 # deploy, a restart or the scaler takes one out of traffic (`down`; then a graceful reload).
 # snippets/upstreams/<service>-backup.conf is for copies on other servers, as `backup`, used only
 # when no copy here can answer (empty until servers share parts). bin/lib.sh writes both.
@@ -71,9 +78,22 @@ map $request_method $api_send_once {
 	DELETE  1;
 }
 
+# The operations address (/ops/…) answers here only what the Release Console asks for with its own key: its reads and
+# its one notice. Everything else under /ops is between the servers themselves (the server scripts' locks, the
+# watchers' reports, the certificate the edges hand over, the scaler's reads). Those callers reach the API on the
+# private network, at http://api:4000, and never through this listener, so here they answer 404, like /internal/.
+# A route added under /ops stays closed here until the first line names it; the API marks the same routes for the
+# console's key (@OpsCaller('console')), and scripts/deploy/edge-config.test.mjs keeps the two lists in step. The
+# address is the one Nginx has already decoded and tidied, and the first line that matches decides.
+map $uri $ops_closed {
+	default 0;
+	"~^/ops/(jobs|messages|switches|jobs-paused|timed-jobs(/[a-z0-9-]+)?)$" 0;
+	"~*^/ops(/|$)" 1;
+}
+
 # A read (GET or HEAD) whose last try never connected is asked once more, from the list as it is then. Nginx gives up
 # a request's other tries when a part's list changes while one of them waits, and a list changes exactly when a copy
-# dies (its address leaves within a second), so without this the read that met the dead copy got the error. A read
+# dies (its address leaves within two seconds), so without this the read that met the dead copy got the error. A read
 # whose tries all broke on kept connections ends the same way: Nginx does not count such a try, looks for one more
 # copy, finds none (a last try that never connected), and the read is asked once more, on new connections, so it
 # reaches each copy a second time. Nothing that saves is ever asked again here, and neither is a read whose last try
@@ -228,6 +248,12 @@ map $log_uri_4 $log_uri {
 	"~*^(?<log_s_path>[^?]*)\?(?:[^#]*&)?(?:token|code|state|key|secret|signature|sig|password|passwd|pin|otp|access_token|refresh_token|id_token|client_secret|csrf_token|api_key|apikey|auth|authkey|session|payerid)=(?!\{\{)" "${log_s_path}?{{query}}";
 }
 # --- end of the address masking --------------------------------------------------------------
+
+# Nginx writes a failed or limited request into its error log with the whole address and the page it came from, one-time
+# links and all, and no format can mask that. So of a request's own errors only the critical ones are written; what
+# happened to each request (its status, the copies tried and their answers) is in the masked line below. Nginx's own
+# messages, a list of copies it could not read among them, follow the image's main setting and carry no address.
+error_log /var/log/nginx/error.log crit;
 
 # One JSON line per request, read by the Release Console's agent. request_id is the id this
 # edge gave the request and passed on in X-Request-ID, so the app's log lines for the same
@@ -398,6 +424,8 @@ server {
 	server_name ${API_HOST};
 	include /etc/nginx/snippets/tls-${EDGE_TLS}.conf;
 	if ($origin_refused) { return 403; }
+	# The servers' own routes under /ops never come in from here ($ops_closed above).
+	if ($ops_closed) { return 404; }
 
 	# The API's routes for the shop's server (/internal/…) are reached on the private network only, at http://api:4000.
 	location ^~ /internal/ {
@@ -461,6 +489,32 @@ server {
 	}
 
 	location / {
+		error_page 418 = @api_once;
+		error_page 502 503 504 = $api_failed;
+		if ($api_send_once) { return 418; }
+		include /etc/nginx/snippets/proxy.conf;
+		proxy_read_timeout 60s;
+		proxy_pass http://api;
+	}
+	# Accounts › Import ("Bring your books in") reads a whole file from another accounting program and sends its
+	# text. One import takes a file of up to 5 MB (the screen says so before sending); written as JSON the text
+	# can double, so these routes alone take 12 MB, the same as the API's own limit for them (IMPORT_BODY_MAX_BYTES in
+	# packages/contracts/src/books-import.ts). The limit at the top stays for every other address. Otherwise this is
+	# `location /` above, line for line.
+	location /admin/accounts/import {
+		client_max_body_size 12m;
+		error_page 418 = @api_once;
+		error_page 502 503 504 = $api_failed;
+		if ($api_send_once) { return 418; }
+		include /etc/nginx/snippets/proxy.conf;
+		proxy_read_timeout 60s;
+		proxy_pass http://api;
+	}
+	# The Export menu sends every row of a list, up to 20,000, and gets them back as a file. That route alone takes
+	# 12 MB, the same as the API's own limit for it (EXPORT_BODY_MAX_BYTES in packages/contracts/src/exports.ts).
+	# Otherwise this is `location /` above, line for line.
+	location = /admin/exports {
+		client_max_body_size 12m;
 		error_page 418 = @api_once;
 		error_page 502 503 504 = $api_failed;
 		if ($api_send_once) { return 418; }

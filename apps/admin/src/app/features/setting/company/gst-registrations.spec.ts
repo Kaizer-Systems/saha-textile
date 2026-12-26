@@ -55,4 +55,14 @@ describe('Settings › GST registrations (accounts brief J2, G1, G2)', () => {
 		);
 		expect(page.draft()).toBeNull();
 	});
+
+	it('starts a new registration’s terms on the day in India', () => {
+		// 01:30 on 1 April, still 31 March in UTC.
+		vi.useFakeTimers({ now: new Date('2027-03-31T20:00:00.000Z'), toFake: ['Date'] });
+		TestBed.resetTestingModule();
+		const { page } = setup();
+		page.add();
+		vi.useRealTimers();
+		expect(page.draft()?.from).toBe('2027-04-01');
+	});
 });

@@ -15,14 +15,39 @@ export interface TdsRepository {
 	): Promise<TdsDeduction | null>;
 	/** Marks the deduction of a reversed or cancelled payment. */
 	markReversed(id: string, context?: TransactionContext): Promise<void>;
+	/**
+	 * Keeps a challan. One stands once for its month, section, line, payees and CIN as compared (`cinKey`): a second is refused
+	 * with `tds_challan_already_recorded`, whatever the caller read before.
+	 */
 	insertChallan(challan: TdsChallan, context?: TransactionContext): Promise<void>;
 	/** Audit 2, C-12: the challan that paid these deductions (only those not tied to one yet). */
 	tieChallan(deductionIds: readonly string[], challanId: string, context?: TransactionContext): Promise<void>;
+	/**
+	 * Audit C-12: a month's deductions of one section with its challans, as the transaction sees them, claimed for working
+	 * out which challan pays which: every one of those deductions is written to, so of two transactions at the same moment
+	 * (two challans, a challan and a payment) the second waits its turn and runs again on what the first left.
+	 */
+	claimMonth(
+		month: string,
+		code: string,
+		context: TransactionContext,
+	): Promise<{ deductions: TdsDeduction[]; challans: TdsChallan[] }>;
 	challans(): Promise<TdsChallan[]>;
+	/**
+	 * NB-01: marks a challan undone and frees the deductions tied to it, only while it is not undone yet. The challan
+	 * as it then stands; null when there is none, or when someone undid it first (nothing is changed then).
+	 */
+	undoChallan(
+		id: string,
+		undone: NonNullable<TdsChallan['undone']>,
+		context?: TransactionContext,
+	): Promise<TdsChallan | null>;
 	/** Revision 10, H7: TDS customers deducted from what they paid us. */
 	insertReceivable(receivable: TdsReceivable, context?: TransactionContext): Promise<void>;
 	/** Dated from–to (inclusive), oldest first. */
 	receivables(from: string, to: string): Promise<TdsReceivable[]>;
+	/** A-31: marks the TDS rows of a receipt found entered wrongly as reversed (the receipt never happened). */
+	reverseReceivables(receiptId: string, context?: TransactionContext): Promise<void>;
 	/** Ticks (or unticks) that a deduction shows in our 26AS; refused with `tds_receivable_unknown`. */
 	markIn26as(id: string, in26as: boolean, on: string | null): Promise<TdsReceivable>;
 }

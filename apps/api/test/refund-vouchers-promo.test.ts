@@ -2,6 +2,7 @@ import type { GiftCardDraw, GiftCardPromoBack, Order, OrderPayment, RefundVouche
 import { describe, expect, it, vi } from 'vitest';
 
 import { RefundVouchersService } from '../src/returns/refund-vouchers.service';
+import { refundGateway, RefundMemory } from './selling-refund-memory';
 
 /**
  * B10-PROMO (owner, 22 Dec 2026: "Give it back to the card as promotional balance, usable until the promotion's own date;
@@ -56,9 +57,7 @@ const order = (over: Partial<Order> = {}): Order =>
 	}) as Order;
 
 function setup(options: { order?: Order; giftCards?: boolean; payments?: OrderPayment[]; invoiced?: boolean } = {}) {
-	let current = options.order ?? order();
-	const updates: { next: Order; revision: number }[] = [];
-	const vouchers: RefundVoucher[] = [];
+	const memory = new RefundMemory({ ...(options.order ?? order()) }, [...(options.payments ?? [online()])]);
 	const giftCards = {
 		refundToCards: vi.fn(),
 		givePromoBack: vi.fn(
@@ -89,51 +88,18 @@ function setup(options: { order?: Order; giftCards?: boolean; payments?: OrderPa
 	const posted: unknown[] = [];
 	let n = 0;
 	const service = new RefundVouchersService(
-		{
-			changeStatus: async () => undefined,
-			refundSettled: async () => undefined,
-			// The pieces go and the order's revision moves on, as the order's own step does.
-			settleMoneyLeft: async () => {
-				current = { ...current, revision: current.revision + 1 };
-				return current;
-			},
-			cancelWaiting: async () => {
-				current = { ...current, revision: current.revision + 1, balance: { paidAheadINR: 1_625 } as never };
-				return current;
-			},
-		} as never,
-		{
-			findById: async (id: string) => (id === current.id ? current : null),
-			update: async (next: Order, revision: number) => {
-				updates.push({ next, revision });
-				current = { ...next, revision: revision + 1 };
-				return current;
-			},
-		} as never,
-		{
-			listByOrder: async () => options.payments ?? [online()],
-			findById: async (id: string) => (options.payments ?? [online()]).find((p) => p.id === id) ?? null,
-			save: async (p: OrderPayment) => p,
-		} as never,
+		memory.adminOrders as never,
+		{ findById: async (id: string) => (id === memory.order.id ? memory.order : null) } as never,
+		memory.paymentStore as never,
 		{
 			listForOrder: async () =>
 				options.invoiced ? [{ id: 'ti_1', status: 'issued', lines: [{ lineId: 'b' }] }] : [],
 		} as never,
-		{
-			insert: async (v: RefundVoucher) => void vouchers.push(v),
-			get: async (id: string) => vouchers.find((v) => v.id === id) ?? null,
-			listForOrder: async () => [...vouchers],
-		} as never,
+		memory.voucherStore as never,
 		{ list: async () => [] } as never,
-		{
-			inr: {
-				gateway: 'ccavenue',
-				refundPayment: async () => ({ outcome: 'accepted', refundReference: 'x', refusalReason: null }),
-			},
-			paypal: null,
-		} as never,
+		{ inr: refundGateway({}).port, paypal: null } as never,
 		{ withTransaction: async <T>(work: (context: never) => Promise<T>) => work({} as never) } as never,
-		{ issue: async () => `RF/26-27/00001${++n}` } as never,
+		{ issue: async () => `RF/26-27/00001${++n}`, refundRegistration: async () => null } as never,
 		{
 			post: async (request: unknown) => (posted.push(request), { id: `jv_${posted.length}` }),
 			ensureRoleLedger: async () => 'led_x',
@@ -146,7 +112,7 @@ function setup(options: { order?: Order; giftCards?: boolean; payments?: OrderPa
 		null as never,
 		(options.giftCards === false ? null : giftCards) as never,
 	);
-	return { service, giftCards, updates, vouchers, posted, current: () => current };
+	return { service, giftCards, vouchers: memory.vouchers, posted, current: () => memory.order };
 }
 
 const cancelWrite = {
@@ -187,9 +153,10 @@ describe('B10-PROMO: Cancel pieces gives back the promotional share of the piece
 		);
 		// One piece of line a cost ₹1,300 of the ₹3,250 the lines cost: 40% of the ₹1,750 out is ₹700; b is invoiced.
 		expect(made.giftCards.givePromoBack).toHaveBeenCalledWith(
-			expect.objectContaining({ revision: 4 }),
+			// The order as it was before the pieces went.
+			expect.objectContaining({ revision: 3, lines: order().lines }),
 			70_000,
-			{ key: 'order:ord_1:promo:pieces~4', reason: 'pieces_cancelled', by: 'adm_1' },
+			{ key: 'order:ord_1:promo:pieces~3', reason: 'pieces_cancelled', by: 'adm_1' },
 			{},
 			NOW,
 		);
@@ -233,7 +200,8 @@ describe('B10-PROMO: Cancel pieces gives back the promotional share of the piece
 		expect(invoiced.giftCards.givePromoBack).not.toHaveBeenCalled();
 		const noService = setup({ giftCards: false });
 		await noService.service.cancelWaitingPieces('ord_1', pieces('a'), actor, NOW);
-		expect(noService.updates).toEqual([]);
+		expect(noService.current().promoBacks).toBeUndefined();
+		expect(noService.current().giftCardDiscounts).toEqual([promo]);
 	});
 });
 
@@ -256,7 +224,7 @@ describe('B10-PROMO: money held for pieces left out goes back with their promoti
 		expect(vouchers.map((v) => [v.how, v.amountINR, v.reason])).toEqual([['gateway', 1_300, 'pieces_left_out']]);
 		// One piece of line a cost ₹1,300 of the ₹3,250 the lines cost: 40% of the ₹1,750 out is ₹700.
 		expect(made.giftCards.givePromoBack).toHaveBeenCalledWith(
-			expect.objectContaining({ revision: 4 }),
+			expect.objectContaining({ revision: 3 }),
 			70_000,
 			{ key: 'order:ord_1:promo:left', reason: 'pieces_left_out', valuePaise: 130_000, by: 'adm_1' },
 			{},
@@ -269,8 +237,30 @@ describe('B10-PROMO: money held for pieces left out goes back with their promoti
 
 	it('gives nothing back when no piece was left out', async () => {
 		const made = setup({ order: order({ moneyLeft: held as never }) });
-		await made.service.giveBackLeft('ord_1', give, actor, NOW);
+		await expect(made.service.giveBackLeft('ord_1', give, actor, NOW)).rejects.toThrow('money_left_none');
+		expect(made.vouchers).toEqual([]);
 		expect(made.giftCards.givePromoBack).not.toHaveBeenCalled();
+	});
+
+	it('gives the money only when the promotional share went back as the stock-out note was decided (OS-18)', async () => {
+		const back = { reason: 'pieces_left_out', undoneAt: null, amountINR: 700, lotId: 'gcl_note' };
+		const leftA = { lineId: 'a', quantity: 2, lineTotalINR: 4_000, couponINR: 1_400, leftOut: [leftOut] };
+		for (const [undoneAt, times] of [
+			[null, 0],
+			// That give-back was taken back since: it is given here, once.
+			[NOW.toISOString(), 1],
+		] as const) {
+			const made = setup({
+				order: order({
+					moneyLeft: held as never,
+					lines: [leftA, { lineId: 'b', quantity: 1, lineTotalINR: 1_000, couponINR: 350 }] as never,
+					promoBacks: [{ ...back, undoneAt }] as never,
+				}),
+			});
+			const vouchers = await made.service.giveBackLeft('ord_1', give, actor, NOW);
+			expect(vouchers.map((v) => v.amountINR)).toEqual([1_300]);
+			expect(made.giftCards.givePromoBack).toHaveBeenCalledTimes(times);
+		}
 	});
 });
 

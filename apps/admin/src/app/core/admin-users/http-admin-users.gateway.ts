@@ -6,7 +6,7 @@ import { map } from 'rxjs/operators';
 
 import { ADMIN_INVITE_ROUTES } from '@core/auth/http-auth.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
-import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 
 import {
 	AdminUsersGateway,

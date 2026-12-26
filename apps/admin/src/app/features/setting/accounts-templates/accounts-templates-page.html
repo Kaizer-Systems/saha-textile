@@ -136,12 +136,12 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'at_code' | transloco }}</th>
-					<th>{{ 'at_template' | transloco }}</th>
-					<th>{{ 'at_type' | transloco }}</th>
-					<th>{{ 'at_applies_to' | transloco }}</th>
-					<th>{{ 'at_version' | transloco }}</th>
-					<th>{{ 'at_state' | transloco }}</th>
+					<th class="holds-number">{{ 'at_code' | transloco }}</th>
+					<th class="holds-name">{{ 'at_template' | transloco }}</th>
+					<th class="holds-label">{{ 'at_type' | transloco }}</th>
+					<th class="holds-text">{{ 'at_applies_to' | transloco }}</th>
+					<th class="holds-text">{{ 'at_version' | transloco }}</th>
+					<th class="holds-pill">{{ 'at_state' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -160,7 +160,14 @@
 							{{ row.code }}
 						</a>
 					</td>
-					<td>{{ row.name }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="row.name"
+						>
+							{{ row.name }}
+						</span>
+					</td>
 					<td>{{ 'at_type_' + row.kind | transloco }}</td>
 					<td>{{ appliesTo(row) }}</td>
 					<td class="text-nowrap">

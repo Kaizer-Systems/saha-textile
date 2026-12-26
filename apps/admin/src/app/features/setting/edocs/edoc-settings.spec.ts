@@ -7,6 +7,7 @@ import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query-exper
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { EDocsGateway, type EDocSettingsView } from '@core/edocs/edocs.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -47,6 +48,7 @@ function setup(current: EDocSettingsView, permissions = ['setting.index', 'edocs
 			provideRouter([]),
 			provideTanStackQuery(new QueryClient()),
 			{ provide: EDocsGateway, useValue: gateway },
+			{ provide: DateRulesGateway, useValue: { bounds: () => of() } },
 			{ provide: AuthStore, useValue: { permissions: signal(permissions) } },
 			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
 		],

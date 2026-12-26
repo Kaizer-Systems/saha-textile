@@ -1,6 +1,5 @@
 import type { CommissionEntry } from '@saha-textile/contracts';
-
-import { lastDayOf } from './pay';
+import { monthEnd } from '../days/days';
 
 /**
  * Sales commission in a payroll run (Salesman and commission brief, d3; decisions S6–S8). The run of a month takes
@@ -35,7 +34,7 @@ export function commissionRunPlan(
 	month: string,
 	finalSettlement: boolean,
 ): CommissionRunPlan {
-	const end = lastDayOf(month);
+	const end = monthEnd(month);
 	const open = [...entries]
 		.filter((e) => e.status === 'open')
 		.sort((a, b) => a.payDate.localeCompare(b.payDate) || a.createdAt.localeCompare(b.createdAt));

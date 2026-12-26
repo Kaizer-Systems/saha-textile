@@ -4,6 +4,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { StockCountsService } from '../src/purchasing/stock-counts.service';
 import { StockCountsController } from '../src/purchasing/stock.controller';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 /**
  * A count at the year's end (FY 2025-26 V-17, audit 2 A-27; owner-approved 12 Dec 2026, second-pass review): the
@@ -100,8 +103,11 @@ function build(parts: { found?: Record<string, unknown>; near?: Near; noYearEnd?
 	const writer = {
 		layersAt: async <T>(layers: readonly T[]) => [...layers],
 		placeOf: async (id: string | null | undefined) => id ?? 'loc_home',
-		apply: vi.fn(async () => ({ layers: [{ layerId: 'l1', quantity: 1, unitCostINR: 100 }] })),
-		refreshShop: vi.fn(async () => undefined),
+		apply: vi.fn(async () => ({
+			layers: [{ layerId: 'l1', quantity: 1, unitCostINR: 100 }],
+			touched: [{ layerId: 'l1', quantity: 1 }],
+			valueINR: 100,
+		})),
 	};
 	const books = {
 		number: vi.fn(async (_context: unknown, at: Date) => `SA/${at.toISOString().slice(0, 10)}`),
@@ -160,7 +166,7 @@ describe('none found for the rest (V-17)', () => {
 		);
 		await expect(
 			build({ found: { status: 'review' } }).service.confirmZeroLines('sc_1', counter),
-		).rejects.toMatchObject({ response: { message: 'wrong_status' } });
+		).rejects.toMatchObject({ response: { message: 'count_not_open' } });
 		await expect(build().service.confirmZeroLines('sc_1', outsider)).rejects.toMatchObject({
 			response: { message: 'not_a_counter' },
 		});

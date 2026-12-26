@@ -1,8 +1,9 @@
 import type { GiftCard, GiftCardEntry } from '@saha-textile/contracts';
-import { formatCode } from '@saha-textile/core-domain';
+import { formatCode, istDay } from '@saha-textile/core-domain';
 import ExcelJS from 'exceljs';
 
 import { noticeMoney } from '../admin-orders/order-notices.service';
+import { DOCUMENT_FONT } from '../documents/document-fonts';
 import { cardDay } from './gift-card-notices';
 
 /** The card's own size for an email and the printable card: 1600 wide, the shape of a bank card. */
@@ -150,7 +151,7 @@ export function printableCardHtml(
 	const image = `data:image/png;base64,${Buffer.from(picture).toString('base64')}`;
 	const message = card.message ? `<p class="message">“${escapeXml(card.message)}”</p>` : '';
 	return `<!doctype html><html><head><meta charset="utf-8"><style>${fontFaces}
-@page{size:A5;margin:12mm}body{font-family:'Public Sans',sans-serif;color:#1f2933;margin:0}
+@page{size:A5;margin:12mm}body{font-family:${DOCUMENT_FONT};color:#1f2933;margin:0}
 img{width:100%;border-radius:14px}.message{font-size:13pt;margin:0 0 6mm}.code{font-family:monospace;font-size:15pt;font-weight:700;letter-spacing:1px}
 ul{padding-left:5mm;font-size:10.5pt;line-height:1.6}</style></head><body>${message}<img src="${image}" alt="Gift card ${escapeXml(noticeMoney(card.amountINR, 'INR'))}">
 <p>Code: <span class="code">${formatCode(code)}</span></p><ul><li>For anything on sahatextile.com</li><li>Use it in parts</li><li>Valid until ${cardDay(card.expiresOn)}</li></ul>
@@ -195,11 +196,11 @@ export function statementHtml(name: string, entries: readonly GiftCardEntry[], f
 	const rows = entries
 		.map(
 			(entry) =>
-				`<tr><td>${cardDay(entry.at.slice(0, 10))}</td><td>${escapeXml(entryWords(entry))}${entry.until ? ` (until ${cardDay(entry.until)})` : ''}</td><td>${entry.last4}</td><td class="n">${signed(statementAmount(entry))}</td><td class="n">${escapeXml(noticeMoney(entry.balanceINR, 'INR'))}</td></tr>`,
+				`<tr><td>${cardDay(istDay(entry.at))}</td><td>${escapeXml(entryWords(entry))}${entry.until ? ` (until ${cardDay(entry.until)})` : ''}</td><td>${entry.last4}</td><td class="n">${signed(statementAmount(entry))}</td><td class="n">${escapeXml(noticeMoney(entry.balanceINR, 'INR'))}</td></tr>`,
 		)
 		.join('');
 	return `<!doctype html><html><head><meta charset="utf-8"><style>${fontFaces}
-body{font-family:'Public Sans',sans-serif;color:#1f2933;font-size:10pt}h1{font-size:15pt;margin:0 0 2mm}
+body{font-family:${DOCUMENT_FONT};color:#1f2933;font-size:10pt}h1{font-size:15pt;margin:0 0 2mm}
 table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:2.2mm 2mm;border-bottom:1px solid #d9e2ec}.n{text-align:right;white-space:nowrap}</style></head>
 <body><h1>Gift card statement</h1><p>${escapeXml(name)}</p><table><thead><tr><th>Date</th><th>What happened</th><th>Card</th><th class="n">Amount</th><th class="n">Balance</th></tr></thead><tbody>${rows}</tbody></table></body></html>`;
 }
@@ -213,7 +214,7 @@ export async function statementWorkbook(name: string, entries: readonly GiftCard
 	sheet.addRow(['Date', 'What happened', 'Card', 'Until', 'Amount (₹)', 'Balance (₹)']);
 	for (const entry of entries)
 		sheet.addRow([
-			entry.at.slice(0, 10),
+			istDay(entry.at),
 			entryWords(entry),
 			entry.last4,
 			entry.until ?? '',

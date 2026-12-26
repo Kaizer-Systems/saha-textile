@@ -6,10 +6,12 @@ import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { CASH_SHORT, CASH_SHORT_SAID, refused, speak } from '@core/accounts/cash-short.testing';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -32,6 +34,8 @@ const voucher = (patch: Record<string, unknown> = {}) => ({
 	reference: 'RFpay1',
 	reason: 'order_cancelled',
 	status: 'failed',
+	// What may be done now, as the server sends it with the voucher.
+	actions: ['ask_gateway', 'pay_by_bank'],
 	...patch,
 });
 
@@ -132,13 +136,37 @@ describe('a refund voucher’s page (C2)', () => {
 		await vi.waitFor(() => expect(page.history()).toHaveLength(1));
 		expect(page.actions().length > 0).toBe(true);
 		expect([page.day('2026-11-22'), page.inr(2600)]).toEqual(['22 Nov 2026', '₹2,600.00']);
-		for (const options of [{ current: { status: 'refunded' } }, { permissions: [] }]) {
+		for (const options of [{ current: { status: 'refunded', actions: [] } }, { permissions: [] }]) {
 			const other = setup(options);
 			other.fixture.detectChanges();
 			await vi.waitFor(() => expect(other.page.voucher.data()).toBeTruthy());
 			expect(other.page.actions().length > 0).toBe(false);
 		}
 		expect(setup({ id: null }).page.id()).toBe('');
+	});
+
+	it('names the resume button by what it does: send it, try again after a refusal, or ask the gateway', async () => {
+		for (const [current, words] of [
+			[{ status: 'requested', actions: ['send'] }, 'rf_send_now'],
+			[{ status: 'failed' }, 'rf_try_again'],
+			[{ status: 'requested' }, 'rf_ask_gateway_again'],
+		] as const) {
+			const { fixture, page } = setup({ current });
+			fixture.detectChanges();
+			await vi.waitFor(() => expect(page.voucher.data()).toBeTruthy());
+			expect(page.resumeWords()).toBe(words);
+		}
+	});
+
+	it('says why a send stopped in words it has, else the code as the server gave it', () => {
+		const { page } = setup();
+		const words = {
+			translate: (key: string) => (key === 'rf_problem_refund_not_allowed' ? 'Refunds are off' : key),
+		};
+		Object.assign(page, { transloco: words });
+		expect(page.stoppedWords('refund_not_allowed')).toBe('Refunds are off');
+		expect(page.stoppedWords('refund_unheard_of')).toBe('refund_unheard_of');
+		expect(page.stoppedWords('gateway_timeout')).toBe('gateway_timeout');
 	});
 
 	it('prints, tries the gateway again, and pays by bank transfer from a cash or bank ledger', async () => {
@@ -180,13 +208,14 @@ describe('a refund voucher’s page (C2)', () => {
 	});
 
 	it('says why a retry was refused, in words when it knows the refusal', async () => {
-		for (const [fail, shown] of [
+		for (const [fail = '', shown = ''] of [
 			['refund_voucher_already_refunded', 'rf_problem_refund_voucher_already_refunded'],
 			['Gateway down', 'Gateway down'],
 		]) {
 			const { page, notifier } = setup({ fail });
+			const words = speak('en');
 			await page.retry();
-			expect(notifier.showError).toHaveBeenCalledWith(expect.stringContaining(shown));
+			expect(notifier.showError).toHaveBeenCalledWith(words[shown] ?? shown);
 			expect(page.busy()).toBe(false);
 		}
 	});
@@ -256,5 +285,23 @@ describe("a refund voucher's promotional gift card money (B10-PROMO screens)", (
 		await vi.waitFor(() => expect(page.voucher.data()).toBeTruthy());
 		await vi.waitFor(() => expect(page.order.data()).toBeTruthy());
 		expect(page.promoLines()).toEqual({ how: [], changed: [] });
+	});
+});
+
+describe('a refund refused because the cash box is short', () => {
+	afterEach(() => setDateLanguage('en'));
+
+	it.each(CASH_SHORT_SAID)('names the box, the day and the amount (%s)', async (lang, said) => {
+		const { page, gateway, notifier } = setup();
+		const words = speak(lang);
+		gateway.retry.mockReturnValueOnce(throwError(() => CASH_SHORT));
+		await page.retry();
+		expect(notifier.showError).toHaveBeenLastCalledWith(expect.stringContaining(said));
+		// Another refusal reads as before.
+		gateway.retry.mockReturnValueOnce(throwError(() => refused('refund_needs_cash_or_bank')));
+		await page.retry();
+		expect(notifier.showError).toHaveBeenLastCalledWith(words['rf_problem_refund_needs_cash_or_bank']);
+		// Why an earlier send stopped keeps its code alone, so it is said without the three; never as a bare code.
+		expect(page.stoppedWords('cash_box_below_zero')).toBe(words['rf_problem_cash_box_below_zero']);
 	});
 });

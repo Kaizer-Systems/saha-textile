@@ -6,9 +6,13 @@ import {
 	INVENTORY_COST_LAYER_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PRODUCT_VARIANT_REPOSITORY,
+	SHIPPING_RULE_REPOSITORY,
 	STOCK_MOVEMENT,
 } from '../src/infra/tokens';
 import { OrderRoutingService } from '../src/routing/order-routing.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /**
  * Order routing reaches OrderStock through Nest (accounts brief M2). Its parameter was `OrderRoutingService | null`
@@ -40,7 +44,7 @@ const order = {
 describe('OrderStock as Nest builds it', () => {
 	it('names the routing service as its injection token, so Nest can find it', () => {
 		const declared = Reflect.getMetadata('self:paramtypes', OrderStock) as { index: number; param: unknown }[];
-		expect(declared).toContainEqual({ index: 4, param: OrderRoutingService });
+		expect(declared).toContainEqual({ index: 3, param: OrderRoutingService });
 	});
 
 	it('gets the routing service and uses it to route an order', async () => {
@@ -52,6 +56,7 @@ describe('OrderStock as Nest builds it', () => {
 				{ provide: PRODUCT_VARIANT_REPOSITORY, useValue: { findById: async () => ({ id: 'v1' }) } },
 				{ provide: INVENTORY_COST_LAYER_REPOSITORY, useValue: {} },
 				{ provide: OrderRoutingService, useValue: routing },
+				{ provide: SHIPPING_RULE_REPOSITORY, useValue: { getSettings: async () => null } },
 				{
 					provide: LOCATION_REPOSITORY,
 					useValue: { list: async () => [{ ...BARASAT, gstRegistrationId: null }] },
@@ -70,7 +75,6 @@ describe('routing switched off', () => {
 			{ locationStock: async () => [] } as never,
 			{} as never,
 			{} as never,
-			null,
 			null,
 			{ list: async () => [BARASAT] } as never,
 			{ getRegistration: async () => COMPOSITION } as never,

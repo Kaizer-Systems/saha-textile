@@ -4,7 +4,7 @@ wide: true
 description: The shop's physical stores as shoppers see them on Contact Us, with the Stores list and form, what a store needs before it is shown, its opening hours and photos, the routes and the public read.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: stores store location contact us address landmark pincode google maps link phone opening hours photos active drag reorder
 source_of_truth:
     - apps/admin/src/app/features/setting/stores
@@ -106,4 +106,4 @@ Stores live in the `storeLocations` collection. Their photos are made in the `st
 
 ## Limitations
 
-- A store has an optional map position (`geo`, latitude and longitude) for the page's structured data. The form has no field for it, and a save from the form stores none.
+- A store has an optional map position (`geo`, latitude and longitude) for the page's structured data. The form has no field for it. A save that does not name the position keeps the stored one; a save that sends `geo: null` clears it.

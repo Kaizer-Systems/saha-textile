@@ -4,7 +4,7 @@ wide: true
 description: The shop's YouTube channel feed and the videos on a product, with the Storefront settings that control them, the nightly refresh, the weekly product-video check, the poster copies and what the shop shows.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: youtube videos shorts channel handle home rail refresh now product videos validate poster thumbnail weekly check no longer on youtube storefront settings
 source_of_truth:
     - apps/admin/src/app/features/storefront-setting
@@ -45,12 +45,12 @@ This page is for staff who manage the channel settings and product videos, and f
 
 ### Settings
 
-**Store Front › Storefront settings › YouTube** (`/storefront-setting?tab=youtube`) holds the feed's settings. Reading needs `setting.index`; **Save** and **Refresh now** need `setting.edit`.
+**Store Front › Storefront settings › YouTube** (`/storefront-setting?tab=youtube`) holds the feed's settings. The page opens with `theme_option.index` and shows **Save** and **Refresh now** with `theme_option.edit`; the API asks for the same two.
 
 | Field                              | Rule                                                                                                                                                                           |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Channel**                        | The handle: `@` followed by 3 to 100 letters, digits, dots, hyphens or underscores. Changing it forgets the resolved playlist, so the next refresh looks the channel up again. |
-| **Videos on the home rail**        | How many of the newest videos the rail shows. A save accepts 1 to 10.                                                                                                          |
+| **Videos on the home rail**        | How many of the newest videos the rail shows. A save accepts 1 to 24, the number of videos the feed holds.                                                                     |
 | **Show the rail on the home page** | Off: the home page shows no rail. The `/videos` page is not affected.                                                                                                          |
 | **Last refresh**                   | When the feed was last filled, with the number of videos and Shorts it holds, and the last error when a refresh failed.                                                        |
 | **Refresh now**                    | Runs the nightly refresh at once, for a video that should show immediately or one that was made private. The list updates in about a minute.                                   |
@@ -108,15 +108,15 @@ Product videos are tiled after the photos in the gallery. A video opens a wide p
 
 ## API
 
-| Method | Path                         | Permission      | What it does                                                  |
-| ------ | ---------------------------- | --------------- | ------------------------------------------------------------- |
-| `POST` | `/admin/youtube/validate`    | `product.edit`  | Checks a pasted link or id and returns the video              |
-| `GET`  | `/admin/youtube/settings`    | `setting.index` | The channel, the rail count and where the rail shows          |
-| `PUT`  | `/admin/youtube/settings`    | `setting.edit`  | Saves them                                                    |
-| `GET`  | `/admin/youtube/status`      | `setting.index` | When the feed was last filled, its counts and its last error  |
-| `POST` | `/admin/youtube/refresh`     | `setting.edit`  | Queues the refresh; answers `202`                             |
-| `GET`  | `/storefront/youtube/rail`   | Public          | The rail for `?placement=home`; empty when it is switched off |
-| `GET`  | `/storefront/youtube/videos` | Public          | The cached videos and Shorts, and the channel's address       |
+| Method | Path                         | Permission           | What it does                                                  |
+| ------ | ---------------------------- | -------------------- | ------------------------------------------------------------- |
+| `POST` | `/admin/youtube/validate`    | `product.edit`       | Checks a pasted link or id and returns the video              |
+| `GET`  | `/admin/youtube/settings`    | `theme_option.index` | The channel, the rail count and where the rail shows          |
+| `PUT`  | `/admin/youtube/settings`    | `theme_option.edit`  | Saves them                                                    |
+| `GET`  | `/admin/youtube/status`      | `theme_option.index` | When the feed was last filled, its counts and its last error  |
+| `POST` | `/admin/youtube/refresh`     | `theme_option.edit`  | Queues the refresh; answers `202`                             |
+| `GET`  | `/storefront/youtube/rail`   | Public               | The rail for `?placement=home`; empty when it is switched off |
+| `GET`  | `/storefront/youtube/videos` | Public               | The cached videos and Shorts, and the channel's address       |
 
 The shapes are `YouTubeSettings`, `YouTubeSettingsUpdate`, `YouTubeFeedCache`, `YouTubeFeedStatus`, `YouTubeVideoSummary` and `ProductVideo` in `packages/contracts/src/site-settings.ts`.
 
@@ -131,5 +131,4 @@ The worker, its queue and the other timed jobs are on [Queues and the worker](..
 
 ## Limitations
 
-- The **Videos on the home rail** box accepts up to 24, the number of videos the feed holds, but a save with more than 10 is refused by the API and the page reports that the YouTube settings were not saved.
 - The rail has one placement, the home page.

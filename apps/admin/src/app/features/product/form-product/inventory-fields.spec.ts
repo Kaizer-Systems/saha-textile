@@ -5,6 +5,8 @@ import {
 	categoryRefill,
 	metreProblem,
 	metresToTenths,
+	priceLessPercent,
+	startingPrices,
 	stockFigures,
 	stockStatusKey,
 	tenthsToMetres,
@@ -106,5 +108,40 @@ describe('main category change (F02, P13)', () => {
 		expect(hsnValid('54')).toBe(false);
 		expect(hsnValid('52081')).toBe(false);
 		expect(hsnValid('52O8')).toBe(false);
+	});
+});
+
+describe('a new product’s Price and Discount', () => {
+	it('takes a percentage off in whole rupees, half up, and gives 0 for anything that is not a number', () => {
+		expect(priceLessPercent(1000, 20)).toBe(800);
+		expect(priceLessPercent(999, 15)).toBe(849); // 849.15
+		expect(priceLessPercent(990, 25)).toBe(743); // 742.5
+		expect(priceLessPercent(4500, 0)).toBe(4500);
+		expect(priceLessPercent(4500, 100)).toBe(0);
+		expect(priceLessPercent('x', 15)).toBe(0);
+		expect(priceLessPercent(100, 'x')).toBe(0);
+	});
+
+	it('makes Price the MRP only with a discount on a Simple product', () => {
+		const rows: [boolean, number | null, number | null, number, number | null][] = [
+			// simple, price, percent → selling, MRP
+			[true, 1000, 20, 800, 1000],
+			[true, 990, 25, 743, 990],
+			[true, 1000, 12.5, 875, 1000],
+			[true, 1000, 100, 0, 1000],
+			[true, 1000, null, 1000, null],
+			[true, 1000, 0, 1000, null],
+			[true, 1000, -5, 1000, null],
+			[true, 1000, 101, 1000, null],
+			[true, 999.5, 20, 999.5, null],
+			[true, 0, 20, 0, null],
+			[true, null, null, 0, null],
+			[false, 1000, 20, 1000, null],
+		];
+		for (const [simple, price, percent, sellingINR, mrpINR] of rows)
+			expect(startingPrices({ simple, price, percent }), `${simple} ${price} ${percent}`).toEqual({
+				sellingINR,
+				mrpINR,
+			});
 	});
 });

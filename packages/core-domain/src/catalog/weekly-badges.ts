@@ -1,3 +1,6 @@
+import { addDays, daysBetween } from '../days/days';
+import { istDay } from '../purchasing/fiscal-year';
+
 export interface UnitCount {
 	productId: string;
 	units: number;
@@ -30,14 +33,17 @@ export function weeklyBadges(
 	};
 }
 
-/** Stable id for one ISO week, so a second run in that week replaces the same set. */
+/**
+ * Stable id for one ISO week of India days, so a second run in that week replaces the same set. The weekly job runs
+ * at 04:00 on Monday in India, which is still Sunday in UTC.
+ */
 export function insightWeekId(now = new Date()): string {
-	const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-	const day = date.getUTCDay() || 7;
-	date.setUTCDate(date.getUTCDate() + 4 - day);
-	const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
-	const week = Math.ceil(((date.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7);
-	return `insight_${date.getUTCFullYear()}_w${String(week).padStart(2, '0')}`;
+	const today = istDay(now);
+	// A week belongs to the year its Thursday is in.
+	const thursday = addDays(today, 4 - (new Date(`${today}T00:00:00Z`).getUTCDay() || 7));
+	const year = thursday.slice(0, 4);
+	const week = Math.ceil((daysBetween(`${year}-01-01`, thursday) + 1) / 7);
+	return `insight_${year}_w${String(week).padStart(2, '0')}`;
 }
 
 /** Products bought in the same order. A product is never paired with itself. */

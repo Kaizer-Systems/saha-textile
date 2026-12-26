@@ -54,13 +54,25 @@ describe('the session guard', () => {
 		}) as unknown as ExecutionContext;
 
 	it('lets open routes and unlocked sessions through, and refuses the rest', () => {
-		const lock = { valid: vi.fn((s?: string) => s === 'good') } as unknown as LockService;
+		const lock = {
+			valid: vi.fn((s?: string) => s === 'good' || s === 'nameless'),
+			used: vi.fn(),
+			whoIs: (s?: string) => (s === 'good' ? { id: 'a', name: 'Asha Sen' } : null),
+		} as unknown as LockService;
 		const reflector = (open: boolean) => ({ getAllAndOverride: () => open }) as unknown as Reflector;
 		const access = { isReader: vi.fn(() => false) } as unknown as AccessCheck;
 		expect(new SessionGuard(reflector(true), lock, access).canActivate(context({}))).toBe(true);
 		const guard = new SessionGuard(reflector(false), lock, access);
 		expect(guard.canActivate(context({ 'x-console-session': ['good', 'other'] }))).toBe(true);
+		// The page says how long ago its person was there; a script says nothing, and is there now.
+		expect(lock.used).toHaveBeenLastCalledWith('good', 0);
+		guard.canActivate(context({ 'x-console-session': 'good', 'x-console-idle': '840' }));
+		expect(lock.used).toHaveBeenLastCalledWith('good', 840);
+		guard.canActivate(context({ 'x-console-session': 'good', 'x-console-idle': 'soon' }));
+		expect(lock.used).toHaveBeenLastCalledWith('good', 0);
 		expect(() => guard.canActivate(context({ 'x-console-session': 'bad' }))).toThrow('The console is locked.');
+		// The first account opens nothing until it has a name.
+		expect(() => guard.canActivate(context({ 'x-console-session': 'nameless' }))).toThrow('Say who you are first');
 		expect(sessionOf({ headers: {} })).toBeUndefined();
 	});
 });

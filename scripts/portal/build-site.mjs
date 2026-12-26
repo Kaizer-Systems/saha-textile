@@ -1,7 +1,8 @@
 /**
  * The developer portal's one composite build (Servers Anywhere brief B): Docusaurus with Storybook, TypeDoc, the
  * Scalar API reference and the MongoDB catalogue mounted under it, each child checked, then the build manifest
- * (`portal-build.json`) and the release gate's probe list (`portal-probes.json`). The same steps run for
+ * (`portal-build.json`) and the release gate's probe list (`portal-probes.json`), then the portal's own sign-in
+ * (sign-in-files.mjs): its page, and the session's script in every page. The same steps run for
  * `pnpm portal:persistent` on the Mac (every rebuild) and for the portal image (docker/developer-portal/Dockerfile),
  * so the hosted portal is exactly what the Mac shows.
  *
@@ -18,7 +19,7 @@ import { cp, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { environmentWithoutDeveloperPortalCredentials } from '../developer-portal-local-auth.mjs';
+import { addSignIn } from './sign-in-files.mjs';
 import { probesOf } from './site-probes.mjs';
 
 export const REPOSITORY_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -144,13 +145,13 @@ export function manifestOf({ buildSequence, buildId, builtAt }) {
 	};
 }
 
-/** Runs one command with the terminal attached; the portal's local sign-in names never reach a child. */
+/** Runs one command with the terminal attached. */
 export function spawnStep(command, args, options = {}, { root = REPOSITORY_ROOT, start = spawn, log = () => {} } = {}) {
 	return new Promise((resolvePromise, rejectPromise) => {
 		log(`run: ${command} ${args.join(' ')}`);
 		const child = start(command, args, {
 			cwd: options.cwd ?? root,
-			env: environmentWithoutDeveloperPortalCredentials({ ...process.env, ...options.env }),
+			env: { ...process.env, ...options.env },
 			stdio: 'inherit',
 		});
 		child.once('error', rejectPromise);
@@ -180,6 +181,7 @@ export async function buildPortalSite({
 	buildId = 'local',
 	validate = true,
 	now = () => new Date(),
+	signIn = addSignIn,
 }) {
 	const parts = layoutOf(work);
 	if (!validate) log('source validation left out (--skip-validation: never for a release)');
@@ -211,6 +213,9 @@ export async function buildPortalSite({
 		`${JSON.stringify(await probesOf(parts.site), null, 2)}\n`,
 		'utf8',
 	);
+	const { pages, without } = await signIn(parts.site, root);
+	log(`the sign-in is in place; ${pages} pages lock after 15 minutes without use`);
+	if (without.length > 0) log(`without a head, so without the idle lock: ${without.join(', ')}`);
 	log('composite verification passed');
 	return parts.site;
 }

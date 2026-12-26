@@ -17,6 +17,7 @@ import {
 	mayDraftPage,
 	mayGoLivePage,
 	measureWordSpots,
+	newsletterSectionWords,
 	nextContentChangeAt,
 	overlappingEntries,
 	pageSettingsToSave,
@@ -198,6 +199,68 @@ describe('schedules: the remaining cases', () => {
 			['gone', 'showing'],
 			['l1', 'coming'],
 		]);
+	});
+});
+
+describe('the words a newsletter strip showed', () => {
+	const now = new Date('2026-12-25T06:00:00.000Z');
+	const started = '2026-12-01T06:00:00.000Z';
+	const letter = (fields: Record<string, unknown> = {}) =>
+		sec({
+			id: 'news',
+			type: 'newsletter',
+			title: { en: ' Join us ', bn: 'যোগ দিন' },
+			subtitle: { en: 'Weekly news' },
+			...fields,
+		});
+	const switchTo = (revisionId: string, from: string, until: string | null = null): ScheduleEntry => ({
+		revisionId,
+		layoutId: 'lay_1',
+		from,
+		until,
+		by: 'adm_1',
+	});
+	const words = (
+		section: PageSection,
+		shown: { sectionId?: string; locale?: string } = {},
+		schedule = [switchTo('rev_1', started)],
+	) =>
+		newsletterSectionWords({ id: 'rev_1', sections: [section] }, schedule, {
+			sectionId: 'news',
+			locale: 'en',
+			now,
+			...shown,
+		});
+
+	it('gives the title and line in the page’s language, English where that language has none, as the shop drew them', () => {
+		expect(words(letter())).toEqual({ title: 'Join us', line: 'Weekly news', since: started });
+		expect(words(letter(), { locale: 'bn' })).toEqual({ title: 'যোগ দিন', line: 'Weekly news', since: started });
+		const [drawn] = shopSections([letter()], { locale: 'bn', now, image: () => null });
+		expect(words(letter(), { locale: 'bn' })).toMatchObject({ title: drawn?.title, line: drawn?.subtitle });
+		expect(words(letter({ title: {} }))).toMatchObject({ title: null, line: 'Weekly news' });
+	});
+
+	it('still gives them after the page or the section ended, dated from the first time they showed', () => {
+		const ended = [
+			switchTo('rev_1', '2026-12-10T06:00:00.000Z'),
+			switchTo('rev_1', started, '2026-12-05T06:00:00.000Z'),
+			switchTo('rev_2', '2026-12-25T05:59:00.000Z'),
+		];
+		expect(words(letter({ until: '2026-12-20T06:00:00.000Z' }), {}, ended)?.since).toBe(started);
+		expect(words(letter({ from: '2026-12-03T06:00:00.000Z' }), {}, ended)?.since).toBe('2026-12-03T06:00:00.000Z');
+	});
+
+	it('gives nothing shoppers never saw', () => {
+		expect(words(letter(), { sectionId: 'gone' })).toBeNull();
+		expect(words(sec({ id: 'news', type: 'recently_viewed', title: { en: 'Seen' } }))).toBeNull();
+		expect(words(letter({ hidden: true }))).toBeNull();
+		expect(words(letter({ languages: ['bn'] }))).toBeNull();
+		expect(words(letter({ languages: ['bn'] }), { locale: 'bn' })).not.toBeNull();
+		expect(words(letter({ title: {}, subtitle: {} }))).toBeNull();
+		// A draft, a switch still to come, and a section that has not started.
+		expect(words(letter(), {}, [])).toBeNull();
+		expect(words(letter(), {}, [switchTo('rev_1', '2026-12-26T06:00:00.000Z')])).toBeNull();
+		expect(words(letter({ from: '2026-12-26T06:00:00.000Z' }))).toBeNull();
 	});
 });
 

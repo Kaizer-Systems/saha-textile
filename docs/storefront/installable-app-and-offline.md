@@ -4,7 +4,7 @@ wide: true
 description: How the shop installs as an app, the web manifest built from the Brand Kit, what the service worker does and does not do, how open pages move to a new build, Get the App, and what the shop does without a connection.
 status: scaffolded
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-25'
 search_keywords: pwa installable app install add to home screen manifest webmanifest service worker sw.js cache offline update new build get the app beforeinstallprompt standalone display-mode icons brand kit theme colour start_url offline cart
 source_of_truth:
     - apps/storefront/src/service-worker/sw.ts

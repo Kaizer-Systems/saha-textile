@@ -7,9 +7,10 @@ import { Router, provideRouter } from '@angular/router';
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
+import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { GIFT_CARD_KEYS } from '@core/gift-cards/gift-cards.gateway';
+import { GIFT_CARD_KEYS, GiftCardsGateway } from '@core/gift-cards/gift-cards.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -132,7 +133,6 @@ describe('Customers › Gift cards', () => {
 		expect(unread.page.ledgerLine()).toBe('gc_tile_outstanding_sub');
 		const empty = await render(undefined, null);
 		expect(empty.page.ledgerLine()).toBe('');
-		expect(empty.page.exportSource()).toBeNull();
 	});
 
 	it('names who bought each card, a promotional one by its reason', async () => {
@@ -173,12 +173,23 @@ describe('Customers › Gift cards', () => {
 		expect(invalidate).toHaveBeenCalledWith({ queryKey: GIFT_CARD_KEYS.all });
 	});
 
-	it('exports the rows as shown, codes masked', async () => {
+	it('exports every card of the filter, not only the page in view, codes masked', async () => {
 		const { page } = await render();
-		const source = page.exportSource();
-		expect(source?.fileName).toBe('gift-cards_all');
-		expect(source?.header).toHaveLength(8);
-		expect(source?.rows[0]).toEqual([
+		const all = [...list().rows, ...Array.from({ length: 136 }, (_, i) => row({ id: `more${i}` }))];
+		const read = vi
+			.spyOn(TestBed.inject(GiftCardsGateway), 'list')
+			.mockImplementation(({ page: n = 1, pageSize = 25 }) =>
+				of({ ...list(), rows: all.slice((n - 1) * pageSize, n * pageSize), total: all.length }),
+			);
+		const source = await page.exportSource();
+		expect(read.mock.calls).toEqual([
+			[{ filter: 'all', page: 1, pageSize: 100 }],
+			[{ filter: 'all', page: 2, pageSize: 100 }],
+		]);
+		expect(source.rows).toHaveLength(140);
+		expect(source.fileName).toBe('gift-cards_all');
+		expect(source.header).toHaveLength(8);
+		expect(source.rows[0]).toEqual([
 			'•••• 7Q4R',
 			'gc_kind_sold',
 			'Ananya Das',
@@ -188,7 +199,7 @@ describe('Customers › Gift cards', () => {
 			'2027-01-10',
 			'gc_status_expiring_soon',
 		]);
-		expect(source?.rows[1]?.[3]).toBe('gc_not_added_yet');
-		expect(source?.rows[2]?.[6]).toBe('2026-12-31');
+		expect(source.rows[1]?.[3]).toBe('gc_not_added_yet');
+		expect(source.rows[2]?.[6]).toBe('2026-12-31');
 	});
 });

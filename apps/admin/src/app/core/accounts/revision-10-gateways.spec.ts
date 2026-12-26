@@ -5,7 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { firstValueFrom, type Observable } from 'rxjs';
 import { describe, expect, it } from 'vitest';
 
-import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 
 import { PaymentMethodsGateway } from './payment-methods.gateway';

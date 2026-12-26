@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Body, Controller, Get, Header, Inject, Optional, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+	AssetFirstMonthWrite,
 	BooksStartConfirm,
 	CompanyProfileSave,
 	FeatureSwitchesSave,
@@ -48,7 +49,9 @@ export class CompanyController {
 
 	@Get()
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('setting.index')
+	// Settings › Company reads it, and so do the books' own pages (the chart of accounts, Year close, Accounts
+	// templates and Convert): See the books, or Change accounts templates, is enough to read it.
+	@RequirePermissions(['setting.index', 'accounts.index', 'accounts_template.edit'])
 	@ApiOperation({ operationId: 'getCompanyProfile', summary: 'The kind of business, its numbers and its owners' })
 	profile() {
 		return this.company.profile();
@@ -117,9 +120,25 @@ export class CompanyController {
 		return this.company.confirmTurnover(body, actor(principal), canEdit(principal));
 	}
 
+	@Put('asset-first-month')
+	// Accounts › Depreciation saves it; the service asks for company.edit.
+	@RequirePermissions(['setting.index', 'accounts.index'])
+	@ApiOperation({
+		operationId: 'saveAssetFirstMonth',
+		summary: "How an asset's first month of use is depreciated, from a day on",
+	})
+	saveAssetFirstMonth(
+		@Body(new ZodValidationPipe(AssetFirstMonthWrite)) body: AssetFirstMonthWrite,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+	) {
+		return this.company.saveAssetFirstMonth(body, actor(principal), canEdit(principal));
+	}
+
 	@Get('registrations')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('setting.index')
+	// Settings › GST registrations reads it, and so does every GST page of the books and Periods and locks (a
+	// return, GSTR-2B, the annual return are each for one GSTIN): See the books is enough to read it.
+	@RequirePermissions(['setting.index', 'accounts.index'])
 	@ApiOperation({ operationId: 'listGstRegistrations', summary: 'Every GSTIN with its dated terms' })
 	registrations() {
 		return this.company.registrations();

@@ -4,9 +4,11 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { ledgerRefusal } from '@core/accounts/books-refusal';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -18,9 +20,6 @@ import { type ChartNode, chartTree, drCr } from './ledger-helpers';
 import { MoneyLandingCard } from './money-landing-card';
 
 import type { Ledger } from '@saha-textile/contracts';
-
-/** The day in India, for "balances today". */
-const indiaToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 type Editing =
 	| { kind: 'group'; name: string; parentId: string }
@@ -52,7 +51,9 @@ export class ChartOfAccountsPage {
 	private readonly transloco = inject(TranslocoService);
 	private readonly auth = inject(AuthStore);
 
-	readonly today = indiaToday();
+	get today(): string {
+		return todayInIndia();
+	}
 	readonly canEdit = computed(() => this.auth.permissions().includes('accounts.edit'));
 	readonly chart = injectQuery(() => ({
 		queryKey: LEDGER_KEYS.chart,
@@ -171,10 +172,11 @@ export class ChartOfAccountsPage {
 			this.notifier.showSuccess(this.transloco.translate('accounts_chart_saved'));
 			this.editing.set(null);
 		} catch (error) {
-			const code = (error as { error?: { error?: { message?: string } } }).error?.error?.message ?? '';
 			this.notifier.showError(
-				this.transloco.translate(
-					code === 'ledger_changed' ? 'accounts_ledger_changed' : 'accounts_chart_save_failed',
+				ledgerRefusal(
+					error,
+					(key, params) => this.transloco.translate(key, params),
+					'accounts_chart_save_failed',
 				),
 			);
 		} finally {

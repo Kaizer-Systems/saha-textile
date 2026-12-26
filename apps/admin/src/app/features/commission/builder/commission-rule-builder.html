@@ -260,25 +260,28 @@
 								class="d-flex align-items-center flex-wrap gap-2"
 								id="scm_in_force"
 							>
-								<input
-									class="form-control"
-									style="width: 190px"
-									type="date"
-									[class.srb-err]="errorIds().has('inForce')"
-									[attr.aria-label]="'ship_from' | transloco"
-									[readonly]="readOnly()"
-									[ngModel]="body().inForce.from ?? ''"
-									(ngModelChange)="setInForce('from', $event)"
+								<app-date-box
+									style="width: 230px"
+									field="commissionRule.from"
+									boxId="scm_in_force_from"
+									[label]="'ship_from' | transloco"
+									[value]="body().inForce.from ?? ''"
+									[saved]="live()?.from"
+									[end]="body().inForce.to"
+									[disabled]="readOnly()"
+									(valueChange)="setInForce('from', $event)"
 								/>
 								<span>{{ 'scm_in_force_to' | transloco }}</span>
-								<input
-									class="form-control"
-									style="width: 190px"
-									type="date"
-									[attr.aria-label]="'ship_to' | transloco"
-									[readonly]="readOnly()"
-									[ngModel]="body().inForce.to ?? ''"
-									(ngModelChange)="setInForce('to', $event)"
+								<app-date-box
+									style="width: 230px"
+									field="commissionRule.to"
+									boxId="scm_in_force_until"
+									[label]="'ship_to' | transloco"
+									[value]="body().inForce.to ?? ''"
+									[saved]="live()?.to"
+									[start]="body().inForce.from"
+									[disabled]="readOnly()"
+									(valueChange)="setInForce('to', $event)"
 								/>
 								@if (!body().inForce.to) {
 								<span class="small text-muted">{{ 'scm_in_force_no_end' | transloco }}</span>
@@ -565,7 +568,7 @@
 							type="button"
 							class="btn btn-theme"
 							id="scm_save_activate"
-							[disabled]="busy() || !check().canActivate || !name().trim()"
+							[disabled]="busy() || !check().canActivate || dayRefused() || !name().trim()"
 							(click)="confirmActivate()"
 						>
 							{{ 'ship_save_activate' | transloco }}
@@ -609,13 +612,13 @@
 						</button>
 						}
 						<div class="table-responsive datatable-wrapper border-table">
-							<table class="all-package theme-table no-footer table">
+							<table class="all-package theme-table no-footer table-sm table">
 								<thead>
 									<tr>
-										<th>{{ 'scm_col_sale' | transloco }}</th>
-										<th class="text-end">{{ 'ship_should_be' | transloco }}</th>
-										<th class="text-end">{{ 'ship_now' | transloco }}</th>
-										<th></th>
+										<th class="holds-text">{{ 'scm_col_sale' | transloco }}</th>
+										<th class="holds-money text-end">{{ 'ship_should_be' | transloco }}</th>
+										<th class="holds-money text-end">{{ 'ship_now' | transloco }}</th>
+										<th class="holds-actions"></th>
 									</tr>
 								</thead>
 								<tbody>
@@ -717,12 +720,12 @@
 	<div class="modal-body">
 		<p>{{ 'scm_changes_body' | transloco }}</p>
 		<div class="table-responsive datatable-wrapper border-table">
-			<table class="all-package theme-table no-footer table">
+			<table class="all-package theme-table no-footer table-sm table">
 				<thead>
 					<tr>
-						<th>{{ 'scm_col_sale' | transloco }}</th>
-						<th class="text-end">{{ 'ship_was' | transloco }}</th>
-						<th class="text-end">{{ 'ship_becomes' | transloco }}</th>
+						<th class="holds-text">{{ 'scm_col_sale' | transloco }}</th>
+						<th class="holds-money text-end">{{ 'ship_was' | transloco }}</th>
+						<th class="holds-money text-end">{{ 'ship_becomes' | transloco }}</th>
 					</tr>
 				</thead>
 				<tbody>

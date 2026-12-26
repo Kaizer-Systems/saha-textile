@@ -5,11 +5,15 @@ import { CloudflareCdnPurge } from '@saha-textile/adapters-cdn-cloudflare';
 import {
 	MongoAuditLogRepository,
 	MongoCommunicationSwitchRepository,
+	MongoCountryHolidaysRepository,
+	MongoCountryNotOfferedRepository,
+	MongoCountryTimeZonesRepository,
 	MongoCurrencyRepository,
 	MongoCustomerRepository,
 	MongoLanguageRepository,
 	MongoMarketingConsentRepository,
 	MongoMediaAssetRepository,
+	MongoPromotionalSmsHoursRepository,
 	MongoMediaFavouriteRepository,
 	MongoMediaFolderRepository,
 	MongoMediaProfileRepository,
@@ -34,6 +38,7 @@ import {
 	MongoJobLeaseRepository,
 	MongoJobRunRepository,
 	MongoMediaWaitingWorkRepository,
+	photosStoppedAtEmailFolder,
 } from '@saha-textile/adapters-db-mongo';
 import { YazlZipArchive } from '@saha-textile/adapters-archive-zip';
 import { SharpImageAnalysis, SharpImageCodec } from '@saha-textile/adapters-image-sharp';
@@ -47,6 +52,7 @@ import {
 import { SpacesStorageAdapter } from '@saha-textile/adapters-storage-spaces';
 import { YouTubeDataApi } from '@saha-textile/adapters-youtube';
 import { ExchangeRateApiFxAdapter } from '@saha-textile/adapters-fx';
+import { LibphonenumberPhoneCodes, LibphonenumberPhoneCountry } from '@saha-textile/adapters-geo';
 import {
 	type CdnPurgePort,
 	brandStripLogo,
@@ -58,6 +64,7 @@ import {
 	replaceMediaAsset,
 	sweepKeptFiles,
 	reconcileSeededRoles,
+	remakePhotosStoppedAtFirstHome,
 	checkProductVideos,
 	copyYouTubePosters,
 	purgeMediaTrash,
@@ -70,6 +77,7 @@ import {
 	sweepZips,
 	measureWordSpots,
 	reconcileMediaJobs,
+	SmsSendWindow,
 } from '@saha-textile/core-domain';
 
 import { TRENDING_TOPIC } from '../common/change-topics';
@@ -86,6 +94,7 @@ import {
 	defineStartupTask,
 	ownCopyName,
 } from '../infra/cluster';
+import { CountryOffer } from '../countries/country-offer';
 import { LanguageStore } from '../languages/language-store';
 import { LogOnlyCdnPurgeAdapter } from '../infra/log-only-cdn-purge.adapter';
 import { buildNotificationPort } from '../infra/notification-factory';
@@ -96,9 +105,11 @@ import { fetchRatesIfDue } from '../fx/fx-fetch';
 import { runInsightsRefresh } from '../insights/insights-refresh';
 import { warmPage } from '../page-builder/page-warm';
 
+import { composeBundleStockSync } from './bundle-stock-sync';
 import { leaseScheduledHandlers } from './leased-schedules';
 import { stockAlertRunWords } from './stock-alert-run';
 import { SAFETY_NET, SAFETY_NET_EVERY_MS } from './timed-jobs';
+import { composeWebsiteStockSync } from './website-stock-sync';
 
 /** Batch size for the 15-minute stale sweep: bounded work per tick, never one giant job. */
 const STALE_BATCH = 50;
@@ -158,12 +169,23 @@ export const composeMediaWorker = async (config: AppConfig) => {
 		outbox: new MongoMessageOutboxRepository(),
 		offers: new MongoMarketingConsentRepository(),
 		switches: new MongoCommunicationSwitchRepository(),
+		// The same offer SMS window as the API's, so a marketing SMS sent from here keeps each country's hours.
+		smsWindow: new SmsSendWindow(
+			{
+				phones: new LibphonenumberPhoneCountry(),
+				zones: new MongoCountryTimeZonesRepository(),
+				holidays: new MongoCountryHolidaysRepository(),
+			},
+			new MongoPromotionalSmsHoursRepository(),
+		),
+		// The worker follows no change signals, so it reads the list again every 30 seconds.
+		countries: new CountryOffer(new MongoCountryNotOfferedRepository(), new LibphonenumberPhoneCodes()),
 	});
 
 	// One schedule, any copy (droplet brief R3-A): leases and run records in MongoDB, on the database's clock.
 	const leases = new MongoJobLeaseRepository();
 	const runs = new MongoJobRunRepository();
-	const holder = clusterHolder('worker', await ownCopyName());
+	const holder = clusterHolder('worker', await ownCopyName({ warn: (message) => logger.warn(message) }));
 	const cluster = clusterOptionsFrom(config);
 	const draining = new Draining(cluster);
 	const scheduled = new ScheduledJobs(leases, runs, holder, cluster, draining);
@@ -197,6 +219,9 @@ export const composeMediaWorker = async (config: AppConfig) => {
 		() => languages.content(),
 		storedSynonyms(new MongoSearchTermRepository()),
 	);
+
+	const syncWebsiteStock = composeWebsiteStockSync();
+	const syncBundleStock = composeBundleStockSync();
 
 	// Folder downloads as .zip (media step 5).
 	const zipRecords = new MongoMediaZipRepository();
@@ -343,7 +368,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 		purge: (job) => cdn.purgeUrls(job.urls),
 		gc: async () => {
 			const report = await runMediaGarbageCollection(
-				{ assets, storage, queue, audit, now, newId: () => `audit_${randomUUID()}` },
+				{ assets, storage, queue, audit, now, newId: () => `audit_${randomUUID()}`, emailPictures },
 				{ dryRun: !config.media.gcLive },
 			);
 			logger.log(
@@ -404,6 +429,14 @@ export const composeMediaWorker = async (config: AppConfig) => {
 			return result;
 		},
 		'search-outbox': async () => {
+			// What the website may sell first: a location's switch changes its products' stock, and their sets with it.
+			const recounted = await syncWebsiteStock();
+			if (recounted) logger.log(`Website stock worked out again after ${recounted} location(s) changed`);
+			// Then the sets: a piece sold changes the stock of every set holding it, and the sets then go to search too.
+			const sets = await syncBundleStock();
+			if (sets.pieces) logger.log(`Set stock: ${sets.sets} sets worked out after ${sets.pieces} products moved`);
+			for (const { productId, error } of sets.failed)
+				logger.warn(`Set stock: the sets holding ${productId} wait for the next pass (${error})`);
 			const result = await drainSearchQueue(search);
 			if (result.indexed + result.removed + result.failed > 0) {
 				logger.log(
@@ -568,24 +601,42 @@ export const composeMediaWorker = async (config: AppConfig) => {
 	});
 	logger.log(`Media worker consuming with concurrency ${config.media.workerConcurrency}`);
 
-	// Business documents (owner decision 2026-11-17): one browser, opened on the first PDF and
-	// closed after a minute without work, two documents at a time.
+	// Business documents (owner decision 2026-11-17): one browser, opened on the first PDF and closed after a minute
+	// without work. One document is drawn at a time: two long exports together need more memory than the worker has, and
+	// the largest export is sized to fit beside the worker's own (`EXPORT_PDF_CELLS_MAX`).
 	const documents = new ChromiumDocumentRenderer({
 		channel: config.documents.chromiumChannel,
 		executablePath: config.documents.chromiumExecutable,
 		noSandbox: config.documents.noSandbox,
 		timeoutMs: config.documents.renderTimeoutMs,
 		idleCloseMs: 60_000,
-		concurrency: 2,
+		concurrency: 1,
 	});
-	const documentWorker = startDocumentWorker(config.redis, documents, 2);
+	const documentWorker = startDocumentWorker(config.redis, documents, 1);
 	documentWorker.on('failed', (job, error) => logger.warn(`Document ${job?.id ?? ''} failed: ${error.message}`));
 	let consuming = true;
 	scheduled.onApplicationBootstrap();
 
-	// After the queues are served: changes the old release took while this one's search index was built or switched in,
-	// replayed once per release by one worker copy. It may wait for the search server; jobs never wait for it.
 	const afterJobs = startupTasks();
+	// After the queues are served: photos whose making stopped where email pictures were first written (the folder
+	// storage never writes in) are sent back to be made, once per release by one worker copy. It runs here, in the
+	// release that writes email pictures in their own folder, and never as a data migration: those run while the old
+	// worker still takes jobs.
+	afterJobs.register(
+		defineStartupTask({
+			name: 'email-pictures-home',
+			safeTwice: 'lease',
+			leaseMs: 5 * 60_000,
+			run: async () => {
+				const sent = await remakePhotosStoppedAtFirstHome({ stopped: photosStoppedAtEmailFolder, queue });
+				return sent
+					? `Email pictures: ${sent} photos stopped at the email folder sent back to be made`
+					: undefined;
+			},
+		}),
+	);
+	// Then the changes the old release took while this one's search index was built or switched in, replayed once per
+	// release by one worker copy. It may wait for the search server; jobs never wait for it.
 	afterJobs.register(
 		defineStartupTask({
 			name: 'search-catch-up',

@@ -1,7 +1,13 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-import { AdminApi, ensureShopMakesTaxInvoices, giveHsnAndCost, UPI_METHOD } from './business-setup';
-import { ADMIN, ADMIN_STATE, API_URL } from './support';
+import {
+	AdminApi,
+	ensureSahaTextileShipping,
+	ensureShopMakesTaxInvoices,
+	giveHsnAndCost,
+	UPI_METHOD,
+} from './business-setup';
+import { ADMIN, ADMIN_STATE, API_URL, openDropdown, typeInPicker } from './support';
 
 /**
  * The admin ordering system on the real screens (orders and checkout brief, approved 2026-11-20):
@@ -52,20 +58,6 @@ async function customer(page: Page, tag: string): Promise<{ id: string; name: st
 	return { id, name, email };
 }
 
-/**
- * Types into a select2 search box one key at a time, letting a frame pass after each key. The box
- * takes its text on key-up and Angular refreshes it on the next frame; Playwright's own typing puts
- * the next key-down in that same frame, so the box would write the older text back over it.
- */
-async function typeInPicker(page: Page, text: string): Promise<void> {
-	const field = page.locator('.select2-search__field');
-	for (const key of text) {
-		await field.press(key);
-		await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0))));
-	}
-	await expect(field).toHaveValue(text);
-}
-
 /** Create order: the customer from the picker, then the first product that can be added, then checkout. */
 async function checkoutFor(page: Page, buyer: { email: string; name: string }): Promise<void> {
 	await page.goto(`${ADMIN}/order/create`);
@@ -90,7 +82,7 @@ async function pickStep(page: Page, status: string): Promise<Locator> {
 	await page.getByRole('button', { name: /Update status/i }).click();
 	const popup = page.locator('.modal-content');
 	const steps = popup.locator('#order_status_to');
-	await steps.locator('.select2-selection').click();
+	await openDropdown(steps);
 	// The list opens over the page, outside the pop-up. A step that can't be taken is greyed there and can't be picked.
 	const step = page.locator('.select2-results__option', { hasText: new RegExp(`^\\s*${status}`) });
 	await expect(step).not.toHaveAttribute('aria-disabled', 'true');
@@ -123,11 +115,13 @@ test.describe('Orders: create, take payment and move along (oc01, ck01–ck05, o
 	test.describe.configure({ mode: 'serial' });
 
 	// The checkout offers the shop's own payment methods where the payment is taken (UPI needs its bank), and an order
-	// is Packed by its stock-out note's tax invoice.
+	// is Packed by its stock-out note's tax invoice. The invoice's total has the shop's own delivery charge in it.
 	test.beforeAll(async ({ browser }) => {
 		const context = await browser.newContext({ storageState: ADMIN_STATE });
 		try {
-			await ensureShopMakesTaxInvoices(new AdminApi(context.request));
+			const api = new AdminApi(context.request);
+			await ensureShopMakesTaxInvoices(api);
+			await ensureSahaTextileShipping(api, run);
 		} finally {
 			await context.close();
 		}
@@ -149,9 +143,8 @@ test.describe('Orders: create, take payment and move along (oc01, ck01–ck05, o
 
 		// Placed and paid; the history names the staff member and lists what the customer was told.
 		await expect(page.locator('body')).toContainText('Receipt RC/');
-		// The receipt voucher prints on its document format (owner, 23 Nov 2026). PDFs are drawn by the worker, which
-		// this stack does not run, so the test proves the button asks for this payment's receipt; the document's
-		// content is covered by apps/api/test/record-prints.test.ts.
+		// The receipt voucher prints on its document format (owner, 23 Nov 2026). The test proves the button asks for
+		// this payment's receipt; the worker draws the PDF, whose content apps/api/test/record-prints.test.ts covers.
 		const receipt = page.waitForRequest((request) => /\/payments\/pay_[^/]+\/receipt$/.test(request.url()));
 		// The Payments table from 992px; its phone and tablet cards carry the same link, hidden at this width.
 		await page.locator('table').getByTitle('Print receipt').first().click();
@@ -165,10 +158,9 @@ test.describe('Orders: create, take payment and move along (oc01, ck01–ck05, o
 		// The demo catalogue has no HSN codes and its stock no cost; a tax invoice needs both, so this product gets them
 		// as if set up and bought (test data in this database only).
 		const orderId = new URL(page.url()).pathname.split('/').at(-1) ?? '';
-		const detail = await new AdminApi(page.request).ok<{ order: { lines: { productId: string }[] } }>(
-			'GET',
-			`/admin/orders/${orderId}`,
-		);
+		const detail = await new AdminApi(page.request).ok<{
+			order: { totalINR: number; lines: { productId: string }[] };
+		}>('GET', `/admin/orders/${orderId}`);
 		await giveHsnAndCost(
 			detail.order.lines.map((line) => line.productId),
 			`orders_${run}`,
@@ -177,8 +169,7 @@ test.describe('Orders: create, take payment and move along (oc01, ck01–ck05, o
 		// A quiet step tells nothing (st01).
 		await moveTo(page, 'Processing');
 		await expect(newestHistory(page)).not.toContainText('SMS');
-		// Every order is checked against its stock-out note (Order to Invoice, 22 Dec 2026). Print asks for the note
-		// (drawn by the worker, as above).
+		// Every order is checked against its stock-out note (Order to Invoice, 22 Dec 2026). Print asks for the note.
 		const note = page.locator('[id^="sn_"]');
 		await expect(note.locator('h5')).toContainText(/Stock-out note SN\//i);
 		const noteToPrint = page.waitForRequest((request) => /\/stock-out-notes\/[^/]+\/pdf$/.test(request.url()));
@@ -194,7 +185,9 @@ test.describe('Orders: create, take payment and move along (oc01, ck01–ck05, o
 		await makeInvoice.click();
 		const invoice = page.locator('.modal-content');
 		await expect(invoice).toContainText(`Make the tax invoice · ${orderNumber}`);
-		await expect(invoice).toContainText(/Invoice total\s*₹4,780/);
+		// The order's own total: which product comes first on Create order depends on the cases beside this one.
+		const total = `₹${detail.order.totalINR.toLocaleString('en-IN')}`;
+		await expect(invoice).toContainText(new RegExp(`Invoice total\\s*${total}`));
 		await expect(invoice).toContainText(/Money left\s*₹0/);
 		await invoice.locator('#mi_go').click();
 		await expect(invoice).toHaveCount(0);

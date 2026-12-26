@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	bankLanding,
+	bankMoved,
 	billTotals,
 	purchaseEntryPosting,
 	purchaseReturnPosting,
@@ -60,6 +61,33 @@ describe('where money lands (P2)', () => {
 			supplierPaymentFrom('upi', set),
 		]).toEqual([{ role: 'cash' }, { id: 'led_petty' }, { id: 'led_hdfc' }]);
 		expect(() => supplierPaymentFrom('bank_transfer', none)).toThrow('money_lands_not_set:paid_by_bank');
+	});
+});
+
+describe('the bank money moved through', () => {
+	const chart = (...banks: { id: string; groupId?: string; active?: boolean }[]) =>
+		({
+			groups: [
+				{ id: 'g_bank', systemKey: 'bank_accounts', parentId: null },
+				{ id: 'g_od', systemKey: 'bank_od', parentId: null },
+				{ id: 'g_cash', systemKey: 'cash_in_hand', parentId: null },
+			],
+			ledgers: banks.map((bank) => ({ groupId: 'g_bank', active: true, ...bank })),
+		}) as never;
+
+	it('is the one named, or the only one; never a guess between two, nor cash, nor one switched off', () => {
+		const books = chart(
+			{ id: 'hdfc' },
+			{ id: 'sbi_od', groupId: 'g_od' },
+			{ id: 'closed', active: false },
+			{ id: 'cash', groupId: 'g_cash' },
+		);
+		expect([bankMoved(books, 'hdfc'), bankMoved(books, 'sbi_od')]).toEqual([{ id: 'hdfc' }, { id: 'sbi_od' }]);
+		for (const id of ['cash', 'closed', 'gone'])
+			expect(bankMoved(books, id)).toEqual({ problem: 'payment_needs_a_bank_ledger' });
+		expect(bankMoved(books, null)).toEqual({ problem: 'payment_choose_bank_ledger' });
+		expect(bankMoved(chart({ id: 'hdfc' }), undefined)).toEqual({ id: 'hdfc' });
+		expect(bankMoved(chart(), null)).toEqual({ problem: 'payment_needs_a_bank_ledger' });
 	});
 });
 

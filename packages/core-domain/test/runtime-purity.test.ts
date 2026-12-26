@@ -91,7 +91,9 @@ describe('core-domain runtime purity (G-CORE-CONTRACTS)', () => {
 
 	it('emits no require()/import of any workspace or third-party package', () => {
 		// Core may only import its own relative modules. Anything else is a dependency.
-		const externalImport = /(?:require\(|from\s*)['"]([^.'"][^'"]*)['"]/g;
+		// The word 'from' as a text of its own (the first end of a range), or at the end of one ('payChange.from'), is no
+		// import: its closing quote opens nothing.
+		const externalImport = /(?:require\(|(?<!['".])\bfrom\s*)['"]([^.'"][^'"]*)['"]/g;
 		const offenders = emitted.flatMap(({ file, source }) =>
 			[...source.matchAll(externalImport)]
 				.map((match) => match[1])

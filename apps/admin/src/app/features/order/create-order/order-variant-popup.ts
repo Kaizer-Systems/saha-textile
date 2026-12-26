@@ -5,8 +5,8 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { money } from '@core/orders/order-format';
+import { orderProblem } from '@core/orders/order-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 
 import { stockWords } from './order-product-card';
 
@@ -38,10 +38,10 @@ import type { AdminProductCard, AdminVariantChoice, AdminVariantChoices } from '
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th>{{ 'ord_variant' | transloco }}</th>
-									<th>{{ 'ord_col_stock' | transloco }}</th>
-									<th class="text-end">{{ 'ord_col_price' | transloco }}</th>
-									<th>
+									<th class="holds-label">{{ 'ord_variant' | transloco }}</th>
+									<th class="holds-label">{{ 'ord_col_stock' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'ord_col_price' | transloco }}</th>
+									<th class="holds-actions">
 										<span class="visually-hidden">{{ 'add' | transloco }}</span>
 									</th>
 								</tr>
@@ -127,7 +127,7 @@ export class OrderVariantPopup {
 				),
 			);
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.error.set(orderProblem(error, this.transloco));
 		}
 	}
 

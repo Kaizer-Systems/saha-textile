@@ -4,7 +4,7 @@ wide: true
 description: How admin guards, layouts, lazy routes, and feature families compose the operator workspace.
 status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/admin/src/app/app.routes.ts
     - apps/admin/src/app/routes/content.routes.ts
@@ -51,7 +51,7 @@ The header's right side holds the location chip (below desktop width, its short 
 
 #### Quick add
 
-Add Product and Add Order open from a round "+" that floats at the bottom right of every content-shell page, above the fixed footer, on phones too (`layout/quick-add`); the header carries neither. A press opens the two named actions above it; Escape, a click outside, or the × closes them. Each action follows its permission (`product.create`, `order.create`): with only one allowed, the "+" goes straight to that page, and with neither there is no button. On Add Product or Add Order itself, that page's own action is left out. The button sits under popups, side panels and the Media upload tray, and in a right-to-left language it moves to the bottom left. Its corner, round button and opening fan are the shop theme's `.theme-option`, `.setting-box` and `.theme-setting-2`, copied under the `adm-` prefix.
+Add Product and Add Order open from a round "+" that floats at the bottom right of every content-shell page, above the fixed footer, on phones too (`layout/quick-add`); the header carries neither. A press opens the two named actions above it; Escape, a click outside, or the × closes them. Each action follows its permission (`product.create`, `order.create`): with only one allowed, the "+" goes straight to that page, and with neither there is no button. On Add Product or Add Order itself, that page's own action is left out. Every content-shell page ends with room under its last button (the footer's own padding), so at the end of a page the "+" stands below Save and never on it. The button sits under popups, side panels and the Media upload tray, and in a right-to-left language it moves to the bottom left. Its corner, round button and opening fan are the shop theme's `.theme-option`, `.setting-box` and `.theme-setting-2`, copied under the `adm-` prefix.
 
 ### Full shell
 
@@ -64,18 +64,18 @@ Used for full-page screens, such as the error pages, where admin navigation shou
 The rules:
 
 - The guard is presentation and navigation policy, not API authorization.
-- `PermissionGuard` reads `route.data.permission`, written with the `asks()` helper so a mistyped code fails the typecheck: one code, a list of which any one is enough (as the menu's `acl_permission`), or `SIGNED_IN` for a page every signed-in person uses (the dashboard, `/account`, the Worklist and their own notifications). A person without it lands on the No access page, `/error/403`.
+- `PermissionGuard` reads `route.data.permission`, written with the `asks()` helper so a mistyped code fails the typecheck: one code, a list of which any one is enough (as the menu's `acl_permission`), every one of several codes written with `asksEvery('a', 'b')` (for a page whose own save asks the server for all of them, such as the add-on template form, which asks Edit products and Change prices), or `SIGNED_IN` for a page every signed-in person uses (the dashboard, `/account`, the Worklist and their own notifications). A person without it lands on the No access page, `/error/403`.
 - A lazy section's `data` in `routes/content.routes.ts` is the default for its pages; a child route with its own `data` asks for that instead (a create page asks for the create code, an edit page for the edit code). A route that only groups others is passed, and its pages are asked one by one.
 - A page under the content shell that asks for nothing is refused, so a route added without a permission is noticed at once.
 - Permissions held in the store shape UI only. The API rechecks audience, role, declared permission and current versions.
-- After 15 minutes of inactivity the shell opens the idle lock, which accepts the PIN when configured, otherwise the password, through `POST /auth/admin/resume`. The server holds the lock, so a reload or a new tab shows it again (`/me` returns `session.locked`); see [Admin idle lock](/backend/security-and-identity#admin-idle-lock).
+- After 15 minutes of inactivity the shell opens the idle lock, which accepts the PIN when configured, otherwise the password, through `POST /auth/admin/resume`. Tries there are counted for this browser and the person, and each refused one is in the audit log. The server holds the lock, so a reload or a new tab shows it again (`/me` returns `session.locked`); see [Admin idle lock](/backend/security-and-identity#admin-idle-lock).
 - `UnsavedChanges` (started in `app.ts`) makes a reload or tab close with unsaved form work ask the browser's "Leave site?" question, locked or not.
 - `closePopupsOnHistory` (also started in `app.ts`) closes a pop-up left open when the browser's Back or Forward button changes the page.
 - The sidebar menu comes from `shared/data/menu.ts`; each group and item names the permissions that show it, and groups such as Stock carry a count badge loaded by `MenuStore`. The group holding the open page stays open with the page's entry marked: the entry whose path is the whole address or its longest leading part (`menuTrail` in `layout/sidebar/sidebar.ts`), whatever the page keeps in its query.
 
 ### Invitation acceptance
 
-An invitation is sent with `POST /auth/admin/invites` (permissions `admin_user.create` and `admin_user_role.assign`, audited). It carries the person's names, their role, any extra permissions and their locations, each checked against what the sender may give; see [Users, roles and audit](./users-roles-and-audit). The API never returns the link. It sends the token once, inside the `admin_invite` MSG91 email: the API builds the whole link, `<admin host>/auth/accept-invite?token=…`, from its own `ADMIN_ORIGIN` and sends it as `invite_url`, so an invitation sent from staging opens the staging admin. The token is also sent as its own variable, for the MSG91 template version that builds the link from it.
+An invitation is sent with `POST /auth/admin/invites` (permissions `admin_user.create` and `admin_user_role.assign`, audited). It carries the person's names, their role, any extra permissions (each with its module's See) and their locations, each checked against what the sender may give; see [Users, roles and audit](./users-roles-and-audit). The API never returns the link. It sends the token once, inside the `admin_invite` MSG91 email: the API builds the whole link, `<admin host>/auth/accept-invite?token=…`, from its own `ADMIN_ORIGIN` and sends it as `invite_url`, so an invitation sent from staging opens the staging admin. The token is also sent as its own variable, for the MSG91 template version that builds the link from it.
 
 `/auth/accept-invite` reads the token from the URL once and never copies it into the store or browser storage. The name and the staff ID come from the invitation, so the page asks for neither. The invitee sets a password of at least 12 characters and may set a six-digit PIN. "Prefer PIN" is offered only once a PIN exists. The page posts to `POST /auth/admin/invites/accept`. The token is single-use, stored server-side only as a hash, and expires after seven days.
 
@@ -106,7 +106,7 @@ When a page's tabs are sections of the same page, each tab is a child route of t
 2. Create or extend the feature’s local `*.routes.ts` file.
 3. Lazy-load the standalone component.
 4. Reuse the established list/create/edit naming unless the workflow needs a different model.
-5. Name the permission that opens each page with `data: asks('<code>')` (`core/guards/permission.guard.ts`); a page under the content shell without one shows No access. Use the code the page's first read asks for on the server.
+5. Name the permission that opens each page with `data: asks('<code>')` (`core/guards/permission.guard.ts`); a page under the content shell without one shows No access. Use the code the page's first read asks for on the server; when the page's own save asks for several codes together, ask for all of them with `asksEvery`. A read the page makes of another module's data (a list of locations, categories or suppliers) must be one its own people may make: either the route opens for the page's permission, or the page reads it only for someone who holds the route's permission (`enabled` on the query).
 6. Verify deep-link refresh, browser back/forward, invalid IDs, and missing permissions.
 7. Keep data loading in query/service layers rather than a route file.
 

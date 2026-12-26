@@ -6,9 +6,9 @@ import test from 'node:test';
 import { ROOT } from '../secrets/inventory.mjs';
 import { CHECKS, CI_ONLY, NIGHTLY, PROOF } from './stages.mjs';
 
-/** Every command line in a workflow's `run:` steps, single-line or block, whitespace collapsed. */
-function runLines(file) {
-	const lines = readFileSync(join(ROOT, '.github/workflows', file), 'utf8').split('\n');
+/** Every command line in the `run:` steps of a workflow or an action, single-line or block, whitespace collapsed. */
+function runLines(file, folder = '.github/workflows') {
+	const lines = readFileSync(join(ROOT, folder, file), 'utf8').split('\n');
 	const commands = [];
 	for (let index = 0; index < lines.length; index += 1) {
 		const match = /^(\s*)(?:- )?run: (.*)$/.exec(lines[index]);
@@ -29,17 +29,17 @@ function runLines(file) {
 	return commands.map((command) => command.replace(/\s+/g, ' '));
 }
 
-const ci = runLines('ci.yml');
+const ci = [...runLines('ci.yml'), ...runLines('action.yml', '.github/actions/test-area')];
 const publish = runLines('publish-images.yml');
 const nightly = runLines('two-copies-nightly.yml');
 
 test('every check the local pipeline runs is a command CI runs', () => {
-	for (const { run } of CHECKS) assert.ok(ci.includes(run), `ci.yml does not run: ${run}`);
+	for (const { run, ci: split } of CHECKS) assert.ok(ci.includes(split ?? run), `CI does not run: ${split ?? run}`);
 	assert.ok(publish.includes(PROOF.run), `publish-images.yml does not run: ${PROOF.run}`);
 });
 
 test('every pnpm or bash command CI runs is a local check, or a step only a fresh runner needs', () => {
-	const listed = new Set([...CHECKS.map(({ run }) => run), PROOF.run, ...CI_ONLY]);
+	const listed = new Set([...CHECKS.map(({ run, ci: split }) => split ?? run), PROOF.run, ...CI_ONLY]);
 	for (const command of [...ci, ...publish]) {
 		if (!/^(pnpm|bash) /.test(command)) continue;
 		assert.ok(listed.has(command), `CI runs "${command}", which scripts/pipeline/stages.mjs does not list`);

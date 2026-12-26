@@ -9,6 +9,7 @@ import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
+import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -73,13 +74,14 @@ async function employees() {
 		providers: [
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
+			dayLimits('2026-12-01').provider,
 			{ provide: PayrollGateway, useValue: { employees: vi.fn(() => of([ASHA])) } },
 			{
 				provide: LocationsGateway,
 				useValue: { list: vi.fn(() => of([{ id: 'l1', name: 'Barasat', active: true }])) },
 			},
 			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
-			{ provide: AuthStore, useValue: { permissions: signal(['accounts.index', 'accounts.edit']) } },
+			{ provide: AuthStore, useValue: { permissions: signal(['payroll.index', 'payroll.edit']) } },
 			{
 				provide: NgbModal,
 				useValue: {

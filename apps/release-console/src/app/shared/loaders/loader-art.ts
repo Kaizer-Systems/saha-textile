@@ -631,6 +631,7 @@ export const LOADER_OF_PAGE: Readonly<Record<string, string>> = {
 	audit: 'ledger',
 	overview: 'gauges',
 	settings: 'vault',
+	profile: 'vault',
 	connections: 'vault',
 	repositories: 'stack',
 	environments: 'stack',

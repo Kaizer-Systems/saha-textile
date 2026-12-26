@@ -1,5 +1,6 @@
 import type {
 	ExpenseBill,
+	PartyOpening,
 	PaymentVoucher,
 	PurchaseEntry,
 	PurchaseReturn,
@@ -16,9 +17,15 @@ import {
 	ageingBuckets,
 	auditCategories,
 	billOwedAsAt,
+	auditDetail,
 	isBooksAudit,
-	supplierRowsAsAt,
+	rowsStillDue,
+	supplierRowsAsAt as supplierRowsWithPapers,
 } from '../src/reports/books-reports';
+
+/** Each row's day and amount; the paper it is of is asserted on its own below. */
+const supplierRowsAsAt = (...args: Parameters<typeof supplierRowsWithPapers>) =>
+	supplierRowsWithPapers(...args).map(({ dueOn, amountPaise }) => ({ dueOn, amountPaise }));
 
 /** Outstanding with ageing (accounts brief U5) and the audit report's chips (U8). */
 
@@ -118,6 +125,7 @@ describe('what a supplier was owed as at a day, every document the Suppliers led
 		expenseBills: [],
 		selfInvoices: [],
 		vouchers: [],
+		openings: [],
 		accountRows: [],
 		...over,
 	});
@@ -255,6 +263,117 @@ describe('what a supplier was owed as at a day, every document the Suppliers led
 		]);
 	});
 
+	it('holds a bill from before the books from the day before they start, less its vouchers and set-offs of the day', () => {
+		const opening = {
+			id: 'open_1',
+			side: 'payable',
+			kind: 'bill',
+			status: 'standing',
+			date: '2026-02-10',
+			dueOn: '2026-02-25',
+			bookedOn: '2026-03-31',
+			amountINR: 472,
+			businessSetOffs: [{ date: '2026-04-20', amountINR: 100 }],
+		} as unknown as PartyOpening;
+		const held = books({
+			openings: [
+				opening,
+				{ ...opening, id: 'open_2', dueOn: null, amountINR: 30, businessSetOffs: undefined },
+				{ ...opening, id: 'open_3', status: 'undone' },
+				{ ...opening, id: 'open_4', kind: 'advance' },
+				{ ...opening, id: 'open_5', side: 'receivable' },
+			] as PartyOpening[],
+			vouchers: [
+				{
+					against: { kind: 'openingBill', id: 'open_1' },
+					date: '2026-04-10',
+					amountINR: 200,
+					tdsINR: 0,
+					status: 'paid',
+				},
+			] as unknown as PaymentVoucher[],
+		});
+		expect(supplierRowsAsAt(held, '2026-03-30')).toEqual([]);
+		expect(supplierRowsAsAt(held, '2026-04-10')).toEqual([
+			{ dueOn: '2026-02-25', amountPaise: 27_200 },
+			{ dueOn: '2026-02-10', amountPaise: 3_000 },
+		]);
+		expect(supplierRowsAsAt(held, '2026-04-20')[0]).toEqual({ dueOn: '2026-02-25', amountPaise: 17_200 });
+	});
+
+	it('says which paper each row is of, and the day its goods or service were taken; a set-off on the account is none', () => {
+		const held = books({
+			entries: [entry({ number: 'PE/1', billNumber: 'NW/1' })],
+			expenseBills: [bill({ billNumber: 'EL/9' })],
+			selfInvoices: [selfInvoice({ supplierBillNumber: 'RENT/3' }), selfInvoice({ id: 'si_2' })],
+			openings: [
+				{
+					id: 'open_1',
+					side: 'payable',
+					kind: 'bill',
+					status: 'standing',
+					number: 'OLD/7',
+					date: '2026-02-10',
+					dueOn: '2026-02-25',
+					bookedOn: '2026-03-31',
+					amountINR: 500,
+				} as SupplierBooks['openings'][number],
+			],
+			accountRows: [{ at: '2026-03-01T06:30:00.000Z', amountINR: -1_600 }],
+		});
+		const rows = supplierRowsWithPapers(held, '2026-03-31');
+		expect(rows.map(({ paper }) => paper)).toEqual([
+			{
+				kind: 'purchaseEntry',
+				id: 'pe_1',
+				number: 'PE/1',
+				billNumber: 'NW/1',
+				acceptedOn: '2026-03-10',
+				totalINR: 1_050,
+			},
+			{
+				kind: 'expenseBill',
+				id: 'eb_1',
+				number: 'EB/25-26/000001',
+				billNumber: 'EL/9',
+				acceptedOn: '2026-03-05',
+				totalINR: 11_800,
+			},
+			{
+				kind: 'selfInvoice',
+				id: 'si_1',
+				number: 'SI/25-26/000001',
+				billNumber: 'RENT/3',
+				acceptedOn: '2026-03-15',
+				totalINR: 2_000,
+			},
+			{
+				kind: 'selfInvoice',
+				id: 'si_2',
+				number: 'SI/25-26/000001',
+				billNumber: '',
+				acceptedOn: '2026-03-15',
+				totalINR: 2_000,
+			},
+			{
+				kind: 'openingBill',
+				id: 'open_1',
+				number: 'OLD/7',
+				billNumber: 'OLD/7',
+				acceptedOn: '2026-02-10',
+				totalINR: 500,
+			},
+			undefined,
+		]);
+		// ₹1,600 set off on the account clears the oldest, ₹500 from before, and ₹1,100 of the self-invoices of 15 March.
+		expect(rowsStillDue(rows).map(({ row, duePaise }) => [row.paper?.id, duePaise])).toEqual([
+			['si_1', 90_000],
+			['si_2', 200_000],
+			['eb_1', 1_180_000],
+			['pe_1', 105_000],
+		]);
+	});
+
 	it('takes the business account’s set-offs and their reversals by their day, and they settle the oldest dues first', () => {
 		const held = books({
 			expenseBills: [
@@ -332,6 +451,7 @@ describe('which changes are the books’', () => {
 			'accounts.',
 			'accounts_template.',
 			'bank.',
+			'business.setoff',
 			'cash.',
 			'counter.',
 			'creditNote.',
@@ -339,6 +459,9 @@ describe('which changes are the books’', () => {
 			'document.lock.',
 			'edocs.',
 			'gst.',
+			'order.courier_day_off',
+			'order.delivered_on',
+			'order.shipped_',
 			'paymentVoucher.',
 			'purchase.',
 			'refundVoucher.',
@@ -353,10 +476,44 @@ describe('which changes are the books’', () => {
 	it('takes an action by the start of its name, never an area that only begins the same', () => {
 		expect(isBooksAudit({ action: 'purchase.entry.void' })).toBe(true);
 		expect(isBooksAudit({ action: 'document.lock.unlock' })).toBe(true);
-		expect(isBooksAudit({ action: 'business.setoff_reversed' })).toBe(false);
+		expect(isBooksAudit({ action: 'business.setoff_reversed' })).toBe(true);
+		expect(isBooksAudit({ action: 'business.standing' })).toBe(false);
+		// Of an order only the days its parcels left and came.
+		expect(isBooksAudit({ action: 'order.shipped_before_invoice' })).toBe(true);
+		expect(isBooksAudit({ action: 'order.cancel' })).toBe(false);
 		expect(isBooksAudit({ action: 'purchases.export' })).toBe(false);
 		expect(isBooksAudit({ action: 'accounts' })).toBe(false);
 		expect(isBooksAudit({ action: 'document.print' })).toBe(false);
+	});
+});
+
+describe('what one change of the books was', () => {
+	const detail = (metadata: Record<string, unknown>, diffs: AuditLike['diffs'] = []) =>
+		auditDetail({ diffs, metadata });
+
+	it('says what was changed, from what to what, and why', () => {
+		expect(
+			detail({ reason: 'Typo', number: 'JV/1' }, [
+				{ field: 'narration', before: 'Rent', after: 'Rent for May' },
+				{ field: 'holder' },
+			]),
+		).toBe('narration: Rent → Rent for May; holder: — → — · Typo');
+		expect(detail({ reason: 7, number: 'JV/1', date: '2026-05-05' })).toBe('');
+	});
+
+	it('names a parcel, its day, and the invoice made after it left with its GST', () => {
+		expect(
+			detail({
+				parcel: 'ST-1/P1',
+				date: '2026-05-05',
+				invoices: 'INV/7 (2026-05-07)',
+				taxINR: 95.2,
+				keyedLate: 3,
+			}),
+		).toBe('ST-1/P1 · 2026-05-05 · INV/7 (2026-05-07) · GST ₹95.20');
+		expect(detail({ parcel: 'ST-1/P1', deliveredOn: '2026-05-06', why: 'before_event' })).toBe(
+			'ST-1/P1 · 2026-05-06',
+		);
 	});
 });
 

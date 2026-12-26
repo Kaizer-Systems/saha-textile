@@ -3,10 +3,12 @@ import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { GeoGateway } from '@core/geo/geo.gateway';
+import { ORDER_REFUSALS, saysRefusals } from '@core/orders/order-refusals.testing';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 
 import { OrderClosePopup } from './order-close-popup';
@@ -26,6 +28,14 @@ vi.mock('@core/geo/geo.gateway', async (original) => ({
 			],
 		}),
 	}),
+}));
+
+const confirm = vi.hoisted(() => ({ yes: true, asked: [] as unknown[] }));
+vi.mock('@features/purchasing/shared/popups', () => ({
+	askConfirm: async (_modals: unknown, ask: unknown) => {
+		confirm.asked.push(ask);
+		return confirm.yes;
+	},
 }));
 
 const order = (over: Record<string, unknown> = {}): Order =>
@@ -71,12 +81,9 @@ const preview = (over: Partial<PaymentRequestPreview> = {}): PaymentRequestPrevi
 	markupPercent: 0,
 	sendTo: { email: 'nandita@example.test', mobile: '+91 9830012345' },
 	smsReachable: true,
+	gatewaySms: true,
 	validDays: 7,
 	foreignLinkHours: 24,
-	currencies: [
-		{ code: 'INR', symbol: '₹', gateway: 'ccavenue', ready: true },
-		{ code: 'USD', symbol: 'US$', gateway: 'paypal', ready: true },
-	],
 	problem: null,
 	...over,
 });
@@ -86,12 +93,14 @@ function setup(gateway: Record<string, unknown>, geo: Record<string, unknown> = 
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
+			// The API's day in India, for the steps that ask none.
+			{ provide: DateRulesGateway, useValue: { bounds: () => of({ today: '2026-12-18' }) } },
 			{ provide: NgbActiveModal, useValue: modal },
 			{ provide: OrdersGateway, useValue: gateway },
 			{ provide: GeoGateway, useValue: geo },
 			{
 				provide: TranslocoService,
-				useValue: { translate: (key: string) => key, getActiveLang: () => 'en' },
+				useValue: { translate: saysRefusals(), getActiveLang: () => 'en' },
 			},
 		],
 	});
@@ -112,14 +121,13 @@ describe('Request online payment (oo07, pl05, K2)', () => {
 		const modal = setup(gateway);
 		const popup = create(OrderRequestPopup);
 		await popup.start(order(), null, 24);
-		expect(gateway.previewRequest).toHaveBeenCalledWith('ord_1', { currency: 'INR' });
+		expect(gateway.previewRequest).toHaveBeenCalledWith('ord_1', {});
 		expect(popup.amount()).toBe('27700');
 		expect(popup.validDays()).toBe(7);
 		expect(popup.canSend()).toBe(true);
 		await popup.send();
 		expect(gateway.requestPayment).toHaveBeenCalledWith('ord_1', {
 			amountINR: 27_700,
-			currency: 'INR',
 			validDays: 7,
 			revision: 3,
 		});
@@ -128,34 +136,136 @@ describe('Request online payment (oo07, pl05, K2)', () => {
 
 	it('keeps Send off while the server names a problem, and warns a customer billed in India off a foreign currency', async () => {
 		const gateway = {
-			previewRequest: vi.fn((_id: string, query: { currency: string }) =>
-				of(
-					query.currency === 'USD'
-						? preview({ currency: 'USD', gateway: 'paypal', amount: 312.5, rateFromINR: 1 / 94.1 })
-						: preview({ problem: 'more_than_due' }),
-				),
+			previewRequest: vi.fn(() =>
+				of(preview({ currency: 'USD', gateway: 'paypal', amount: 312.5, problem: 'more_than_due' })),
 			),
 		};
 		setup(gateway);
 		const popup = create(OrderRequestPopup);
 		const billedInIndia = order({
+			currency: 'USD',
+			currencyRecord: { code: 'USD', pricedAt: '2026-12-01T06:00:00.000Z' } as never,
 			addresses: { ...order().addresses, billing: { ...order().addresses?.billing, countryCode: 'IN' } },
 		});
 		await popup.start(billedInIndia, null, 2);
 		expect(popup.canSend()).toBe(false);
-		popup.changeCurrency('USD');
-		await vi.waitFor(() => expect(popup.preview()?.currency).toBe('USD'));
 		expect(popup.warnIndia()).toBe(true);
-		expect(popup.newRate()).toBe(94.1);
+		// Rupees go to our own gateway: nothing to warn about.
+		popup.order.set({ ...billedInIndia, currency: 'INR' });
+		expect(popup.warnIndia()).toBe(false);
 	});
 
-	it('shows the old request’s rate beside today’s when asking again', async () => {
+	it('is in the order’s own currency, told at the price of the day the order took its rate', async () => {
+		setup({ previewRequest: vi.fn(() => of(preview({ currency: 'GBP', amount: 115.85 }))) });
+		const popup = create(OrderRequestPopup);
+		await popup.start(
+			order({ currency: 'GBP', currencyRecord: { pricedAt: '2026-12-01T06:00:00.000Z' } as never }),
+			null,
+			2,
+		);
+		expect([popup.currency(), popup.symbol(), popup.pricedOn()]).toEqual(['GBP', '£', '1 Dec 2026']);
+		// Orders from before the rate was kept fall back to the day they were placed.
+		popup.order.set(order({ currencyRecord: undefined, createdAt: '2026-11-20T06:00:00.000Z' }));
+		expect([popup.symbol(), popup.pricedOn()]).toEqual(['₹', '20 Nov 2026']);
+	});
+
+	it('shows the old request’s rate beside the new one’s when asking again', async () => {
 		setup({ previewRequest: vi.fn(() => of(preview({ currency: 'USD', rateFromINR: 1 / 94.1 }))) });
 		const popup = create(OrderRequestPopup);
-		await popup.start(order(), { currency: 'USD', rateFromINR: 1 / 93.55, amount: 338.23 } as never, 4);
+		await popup.start(
+			order({ currency: 'USD' }),
+			{ currency: 'USD', rateFromINR: 1 / 93.55, amount: 338.23 } as never,
+			4,
+		);
 		expect(popup.currency()).toBe('USD');
-		expect(popup.oldRate()).toBe(93.55);
+		expect([popup.oldRate(), popup.newRate()]).toEqual([93.55, 94.1]);
 		expect(rupeesPerUnit(null)).toBeNull();
+	});
+});
+
+describe('Switch to ₹ on the request popup (owner, 25 Dec 2026)', () => {
+	const inPounds = (over: Record<string, unknown> = {}) =>
+		order({
+			currency: 'GBP',
+			status: 'awaiting_payment',
+			totalINR: 19_700,
+			balance: { totalINR: 19_700 },
+			addresses: { ...order().addresses, billing: { ...order().addresses?.billing, countryCode: 'IN' } },
+			...over,
+		});
+	const inRupees = order({ id: 'ord_2', orderNumber: 'ST-2612-000002', status: 'awaiting_payment', revision: 0 });
+	const refusedWith = (issue: Record<string, unknown>) => () =>
+		throwError(() => ({ error: { error: { issues: [issue] } } }));
+	const started = async (switchToRupees: unknown, first = inPounds()) => {
+		confirm.yes = true;
+		confirm.asked = [];
+		const gateway = {
+			previewRequest: vi.fn(() => of(preview())),
+			switchToRupees: vi.fn(switchToRupees as () => unknown),
+		};
+		setup(gateway);
+		const popup = create(OrderRequestPopup);
+		await popup.start(first, null, 2);
+		return { popup, gateway };
+	};
+
+	it('asks first, then goes on with the rupee order made in its place', async () => {
+		const { popup, gateway } = await started(() => of({ order: inRupees }));
+		expect([popup.warnIndia(), popup.canSwitch()]).toEqual([true, true]);
+		await popup.switchToRupees();
+		expect(confirm.asked).toEqual([
+			expect.objectContaining({
+				title: 'ord_rupees_title',
+				params: { order: 'ST-2611-482190', total: '₹19,700' },
+			}),
+		]);
+		expect(gateway.switchToRupees).toHaveBeenCalledWith('ord_1', { revision: 3 });
+		expect(popup.remade()).toEqual({ from: 'ST-2611-482190', order: inRupees });
+		expect([popup.order()?.id, popup.currency(), popup.warnIndia()]).toEqual(['ord_2', 'INR', false]);
+		expect(gateway.previewRequest).toHaveBeenLastCalledWith('ord_2', {});
+		expect(popup.busy()).toBe(false);
+	});
+
+	it('changes nothing when the answer is no, before it starts, or while it is at it', async () => {
+		const { popup, gateway } = await started(() => of({ order: inRupees }), inPounds({ balance: undefined }));
+		confirm.yes = false;
+		await popup.switchToRupees();
+		// An order read without its balance is asked about at its total.
+		expect(confirm.asked).toEqual([
+			expect.objectContaining({ params: expect.objectContaining({ total: '₹19,700' }) }),
+		]);
+		popup.busy.set(true);
+		await popup.switchToRupees();
+		popup.busy.set(false);
+		popup.order.set(null);
+		await popup.switchToRupees();
+		expect(popup.canSwitch()).toBe(false);
+		expect(gateway.switchToRupees).not.toHaveBeenCalled();
+		expect(popup.remade()).toBeNull();
+	});
+
+	it.each([
+		[
+			{ code: 'order_has_money', message: 'Money has come in' },
+			ORDER_REFUSALS.en['ord_rupees_problem_order_has_money'],
+		],
+		[
+			{ code: 'location_out_of_scope', message: 'Not your location' },
+			ORDER_REFUSALS.en['location_problem_location_out_of_scope'],
+		],
+		[{ code: 'stale_revision', message: 'x' }, ORDER_REFUSALS.en['ord_rupees_problem_stale_revision']],
+		[{ code: 'brand_new', message: 'Not today' }, 'Not today'],
+	])('says why it was refused: %o', async (issue, words) => {
+		const { popup } = await started(refusedWith(issue));
+		await popup.switchToRupees();
+		expect(popup.error()).toBe(words);
+		expect([popup.order()?.id, popup.remade(), popup.busy()]).toEqual(['ord_1', null, false]);
+	});
+
+	it('says so when no answer came', async () => {
+		const { popup } = await started(() => throwError(() => new Error('offline')));
+		await popup.switchToRupees();
+		expect(popup.error()).toBe('ord_action_failed');
 	});
 });
 

@@ -7,7 +7,8 @@
 # puts the finished servers back in reverse order. Each wave does only what this server runs (layout/server.env);
 # a release without that file is the one-server arrangement, which bin/deploy.sh runs as before.
 #
-#   stage   the checks on this server's release and the image pulls; nothing changes
+#   stage   the checks on this server's release, its size and its clock (what keeps the clock is put in place where
+#           it is missing), and the image pulls; nothing else changes
 #   data    the data services' own secrets, a production backup, the link, the data services, rotation,
 #           the database login and the API's search key
 #   steps   the release steps, once, from the API's server
@@ -18,9 +19,10 @@
 #   retire  stops every part of this release but the data services (a server leaving the layout on a rollback)
 #   join    (moving a data part) its data services and link, a new copy starting empty to follow the live one
 #   link    (moving a data part) the link points the part's name at its new place and drops open connections
+#   check   health through this server's own edge, and nothing else (bin/boot.sh, after a start of the server)
 #
 # Like deploy.sh it prints step names and pass or fail only: never an address, a host, a key or container logs.
-WAVE="${1:?Usage: deploy-wave.sh <stage|data|steps|apps|edges|live|undo|retire|join|link> <release-folder>}"
+WAVE="${1:?Usage: deploy-wave.sh <stage|data|steps|apps|edges|live|undo|retire|join|link|check> <release-folder>}"
 # deploy.sh with its functions only (it stops before its own steps when sourced), for this release.
 # shellcheck source=deploy.sh
 source "$(dirname "${BASH_SOURCE[0]}")/deploy.sh" "${2:?Usage: deploy-wave.sh <wave> <release-folder>}"
@@ -49,7 +51,7 @@ check_layout_release() {
 	say 'Checking the release'
 	local name value image
 	for image in OPS_IMAGE $(runs api || runs worker && echo API_IMAGE) $(runs storefront && echo STOREFRONT_IMAGE) \
-		$(runs admin && echo ADMIN_IMAGE) $(runs portal && echo PORTAL_IMAGE) $(runs console && echo CONSOLE_IMAGE); do
+		$(runs admin && echo ADMIN_IMAGE) $(runs portal && echo PORTAL_IMAGE PORTAL_ANSWERS_IMAGE) $(runs console && echo CONSOLE_IMAGE); do
 		value="$(release_value "$RELEASE" "$image")"
 		[[ "$value" == *@sha256:* ]] || die "$image must be pinned by digest."
 	done
@@ -135,6 +137,10 @@ local_data_services() {
 
 wave_stage() {
 	check_layout_release
+	# The machine is as large as the layout planned it (lib.sh), before this server pulls or starts anything.
+	check_server_size "$RELEASE"
+	# Its clock is kept and right (lib.sh), on every server before any server's data services start.
+	check_clock "$RELEASE"
 	# Each secret and settings file its reader's alone before any wave starts a container: the release arrives root's
 	# (receive-release.sh unpacks it as root).
 	own_secrets "$SECRETS" "$RELEASE/env"
@@ -148,17 +154,20 @@ wave_stage() {
 }
 
 # A standby has copied the main (Redis with standbys, owner pick R3-D a): its replication link is up, within
-# HEALTH_TIMEOUT seconds. The main itself has nothing to copy.
+# HEALTH_TIMEOUT seconds. The main itself has nothing to copy, whichever copy that is now: one that the layout starts as
+# a standby is a standby from its first moment, and says it is the master only once the Sentinels have made it the main.
 redis_synced() {
-	local deadline=$((SECONDS + ${HEALTH_TIMEOUT:-180}))
+	local said deadline=$((SECONDS + ${HEALTH_TIMEOUT:-180}))
 	[[ "$(layout_value "$RELEASE" REDIS_REPLICA)" == *--replicaof* ]] || return 0
-	while ((SECONDS < deadline)); do
-		compose_for "$RELEASE" exec -T redis sh -c \
+	while :; do
+		said="$(compose_for "$RELEASE" exec -T redis sh -c \
 			'REDISCLI_AUTH="$(cat /run/secrets/redis-password)" redis-cli -p "${REDIS_PORT:-6379}" --no-auth-warning INFO replication' |
-			tr -d '\r' | grep -q '^master_link_status:up$' && return 0
+			tr -d '\r')" || said=''
+		if grep -qxE 'master_link_status:up|role:master' <<<"$said"; then return 0; fi
+		# Asked at least once, however short the time.
+		((SECONDS < deadline)) || return 1
 		sleep 2
 	done
-	return 1
 }
 
 wave_data() {
@@ -173,7 +182,11 @@ wave_data() {
 	path="$(layout_value "$RELEASE" DATA_VOLUME_PATH)"
 	if [[ -n "$path" ]]; then
 		[[ -d "$path" ]] || die "The data volume is not mounted at $path."
-		for name in mongo_data mongo_configdb redis_data meili_data console_data; do install -d -m 0700 "$path/$name"; done
+		for name in mongo_data mongo_configdb redis_data meili_data console_data portal_answers; do
+			install -d -m 0700 "$path/$name"
+		done
+		# The portal's program runs as its image's `node` user, which must own its folder.
+		if runs portal-service; then chown 1000:1000 "$path/portal_answers"; fi
 	fi
 	touch "$SWITCHED"
 	sync_link "$RELEASE"
@@ -279,7 +292,6 @@ keep_new_keyfile() {
 wave_live() {
 	local command
 	keep_new_keyfile
-	rm -rf "$CERTS_BEFORE" "$DATA_BEFORE"
 	for command in receive-release.sh observe.sh; do
 		[[ -s "$RELEASE/bin/$command" ]] || continue
 		cmp -s "$RELEASE/bin/$command" "$SAHA_TEXTILE_ROOT/bin/$command" && continue
@@ -292,6 +304,13 @@ wave_live() {
 		ln -sfn "$(readlink "$CURRENT")" "$PREVIOUS"
 	fi
 	ln -sfn "$RELEASE" "$CURRENT"
+	# Every copy of Redis has its new password by now (this wave runs after every data wave).
+	if [[ -e "$DATA_BEFORE/redis-password" || -e "$DATA_BEFORE/redis-sentinel-password" ]]; then
+		sentinel_signs_in "$RELEASE" always ||
+			warn "Redis's Sentinel did not sign in with the new password: it tries again within ten minutes."
+	fi
+	# Only once live, as in deploy.sh: until then a server that stops comes back with the old release (bin/boot.sh).
+	rm -rf "$CERTS_BEFORE" "$DATA_BEFORE"
 	rm -f "$SWITCHED"
 	prune_releases
 	say 'Release is live'
@@ -307,7 +326,7 @@ wave_undo() {
 	fi
 	restore_certs
 	restore_data_secrets "$RELEASE" "$DATA_BEFORE"
-	if [[ -L "$CURRENT" ]]; then
+	if [[ -L "$CURRENT" && ! -f "$(readlink "$CURRENT")/.retired" ]]; then
 		say 'Putting the previous release back'
 		sync_link "$(readlink "$CURRENT")"
 		swap_apps "$(readlink "$CURRENT")" || die 'The previous release did not come back: use SSH.'
@@ -330,6 +349,8 @@ wave_retire() {
 		docker stop $containers >/dev/null && docker rm $containers >/dev/null
 		say "Stopped $service"
 	done
+	# This server runs none of this release's parts now, so its next start brings none back (bin/boot.sh).
+	touch "$RELEASE/.retired"
 }
 
 case "$WAVE" in
@@ -341,7 +362,8 @@ edges) wave_edges ;;
 live) wave_live ;;
 join) wave_join ;;
 link) wave_link ;;
+check) check_layout_running ;;
 undo) wave_undo ;;
 retire) wave_retire ;;
-*) die "$WAVE is not a wave: stage, data, steps, apps, edges, live, undo, retire, join or link." ;;
+*) die "$WAVE is not a wave: stage, data, steps, apps, edges, live, undo, retire, join, link or check." ;;
 esac

@@ -199,7 +199,7 @@ describe('moving the console between its server and the Mac', () => {
 		to.agents.accept(seal(frameAt(NOW, 2), privateKey), NOW);
 		// The same copy again would lose the newer frame: refused, then taken when told.
 		await expect(sendCopy(to, bytes)).rejects.toThrow(
-			'This console holds newer figures than the copy for staging/saha-textile-staging (here 2026-12-06 10:00 UTC, in the copy 2026-12-06 09:59 UTC)',
+			'This console holds newer figures than the copy for staging/saha-textile-staging (here 2026-12-06 15:30 India time, in the copy 2026-12-06 15:29 India time)',
 		);
 		const forced = await sendCopy(to, bytes, true);
 		expect(to.controller.status().agents[0]?.lastAt).toBe(new Date(NOW - 60_000).toISOString());

@@ -3,7 +3,7 @@ title: Admin contributor recipes
 description: Step-by-step recipes for routes, lists, forms, API actions and permissions.
 status: scaffolded
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/admin/src/app/routes
     - apps/admin/src/app/features
@@ -65,7 +65,7 @@ The customer recycle bin shows the pattern. The default list hides deleted custo
 
 ## Recipe: phone dial with country flags
 
-1. Reuse `shared/data/country-code.ts` dial options (HTML labels with `.iti-flag` classes).
+1. Read `GeoGateway.countries()` and build the lines with `phoneCodeOptions` (`shared/util/phone-code-options.ts`: HTML labels with `.iti-flag` classes). Pass the code the record already has, so it keeps its line when its country is not offered.
 2. Point flag sprites at local `/assets/images/flags/flags.png` (and `@2x`); do not add a second flag asset.
 3. Use the shared form-field and select2 templates of the CRM and checkout address forms.
 

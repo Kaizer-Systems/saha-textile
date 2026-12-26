@@ -10,10 +10,11 @@ import type {
 	SheetHeaderRow,
 	StatementCompany,
 	StatementNoteRow,
+	StatementNoteText,
 	StatementPerson,
 	StatementWords,
 } from '@saha-textile/contracts';
-import { ourBlocks, starterSheet } from '@saha-textile/core-domain';
+import { ourBlocks, starterSheet, wholeYear } from '@saha-textile/core-domain';
 import ExcelJS from 'exceljs';
 
 import { escapeHtml as e } from '../purchasing/purchase-order-document';
@@ -53,9 +54,10 @@ export interface DocumentRow {
 export interface DocumentNote {
 	number: number;
 	title: string;
-	rows: { label: string; paise: number }[];
-	/** "Total", or a capital account's closing day ("As on 31 Mar 2026"). */
-	totalLabel: string;
+	/** A row with no figure is a sentence (what a year's close settled by a person's word). */
+	rows: { label: string; paise: number | null }[];
+	/** "Total", or a capital account's closing day ("As on 31 Mar 2026"); null for a note in words, which has none. */
+	totalLabel: string | null;
 	paise: number;
 }
 
@@ -121,13 +123,13 @@ export const shortDay = (day: string): string => {
 	const [y, m, d] = parts(day);
 	return `${d} ${MONTHS[m - 1]} ${y}`;
 };
+/** "Mar 2026", for a month written `2026-03`. */
+const monthYear = (month: string): string => shortDay(`${month}-01`).slice(2);
 /** "31 March 2026". */
 export const longDay = (day: string): string => {
 	const [y, m, d] = parts(day);
 	return `${d} ${LONG_MONTHS[m - 1]} ${y}`;
 };
-const dayBefore = (day: string): string =>
-	new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 /**
  * "FY 2025-26" when a period is exactly the company's financial year (owner lock, 12 Dec 2026: the year as Settings ›
  * Company sets it, never 1 April written here; "FY 2026" for a calendar year), else null.
@@ -135,15 +137,6 @@ const dayBefore = (day: string): string =>
 export function financialYear(from: string, to: string, year: FinancialYearSpan): string | null {
 	return from === year.from && to === year.to ? `FY ${year.label}` : null;
 }
-/** Whether a period runs a whole year to its last day (1 Apr 2025 to 31 Mar 2026, or 1 Dec to 30 Nov). */
-export function wholeYear(from: string, to: string): boolean {
-	const [y, m, d] = parts(to);
-	const back = new Date(Date.UTC(y - 1, m - 1, d));
-	// 29 Feb a year back is 28 Feb.
-	if (back.getUTCMonth() !== m - 1) back.setUTCDate(0);
-	return dayBefore(from) === back.toISOString().slice(0, 10);
-}
-
 /** Indian grouping, two decimals, a loss in brackets; null as a dash; nothing as 0.00, or as a dash when asked. */
 export function inr(paise: number | null, dash = false): string {
 	if (paise === null || (dash && paise === 0)) return '—';
@@ -226,6 +219,27 @@ export function noteWords(row: StatementNoteRow, openingOn: string | null): stri
 		capitalOther: 'Other entries',
 	};
 	return row.words ? words[row.words] : row.label;
+}
+
+/** The title of a note in words. */
+const TEXT_NOTE_TITLES = {
+	stockCount: 'Stock count at the year end',
+	payrollOutside: 'Payroll paid outside the accounting software',
+} as const;
+
+/** A note's line in words: what a year's close settled by a person's word, with the reason they gave. */
+export function noteSentence(text: StatementNoteText): string {
+	const place = text.place ?? '';
+	const count = text.count;
+	const away = count ? `${count.days} ${count.days === 1 ? 'day' : 'days'}` : '';
+	const counted = count ? `counted on ${shortDay(count.on)} (${count.number})` : '';
+	const said: Record<StatementNoteText['words'], string> = {
+		stockNotCounted: `Stock at ${place} was not physically counted at the year end.`,
+		stockCountedAfter: `Stock at ${place} was ${counted}, ${away} after the year end, and worked back to it.`,
+		stockCountedBefore: `Stock at ${place} was ${counted}, ${away} before the year end, and worked forward to it.`,
+		payrollOutside: `Payroll for ${text.months.map(monthYear).join(', ')} was paid outside the accounting software.`,
+	};
+	return `${said[text.words]} Reason: ${text.reason}`;
 }
 
 /** A company's or an LLP's statement of profit and loss; a proprietor's or a firm's profit and loss account. */
@@ -345,13 +359,23 @@ export function statementDocument(s: FinancialStatement, withNotes: boolean): St
 			? `All amounts in ₹, as at ${longDay(s.to)}`
 			: `All amounts in ₹, ${span.replace(/^for the /, '')}`,
 		notesColumn: (columns[0] as DocumentColumn).title,
-		notes: s.notes.map((note) => ({
-			number: note.number,
-			title: note.title,
-			rows: note.rows.map((row) => ({ label: noteWords(row, note.openingOn), paise: row.paise })),
-			totalLabel: note.kind === 'capital' ? `As on ${shortDay(s.to)}` : 'Total',
-			paise: note.paise,
-		})),
+		notes: s.notes.map((note) =>
+			note.kind === 'stockCount' || note.kind === 'payrollOutside'
+				? {
+						number: note.number,
+						title: TEXT_NOTE_TITLES[note.kind],
+						rows: (note.texts ?? []).map((text) => ({ label: noteSentence(text), paise: null })),
+						totalLabel: null,
+						paise: 0,
+					}
+				: {
+						number: note.number,
+						title: note.title,
+						rows: note.rows.map((row) => ({ label: noteWords(row, note.openingOn), paise: row.paise })),
+						totalLabel: note.kind === 'capital' ? `As on ${shortDay(s.to)}` : 'Total',
+						paise: note.paise,
+					},
+		),
 		partners: partnersTable(s),
 		footer: `${s.company.tradeName} · ${
 			sheet
@@ -420,7 +444,7 @@ const shown = (blocks: readonly DocumentBlock[], type: DocumentBlock['type']): D
 const ticks = (block: DocumentBlock | null, field: string) => block?.fields.includes(field) === true;
 
 const CSS = `@page { size: A4 PAGE; margin: 16mm 16mm 18mm; }
-body { font: 10.5pt/1.45 'Public Sans', 'Helvetica Neue', Arial, sans-serif; color: #111; margin: 0 }
+body { font: 10.5pt/1.45 'Public Sans', 'Noto Sans Bengali', 'Helvetica Neue', Arial, sans-serif; color: #111; margin: 0 }
 .head { text-align: center; margin-bottom: 10pt } .head h1 { font-size: 17pt; letter-spacing: .06em; margin: 0 0 2pt }
 .head.left { text-align: left }
 .head p { margin: 0; font-size: 9.5pt; color: #333 } h2 { text-align: center; font-size: 11.5pt; letter-spacing: .04em; margin: 12pt 0 2pt }
@@ -500,10 +524,16 @@ function notesHtml(doc: StatementDocument): string {
 		.map(
 			(note) =>
 				`<h3>Note ${note.number} · ${e(note.title)}</h3><table><tbody>${note.rows
-					.map((row) => `<tr><td>${e(row.label)}</td><td>${e(inr(row.paise))}</td></tr>`)
-					.join(
-						'',
-					)}<tr class="t"><td>${e(note.totalLabel)}</td><td>${e(inr(note.paise))}</td></tr></tbody></table>`,
+					.map((row) =>
+						row.paise === null
+							? `<tr><td>${e(row.label)}</td></tr>`
+							: `<tr><td>${e(row.label)}</td><td>${e(inr(row.paise))}</td></tr>`,
+					)
+					.join('')}${
+					note.totalLabel === null
+						? ''
+						: `<tr class="t"><td>${e(note.totalLabel)}</td><td>${e(inr(note.paise))}</td></tr>`
+				}</tbody></table>`,
 		)
 		.join('');
 }
@@ -671,6 +701,8 @@ interface SheetCell {
 
 interface SheetLine {
 	values: (string | number | null)[];
+	/** A sentence in place of a ledger: its cell wraps, so the whole of it prints. */
+	wrap?: boolean;
 	indent: number;
 	bold: boolean;
 	total: boolean;
@@ -764,6 +796,7 @@ function addSheet(
 			if (spec.numeric) cell.numFmt = NUMBERS[look.numbers];
 			if (column === 0 && line.indent && look.indent) cell.alignment = { indent: line.indent };
 			if (spec.centred) cell.alignment = { horizontal: 'center' };
+			if (line.wrap && !spec.numeric) cell.alignment = { ...cell.alignment, vertical: 'top', wrapText: true };
 			if (line.bold || (look.totalsBold && total) || (line.grand && look.finalDouble)) cell.font = { bold: true };
 			if (look.totalsBold && total) cell.border = { top: { style: 'thin' } };
 			if (line.grand && look.finalDouble) cell.border = { top: { style: 'thin' }, bottom: { style: 'double' } };
@@ -852,13 +885,14 @@ export function statementBook(
 			],
 			doc.notes.flatMap((note) => [
 				...note.rows.map((row) => ({
-					values: [note.number, note.title, row.label, row.paise / 100],
+					values: [note.number, note.title, row.label, row.paise === null ? null : row.paise / 100],
+					wrap: row.paise === null,
 					indent: 0,
 					bold: false,
 					total: false,
 					grand: false,
 				})),
-				...(note.totalLabel === 'Total'
+				...(note.totalLabel === null || note.totalLabel === 'Total'
 					? []
 					: [
 							{

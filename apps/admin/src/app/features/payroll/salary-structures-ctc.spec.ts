@@ -76,7 +76,7 @@ async function structures(previewOf: () => unknown = () => preview()) {
 			provideRouter([]),
 			{ provide: PayrollGateway, useValue: calls },
 			{ provide: NotificationService, useValue: notifier },
-			{ provide: AuthStore, useValue: { permissions: signal(['accounts.index', 'accounts.edit']) } },
+			{ provide: AuthStore, useValue: { permissions: signal(['payroll.index', 'payroll.edit']) } },
 		],
 	});
 	const fixture = TestBed.createComponent(SalaryStructuresPage);

@@ -4,11 +4,13 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
-import { staffIdLetters } from '@saha-textile/core-domain';
+import { PERMISSION_CODES, PERMISSIONS_NOT_IN_USE } from '@saha-textile/contracts/values';
+import { extrasNeedingSee, extrasWithSee, staffIdLetters } from '@saha-textile/core-domain/access';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
+import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import {
 	PERMISSIONS_NEEDING_CARE,
 	PERMISSION_MODULES,
@@ -30,6 +32,7 @@ import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { AuthStore } from '@core/state/auth.store';
 import { ErrorService } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 
 import { PersonPlaces, type PlacesDraft } from '../person-places/person-places';
 
@@ -69,7 +72,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 @Component({
 	selector: 'app-person-page',
 	templateUrl: './person-page.html',
-	imports: [RouterModule, TranslocoModule, Select2, PersonPlaces, AdminDatePipe],
+	imports: [RouterModule, TranslocoModule, Select2, PersonPlaces, AdminDatePipe, TitleCaseDirective],
 })
 export class PersonPage {
 	private readonly gateway = inject(AdminUsersGateway);
@@ -80,6 +83,7 @@ export class PersonPage {
 	private readonly transloco = inject(TranslocoService);
 	private readonly modals = inject(NgbModal);
 	private readonly auth = inject(AuthStore);
+	private readonly payroll = inject(PayrollGateway);
 
 	readonly mode = input<'add' | 'edit'>('add');
 	readonly userId = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('id') ?? '')), {
@@ -96,6 +100,7 @@ export class PersonPage {
 	readonly canName = this.can('admin_user.update');
 	readonly canGive = this.can('admin_user_role.assign');
 	readonly canTakeAway = this.can('admin_user_role.revoke');
+	readonly canEditEmployees = this.can('payroll.edit');
 	readonly canInvite = computed(() => this.auth.permissions().includes('admin_user.create') && this.canGive());
 
 	/**
@@ -120,6 +125,15 @@ export class PersonPage {
 		enabled: this.mode() === 'edit' && !!this.userId(),
 	}));
 	readonly person = computed(() => (this.mode() === 'edit' ? (this.personQuery.data() ?? null) : null));
+	/** IB-6: the employee this login is linked to, for a reader who may change employees; the link itself is theirs. */
+	readonly loginsQuery = injectQuery(() => ({
+		queryKey: PAYROLL_KEYS.logins,
+		queryFn: () => firstValueFrom(this.payroll.employeeLogins()),
+		enabled: this.mode() === 'edit' && this.canEditEmployees(),
+	}));
+	readonly employeeOf = computed(() =>
+		this.mode() === 'edit' ? (this.loginsQuery.data()?.find((l) => l.userId === this.userId()) ?? null) : null,
+	);
 
 	readonly email = signal('');
 	readonly firstName = signal('');
@@ -287,8 +301,22 @@ export class PersonPage {
 		this.picked.update((list) => (on ? [...new Set([...list, tick.code])] : list.filter((c) => c !== tick.code)));
 	}
 
+	/**
+	 * What will be given: the ticks, and with each the See of its module when the person does not hold it yet (an
+	 * extra comes with its module's See, by the server's own rule, core `extrasWithSee`).
+	 */
+	readonly pickedWithSee = computed(() =>
+		extrasWithSee(this.picked(), this.allCodesHeld(), PERMISSION_CODES, PERMISSIONS_NOT_IN_USE),
+	);
+	/** The Sees that come along with the ticks: shown ticked, marked, and not for unticking by themselves. */
+	readonly seeComing = computed(() => new Set(this.pickedWithSee().filter((code) => !this.picked().includes(code))));
+	/** Everything the person holds before this pop-up's ticks: the role's codes and the extras. */
+	private readonly allCodesHeld = computed(
+		() => new Set<string>([...this.roleCodes(), ...(this.person() ? this.extraCodes() : this.draftExtras())]),
+	);
+
 	async addPicked(): Promise<void> {
-		const codes = this.picked();
+		const codes = this.pickedWithSee();
 		if (!codes.length || this.busy()) return;
 		if (this.mode() === 'add') {
 			this.draftExtras.update((list) => [...new Set([...list, ...codes])]);
@@ -310,6 +338,18 @@ export class PersonPage {
 
 	async takeAway(code: string): Promise<void> {
 		if (this.mode() === 'add') {
+			// A See stays while another extra chosen needs it, as the server refuses on Edit user.
+			const needing = extrasNeedingSee(
+				code,
+				this.draftExtras(),
+				[...this.roleCodes()],
+				PERMISSION_CODES,
+				PERMISSIONS_NOT_IN_USE,
+			);
+			if (needing.length) {
+				this.notifier.showError(this.transloco.translate('ur_refused_see_needed_by_extra'));
+				return;
+			}
 			this.draftExtras.update((list) => list.filter((c) => c !== code));
 			return;
 		}

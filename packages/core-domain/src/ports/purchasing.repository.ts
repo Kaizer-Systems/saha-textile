@@ -3,21 +3,23 @@ import type {
 	HoldReason,
 	InventorySettings,
 	IssuedNumber,
+	LocationStock,
 	NumberHolder,
 	NumberSeries,
 	NumberSeriesKey,
 	OpeningNumber,
-	ShopDetails,
 	PurchaseEntry,
 	PurchaseOrder,
 	PurchaseReturn,
+	ShopDetails,
 	StockCount,
 	Supplier,
+	SupplierMsme,
 	SupplierPayment,
-	LocationStock,
 } from '@saha-textile/contracts';
 
 import type { SameBillByYear } from '../purchasing/purchase-rules';
+import type { ReturnCreditNote } from '../purchasing/return-credit-note';
 import type { TransactionContext } from './transaction-manager.port';
 
 /**
@@ -45,11 +47,47 @@ export class StaleVersionError extends Error {
  * layer no longer holds what was asked of it: someone else moved the stock meanwhile.
  */
 export class StockMovementRefusedError extends Error {
-	constructor(readonly variantId: string) {
+	constructor(
+		readonly variantId: string,
+		/**
+		 * What the place the pieces were to leave holds now, read as the move was refused: set when it was the place's own
+		 * row that did not cover the move (`guardLocation`), so the screen says how many are there.
+		 */
+		readonly here: { locationId: string; onHand: number; held: number; reserved: number } | null = null,
+	) {
 		super(`stock movement refused for ${variantId}`);
 		this.name = 'StockMovementRefusedError';
 	}
 }
+
+/**
+ * Raised when a stored party is read as a supplier but its supplier side was never saved (a business marked "sells to
+ * us" before the Businesses form kept its GST kind and payment terms, or one that only buys from us). The store checks
+ * every party against the Supplier contract instead of handing a half-filled record to the services; nothing is
+ * assumed for the missing fields. The API answers it as a refusal in words wherever a supplier is read.
+ */
+export class SupplierIncompleteError extends Error {
+	constructor(
+		readonly id: string,
+		readonly legalName: string,
+		/** The contract fields the record lacks or holds wrongly. */
+		readonly missing: readonly string[],
+	) {
+		super(`party ${id} is not a complete supplier: ${missing.join(', ')}`);
+		this.name = 'SupplierIncompleteError';
+	}
+}
+
+/** Raised by a save when another party already holds the GSTIN (one record per GSTIN, held by a unique index). */
+export class GstinTakenError extends Error {
+	constructor(readonly gstin: string | null) {
+		super('another party already has this GSTIN');
+		this.name = 'GstinTakenError';
+	}
+}
+
+/** Who a party is, for a look-up that only names it (the GSTIN and PAN checks): read whether or not it is a supplier. */
+export type PartyIdentity = Pick<Supplier, 'id' | 'legalName' | 'gstin'>;
 
 export interface ListPage<T> {
 	items: T[];
@@ -64,13 +102,47 @@ export interface SupplierListFilter {
 }
 
 export interface SupplierRepository {
+	/**
+	 * The party as a supplier, checked against the Supplier contract. Null when no such party exists; a party whose
+	 * supplier side is not complete raises `SupplierIncompleteError` (never a half-filled record).
+	 */
 	findById(id: string, context?: TransactionContext): Promise<Supplier | null>;
-	findByGstin(gstin: string): Promise<Supplier | null>;
-	findByPan(pan: string): Promise<Supplier[]>;
+	/** The party holding a GSTIN, supplier or not (one record per GSTIN). */
+	findByGstin(gstin: string): Promise<PartyIdentity | null>;
+	/** The parties under one PAN, suppliers or not. */
+	findByPan(pan: string): Promise<PartyIdentity[]>;
+	/** Parties that sell to us and whose supplier side is complete. */
 	list(filter: SupplierListFilter, owedBySupplier: ReadonlyMap<string, number>): Promise<ListPage<Supplier>>;
-	/** Suppliers with any purchase entry (posted or draft): they cannot be deleted. */
+	/**
+	 * The Udyam registration each of these suppliers answered with, by their id: null for one that has none, or is
+	 * outside India; one nobody has asked yet is left out.
+	 */
+	registrations(ids: readonly string[]): Promise<Map<string, SupplierMsme | null>>;
+	/** Parties marked as selling to us whose supplier side was never saved: listed for staff to complete. */
+	listIncomplete(): Promise<Array<PartyIdentity & { missing: string[] }>>;
+	/**
+	 * Whether any paper names the supplier (a purchase entry or order, an expense bill, a self-invoice; drafts too):
+	 * it then cannot be deleted, nor stop being a supplier.
+	 */
 	hasDocuments(id: string): Promise<boolean>;
+	/** Raises `GstinTakenError` when another party holds the GSTIN (the index decides between two saves at once). */
+	/** Never writes `prepaidUses`: a form open since before a use would put the old list back (`addPrepaidUse`). */
 	save(supplier: Supplier, context?: TransactionContext): Promise<void>;
+	/**
+	 * Takes the supplier's money paid ahead (advances, prepaid recharges) for this transaction: a write on the one record
+	 * every use of it shares. A second transaction doing the same waits, starts again and reads what the first one left,
+	 * so what is held is read after this, never before.
+	 */
+	claimPrepayments(id: string, context: TransactionContext): Promise<void>;
+	/** Adds one use of a prepaid recharge to the supplier, beside whatever else is saved on the record. */
+	addPrepaidUse(
+		id: string,
+		use: NonNullable<Supplier['prepaidUses']>[number],
+		at: string,
+		context: TransactionContext,
+	): Promise<void>;
+	/** Takes one use of a prepaid recharge off the supplier (undone), and leaves everything else on the record. */
+	removePrepaidUse(id: string, useId: string, at: string, context: TransactionContext): Promise<void>;
 	/** Soft delete: the record stays for history and audit, hidden from lists and pickers. */
 	softDelete(id: string, actorId: string | null, at: string): Promise<void>;
 	countActive(): Promise<{ all: number; inactive: number }>;
@@ -114,7 +186,8 @@ export interface PurchaseOrderRepository {
 
 export interface LastPurchaseFact {
 	variantId: string;
-	unitPriceExGstINR: number;
+	/** Null when the last entry doesn't say it: never 0, which would read as a free item. */
+	unitPriceExGstINR: number | null;
 	entryNumber: string | null;
 	supplierId: string;
 	supplierName: string;
@@ -129,7 +202,8 @@ export interface PurchaseEntryRepository {
 	 * date; another is refused as a duplicate key (MC-03, CGST rule 46(b)).
 	 */
 	save(entry: PurchaseEntry, expectedVersion: number | null, context?: TransactionContext): Promise<number>;
-	remove(id: string): Promise<void>;
+	/** Deletes a draft; in the caller's transaction when one is given (its keys in the bill register go with it). */
+	remove(id: string, context?: TransactionContext): Promise<void>;
 	/**
 	 * The supplier's entries that are not void with the same (normalized) bill number, sorted by the GST financial year
 	 * of `billDate` (MC-03, CGST rule 46(b)): the one in that year (this bill again) and the nearest in another year.
@@ -150,12 +224,27 @@ export interface PurchaseEntryRepository {
 	): Promise<PurchaseEntry | null>;
 	/** The latest posted price per variant (before GST, per piece or metre). */
 	lastPurchases(variantIds: readonly string[], excludeEntryId: string | null): Promise<Map<string, LastPurchaseFact>>;
-	/** Posted, unpaid or part-paid entries (owed money, due dates, statements). */
+	/**
+	 * Posted entries with anything left on them, either way (owed money, due dates): still to pay, or paid beyond what
+	 * is owed because a debit note came after the payment.
+	 */
 	openPayables(supplierId?: string): Promise<PurchaseEntry[]>;
-	postedBetween(from: string, to: string): Promise<PurchaseEntry[]>;
+	/**
+	 * Posted entries whose bill is dated between two days; with `orReceived`, those whose goods came between them too,
+	 * as the books and the credit of a bill may stand on either day.
+	 */
+	postedBetween(from: string, to: string, orReceived?: boolean): Promise<PurchaseEntry[]>;
 	forSupplier(supplierId: string): Promise<PurchaseEntry[]>;
 	/** Records a request key so a repeated post never posts twice (idempotency). */
 	claimRequestKey(key: string, entryId: string, context?: TransactionContext): Promise<'claimed' | 'seen'>;
+	/**
+	 * A-51: the entries still waiting on a purchase order (a draft or a checked entry that names it), oldest first,
+	 * as a refusal names them: an order cannot be cancelled or closed short under them.
+	 */
+	waitingOnOrder(
+		purchaseOrderId: string,
+		context?: TransactionContext,
+	): Promise<Array<Pick<PurchaseEntry, 'id' | 'billNumber' | 'status'>>>;
 }
 
 export interface SupplierPaymentRepository {
@@ -172,6 +261,18 @@ export interface PurchaseReturnRepository {
 	remove(id: string): Promise<void>;
 	forEntry(entryId: string): Promise<PurchaseReturn[]>;
 	forSupplier(supplierId: string): Promise<PurchaseReturn[]>;
+	/** What one supplier credit note settles across returns, by its key; null for a note not used yet. */
+	creditNote(key: string, context?: TransactionContext): Promise<ReturnCreditNote | null>;
+	/**
+	 * Keeps a credit note's total and what it settles, in the settlement's own transaction. `expectedUsedPaise` is what it
+	 * stood at when read (null: not used yet); one used by another return meanwhile raises
+	 * `CreditNoteUsedMeanwhileError`.
+	 */
+	saveCreditNote(
+		note: ReturnCreditNote,
+		expectedUsedPaise: number | null,
+		context?: TransactionContext,
+	): Promise<void>;
 	/** Records the send request key so a repeated Send never sends twice (idempotency). */
 	claimSendKey(key: string, returnId: string, context?: TransactionContext): Promise<'claimed' | 'seen'>;
 }
@@ -216,6 +317,11 @@ export interface StockHoldRepository {
 	}): Promise<ListPage<StockHoldRecord> & { counts: Record<string, number> }>;
 	/** Open holds on one item; at one location when named (§2). */
 	openForVariant(variantId: string, at?: StockPlaceFilter): Promise<StockHoldRecord[]>;
+	/** The open holds on these items added up by reason ("1 held: at an exhibition"); at one location when named. */
+	openByReason(
+		variantIds: readonly string[],
+		at?: StockPlaceFilter,
+	): Promise<{ variantId: string; reason: HoldReason; quantity: number }[]>;
 	save(hold: StockHoldRecord, context?: TransactionContext): Promise<void>;
 }
 
@@ -396,7 +502,17 @@ export interface NumberAllocatorPort {
 
 export interface InventorySettingsRepository {
 	get(): Promise<InventorySettings>;
-	save(settings: InventorySettings): Promise<void>;
+	/**
+	 * Writes what it is given; a field left out keeps what is stored. Only over the copy the editor read (null: never
+	 * saved), else throws `StaleVersionError` naming the newer one.
+	 */
+	save(settings: InventorySettings, expectedUpdatedAt: string | null): Promise<void>;
+	/**
+	 * Sets only how far a full count may be worked back or forward to the year's end, whatever else of the settings is
+	 * being saved at the same moment; null goes back to the law data's distance. The settings' own stamp stays: the page
+	 * that saves them doesn't show this number, so a copy of it read before is not out of date.
+	 */
+	setCountRollDays(days: number | null, context?: TransactionContext): Promise<void>;
 }
 
 /**
@@ -459,11 +575,21 @@ export interface StockMovementPort {
 			 * only at its store, and an order reserved at its ships-from location can't take a piece another order holds.
 			 */
 			guardLocation?: boolean;
+			/**
+			 * The pieces taken must be the website's to sell (core `websiteFreeToSell`): free at the locations that ship
+			 * online orders, all together, or it matches nothing and throws. A shop order asks it for every piece, so a
+			 * piece kept at a store that doesn't ship is never sold online, not even while the order has no place yet.
+			 */
+			guardWebsite?: boolean;
 		},
 		context?: TransactionContext,
 	): Promise<{ ledgerId: string; onHandAfter: number; heldAfter: number }>;
-	/** Each variant's stock split by location (N1); variants with no split yet return no rows. */
-	locationStock(variantIds: readonly string[]): Promise<LocationStock[]>;
+	/**
+	 * Each variant's stock split by location (N1); variants with no split yet return no rows. With `context` it is read
+	 * inside that transaction, so what is decided from it and a guarded `move` after it judge the same moment: when
+	 * another sale lands in between, the move conflicts and the whole step runs again, instead of being refused.
+	 */
+	locationStock(variantIds: readonly string[], context?: TransactionContext): Promise<LocationStock[]>;
 	/**
 	 * What one document still keeps for itself, per variant and location, from its own ledger rows (the sum of their
 	 * `reservedDelta`; rows netting to nought are left out). A release or a sale then happens where the pieces were kept,
@@ -509,6 +635,7 @@ export interface StockItemFacts {
 	soldBy: 'piece' | 'metre';
 	madeToOrder: boolean;
 	tracked: boolean;
+	/** The code the piece is sold under now (`hsnSoldUnder`): its variant's, its product's or its main category's. */
 	hsnCode: string | null;
 	categoryIds: string[];
 	categoryName: string | null;
@@ -530,6 +657,8 @@ export interface StockLayerRow {
 	sourceNumber: string | null;
 	purchaseInvoiceId: string | null;
 	sourceLineId: string | null;
+	/** The line of `purchaseInvoiceId` the pieces were bought on (core `boughtOnLine`); null with no entry. */
+	entryLineId: string | null;
 	quantityReceived: number;
 	quantityRemaining: number;
 	unitCostINR: number;
@@ -571,11 +700,16 @@ export interface StockReadRepository {
 	bySku(skus: readonly string[]): Promise<Map<string, StockItemFacts>>;
 	list(filter: {
 		q?: string;
-		filter: 'all' | 'low' | 'out' | 'held' | 'older_180';
+		filter: 'all' | 'low' | 'out' | 'held' | 'sold_to_ship' | 'older_180';
 		categoryId?: string;
 		page: number;
 		pageSize: number;
 		olderThan: string;
+		/**
+		 * The items with pieces sold on a tax invoice and waiting for their parcel, as the caller worked them out
+		 * (core's `soldToShip`); the `sold_to_ship` filter keeps the list to them.
+		 */
+		sold?: readonly string[];
 		/**
 		 * §2 (brief "Locations, refunds and money from abroad", 2026-12-07): the items held at one location, with that
 		 * location's on hand, held and kept for orders; "older than" reads the cost layers there.
@@ -585,6 +719,8 @@ export interface StockReadRepository {
 		items: StockItemFacts[];
 		total: number;
 		counts: { low: number; out: number; held: number; older180: number };
+		/** Those of `sold` among the items the list is showing (its place, search and category). */
+		sold: { variantId: string; metre: boolean }[];
 	}>;
 	/** The tiles' totals: the company's, or one location's (§2). */
 	totals(
@@ -592,6 +728,7 @@ export interface StockReadRepository {
 	): Promise<{ pieces: number; metresTenths: number; low: number; out: number; held: number }>;
 	openLayers(variantIds: readonly string[]): Promise<StockLayerRow[]>;
 	layersOf(variantId: string): Promise<StockLayerRow[]>;
+	/** Every layer the entry's pieces are or were in: the ones it made, and those they were transferred to. */
 	layersForEntry(entryId: string): Promise<StockLayerRow[]>;
 	ledger(filter: {
 		variantId?: string;

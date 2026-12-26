@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { ReturnsGateway } from '@core/accounts/returns.gateway';
+import { ORDER_REFUSALS, saysRefusals } from '@core/orders/order-refusals.testing';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 
 import { OrderDisputePopup } from './order-dispute-popup';
@@ -54,6 +55,9 @@ const preview = {
 	differenceINR: 111,
 };
 
+/** What the date box of a step holds. */
+const DAY = '2026-12-18';
+
 function setup(options: { fail?: unknown; previewFail?: boolean; lang?: string } = {}) {
 	const close = vi.fn();
 	const answer = () => (options.fail ? throwError(() => options.fail) : of({ id: 'pdp_1' }));
@@ -83,11 +87,16 @@ function setup(options: { fail?: unknown; previewFail?: boolean; lang?: string }
 			{ provide: OrdersGateway, useValue: orders },
 			{ provide: ReturnsGateway, useValue: { view: () => of({ documents }) } },
 			{ provide: LedgerGateway, useValue: { chart } },
-			{ provide: TranslocoService, useValue: { translate: t, getActiveLang: () => options.lang ?? 'en' } },
+			{
+				provide: TranslocoService,
+				useValue: { translate: saysRefusals(t), getActiveLang: () => options.lang ?? 'en' },
+			},
 		],
 	});
 	TestBed.overrideComponent(OrderDisputePopup, { set: { imports: [], template: '' } });
 	const popup = TestBed.createComponent(OrderDisputePopup).componentInstance;
+	popup.openedOn.set(DAY);
+	popup.on.set(DAY);
 	return { popup, orders, chart, close };
 }
 
@@ -127,7 +136,7 @@ describe('the dispute popups (wallet brief W14, W16, W18)', () => {
 		expect(orders.recoverDispute).toHaveBeenCalledWith('pdp_1', {
 			version: 2,
 			amountINR: 2_200,
-			on: popup.today,
+			on: DAY,
 			reference: '600412873310',
 			method: 'bankTransfer',
 			methodId: 'pm_bank',
@@ -223,7 +232,7 @@ describe('the dispute popups (wallet brief W14, W16, W18)', () => {
 			caseId: 'PP-D-27184',
 			kind: 'dispute',
 			gatewayReason: 'Item not received',
-			openedOn: popup.today,
+			openedOn: DAY,
 			amount: 96.04,
 		});
 		expect(close).toHaveBeenCalledWith({ id: 'pdp_1' });
@@ -265,7 +274,7 @@ describe('the dispute popups (wallet brief W14, W16, W18)', () => {
 		expect(orders.closeDispute).toHaveBeenLastCalledWith('pdp_1', {
 			outcome: 'won',
 			version: 2,
-			on: popup.today,
+			on: DAY,
 			backINR: 10_228,
 			feeBackINR: 0,
 			feeGstBackINR: 0,
@@ -281,7 +290,7 @@ describe('the dispute popups (wallet brief W14, W16, W18)', () => {
 		expect(orders.closeDispute).toHaveBeenLastCalledWith('pdp_1', {
 			outcome: 'lost',
 			version: 2,
-			on: popup.today,
+			on: DAY,
 			creditNoteId: 'cn_1',
 			note: '',
 		});
@@ -325,7 +334,7 @@ describe('the dispute popups (wallet brief W14, W16, W18)', () => {
 		expect(orders.recoverDispute).toHaveBeenCalledWith('pdp_1', {
 			version: 2,
 			amountINR: 2_200,
-			on: popup.today,
+			on: DAY,
 			ledgerId: 'led_hdfc',
 			reference: 'UTR6004',
 		});
@@ -350,7 +359,7 @@ describe('the dispute popups (wallet brief W14, W16, W18)', () => {
 		await refused.popup.start('confirm', detail(), dispute({ status: 'draft' }));
 		refused.popup.held.set('10291');
 		await refused.popup.save();
-		expect(refused.popup.error()).toBe('ret_problem_payment_dispute_changed');
+		expect(refused.popup.error()).toBe(ORDER_REFUSALS.en['ret_problem_payment_dispute_changed']);
 		const down = setup({ fail: { status: 0 } });
 		await down.popup.start('confirm', detail(), dispute({ status: 'draft' }));
 		down.popup.held.set('10291');

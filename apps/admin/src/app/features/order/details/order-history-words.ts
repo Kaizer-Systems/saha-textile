@@ -1,3 +1,5 @@
+import { shortDate } from '@core/purchasing/purchasing-format';
+
 import type { OrderHistoryEntry } from '@saha-textile/contracts';
 
 type Kind = OrderHistoryEntry['kind'];
@@ -29,6 +31,7 @@ export const HISTORY_WORDS: Record<Kind, string> = {
 	invoice: 'ord_history_invoice',
 	moneyLeft: 'ord_history_moneyLeft',
 	salesman: 'ord_history_salesman',
+	shipOnOrAfter: 'ord_ship_after',
 };
 
 /** What the order page gives the words below: its language, its money and a line's name by its id. */
@@ -141,6 +144,12 @@ function salesman(entry: OrderHistoryEntry, t: Translate): FlowHistoryLine {
 	return { lead: null, text };
 }
 
+/** "Ship on or after · 12 May 2026", or that the day was cleared. */
+const shipOnOrAfter = (entry: OrderHistoryEntry, t: Translate): FlowHistoryLine => ({
+	lead: t(HISTORY_WORDS.shipOnOrAfter),
+	text: entry.to ? shortDate(entry.to) : t('ord_hist_ship_after_cleared'),
+});
+
 /**
  * The Order to Invoice steps and the salesman change, worded from what the server kept with each (who did it and when
  * come from the row itself): where the order goes from, a piece left out or swapped, a note closed, the tax invoice
@@ -158,6 +167,8 @@ export function flowHistoryLine(entry: OrderHistoryEntry, tools: FlowHistoryTool
 			return moneyLeft(entry, tools);
 		case 'salesman':
 			return salesman(entry, tools.t);
+		case 'shipOnOrAfter':
+			return shipOnOrAfter(entry, tools.t);
 		default:
 			return null;
 	}

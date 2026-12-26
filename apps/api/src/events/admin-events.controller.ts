@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Header, HttpCode, Inject, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AdminShopEventListQuery, ProductSaleWrite, ShopEventCreate, ShopEventWrite } from '@saha-textile/contracts';
+import { AdminShopEventListQuery, ProductSaleWrite, ShopEventCreate, ShopEventUpdate } from '@saha-textile/contracts';
 import type { AdminUserRepository } from '@saha-textile/core-domain';
 
 import { Principal } from '../auth/ownership';
@@ -48,7 +48,9 @@ export class AdminEventsController {
 
 	@Get()
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('event.index')
+	// The events list is also what a commission rule's Sale event condition picks from: whoever may write commission
+	// rules (Edit payroll or Pay payroll, as the commission routes ask) may read it.
+	@RequirePermissions(['event.index', 'payroll.edit', 'payroll.post'])
 	@ApiOperation({ operationId: 'listAdminShopEvents', summary: 'Every event, any state' })
 	list(@Query(new ZodValidationPipe(AdminShopEventListQuery)) query: AdminShopEventListQuery) {
 		return this.events.list(query);
@@ -60,6 +62,14 @@ export class AdminEventsController {
 	@ApiOperation({ operationId: 'listShopEventCategoryProducts', summary: 'A category’s products and SKU prices' })
 	categoryProducts(@Param('categoryId') categoryId: string) {
 		return this.events.categoryProducts(categoryId);
+	}
+
+	@Get('tag-products/:tagId')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('event.index')
+	@ApiOperation({ operationId: 'listShopEventTagProducts', summary: 'The products with a tag and their SKU prices' })
+	tagProducts(@Param('tagId') tagId: string) {
+		return this.events.tagProducts(tagId);
 	}
 
 	@Get(':id')
@@ -153,7 +163,7 @@ export class AdminEventsController {
 	@ApiOperation({ operationId: 'updateShopEvent', summary: 'Save the event form' })
 	update(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(ShopEventWrite)) body: ShopEventWrite,
+		@Body(new ZodValidationPipe(ShopEventUpdate)) body: ShopEventUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
 		return this.events.update(id, body, actor(principal));

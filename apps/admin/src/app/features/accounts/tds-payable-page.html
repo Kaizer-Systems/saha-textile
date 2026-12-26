@@ -10,24 +10,46 @@
 		>
 			<thead>
 				<tr>
-					<th>{{ 'tds_month' | transloco }}</th>
-					<th>{{ 'tds_section' | transloco }}</th>
-					<th class="text-end">{{ 'tds_deducted' | transloco }}</th>
-					<th>{{ 'tds_due' | transloco }}</th>
-					<th>{{ 'tds_paid' | transloco }}</th>
-					<th></th>
+					<th class="holds-date">{{ 'tds_month' | transloco }}</th>
+					<th class="holds-text">{{ 'tds_section' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'tds_deducted' | transloco }}</th>
+					<th class="holds-date">{{ 'tds_due' | transloco }}</th>
+					<th class="holds-text">{{ 'tds_paid' | transloco }}</th>
+					<th class="holds-actions"></th>
 				</tr>
 			</thead>
 			<tbody>
-				@for (r of rows.data() ?? []; track r.month + r.code) {
+				@for (r of rows.data() ?? []; track rowKey(r)) {
 				<tr>
 					<td>{{ month(r.month) }}</td>
-					<td>{{ r.code }}</td>
+					<td>
+						{{ sectionOf(r) }} @if (r.line; as line) {
+						<small class="text-muted d-block">
+							{{ line.name }} @if (r.payee) { · {{ 'tds_payee_' + r.payee | transloco }} }
+						</small>
+						} @if (r.unplaced) {
+						<small class="text-danger d-block">
+							{{ 'tds_unplaced' | transloco: { left: inr(r.paidINR) } }}
+						</small>
+						}
+					</td>
 					<td class="text-end">{{ inr(r.deductedINR) }}</td>
 					<td [class.text-danger]="r.paidINR < r.deductedINR && r.dueOn < today">{{ day(r.dueOn) }}</td>
 					<td>
-						@for (c of r.challans; track c.cin) {
-						<small class="d-block">{{ inr(c.amountINR) }} · CIN {{ c.cin }} · {{ day(c.paidOn) }}</small>
+						@for (c of r.challans; track $index) {
+						<small class="d-block">
+							{{ inr(c.amountINR) }} · CIN {{ c.cin }} · {{ day(c.paidOn) }} @if (c.id) {
+							<button
+								*hasPermission="'accounts.edit'"
+								type="button"
+								class="btn btn-sm btn-outline ms-2"
+								[id]="'tds_challan_undo_' + rowKey(r) + '_' + c.id"
+								(click)="undoChallan(c)"
+							>
+								{{ 'undo_this' | transloco }}
+							</button>
+							}
+						</small>
 						} @empty { — }
 					</td>
 					<td class="text-end">
@@ -36,7 +58,7 @@
 							*hasPermission="'accounts.edit'"
 							type="button"
 							class="btn btn-sm btn-outline"
-							[id]="'tds_challan_' + r.month + '_' + r.code"
+							[id]="'tds_challan_' + rowKey(r)"
 							(click)="open(challanPopup, r)"
 						>
 							{{ 'tds_record_challan' | transloco }}
@@ -50,7 +72,22 @@
 						colspan="6"
 						class="text-muted text-center"
 					>
-						{{ 'tds_none' | transloco }}
+						@if (refused(); as why) {
+						<span
+							class="text-danger d-block"
+							id="tds_payable_refused"
+						>
+							{{ why.key | transloco: { owed: '' } }}
+						</span>
+						@if (why.install) {
+						<a
+							class="btn btn-sm btn-outline mt-2"
+							id="tds_open_templates"
+							routerLink="/setting/accounts-templates"
+						>
+							{{ 'tds_open_templates' | transloco }}
+						</a>
+						} } @else { {{ 'tds_none' | transloco }} }
 					</td>
 				</tr>
 				}
@@ -87,37 +124,57 @@
 	</div>
 	<div class="table-responsive datatable-wrapper border-table">
 		<table
-			class="all-package theme-table no-footer table"
+			class="all-package theme-table no-footer table-sm table"
 			id="tds_26q"
 		>
 			<thead>
 				<tr>
-					<th>{{ 'date' | transloco }}</th>
-					<th>{{ 'tds_deductee' | transloco }}</th>
-					<th>PAN</th>
-					<th>{{ 'tds_section' | transloco }}</th>
-					<th class="text-end">{{ 'tds_base' | transloco }}</th>
-					<th class="text-end">{{ 'tds_rate' | transloco }}</th>
-					<th class="text-end">{{ 'tds_deducted' | transloco }}</th>
-					<th>{{ 'tds_payment' | transloco }}</th>
+					<th class="holds-date">{{ 'date' | transloco }}</th>
+					<th class="holds-name">{{ 'tds_deductee' | transloco }}</th>
+					<th class="holds-number">PAN</th>
+					<th class="holds-text">{{ 'tds_section' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'tds_base' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'tds_rate' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'tds_deducted' | transloco }}</th>
+					<th class="holds-number">{{ 'tds_payment' | transloco }}</th>
+					<th class="holds-text">{{ 'tds_26q_challan' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (d of deductions.data() ?? []; track d.id) {
 				<tr>
-					<td>{{ day(d.date) }}</td>
-					<td>{{ d.partyName }}</td>
-					<td [class.text-danger]="!d.partyPan">{{ d.partyPan || ('tds_no_pan' | transloco) }}</td>
-					<td>{{ d.code }} · {{ d.name }}</td>
-					<td class="text-end">{{ inr(d.baseINR) }}</td>
+					<td class="text-nowrap">{{ day(d.date) }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="d.partyName"
+						>
+							{{ d.partyName }}
+						</span>
+					</td>
+					<td
+						class="text-nowrap"
+						[class.text-danger]="!d.partyPan"
+					>
+						{{ d.partyPan || ('tds_no_pan' | transloco) }}
+					</td>
+					<td>{{ d.code }} @if (d.line) { · {{ d.line }} } · {{ d.name }}</td>
+					<td class="text-end text-nowrap">{{ inr(d.taxedINR ?? d.baseINR) }}</td>
 					<td class="text-end">{{ d.ratePercent }}%</td>
-					<td class="text-end">{{ inr(d.amountINR) }}</td>
-					<td>{{ d.source.number }}</td>
+					<td class="text-end text-nowrap">{{ inr(d.amountINR) }}</td>
+					<td class="text-nowrap">{{ d.source.number }}</td>
+					<td>
+						@if (d.challan; as c) { CIN {{ c.cin }}
+						<small class="text-muted d-block">{{ day(c.paidOn) }}</small>
+						} @else {
+						<span class="text-muted">{{ 'tds_26q_no_challan' | transloco }}</span>
+						}
+					</td>
 				</tr>
 				} @empty {
 				<tr>
 					<td
-						colspan="8"
+						colspan="9"
 						class="text-muted text-center"
 					>
 						{{ 'tds_26q_none' | transloco }}
@@ -159,19 +216,26 @@
 		>
 			<thead>
 				<tr>
-					<th>{{ 'date' | transloco }}</th>
-					<th>{{ 'tds_customer' | transloco }}</th>
-					<th>{{ 'tds_section' | transloco }}</th>
-					<th class="text-end">{{ 'tds_deducted' | transloco }}</th>
-					<th>{{ 'tds_receipt' | transloco }}</th>
-					<th>{{ 'tds_in_26as' | transloco }}</th>
+					<th class="holds-date">{{ 'date' | transloco }}</th>
+					<th class="holds-person">{{ 'tds_customer' | transloco }}</th>
+					<th class="holds-text">{{ 'tds_section' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'tds_deducted' | transloco }}</th>
+					<th class="holds-number">{{ 'tds_receipt' | transloco }}</th>
+					<th class="holds-pick">{{ 'tds_in_26as' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (r of receivables.data() ?? []; track r.id) {
 				<tr>
 					<td>{{ day(r.date) }}</td>
-					<td>{{ r.partyName }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="r.partyName"
+						>
+							{{ r.partyName }}
+						</span>
+					</td>
 					<td>{{ r.section }}</td>
 					<td class="text-end">{{ inr(r.amountINR) }}</td>
 					<td>{{ r.receiptNumber }}</td>
@@ -228,11 +292,11 @@
 		>
 			<thead>
 				<tr>
-					<th>{{ 'date' | transloco }}</th>
-					<th>{{ 'tds_deductor' | transloco }}</th>
-					<th>{{ 'tds_section' | transloco }}</th>
-					<th class="text-end">{{ 'tds_deducted' | transloco }}</th>
-					<th>{{ 'tds_import_why' | transloco }}</th>
+					<th class="holds-date">{{ 'date' | transloco }}</th>
+					<th class="holds-name">{{ 'tds_deductor' | transloco }}</th>
+					<th class="holds-text">{{ 'tds_section' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'tds_deducted' | transloco }}</th>
+					<th class="holds-text">{{ 'tds_import_why' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -240,7 +304,13 @@
 				<tr>
 					<td>{{ day(m.date) }}</td>
 					<td>
-						{{ m.deductor }} @if (m.tan) {
+						<span
+							class="name-lines"
+							[title]="m.deductor"
+						>
+							{{ m.deductor }}
+						</span>
+						@if (m.tan) {
 						<small class="text-muted d-block">{{ m.tan }}</small>
 						}
 					</td>
@@ -261,7 +331,7 @@
 <ng-template #challanPopup>
 	@if (challan(); as c) {
 	<div class="modal-header">
-		<h5 class="mb-0">{{ 'tds_challan_title' | transloco: { code: c.row.code, month: c.row.month } }}</h5>
+		<h5 class="mb-0">{{ 'tds_challan_title' | transloco: { code: sectionOf(c.row), month: c.row.month } }}</h5>
 		<button
 			type="button"
 			class="btn btn-close"
@@ -270,6 +340,14 @@
 		></button>
 	</div>
 	<div class="modal-body theme-form theme-form-2">
+		@if (c.row.line; as line) {
+		<small
+			class="help-text d-block mb-2"
+			id="tds_challan_line"
+		>
+			{{ line.name }} @if (c.row.payee) { · {{ 'tds_payee_' + c.row.payee | transloco }} }
+		</small>
+		}
 		<div class="row g-3">
 			<div class="col-md-6">
 				<label
@@ -299,12 +377,15 @@
 				>
 					{{ 'tds_paid_on' | transloco }}
 				</label>
-				<input
-					class="form-control"
-					type="date"
-					id="tds_challan_on"
-					[ngModel]="c.paidOn"
-					(ngModelChange)="setChallan({ paidOn: $event })"
+				<app-date-box
+					boxId="tds_challan_on"
+					field="tdsChallan.paidOn"
+					[follows]="taxMonth()"
+					[required]="true"
+					[filled]="true"
+					[value]="c.paidOn"
+					(valueChange)="setChallan({ paidOn: $event })"
+					#paidDay
 				/>
 			</div>
 			<div class="col-md-6">
@@ -340,6 +421,39 @@
 					}
 				</select>
 			</div>
+			<div class="col-md-6">
+				<label
+					class="form-label-title"
+					for="tds_challan_interest"
+				>
+					{{ 'tds_challan_interest' | transloco }}
+				</label>
+				<div class="input-group">
+					<span class="input-group-text">₹</span>
+					<input
+						numbersOnly="2"
+						class="form-control"
+						type="number"
+						min="0"
+						step="1"
+						id="tds_challan_interest"
+						[ngModel]="c.interest"
+						(ngModelChange)="setChallan({ interest: $event })"
+					/>
+				</div>
+			</div>
+			<div class="col-12">
+				<small class="help-text d-block">{{ 'tds_challan_interest_help' | transloco }}</small>
+				@if (rates.data(); as r) { @if (r.latePaymentPercent !== null && r.lateDeductionPercent !== null) {
+				<small
+					class="help-text d-block"
+					id="tds_challan_interest_rates"
+				>
+					{{ 'tds_challan_interest_rates' | transloco: { paid: r.latePaymentPercent, deducted:
+					r.lateDeductionPercent } }}
+				</small>
+				} }
+			</div>
 		</div>
 		<small class="help-text d-block mt-2">{{ 'tds_challan_help' | transloco }}</small>
 	</div>
@@ -355,8 +469,8 @@
 			type="button"
 			class="btn btn-theme"
 			id="tds_challan_save"
-			[disabled]="!ready()"
-			(click)="record()"
+			[disabled]="!ready() || paidDay.invalid()"
+			(click)="paidDay.invalid() || record()"
 		>
 			{{ 'tds_record_challan' | transloco }}
 		</button>

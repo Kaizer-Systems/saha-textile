@@ -299,6 +299,9 @@ describe('a PayPal payment on the simulator', () => {
 			});
 		expect((await post('/v2/invoicing/invoices', { detail: {} })).status).toBe(400);
 		expect((await post('/v2/invoicing/invoices/INV2-NONE/send', {})).status).toBe(404);
+		// A search that names no reference finds nothing: an invoice always has the reference it was made with, or none.
+		const found = await post('/v2/invoicing/search-invoices?page=1&page_size=100', {});
+		expect(await found.json()).toEqual({ total_items: 0, total_pages: 1, items: [] });
 		expect(
 			(await post('/v2/invoicing/invoices', { detail: { invoice_number: 'N1', currency_code: 'USD' } })).status,
 		).toBe(201);

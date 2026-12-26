@@ -8,7 +8,22 @@ import { createHash } from 'node:crypto';
 import type { ProductWrite } from '@saha-textile/release-console-contracts';
 
 import type { ProductCtx, ProductFormSpec } from './kit.js';
-import { action, col, confirmed, field, form, formTab, note, option, pick, row, table, text, view } from './kit.js';
+import {
+	action,
+	col,
+	confirmed,
+	field,
+	form,
+	formTab,
+	india,
+	note,
+	option,
+	pick,
+	row,
+	table,
+	text,
+	view,
+} from './kit.js';
 import { type ScreenExtra } from './cf-zone-more.js';
 import { buckets, s3, tags } from './do-services.js';
 import { signV4 } from '../vendors/sigv4.js';
@@ -124,7 +139,9 @@ const filesTab = async (ctx: ProductCtx) => {
 						row(k, k, {
 							key: k,
 							size: `${Math.round((sizes[n] ?? 0) / 1024)} KB`,
-							at: (dates[n] ?? '').slice(0, 16).replace('T', ' '),
+							at: india(dates[n] ?? '')
+								.slice(0, 16)
+								.replace('T', ' '),
 						}),
 					),
 					'No files.',

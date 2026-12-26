@@ -66,11 +66,12 @@ export function sayLines(
 	const climber = rising?.items.find((item) => item.growth > 25);
 	if (top) {
 		const name = nameIn(top.title, lang);
+		const metres = top.soldBy === 'metre' ? '_metres' : '';
 		lines.push({
 			tone: 'do',
 			text: top.supplier
-				? w('ins_say_reorder', { name, qty: top.suggestQty, supplier: top.supplier.name })
-				: w('ins_say_reorder_any', { name, qty: top.suggestQty }),
+				? w(`ins_say_reorder${metres}`, { name, qty: top.suggestQty, supplier: top.supplier.name })
+				: w(`ins_say_reorder_any${metres}`, { name, qty: top.suggestQty }),
 		});
 	} else if (climber) {
 		lines.push({

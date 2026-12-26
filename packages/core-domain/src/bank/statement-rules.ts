@@ -1,5 +1,7 @@
 import type { BankLayout } from '@saha-textile/contracts';
 
+import { isRealDay } from '../days/days';
+
 /**
  * Reading a bank statement (accounts brief BA4–BA6). Pure: the rows of a statement file, read with the bank's saved
  * layout, become lines with a date, a description, a reference and money out or in; each line has a key so a line
@@ -29,9 +31,9 @@ export function statementDate(text: string, format: BankLayout['dateFormat']): s
 		[day, month, year] = [Number(m[1]), Number(m[2]), Number(m[3])];
 	}
 	if (year < 100) year += 2000;
-	const date = new Date(Date.UTC(year, month - 1, day));
-	if (month < 1 || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
-	return date.toISOString().slice(0, 10);
+	const two = (part: number) => String(part).padStart(2, '0');
+	const read = `${year}-${two(month)}-${two(day)}`;
+	return isRealDay(read) ? read : null;
 }
 
 /** An amount as banks print it ("1,23,456.78", "₹ 500", "(250.00)", "100 Dr") in paise, signed; blank is 0. */

@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ApplicationRef, TemplateRef, signal, type EmbeddedViewRef, type Type } from '@angular/core';
@@ -6,6 +8,7 @@ import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angul
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -15,6 +18,8 @@ import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { CompanyGateway } from '@core/company/company.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { saveBlob } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -64,6 +69,8 @@ const draft = (returnType: string, status: string, over: Record<string, unknown>
 	preparedByName: 'Asha',
 	arn: null,
 	filedOn: null,
+	// Nothing stops it being marked filed, and no filing to take back.
+	filing: { waits: null, canTakeBack: false, canRecordOutside: false },
 	version: 5,
 	setOff: null,
 	adjustments: [],
@@ -105,6 +112,7 @@ function mount<T>(
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(queries),
 			provideRouter([]),
 			{ provide: GstReturnsGateway, useValue: gst },
@@ -119,7 +127,10 @@ function mount<T>(
 				},
 			},
 			{ provide: NotificationService, useValue: notifier },
-			{ provide: AuthStore, useValue: { permissions: signal(options.permissions ?? ALL) } },
+			{
+				provide: AuthStore,
+				useValue: { permissions: signal(options.permissions ?? ALL), administrator: signal(false) },
+			},
 			{ provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ id: 'd1' })) } },
 			{
 				provide: NgbModal,
@@ -174,7 +185,9 @@ const enter = (control: Element | null | undefined, value: string) => {
 describe('the distribute route and the new refusals', () => {
 	it('posts an ISD’s distribution with the draft’s version', () => {
 		TestBed.resetTestingModule();
-		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		TestBed.configureTestingModule({
+			providers: [provideHttpClient(), provideHttpClientTesting()],
+		});
 		const gateway = TestBed.inject(GstReturnsGateway);
 		const http = TestBed.inject(HttpTestingController);
 		gateway.distribute('d/1', { version: 5 }).subscribe();
@@ -292,7 +305,7 @@ describe('posting a PMT-06 or CMP-08 payment', () => {
 		popup.view?.detectChanges();
 		expect(confirm.disabled).toBe(true);
 		enter(modal('#gst_challan'), 'CPIN26110099');
-		enter(modal('#gst_paid_on'), '2026-12-05');
+		pickDay(modal('#gst_paid_on'), '2026-12-05');
 		popup.view?.detectChanges();
 		expect(confirm.disabled).toBe(false);
 		confirm.click();

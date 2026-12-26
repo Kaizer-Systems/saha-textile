@@ -12,6 +12,16 @@ import {
 } from '@angular/core';
 import { Router } from '@angular/router';
 
+import {
+	indiaClock,
+	indiaWords,
+	type CloudRequest,
+	type LayoutDone,
+	type LayoutFile,
+	type LayoutMoveStep,
+	type LayoutPlanAnswer,
+	type LayoutView,
+} from '@saha-textile/release-console-contracts';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 
 import { checkWord } from './fleet-restart';
@@ -64,14 +74,6 @@ import { Viewport } from '../kit/viewport';
 import { Loading } from '../shared/loading';
 
 import type { TitleButton } from './screen-page';
-import type {
-	CloudRequest,
-	LayoutDone,
-	LayoutFile,
-	LayoutMoveStep,
-	LayoutPlanAnswer,
-	LayoutView,
-} from '@saha-textile/release-console-contracts';
 
 /** A step's number box, as the approved frames colour it: done green (the kit's), under way cyan, to come grey. */
 const STEP_STYLE: Record<LayoutMoveStep['state'], string> = {
@@ -83,19 +85,15 @@ const STEP_STYLE: Record<LayoutMoveStep['state'], string> = {
 /** The dashed amber outline of a part that moves in this release (the brief's one custom style). */
 export const MOVING_STYLE = 'outline:1px dashed var(--a);outline-offset:2px';
 
-/** "2 Dec 09:12" in the owner's time zone. */
+/** "2 Dec 09:12", in India's time. */
 export function shortWhen(iso: string): string {
-	const t = new Date(iso);
-	const date = t.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-	return `${date} ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
+	return `${indiaWords(iso, { day: 'numeric', month: 'short' })} ${indiaClock(iso)}`;
 }
 /** A step's time on the right: when a finished step began, or how long the one under way has run. */
 export function stepTime(state: LayoutMoveStep['state'], at: string | null, now: number): string {
 	if (!at) return '';
-	const t = Date.parse(at);
-	if (state !== 'now')
-		return `${String(new Date(t).getHours()).padStart(2, '0')}:${String(new Date(t).getMinutes()).padStart(2, '0')}`;
-	const s = Math.max(0, Math.round((now - t) / 1000));
+	if (state !== 'now') return indiaClock(at);
+	const s = Math.max(0, Math.round((now - Date.parse(at)) / 1000));
 	return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
@@ -1375,9 +1373,7 @@ export class LayoutScreen {
 		return Date.parse(removableAt) <= Date.now();
 	}
 	protected removable(removableAt: string): string {
-		return this.ripe(removableAt)
-			? 'now'
-			: `from ${new Date(removableAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
+		return this.ripe(removableAt) ? 'now' : `from ${indiaWords(removableAt, { day: 'numeric', month: 'short' })}`;
 	}
 	protected openLink(url: string): void {
 		window.open(url, '_blank', 'noopener');

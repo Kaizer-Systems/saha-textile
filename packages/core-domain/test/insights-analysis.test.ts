@@ -28,6 +28,7 @@ import {
 	seasonalEstimate,
 	sellThrough,
 	standardDeviation,
+	stockDays,
 	stockOutRuns,
 	sum,
 	tidy,
@@ -164,6 +165,10 @@ describe('C restocking', () => {
 			{ from: 'd5', to: 'd6' },
 		]);
 		expect(stockOutRuns(days, [1, 1, 1, 1, 1, 1])).toEqual([]);
+		// Not there yet, in stock, sold out for two days, in stock again.
+		const arrived = [null, null, 2, 0, 0, 1];
+		expect(stockOutRuns(days, arrived)).toEqual([{ from: itemAt(days, 3), to: itemAt(days, 4) }]);
+		expect(stockDays(arrived)).toEqual({ inStock: 2, soldOut: 2 });
 	});
 });
 

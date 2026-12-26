@@ -305,7 +305,5 @@ export class CrawlFamily {
 	/** Seven empty days: nothing to draw, the place kept. */
 	protected readonly bins = Array.from({ length: 7 }, () => ({ lines: 0, errors: 0 }));
 	/** The last seven days, oldest first ("1 Dec" … "7 Dec"). */
-	protected readonly days = Array.from({ length: 7 }, (_, i) =>
-		dayMonth(new Date(Date.now() - (6 - i) * 86_400_000)),
-	);
+	protected readonly days = Array.from({ length: 7 }, (_, i) => dayMonth(Date.now() - (6 - i) * 86_400_000));
 }

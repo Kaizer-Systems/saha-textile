@@ -3,13 +3,14 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, input, si
 import { ActivatedRoute } from '@angular/router';
 
 import {
+	indiaClock,
+	PIPELINE_STAGES,
 	type Branches,
 	type ContainerStat,
 	type DockerSnapshot,
 	type Job,
 	type JobLine,
 	type LocalAction,
-	PIPELINE_STAGES,
 	type PipelineStage,
 	type Series,
 } from '@saha-textile/release-console-contracts';
@@ -522,7 +523,8 @@ export function readLogLine(raw: string): LogLine {
 	const space = raw.indexOf(' ');
 	const stamp = space > 0 ? raw.slice(0, space) : '';
 	const rest = space > 0 ? raw.slice(space + 1) : raw;
-	const time = /^\d{4}-\d\d-\d\dT(\d\d:\d\d:\d\d)/.exec(stamp)?.[1] ?? '';
+	// Docker writes UTC; the console shows India's clock, as in every figure beside the log.
+	const time = /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(stamp) ? indiaClock(stamp, true) : '';
 	let level: LogLine['level'] = /\b(error|err|fatal|exception)\b/i.test(rest)
 		? 'err'
 		: /\bwarn(ing)?\b/i.test(rest)
@@ -1386,7 +1388,7 @@ export class DeployScreen {
 			.map((l) => {
 				// The filter above keeps only lines with an event.
 				const e = l.event as Record<string, unknown>;
-				const time = String(e['time'] ?? '').slice(11, 19);
+				const time = typeof e['time'] === 'string' ? indiaClock(e['time'], true) : '';
 				const status = String(e['status'] ?? '');
 				const text = String(
 					e['note'] ??

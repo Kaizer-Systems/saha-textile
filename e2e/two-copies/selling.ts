@@ -9,6 +9,7 @@ import {
 	type Json,
 } from '../business-setup';
 import { withDatabase } from '../database';
+import { signInCodeStored } from '../support';
 import { COPIES, type CopyApi } from './copies';
 
 /**
@@ -65,11 +66,14 @@ export async function ensureSelling(api: AdminApi): Promise<void> {
 	if (
 		settings['activeInrGateway'] !== 'ccavenue' ||
 		!settings.paysInto['ccavenue']?.length ||
-		!settings.paysInto['paypal']?.length
+		!settings.paysInto['paypal']?.length ||
+		!settings['paypalTakesNewPayments']
 	)
 		await api.ok('POST', '/admin/payments/routing', {
 			...settings,
 			activeInrGateway: 'ccavenue',
+			// Its switch reads as off until PayPal has a bank, so it is turned on with the bank.
+			paypalTakesNewPayments: true,
 			paysInto: {
 				...settings.paysInto,
 				ccavenue: settings.paysInto['ccavenue']?.length ? settings.paysInto['ccavenue'] : into,
@@ -234,10 +238,13 @@ export class Shopper {
 	static async signIn(email: string): Promise<Shopper> {
 		const context = await request.newContext({ ignoreHTTPSErrors: true });
 		const base = COPIES[0] as string;
+		const askedAt = new Date();
 		const asked = await context.post(`${base}/auth/storefront/login/email-otp/request`, {
 			data: { email, purpose: 'login' },
 		});
 		expect(asked.status()).toBe(202);
+		// The code is made after the answer: typed before it is stored, it is refused as a wrong one.
+		await signInCodeStored(email, askedAt);
 		const signedIn = await context.post(`${base}/auth/storefront/login/email-otp/verify`, {
 			data: { email, code: '123456', rememberMe: false },
 		});
@@ -280,11 +287,15 @@ export class Shopper {
 		for (const line of cart.lines ?? []) await this.ok('DELETE', `/cart/current/lines/${line.id}`);
 	}
 
-	/** A bag of these lines, priced at checkout in `currency`, with these coupons: the order and its gateway handoff. */
+	/**
+	 * A bag of these lines, priced at checkout in `currency`, with these coupons: the order and its gateway handoff. As
+	 * the checkout page does, it asks for the quote first and Pay sends back what the quote showed (`seen`, the total
+	 * and what the wallet takes): the order is made only when the server comes to the same again.
+	 */
 	async buy(lines: unknown[], currency: 'INR' | 'USD', couponCodes: string[] = []): Promise<Placed> {
 		await this.emptyBag();
 		for (const line of lines) await this.ok('POST', '/cart/current/lines', line);
-		return this.ok<Placed>('POST', '/storefront/checkout/place', {
+		const asked = {
 			buyer: { kind: 'personal' },
 			delivery: kolkataDelivery('Race Shopper'),
 			billing: null,
@@ -292,7 +303,16 @@ export class Shopper {
 			couponCodes,
 			useWallet: false,
 			useGiftCards: false,
-			expected: null,
+		};
+		const quote = await this.ok<{ seen: string; totals: { total: number }; wallet: { takes: number } | null }>(
+			'POST',
+			'/storefront/checkout/quote',
+			asked,
+		);
+		return this.ok<Placed>('POST', '/storefront/checkout/place', {
+			...asked,
+			seen: quote.seen,
+			expected: { total: quote.totals.total, walletTakes: quote.wallet?.takes ?? 0 },
 			idempotencyKey: key('place'),
 		});
 	}

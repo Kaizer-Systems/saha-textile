@@ -235,6 +235,19 @@ describe('DigitalOcean writes', () => {
 		expect(() => firewallBody('fw', 1, ['bad'], [])).toThrow('address ranges could not be read');
 	});
 
+	it('lets every server out to its time servers: UDP 123, and TCP 4460 for their keys', () => {
+		const ranges = Array.from({ length: 5 }, (_, n) => `10.${n}.0.0/16`);
+		expect(firewallBody('fw', 1, ranges, []).outbound_rules).toEqual(
+			expect.arrayContaining(
+				['tcp', 'udp'].map((protocol) => ({
+					protocol,
+					ports: 'all',
+					destinations: { addresses: ['0.0.0.0/0', '::/0'] },
+				})),
+			),
+		);
+	});
+
 	it('reads firewalls, domains and records, and keeps or refuses a host that exists', async () => {
 		vendor([
 			[

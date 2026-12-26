@@ -3,7 +3,7 @@ title: Fleet
 description: The Fleet pages of the Release Console; Fleet Command, a server's page, a container's page, the Live map and the Server agents list; where their figures come from, how they stay live, and how a container is restarted on the Mac or on a server.
 status: implemented
 audience: [operator, backend, frontend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: release console fleet command honeycomb server page container live map server agents live silent reconnecting watch mode accepted warning restart container several servers stream heartbeat copies
 source_of_truth:
     - apps/release-console/src/app/screens/fleet-screen.ts
@@ -92,7 +92,7 @@ On the console's own server, a Cloudflare Access sign-in that has ended is not s
 
 The agents' figures arrive on a push stream. While a Fleet page (or the link dialog) is open on a server's environment, the page holds one stream for that environment, `GET /api/agents/stream?environment=`, shared by everything on the page that needs it.
 
-- It is read with the session header like every call: a fetch and a stream reader, because an `EventSource` cannot send the header.
+- It is read with the session header, and with how long the page has been idle, like every call: a fetch and a stream reader, because an `EventSource` cannot send the header.
 - Each `agents` event goes straight where the pages read the agents.
 - The stream closes while the browser tab is hidden and opens again, caught up, when it shows.
 - One that ends, fails, or sends nothing for a minute (the API sends a comment every 25 seconds) opens again after 1, 2, 4 … at most 30 seconds.
@@ -108,7 +108,7 @@ Run › Servers › **Fleet**. Its title row names the project, the environment 
 - **The honeycomb**: every container, coloured by CPU, memory, or Restarts (hot when Docker restarted it). A cell opens its container.
 - **The server card**: the machine with its RAM ring and CPU line. The card opens the server's page. It names its trouble ("worker near limit", "api-1 unhealthy", "worker stopped").
 - **CPU over the range**, with each release drawn as a violet flag. On this Mac a flag is a local pipeline that passed.
-- **Events**: alerts raised and ended, Docker's events (each container's last start), and on this Mac its local runs; on a server, its releases (from the agent's release folder) and nightly backups.
+- **Events**: alerts raised and ended, Docker's events (each container's last start), and on this Mac its local runs; on a server, its releases (from the agent's release folder), its nightly backups, and the parts that are not back after a restart, until they are.
 - **Heartbeat bars** light only the minutes the console was checking.
 
 A release's time comes from its release folder's own name (`YYYYMMDD-HHMMSS`, UTC), so a reboot does not move its event or its flag.
@@ -267,7 +267,7 @@ How it runs:
 - **Following.** The sheet follows one read at a time and stops for good when it closes. A read that fails is tried again, waiting longer each time; after five it says so, with a link to the run.
 - **Reaching the server.** The job reaches the server as a deploy does: its Access tunnel and deploy key, from `/servers/<name>`.
 - **On the server.** The deploy user accepts `restart <part>` only for a service of its live release. Running copies restart and stopped ones start, each ready before the next, so the API and the shop keep serving.
-- **Refusals.** The server refuses a restart while a deploy, a move or another restart is changing it, and while a release is being deployed there in waves.
+- **Refusals.** The server refuses a restart while a deploy, a move or another restart is changing it, while a release is being deployed there in waves, and while a restore has not finished.
 
 A restart's GitHub deployment record is never taken for a release. Every start and approval is in Governance › Audit as `server-restart-started`, `server-restart-approved` or `server-restart-rejected`, with the server, the container and the request id.
 

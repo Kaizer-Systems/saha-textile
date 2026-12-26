@@ -3,6 +3,8 @@
  * charges, the West Bengal labour welfare fund, the gratuity provision, salary structure templates, payslip lines,
  * statutory due dates, the files each portal takes, and an advance's recovery schedule. Money is paise.
  */
+import { dayMonthYear, dayOfMonth, monthPlus } from '../days/days';
+
 import { codeWages, structureTotal, type SalaryStructure } from './payroll-rules';
 
 export const SALARY_HEADS = ['basic', 'da', 'hra', 'conveyance', 'special', 'other'] as const;
@@ -233,14 +235,7 @@ export function payslipHeads(
 	return out;
 }
 
-const pad = (n: number) => String(n).padStart(2, '0');
-const nextMonthDay = (month: string, day: number) => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	const ny = m === 12 ? y + 1 : y;
-	const nm = m === 12 ? 1 : m + 1;
-	const last = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
-	return `${ny}-${pad(nm)}-${pad(Math.min(day, last))}`;
-};
+const nextMonthDay = (month: string, day: number) => dayOfMonth(monthPlus(month, 1), day);
 
 export type StatutoryKind = 'pf' | 'esi' | 'pt' | 'lwf' | 'tds';
 
@@ -317,7 +312,7 @@ export function esicFile(
 			r.paidDays,
 			whole(r.grossPaise),
 			r.leftOn ? 2 : 0,
-			r.leftOn ? `${r.leftOn.slice(8, 10)}/${r.leftOn.slice(5, 7)}/${r.leftOn.slice(0, 4)}` : '',
+			r.leftOn ? dayMonthYear(r.leftOn, '/') : '',
 		]),
 	);
 }
@@ -334,8 +329,50 @@ export interface AdvanceMonth {
 const addMonth = (month: string) => nextMonthDay(month, 1).slice(0, 7);
 
 /**
+ * What a month's pay is asked to recover of an advance, a loan or money paid over: the monthly amount, or everything
+ * still due in the month the person leaves, since no later pay recovers it. The payroll takes no more of it than the
+ * limit on deductions leaves; what is left stays due from them.
+ */
+export function advanceAskedOf(
+	month: string,
+	person: { leftOn: string | null; perMonthPaise: number; duePaise: number },
+): number {
+	const last = person.leftOn?.slice(0, 7) === month;
+	return last ? person.duePaise : Math.min(person.perMonthPaise, person.duePaise);
+}
+
+/** What a payroll may take of what a person owes, in paise: all that is due less the part to be repaid in cash. */
+export function advanceFromPay(person: { advanceDueINR: number; repayInCashINR?: number }): number {
+	return Math.max(0, Math.round((person.advanceDueINR - (person.repayInCashINR ?? 0)) * 100));
+}
+
+/**
+ * What other months' runs already ask of a person's advance and have not yet taken off it (posting takes it off): an
+ * approved run's recovery, whichever its month, and a draft's of an earlier month, which is approved first. A month's
+ * run is asked for what is due less this, so one amount is recovered by one run.
+ */
+export function advanceAskedElsewhere(
+	employeeId: string,
+	month: string,
+	runs: readonly {
+		month: string;
+		status: 'draft' | 'approved' | 'posted' | 'paid';
+		rows: readonly { employeeId: string; advancePaise: number }[];
+	}[],
+): number {
+	return runs
+		.filter((run) => run.month !== month)
+		.filter((run) => run.status === 'approved' || (run.status === 'draft' && run.month < month))
+		.flatMap((run) => run.rows)
+		.filter((row) => row.employeeId === employeeId)
+		.reduce((sum, row) => sum + row.advancePaise, 0);
+}
+
+/**
  * S9: an advance's schedule from the month it was first given: actual recoveries for months with a posted payroll,
- * then the monthly amount planned until nothing is left (at most five years ahead).
+ * then the monthly amount planned until nothing is left (at most five years ahead), or until the month the person
+ * leaves, which is asked for the whole of it. What was received back or written off comes off before the plan, and
+ * the part to be repaid in cash stays in what is left: no payroll takes it.
  */
 export function advanceSchedule(input: {
 	given: readonly { month: string; paise: number }[];
@@ -343,18 +380,32 @@ export function advanceSchedule(input: {
 	/** The last month whose payroll is posted; later months are planned. */
 	postedThrough: string | null;
 	perMonthPaise: number;
+	leftOn?: string | null;
+	/** Received back or written off so far, outside any payroll. */
+	settledPaise?: number;
+	/** The part of what is left to be repaid in cash. */
+	inCashPaise?: number;
 }): AdvanceMonth[] {
 	if (!input.given.length) return [];
+	const leftOn = input.leftOn ?? null;
+	/** Nothing is planned after the month they leave: they are not paid again. */
+	const planned = (month: string, duePaise: number) =>
+		leftOn && month > leftOn.slice(0, 7)
+			? 0
+			: Math.max(0, advanceAskedOf(month, { leftOn, perMonthPaise: input.perMonthPaise, duePaise }));
 	const out: AdvanceMonth[] = [];
 	let left = 0;
+	let settledPaise = input.settledPaise ?? 0;
 	let month = input.given.map((g) => g.month).sort()[0] as string;
 	for (let i = 0; i < 60; i++) {
 		const givenPaise = input.given.filter((g) => g.month === month).reduce((sum, g) => sum + g.paise, 0);
 		left += givenPaise;
 		const posted = input.postedThrough !== null && month <= input.postedThrough;
-		const recoveredPaise = posted
-			? (input.recovered[month] ?? 0)
-			: Math.max(0, Math.min(left, input.perMonthPaise));
+		if (!posted) {
+			left -= settledPaise;
+			settledPaise = 0;
+		}
+		const recoveredPaise = posted ? (input.recovered[month] ?? 0) : planned(month, left - (input.inCashPaise ?? 0));
 		left -= recoveredPaise;
 		const how = !recoveredPaise ? 'none' : posted ? 'payroll' : 'planned';
 		out.push({ month, givenPaise, recoveredPaise, leftPaise: left, how });

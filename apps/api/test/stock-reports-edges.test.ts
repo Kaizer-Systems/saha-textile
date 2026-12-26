@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { StockReportsService } from '../src/purchasing/stock-reports.service';
+import { SupplierDues } from '../src/purchasing/supplier-dues';
+import { dayChecks, dayRefusal } from './day-checks';
+import { NO_OPENINGS } from './no-openings';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 const withCost = { userId: 'adm_1', permissions: ['stock.cost'] } as never;
 const noCost = { userId: 'adm_2', permissions: [] } as never;
@@ -24,7 +30,9 @@ const fact = (over: Record<string, unknown>) => ({
 	...over,
 });
 
-function build(over: { stock?: object; entries?: object; orders?: object; support?: object } = {}) {
+function build(
+	over: { stock?: object; entries?: object; orders?: object; support?: object; selfInvoices?: object[] } = {},
+) {
 	const stock = {
 		list: vi.fn(async () => ({ items: [] })),
 		soldSince: vi.fn(async () => new Map()),
@@ -57,7 +65,14 @@ function build(over: { stock?: object; entries?: object; orders?: object; suppor
 			entries as never,
 			orders as never,
 			support as never,
-			{ list: async () => [] } as never,
+			new SupplierDues(
+				entries as never,
+				{ list: async () => [] },
+				{ openPayables: async () => over.selfInvoices ?? [] } as never,
+				{ balances: async () => new Map() } as never,
+				NO_OPENINGS,
+			),
+			dayChecks({ now: '2026-11-24T06:00:00.000Z' }),
 		),
 		stock,
 		entries,
@@ -119,7 +134,7 @@ describe('stock reports: reorder list (i07)', () => {
 });
 
 describe('stock reports: reorder to purchase orders', () => {
-	it('groups ticked lines by the chosen or last supplier, at the last price or nothing', async () => {
+	it('groups ticked lines by the chosen or last supplier, at the last price, or none for the person to type', async () => {
 		const { service, orders } = build({
 			entries: {
 				lastPurchases: async () => new Map([['v1', { supplierId: 'sup_1', unitPriceExGstINR: 6200 }]]),
@@ -138,8 +153,8 @@ describe('stock reports: reorder to purchase orders', () => {
 				{
 					supplierId: 'sup_1',
 					lines: [
-						expect.objectContaining({ variantId: 'v1', agreedPriceINR: 6200, gstRatePct: 5 }),
-						expect.objectContaining({ variantId: 'v2', agreedPriceINR: 0 }),
+						expect.objectContaining({ variantId: 'v1', agreedPriceINR: 6200, gstRatePct: null }),
+						expect.objectContaining({ variantId: 'v2', agreedPriceINR: null }),
 					],
 				},
 				{ supplierId: 'sup_2', lines: [expect.objectContaining({ variantId: 'v3', quantity: 4 })] },
@@ -164,6 +179,7 @@ describe('stock reports: ageing (i08)', () => {
 		unitCostINR: 100,
 		sourceType: 'purchase_invoice',
 		purchaseInvoiceId: 'pi_1',
+		entryLineId: 'pil_1',
 		...over,
 	});
 
@@ -190,7 +206,13 @@ describe('stock reports: ageing (i08)', () => {
 					}),
 					layer({ variantId: 'v1', receivedAt: '2026-01-01T00:00:00.000Z', quantityRemaining: 0 }),
 					// v2: opening stock, received "tomorrow" (a clock skew): age 0, no supplier to return it to.
-					layer({ variantId: 'v2', receivedAt: '2026-11-25T00:00:00.000Z', sourceType: 'opening_stock' }),
+					layer({
+						variantId: 'v2',
+						receivedAt: '2026-11-25T00:00:00.000Z',
+						sourceType: 'opening_stock',
+						purchaseInvoiceId: null,
+						entryLineId: null,
+					}),
 				],
 				lastSoldOn: async () => new Map([['v1', '2026-11-10']]),
 			},
@@ -277,9 +299,9 @@ describe('stock reports: value on a day (i09)', () => {
 
 	it('refuses a day after today', async () => {
 		const { service } = build();
-		await expect(service.valuation('2026-11-25', 'category')).rejects.toMatchObject({
-			response: { message: 'date_in_future' },
-		});
+		await expect(service.valuation('2026-11-25', 'category')).rejects.toMatchObject(
+			dayRefusal('report_day_in_future'),
+		);
 	});
 
 	it('groups by category, with "No category" for items without one, metres priced per metre', async () => {
@@ -328,7 +350,7 @@ describe('stock reports: purchase register (i10)', () => {
 	it('refuses reversed dates', async () => {
 		const { service } = build();
 		await expect(service.purchaseRegister('2026-11-02', '2026-11-01')).rejects.toMatchObject({
-			response: { message: 'dates_reversed' },
+			response: { message: 'report_dates_reversed' },
 		});
 	});
 
@@ -398,7 +420,7 @@ describe('stock reports: movements', () => {
 			source: 'sale',
 			actorId: 'adm_1',
 			from: '2026-10-31T18:30:00.000Z',
-			to: '2026-11-02T18:29:59.999Z',
+			to: '2026-11-02T18:30:00.000Z',
 			page: 1,
 			pageSize: 20,
 		});
@@ -435,6 +457,7 @@ describe('stock reports: unpaid bills', () => {
 			billNumber: 'BW/1',
 			billDate: '2026-11-01',
 			dueOn: null,
+			status: 'posted',
 			totals: { totalINR: 100 },
 			paidINR: 0,
 			creditedINR: 0,
@@ -448,10 +471,15 @@ describe('stock reports: unpaid bills', () => {
 					bill({ id: 'pe_3', paidINR: 100 }),
 				],
 			},
+			selfInvoices: [
+				// Rent under reverse charge, older than the 150 days: unpaid, but no credit of ours hangs on paying it.
+				{ id: 'si_1', status: 'issued', date: '2026-04-01', taxableINR: 60_000, paidINR: 10_000 },
+			],
 		});
 		const report = await service.unpaidBills();
 		expect(report.alertDays).toBe(150);
 		expect(report.rows.map((row) => [row.id, row.days, row.nearLimit, row.leftINR])).toEqual([
+			['si_1', 237, false, 50_000],
 			['pe_2', 207, true, 100],
 			['pe_1', 23, false, 100],
 		]);

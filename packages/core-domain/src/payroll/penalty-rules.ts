@@ -1,3 +1,5 @@
+import { addDays } from '../days/days';
+
 /**
  * Penalty leave (brief 26 PN1-PN4, PN-D1; approved 2026-11-27). Pure. A rule counts days that break the person's
  * shift (late in, early out, short hours, a day left incomplete, absent without leave); when enough of them come
@@ -99,8 +101,6 @@ export function ruleAppliesTo(
 }
 
 const weekdayOf = (day: string) => String(new Date(`${day}T00:00:00Z`).getUTCDay());
-const daysBefore = (day: string, n: number) =>
-	new Date(Date.parse(`${day}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
 
 /**
  * PN1: what a rule gives over the person's working days (oldest first; days off left out, so they never break a run),
@@ -122,7 +122,7 @@ export function penaltiesOf(
 	const inWindow = (window: PenaltyWindow, day: string): string[] => {
 		if (window.kind === 'in_a_row') return run;
 		if (window.kind === 'month') return since.filter((d) => d.slice(0, 7) === day.slice(0, 7));
-		if (window.kind === 'days') return since.filter((d) => d > daysBefore(day, window.n));
+		if (window.kind === 'days') return since.filter((d) => d > addDays(day, -window.n));
 		return since.filter((d) => d >= yearStart);
 	};
 	for (const d of days) {

@@ -2,6 +2,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { PAGE_EXPLAINS_ERRORS } from '@core/shipping/shipping.gateway';
 
 import type {
 	CreateInsightNoteRequest,
@@ -140,11 +141,11 @@ export class InsightsGateway {
 	}
 
 	saveSettings(input: SaveInsightSettingsRequest): Observable<InsightSettings> {
-		return this.http.put<InsightSettings>(this.api('settings'), input);
+		return this.http.put<InsightSettings>(this.api('settings'), input, PAGE_EXPLAINS_ERRORS);
 	}
 
 	rebuild(): Observable<InsightRebuildResponse> {
-		return this.http.post<InsightRebuildResponse>(this.api('rebuild'), {});
+		return this.http.post<InsightRebuildResponse>(this.api('rebuild'), {}, PAGE_EXPLAINS_ERRORS);
 	}
 
 	notes(params: InsightParams): Observable<InsightNotesResponse> {
@@ -152,11 +153,11 @@ export class InsightsGateway {
 	}
 
 	addNote(input: CreateInsightNoteRequest): Observable<InsightNote> {
-		return this.http.post<InsightNote>(this.api('notes'), input);
+		return this.http.post<InsightNote>(this.api('notes'), input, PAGE_EXPLAINS_ERRORS);
 	}
 
 	deleteNote(id: string): Observable<void> {
-		return this.http.delete<void>(this.api(`notes/${encodeURIComponent(id)}`));
+		return this.http.delete<void>(this.api(`notes/${encodeURIComponent(id)}`), PAGE_EXPLAINS_ERRORS);
 	}
 
 	charts(): Observable<InsightChartsResponse> {
@@ -165,12 +166,16 @@ export class InsightsGateway {
 
 	saveChart(id: string | null, input: SaveInsightChartRequest): Observable<InsightSavedChart> {
 		return id
-			? this.http.put<InsightSavedChart>(this.api(`charts/${encodeURIComponent(id)}`), input)
-			: this.http.post<InsightSavedChart>(this.api('charts'), input);
+			? this.http.put<InsightSavedChart>(
+					this.api(`charts/${encodeURIComponent(id)}`),
+					input,
+					PAGE_EXPLAINS_ERRORS,
+				)
+			: this.http.post<InsightSavedChart>(this.api('charts'), input, PAGE_EXPLAINS_ERRORS);
 	}
 
 	deleteChart(id: string): Observable<void> {
-		return this.http.delete<void>(this.api(`charts/${encodeURIComponent(id)}`));
+		return this.http.delete<void>(this.api(`charts/${encodeURIComponent(id)}`), PAGE_EXPLAINS_ERRORS);
 	}
 
 	boards(): Observable<InsightBoardsResponse> {
@@ -179,11 +184,11 @@ export class InsightsGateway {
 
 	saveBoard(id: string | null, input: SaveInsightBoardRequest): Observable<InsightBoard> {
 		return id
-			? this.http.put<InsightBoard>(this.api(`boards/${encodeURIComponent(id)}`), input)
-			: this.http.post<InsightBoard>(this.api('boards'), input);
+			? this.http.put<InsightBoard>(this.api(`boards/${encodeURIComponent(id)}`), input, PAGE_EXPLAINS_ERRORS)
+			: this.http.post<InsightBoard>(this.api('boards'), input, PAGE_EXPLAINS_ERRORS);
 	}
 
 	deleteBoard(id: string): Observable<void> {
-		return this.http.delete<void>(this.api(`boards/${encodeURIComponent(id)}`));
+		return this.http.delete<void>(this.api(`boards/${encodeURIComponent(id)}`), PAGE_EXPLAINS_ERRORS);
 	}
 }

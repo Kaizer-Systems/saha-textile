@@ -264,7 +264,7 @@
 			<tbody>
 				@for (entry of entries(); track entry.id) {
 				<tr>
-					<td>{{ day(entry.at.slice(0, 10)) }}</td>
+					<td>{{ entryDay(entry) }}</td>
 					<td>
 						{{ entryWords(entry) }} @if (entry.until) {
 						<span class="gc-chip ok">{{ 'gc_until' | transloco: { day: day(entry.until) } }}</span>

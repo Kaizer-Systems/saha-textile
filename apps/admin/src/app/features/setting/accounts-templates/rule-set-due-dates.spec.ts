@@ -1,13 +1,18 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -69,6 +74,8 @@ async function open(template: unknown = dueSet(), permissions = ['accounts_templ
 						rs_new_entry: 'New entry',
 						rs_due_rule: 'day {{day}}, {{months}} month(s) after, {{states}}',
 						rs_due_extension: 'day {{day}} for {{period}} only, {{states}}',
+						rs_due_rule_days: 'within {{days}} days from the period’s end',
+						rs_due_extension_days: 'within {{days}} days for {{period}} only',
 						rs_due_all_states: 'every State',
 						rs_due_scheme_monthly: 'monthly',
 						rs_due_scheme_qrmp: 'QRMP',
@@ -79,6 +86,7 @@ async function open(template: unknown = dueSet(), permissions = ['accounts_templ
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideRouter([]),
 			provideTanStackQuery(new QueryClient()),
 			{ provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ code: 'RS-DUE' })) } },
@@ -126,6 +134,14 @@ describe('a due-date rule in words', () => {
 			'day 31, 9 month(s) after, every State',
 			'day 25 for 2026-10 only, every State',
 		]);
+	});
+
+	it('words a day counted from the period’s last day, and an extension of one', async () => {
+		const { page } = await open();
+		expect(page.dueText(rule('form_141', due({ daysAfter: 30 })))).toBe('within 30 days from the period’s end');
+		expect(page.dueText(rule('form_141_x', due({ daysAfter: 45, period: '2026-12' })))).toBe(
+			'within 45 days for 2026-12 only',
+		);
 	});
 
 	it('keeps only two-digit State codes from what is typed', async () => {
@@ -177,17 +193,18 @@ describe('adding and changing a due-date rule', () => {
 
 	it('merges one changed field into the rule and keeps it selected', async () => {
 		const { page } = await open();
-		page.patchDue(DUE_RULES[1] as TaxRuleEntry, { day: 24, states: [] });
+		page.choose(1);
+		page.patchDue({ day: 24, states: [] });
 		expect(page.content()?.entries[1]?.due).toEqual(
 			due({ returnType: 'GSTR-3B', scheme: 'qrmp', day: 24, monthsAfter: 1, states: [] }),
 		);
-		expect(page.selected()).toBe('gstr3b_qrmp_22');
+		expect(page.selected()).toBe(1);
 		expect(page.dirty()).toBe(true);
 	});
 
 	it('edits each field of the selected rule in its form', async () => {
 		const { fixture, page } = await open();
-		page.selected.set('gstr3b_qrmp_22');
+		page.selected.set(1);
 		await drawn(fixture);
 		const current = () => page.entry()?.due as Due;
 		expect(field<HTMLSelectElement>(fixture, 'rs_due_return').value).toBe('GSTR-3B');
@@ -212,20 +229,40 @@ describe('adding and changing a due-date rule', () => {
 		expect(current().monthsAfter).toBe(3);
 		await type('rs_due_states', '19, 27, 33, WB');
 		expect(current().states).toEqual(['19', '27', '33']);
-		await type('rs_due_period', '2026-11');
+		pickDay(field(fixture, 'rs_due_period'), '2026-11');
+		await drawn(fixture);
 		expect(current().period).toBe('2026-11');
-		await type('rs_due_period', '');
+		(
+			fixture.nativeElement.querySelector('app-date-box:has(#rs_due_period) [title="date_clear"]') as HTMLElement
+		).click();
+		await drawn(fixture);
 		expect(current()).toEqual(
 			due({ returnType: 'GSTR-9', scheme: 'monthly', day: 20, monthsAfter: 3, states: ['19', '27', '33'] }),
 		);
 		// Pasted text with a word in it is cleaned to the codes kept, and the rule opens again with them.
 		expect(field<HTMLInputElement>(fixture, 'rs_due_states').value).toBe('19, 27, 33');
-		page.selected.set('gstr1_monthly');
+		page.selected.set(0);
 		await drawn(fixture);
 		expect(field<HTMLInputElement>(fixture, 'rs_due_states').value).toBe('');
-		page.selected.set('gstr3b_qrmp_22');
+		page.selected.set(1);
 		await drawn(fixture);
 		expect(field<HTMLInputElement>(fixture, 'rs_due_states').value).toBe('19, 27, 33');
+	});
+
+	it('counts days for a rule that counts them: the day box takes them, also while it is retyped, and months rest', async () => {
+		const { fixture, page } = await open(dueSet([rule('form_141', due({ daysAfter: 30 }))]));
+		page.selected.set(0);
+		await drawn(fixture);
+		const day = () => field<HTMLInputElement>(fixture, 'rs_due_day');
+		const label = () => fixture.nativeElement.querySelector('label[for="rs_due_day"]')?.textContent?.trim();
+		expect([day().value, day().max, label()]).toEqual(['30', '366', 'rs_due_days_after']);
+		expect(field<HTMLInputElement>(fixture, 'rs_due_months').disabled).toBe(true);
+		for (const typed of ['', '45']) {
+			enter(day(), typed);
+			await drawn(fixture);
+			expect(label()).toBe('rs_due_days_after');
+		}
+		expect(page.entry()?.due).toEqual(due({ daysAfter: 45 }));
 	});
 
 	it('names the rule column and leaves an empty set’s row across all six columns', async () => {
@@ -242,7 +279,7 @@ describe('adding and changing a due-date rule', () => {
 
 	it('shows the due-date form read-only to someone who may not edit templates', async () => {
 		const { fixture, page } = await open(dueSet(), []);
-		page.selected.set('gstr1_monthly');
+		page.selected.set(0);
 		await drawn(fixture);
 		const ids = ['rs_due_return', 'rs_due_scheme', 'rs_due_day', 'rs_due_months', 'rs_due_states', 'rs_due_period'];
 		expect(ids.map((id) => field<HTMLInputElement>(fixture, id).disabled)).toEqual(ids.map(() => true));

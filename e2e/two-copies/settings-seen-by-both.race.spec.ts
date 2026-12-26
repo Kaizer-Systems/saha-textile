@@ -144,8 +144,9 @@ test.describe('settings seen by both API copies', () => {
 				)
 				.toBe(true);
 			// The live sale goes to 20 % off through copy 1; copy 2 prices it so within the signal's time.
+			const { revision } = await one.ok<{ revision: number }>('GET', `/admin/events/${event.id}`);
 			const saved = Date.now();
-			await one.ok('POST', `/admin/events/${event.id}`, form(20));
+			await one.ok('POST', `/admin/events/${event.id}`, { ...form(20), revision });
 			await expect
 				.poll(async () => (await priceOn(two)) !== tenOff, { timeout: SIGNAL_MS, intervals: [250] })
 				.toBe(true);

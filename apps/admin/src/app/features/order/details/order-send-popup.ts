@@ -4,8 +4,9 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
+import { orderProblem } from '@core/orders/order-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
-import { apiProblem, rupees } from '@core/purchasing/purchasing-format';
+import { rupees } from '@core/purchasing/purchasing-format';
 
 import type { MessageOutboxStatus, Order, PaymentRequest, PaymentRequestMessagePreview } from '@saha-textile/contracts';
 
@@ -19,7 +20,7 @@ export interface SendOutcome {
 /**
  * Send as SMS / Send as email (brief pr01, pr02; owner message 18): our own MSG91 message about a
  * payment request, shown exactly before it goes and sent only because staff pressed the button. The
- * SMS goes only to Indian mobile numbers (DLT); either channel follows Settings › Communications.
+ * SMS goes to a mobile in any country (owner, 24 Dec 2026); either channel follows Settings › Communications.
  * The server builds the text and decides whether it can go; this popup shows its answer.
  */
 @Component({
@@ -145,7 +146,7 @@ export class OrderSendPopup {
 		try {
 			this.preview.set(await firstValueFrom(this.gateway.requestMessage(order.id, request.id, channel)));
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.error.set(orderProblem(error, this.transloco));
 		}
 	}
 
@@ -159,7 +160,7 @@ export class OrderSendPopup {
 			const out = await firstValueFrom(this.gateway.sendRequestMessage(order.id, request.id, this.channel()));
 			this.modal.close({ status: out.status } satisfies SendOutcome);
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.error.set(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

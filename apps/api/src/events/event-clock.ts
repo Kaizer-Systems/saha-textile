@@ -9,6 +9,7 @@ import {
 	type ShopEventRepository,
 	dueTransition,
 	nextBoundary,
+	saleRecordOf,
 } from '@saha-textile/core-domain';
 
 import { CatalogService } from '../catalog/catalog.service';
@@ -133,14 +134,18 @@ export class EventClock implements OnModuleInit {
 	}
 
 	async start(event: ShopEvent, now = new Date()): Promise<void> {
-		const won = await this.events.transition(event.id, 'scheduled', {
-			status: 'live',
-			startedAt: now.toISOString(),
-		});
+		// Only the event as this pass read it: one changed since (its start moved, say) is read again by the next pass.
+		const won = await this.events.transition(
+			event.id,
+			'scheduled',
+			{ status: 'live', startedAt: now.toISOString() },
+			event.revision,
+		);
 		if (!won) return;
 		if (won.type === 'launch') {
 			const report = await this.runLaunch(won);
-			await this.events.save({ ...won, launchReport: report });
+			// The report alone: the items took their time, and the event may have been cancelled meanwhile.
+			await this.events.noteLaunch(won.id, report);
 			await this.record('event.launch.start', won.id, {
 				live: report.liveProductIds.length,
 				failed: report.failed.length,
@@ -162,8 +167,8 @@ export class EventClock implements OnModuleInit {
 			failed: [] as { productId: string; gaps: { field: string; locale: string | null }[] }[],
 		};
 		report.liveCategoryIds = await this.catalog.liveCategories(event.launch.categoryIds);
-		for (const productId of [...event.launch.productIds, ...(await this.draftsInCategories(event))]) {
-			if (report.liveProductIds.includes(productId) || report.skippedProductIds.includes(productId)) continue;
+		// One product may be picked alone, sit in a category and have a tag: it is tried, and reported, once.
+		for (const productId of new Set([...event.launch.productIds, ...(await this.draftsInGroups(event))])) {
 			const product = await this.products.findById(productId, 'admin');
 			if (!product || product.status === 'discontinued') continue;
 			if (product.status === 'live') {
@@ -184,77 +189,53 @@ export class EventClock implements OnModuleInit {
 		return report;
 	}
 
-	private async draftsInCategories(event: ShopEvent): Promise<string[]> {
+	/** What the launch's categories hold and its tags are on, at this moment: one tagged later does not go live. */
+	private async draftsInGroups(event: ShopEvent): Promise<string[]> {
 		const held = new Set(event.launch.heldProductIds);
-		return (await this.catalog.inCategories(event.launch.categoryIds))
+		const inCategories = await this.catalog.inCategories(event.launch.categoryIds);
+		return [...inCategories, ...(await this.catalog.withTags(event.launch.tagIds))]
 			.filter((product) => !held.has(product.id))
 			.map((product) => product.id);
 	}
 
-	/** A running sale ends: prices go back by themselves; the record keeps what it sold. */
-	async end(
-		event: ShopEvent,
-		now = new Date(),
-		from: 'live' | 'scheduled' = 'live',
-		cancelled = false,
-	): Promise<void> {
+	/**
+	 * A running sale ends: prices go back by themselves; the record keeps what it sold. Only the sale as it was read: one
+	 * whose end was moved since runs on. A cancelled sale stops as it stands, started or not. False when it did not.
+	 */
+	async end(event: ShopEvent, now = new Date(), cancelled = false): Promise<boolean> {
 		const productIds = this.book.productsIn(event.id);
-		const record = cancelled ? null : await this.saleRecord(event, now);
-		const won = await this.events.transition(
-			event.id,
-			from,
-			cancelled
-				? { status: 'cancelled', cancelledAt: now.toISOString() }
-				: {
+		const won = cancelled
+			? await this.events.transition(event.id, ['scheduled', 'live'], {
+					status: 'cancelled',
+					cancelledAt: now.toISOString(),
+				})
+			: await this.events.transition(
+					event.id,
+					'live',
+					{
 						status: 'ended',
 						endedAt: now.toISOString(),
-						saleRecord: record,
+						saleRecord: await this.saleRecord(event),
 						// The record keeps every SKU's prices; the working rules are not needed again.
-						sale: { categories: [], products: [], includeSets: false },
+						sale: { categories: [], tags: [], products: [], includeSets: false },
 					},
-		);
-		if (!won) return;
+					event.revision,
+				);
+		if (!won) return false;
 		// The ended or cancelled sale leaves every copy's book.
 		await this.book.changed();
 		await this.reindex(productIds);
 		await this.record(cancelled ? 'event.sale.cancel' : 'event.sale.end', won.id, { products: productIds.length });
+		return true;
 	}
 
-	/** Each SKU's normal and sale price, and what the sale's window sold, from paid orders. */
-	private async saleRecord(event: ShopEvent, now: Date): Promise<SaleRecord> {
-		const prices = await this.catalog.salePrices(event);
-		const sold =
-			this.orders && event.startsAt
-				? await this.orders.listPaidLinesBetween(
-						event.startsAt,
-						now.toISOString(),
-						prices.map((row) => row.productId),
-					)
-				: [];
-		const rows = prices
-			.filter((row) => row.saleINR !== null)
-			.map((row) => {
-				const lines = sold.filter((line) => line.sku === row.sku && line.productId === row.productId);
-				const unitsSold = lines.reduce((sum, line) => sum + line.quantity, 0);
-				const revenueINR = lines.reduce((sum, line) => sum + line.unitPriceINR * line.quantity, 0);
-				return {
-					productId: row.productId,
-					productTitle: row.productTitle,
-					sku: row.sku,
-					normalINR: row.normalINR,
-					saleINR: row.saleINR as number,
-					unitsSold,
-					revenueINR: Math.round(revenueINR),
-					discountINR: Math.max(0, Math.round(row.normalINR * unitsSold - revenueINR)),
-				};
-			});
-		return {
-			rows,
-			orders: new Set(sold.map((line) => line.orderId)).size,
-			unitsSold: rows.reduce((sum, row) => sum + row.unitsSold, 0),
-			revenueINR: rows.reduce((sum, row) => sum + row.revenueINR, 0),
-			discountINR: rows.reduce((sum, row) => sum + row.discountINR, 0),
-		};
+	/** Each SKU's normal and sale price, and what was sold in the sale, from the paid order lines that name it. */
+	private async saleRecord(event: ShopEvent): Promise<SaleRecord> {
+		const prices = (await this.catalog.salePrices(event)).flatMap(
+			({ productId, productTitle, sku, normalINR, saleINR }) =>
+				saleINR === null ? [] : [{ productId, productTitle, sku, normalINR, saleINR }],
+		);
+		return saleRecordOf(prices, (await this.orders?.listPaidLinesInSale(event.id)) ?? []);
 	}
 
 	/** Search, price filters and sorting read the new prices. */

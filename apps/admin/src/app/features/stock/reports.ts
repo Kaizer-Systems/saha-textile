@@ -4,10 +4,11 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { istDay } from '@saha-textile/core-domain/purchasing';
+import { monthEnd, todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { everyRow } from '@core/lists/every-row';
 import {
 	RupeesPipe,
 	ShortDatePipe,
@@ -16,11 +17,19 @@ import {
 	downloadCsv,
 	shortDate,
 } from '@core/purchasing/purchasing-format';
-import { STOCK_KEYS, StockGateway, type ValuationResponse } from '@core/purchasing/stock.gateway';
+import {
+	STOCK_KEYS,
+	StockGateway,
+	type AgeingResponse,
+	type UnpaidBillsResponse,
+	type ValuationResponse,
+} from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { PluralPipe } from '@shared/pipes/language.pipes';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { ExportMenu, captured, type CsvWriter, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { Pagination } from '@shared/ui/pagination/pagination';
 
@@ -39,10 +48,7 @@ export function reportTabFrom(fromRoute: unknown, fromQuery: string | null): Rep
 
 /** The first and last day of a month as `YYYY-MM-DD`, from `YYYY-MM`. */
 export function monthRange(month: string): { from: string; to: string } {
-	// Never-run fallback removed: split() always gives a first part, so the year is always there.
-	const [year, mon] = month.split('-').map(Number) as [number, number | undefined];
-	const last = new Date(Date.UTC(year, mon ?? 1, 0)).getUTCDate();
-	return { from: `${month}-01`, to: `${month}-${String(last).padStart(2, '0')}` };
+	return { from: `${month}-01`, to: monthEnd(month) };
 }
 
 /** Enough of a stock row for the adjust popup, from an ageing row (i08 Write off). */
@@ -63,7 +69,11 @@ export const rowFromAgeing = (row: AgeingRow): StockListRow => ({
 	status: 'in_stock',
 	valueAtCostINR: row.valueAtCostINR,
 	lastReceivedOn: null,
+	lastReceivedDays: null,
 	oldestPieceDays: row.oldestPieceDays,
+	beingChecked: 0,
+	soldToShip: 0,
+	heldBy: [],
 });
 
 /**
@@ -75,6 +85,8 @@ export const rowFromAgeing = (row: AgeingRow): StockListRow => ({
 	selector: 'app-reports',
 	templateUrl: './reports.html',
 	imports: [
+		WholeNumbersPipe,
+		DateBox,
 		FormsModule,
 		HasPermissionDirective,
 		PageWrapper,
@@ -103,7 +115,9 @@ export class Reports {
 		reportTabFrom(this.route.snapshot.data['tab'], this.route.snapshot.queryParamMap.get('tab')),
 	);
 	readonly canSeeCost = computed(() => this.auth.permissions().includes('stock.cost'));
-	readonly today = istDay(new Date());
+	get today(): string {
+		return todayInIndia();
+	}
 
 	/* ageing (i08) */
 	readonly band = signal<number | null>(null);
@@ -170,6 +184,16 @@ export class Reports {
 	}));
 
 	/* unpaid bills */
+	/** The page of a paper a supplier is owed on; a bill from before the books started is on its supplier's page. */
+	paperLink(row: UnpaidBillsResponse['rows'][number]): string[] {
+		if (row.kind === 'openingBill') return ['/suppliers', row.supplierId];
+		const pages = {
+			purchaseEntry: '/purchase-entries',
+			expenseBill: '/expense-bills',
+			selfInvoice: '/accounts/self-invoices',
+		};
+		return [pages[row.kind ?? 'purchaseEntry'], row.id];
+	}
 	readonly unpaid = injectQuery(() => ({
 		queryKey: [...STOCK_KEYS.reports, 'unpaid'],
 		queryFn: () => firstValueFrom(this.gateway.unpaidBills()),
@@ -221,11 +245,23 @@ export class Reports {
 	}
 
 	/** EX1: for the Export menu, written by the same code as the CSV. */
-	exportAgeingSource(): () => ExportSource | null {
-		return () => captured(this.t('report_stock_ageing'), 'other', (save) => this.exportAgeing(save));
+	exportAgeingSource(): () => Promise<ExportSource | null> {
+		return async () => {
+			const rows = await this.everyAgeingRow();
+			return captured(this.t('report_stock_ageing'), 'other', (save) => this.exportAgeing(rows, save));
+		};
 	}
 
-	exportAgeing(save: CsvWriter = downloadCsv): void {
+	/** Every item of the band picked, not only the page in view. */
+	private everyAgeingRow(): Promise<AgeingResponse['rows']> {
+		const band = this.band();
+		return everyRow(
+			(page) => firstValueFrom(this.gateway.ageing({ ...(band !== null ? { band } : {}), page, pageSize: 100 })),
+			(row) => row.variantId,
+		);
+	}
+
+	exportAgeing(rows: AgeingResponse['rows'], save: CsvWriter = downloadCsv): void {
 		save(
 			'stock-ageing.csv',
 			[
@@ -236,7 +272,7 @@ export class Reports {
 				this.t('last_sold'),
 				...(this.canSeeCost() ? [this.t('value_at_cost')] : []),
 			],
-			(this.ageing.data()?.rows ?? []).map((row) => [
+			rows.map((row) => [
 				row.sku,
 				[row.title, row.optionsLabel].filter(Boolean).join(' · '),
 				row.soldBy === 'metre' ? row.onHand / 10 : row.onHand,

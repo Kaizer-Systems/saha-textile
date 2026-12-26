@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 
@@ -29,7 +28,6 @@ interface PageRow {
 	templateUrl: './page.html',
 	styleUrls: ['./page.scss'],
 	imports: [PageWrapper, Table, TranslocoModule],
-	providers: [DatePipe],
 })
 export class Page {
 	private readonly router = inject(Router);
@@ -48,10 +46,10 @@ export class Page {
 			}));
 		return {
 			columns: [
-				{ title: 'No.', dataField: 'no', type: 'no' },
-				{ title: 'title', dataField: 'title' },
-				{ title: 'page_address', dataField: 'address' },
-				{ title: 'updated_at', dataField: 'updated_at', type: 'date' },
+				{ title: 'No.', dataField: 'no', holds: 'count', type: 'no' },
+				{ title: 'title', dataField: 'title', holds: 'name' },
+				{ title: 'page_address', dataField: 'address', holds: 'text' },
+				{ title: 'updated_at', dataField: 'updated_at', holds: 'date', type: 'date' },
 			],
 			rowActions: [{ label: 'edit', actionToPerform: 'edit', icon: 'ri-pencil-line', permission: 'page.edit' }],
 			data: rows,

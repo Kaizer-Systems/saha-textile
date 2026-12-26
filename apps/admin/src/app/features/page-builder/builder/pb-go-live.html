@@ -316,6 +316,27 @@
 			></i>
 			<span>{{ 'pb_links_ok' | transloco }}</span>
 		</li>
+		} @if (dayProblems().length) {
+		<li
+			class="alert alert-danger mb-0"
+			data-check="days"
+		>
+			<strong>{{ 'pb_days_todo' | plural: dayProblems().length }}</strong>
+			<ul class="list-unstyled mt-1 mb-0">
+				@for (problem of dayProblems(); track $index) {
+				<li>
+					{{ where(problem) }} → {{ dayLine(problem) }}
+					<button
+						type="button"
+						class="btn btn-link p-0 align-baseline"
+						(click)="goTo(problem)"
+					>
+						{{ 'pb_go_to_it' | transloco }}
+					</button>
+				</li>
+				}
+			</ul>
+		</li>
 		} @for (problem of budgetProblems(); track $index) {
 		<li class="alert alert-danger mb-0">
 			{{ 'pb_budget_over' | transloco: { measure: ('pb_budget_' + problem.measure | transloco), value:
@@ -377,14 +398,14 @@
 			>
 				{{ 'pb_when_at' | transloco }}
 			</label>
-			<input
-				class="form-control w-auto"
-				type="datetime-local"
-				id="pb_from"
-				[attr.aria-label]="'pb_when_at' | transloco"
+			<app-date-box
+				field="pageSwitch.from"
+				boxId="pb_from"
+				[label]="'pb_goes_live' | transloco"
+				[end]="ends() === 'at' ? untilLocal() : ''"
 				[value]="fromLocal()"
-				(focus)="when.set('at')"
-				(change)="fromLocal.set($any($event.target).value); when.set('at')"
+				(valueChange)="pickFrom($event)"
+				#from
 			/>
 			<span class="help-text">{{ 'pb_india_time_short' | transloco }}</span>
 		</div>
@@ -423,15 +444,15 @@
 			>
 				{{ 'pb_when_at' | transloco }}
 			</label>
-			<input
-				class="form-control w-auto"
-				type="datetime-local"
-				id="pb_until"
-				[attr.aria-label]="'pb_ends' | transloco"
+			<app-date-box
+				field="pageSwitch.until"
+				boxId="pb_until"
+				[label]="'pb_ends' | transloco"
+				[start]="when() === 'at' ? fromLocal() : ''"
 				[disabled]="!v.handBackTo.length"
 				[value]="untilLocal()"
-				(focus)="ends.set('at')"
-				(change)="untilLocal.set($any($event.target).value); ends.set('at')"
+				(valueChange)="pickUntil($event)"
+				#until
 			/>
 			<label
 				class="help-text"

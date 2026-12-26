@@ -28,6 +28,35 @@
 			"autoPort": false
 		},
 		{
+			"name": "api-clean",
+			"runtimeExecutable": "pnpm",
+			"runtimeArgs": [
+				"-C",
+				".claude/worktrees/local-api/apps/api",
+				"exec",
+				"node",
+				"--enable-source-maps",
+				"dist/main.js"
+			],
+			"port": 4000,
+			"autoPort": false,
+			"url": "https://localhost:4000"
+		},
+		{
+			"name": "worker-clean",
+			"runtimeExecutable": "pnpm",
+			"runtimeArgs": [
+				"-C",
+				".claude/worktrees/local-api/apps/api",
+				"exec",
+				"node",
+				"--enable-source-maps",
+				"dist/worker.js"
+			],
+			"port": 4001,
+			"autoPort": false
+		},
+		{
 			"name": "admin",
 			"runtimeExecutable": "pnpm",
 			"runtimeArgs": [
@@ -139,10 +168,10 @@
 			"port": 3211
 		},
 		{
-			"name": "portal-answers",
+			"name": "portal-service",
 			"runtimeExecutable": "node",
 			"runtimeArgs": [
-				"apps/portal-answers/mac.mjs"
+				"apps/portal-service/mac.mjs"
 			],
 			"port": 8090,
 			"env": {
@@ -167,7 +196,7 @@
 			"port": 3215,
 			"url": "http://localhost:3215",
 			"env": {
-				"PORTAL_ANSWERS_BASE": "http://127.0.0.1:8090/live"
+				"DOCUSAURUS_GENERATED_FILES_DIR_NAME": ".docusaurus/caq", "PORTAL_ANSWERS_BASE": "http://127.0.0.1:8090/live"
 			}
 		}
 	]

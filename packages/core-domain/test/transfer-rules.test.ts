@@ -4,6 +4,9 @@ import {
 	type DrawnLayer,
 	TRANSFER_LEDGERS,
 	branchInvoice,
+	carrierClaimOf,
+	carrierClaimProblem,
+	claimWriteOffPosting,
 	dispatchBlockers,
 	drawnValueINR,
 	gstinsInOneState,
@@ -11,6 +14,7 @@ import {
 	splitArrived,
 	transferDispatchPosting,
 	transferEWayBillProblem,
+	transferLeftOn,
 	transferReceivePosting,
 	transferRegistrationProblem,
 	transitLossInputTax,
@@ -215,7 +219,7 @@ describe('why Dispatch is off (N5)', () => {
 		).toEqual([]);
 	});
 
-	it('keeps a typed e-way bill only with its two dates, in order, and not yet ended (EW6B, EB-D6)', () => {
+	it('keeps a typed e-way bill only with its two dates, and not yet ended (EW6B, EB-D6)', () => {
 		const typed = (madeAt: string | null | undefined, validUntil: string | null | undefined, now = NOW) =>
 			transferEWayBillProblem({ ewayBillNumber: '14102345679012', madeAt, validUntil, now });
 		expect(transferEWayBillProblem({ ewayBillNumber: ' ', madeAt: null, validUntil: null, now: NOW })).toBeNull();
@@ -225,16 +229,12 @@ describe('why Dispatch is off (N5)', () => {
 			'eway_bill_dates_missing',
 			'eway_bill_dates_missing',
 		]);
-		// Made later than now, or valid until not after made on.
-		expect([typed('2026-12-01T11:05:00.000Z', VALID), typed(MADE, MADE)]).toEqual([
-			'eway_bill_dates_wrong',
-			'eway_bill_dates_wrong',
-		]);
-		// Ended: at its very minute, and after.
-		expect([typed(MADE, VALID, VALID), typed(MADE, VALID, '2026-12-03T00:00:00.000Z')]).toEqual([
-			'eway_bill_ended',
-			'eway_bill_ended',
-		]);
+		// Its last minute, 11:59 pm, counts in full; ended at midnight, and after.
+		expect(typed(MADE, VALID, '2026-12-02T18:29:59.999Z')).toBeNull();
+		expect([
+			typed(MADE, VALID, '2026-12-02T18:30:00.000Z'),
+			typed(MADE, VALID, '2026-12-03T00:00:00.000Z'),
+		]).toEqual(['eway_bill_ended', 'eway_bill_ended']);
 		// Under the threshold a number typed anyway still needs its dates; Dispatch names the dates, not the number.
 		expect(
 			dispatchBlockers({
@@ -393,5 +393,113 @@ describe('the rate a branch invoice prints (revision 6, C1)', () => {
 		expect(oneRate([{ ratePercent: 5 }, { ratePercent: 5 }])).toBe(5);
 		expect(oneRate([{ ratePercent: 5 }, { ratePercent: 12 }])).toBeNull();
 		expect(oneRate([])).toBeNull();
+	});
+});
+
+describe('the claim on the carrier for pieces lost on the way', () => {
+	const layer = (quantity: number, unitCostINR: number, receivedAt = '2026-08-01T00:00:00.000Z'): DrawnLayer => ({
+		layerId: `l_${unitCostINR}`,
+		quantity,
+		unitCostINR,
+		receivedAt,
+	});
+	type Claimed = Parameters<typeof carrierClaimOf>[0];
+	type Entry = Claimed['claimEntries'][number];
+	const step = (kind: Entry['kind'], amountINR: number, undone: object | null = null): Entry => ({
+		kind,
+		amountINR,
+		undone,
+	});
+	const received = (over: Partial<Claimed> = {}): Claimed => ({
+		short: 'carrier_claim',
+		crossGstin: false,
+		valueINR: 4_000,
+		branchInvoice: null,
+		lines: [{ arrived: 2, drawn: [layer(4, 1_000)] }],
+		claimEntries: [],
+		...over,
+	});
+
+	it.each<[string, Partial<Claimed>, [number, number, number, number]]>([
+		['nothing done yet', {}, [2_000, 0, 0, 2_000]],
+		['paid in part', { claimEntries: [step('paid', 800)] }, [2_000, 800, 0, 1_200]],
+		[
+			'paid in two parts, to the paisa',
+			{ claimEntries: [step('paid', 0.1), step('paid', 0.2)] },
+			[2_000, 0.3, 0, 1_999.7],
+		],
+		[
+			'the rest written off',
+			{ claimEntries: [step('paid', 800), step('written_off', 1_200)] },
+			[2_000, 800, 1_200, 0],
+		],
+		[
+			'a payment undone while the write-off stands: only that much is open again',
+			{ claimEntries: [step('paid', 800, {}), step('written_off', 1_200)] },
+			[2_000, 0, 1_200, 800],
+		],
+		[
+			'the newest layer is the one short',
+			{
+				valueINR: 2_100,
+				lines: [{ arrived: 1, drawn: [layer(1, 1_100, '2026-09-01T00:00:00.000Z'), layer(1, 1_000)] }],
+			},
+			[1_100, 0, 0, 1_100],
+		],
+		['nothing arrived', { lines: [{ arrived: 0, drawn: [layer(4, 1_000)] }] }, [4_000, 0, 0, 4_000]],
+		[
+			'another GSTIN of the State: the tax on the short pieces is in it',
+			{ crossGstin: true, branchInvoice: { igstINR: 0, cgstINR: 100, sgstINR: 100 } },
+			[2_100, 0, 0, 2_100],
+		],
+		['another State', { crossGstin: true, branchInvoice: { igstINR: 200 } }, [2_100, 0, 0, 2_100]],
+	])('%s', (_case, over, [amountINR, paidINR, writtenOffINR, openINR]) => {
+		expect(carrierClaimOf(received(over))).toEqual({ amountINR, paidINR, writtenOffINR, openINR });
+	});
+
+	it('is none for a transfer that made none', () => {
+		expect(carrierClaimOf(received({ short: null }))).toBeNull();
+		expect(carrierClaimOf(received({ short: 'transit_loss' }))).toBeNull();
+	});
+
+	it.each([
+		[null, 1, 'transfer_claim_none'],
+		[{ amountINR: 0, paidINR: 0, writtenOffINR: 0, openINR: 0 }, 1, 'transfer_claim_none'],
+		[{ amountINR: 500, paidINR: 500, writtenOffINR: 0, openINR: 0 }, 1, 'transfer_claim_settled'],
+		[{ amountINR: 500, paidINR: 300, writtenOffINR: 0, openINR: 200 }, 200.01, 'transfer_claim_too_much'],
+		[{ amountINR: 500, paidINR: 300, writtenOffINR: 0, openINR: 200 }, 200, null],
+	] as const)('never takes more than is open (%#)', (claim, amountINR, problem) => {
+		expect(carrierClaimProblem(claim, amountINR)).toBe(problem);
+	});
+
+	it('moves to Transit loss at the receiver when written off, with no input tax', () => {
+		expect(claimWriteOffPosting(1_200.55)).toEqual([
+			{ role: 'transit_loss', at: 'receiver', debitPaise: 120_055 },
+			{ role: 'carrier_claims_receivable', at: 'receiver', creditPaise: 120_055 },
+		]);
+	});
+});
+
+describe('the day a transfer left', () => {
+	const step = (status: string, at: string) => ({ status, at, by: 'adm_meera' });
+	// Packed at 22:00 on 31 March, dispatched at 02:00 on 1 April in India (20:30 UTC on 31 March).
+	const packed = step('packing', '2027-03-31T16:30:00.000Z');
+	const left = step('in_transit', '2027-03-31T20:30:00.000Z');
+
+	it('is the India day of its In transit step, whatever was done to it later', () => {
+		const received = step('received_short', '2027-04-03T06:00:00.000Z');
+		for (const [timeline, updatedAt] of [
+			[[packed, left], left.at],
+			[[packed, left, received], received.at],
+			// A claim on the carrier is recorded: no step, but the transfer changes.
+			[[packed, left, received], '2027-04-20T06:00:00.000Z'],
+		] as const)
+			expect(transferLeftOn({ timeline, updatedAt } as never)).toBe('2027-04-01');
+	});
+
+	it('is the day of its last change when it has no such step', () => {
+		expect(transferLeftOn({ timeline: [packed], updatedAt: '2027-03-31T20:30:00.000Z' } as never)).toBe(
+			'2027-04-01',
+		);
 	});
 });

@@ -156,6 +156,19 @@ export function wayPlan(paymentId: string, own: OwnWay, choice: Pick<RefundRowCh
 	return { paymentId, how: how === 'bank_transfer' || how === 'cash' || how === 'wallet' ? how : 'own' };
 }
 
+/** An instruction already sent, as the row's choice: a refund that did not finish opens as it was asked for. */
+export function choiceFromWay(own: OwnWay, way: RefundWay): RefundRowChoice {
+	return {
+		...ownChoice(own),
+		open: way.how !== own,
+		how: way.how,
+		ledgerId: 'ledgerId' in way ? way.ledgerId : '',
+		reference: 'reference' in way ? way.reference : '',
+		askedHow: way.how === 'wallet' ? (way.buyerAsked?.how ?? '') : '',
+		askedWords: way.how === 'wallet' ? (way.buyerAsked?.words ?? '') : '',
+	};
+}
+
 /** A plan picked at Start a return, as the row's choice at Refund now (the wallet's request comes with it). */
 export function choiceFromPlan(
 	own: OwnWay,

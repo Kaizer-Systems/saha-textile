@@ -3,7 +3,7 @@ title: Count and move stock
 description: Count what is on the shelves and post the differences, write off or add pieces with a reason, hold and release pieces, and move stock between locations with a request, a dispatch and a receipt.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: stock count blind count count sheet differences recount post count correction adjust stock write off add to stock held stock release approve write-offs approvals transfer request stock send stock dispatch seal number receive what arrived short damaged transfer back stock by location
 source_of_truth:
     - apps/admin/src/app/features/stock
@@ -16,7 +16,7 @@ source_of_truth:
 
 # Count and move stock
 
-The software keeps three figures for every item at every location: **On hand** (what is physically there), **Held** (there, and not for sale) and **Free to sell** (on hand less held pieces and pieces kept for orders). This guide covers the three ways staff change those figures outside buying and selling: a stock count, an adjustment, and a transfer between locations.
+The software keeps three figures for every item at every location: **On hand** (what is ours there), **Held** (there, and not for sale) and **Free to sell** (on hand less held pieces and pieces kept for orders). Stock › All stock also shows **Sold, to ship**: pieces already sold on a tax invoice that wait for their parcel. On hand does not include them. This guide covers the three ways staff change those figures outside buying and selling: a stock count, an adjustment, and a transfer between locations.
 
 Nothing here is ever edited or deleted afterwards. A mistake is put right by a new movement that says why.
 
@@ -51,7 +51,7 @@ A count compares what is on the shelf with what the software expects, and correc
 1. Open **Stock › Stock counts** and press **Start a stock count**.
 2. Under **What to count**, choose **Whole shop**, **Some categories**, **A list of SKUs** or **Items with differences last time**, and pick the categories or items when asked.
 3. Type a **Name** for the count.
-4. Under **Where**, choose the location. The expected figures are that location's stock, and the differences correct that location. **Every location** counts the whole stock as one.
+4. Under **Where**, choose the location. The expected figures are that location's stock, and the differences correct that location. **Every location** counts the whole stock as one, and only a person who works at every open location can act on it.
 5. Leave **Blind count** on. Counters then do not see what the software expects, so they count what is really there.
 6. Choose the **Counters**.
 7. Press **Start count**.
@@ -62,7 +62,7 @@ The shop keeps selling during a count. The count remembers the stock at its star
 
 1. Open the count from **Stock › Stock counts**. The line on top shows progress, "34 of 120 counted".
 2. Print the count sheet with the printer icon if you count on paper first.
-3. For each item, press **Scan a label**, or find it by SKU or name, and type **How many on the shelf?** Fabric is typed in metres. Add a note where something needs explaining.
+3. For each item, press **Scan a label**, or find it by SKU or name, and type **How many on the shelf?** Fabric is typed in metres. Add a note where something needs explaining. An item may carry two lines under its SKU: "1 being checked for an order: count them too" (the piece is off its shelf at the checking table, and still ours) and "2 sold and waiting to ship: leave them out" (the pieces are packed for a buyer and belong to the buyer).
 4. Press **Save … counts** as you go. Items you have not reached are listed under **Not counted yet**.
 5. When every item is counted, press **Done counting**. The count moves to **To review**.
 
@@ -76,6 +76,12 @@ The shop keeps selling during a count. The count remembers the stock at its star
 
 Each difference posts as a count correction with the counter's note, and the count's status becomes **Posted**.
 
+A line may say that pieces left or came into stock after it was counted. They are not part of the difference: they tell you why the shelf holds another figure at that moment.
+
+### Reverse a posted count
+
+A count posted by mistake can be reversed by a super admin (the Administrator role). Open the count, press **Reverse** and give the reason. Every piece the count took out goes back at its own cost, every piece it added comes out, and its entries in the books are reversed. The count stays in the list, marked **Reversed**, and the reversal has a row of its own in **Stock › Approvals**. If pieces the count added have been sold or kept for orders since, it cannot be reversed: take a new count.
+
 ## Write off, add or hold pieces
 
 Use an adjustment for a single item: a saree found torn, a piece used as a sample, a piece that turned up after being written off.
@@ -88,7 +94,7 @@ Use an adjustment for a single item: a saree found torn, a piece used as a sampl
     | --------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
     | **Take out of stock** | A piece that is gone or cannot be sold       | **How many**, the **Reason** (**Damaged**, **Lost or missing**, **Count correction**, **Short supplied**, **Used as a sample** or **Other (note needed)**), **What happens to it**, a **Note** and photos. |
     | **Add to stock**      | A piece that is there and not in the figures | **How many**, the **Reason** (**Count correction**, **Moving-over correction** or **Other (note needed)**) and a note.                                                                                     |
-    | **Move to held**      | A piece that stays, and must not be sold     | **How many** and **Why held**: **Waiting for supplier**, **Photoshoot**, **Store display** or **Quality check**.                                                                                           |
+    | **Move to held**      | A piece that stays, and must not be sold     | **How many** and **Why held**: **Waiting for supplier**, **Photoshoot**, **Store display**, **Quality check**, **At an exhibition** or **With a tailor**.                                                  |
     | **Release from held** | A held piece that can be sold again          | Which held pieces.                                                                                                                                                                                         |
 
 4. For a piece taken out, **What happens to it** is **Written off: input tax credit reversed** or **Kept, held as damaged**. A written-off piece leaves the stock value, and the input tax credit claimed on it is reversed by a journal voucher. A piece kept as damaged stays on hand and moves to held.
@@ -100,14 +106,14 @@ Holding and releasing need no approval.
 
 ### Approve requests
 
-Open **Stock › Approvals**. Each request shows when it was asked and by whom, the item, the change, the reason, the value at cost, and the note and photos. Press **Approve**, or **Reject** with a reason. A count waiting for approval shows **Review**, which opens the count. Your own request says "Your own request: someone else approves it."
+Open **Stock › Approvals**. Each request shows when it was asked and by whom, the item, the change, the reason, the value at cost, and the note and photos. Press **Approve**, or **Reject** with a reason. A count waiting for approval shows **Review**, which opens the count. Your own request says "Your own request: someone else approves it." If the pieces have left the place since the request was made, Approve is refused and says how many are there now; reject the request, or approve it once the pieces are back.
 
 ### Work through held stock
 
 **Stock › Held stock** lists every held piece with why and since when, and marks those held longer than the reminder set in Settings. On each row:
 
 - **Release** puts the piece back on sale;
-- **Return to supplier** starts a purchase return for it;
+- **Return to supplier** starts a purchase return for it, sent from the location where it is held;
 - **Write off** opens the adjustment pop-up for it.
 
 Held pieces stay in on-hand stock and in the stock value, but the shop cannot sell them.
@@ -120,7 +126,7 @@ A transfer moves pieces from one location to another at their cost. It runs thro
 
 1. Open **Stock › Stock by location**. The table shows each item's stock at every location, with your location first and marked "(you)", what is in transit, and the total.
 2. Press **Request stock** on the item's row, or in the header.
-3. Check **For** (your location), choose the location it comes **From** (each shows what it has free to sell), the **Item**, **How many**, and **Needed by**, which is from today up to 30 days ahead. Add a **Note to the sender**.
+3. Check **For** (your location), choose the location it comes **From** (each shows what it has free to sell), the **Item**, **How many**, and **Needed by**, which you pick from the calendar: from today to your planning horizon, or leave it empty. Add a **Note to the sender**.
 4. Press **Send request**.
 
 Nothing moves at this point. The sending location gets the request to approve.
@@ -152,6 +158,8 @@ On dispatch the pieces leave the sender's stock and the transfer is **In transit
 
 The good pieces join the receiving location's stock at the cost they left with. Damaged pieces are received and held, not for sale. The transfer becomes **Received**, or **Received short** when pieces were lost.
 
+When you chose to claim from the carrier, the transfer's page shows **Claim on the carrier** with what is still open, and the list of transfers shows **Claim open**. Someone who keeps the books records what the carrier pays with **Carrier paid**, in one go or in parts, picking the day the money came, and uses **Write off the rest** when the carrier will not pay more. Each can be undone with **Undo** beside it.
+
 ### Cancel a transfer or send it back
 
 | When                         | What to do                                                                                                                                                                                                                                                         |
@@ -168,10 +176,10 @@ The good pieces join the receiving location's stock at the cost they left with. 
 | "Pick the location first." / "Pick a reason." / "Say why they are held." / "Pick which held pieces." | The adjustment is missing a field.                                                   | Fill it in.                                                                   |
 | "Write what happened (every write-off needs a note)."                                                | A write-off has no note.                                                             | Type what happened.                                                           |
 | "… is not in this count."                                                                            | The label scanned belongs to an item outside this count.                             | Put it aside, or count it in a count that covers it.                          |
-| "Needed by must be from today up to 30 days ahead."                                                  | The date is outside the range.                                                       | Choose a nearer date.                                                         |
+| "Needed by … is further ahead than your planning horizon (…)."                                       | The date is outside the range.                                                       | Choose a nearer date.                                                         |
 | "A transfer goes between two different locations."                                                   | From and to are the same.                                                            | Choose another location.                                                      |
 | "That item can't be transferred (a set moves as its pieces)."                                        | A set holds no stock of its own.                                                     | Transfer the pieces inside it.                                                |
-| "Not enough of … is free to sell at the sender."                                                     | The sender's free stock fell below the quantity asked.                               | Lower the quantity, or reject the request.                                    |
+| "… has … of … free now: … on hand, … held and … kept for orders and transfers. Nothing was changed." | The sender's free stock fell below the quantity asked.                               | Lower the quantity, or reject the request.                                    |
 | "This request has already been answered."                                                            | Someone else approved or rejected it.                                                | Open the transfer again.                                                      |
 | "Dispatch is still off: see the checks beside the checklist."                                        | A piece is unpacked, the seal number is missing, or a needed e-way bill is missing.  | Complete what **Why Dispatch is off** lists.                                  |
 | "… has pieces with no recorded cost, so it can't leave."                                             | The pieces were never given a cost.                                                  | Ask the accountant: the pieces need a recorded cost before they can move.     |

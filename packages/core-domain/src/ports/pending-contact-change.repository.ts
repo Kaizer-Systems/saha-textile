@@ -51,8 +51,15 @@ export interface PendingContactChangeRepository {
 
 	findByCustomerId(customerId: string): Promise<PendingContactChange | null>;
 
-	/** Records that a code was dispatched: increments the send count and slides the expiry. */
-	recordSend(id: string, sentAt: string, expiresAt: string): Promise<PendingContactChange | null>;
+	/**
+	 * Counts one send BEFORE it leaves, and slides the expiry: only while the change is still to
+	 * `newValue` and has been sent to exactly `sendsBefore` times. Null when another press claimed this
+	 * send, or the change was replaced or ended: the caller sends nothing.
+	 */
+	claimSend(
+		id: string,
+		claim: { newValue: string; sendsBefore: number; sentAt: string; expiresAt: string },
+	): Promise<PendingContactChange | null>;
 
 	/**
 	 * Single-use consumption at confirmation.
@@ -60,8 +67,12 @@ export interface PendingContactChangeRepository {
 	 * Returns the record and removes it atomically, so two confirmations cannot both swap from one
 	 * proof. Called only after the code has verified — a failed code must leave the change in
 	 * flight, or one wrong digit would end the attempt.
+	 *
+	 * The proof belongs to the VALUE the code was sent to, not to this record, which keeps its id when
+	 * the change is started again for another address. So it is spent only while the record still holds
+	 * exactly what was `proven`; null otherwise, and the record stays as it is.
 	 */
-	consume(id: string): Promise<PendingContactChange | null>;
+	consume(id: string, proven: { field: ContactField; newValue: string }): Promise<PendingContactChange | null>;
 
 	deleteByCustomerId(customerId: string): Promise<boolean>;
 }

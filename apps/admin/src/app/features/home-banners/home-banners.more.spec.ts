@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
 
@@ -8,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AdminLanguagesGateway } from '@core/admin-languages/admin-languages.gateway';
 import { ContentBlocksGateway } from '@core/media/content-blocks.gateway';
 import { MediaGateway } from '@core/media/media.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { BannerSlotForm } from './banner-slot-form/banner-slot-form';
@@ -25,6 +27,7 @@ function configure(query: Record<string, string> = {}) {
 			},
 			{ provide: MediaGateway, useValue: { get: vi.fn((id: string) => of({ id, original_url: `${id}.webp` })) } },
 			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
+			{ provide: AuthStore, useValue: { permissions: signal(['theme_option.edit']) } },
 			{ provide: ActivatedRoute, useValue: { queryParamMap: params, snapshot: { queryParamMap: params.value } } },
 			{ provide: AdminLanguagesGateway, useValue: { missing: () => of({ ids: ['blk_2'] }) } },
 		],

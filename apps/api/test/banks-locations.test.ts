@@ -65,7 +65,14 @@ const writeOf = (a: BankAccount, over: Record<string, unknown> = {}) => {
 	return { ...fields, version, ...over } as never;
 };
 
+interface Transfer {
+	date: string;
+	source: { type: string; id: string; number: string | null };
+	lines: { ledger: { id: string }; debitPaise?: number; creditPaise?: number }[];
+}
 interface Options {
+	/** What the books already hold under the transfer's key. */
+	booked?: Record<string, unknown>;
 	accounts?: BankAccount[];
 	landing?: Record<string, unknown> | null;
 	claims?: unknown[] | null;
@@ -84,7 +91,20 @@ function setup(options: Options = {}) {
 			ledgers: [],
 		}),
 		saveLedger: vi.fn(async () => undefined),
-		post: vi.fn(async (_request: unknown, _context: unknown, _by: string | null) => ({ id: 'jv_contra' })),
+		// The books answer a key they already hold with the voucher it first made (`options.booked`).
+		post: vi.fn(async (request: Transfer, _context: unknown, _by: string | null) => ({
+			id: 'jv_contra',
+			number: 'JV/26-27/000009',
+			...(options.booked ?? {
+				date: request.date,
+				source: request.source,
+				lines: request.lines.map((line) => ({
+					ledgerId: line.ledger.id,
+					debitPaise: line.debitPaise ?? 0,
+					creditPaise: line.creditPaise ?? 0,
+				})),
+			}),
+		})),
 	};
 	const listClaims = vi.fn(async () => ({ items: options.claims ?? [] }));
 	const service = new BanksService(
@@ -109,6 +129,26 @@ function setup(options: Options = {}) {
 	);
 	return { service, store, saved, ledger, listClaims };
 }
+
+describe('the accounts a person sees', () => {
+	it('are those used at their locations and the whole company’s own, every one for the owner or outside a request', async () => {
+		const s = setup({
+			accounts: [
+				account('bank_shop', { locationIds: ['loc_salt', 'loc_shop'] }),
+				account('bank_bar', { locationId: 'loc_bar', locationIds: ['loc_bar'] }),
+				account('bank_all'),
+			],
+		});
+		const seenBy = async (reach?: object) =>
+			(await s.service.choices({ userId: 'adm_x', permissions: [], reach } as never)).items.map((a) => a.id);
+		const place = (every: boolean, ids: string[]) => ({ see: { every, ids }, act: { every, ids } });
+		expect(await seenBy(place(false, ['loc_shop']))).toEqual(['bank_shop', 'bank_all']);
+		expect(await seenBy(place(false, ['loc_bar']))).toEqual(['bank_bar', 'bank_all']);
+		expect(await seenBy(place(false, []))).toEqual([]);
+		for (const all of [place(true, []), undefined])
+			expect(await seenBy(all)).toEqual(['bank_shop', 'bank_bar', 'bank_all']);
+	});
+});
 
 describe('the locations an account is used at (B6)', () => {
 	it('keeps each location once, books at the one picked when it is linked, else at the first', async () => {
@@ -147,6 +187,15 @@ describe('the locations an account is used at (B6)', () => {
 		]);
 		expect((await s.service.get('bank_hdfc', manager)).usedAt).toHaveLength(2);
 	});
+
+	it('gives a Settings page the accounts to choose from by name, with no number and no figure', async () => {
+		const s = setup({ accounts: [account('bank_hdfc', { locationIds: ['loc_bar'] })] });
+		expect(await s.service.choices(manager)).toEqual({
+			items: [
+				{ id: 'bank_hdfc', shortName: account('bank_hdfc').shortName, active: true, locationIds: ['loc_bar'] },
+			],
+		});
+	});
 });
 
 describe('switching an account off (B8)', () => {
@@ -175,7 +224,7 @@ describe('switching an account off (B8)', () => {
 			search: '',
 			locationIds: null,
 			page: 1,
-			pageSize: 500,
+			pageSize: 200,
 		});
 		expect(await s.service.inUse(account('bank_sbi'))).toEqual([]);
 	});
@@ -230,6 +279,7 @@ describe('moving money between two accounts (B6)', () => {
 			date: '2026-11-27',
 			reference: 'UTR 9981',
 			note: 'Rent float',
+			requestKey: 'bank-transfer-1',
 			...over,
 		}) as never;
 
@@ -240,7 +290,7 @@ describe('moving money between two accounts (B6)', () => {
 				account('bank_sbi', { locationId: 'loc_salt' }),
 			],
 		});
-		expect(await s.service.transfer(transfer(), manager)).toEqual({ id: 'jv_contra' });
+		expect(await s.service.transfer(transfer(), manager)).toMatchObject({ id: 'jv_contra' });
 		const [request, context, by] = s.ledger.post.mock.calls[0] as unknown as [
 			Record<string, unknown>,
 			unknown,
@@ -256,7 +306,7 @@ describe('moving money between two accounts (B6)', () => {
 			],
 			source: { type: 'bankTransfer', number: 'UTR 9981' },
 		});
-		expect(String(request['idempotencyKey'])).toMatch(/^bankTransfer:btr_/);
+		expect(request['idempotencyKey']).toBe('bankTransfer:btr_bank-transfer-1');
 		expect([context, by]).toEqual([{ session: 'tx' }, 'adm_owner']);
 	});
 
@@ -299,6 +349,43 @@ describe('moving money between two accounts (B6)', () => {
 	});
 });
 
+describe('a transfer sent again under its own key', () => {
+	const accounts = [account('bank_hdfc', { locationId: 'loc_shop' }), account('bank_sbi')];
+	const booked = {
+		date: '2026-11-27',
+		source: { type: 'bankTransfer', id: 'btr_bank-transfer-1', number: null },
+		lines: [
+			{ ledgerId: 'led_bank_sbi', debitPaise: 50_000_00, creditPaise: 0 },
+			{ ledgerId: 'led_bank_hdfc', debitPaise: 0, creditPaise: 50_000_00 },
+		],
+	};
+	const write = (over: Record<string, unknown> = {}) =>
+		({
+			fromId: 'bank_hdfc',
+			toId: 'bank_sbi',
+			amountPaise: 50_000_00,
+			date: '2026-11-27',
+			reference: '',
+			note: '',
+			requestKey: 'bank-transfer-1',
+			...over,
+		}) as never;
+
+	it('is answered with the voucher already booked, and never as if it were a change made meanwhile', async () => {
+		const s = setup({ accounts, booked });
+		expect(await s.service.transfer(write(), manager)).toMatchObject({ number: 'JV/26-27/000009' });
+		for (const over of [
+			{ amountPaise: 60_000_00 },
+			{ date: '2026-11-28' },
+			{ reference: 'UTR 1' },
+			{ fromId: 'bank_sbi', toId: 'bank_hdfc' },
+		]) {
+			const refused = await s.service.transfer(write(over), manager).catch((error: unknown) => error);
+			expect([status(refused), code(refused)]).toEqual([409, 'bank_transfer_already_booked']);
+		}
+	});
+});
+
 describe('the bank routes (B6, B7)', () => {
 	it('hand transfers and a location’s accounts on, for those who manage the accounts', () => {
 		const banks = { transfer: vi.fn(() => 'moved'), linkLocation: vi.fn(() => 'linked') };
@@ -310,6 +397,7 @@ describe('the bank routes (B6, B7)', () => {
 			date: '2026-11-27',
 			reference: '',
 			note: '',
+			requestKey: 'bank-transfer-1',
 		};
 		expect(c.transfer(body, manager)).toBe('moved');
 		expect(banks.transfer).toHaveBeenCalledWith(body, manager);

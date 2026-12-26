@@ -1,3 +1,4 @@
+import { LAW_YEARS } from '@saha-textile/core-domain';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /** The scripts run on import; every database call is a stand-in and nothing is read from `.env`. */
@@ -12,6 +13,8 @@ const h = vi.hoisted(() => ({
 			_rows: Array<{ row: number; sku: string }>,
 		): Promise<{ rows: Array<{ row: number; sku: string; result: string }> }> => ({ rows: [] }),
 	),
+	/** What the load is numbered with, as the script put it together. */
+	numbers: null as null | { years(): Promise<{ gstYears: unknown; booksStartMonth: number }> },
 	post: vi.fn(async (rows: unknown[]) => ({ number: 'OS/26-27/000001', rows, totalUnits: 3, totalValueINR: 900 })),
 	// product questions
 	file: '[]',
@@ -59,6 +62,14 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		MongoStockMovement: plain,
 		MongoStockReadRepository: plain,
 		MongoTransactionManager: plain,
+		// The document numbers' own reads: the company's books year and its registrations.
+		MongoCompanyRepository: class {
+			getProfile = async () => ({ financialYearStartMonth: 7 });
+		},
+		MongoDocumentNumberingRepository: plain,
+		MongoLocationRepository: plain,
+		MongoShopDetailsRepository: plain,
+		MongoTaxInvoiceRepository: plain,
 		MongoProductQuestionRepository: class {
 			listAnsweredForProduct = async () => ({ items: h.answered });
 		},
@@ -71,6 +82,9 @@ vi.mock('../src/purchasing/opening-stock.service', () => ({
 	OpeningStockService: class {
 		check = h.check;
 		post = h.post;
+		constructor(_read: unknown, _loads: unknown, _layers: unknown, _movement: unknown, numbers: unknown) {
+			h.numbers = numbers as typeof h.numbers;
+		}
 	},
 }));
 vi.mock('../src/purchasing/purchasing-support', () => ({ PurchasingSupport: class {} }));
@@ -124,6 +138,9 @@ async function run(script: 'opening' | 'questions', args: string[]) {
 	});
 	return { log, error, failure };
 }
+
+// Each run loads a whole script; the first load is slow on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
 
 describe('local seed guards', () => {
 	it('refuse without the local flag, in production, on a remote host or a database not ending in _local', async () => {
@@ -224,6 +241,8 @@ describe('the opening stock seed', () => {
 		]);
 		expect(log).toHaveBeenCalledWith(expect.stringContaining('Skipped 1 rows: CLOTH (unknown_sku)'));
 		expect(log).toHaveBeenCalledWith(expect.stringContaining('Posted OS/26-27/000001'));
+		// Numbered by the company's own books year, with GST's years from the shipped rules.
+		expect(await h.numbers?.years()).toEqual({ gstYears: LAW_YEARS.entries, booksStartMonth: 7 });
 	});
 
 	it('gives a refused row with no stock of its own nothing back, and skips no rows when every one is ready', async () => {

@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
@@ -17,8 +18,26 @@ import {
 import { PostalAddressForm, flagOf } from './postal-address-form';
 
 const h = vi.hoisted(() => ({ country: undefined as unknown }));
+/** The server's one list (Settings, Countries we don't offer). */
+const LISTS = {
+	version: 'v1',
+	countries: [
+		{ code: 'GB', name: 'United Kingdom', callingCode: '44' },
+		{ code: 'IN', name: 'India', callingCode: '91' },
+		{ code: 'US', name: 'United States', callingCode: '1' },
+		{ code: 'CA', name: 'Canada', callingCode: '1' },
+		{ code: 'BD', name: 'Bangladesh', callingCode: '880' },
+	],
+	notOffered: [
+		{ code: 'CW', name: 'Curaçao', callingCode: '599', phoneCode: '599' },
+		{ code: 'SM', name: 'San Marino', callingCode: '378', phoneCode: '378' },
+	],
+};
+const NO_LISTS = { version: '', countries: [], notOffered: [] };
+const lists = signal<unknown>(LISTS);
 vi.mock('@core/geo/geo.gateway', async (original) => ({
 	...(await original<typeof import('@core/geo/geo.gateway')>()),
+	injectCountryList: () => lists,
 	injectGeoCountryQuery: (code: () => string | null) => {
 		code();
 		return { data: () => h.country };
@@ -30,15 +49,6 @@ const t = (key: string, params?: Record<string, unknown>) =>
 
 function form(lang = 'en', pin: unknown = of(null)) {
 	const geo = {
-		countries: vi.fn(() =>
-			of([
-				{ code: 'GB', name: 'United Kingdom', callingCode: '44' },
-				{ code: 'IN', name: 'India', callingCode: '91' },
-				{ code: 'US', name: 'United States', callingCode: '1' },
-				{ code: 'CA', name: 'Canada', callingCode: '1' },
-				{ code: 'BD', name: 'Bangladesh', callingCode: '880' },
-			]),
-		),
 		pin: vi.fn(() => pin),
 	};
 	TestBed.resetTestingModule();
@@ -61,6 +71,7 @@ function form(lang = 'en', pin: unknown = of(null)) {
 
 afterEach(() => {
 	h.country = undefined;
+	lists.set(LISTS);
 });
 
 describe('the shared postal address form (ad04, ad05, ad07)', () => {
@@ -111,8 +122,46 @@ describe('the shared postal address form (ad04, ad05, ad07)', () => {
 		c.setCountry('BD');
 		expect(c.statesHelp()).toBe('addr_states_help(Bangladesh|addr_sub_plural_county)');
 		c.setCountry('ZZ');
-		expect(c.statesHelp()).toBe('addr_states_help(ZZ|addr_sub_plural_county)');
+		expect(c.statesHelp()).toBe('addr_states_help(Unknown Region|addr_sub_plural_county)');
 		expect(c.draft().callingCode).toBe('880');
+	});
+
+	it('offers no country we don’t offer for a new address, neither as a country nor as a phone code', () => {
+		const { c } = form();
+		expect(c.countryRows().map((row) => row.code)).toEqual(['IN', 'BD', 'CA', 'GB', 'US']);
+		expect(c.phoneRows().map((row) => row.code)).toEqual(['IN', 'BD', 'CA', 'GB', 'US']);
+	});
+
+	it('shows a saved address its own country and phone codes, and still hands back its other fields', () => {
+		const { c, fixture } = form();
+		fixture.componentRef.setInput('initial', {
+			fullName: 'Marco Rossi',
+			line1: 'Via Gino 1',
+			city: 'Serravalle',
+			countryCode: 'SM',
+			callingCode: '378',
+			altCallingCode: '599',
+			mobile: '66661212',
+		});
+		fixture.detectChanges();
+		expect(c.countryRows().map((row) => row.code)).toEqual(['IN', 'BD', 'CA', 'SM', 'GB', 'US']);
+		expect(c.phoneRows().map((row) => row.code)).toEqual(['IN', 'BD', 'CA', 'CW', 'SM', 'GB', 'US']);
+		expect([c.mobilePick(), c.altPick()]).toEqual(['SM', 'CW']);
+		c.set('city', 'Domagnano');
+		expect(c.value()).toMatchObject({
+			countryCode: 'SM',
+			city: 'Domagnano',
+			mobile: { countryCallingCode: '378', number: '66661212' },
+		});
+	});
+
+	it('holds the chosen country’s line while the list has not come', () => {
+		lists.set(NO_LISTS);
+		const { c } = form();
+		expect(c.countryRows()).toMatchObject([{ code: 'IN', callingCode: '91', name: 'India' }]);
+		expect(c.callingOptions()).toHaveLength(1);
+		c.set('countryCode', '');
+		expect(c.countryRows()).toEqual([]);
 	});
 
 	it('hands back the address only once complete, with its optional parts', () => {

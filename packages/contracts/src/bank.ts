@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { EnteredINR, Id, IsoDateTime, SignedEnteredINR } from './common';
+import { EnteredINR, FormKey, Id, IsoDateTime, SignedEnteredINR } from './common';
 import { IsoDate } from './purchasing';
 
 /**
@@ -108,6 +108,16 @@ export const BankAccountList = z.object({
 });
 export type BankAccountList = z.infer<typeof BankAccountList>;
 
+/**
+ * The accounts as Settings pages choose one (what a payment gateway or a payment method pays into, the accounts used
+ * at a location), for a person who does not see the books: names and where they are used, with no number, balance,
+ * limit, statement date or line left to match.
+ */
+export const BankAccountChoice = BankAccountRow.pick({ id: true, shortName: true, active: true, locationIds: true });
+export type BankAccountChoice = z.infer<typeof BankAccountChoice>;
+export const BankAccountChoices = z.object({ items: z.array(BankAccountChoice) });
+export type BankAccountChoices = z.infer<typeof BankAccountChoices>;
+
 /** BA2's IFSC lookup: the bank the code's first four letters name, from the app's own list. */
 export const IfscLookup = z.object({ ifsc: z.string(), bankName: z.string().nullable() });
 export type IfscLookup = z.infer<typeof IfscLookup>;
@@ -124,6 +134,8 @@ export const BankTransferWrite = z
 		date: IsoDate,
 		reference: z.string().trim().max(60).default(''),
 		note: z.string().trim().max(200).default(''),
+		/** Made when the pop-up opens, so a double press or a retry moves the money once. */
+		requestKey: FormKey,
 	})
 	.refine((t) => t.fromId !== t.toId, { message: 'bank_transfer_same_account', path: ['toId'] });
 export type BankTransferWrite = z.infer<typeof BankTransferWrite>;

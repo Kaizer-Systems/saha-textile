@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime, isCalendarDate } from './common';
+import { FieldIssue, Id, IsoDateTime, isCalendarDate } from './common';
 
 /**
  * Manual stock-adjustment reason codes (owner lock — the list is fixed, not free text).
@@ -134,13 +134,20 @@ export const InventoryCostLayer = z
 	.object({
 		id: Id,
 		variantId: Id,
-		/** Purchase invoice that created the layer. */
+		/** The purchase entry the pieces were bought on: it made the layer, or they left its layer on a transfer. */
 		purchaseInvoiceId: Id.nullable().default(null),
-		/** What created the layer; a purchase return draws from its own entry's layer. */
+		/** What created the layer; a purchase return draws from the layers its entry's pieces are in. */
 		sourceType: z
 			.enum(['purchase_invoice', 'opening_stock', 'return_restock', 'manual_adjustment', 'transfer'])
 			.default('purchase_invoice'),
 		sourceLineId: Id.nullable().default(null),
+		/**
+		 * On a layer a transfer or a cancelled return made: the line of `purchaseInvoiceId` its pieces were bought on. With
+		 * `purchaseInvoiceId` it is copied from the layer they left, and kept as it was on purpose: a posted entry's lines
+		 * never change. Absent or null on the layer the entry itself made (its line is `sourceLineId`) and on pieces no
+		 * entry brought in.
+		 */
+		entryLineId: Id.nullable().optional(),
 		/** The document number shown in Cost layers (PE/…, OS/…). */
 		sourceNumber: z.string().nullable().default(null),
 		unitCostINR: z.number().finite().nonnegative(),
@@ -234,13 +241,27 @@ export const StockListRow = z.object({
 	status: z.enum(['in_stock', 'low', 'out', 'made_to_order']),
 	valueAtCostINR: z.number().nullable(),
 	lastReceivedOn: IsoDay.nullable(),
+	/** Days since `lastReceivedOn`, counted on the server's India day like `oldestPieceDays`. */
+	lastReceivedDays: z.number().int().nullable().default(null),
 	oldestPieceDays: z.number().int().nullable(),
+	/**
+	 * Pieces off the shelf on a started stock-out note, being checked for an order. Still ours: they are inside
+	 * `onHand` and `inOrders`, and a stock count counts them.
+	 */
+	beingChecked: z.number().int().default(0),
+	/**
+	 * Pieces sold on a tax invoice that have not left in a parcel yet. No longer our stock, so they are not in
+	 * `onHand`; a stock count leaves them out.
+	 */
+	soldToShip: z.number().int().default(0),
+	/** The open holds behind `held`, added up by reason ("1 held: at an exhibition"). */
+	heldBy: z.array(z.object({ reason: z.lazy(() => HoldReason), quantity: z.number().int() })).default([]),
 });
 export type StockListRow = z.infer<typeof StockListRow>;
 
 export const StockListQuery = z.object({
 	q: z.string().trim().max(100).optional(),
-	filter: z.enum(['all', 'low', 'out', 'held', 'older_180']).default('all'),
+	filter: z.enum(['all', 'low', 'out', 'held', 'sold_to_ship', 'older_180']).default('all'),
 	categoryId: Id.optional(),
 	/**
 	 * One location's stock (brief "Locations, refunds and money from abroad" §2, approved 2026-12-07): every figure,
@@ -279,6 +300,8 @@ export const StockListResponse = z.object({
 		out: z.number().int(),
 		held: z.number().int(),
 		older180: z.number().int(),
+		/** Pieces sold and waiting to ship (a cut of fabric counts as one), among the items the list is showing. */
+		soldToShip: z.number().int().default(0),
 	}),
 	tiles: z.object({
 		valueAtCostINR: z.number().nullable(),
@@ -358,11 +381,14 @@ export type AdjustmentAction = z.infer<typeof AdjustmentAction>;
 
 /** Why pieces are held; `damaged` comes only from a checked return (accounts brief B3: damaged, keep it). */
 /** `missing`: a piece a stock-out note found missing from its shelf, held until it turns up or is written off. */
+/** `exhibition` and `with_a_tailor`: pieces away from the shelf for a while, still ours and not for sale meanwhile. */
 export const HoldReason = z.enum([
 	'waiting_for_supplier',
 	'photoshoot',
 	'store_display',
 	'quality_check',
+	'exhibition',
+	'with_a_tailor',
 	'damaged',
 	'missing',
 ]);
@@ -484,7 +510,7 @@ export const AdjustmentRequest = z.object({
 	outcome: AdjustmentOutcome.nullable().optional(),
 	itcReversedINR: z.number().nullable().optional(),
 	journalNumber: z.string().nullable().optional(),
-	/** The adjustment this one reverses, and the one that reversed this. */
+	/** The adjustment this one reverses (on a count's record: the count), and the one that reversed this. */
 	reverses: Id.nullable().optional(),
 	reversedBy: Id.nullable().optional(),
 	reversedAt: IsoDateTime.nullable().optional(),
@@ -517,6 +543,8 @@ export const AdjustmentPreview = z.object({
 	needsApproval: z.boolean(),
 	/** Why it cannot go ahead (free-to-sell below paid orders, not enough held…), or null. */
 	refusal: z.string().nullable(),
+	/** The same reason as the admin words it: its code, and the values its words name. */
+	refusalIssue: FieldIssue.pick({ code: true, params: true }).nullable().optional(),
 	/** E1's note: the SA number it takes when posted, and for a write-off the input tax reversed and its voucher. */
 	posting: z
 		.object({ number: z.string(), itcINR: z.number().nullable(), journalNumber: z.string().nullable() })
@@ -586,6 +614,8 @@ export const StockHold = z.object({
 	byName: z.string().nullable(),
 	status: z.enum(['open', 'released', 'written_off', 'returned']),
 	overdue: z.boolean(),
+	/** Where the pieces are held; a return to the supplier leaves from there. None on holds made before locations. */
+	locationId: Id.nullable().optional(),
 });
 export type StockHold = z.infer<typeof StockHold>;
 
@@ -630,6 +660,20 @@ export const StockCountLine = z.object({
 	countedBy: Id.nullable(),
 	countedAt: IsoDateTime.nullable(),
 	recount: z.boolean(),
+	/**
+	 * Read each time the count is opened (a saved line's own copy is not used), and 0 once the count is posted or
+	 * cancelled. `beingChecked`: pieces off the shelf
+	 * on a stock-out note, still ours, so they are counted. `soldToShip`: pieces sold on a tax invoice and waiting
+	 * for their parcel, no longer in stock, so they are left out of the count.
+	 */
+	beingChecked: z.number().int().default(0),
+	soldToShip: z.number().int().default(0),
+	/**
+	 * What moved at the place counted after this line was counted (net; out of stock is below nought), by the time each
+	 * move was recorded: the difference does not count it, so the reviewer sees why. Worked out each time the count is
+	 * read while it waits for review or approval; null to a counter on a blind count, left out otherwise.
+	 */
+	movedAfter: z.number().int().nullable().optional(),
 });
 export type StockCountLine = z.infer<typeof StockCountLine>;
 
@@ -677,9 +721,32 @@ export const StockCount = z.object({
 			adjustmentNumber: z.string(),
 			journalNumbers: z.array(z.string()),
 			itcReversedINR: z.number().nonnegative(),
+			/** Where the stock was corrected: the location counted, or the default stock location of that day. */
+			locationId: Id.nullable().optional(),
+			/**
+			 * The cost layers each difference touched: the ones a shortage drew, the one a surplus made. An undo puts the
+			 * pieces back into exactly these. Left out on counts posted before it was kept.
+			 */
+			layers: z.array(z.object({ variantId: Id, layerId: Id, quantity: z.number().int().positive() })).optional(),
 		})
 		.nullable()
 		.default(null),
+	/**
+	 * The count reversed by the super admin: every difference it posted turned round, in stock, cost layers and books. The
+	 * count stays posted and as it was; this says by which stock adjustment, why, when and by whom. The name is kept as on
+	 * that day on purpose.
+	 */
+	reversal: z
+		.object({
+			adjustmentNumber: z.string(),
+			journalNumbers: z.array(z.string()),
+			reason: z.string(),
+			by: Id.nullable(),
+			byName: z.string(),
+			at: IsoDateTime,
+		})
+		.nullable()
+		.optional(),
 	updatedBy: Id.nullable().default(null),
 	/**
 	 * V-17: the empty lines (nothing in the books) confirmed in one logged step, "none found for the rest": who, when,
@@ -730,6 +797,10 @@ export const StockCountPost = z
 	})
 	.default({});
 export type StockCountPost = z.infer<typeof StockCountPost>;
+
+/** Reverse a posted count (super admin), with the reason. */
+export const StockCountReverse = z.object({ reason: z.string().trim().min(3).max(500) });
+export type StockCountReverse = z.infer<typeof StockCountReverse>;
 
 export const StockCountStart = z.object({
 	scope: StockCountScope,

@@ -1,16 +1,21 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { ApplicationRef, CUSTOM_ELEMENTS_SCHEMA, TemplateRef, signal, type EmbeddedViewRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { Select2 } from 'ng-select2-component';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AssetsGateway } from '@core/accounts/assets.gateway';
+import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -152,6 +157,7 @@ function mount(
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
 			{
@@ -200,12 +206,19 @@ function mount(
 					),
 				},
 			},
+			{ provide: GstReturnsGateway, useValue: { claimedOn: () => of({ claimedIn: null, taxINR: 0 }) } },
 			{ provide: NotificationService, useValue: notifier },
 			{
 				provide: AuthStore,
 				useValue: {
 					permissions: signal(
-						options.permissions ?? ['accounts.index', 'accounts.edit', 'accounts.post', 'purchase.payment'],
+						options.permissions ?? [
+							'accounts.index',
+							'accounts.edit',
+							'accounts.post',
+							'purchase.payment',
+							'expense_bill.create',
+						],
 					),
 				},
 			},
@@ -351,6 +364,15 @@ describe('paying before the bill (H3)', () => {
 		expect(other.page.lines()[0]?.expenseLedgerId).toBe('');
 	});
 
+	it('says when it could not be read whether an advance is held, so that a bill paid ahead is not paid again', async () => {
+		const { fixture, notifier, popups } = await opened({
+			gateway: { prepayments: vi.fn(() => throwError(() => new Error('down'))) },
+		});
+		await click(fixture, '#eb_pay_open');
+		expect(popups).toHaveLength(1);
+		expect(notifier.showError.mock.calls).toEqual([['eb_advance_unread']]);
+	});
+
 	it('offers the advance held in Pay, sets the bill against it and pays what is left as usual', async () => {
 		let now = bill();
 		const setOff = vi.fn(() => {
@@ -383,12 +405,9 @@ describe('paying before the bill (H3)', () => {
 		});
 		await click(full.fixture, '#eb_pay_open');
 		expect(full.page.setOffAmount()).toBe(50_000);
-		full.page.paidOn.set('');
+		full.page.paidOn.set('2026-12-01');
 		await full.page.setAgainst(bill());
-		expect(setOff).toHaveBeenCalledWith(
-			'eb_1',
-			expect.objectContaining({ amountINR: 50_000, date: full.page.today }),
-		);
+		expect(setOff).toHaveBeenCalledWith('eb_1', expect.objectContaining({ amountINR: 50_000, date: '2026-12-01' }));
 		expect(full.popups[0]?.close).toHaveBeenCalled();
 		const down = await opened({ gateway: { prepayments: vi.fn(() => throwError(() => new Error('down'))) } });
 		await click(down.fixture, '#eb_pay_open');
@@ -498,6 +517,7 @@ describe('the supplier’s credit and debit notes (H4)', () => {
 			gateway: { get: vi.fn(() => throwError(() => new Error('404'))) },
 		});
 		expect(gone.page.supplierId()).toBe('');
+		expect(gone.notifier.showError.mock.calls).toEqual([['eb_against_unread']]);
 		// A supplier picked before the first bill is read stays.
 		const slow = mount({ id: '', against: 'eb_first', gateway: { get: vi.fn(() => of(first)) } });
 		slow.page.supplierId.set('sup_msg91');

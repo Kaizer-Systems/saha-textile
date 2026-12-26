@@ -1,16 +1,21 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { ApplicationRef, CUSTOM_ELEMENTS_SCHEMA, TemplateRef, signal, type EmbeddedViewRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { Select2 } from 'ng-select2-component';
-import { of } from 'rxjs';
+import { NEVER, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { TdsGateway } from '@core/accounts/tds.gateway';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -69,7 +74,9 @@ const CHART = {
 };
 const RENT = { key: 'rent', name: 'Rent of buildings', code: '194I', ratePercent: 10, limits: [], onExcess: false };
 
-async function payBill(current: ExpenseBill = bill()) {
+/** The bill's page with its pop-up; null: the bill has not come from the server yet. */
+async function payBill(answer: ExpenseBill | null = bill()) {
+	const current = answer ?? bill();
 	TestBed.resetTestingModule();
 	document.body.querySelectorAll('.ebt-test-modal').forEach((node) => node.remove());
 	const views: EmbeddedViewRef<unknown>[] = [];
@@ -101,6 +108,7 @@ async function payBill(current: ExpenseBill = bill()) {
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
 			{
@@ -116,7 +124,7 @@ async function payBill(current: ExpenseBill = bill()) {
 					// Brief 26 revision 10: an advance held (H3) and the bill's files (H6).
 					prepayments: vi.fn(() => of({ advanceHeldINR: 0 })),
 					attachments: vi.fn(() => of([])),
-					get: vi.fn(() => of(current)),
+					get: vi.fn(() => (answer ? of(answer) : NEVER)),
 					form: vi.fn(() => of({ locations: [], ledgers: [] })),
 					paymentVouchers: vi.fn(() => of([])),
 					pay,
@@ -125,6 +133,7 @@ async function payBill(current: ExpenseBill = bill()) {
 			{ provide: LedgerGateway, useValue: { chart: vi.fn(() => of(CHART)) } },
 			{ provide: PurchasingGateway, useValue: { suppliers: vi.fn(() => of({ items: [], total: 0 })) } },
 			{ provide: TdsGateway, useValue: tds },
+			{ provide: GstReturnsGateway, useValue: { claimedOn: () => of({ claimedIn: null, taxINR: 0 }) } },
 			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
 			{
 				provide: AuthStore,
@@ -190,7 +199,7 @@ describe('TDS when paying an expense bill (B2)', () => {
 		await deduct();
 		expect(modal('#tds_base')?.value).toBe('42372.88');
 		expect(tds.quote.mock.calls).toEqual([
-			[{ key: 'rent', baseINR: 42_372.88, supplierId: 'sup_wb', day: page.paidOn() }],
+			[{ key: 'rent', baseINR: 42_372.88, supplierId: 'sup_wb', day: page.paidOn(), paperId: page.id() }],
 		]);
 		expect(tds.choices.mock.calls).toEqual([[page.paidOn()]]);
 	});
@@ -217,6 +226,23 @@ describe('TDS when paying an expense bill (B2)', () => {
 		});
 	});
 
+	it('keeps the part of the bill a person typed when the TDS is picked, and asks for the whole on the next payment', async () => {
+		const { page, modal, openPay, deduct, redraw } = await payBill(bill({ creditedINR: 5_900 }));
+		await openPay();
+		// Their credit note leaves ₹45,000 of the bill before GST.
+		expect([page.amount(), page.tdsPaper(), page.tdsBase()]).toEqual(['53100', 45_000, 45_000]);
+		const amount = modal<HTMLInputElement>('#eb_pay_amount') as HTMLInputElement;
+		amount.value = '20000';
+		amount.dispatchEvent(new Event('input'));
+		await deduct();
+		await redraw();
+		expect([page.amount(), page.canConfirm(), page.settles()]).toEqual(['20000', false, false]);
+		page.pickTds(null);
+		expect(page.amount()).toBe('20000');
+		await openPay();
+		expect(page.amount()).toBe('53100');
+	});
+
 	it('pays the whole again when the TDS is taken off, and starts each payment without TDS', async () => {
 		const { page, modal, openPay, deduct, redraw } = await payBill();
 		await openPay();
@@ -227,16 +253,30 @@ describe('TDS when paying an expense bill (B2)', () => {
 		section.dispatchEvent(new Event('change'));
 		await redraw();
 		expect([page.tds(), page.amount()]).toEqual([null, '59000']);
+		// Still ticked: nothing is paid until a section is picked, or the tick is taken off.
+		page.paidFrom.set('hdfc');
+		expect([page.tdsWait(), page.canConfirm()]).toEqual(['pick', false]);
+		modal('#tds_on')?.click();
+		expect([page.tdsWait(), page.canConfirm()]).toEqual([null, true]);
+		modal('#tds_on')?.click();
+		await redraw();
+		expect([page.tdsWait(), page.canConfirm()]).toEqual(['pick', false]);
 		section.value = 'rent';
 		section.dispatchEvent(new Event('change'));
 		await redraw();
 		expect(page.tds()).not.toBeNull();
+		page.tdsWait.set('pick');
 		await openPay();
-		expect([page.tds(), page.amount()]).toEqual([null, '59000']);
+		expect([page.tds(), page.tdsWait(), page.amount()]).toEqual([null, null, '59000']);
 	});
 
 	it('takes the whole of what is owed as the base for a bill of nothing', async () => {
 		const { page } = await payBill(bill({ totalINR: 0, taxableINR: 0 }));
-		expect([page.owed(), page.tdsBase()]).toEqual([0, 0]);
+		expect([page.owed(), page.tdsBase(), page.tdsPaper()]).toEqual([0, 0, 0]);
+	});
+
+	it('works on nothing until the bill is read', async () => {
+		const { page } = await payBill(null);
+		expect([page.owed(), page.tdsBase(), page.tdsPaper()]).toEqual([0, 0, 0]);
 	});
 });

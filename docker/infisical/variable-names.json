@@ -67,6 +67,7 @@
 		"CSRF_HEADER_NAME",
 		"CSRF_SECRET",
 		"CSRF_SECRET_PREVIOUS",
+		"DELIVERY_REPORT_RATE_LIMIT_MAX",
 		"DEPLOY_ENV",
 		"DRAIN_DELAY_MS",
 		"EDOC_KEYS_KEY",
@@ -120,6 +121,7 @@
 		"MSG91_WHATSAPP_NUMBER",
 		"NODE_ENV",
 		"NOTIFICATION_PROVIDER",
+		"OPS_CONSOLE_TOKEN",
 		"OPS_SEAL_KEY",
 		"OPS_SEAL_KEY_PREVIOUS",
 		"OPS_TOKEN",
@@ -241,6 +243,7 @@
 		"ADMIN_URL",
 		"API_HOST",
 		"API_URL",
+		"BACKUP_MAX_AGE_HOURS",
 		"CCAVENUE_HOST",
 		"CDN_HOST",
 		"EDGE_TLS",
@@ -257,8 +260,9 @@
 		"unexpectedNames": 0
 	},
 	"changesSinceVerification": [
+		"2026-12-25: PORTAL_LOGINS replaces PORTAL_ANSWERS_PEOPLE in /tools (optional to the console, required by the portal's release): everyone who can sign in to the developer portal, as `pnpm portal:logins` keeps it (login ID, email, name, role and the PIN as an Argon2id hash, base64url on one line). Never edit it by hand. Deploy tools · portal writes it, with PORTAL_ACCESS_TEAM, PORTAL_ACCESS_AUD and PORTAL_LINK_CHECK_CLIENT_ID, into the portal program's env/answers.env (0400, never in a log); `pnpm portal:serve -- up --tunnel` reads the same four on the Mac. Treat it like a password: a 6-digit PIN can be guessed from its hash.",
 		"2026-12-19: CLOUDFLARE_DNS_TOKEN added to /infrastructure as a workflow-only name (workflowInfrastructureNames): the Rotation workflow (.github/workflows/rotation.yml, scripts/deploy/rotate-server.mjs) reads it to take a server out of Cloudflare's DNS rotation and put it back. A release never carries it to a server. Optional: a Cloudflare API token with Zone › DNS › Edit on the shop's zone only, one per server project; blank leaves Rotation refusing with its own message.",
-		"2026-12-23: PORTAL_ANSWERS_PEOPLE added to /tools (optional to the console, required by the portal's release): who answers the live CA questionnaire (apps/portal-answers), as email=role pairs, comma-separated, roles developer, owner and ca. Deploy tools · portal writes it, with PORTAL_ACCESS_TEAM and PORTAL_ACCESS_AUD, into the answers program's env/answers.env (0400, never in a log); `pnpm portal:serve -- up --tunnel` reads the same three on the Mac. Remove the owner's and the CA's pairs when the questionnaire is done.",
+		"2026-12-23: PORTAL_ANSWERS_PEOPLE added to /tools (optional to the console, required by the portal's release): who answers the live CA questionnaire (apps/portal-service), as email=role pairs, comma-separated, roles developer, owner and ca. Deploy tools · portal writes it, with PORTAL_ACCESS_TEAM and PORTAL_ACCESS_AUD, into the answers program's env/answers.env (0400, never in a log); `pnpm portal:serve -- up --tunnel` reads the same three on the Mac. Replaced by PORTAL_LOGINS on 2026-12-25.",
 		"2026-12-19: CLOUDFLARE_DNS_TOKEN is now carried into each release as secrets/cloudflare-dns-token (carriedInfrastructureNames; empty when blank), for the servers' scalers to take a server out of the rotation: the deploy puts it only into env/rotation.env (root only, 0600) on scaler servers of a several-server layout, never on another server and never in a log.",
 		"2026-12-16: MEILISEARCH_HOSTS added (several Meilisearch copies, droplet brief R2-D a / F-MEILI; optional). Blank keeps the one copy at MEILISEARCH_HOST, exactly as before. With several search servers it lists every copy, comma-separated, this server's own first; every copy accepts the same MEILISEARCH_API_KEY (the fixed-id key). Nothing to fill in Infisical while there is one search server.",
 		"2026-12-16: SHOP_SERVER_TOKEN added (the shop's server on the API's internal routes, shared critical CSS, droplet brief F-SHARED-CSS; optional, blank keeps each shop copy's own answers). Add it to /api in each server project (`openssl rand -hex 48`); the release gives the storefront's server the same value.",
@@ -278,7 +282,9 @@
 		"2026-12-06: layouts (Servers Anywhere brief A) read /servers/<server> SSH_HOST, SSH_KNOWN_HOSTS, PRIVATE_IP and DEPLOY_SSH_KEY for each server of a layout with more than one server, and the new folder /internal-tls (CA_CERT, CA_KEY) in each server project. Nothing is stored yet.",
 		"2026-12-16: REDIS_SENTINELS, REDIS_MASTER_NAME and REDIS_SENTINEL_PASSWORD (optional; unset means the one Redis, as before) let every queue and the shared request limits follow the main Redis the Sentinels name; DRAIN_DELAY_MS (optional, default 0) is how long a stopping API copy keeps serving with readiness at 503; JOB_SPEED is for the two-copies CI job only (development-only). Nothing is stored yet.",
 		"2026-12-16: MONGODB_HOSTS (optional): the replica set's members as the layout writes them, comma-separated host:port. Set with more than one member, the apps name them all as seeds and follow the primary through an election; unset, MONGODB_HOST and MONGODB_PORT name the one member, as before. Nothing is stored yet.",
-		"2026-12-19: OPS_SEAL_KEY (optional, 32 bytes base64; OPS_SEAL_KEY_PREVIOUS during a planned change) seals the key of the environment's public certificate the edges hand between them through /ops/certificates/public (F-CERT-ONCE). Unset: that address answers 404 and each edge renews its own. Make one per environment: openssl rand -base64 32. Nothing is stored yet."
+		"2026-12-19: OPS_SEAL_KEY (optional, 32 bytes base64; OPS_SEAL_KEY_PREVIOUS during a planned change) seals the key of the environment's public certificate the edges hand between them through /ops/certificates/public (F-CERT-ONCE). Unset: that address answers 404 and each edge renews its own. Make one per environment: openssl rand -base64 32. Nothing is stored yet.",
+		"2026-12-24: OPS_CONSOLE_TOKEN added (optional): the Release Console's own key on /ops, for its reads and its jobs-paused notice only. OPS_TOKEN stays the servers' key (locks, watchers, the shared certificate, the scaler) and opens every /ops route; the edge answers 404 from outside for everything under /ops but the console's routes. Add OPS_CONSOLE_TOKEN to /api in each server project (openssl rand -hex 32, a value of its own: the API refuses the same value as OPS_TOKEN), put that value in /release-console as CONSOLE_OPS_TOKEN_<ENVIRONMENT>, then give OPS_TOKEN a new value, because the old one was also kept by the console. Until OPS_CONSOLE_TOKEN is set, the console's reads go on working with the value it has.",
+		"2026-12-24: BACKUP_MAX_AGE_HOURS added to /deployment (optional, whole hours, 30 when unset): how old a production server's newest backup of the database may be before the server reports it the way it reports a failed backup (bin/backup-check.sh, status/last-backup-failed). Nothing needs storing unless the limit should differ."
 	],
 	"serverFolder": {
 		"description": "Each server's own folder, /servers/<server>, in its environment's project (Servers Anywhere brief A8: every new name joins the Secrets screen's expected list). SSH_HOST, SSH_KNOWN_HOSTS, PRIVATE_IP and DEPLOY_SSH_KEY: a server of a layout with more than one server (docker/production/layouts), read by scripts/deploy/plan-layout.mjs, which stops without them; today's single server deploys through its GitHub environment instead. AGENT_KEY and that server's own Access service token AGENT_ACCESS_CLIENT_ID / AGENT_ACCESS_CLIENT_SECRET: its agent (scripts/secrets/agent.mjs), only when the console enrolled it. The Secrets screen lists one folder per server found under /servers and per server the environment's layout file names (scripts/release-console/secret-names.mjs).",
@@ -374,7 +380,7 @@
 				"PORTAL_ORIGIN_ADDRESS",
 				"PORTAL_ACCESS_TEAM",
 				"PORTAL_ACCESS_AUD",
-				"PORTAL_ANSWERS_PEOPLE"
+				"PORTAL_LOGINS"
 			],
 			"optional": [
 				"CONSOLE_INFISICAL_CLIENT_ID",
@@ -396,7 +402,7 @@
 				"PORTAL_ORIGIN_ADDRESS",
 				"PORTAL_ACCESS_TEAM",
 				"PORTAL_ACCESS_AUD",
-				"PORTAL_ANSWERS_PEOPLE"
+				"PORTAL_LOGINS"
 			]
 		},
 		"internal-tls": {

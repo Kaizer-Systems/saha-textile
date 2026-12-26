@@ -6,11 +6,12 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ToastrService } from '@damjantonkli/ngx-toastr';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbDropdownModule, NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { lastValueFrom } from 'rxjs';
 
+import { PAGE_BUILDER_PAGES, pageProblem, pageWords } from '@core/accounts/page-refusals';
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { type AdminLayoutView, type PageSection, PageBuilderGateway } from '@core/page-builder/page-builder.gateway';
+import { apiIssueParams } from '@core/purchasing/purchasing-format';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
 
 import {
@@ -92,6 +93,10 @@ export class PbBuilder {
 	readonly canRedo = signal(false);
 
 	readonly selected = computed(() => this.sections().find((section) => section.id === this.selectedId()) ?? null);
+	/** The chosen section as the draft has it saved. */
+	readonly savedSection = computed(
+		() => this.view()?.draft?.sections.find((section) => section.id === this.selectedId()) ?? null,
+	);
 	/** Someone else is editing (E4): look and preview only. */
 	readonly readOnly = computed(() => this.saveState() === 'locked');
 	/** The outline picture of the sections shown (hidden ones left out), as the layout cards draw it. */
@@ -130,7 +135,7 @@ export class PbBuilder {
 			await this.takeLock();
 			if (this.isBrowser) this.heartbeat = setInterval(() => void this.takeLock(), HEARTBEAT_MS);
 		} catch (error) {
-			this.toastr.error(readApiErrorMessage(error) ?? this.transloco.translate('pb_action_failed'));
+			this.toastr.error(pageProblem(error, this.transloco, PAGE_BUILDER_PAGES));
 		}
 	}
 
@@ -247,7 +252,7 @@ export class PbBuilder {
 			await lastValueFrom(this.gateway.createBlock({ name, section }));
 			this.toastr.success(this.transloco.translate('pb_block_saved'));
 		} catch (error) {
-			this.toastr.error(readApiErrorMessage(error) ?? this.transloco.translate('pb_action_failed'));
+			this.toastr.error(pageProblem(error, this.transloco, PAGE_BUILDER_PAGES));
 		}
 	}
 
@@ -398,29 +403,32 @@ export class PbBuilder {
 			this.forgetInTab();
 		} catch (error) {
 			const status = (error as { status?: number }).status;
-			const body = (error as { error?: { error?: Record<string, unknown> } }).error?.error ?? {};
+			const values = apiIssueParams(error);
 			if (status === 409) {
 				this.saveState.set('conflict');
 				this.blocker.set({
-					name: (body['savedBy'] as string) ?? null,
-					at: (body['savedAt'] as string) ?? null,
+					name: String(values['savedBy'] ?? '') || null,
+					at: String(values['savedAt'] ?? '') || null,
 				});
 				return;
 			}
 			if (status === 400) {
 				// A value the API does not take: say so and wait for the next change, never retry the same one.
 				this.saveState.set('refused');
-				this.toastr.error(readApiErrorMessage(error) ?? this.transloco.translate('pb_value_refused'));
+				this.toastr.error(pageProblem(error, this.transloco, PAGE_BUILDER_PAGES, 'pb_value_refused'));
 				return;
 			}
 			if (status === 423) {
 				this.saveState.set('locked');
 				this.blocker.set({
-					name: (body['holderName'] as string) ?? null,
-					at: (body['since'] as string) ?? null,
+					name: String(values['holderName'] ?? '') || null,
+					at: String(values['since'] ?? '') || null,
 				});
 				return;
 			}
+			// A role or a layout changed meanwhile is said once; the save is tried again all the same.
+			const why = this.retryAt ? null : pageWords(error, this.transloco, PAGE_BUILDER_PAGES);
+			if (why) this.toastr.error(why);
 			this.saveState.set('retrying');
 			const wait = RETRY_MS[Math.min(this.retryAt, RETRY_MS.length - 1)] as number;
 			this.retryAt += 1;
@@ -526,7 +534,7 @@ export class PbBuilder {
 			this.afterBringBack();
 			this.toastr.success(this.transloco.translate('pb_brought_back'));
 		} catch (error) {
-			this.toastr.error(readApiErrorMessage(error) ?? this.transloco.translate('pb_action_failed'));
+			this.toastr.error(pageProblem(error, this.transloco, PAGE_BUILDER_PAGES));
 		}
 	}
 
@@ -555,7 +563,7 @@ export class PbBuilder {
 			const outcome = (await ref.result.catch(() => null)) as GoLiveOutcome | null;
 			if (outcome) this.afterGoLive(outcome);
 		} catch (error) {
-			this.toastr.error(readApiErrorMessage(error) ?? this.transloco.translate('pb_action_failed'));
+			this.toastr.error(pageProblem(error, this.transloco, PAGE_BUILDER_PAGES));
 		}
 	}
 

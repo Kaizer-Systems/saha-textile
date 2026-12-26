@@ -7,7 +7,8 @@ import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { adjustmentNeedsApproval } from '@saha-textile/core-domain/purchasing';
 import { Subject, catchError, debounceTime, firstValueFrom, of, switchMap } from 'rxjs';
 
-import { RupeesPipe, StockQuantityPipe, apiProblem, requestKey } from '@core/purchasing/purchasing-format';
+import { issueRefusal, purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { RupeesPipe, StockQuantityPipe, requestKey } from '@core/purchasing/purchasing-format';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
@@ -46,6 +47,8 @@ export const HOLD_REASONS: readonly HoldReason[] = [
 	'photoshoot',
 	'store_display',
 	'quality_check',
+	'exhibition',
+	'with_a_tailor',
 ];
 
 /** What a write-off or addition needs before it can be sent (P12: every write-off has a note). */
@@ -106,6 +109,8 @@ export class AdjustPopup {
 	readonly holds = signal<Array<{ id: string; quantity: number; reason: HoldReason; note: string; since: string }>>(
 		[],
 	);
+	/** The holds could not be read, so nobody knows whether any are there. */
+	readonly holdsUnread = signal(false);
 	readonly note = signal('');
 	readonly photos = signal<FmPicked[]>([]);
 	readonly preview = signal<AdjustmentPreview | null>(null);
@@ -178,15 +183,12 @@ export class AdjustPopup {
 		this.row.set(row);
 		this.base = row;
 		this.where.set(preset.locationId ?? null);
-		const ask =
-			preset.ask ??
-			(preset.locationId || preset.holdId
-				? []
-				: (await firstValueFrom(this.gateway.places()).catch(() => [] as StockPlace[])).filter(
-						(place) => place.inReach,
-					));
+		const named = !!preset.locationId || !!preset.holdId;
+		// Locations that could not be read (the shared toast says so) are not "none": nothing is said about the reader.
+		const read = preset.ask ?? (named ? [] : await firstValueFrom(this.gateway.places()).catch(() => null));
+		const ask = preset.ask ?? (read ?? []).filter((place) => place.inReach);
 		this.choices.set([...ask]);
-		this.noPlace.set(!preset.locationId && !preset.holdId && ask.length === 0);
+		this.noPlace.set(!named && read !== null && ask.length === 0);
 		const first = this.actions()[0];
 		this.setAction(preset.action ?? first ?? 'remove');
 		if (preset.holdId) this.holdId.set(preset.holdId);
@@ -206,12 +208,17 @@ export class AdjustPopup {
 		const row = this.row() as StockListRow;
 		try {
 			this.holds.set(await firstValueFrom(this.gateway.holdsOf(row.variantId, this.where())));
+			this.holdsUnread.set(false);
 		} catch {
 			this.holds.set([]);
+			this.holdsUnread.set(true);
 		}
 	}
 
-	/** §2: the item as the location picked holds it (nothing there reads as nought). */
+	/**
+	 * §2: the item as the location picked holds it (nothing there reads as nought). Figures that could not be read (the
+	 * shared toast says so) are not nought: the location is asked for again.
+	 */
 	private async located(id: string | null): Promise<void> {
 		const base = this.base as StockListRow;
 		this.where.set(id);
@@ -222,7 +229,14 @@ export class AdjustPopup {
 		const page = await firstValueFrom(
 			this.gateway.list({ locationId: id, q: base.sku, page: 1, pageSize: 100 }),
 		).catch(() => null);
-		const here = page?.items.find((item) => item.variantId === base.variantId);
+		// Another location was picked meanwhile: this answer is not for it.
+		if (this.where() !== id) return;
+		if (!page) {
+			this.where.set(null);
+			this.row.set(base);
+			return;
+		}
+		const here = page.items.find((item) => item.variantId === base.variantId);
 		this.row.set(here ?? { ...base, onHand: 0, held: 0, inOrders: 0, freeToSell: 0 });
 	}
 
@@ -269,6 +283,14 @@ export class AdjustPopup {
 		this.changes.next(this.problem() === 'adjust_note_required' || !this.problem() ? this.body() : null);
 	}
 
+	/** Why the change can't go ahead, in words: the code and figures the preview gives beside the API's sentence. */
+	whyNot(plan: AdjustmentPreview): string {
+		return issueRefusal(
+			{ code: 'refused', message: String(plan.refusal), target: null, ...plan.refusalIssue },
+			this.transloco,
+		);
+	}
+
 	setOutcome(outcome: AdjustmentOutcome): void {
 		this.outcome.set(outcome);
 		this.changed();
@@ -307,7 +329,7 @@ export class AdjustPopup {
 			const result: AdjustmentResult = await firstValueFrom(this.gateway.adjust(body));
 			this.modal.close(result);
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.error.set(purchaseRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

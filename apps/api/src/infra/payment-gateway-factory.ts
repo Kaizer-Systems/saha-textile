@@ -9,6 +9,7 @@ import {
 import type { PaymentGatewayPort, PaymentRequestPort } from '@saha-textile/core-domain';
 
 import type { AppConfig } from '../config/app-config';
+import { PAYPAL_SIGN_IN, ProviderSignIns } from './provider-sign-ins';
 import { UnavailablePaymentGateway } from './unavailable-payment-gateway.adapter';
 
 /** The INR gateway as staff see it named (revision 6, C5: the "Setup to finish" row says whose keys are missing). */
@@ -37,14 +38,18 @@ export function payPalConfigOf(config: AppConfig): PayPalConfig {
  * The PayPal gateway, or null when PayPal is off. A missing key or a PAYPAL_ENV that doesn't fit
  * DEPLOY_ENV (live outside production, sandbox in production) fails closed with one startup line.
  */
-export function buildPayPalGateway(config: AppConfig, logger = new Logger('PayPal')): PayPalPaymentGateway | null {
+export function buildPayPalGateway(
+	config: AppConfig,
+	logger = new Logger('PayPal'),
+	signIns = new ProviderSignIns(),
+): PayPalPaymentGateway | null {
 	const paypal = payPalConfigOf(config);
 	if (!paypal.configured) {
 		if (paypal.reason !== 'keysMissing' || config.deployEnv === 'production')
 			logger.warn(PAYPAL_OFF_MESSAGES[paypal.reason]);
 		return null;
 	}
-	return new PayPalPaymentGateway({ config: paypal });
+	return new PayPalPaymentGateway({ config: paypal, onSignIn: signIns.reporter(PAYPAL_SIGN_IN) });
 }
 
 /** The gateways that send their own payment requests, by gateway (CCAvenue Quick Invoice, PayPal Invoicing). */
@@ -66,8 +71,15 @@ export interface CheckoutGateways {
 	readonly paypal: (PaymentGatewayPort & PaymentRequestPort & WebhookVerifier) | null;
 }
 
-export function buildCheckoutGateways(config: AppConfig, inr: PaymentGatewayPort): CheckoutGateways {
-	return { inr: inr instanceof UnavailablePaymentGateway ? null : inr, paypal: buildPayPalGateway(config) };
+export function buildCheckoutGateways(
+	config: AppConfig,
+	inr: PaymentGatewayPort,
+	signIns?: ProviderSignIns,
+): CheckoutGateways {
+	return {
+		inr: inr instanceof UnavailablePaymentGateway ? null : inr,
+		paypal: buildPayPalGateway(config, undefined, signIns),
+	};
 }
 
 /** The gateway that took an attempt, by its name. */

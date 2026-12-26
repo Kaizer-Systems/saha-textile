@@ -23,6 +23,8 @@ export interface IMenu {
 	level?: number;
 	acl_permission?: string[];
 	permission?: string[];
+	/** The admin's menu lists the page only for someone whose locations are every location. */
+	every_location?: boolean;
 	image?: string;
 	megaMenuType?: string;
 	megaMenu?: boolean;

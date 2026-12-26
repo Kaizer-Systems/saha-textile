@@ -10,6 +10,7 @@ import {
 	kindEffects,
 	ledgersUnderGroups,
 	mostOwed,
+	istDay,
 	type CompanyRepository,
 	type GeneralLedgerRepository,
 	type StockCountRepository,
@@ -126,7 +127,9 @@ export class CaroStockService {
 		}
 		const counts = [];
 		for (const c of posted
-			.filter((c) => c.postedAt && c.postedAt.slice(0, 10) >= query.from && c.postedAt.slice(0, 10) <= query.to)
+			// A count reversed since found nothing: its differences were a mistake of the count, not of the stock.
+			.filter((c) => !c.reversal)
+			.filter((c) => c.postedAt && istDay(c.postedAt) >= query.from && istDay(c.postedAt) <= query.to)
 			.filter((c) => !query.locationId || c.locationId === query.locationId)) {
 			// The list leaves a count's lines out; its classes are worked out from the count read whole.
 			const whole = await this.counts.findById(c.id);

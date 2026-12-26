@@ -9,6 +9,7 @@ import {
 
 import { escapeHtml } from '../purchasing/purchase-order-document';
 import type { DocumentData, DocumentRow, PayTableBlock } from './document-data';
+import { DOCUMENT_FONT } from './document-fonts';
 import { issuerLines, SELLER_LINES } from './document-issuers';
 
 /**
@@ -100,6 +101,8 @@ export const FIELD_LABELS: Record<string, string> = {
 	daysInMonth: 'Days in month',
 	paidDays: 'Paid days',
 	lossOfPay: 'Loss of pay',
+	// A sales commission statement: the shop's commission rule set the person sells under.
+	commissionRuleSet: 'Commission rule set',
 };
 
 /** A payslip table's headings: the first column carries the block's own title. */
@@ -155,6 +158,14 @@ export const COLUMN_LABELS: Record<string, string> = {
 	account: 'Account',
 	debit: 'Debit',
 	credit: 'Credit',
+	// A sales commission statement's lines.
+	saleDate: 'Sale',
+	bill: 'Bill',
+	commissionItem: 'Item',
+	commissionRule: 'Rule',
+	payDate: 'Pay date',
+	payrollMonth: 'Payroll',
+	standing: 'Status',
 };
 
 /** Signature lines' captions. */
@@ -590,7 +601,7 @@ function blockHtml(
 
 /** The whole page: the format's paper, the brand colour, then each visible block in order. */
 /** The documents' type, also in the page's margin boxes, which don't inherit the body's (PD3: "Page 1 of 1"). */
-const FONT = "'Public Sans','Noto Sans Bengali',system-ui,sans-serif";
+const FONT = DOCUMENT_FONT;
 
 export function documentHtml(
 	format: { name: string; paper: DocumentPaper; blocks: readonly DocumentBlock[] },
@@ -664,7 +675,8 @@ body{margin:0;font-family:${FONT};font-size:${page.base};color:#1f2933;line-heig
 .dz-table thead{display:table-header-group}
 .dz-table th,.dz-hsn th{background:#f0f4f8;font-size:.75em;letter-spacing:.04em;text-transform:uppercase;text-align:left;padding:4px 5px;color:#3e4c59}
 .dz-table td,.dz-hsn td{padding:4px 5px;border-bottom:1px solid #eef2f6;vertical-align:top}
-.dz-num{text-align:right;white-space:nowrap}
+/* A number column's heading sits over its numbers, on the right (a heading's own left rule is the stronger one). */
+.dz-num,.dz-table th.dz-num,.dz-hsn th.dz-num{text-align:right;white-space:nowrap}
 .dz-item{display:flex;gap:4px}.dz-depth-1{padding-left:16px!important}.dz-depth-2{padding-left:32px!important}
 .dz-elbow{color:#9aa5b1}.dz-sub{font-size:.8em;color:#7b8794}
 .dz-set td{background:#f8fafc;font-weight:700}

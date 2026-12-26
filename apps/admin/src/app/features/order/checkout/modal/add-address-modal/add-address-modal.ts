@@ -5,15 +5,18 @@ import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule, Validators } 
 
 import { TranslocoModule } from '@jsverse/transloco';
 import { ModalDismissReasons, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { phoneCodesFor } from '@saha-textile/core-domain/countries';
 import { Select2Data, Select2, Select2UpdateEvent } from 'ng-select2-component';
 import { Observable } from 'rxjs';
 
+import { injectCountryList } from '@core/geo/geo.gateway';
 import { injectCountriesQuery } from '@data-access/queries/country.queries';
 import { injectStatesQuery } from '@data-access/queries/state.queries';
-import * as data from '@shared/data/country-code';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { numberedCountries } from '@shared/util/numbered-countries';
+import { phoneCodeOptions } from '@shared/util/phone-code-options';
 
 @Component({
 	selector: 'app-address-modal',
@@ -39,15 +42,20 @@ export class AddAddressModal {
 	public closeResult: string;
 	public modalOpen: boolean = false;
 
-	public codes = data.countryCodes;
+	private readonly countries = injectCountryList();
+	/** The phone codes of the countries we offer (Settings, Countries we don't offer). */
+	public readonly codes = computed(() => phoneCodeOptions(phoneCodesFor(this.countries(), ['91'])));
 
 	private readonly countriesQuery = injectCountriesQuery();
 	private readonly statesQuery = injectStatesQuery();
 	private readonly selectedCountryId = signal<number | null>(null);
 
 	countries$: Observable<Select2Data> = toObservable(
-		computed(
-			() => this.countriesQuery.data()?.map((country) => ({ label: country.name, value: country.id })) ?? [],
+		computed(() =>
+			numberedCountries(this.countries(), this.countriesQuery.data() ?? []).map((country) => ({
+				label: country.name,
+				value: country.id,
+			})),
 		),
 	);
 	states$: Observable<Select2Data> = toObservable(computed(() => this.filterStates(this.selectedCountryId())));

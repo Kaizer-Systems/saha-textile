@@ -124,6 +124,7 @@ describe('the server-only parts in a Nest app', () => {
 				infisicalWrites: false,
 				access: true,
 				fleetFromServer: false,
+				today: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
 			});
 		} finally {
 			await app.close();
@@ -153,7 +154,10 @@ describe('the server-only parts in a Nest app', () => {
 			const fromTheMac = signed({ common_name: reader });
 			expect(await read('/api/agents', fromTheMac)).toEqual([200, 'read']);
 			// Anywhere else the reader's token is refused, before the session is even looked at (review R5).
-			expect(await read('/api/projects', fromTheMac)).toEqual([403, 'The Fleet reader’s token only reads Fleet.']);
+			expect(await read('/api/projects', fromTheMac)).toEqual([
+				403,
+				'The Fleet reader’s token only reads Fleet.',
+			]);
 			expect(await read('/api/agents', token)).toEqual([401, 'The console is locked.']);
 			expect(await read('/api/agents', signed({ common_name: 'another-token.access' }))).toEqual([
 				401,

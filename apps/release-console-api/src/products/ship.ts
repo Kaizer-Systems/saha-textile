@@ -6,9 +6,15 @@
 import {
 	DEPLOY_WORKFLOW,
 	RELEASE_TAG,
-	type ServerTarget,
 	deployFailureOf,
+	freezeWords,
 	releaseTagTime,
+	pickedRefused,
+	indiaClock,
+	indiaDay,
+	pickedParts,
+	type DayLimits,
+	type ServerTarget,
 } from '@saha-textile/release-console-contracts';
 
 import type { Follow, ProductCtx, ProductScreen } from './kit.js';
@@ -22,6 +28,7 @@ import {
 	field,
 	form,
 	formTab,
+	india,
 	int,
 	note,
 	option,
@@ -37,6 +44,7 @@ import {
 	write,
 } from './kit.js';
 import { runLoad } from './loadtest.js';
+import { FREEZE_ADDED, freezesFrom, freezesOn, placeOf } from '../projects/freezes.js';
 import { jobLog } from '../pulls/github-pulls.js';
 import { productionBackup } from './production-backup.js';
 import { startServerDeploy } from '../vendors/github-deploys.js';
@@ -59,6 +67,13 @@ async function logTail(
 ): Promise<Array<{ n: number; text: string; bad: boolean }>> {
 	return jobLog(ctx.repository, ctx.key, jobId, lines);
 }
+
+/**
+ * The freezes that are on now, as the notes of a form that starts a release: for one environment, or for all of them where
+ * the form itself chooses which. A note never holds the release back.
+ */
+const freezeNotes = (ctx: ProductCtx, environment?: { name: string; label: string }) =>
+	freezesOn(freezesFrom(ctx.recent(FREEZE_ADDED)), Date.now(), environment).map((f) => note(freezeWords(f), 'amber'));
 
 const logTable = (title: string, lines: Array<{ n: number; text: string; bad: boolean }>) =>
 	table(
@@ -328,6 +343,7 @@ const startForm = async (ctx: ProductCtx) => {
 				}),
 			],
 			notes: [
+				...freezeNotes(ctx),
 				note(
 					'Only workflows with a manual start (workflow_dispatch) accept this; GitHub says so if one does not.',
 					'muted',
@@ -717,6 +733,7 @@ const approvalForm = async (ctx: ProductCtx) => {
 				: [],
 			confirmName: c ? env : null,
 			danger: env === 'production',
+			notes: c ? freezeNotes(ctx, placeOf(ctx.repo.environments, env)) : [],
 		}),
 		p,
 	);
@@ -1084,7 +1101,7 @@ const envField = () =>
 		required: true,
 	});
 
-const rollbackFast = async () =>
+const rollbackFast = async (ctx: ProductCtx) =>
 	formTab(
 		form({
 			key: 'fast',
@@ -1094,6 +1111,7 @@ const rollbackFast = async () =>
 			fields: [envField()],
 			confirmName: 'rollback',
 			notes: [
+				...freezeNotes(ctx),
 				note(
 					'The server swaps the previous release back in, passwords included, with no failed request. Type rollback to confirm.',
 					'amber',
@@ -1120,6 +1138,7 @@ const rollbackForm = async (ctx: ProductCtx) => {
 			],
 			confirmName: 'rollback',
 			notes: [
+				...freezeNotes(ctx),
 				note(
 					'Runs the deploy on that tag for the environment it names; the environment must allow its tags (the server create sets staging-* and production-*). Type rollback to confirm.',
 					'amber',
@@ -1173,29 +1192,11 @@ export const rollbackScreen: ProductScreen = {
 
 /* ===== Release calendar ===== */
 
-interface Freeze {
-	from: string;
-	to: string;
-	why: string;
-	/** The environment it holds (owner, 23 Nov: labels on pages without the switch); older ones hold every one. */
-	env: string;
-}
-const freezesOf = (ctx: ProductCtx): Freeze[] =>
-	ctx
-		.recent('calendar-freeze')
-		.map((e) => {
-			const m = /^Freeze (\d{4}-\d{2}-\d{2}) to (\d{4}-\d{2}-\d{2})(?: on ([^:]+))?: (.*)$/.exec(
-				e.detail.replace(/ \([^)]*\)$/, ''),
-			);
-			// The dates and the reason always take part in a match; the environment is optional.
-			return m
-				? { from: m[1] as string, to: m[2] as string, env: m[3] ?? 'every environment', why: m[4] as string }
-				: null;
-		})
-		.filter((f): f is Freeze => !!f);
+/** A freeze holds deploys back from now on: its days start today in India at the earliest. */
+const freezeDays = (): DayLimits => ({ first: indiaDay(Date.now()), last: null });
 /** A day's releases by environment, from GitHub's deployments ("✓ 2 releases · Staging, Production"). */
 const releasesOn = (ctx: ProductCtx, deps: Record<string, unknown>[], day: string): string => {
-	const hits = deps.filter((x) => str(x['created_at']).startsWith(day));
+	const hits = deps.filter((x) => india(str(x['created_at'])).startsWith(day));
 	if (!hits.length) return '';
 	const envs = [...new Set(hits.map((x) => str(x['environment'])).filter(Boolean))].map(
 		(n) => ctx.repo.environments.find((e) => e.name === n)?.label ?? n,
@@ -1207,7 +1208,7 @@ export const calendarScreen: ProductScreen = {
 	vendor: 'github',
 	tabs: {
 		month: async (ctx) => {
-			const now = new Date();
+			const now = new Date(india(new Date().toISOString()));
 			const months = [0, 1, 2].map((i) =>
 				new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + i, 1)).toISOString().slice(0, 7),
 			);
@@ -1219,14 +1220,14 @@ export const calendarScreen: ProductScreen = {
 			// The three months are always there, so one is always picked.
 			const month = p.value as string;
 			const deps = await releaseDeployments(ctx, await ghSoft(ctx, '/deployments?per_page=100'));
-			const freezes = freezesOf(ctx);
+			const freezes = freezesFrom(ctx.recent(FREEZE_ADDED));
 			const [y, m] = month.split('-').map(Number) as [number, number];
 			const first = new Date(Date.UTC(y, m - 1, 1));
 			const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
 			const lead = (first.getUTCDay() + 6) % 7;
 			const cell = (d: number) => {
 				const day = `${month}-${String(d).padStart(2, '0')}`;
-				const fr = freezes.filter((f) => f.from <= day && day <= f.to);
+				const fr = freezes.filter((f) => f.from < `${day}T24:00` && f.to > `${day}T00:00`);
 				return `${d}${fr.length ? ` ⛔ freeze · ${fr.map((f) => f.env).join(', ')}` : ''}${releasesOn(ctx, deps, day)}`;
 			};
 			const weeks: string[][] = [];
@@ -1239,7 +1240,7 @@ export const calendarScreen: ProductScreen = {
 			const hours = new Array<number>(24).fill(0);
 			for (const [t, , , n] of ctx.localRequests(7 * 24 * 60)) {
 				// An hour of the day, 0–23: always one of the 24 slots.
-				const h = (new Date(t).getUTCHours() + 5) % 24;
+				const h = Number(indiaClock(t).slice(0, 2));
 				hours[h] = (hours[h] as number) + n;
 			}
 			const quiet = hours
@@ -1277,7 +1278,12 @@ export const calendarScreen: ProductScreen = {
 								col('why', 'Why'),
 							],
 							freezes.map((f, i) =>
-								row(String(i), f.why, { from: f.from, to: f.to, env: f.env, why: f.why }),
+								row(String(i), f.why, {
+									from: f.from.replace('T', ' '),
+									to: f.to.replace('T', ' '),
+									env: f.env,
+									why: f.why,
+								}),
 							),
 							'No freezes. Add one for each sale event.',
 						),
@@ -1305,8 +1311,10 @@ export const calendarScreen: ProductScreen = {
 						title: 'Add a release freeze',
 						submit: 'Add freeze',
 						fields: [
-							field('from', 'From (YYYY-MM-DD)', 'text', { required: true }),
-							field('to', 'To (YYYY-MM-DD)', 'text', { required: true }),
+							field('when', 'From and to', 'times', {
+								required: true,
+								calendar: { today: indiaDay(Date.now()), ...freezeDays() },
+							}),
 							field('env', 'Environment', 'select', {
 								value: ctx.repo.environments.some((e) => e.name === 'production') ? 'production' : '',
 								options: [
@@ -1322,16 +1330,18 @@ export const calendarScreen: ProductScreen = {
 					}),
 				),
 			async send(ctx, w) {
-				const from = text(w, 'from');
-				const to = text(w, 'to');
-				if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from)
-					throw new VendorError('Dates as YYYY-MM-DD, the end not before the start.', 400);
+				const sent = w.values['when'];
+				const [from, to, more] = Array.isArray(sent) ? sent : [];
+				if (!from || !to || more || !pickedParts(from).time || !pickedParts(to).time)
+					throw new VendorError('Pick the first and the last day, with their times.', 400);
+				const refused = pickedRefused([from, to], freezeDays());
+				if (refused) throw new VendorError(refused, 400);
 				const picked = typeof w.values['env'] === 'string' ? w.values['env'] : '';
 				const env = ctx.repo.environments.find((e) => e.name === picked);
 				if (picked && !env) throw new VendorError(`${picked} is not an environment of this repository.`, 400);
 				const why = text(w, 'why').replace(/:/g, ' ');
 				return {
-					message: `Freeze ${from} to ${to} on ${env ? env.label || env.name : 'every environment'}: ${why}`,
+					message: `Freeze ${from.replace('T', ' ')} to ${to.replace('T', ' ')} on ${env ? env.label || env.name : 'every environment'}: ${why}`,
 					productId: null,
 					follow: [],
 				};

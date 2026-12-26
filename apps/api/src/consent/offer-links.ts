@@ -1,7 +1,14 @@
 import { timingSafeEqual } from 'node:crypto';
 
 import { Inject, Injectable } from '@nestjs/common';
-import type { OfferChannel } from '@saha-textile/contracts';
+import {
+	ConsentLocale,
+	NewsletterPlace,
+	NewsletterSectionRef,
+	type OfferChannel,
+	WordingDate,
+} from '@saha-textile/contracts';
+import { z } from 'zod';
 
 import { TokenHasher } from '../auth/token-hasher';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
@@ -34,9 +41,26 @@ export interface UndoLink {
 }
 
 /**
+ * Which words a newsletter box or popup showed, by name and never as text: the place, the language, and either the
+ * version of our own words (`date`) or the published section staff wrote them in (`section`).
+ */
+export const ShownNewsletterWords = z.object({
+	place: NewsletterPlace,
+	locale: ConsentLocale,
+	date: WordingDate.nullable(),
+	section: NewsletterSectionRef.nullable(),
+});
+export type ShownNewsletterWords = z.infer<typeof ShownNewsletterWords>;
+
+/**
  * A guest's "confirm your email" link: whose request (a guest's waiting record, or a customer who already holds the
  * email), the email's fingerprint, when it was made, and whether the email mentioned a welcome coupon (kept as issued on
  * purpose: a sent email never changes).
+ *
+ * `words` is set for a customer only. An address with an account gets no waiting row: anyone may type it, and nothing
+ * is written about an account until its owner taps. So the link carries which words were shown. It names them, sealed
+ * with the rest of the link, instead of carrying the text: the link stays short, and the text saved at the tap is again
+ * the server's own. Null for a guest, whose waiting row has the words, and in a link made before links named them.
  */
 export interface ConfirmLink {
 	kind: 'confirm';
@@ -45,6 +69,7 @@ export interface ConfirmLink {
 	fingerprint: string;
 	issuedAt: number;
 	couponMentioned: boolean;
+	words: ShownNewsletterWords | null;
 }
 
 export type OfferLink = StopLink | UndoLink | ConfirmLink;
@@ -96,6 +121,7 @@ export class OfferLinks {
 							f: link.fingerprint,
 							t: link.issuedAt,
 							w: link.couponMentioned ? 1 : 0,
+							q: link.words,
 						};
 		const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
 		return `${body}.${this.signature(body)}`;
@@ -160,6 +186,7 @@ function parse(raw: Record<string, unknown>): OfferLink | null {
 			fingerprint: raw['f'],
 			issuedAt: raw['t'],
 			couponMentioned: raw['w'] === 1,
+			words: ShownNewsletterWords.safeParse(raw['q']).data ?? null,
 		};
 	}
 	return null;

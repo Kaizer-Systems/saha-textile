@@ -62,6 +62,10 @@ import {
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { yearStartMonthOf } from '../common/company-year';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { stamped } from '../date-rules/date-stamp';
+import { appealFacts, decidedFacts, demandPaidFacts, orderedFacts } from '../date-rules/records-books';
 import {
 	AUDIT_LOG_REPOSITORY,
 	COMPANY_REPOSITORY,
@@ -73,6 +77,7 @@ import {
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
+import { mayPostWhenClosed } from '../ledger/may-post';
 import { LocationsService } from '../locations/locations.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 
@@ -135,7 +140,40 @@ export class GovCorrectionsService {
 		@Inject(AccountsTemplatesService) private readonly templates: Pick<AccountsTemplatesService, 'kind'>,
 		@Inject(LocationsService) private readonly locations: Pick<LocationsService, 'scope'>,
 		@Inject(EditLogService) private readonly editLog: Pick<EditLogService, 'entries'>,
+		/** The date rules: the days of a demand, its order, its appeal, its payments and its decision. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
+
+	/** The month, the order's day and the appeal's day as written; one already saved stays. */
+	private async checkDays(
+		write: Pick<GovCorrection, 'period' | 'order' | 'appeal'>,
+		before: GovCorrection | null,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+	): Promise<void> {
+		const { period, order, appeal } = write;
+		if (period.kind === 'month')
+			await checkDay(this.dates, 'govCorrection.month', period.month, principal, {
+				now,
+				saved: before?.period.kind === 'month' ? before.period.month : null,
+				path: 'period.month',
+			});
+		// Only an order can be appealed (`gc_appeal_needs_order`).
+		if (!order) return;
+		await checkDay(this.dates, 'govCorrection.orderDate', order.date, principal, {
+			now,
+			saved: before?.order?.date,
+			record: orderedFacts(periodEnd(period, yearStartMonthOf(await this.company.getProfile()))),
+			path: 'order.date',
+		});
+		if (appeal)
+			await checkDay(this.dates, 'govCorrection.appealOn', appeal.filedOn, principal, {
+				now,
+				saved: before?.appeal?.filedOn,
+				record: appealFacts(order.date),
+				path: 'appeal.filedOn',
+			});
+	}
 
 	/** `locationIds`: only the corrections at these locations (null: every location; an empty list: none). */
 	async list(
@@ -290,8 +328,9 @@ export class GovCorrectionsService {
 	): Promise<GovCorrectionRow> {
 		const write = cleaned(CorrectionWrite.parse(input));
 		const today = istDay(now);
-		const [problem] = correctionProblems(write, today);
+		const [problem] = correctionProblems(write);
 		if (problem) throw new BadRequestException(accountsRefusal(problem));
+		await this.checkDays(write, null, principal, now);
 		await this.checkLocation(write.locationId, principal);
 		const actor = actorOf(principal);
 		const at = now.toISOString();
@@ -340,8 +379,9 @@ export class GovCorrectionsService {
 		if (parsed.version !== before.version) throw new ConflictException(accountsRefusal('gov_correction_changed'));
 		const write = cleaned(parsed);
 		const today = istDay(now);
-		const [problem] = correctionProblems(write, today, before);
+		const [problem] = correctionProblems(write, before);
 		if (problem) throw new BadRequestException(accountsRefusal(problem));
+		await this.checkDays(write, before, principal, now);
 		if (write.locationId !== before.locationId) await this.checkLocation(write.locationId, principal);
 		const actor = actorOf(principal);
 		const changed: GovCorrection = { ...before, ...write, updatedAt: now.toISOString(), updatedBy: actor };
@@ -398,6 +438,8 @@ export class GovCorrectionsService {
 		step: { date: string; narration: string; key: string; lines: readonly GovCorrectionPostingLine[] },
 		context: TransactionContext,
 		actor: string | null,
+		/** A-22: the signed-in person may post into a month closed for staff. */
+		mayPost = false,
 	): Promise<{ voucher: JournalVoucher; lines: GovCorrectionLine[] }> {
 		const voucher = await this.ledger.post(
 			{
@@ -412,6 +454,7 @@ export class GovCorrectionsService {
 				})),
 				source: { type: ENTITY, id: correction.id, number: correction.number },
 				idempotencyKey: `${ENTITY}:${correction.id}:${step.key}`,
+				mayPostWhenClosed: mayPost,
 			},
 			context,
 			actor,
@@ -444,8 +487,13 @@ export class GovCorrectionsService {
 		const correction = await this.found(id);
 		if (write.version !== correction.version)
 			throw new ConflictException(accountsRefusal('gov_correction_changed'));
-		const [problem] = paymentProblems(correction, write, istDay(now));
+		const [problem] = paymentProblems(correction, write);
 		if (problem) throw new BadRequestException(accountsRefusal(problem));
+		const stamp = await checkDay(this.dates, 'govCorrection.paidOn', write.paidOn, principal, {
+			now,
+			record: demandPaidFacts(correction),
+			path: 'paidOn',
+		});
 		await this.checkLocation(correction.locationId, principal);
 		const bankLedgerId = await this.bank(write.bankLedgerId);
 		const against = write.kind !== 'protest' && correction.decision ? ('decision' as const) : ('demand' as const);
@@ -461,6 +509,7 @@ export class GovCorrectionsService {
 				{ date: write.paidOn, narration, key: paymentId, lines },
 				context,
 				actor,
+				mayPostWhenClosed(principal),
 			);
 			const payment: GovCorrectionPayment = {
 				id: paymentId,
@@ -493,15 +542,18 @@ export class GovCorrectionsService {
 				saved.status === correction.status
 					? []
 					: [{ field: 'status', before: correction.status, after: saved.status }],
-				{
-					kind: write.kind,
-					against,
-					on: write.paidOn,
-					challan: write.challan,
-					totalPaise: splitTotal(write.split),
-					refundInterestPaise: write.refundInterestPaise,
-					journalNumber: posted.voucher.number,
-				},
+				stamped(
+					{
+						kind: write.kind,
+						against,
+						on: write.paidOn,
+						challan: write.challan,
+						totalPaise: splitTotal(write.split),
+						refundInterestPaise: write.refundInterestPaise,
+						journalNumber: posted.voucher.number,
+					},
+					stamp,
+				),
 			);
 			return rowOf(saved);
 		});
@@ -522,8 +574,13 @@ export class GovCorrectionsService {
 		const correction = await this.found(id);
 		if (write.version !== correction.version)
 			throw new ConflictException(accountsRefusal('gov_correction_changed'));
-		const [problem] = decisionProblems(correction, write, istDay(now));
+		const [problem] = decisionProblems(correction, write);
 		if (problem) throw new BadRequestException(accountsRefusal(problem));
+		await checkDay(this.dates, 'govCorrection.decidedOn', write.decidedOn, principal, {
+			now,
+			record: decidedFacts(correction),
+			path: 'decidedOn',
+		});
 		await this.checkLocation(correction.locationId, principal);
 		const upheld = upheldSplit(write.outcome, disputable(correction), write.upheld);
 		const figures = correctionFigures(correction);
@@ -539,6 +596,7 @@ export class GovCorrectionsService {
 						{ date: write.decidedOn, narration, key: 'decision', lines },
 						context,
 						actor,
+						mayPostWhenClosed(principal),
 					)
 				: null;
 			const decision: GovCorrectionDecision = {

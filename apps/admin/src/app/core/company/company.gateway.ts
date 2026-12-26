@@ -6,6 +6,9 @@ import { runtimeConfig } from '@core/config/runtime-config';
 import { QUIET } from '../purchasing/purchasing.gateway';
 
 import type {
+	AssetFirstMonthChoice,
+	AssetFirstMonthWrite,
+	BooksStartState,
 	CompanyProfile,
 	CompanyProfileWrite,
 	FeatureKey,
@@ -21,6 +24,7 @@ export const COMPANY_KEYS = {
 	profile: ['company', 'profile'] as const,
 	registrations: ['company', 'registrations'] as const,
 	features: ['company', 'features'] as const,
+	booksStart: ['company', 'profile', 'books-start'] as const,
 };
 
 /**
@@ -37,6 +41,17 @@ export class CompanyGateway {
 	}
 	saveProfile(profile: CompanyProfileWrite, expectedUpdatedAt: string | null): Observable<CompanyProfile> {
 		return this.http.put<CompanyProfile>(this.api(''), { profile, expectedUpdatedAt }, QUIET);
+	}
+	/** The day the books start: as set, or the one the books themselves give, and whether a person confirmed it. */
+	booksStart(): Observable<BooksStartState> {
+		return this.http.get<BooksStartState>(this.api('/books-start'));
+	}
+	confirmBooksStart(booksStartOn: string, expectedUpdatedAt: string | null): Observable<BooksStartState> {
+		return this.http.put<BooksStartState>(this.api('/books-start'), { booksStartOn, expectedUpdatedAt }, QUIET);
+	}
+	/** How an asset's first month of use is depreciated, for the assets put to use from a day on. */
+	saveAssetFirstMonth(write: AssetFirstMonthWrite): Observable<AssetFirstMonthChoice[]> {
+		return this.http.put<AssetFirstMonthChoice[]>(this.api('/asset-first-month'), write, QUIET);
 	}
 	registrations(): Observable<GstRegistration[]> {
 		return this.http.get<GstRegistration[]>(this.api('/registrations'));

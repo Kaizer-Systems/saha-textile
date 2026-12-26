@@ -139,7 +139,7 @@
 				ngbDropdownMenu
 				class="inbox-search-panel"
 				[attr.aria-label]="'inbox_search_options' | transloco"
-				(submit)="$event.preventDefault(); searchMenu.close(); searchWithOptions()"
+				(submit)="$event.preventDefault(); searchWithOptions(searchMenu)"
 			>
 				@if (searchFields(); as f) { @for (field of ['from', 'to', 'subject', 'hasWords', 'notWords']; track
 				field) {
@@ -227,13 +227,13 @@
 							</option>
 							}
 						</select>
-						<input
-							class="form-control"
-							type="date"
-							id="inbox_search_date"
-							[attr.aria-label]="'inbox_search_date' | transloco"
+						<app-date-box
+							class="flex-grow-1"
+							boxId="inbox_search_date"
+							field="inboxSearch.date"
+							[label]="'inbox_search_date' | transloco"
 							[value]="f.date"
-							(input)="setSearchField('date', $any($event.target).value)"
+							(valueChange)="setSearchField('date', $event)"
 						/>
 					</div>
 				</div>
@@ -305,7 +305,7 @@
 						type="button"
 						class="btn btn-outline btn-sm"
 						id="inbox_create_filter"
-						(click)="searchMenu.close(); createFilter()"
+						(click)="createFilter(searchMenu)"
 					>
 						{{ 'inbox_create_filter' | transloco }}
 					</button>
@@ -348,7 +348,7 @@
 	</div>
 	} @else if (summaryFailed()) {
 	<div class="alert alert-warning d-flex justify-content-between align-items-center flex-wrap gap-2">
-		<span>{{ 'inbox_gmail_unavailable' | transloco }}</span>
+		<span>{{ summaryProblem().key | transloco: summaryProblem().params }}</span>
 		<button
 			type="button"
 			class="btn btn-outline btn-sm"
@@ -402,7 +402,7 @@
 				<span>{{ 'please_wait' | transloco }}...</span>
 			</div>
 			} @else if (allFailed()) {
-			<div class="alert alert-warning">{{ 'inbox_gmail_unavailable' | transloco }}</div>
+			<div class="alert alert-warning">{{ allProblem().key | transloco: allProblem().params }}</div>
 			} @else {
 			<ul class="notification-setting inbox-list">
 				@for (row of allThreads().threads; track row.mailboxId + row.id) {
@@ -460,7 +460,7 @@
 			</div>
 			} @else if (draftsFailed()) {
 			<div class="alert alert-warning d-flex justify-content-between align-items-center flex-wrap gap-2">
-				<span>{{ 'inbox_gmail_unavailable' | transloco }}</span>
+				<span>{{ draftsProblem().key | transloco: draftsProblem().params }}</span>
 				<button
 					type="button"
 					class="btn btn-outline btn-sm"
@@ -811,7 +811,7 @@
 			</div>
 			} @else if (listFailed()) {
 			<div class="alert alert-warning d-flex justify-content-between align-items-center flex-wrap gap-2">
-				<span>{{ 'inbox_gmail_unavailable' | transloco }}</span>
+				<span>{{ listProblem().key | transloco: listProblem().params }}</span>
 				<button
 					type="button"
 					class="btn btn-outline btn-sm"
@@ -967,7 +967,7 @@
 			</button>
 			} @else if (threadFailed()) {
 			<div class="alert alert-warning d-flex justify-content-between align-items-center flex-wrap gap-2">
-				<span>{{ 'inbox_gmail_unavailable' | transloco }}</span>
+				<span>{{ threadProblem().key | transloco: threadProblem().params }}</span>
 				<button
 					type="button"
 					class="btn btn-outline btn-sm"
@@ -1648,8 +1648,9 @@
 		class="alert alert-danger"
 		role="alert"
 	>
-		{{ problem | transloco }} @if (problem !== 'inbox_need_recipient' && problem !== 'inbox_need_subject' && problem
-		!== 'inbox_check_addresses' && problem !== 'inbox_too_many_files') { {{ 'inbox_text_kept' | transloco }} }
+		{{ problem.key | transloco: problem.params }} @if (problem.key !== 'inbox_need_recipient' && problem.key !==
+		'inbox_need_subject' && problem.key !== 'inbox_check_addresses' && problem.key !== 'inbox_too_many_files') { {{
+		'inbox_text_kept' | transloco }} }
 	</div>
 	}
 	<div class="theme-form theme-form-2 mega-form">
@@ -2234,7 +2235,7 @@
 			class="alert alert-warning"
 			role="alert"
 		>
-			{{ problem | transloco }}
+			{{ problem.key | transloco: problem.params }}
 		</div>
 		} @if (replyEdit(); as edit) { @if (!edit.id && savedReplies().canEditShared) {
 		<label

@@ -274,7 +274,7 @@ export const CommissionSale = z.object({
 	salesman: CommissionSalesmanFacts,
 	/** The salesman's taxable counter sales this month before this bill (targets read it). */
 	salesmanSalesThisMonthINR: z.number().nonnegative().default(0),
-	/** Settings › Accounts › Returns: the shop's return window in days. */
+	/** The shop's return window in days (`accounts.returns`). */
 	returnWindowDays: z.number().int().nonnegative(),
 });
 export type CommissionSale = z.infer<typeof CommissionSale>;
@@ -429,7 +429,8 @@ export const CommissionEntry = z.object({
 	/**
 	 * Once per (owner lock, any number of copies): what made it, so a second write of the same thing is refused by a
 	 * unique index: `earn:sale:{orderId}:{lineId}:{stepId}`, `earn:change:{changeId}:…`, `back:cn:{creditNoteId}:{entryId}`,
-	 * `back:change:{changeId}:{entryId}`.
+	 * `back:change:{changeId}:{entryId}`; for a credit note undone, `earn:restore:{creditNoteId}:{entryId}`, or, once the
+	 * bill's salesman was changed, `earn:restore:{creditNoteId}:{lineId}:{stepId}` and `back:restore:{creditNoteId}:{entryId}`.
 	 */
 	key: z.string().min(1).max(200),
 	employeeId: Id,

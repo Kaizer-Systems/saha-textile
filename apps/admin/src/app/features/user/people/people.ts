@@ -200,7 +200,7 @@ export class People {
 			all: administrator || places?.everyPlace === 'work',
 			looksEverywhere: places?.everyPlace === 'look',
 			works: names(places?.worksAt ?? []),
-			looks: places?.everyPlace === 'none' ? names(places?.looksAt ?? []) : '',
+			looks: places?.everyPlace === 'none' ? names(places.looksAt) : '',
 		};
 	}
 

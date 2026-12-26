@@ -1,5 +1,5 @@
 import { isPlatformBrowser } from '@angular/common';
-import { Component, HostListener, PLATFORM_ID, inject, input } from '@angular/core';
+import { Component, ElementRef, HostListener, PLATFORM_ID, inject, input, viewChild } from '@angular/core';
 
 import { TranslocoModule } from '@jsverse/transloco';
 
@@ -50,6 +50,9 @@ export class MinimalHeader {
 	readonly sticky = input<boolean | number>(); // Default false
 
 	public stick: boolean = false;
+	/** The header's height before its bar was fixed to the screen; kept, so nothing under the header moves. */
+	room: number | null = null;
+	private readonly bar = viewChild<ElementRef<HTMLElement>>('bar');
 	public active: boolean = false;
 
 	// @HostListener Decorator
@@ -57,11 +60,9 @@ export class MinimalHeader {
 	onWindowScroll() {
 		if (isPlatformBrowser(this.platformId)) {
 			let number = window.pageYOffset || document.documentElement.scrollTop || document.body.scrollTop || 0;
-			if (number >= 150 && window.innerWidth > 400) {
-				this.stick = true;
-			} else {
-				this.stick = false;
-			}
+			const stick = number >= 150 && window.innerWidth > 400;
+			if (stick && !this.stick) this.room = this.bar()?.nativeElement.getBoundingClientRect().height ?? null;
+			this.stick = stick;
 		}
 	}
 

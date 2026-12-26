@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+import { toLatinDigits } from './phone-text';
+import { LIST_IDS_MAX } from './values';
+
 /**
  * The locked primary/fallback locale. English is the primary locale and every
  * `I18nString` must carry it (owner lock: i18n section).
@@ -58,9 +61,7 @@ export type I18nString = z.infer<typeof I18nString>;
 export const LocalizedText = z.record(z.string(), z.string());
 export type LocalizedText = z.infer<typeof LocalizedText>;
 
-/** Bengali digits (০–৯) as English digits, so a PIN code or phone typed on a Bengali keyboard works (BN-3). */
-export const toLatinDigits = (value: string): string =>
-	value.replace(/[\u09E6-\u09EF]/g, (digit) => String(digit.charCodeAt(0) - 0x09e6));
+export { toLatinDigits };
 
 /**
  * Text as it is stored: one Unicode form, trimmed, repeated spaces collapsed, and invisible
@@ -104,6 +105,12 @@ export const LatinDigits = z.string().transform((value) => toLatinDigits(cleanTe
 export const Id = z.string().min(1);
 export type Id = z.infer<typeof Id>;
 
+/** A list read's `ids=a,b,c`: only these records, each once, `LIST_IDS_MAX` at the most. */
+export const ListIds = z.preprocess(
+	(value) => (typeof value === 'string' ? [...new Set(value.split(',').filter(Boolean))] : value),
+	z.array(Id).min(1).max(LIST_IDS_MAX),
+);
+
 /** Lowercase, hyphen-separated URL slug. */
 export const Slug = z
 	.string()
@@ -135,6 +142,22 @@ export function hasAtMostTwoDecimals(amount: number): boolean {
  * entered, with at most two decimals, and never rounded up or down (owner's money rule, 19 Dec 2026).
  */
 export const EnteredINR = PriceINR.refine(hasAtMostTwoDecimals, { message: 'two_decimals' });
+
+/**
+ * B-06: the largest amount the books hold on one voucher line, in paise (₹1,000 crore). A technical ceiling of the
+ * ledger, not a law value: every document that posts is checked against it when it is saved, so a size the books
+ * cannot hold is refused at the field it was typed in, never first at posting.
+ */
+export const BOOKS_PAISE_MAX = 1_000_000_000_000;
+/** The books' ceiling in rupees. */
+export const BOOKS_INR_MAX = BOOKS_PAISE_MAX / 100;
+/**
+ * B-06: the factors of a line are bounded too, so quantity × price stays exact in a JavaScript number (below 2^53
+ * paise) before any total is checked: at most a million stock units on one line (pieces, or tenths of a metre) and at
+ * most ₹1 crore a unit. Technical ceilings, not law values.
+ */
+export const LINE_UNITS_MAX = 1_000_000;
+export const UNIT_PRICE_INR_MAX = 10_000_000;
 
 /**
  * A typed rupee amount that may go below nought (an overdrawn bank's opening balance): at most two decimals, either
@@ -290,6 +313,14 @@ export const AuthRefusalReason = z.enum([
 	'session_locked',
 ]);
 export type AuthRefusalReason = z.infer<typeof AuthRefusalReason>;
+
+/**
+ * A key a form that moves money makes once, when it opens, and sends with every press of its button: a double press, or
+ * a retry after an answer that never came, is then booked once and answered with what the first one booked. It is
+ * always made by the form: a key the server makes for each call guards nothing.
+ */
+export const FormKey = z.string().regex(/^[\w-]{8,80}$/, { message: 'form_key_shape' });
+export type FormKey = z.infer<typeof FormKey>;
 
 /** One field-level validation problem (Zod issue, flattened for transport). */
 export const FieldIssue = z.object({

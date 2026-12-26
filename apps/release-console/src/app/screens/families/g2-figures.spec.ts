@@ -286,7 +286,7 @@ describe('G-20 · the audit timeline', () => {
 		);
 		expect(days.map((d) => [d.day, d.rows.map((r) => [r.tone, r.text])])).toEqual([
 			[
-				new Date('2026-12-02T10:38:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }),
+				'2 December',
 				[
 					['', 'key-checked · d'],
 					['r', 'pin-change-failed · d'],

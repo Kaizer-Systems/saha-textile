@@ -16,18 +16,23 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectMutation, injectQuery, keepPreviousData, QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2UpdateValue } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
+import { INSIGHTS_PAGES, pageProblem } from '@core/accounts/page-refusals';
+import { dateRefusal } from '@core/date-rules/date-refusal';
 import { ChartTokensStore } from '@core/insights/chart-tokens';
-import { InsightsState } from '@core/insights/insights-state';
+import { InsightsState, isFiltered } from '@core/insights/insights-state';
 import {
 	INSIGHT_KEYS,
 	type InsightParams,
 	type InsightReadPath,
 	InsightsGateway,
 } from '@core/insights/insights.gateway';
+import { purchaseWords } from '@core/purchasing/purchase-refusal';
+import { toUnits } from '@core/purchasing/purchasing-format';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -35,7 +40,7 @@ import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-men
 import { InsChart, type InsMenuOpen, type InsPick } from '@shared/ui/ins-chart/ins-chart';
 import { InsMenu, type InsMenuItem } from '@shared/ui/ins-menu/ins-menu';
 
-import { count, dayLabel, inr, inrShort, nameIn, type Option, type Words } from '../charts/base';
+import { count, dayLabel, inr, inrShort, measured, nameIn, type Option, type Words } from '../charts/base';
 import { RACE_BARS, RACE_STEP_MS, raceFrame, raceOf } from '../charts/race';
 import { InsCountUpDirective } from '../count-up';
 import { type ColumnKind, type DrawContext, type MarkTarget, WIDGET_BY_ID, type WidgetDef } from '../widgets';
@@ -247,6 +252,11 @@ export class InsCard {
 		return data && subtitle ? subtitle(this.context(), data as never) : null;
 	});
 
+	/** What this card leaves out while the page is filtered. */
+	readonly filterNote = computed<string | null>(() =>
+		isFiltered(this.params()) ? (this.def().filtered ?? null) : null,
+	);
+
 	readonly option = computed<Option | null>(() => {
 		const def = this.def();
 		const data = this.data.data();
@@ -342,6 +352,7 @@ export class InsCard {
 	readonly money = (value: number) => inr(value);
 	readonly short = (value: number) => inrShort(value);
 	readonly whole = (value: number) => count(value);
+	readonly measured = (value: number, soldBy: 'piece' | 'metre') => measured(this.words, value, soldBy);
 	readonly day = (value: string) => dayLabel(value, this.words);
 	readonly name = (label: unknown) => nameIn(label, this.lang());
 
@@ -637,7 +648,7 @@ export class InsCard {
 		if (!url) return;
 		const link = this.page.createElement('a');
 		link.href = url;
-		link.download = `${this.key()}-${new Date().toISOString().slice(0, 10)}.png`;
+		link.download = `${this.key()}-${istDay(new Date())}.png`;
 		link.click();
 	}
 
@@ -706,8 +717,8 @@ export class InsCard {
 			);
 			void this.client.invalidateQueries({ queryKey: INSIGHT_KEYS.boards });
 			this.notifier.showSuccess(this.words('ins_added_to_board', { name: saved.name }));
-		} catch {
-			this.notifier.showError(this.words('ins_save_failed'));
+		} catch (error) {
+			this.notifier.showError(pageProblem(error, this.transloco, INSIGHTS_PAGES));
 		}
 	}
 
@@ -734,13 +745,16 @@ export class InsCard {
 			this.noteDay.set(null);
 			void this.client.invalidateQueries({ queryKey: INSIGHT_KEYS.all });
 		},
-		onError: () => this.notifier.showError(this.words('ins_save_failed')),
+		onError: (error) =>
+			this.notifier.showError(
+				dateRefusal(error, this.words) ?? pageProblem(error, this.transloco, INSIGHTS_PAGES),
+			),
 	}));
 
 	readonly deleteNote = injectMutation(() => ({
 		mutationFn: (id: string) => firstValueFrom(this.gateway.deleteNote(id)),
 		onSuccess: () => void this.client.invalidateQueries({ queryKey: INSIGHT_KEYS.all }),
-		onError: () => this.notifier.showError(this.words('ins_save_failed')),
+		onError: (error) => this.notifier.showError(pageProblem(error, this.transloco, INSIGHTS_PAGES)),
 	}));
 
 	saveNote(text: string): void {
@@ -756,15 +770,16 @@ export class InsCard {
 				this.stock.reorderToOrders([
 					{
 						variantId: row.variantId,
-						quantity: Math.max(1, row.suggestQty),
+						// An order counts fabric as stock does, in tenths of a metre.
+						quantity: toUnits(Math.max(1, row.suggestQty), row.soldBy),
 						...(row.supplier ? { supplierId: row.supplier.id } : {}),
 					},
 				]),
 			);
 			const draft = drafts[0];
 			if (draft) void this.router.navigate(['/purchase-orders', draft.id, 'edit']);
-		} catch {
-			this.notifier.showError(this.words('ins_order_failed'));
+		} catch (error) {
+			this.notifier.showError(purchaseWords(error, this.transloco) ?? this.words('ins_order_failed'));
 		}
 	}
 
@@ -772,7 +787,7 @@ export class InsCard {
 		const table = this.table();
 		if (!table) return null;
 		return {
-			fileName: `${this.key()}-${new Date().toISOString().slice(0, 10)}`,
+			fileName: `${this.key()}-${istDay(new Date())}`,
 			title: this.words(`ins_${this.key()}_title`),
 			header: table.columns.map((column) => column.label),
 			rows: table.rows,

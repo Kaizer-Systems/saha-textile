@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -11,7 +13,7 @@ import {
 } from './order-format';
 import { isoDay, orderTablePage } from './orders.gateway';
 
-import type { OrderListRow } from '@saha-textile/contracts';
+import type { OrderChannel, OrderListRow } from '@saha-textile/contracts';
 
 const t = (key: string, params?: Record<string, unknown>) =>
 	params ? `${key}(${Object.values(params).join(',')})` : key;
@@ -47,6 +49,12 @@ describe('orders list rows (ol02–ol04, oo01)', () => {
 		expect(out.payment).toContain('ord_method_upi · 4321…');
 		expect(out.deliversTo).toBe('India');
 		expect(out.rowTone).toBeUndefined();
+	});
+
+	it('writes when an order was made; the day alone of one keyed later, whose time nobody knows', () => {
+		expect(toOrderTableRow(row(), t, 'en-IN').date).toBe('20 Nov 2026, 4:10 pm');
+		const later = row({ createdAt: '2026-11-13T18:30:00.000Z', orderedOn: '2026-11-14' });
+		expect(toOrderTableRow(later, t, 'en-IN').date).toBe('14 Nov 2026');
 	});
 
 	it('an order waiting for its invoice address is red, with the red badge under its status', () => {
@@ -272,5 +280,16 @@ describe('the orders list’s parcel line (split shipments v5)', () => {
 		);
 		expect(parcelLine(null, t)).toBe('');
 		expect(toOrderTableRow(row({ parcels }), t, 'en-IN').status).toContain('ord_list_part_not_shipped');
+	});
+});
+
+/** Where an order came from: one entry for each channel, or this doesn't compile. */
+const CHANNELS = Object.keys({ shop: 0, admin: 0, counter: 0 } satisfies Record<OrderChannel, number>);
+
+describe.each(['en', 'bn'])('where an order came from, in %s', (locale) => {
+	const words = JSON.parse(readFileSync(`public/assets/i18n/${locale}.json`, 'utf8')) as Record<string, string>;
+	it.each(CHANNELS)('%s has its words on the orders list and on the order page', (channel) => {
+		expect(words[`ord_channel_${channel}`]).toBeTruthy();
+		expect(words[`ord_from_${channel}`]).toBeTruthy();
 	});
 });

@@ -3,6 +3,9 @@ import { Order, OrderSettings, type AdminCartView, type AdminOrderCreate } from 
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminOrderCreateService } from '../src/admin-orders/admin-order-create.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /**
  * Create order's payment step takes its method and instrument from Settings › Payment methods (brief 26 revision 9,
@@ -118,7 +121,6 @@ const freeShip = {
 
 function harness(cart = view(), limitINR = 200_000, outstanding = 0, orderSettings: Record<string, unknown> = {}) {
 	const created: Order[] = [];
-	const ledger: Array<Record<string, unknown>> = [];
 	const reserved: number[] = [];
 	const payments: unknown[] = [];
 	const saved: Array<[string, unknown]> = [];
@@ -129,10 +131,13 @@ function harness(cart = view(), limitINR = 200_000, outstanding = 0, orderSettin
 			buyerZone: async () => ({ zone: { id: 'zone_w', code: 'WHOLESALE', name: 'Wholesale', version: 3 } }),
 		} as never,
 		{
-			factsFor: async () => [{ facts: { categoryPaths: [['cat_silk']], currentSaleINR: null } }],
+			factsFor: async () => [
+				{ product: { tags: [] }, facts: { categoryPaths: [['cat_silk']], currentSaleINR: null } },
+			],
 		} as never,
 		{ convert: async () => ({ rateFromINR: 1 }) } as never,
 		{
+			refuseNotOffered: async () => undefined,
 			check: async () => checked,
 			add: async (id: string, address: unknown) => void saved.push([id, address]),
 		} as never,
@@ -203,7 +208,6 @@ function harness(cart = view(), limitINR = 200_000, outstanding = 0, orderSettin
 		} as never,
 		{
 			balance: async () => outstanding,
-			append: async (entry: Record<string, unknown>) => ledger.push(entry),
 		} as never,
 		{
 			findByCode: async (code: string) => (code === 'TEN' ? tenOff : code === 'FREESHIP' ? freeShip : null),
@@ -220,7 +224,7 @@ function harness(cart = view(), limitINR = 200_000, outstanding = 0, orderSettin
 				void told.push(...templates.map((template) => `${order.orderNumber}:${template}`)),
 		} as never,
 	);
-	return { svc, created, ledger, reserved, payments, saved, told };
+	return { svc, created, reserved, payments, saved, told };
 }
 
 const actor = { id: 'adm_1', name: null };

@@ -9,9 +9,11 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
+import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
+import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 import { PayrollRulesPage, inForce, ruleRows, statesOf, toForm, toWrite } from './payroll-rules-page';
 
 /** Settings › Payroll rules (accounts brief S1): each rule as a dated version. */
@@ -98,12 +100,17 @@ function mount(gateway: Record<string, unknown> = {}, permissions = ['accounts.i
 	const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	const invalidate = vi.spyOn(queries, 'invalidateQueries');
 	const opened: Opened[] = [];
-	const calls = { rules: vi.fn(() => of([OLD, NEW])), addRules: vi.fn(() => of(NEW)), ...gateway };
+	const calls = {
+		rules: vi.fn(() => of([OLD, NEW])),
+		ptYearCap: vi.fn(() => of({ capINR: 2_500 })),
+		addRules: vi.fn(() => of(NEW)),
+		...gateway,
+	};
 	TestBed.configureTestingModule({
 		imports: [
 			PayrollRulesPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: PAYROLL_REFUSALS },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -111,6 +118,7 @@ function mount(gateway: Record<string, unknown> = {}, permissions = ['accounts.i
 		providers: [
 			provideTanStackQuery(queries),
 			provideRouter([]),
+			dayLimits('2026-11-26', { last: { on: '2027-11-26', why: 'beyond_horizon' } }).provider,
 			{ provide: PayrollGateway, useValue: calls },
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: AuthStore, useValue: { permissions: signal(permissions) } },
@@ -241,10 +249,11 @@ describe('the payroll rules page (S1)', () => {
 		const { fixture, page, opened, calls, notifier, invalidate } = await rules();
 		(fixture.nativeElement.querySelector('#rules_add') as HTMLButtonElement).click();
 		const popup = opened[0] as Opened;
+		popup.view.detectChanges();
 		const form = page.form();
-		expect(form?.from).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+		expect(form?.from).toBe('2026-11-26');
 		expect(form?.pfRatePct).toBe(12);
-		enter(modal('#pr_from'), '2026-12-01');
+		pickDay(modal('#pr_from'), '2026-12-01');
 		enter(modal('#pr_note'), 'Notification 12/2026');
 		enter(modal('#pr_pf'), '10');
 		enter(modal('#pr_pf_cap'), '18000');
@@ -295,9 +304,9 @@ describe('the payroll rules page (S1)', () => {
 		const refused = await rules({ addRules });
 		refused.page.form.set(toForm(NEW as never, '2026-12-01'));
 		await refused.page.save();
-		expect(refused.notifier.showError).toHaveBeenLastCalledWith('payroll_problem_payroll_rules_from_taken');
+		expect(refused.notifier.showError).toHaveBeenLastCalledWith('A version already starts that day.');
 		await refused.page.save();
-		expect(refused.notifier.showError).toHaveBeenLastCalledWith('payroll_problem_failed');
+		expect(refused.notifier.showError).toHaveBeenLastCalledWith("That didn't go through. Try again.");
 		await refused.page.save();
 		expect(refused.notifier.showSuccess).toHaveBeenCalledWith('payroll_rules_added');
 		expect(refused.page.busy()).toBe(false);

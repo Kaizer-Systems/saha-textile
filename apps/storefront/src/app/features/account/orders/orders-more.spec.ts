@@ -91,4 +91,12 @@ describe('order pages before their data arrives', () => {
 		expect(fixture.componentInstance.groups()).toEqual([]);
 		expect(fixture.componentInstance.money(10, 'INR')).toBe('₹ 10.00');
 	});
+
+	it('names the buyer’s other orders that took the place of pieces that couldn’t be sent', () => {
+		const fixture = make(OrderLines);
+		fixture.componentRef.setInput('order', { lines: [] });
+		expect(fixture.componentInstance.replacedBy()).toEqual([]);
+		fixture.componentRef.setInput('order', { lines: [], notSent: { replacedBy: ['ST-2'] } });
+		expect(fixture.componentInstance.replacedBy()).toEqual(['ST-2']);
+	});
 });

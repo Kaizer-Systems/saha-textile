@@ -1,4 +1,18 @@
-import { Body, Controller, Delete, Get, Header, HttpCode, Inject, Param, Post, Put, Query, Res } from '@nestjs/common';
+import {
+	Body,
+	ConflictException,
+	Controller,
+	Delete,
+	Get,
+	Header,
+	HttpCode,
+	Inject,
+	Param,
+	Post,
+	Put,
+	Query,
+	Res,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	DocumentAttachmentsWrite,
@@ -19,7 +33,9 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { paymentVoucherData, selfInvoiceData } from '../documents/self-invoice-print';
+import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
+import { LedgerService } from '../ledger/ledger.service';
 import { TdsService } from '../ledger/tds.service';
 import { API_TAGS } from '../openapi-tags';
 import { SelfInvoicesService } from './self-invoices.service';
@@ -120,7 +136,7 @@ export class SelfInvoicesController {
 		@Body(new ZodValidationPipe(SelfInvoiceIssue)) body: SelfInvoiceIssue,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.selfInvoices.issue(id, body.version, principal);
+		return this.selfInvoices.issue(id, body.version, principal, new Date(), body.sameMonthReason ?? null);
 	}
 
 	@AtPlace('selfInvoice', 'act')
@@ -197,6 +213,8 @@ export class SelfInvoicesController {
 	@ApiOperation({ operationId: 'selfInvoicePdf', summary: 'A self-invoice as a PDF' })
 	async pdf(@Param('id') id: string, @Res() reply: FastifyReply, @Principal() principal?: AuthenticatedPrincipal) {
 		const invoice = await this.selfInvoices.get(id);
+		// D6.4: where the supplier's own bill is the paper, there is no self-invoice to print.
+		if (invoice.supplierBillNumber) throw new ConflictException(accountsRefusal('self_invoice_on_supplier_bill'));
 		// Locations brief §9b: the location the bill is booked at, and its GST registration.
 		const seller = await this.formats.sellerOf({
 			doc: 'selfInvoice',
@@ -225,6 +243,7 @@ export class PaymentVouchersController {
 		private readonly formats: DocumentFormatsService,
 		private readonly editLog: EditLogService,
 		@Inject(TdsService) private readonly tds: Pick<TdsService, 'ofVoucher'>,
+		@Inject(LedgerService) private readonly ledger: Pick<LedgerService, 'ledgerName'>,
 	) {}
 
 	@WithinReach('see')
@@ -289,7 +308,12 @@ export class PaymentVouchersController {
 		});
 		const pdf = await this.formats.renderActive(
 			'paymentVoucher',
-			paymentVoucherData(voucher, seller, await this.tds.ofVoucher(voucher)),
+			paymentVoucherData(
+				voucher,
+				seller,
+				await this.tds.ofVoucher(voucher),
+				await this.ledger.ledgerName(voucher.paidFromLedgerId),
+			),
 		);
 		await this.selfInvoices.printed('paymentVoucher', id, principal?.userId ?? null);
 		void reply

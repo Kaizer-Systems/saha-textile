@@ -2,7 +2,13 @@ import type { PurchaseEntry, PurchaseReturn, SupplierPayment } from '@saha-texti
 import { describe, expect, it } from 'vitest';
 
 import { describeUnits, roundPaise, roundUnitCost } from '../src/purchasing/money';
-import { entryOutstanding, returnsCredit, supplierStatement } from '../src/purchasing/supplier-account';
+import {
+	entryOutstanding,
+	payablePapers,
+	returnsCredit,
+	supplierOwedINR,
+	supplierStatement,
+} from '../src/purchasing/supplier-account';
 
 describe('purchase money helpers: the remaining cases', () => {
 	it('rounds negative paise and unit costs away from zero', () => {
@@ -177,6 +183,65 @@ describe('supplier account: the remaining cases', () => {
 			['payment', '', 'bank'],
 			['payment_reversed', 'UTR9', 'Bounced'],
 			['payment_reversed', '', ''],
+		]);
+	});
+});
+
+describe('what a supplier is owed, one sum', () => {
+	const books = {
+		entries: [
+			// ₹1,000 of goods, 250 paid: 750. A second one paid in full, then 200 of it sent back: they owe us 200.
+			entry({ id: 'pe1', number: 'PE-1', status: 'posted', dueOn: '2026-12-01', paidINR: 250 } as never),
+			entry({ id: 'pe2', status: 'posted', dueOn: '2026-12-01', paidINR: 1000, creditedINR: 200 } as never),
+			entry({ id: 'pe3', status: 'draft' } as never),
+		],
+		expenseBills: [
+			{ id: 'eb1', status: 'posted', billDate: '2026-11-04', dueOn: null, totalINR: 1_180, paidINR: 180 },
+			{ id: 'eb2', status: 'posted', billDate: '2026-11-04', dueOn: '2026-12-04', totalINR: 590, paidINR: 590 },
+			{ id: 'eb3', status: 'cancelled', billDate: '2026-11-04', totalINR: 10, paidINR: 0 },
+		] as never,
+		selfInvoices: [
+			// Rent of ₹60,000 under reverse charge, 10,000 paid. Its 10,800 of GST is ours to pay, not theirs.
+			{ id: 'si1', status: 'issued', date: '2026-11-21', taxableINR: 60_000, taxINR: 10_800, paidINR: 10_000 },
+			{ id: 'si2', status: 'issued', date: '2026-11-21', taxableINR: 500, paidINR: 0, expenseBillId: 'eb1' },
+			{ id: 'si3', status: 'draft', date: null, taxableINR: 700, paidINR: 0 },
+			{ id: 'si4', status: 'issued', date: '2026-11-22', taxableINR: 5, paidINR: 5, supplierBillNumber: 'R/9' },
+		] as never,
+		openings: [],
+	};
+
+	it('counts each kind of paper once, at what is left on it, one overpaid as a minus', () => {
+		const papers = payablePapers(books);
+		expect(papers.map((paper) => [paper.kind, paper.id, paper.billNumber, paper.dueOn, paper.leftINR])).toEqual([
+			['purchaseEntry', 'pe1', 'B-7', '2026-12-01', 750],
+			['purchaseEntry', 'pe2', 'B-7', '2026-12-01', -200],
+			['expenseBill', 'eb1', undefined, '2026-11-04', 1_000],
+			['expenseBill', 'eb2', undefined, '2026-12-04', 0],
+			['selfInvoice', 'si1', '', '2026-11-21', 50_000],
+			['selfInvoice', 'si4', 'R/9', '2026-11-22', 0],
+		]);
+		// 750 − 200 + 1,000 + 50,000 = 51,550; a set-off of 250 kept only on their account leaves 51,300.
+		expect([supplierOwedINR(papers), supplierOwedINR(papers, -250), supplierOwedINR([])]).toEqual([
+			51_550, 51_300, 0,
+		]);
+		expect(supplierOwedINR([{ leftINR: 0.1 }, { leftINR: 0.2 }])).toBe(0.3);
+	});
+
+	it('shows a set-off kept only on their account, and its undoing, on the statement', () => {
+		const row = { documentId: 'jv_1', documentNumber: 'JV/9', note: 'Agreed', at: '2026-11-10T20:00:00.000Z' };
+		const rows = supplierStatement({
+			entries: [],
+			payments: [],
+			returns: [],
+			accountRows: [
+				{ ...row, amountINR: -250 },
+				{ ...row, amountINR: 250, documentNumber: null, note: null, at: '2026-11-12T06:00:00.000Z' },
+			] as never,
+		});
+		// 1:30 at night on the 11th in India.
+		expect(rows.map((r) => [r.date, r.kind, r.documentNumber, r.details, r.balanceINR])).toEqual([
+			['2026-11-11', 'business_set_off', 'JV/9', 'Agreed', -250],
+			['2026-11-12', 'business_set_off_undone', '', '', 0],
 		]);
 	});
 });

@@ -1,20 +1,37 @@
 import { NgTemplateOutlet, isPlatformBrowser } from '@angular/common';
-import { Component, DestroyRef, ElementRef, PLATFORM_ID, computed, inject, signal, viewChild } from '@angular/core';
+import {
+	Component,
+	DestroyRef,
+	ElementRef,
+	PLATFORM_ID,
+	computed,
+	inject,
+	signal,
+	viewChild,
+	viewChildren,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, type SafeResourceUrl } from '@angular/platform-browser';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { BUNDLE_CATEGORY_MAX } from '@saha-textile/contracts/values';
+import { indiaMoment, istDay } from '@saha-textile/core-domain/days';
 import { Editor, NgxEditorModule } from 'ngx-editor';
 import { firstValueFrom } from 'rxjs';
 
+import { categoryLimitRefusal, mostTaken, takeRefusal } from '@core/catalog/set-refusal';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { dateRefusal } from '@core/date-rules/date-refusal';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
-import { injectTagsQuery } from '@data-access/queries/tag.queries';
 import { BundleService } from '@data-access/services/bundle.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
+import { TagBox } from '@features/tag/tag-box/tag-box';
+import { tagChange } from '@features/tag/tag-change';
+import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload, type PickedAttachment, ImageUploadValue, onePicture } from '@shared/ui/image-upload/image-upload';
 import { revealOpened } from '@shared/utils/reveal-opened';
@@ -41,6 +58,8 @@ import type {
 type Tab = 'build' | 'rules' | 'details' | 'photos' | 'seo' | 'faq' | 'status';
 const LANGS = ['en', 'bn'] as const;
 type Lang = (typeof LANGS)[number];
+/** The Details as the tabs hold them: every tag the set has, where a save sends only what changed. */
+type BundleDetails = Omit<BundleDetailsWrite, 'tagChange'> & { tags: string[] };
 
 /**
  * The bundle builder (bundle builder brief, approved 2026-11-22; V1 option 1): every part of a bundle on one page.
@@ -54,13 +73,16 @@ type Lang = (typeof LANGS)[number];
 	imports: [
 		AdvancedDropdown,
 		BundleRuleRows,
+		DateBox,
 		FormFields,
 		FormsModule,
+		HasPermissionDirective,
 		ImageUpload,
 		NgTemplateOutlet,
 		NgxEditorModule,
 		ProductFaq,
 		RouterModule,
+		TagBox,
 		TranslocoModule,
 	],
 })
@@ -80,7 +102,13 @@ export class BundleBuilder {
 	readonly langs = LANGS;
 	readonly view = signal<BundleBuilderView | null>(null);
 	readonly draft = signal<ProductBundleWrite | null>(null);
-	readonly details = signal<BundleDetailsWrite | null>(null);
+	readonly details = signal<BundleDetails | null>(null);
+	/** The tags the set had when it was read or last saved: a save sends only what changed since. */
+	private savedTags: string[] = [];
+	/** The days it was sold on when it was read or last saved: they may stay, however long gone. */
+	private readonly savedWindow = signal<ProductBundleWrite['saleWindow']>(null);
+	private readonly dateBoxes = viewChildren(DateBox);
+	readonly dayRefused = computed(() => this.dateBoxes().some((box) => box.invalid()));
 	readonly items = signal<ReadonlyMap<string, BundleBuilderItem>>(new Map());
 	readonly checks = signal<BundleCheckView[]>([]);
 	readonly saving = signal(false);
@@ -93,17 +121,14 @@ export class BundleBuilder {
 	readonly photos = signal<BundleBuilderView['photos']>([]);
 	/** The styled photo's tile for the picker, once chosen in this visit. */
 	readonly styledTile = signal<PickedAttachment | null>(null);
-	/** Categories and tags, from the same lists as the product form (A05 Details). */
+	/** Categories, from the same list as the product form (A05 Details); the tags box reads its own. */
 	private readonly categoriesQuery = injectCategoriesQuery(() => ({ type: 'product', status: 1 }));
 	readonly categories = computed(() => this.categoriesQuery.data()?.data ?? []);
-	readonly tagsQuery = injectTagsQuery(() => ({ type: 'product', status: 1 }));
-	readonly tags = computed(() => this.tagsQuery.data()?.data ?? []);
 	/**
-	 * The dropdowns' starting selection, set once on load: they announce their selection again whenever this input
-	 * changes, so it must not follow the details (the product form does the same).
+	 * The category dropdown's starting selection, set once on load: it announces its selection again whenever this
+	 * input changes, so it must not follow the details (the product form does the same).
 	 */
 	readonly startCategories = signal<string[]>([]);
-	readonly startTags = signal<string[]>([]);
 	private page: CatalogPageBundle | null = null;
 	private frameReady = false;
 	private draftTimer: ReturnType<typeof setTimeout> | null = null;
@@ -117,6 +142,11 @@ export class BundleBuilder {
 	readonly method = computed(() => this.methods().find((row) => row.id === this.draft()?.pricing.methodId) ?? null);
 	readonly anySale = computed(() => [...this.items().values()].some((item) => item.saleINR !== null));
 	readonly errors = computed(() => this.checks().filter((check) => check.severity === 'error'));
+	/** A level's two number boxes: the most each may be, and why the save would refuse what is typed. */
+	readonly mostTaken = mostTaken;
+	readonly takeRefusal = takeRefusal;
+	readonly categoryMost = BUNDLE_CATEGORY_MAX;
+	readonly categoryLimitRefusal = categoryLimitRefusal;
 	/** The set's own rules in plain words (C04), read when drawn so they follow the language once it has loaded. */
 	ruleWords(): string[] {
 		const t = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
@@ -146,6 +176,7 @@ export class BundleBuilder {
 		const view = await firstValueFrom(this.bundles.builder(this.productId));
 		this.apply(view);
 		const product = view.product;
+		this.savedWindow.set(view.bundle?.saleWindow ?? null);
 		this.draft.set(
 			view.bundle
 				? {
@@ -185,8 +216,8 @@ export class BundleBuilder {
 			showOnShop: product.showOnShop,
 			lowStockThreshold: product.lowStockThreshold,
 		});
+		this.savedTags = product.tags;
 		this.startCategories.set(product.categoryIds);
-		this.startTags.set(product.tags);
 		await this.openPreview();
 	}
 
@@ -238,7 +269,7 @@ export class BundleBuilder {
 		try {
 			this.apply(await firstValueFrom(this.bundles.draft(this.productId, draft)));
 		} catch {
-			// A half-made level (no items yet) is fine to keep editing; the checks say what is missing.
+			// A half-made set is fine to keep editing: `draft` says nothing, and the save says what is still wrong.
 		}
 	}
 
@@ -455,7 +486,7 @@ export class BundleBuilder {
 		this.addingTo.set(null);
 	}
 
-	setDetail<K extends keyof BundleDetailsWrite>(key: K, value: BundleDetailsWrite[K]): void {
+	setDetail<K extends keyof BundleDetails>(key: K, value: BundleDetails[K]): void {
 		const current = this.details();
 		if (current) this.details.set({ ...current, [key]: value });
 		this.dirty.set(true);
@@ -475,7 +506,7 @@ export class BundleBuilder {
 	}
 
 	/**
-	 * The dropdowns announce their selection item by item (and again on start), always in the same list; it is read a
+	 * The dropdown announces its selection item by item (and again on start), always in the same list; it is read a
 	 * moment later, once complete, and only a real change marks the bundle changed.
 	 */
 	setCategories(ids: unknown): void {
@@ -483,14 +514,6 @@ export class BundleBuilder {
 		queueMicrotask(() => {
 			const next = ids.map(String);
 			if (next.join('|') !== (this.details()?.categoryIds ?? []).join('|')) this.setDetail('categoryIds', next);
-		});
-	}
-
-	setTags(ids: unknown): void {
-		if (!Array.isArray(ids)) return;
-		queueMicrotask(() => {
-			const next = ids.map(String);
-			if (next.join('|') !== (this.details()?.tags ?? []).join('|')) this.setDetail('tags', next);
 		});
 	}
 
@@ -511,17 +534,21 @@ export class BundleBuilder {
 		return this.item(key)?.title ?? key;
 	}
 
-	/** The sale window's dates as the date boxes show them (yyyy-mm-dd). */
-	windowDay(which: 'from' | 'to'): string {
-		return this.draft()?.saleWindow?.[which]?.slice(0, 10) ?? '';
+	/** The sale window's dates as the date boxes hold them (yyyy-mm-dd). */
+	windowDay(which: 'from' | 'to', window = this.draft()?.saleWindow): string {
+		const at = window?.[which];
+		return at ? istDay(at) : '';
+	}
+
+	savedDay(which: 'from' | 'to'): string {
+		return this.windowDay(which, this.savedWindow());
 	}
 
 	setWindow(which: 'from' | 'to', day: string): void {
 		this.change((draft) => {
 			const window = { from: draft.saleWindow?.from ?? null, to: draft.saleWindow?.to ?? null };
-			window[which] = day
-				? new Date(`${day}T${which === 'from' ? '00:00:00' : '23:59:59'}+05:30`).toISOString()
-				: null;
+			// The last day's end is kept as 11:59 pm, which counts to midnight (`endMoment`).
+			window[which] = day ? indiaMoment(day, which === 'from' ? '00:00' : '23:59') : null;
 			return { ...draft, saleWindow: window.from || window.to ? window : null };
 		});
 	}
@@ -530,7 +557,7 @@ export class BundleBuilder {
 		const current = this.details();
 		// The editor writes the text back once on start; an unchanged text keeps the bundle unchanged.
 		if ((current?.[key][this.lang()] ?? '') === text) return;
-		if (current) this.setDetail(key, { ...current[key], [this.lang()]: text } as BundleDetailsWrite[typeof key]);
+		if (current) this.setDetail(key, { ...current[key], [this.lang()]: text } as BundleDetails[typeof key]);
 	}
 
 	setSeo(key: 'title' | 'description', text: string): void {
@@ -538,25 +565,37 @@ export class BundleBuilder {
 		if (current) this.setDetail('seo', { ...current.seo, [key]: { ...current.seo[key], [this.lang()]: text } });
 	}
 
-	async save(): Promise<void> {
+	/** True once the set is saved as it stands on the screen; a refusal is said. */
+	async save(): Promise<boolean> {
 		const draft = this.draft();
 		const details = this.details();
-		if (!draft || !details) return;
+		if (!draft || !details) return false;
 		this.saving.set(true);
 		try {
-			await firstValueFrom(this.bundles.details(this.productId, details));
+			const { tags, ...written } = details;
+			await firstValueFrom(
+				this.bundles.details(this.productId, { ...written, tagChange: tagChange(this.savedTags, tags) }),
+			);
+			this.savedTags = tags;
 			this.apply(await firstValueFrom(this.bundles.build(this.productId, draft)));
+			this.savedWindow.set(draft.saleWindow);
 			this.dirty.set(false);
 			this.notifier.showSuccess(this.transloco.translate('bundle_saved'));
-		} catch {
-			this.notifier.showError(this.transloco.translate('bundle_not_saved'));
+			return true;
+		} catch (error) {
+			this.notifier.showError(
+				dateRefusal(error, (key, params) => this.transloco.translate(key, params)) ??
+					this.transloco.translate('bundle_not_saved'),
+			);
+			return false;
 		} finally {
 			this.saving.set(false);
 		}
 	}
 
 	async goLive(): Promise<void> {
-		await this.save();
+		// Never the set as it was before a save that was refused.
+		if (!(await this.save())) return;
 		const result = await firstValueFrom(this.products.goLive(this.productId));
 		if (result.live) {
 			this.notifier.showSuccess(this.transloco.translate('bundle_live'));

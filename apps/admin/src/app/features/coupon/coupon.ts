@@ -25,16 +25,17 @@ export class Coupon {
 
 	public tableConfig: ITableConfig = {
 		columns: [
-			{ title: 'No.', dataField: 'no', type: 'no' },
-			{ title: 'code', dataField: 'code', sortable: true, sort_direction: 'desc' },
+			{ title: 'No.', dataField: 'no', holds: 'count', type: 'no' },
+			{ title: 'code', dataField: 'code', holds: 'number', sortable: true, sort_direction: 'desc' },
 			{
 				title: 'created_at',
 				dataField: 'created_at',
+				holds: 'date',
 				type: 'date',
 				sortable: true,
 				sort_direction: 'desc',
 			},
-			{ title: 'status', dataField: 'status', type: 'switch' },
+			{ title: 'status', dataField: 'status', holds: 'pill', type: 'switch' },
 		],
 		rowActions: [
 			{ label: 'edit', actionToPerform: 'edit', icon: 'ri-pencil-line', permission: 'coupon.edit' },

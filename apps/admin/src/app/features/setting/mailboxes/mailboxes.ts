@@ -7,6 +7,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
+import { MAILBOXES_PAGES, pageProblem } from '@core/accounts/page-refusals';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { MAILBOXES_KEY, MailboxGateway, injectMailboxesQuery } from '@core/mailboxes/mailbox.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -291,7 +292,9 @@ export class MailboxesSettings {
 					this.accessState.set('failed');
 				}
 			} else {
-				this.notifier.showError(this.transloco.translate('mailbox_access_not_saved'));
+				this.notifier.showError(
+					pageProblem(error, this.transloco, MAILBOXES_PAGES, 'mailbox_access_not_saved'),
+				);
 			}
 		} finally {
 			this.accessSaving.set(false);

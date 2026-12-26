@@ -15,22 +15,13 @@ import { BundleBuilder } from './bundle-builder';
 
 import type { BundleItem, BundlePriceRule, ProductBundleWrite } from '@saha-textile/contracts';
 
-const h = vi.hoisted(() => ({ categories: undefined as unknown, tags: undefined as unknown }));
+const h = vi.hoisted(() => ({ categories: undefined as unknown }));
 vi.mock('@data-access/queries/category.queries', async () => {
 	const { signal: make } = await import('@angular/core');
 	return {
 		injectCategoriesQuery: (params: () => unknown) => {
 			params();
 			return { data: make(h.categories) };
-		},
-	};
-});
-vi.mock('@data-access/queries/tag.queries', async () => {
-	const { signal: make } = await import('@angular/core');
-	return {
-		injectTagsQuery: (params: () => unknown) => {
-			params();
-			return { data: make(h.tags) };
 		},
 	};
 });
@@ -184,13 +175,12 @@ const rule = {
 } as unknown as BundlePriceRule;
 
 describe('the bundle builder: the last cases', () => {
-	it('has no tags before they load, and words its rules with or without a method', async () => {
+	it('words its rules with or without a method', async () => {
 		const { page } = setup({
 			start: view({ bundle: { ...bundle, pricing: { ...bundle.pricing, methodId: 'bpm_off', rules: [rule] } } }),
 		});
 		expect(page.ruleWords()).toEqual([]);
 		await settle();
-		expect(page.tags()).toEqual([]);
 		expect(page.ruleWords()).toEqual(['bundle_rule_always: bundle_action_percentOff 10%']);
 		const none = setup({
 			start: view({ bundle: { ...bundle, pricing: { ...bundle.pricing, methodId: 'gone', rules: [rule] } } }),
@@ -222,5 +212,15 @@ describe('the bundle builder: the last cases', () => {
 		expect(draft?.extras[0]).toEqual(firstExtra);
 		expect(draft?.extras[1]).toMatchObject({ priceInSetINR: 20, quantity: 3 });
 		expect(page.quantityText(item('silk', { quantity: 2 }))).toBe('2');
+	});
+
+	it('Add Product opens the search for that level with the cursor in it', async () => {
+		vi.useRealTimers();
+		document.body.innerHTML = '<div id="bundle_add_search"><input id="search" /></div>';
+		const { page } = setup();
+		page.startAdding('l1');
+		expect(page.addingTo()).toBe('l1');
+		await vi.waitFor(() => expect(document.activeElement?.id).toBe('search'));
+		document.body.innerHTML = '';
 	});
 });

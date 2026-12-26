@@ -189,14 +189,15 @@
 						/>
 					</div>
 					<div class="col">
-						<input
-							class="form-control"
-							id="pay_fira_date"
-							type="date"
-							[max]="today"
-							[title]="'ord_abroad_fira_date' | transloco"
-							[ngModel]="firaDate()"
-							(ngModelChange)="firaDate.set($event)"
+						<!-- One day stands for both: the money came in and the bank certified it. It is held to the money's own limits. -->
+						<app-date-box
+							boxId="pay_fira_date"
+							field="payment.receivedOn"
+							[record]="order()?.id"
+							[label]="'ord_abroad_fira_date' | transloco"
+							[required]="true"
+							[filled]="true"
+							[(value)]="firaDate"
 						/>
 					</div>
 				</div>
@@ -308,13 +309,13 @@
 			>
 				{{ 'ord_received_on' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="pay_on"
-				type="date"
-				[max]="today"
-				[ngModel]="receivedOn()"
-				(ngModelChange)="receivedOn.set($event)"
+			<app-date-box
+				boxId="pay_on"
+				field="payment.receivedOn"
+				[record]="order()?.id"
+				[required]="true"
+				[filled]="true"
+				[(value)]="receivedOn"
 			/>
 		</div>
 		@if (method() === 'cashOnDelivery') {

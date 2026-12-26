@@ -13,6 +13,7 @@ import {
 import {
 	type AdminOrderDetail,
 	AttentionReason,
+	type DateStamp,
 	type EInvoiceWrite,
 	type EWayBillWrite,
 	type InvoiceAddressWrite,
@@ -34,11 +35,14 @@ import {
 	type RaiseEDocumentResult,
 	type Shipment,
 	type ParcelPiece,
+	type ShipOnOrAfterWrite,
 	type ShippedWrite,
 	type StatusChangeWrite,
 	type StockOutNote,
+	type TaxInvoice,
 } from '@saha-textile/contracts';
 import {
+	cashBuyerOf,
 	type AdminOrderRepository,
 	type AdminUserRepository,
 	allowedNextStatuses,
@@ -47,17 +51,23 @@ import {
 	type BankStatementRepository,
 	type BusinessRepository,
 	canMoveTo,
+	countryAbroad,
+	type CouponRepository,
 	type CreditNoteRepository,
+	type DateRecordFacts,
 	derivePaymentStatus,
 	dispatchWay,
+	disputeHoldReason,
 	disputeMoney,
+	disputeOwedINR,
 	giftCardUndoneOnCancel,
 	invoicedPieces,
+	invoiceMoney,
 	lineTrail,
 	paymentCameIn,
 	replacedByOrders,
 	invoicedTotalINR,
-	invoicesAfterShippedOn,
+	leftBeforeInvoice,
 	leftOutOf,
 	lineFrom,
 	noteMoney,
@@ -65,6 +75,7 @@ import {
 	type OrderMoney,
 	orderMoney,
 	orderSummary,
+	orderTotals,
 	eDocumentsRequired,
 	eWayBillGateReached,
 	exportOn,
@@ -74,11 +85,13 @@ import {
 	isExport,
 	isPlaceable,
 	isRequestActive,
+	isRequestOpen,
 	istDay,
 	itemsIn,
 	type LedgerRepository,
 	manualPaymentPrefill,
 	openTooLong,
+	orderSettingToShow,
 	orderBalance,
 	orderGiftCardsINR,
 	type OrderNotice,
@@ -86,7 +99,10 @@ import {
 	type OrderSettingsRepository,
 	packLines,
 	packListIncomplete,
+	orderMovedByParcels,
 	parcelCanMove,
+	parcelEnded,
+	parcelOnTheWay,
 	parcelPieces,
 	parcelProblem,
 	parcelStateOf,
@@ -95,12 +111,15 @@ import {
 	type PaypalRefundRepository,
 	piecesOf,
 	placeIn,
+	type PlaceReach,
 	type PlaceSet,
 	placesOf,
+	placeVerdict,
 	promoLeftPaise,
 	refundablePayments,
 	refundLeft,
 	refundVoucherActions,
+	requestsBeyondDue,
 	type RefundVoucherRepository,
 	remittanceFigures,
 	roundMoney,
@@ -108,7 +127,6 @@ import {
 	shipmentProgress,
 	type ShipmentRepository,
 	shipmentStatusOf,
-	shippedOnProblem,
 	type ShippingRuleRepository,
 	shrinkLine,
 	STATUS_MESSAGES,
@@ -129,10 +147,19 @@ import { EDocsService, type EWayBillChange } from '../edocs/edocs.service';
 import { BooksDocumentsService } from '../invoicing/books-documents.service';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 import { AccountHoldService } from '../invoicing/account-hold.service';
+import { CreditRemindersService } from './credit-reminders.service';
+import { PayLinks } from './pay-links';
 import { InvoicesService } from '../invoicing/invoices.service';
 import { BooksPostingService } from '../ledger/books-posting';
 import { AddressBookService } from '../addresses/address-book.service';
+import { CashReceiptLimit } from '../cash/cash-receipt-limit';
 import { codedRefusal } from '../common/coded-refusal';
+import type { DatePerson } from '../date-rules/date-person';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { stamped } from '../date-rules/date-stamp';
+import { firaFacts, paymentFacts } from '../date-rules/records-money';
+import { portalPaperFacts, shippingBillFacts } from '../date-rules/records-order-papers';
+import { deliveredOnFacts, shippedOnFacts } from '../date-rules/records-orders';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import {
 	ADMIN_ORDER_REPOSITORY,
@@ -147,6 +174,7 @@ import {
 	LOCATION_REPOSITORY,
 	ORDER_PAYMENT_REPOSITORY,
 	ORDER_SETTINGS_REPOSITORY,
+	COUPON_REPOSITORY,
 	CREDIT_NOTE_REPOSITORY,
 	PAYMENT_DISPUTE_REPOSITORY,
 	PAYMENT_REQUEST_REPOSITORY,
@@ -160,10 +188,13 @@ import {
 	TRANSACTION_MANAGER,
 	WALLET_REPOSITORY,
 } from '../infra/tokens';
+import { APP_CONFIG } from '../config/app-config';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { homeCountryOf } from '../shipping/home-country';
 import { DEFAULT_SHIPPING_SETTINGS } from '../shipping/shipping-admin.service';
 import { orderMoved, parcelMoved, refuseIfMoved } from './order-moved';
 import { OrderNoticesService, type OrderNoticeFacts } from './order-notices.service';
+import { giveCouponUsesBack, spendCouponUses } from './coupon-uses';
 import { OrderStock } from './order-stock';
 import { ParcelChallansService } from './parcel-challans.service';
 import { PieceHolds } from './piece-holds';
@@ -179,12 +210,23 @@ export interface Actor {
 	 * an order (the pieces a parcel takes) or every location's part (a cancel) is refused outside these locations.
 	 */
 	act?: PlaceSet;
+	/**
+	 * A-22: the signed-in person may post into a month closed for staff (they hold `accounts.lock`), read from the
+	 * session by the controller that built this. Absent for the system, a courier's news and a job: then no.
+	 */
+	mayPostWhenClosed?: boolean;
+	/** What the person's rights change about the days they may enter (`datePersonOf`). Absent for the same three. */
+	dates?: DatePerson;
 }
 
 /** What the status machine reads beside the order: its issued tax invoices, and whether tax invoices are on. */
 export interface MachineFacts {
 	/** The pieces of each line on the order's issued tax invoices (`invoicedPieces`). */
 	invoiced?: ReadonlyMap<string, number>;
+	/**
+	 * Settings › Features › Tax invoices, as read for this request. Left out only where the service is built by hand
+	 * without the invoices service (never in the running API): the switch is then not asked at all.
+	 */
 	taxInvoicesOn?: boolean;
 	/**
 	 * OS-11: whether an issued tax invoice of the order still has no IRN on record (an order from two places has two
@@ -192,6 +234,12 @@ export interface MachineFacts {
 	 */
 	irnMissing?: boolean;
 }
+
+/** Statuses in which every piece of an order is still with us (A-46: what a payment dispute can hold back). */
+const STILL_HERE: readonly Order['status'][] = ['open', 'awaiting_payment', 'placed', 'processing', 'packed'];
+/** A piece of the order is still here to be sent: all of them, or those no parcel holds yet. */
+const stillToSend = (order: Order, parcels: Pick<ParcelProgress, 'canAddParcel'>): boolean =>
+	STILL_HERE.includes(order.status) || parcels.canAddParcel;
 
 /** The status machine's view of an order. */
 export function machineOrder(
@@ -211,6 +259,9 @@ export function machineOrder(
 			.map((line) => ({ madeToOrder: line.madeToOrder ?? false })),
 		// OS-05: while tax invoices are on, Packed comes only from the stock-out notes' invoices.
 		invoiceFirst: !!facts.taxInvoicesOn && undecidedLines(order, invoiced).length > 0,
+		// Owner, 23 Dec 2026: with the switch off no tax invoice can be made, so Packed waits for the switch. Before, the
+		// order then fell back to Pack list ticks, a list the order page no longer shows.
+		taxInvoicesOff: facts.taxInvoicesOn === false && undecidedLines(order, invoiced).length > 0,
 		// OS-04: with a tax invoice standing, a cancel goes with its credit note.
 		invoiced: invoiced.size > 0,
 		placeable: isPlaceable(order.paymentStatus),
@@ -221,6 +272,8 @@ export function machineOrder(
 		// OD11: pieces in no parcel yet. An order shipped before parcels were recorded has none, and is never held.
 		unshippedItems: shipments.length ? progress.orderItems - progress.shippedItems : 0,
 		undeliveredParcels: progress.undeliveredShipments,
+		// A-46: an open or lost payment dispute holds the order, read from the order itself.
+		disputeHold: disputeHoldReason(order),
 	};
 }
 
@@ -283,7 +336,7 @@ export function machineSettings(
 ): StatusMachineSettings {
 	return {
 		outForDeliveryOnlyFromCourier: settings.outForDeliveryOnlyFromCourier,
-		eInvoiceRequired: settings.eInvoiceRequired && eInvoiceEnabled,
+		eInvoiceRequired: eInvoiceEnabled && settings.eInvoiceRequired,
 		eWayBillThresholdINR: eWayBillLimitINR,
 		courierConnected: false,
 	};
@@ -298,7 +351,10 @@ export function metaOf(order: Order): { attention: AttentionReason[] } {
 	return { attention };
 }
 
-/** Why an order waits on staff (ol03): worked out from the order, its payments and its requests. */
+/**
+ * Why an order waits on staff (ol03): worked out from the order, its payments and its requests. The reminder on open
+ * orders only shows, so a list still opens without it while its setting cannot be read.
+ */
 export function attentionOf(
 	order: Order,
 	requests: readonly PaymentRequest[],
@@ -310,19 +366,15 @@ export function attentionOf(
 	if (
 		order.status === 'awaiting_payment' &&
 		requests.length > 0 &&
-		!requests.some((request) => isRequestActive(request, now)) &&
+		!requests.some((request) => isRequestOpen(request, now)) &&
 		requests.some((request) => request.status !== 'paid')
 	) {
 		reasons.push('requestExpiredUnpaid');
 	}
 	if (order.paymentStatus === 'pending_at_bank') reasons.push('pendingAtBank');
 	if (order.paymentReview) reasons.push('paymentReview');
-	if (
-		order.status === 'open' &&
-		settings.openOrders.enabled &&
-		order.openedAt &&
-		openTooLong(order.openedAt, now, settings.openOrders.remindAfterDays)
-	) {
+	const openOrders = order.status === 'open' ? orderSettingToShow(settings, 'openOrders') : null;
+	if (openOrders?.enabled && order.openedAt && openTooLong(order.openedAt, now, openOrders.remindAfterDays)) {
 		reasons.push('openTooLong');
 	}
 	return reasons;
@@ -407,8 +459,16 @@ export function statusStepPermission(to: Order['status']): 'order.ship' | 'order
 	return to === 'shipped' || to === 'out_for_delivery' || to === 'delivered' ? 'order.ship' : 'order.update';
 }
 
+/**
+ * The person an order page is read for: the reach the place guard left on the signed-in person (where they may
+ * look and where they may act). A caller that is not a person reading a page passes none.
+ */
+export interface OrderReader {
+	reach?: PlaceReach;
+}
+
 /** A step outside the locations the person works at is refused with the one place reason. */
-const refuseOutside = (actor: Actor, locations: readonly (string | null)[]): void => {
+export const refuseOutside = (actor: Actor, locations: readonly (string | null)[]): void => {
 	const act = actor.act;
 	if (!act || act.every) return;
 	if (locations.some((id) => (id ? !placeIn(act, id) : !act.ids.length)))
@@ -504,15 +564,33 @@ export class AdminOrdersService implements OnModuleInit {
 		/** OS-09: an order on account stops holding the business's credit once it is cancelled or nothing more is invoiced. */
 		@Optional()
 		@Inject(AccountHoldService)
-		private readonly accountHold: Pick<AccountHoldService, 'letGo'> | null = null,
+		private readonly accountHold: Pick<AccountHoldService, 'letGo' | 'moneyFollows'> | null = null,
+		/** Picture 18: what the Credit card says about an order's invoices on credit and their reminders. */
+		@Optional()
+		@Inject(CreditRemindersService)
+		private readonly creditReminders: Pick<CreditRemindersService, 'picture'> | null = null,
+		/** Our pay links are worked out, never stored (`PayLinks`): the order page's requests carry them; last. */
+		@Optional()
+		@Inject(APP_CONFIG)
+		private readonly payLinkConfig: ConstructorParameters<typeof PayLinks>[0] | null = null,
+		/** A-65: the limit on cash from one person. The app always wires it: a missing provider stops the start. */
+		@Inject(CashReceiptLimit)
+		private readonly cashReceipts: Pick<CashReceiptLimit, 'refuseOver'> | null = null,
+		/** B-11: the order's coupon uses are spent when it is placed and come back when it is cancelled; last. */
+		@Optional()
+		@Inject(COUPON_REPOSITORY)
+		private readonly coupons: Pick<CouponRepository, 'keepUse' | 'releaseUse'> | null = null,
+		/** The date rules (Part 9): which days may be given. The app always wires them: a missing provider stops the start. */
+		@Inject(DateRulesService)
+		private readonly dates: Pick<DateRulesService, 'check' | 'checkRange' | 'problem'> | null = null,
 	) {}
 
 	/** What the status machine reads beside the order: its issued invoices, and whether tax invoices are on. */
-	private async machineFacts(orderId: string): Promise<MachineFacts> {
+	private async machineFacts(orderId: string): Promise<MachineFacts & Required<Pick<MachineFacts, 'invoiced'>>> {
 		const issued = ((await this.taxInvoices?.listForOrder(orderId)) ?? []).filter((i) => i.status === 'issued');
 		return {
 			invoiced: invoicedPieces(issued),
-			taxInvoicesOn: (await this.invoicesSvc?.enabled()) ?? false,
+			...(this.invoicesSvc ? { taxInvoicesOn: await this.invoicesSvc.enabled() } : {}),
 			...(issued.length && this.edocs
 				? { irnMissing: (await this.edocs.invoicesWithoutIrn(issued)).length > 0 }
 				: {}),
@@ -597,7 +675,7 @@ export class AdminOrdersService implements OnModuleInit {
 			shipment: isExport(
 				settings.abroadPolicy,
 				settings.homeCountry,
-				delivery?.countryCode || delivery?.country || settings.homeCountry,
+				countryAbroad(delivery, settings.homeCountry) ?? settings.homeCountry,
 			),
 		};
 	}
@@ -689,11 +767,13 @@ export class AdminOrdersService implements OnModuleInit {
 	 * bz06: a business receipt's share of one order on account, recorded on the order as a payment with
 	 * the receipt's number and settled (the order moves on when nothing is left due). Wallet brief W24: a refund set off
 	 * against the order is recorded the same way with method `setOff` and no receipt number, so receipts, payment reports
-	 * and Insights never count it as money in.
+	 * and Insights never count it as money in. A set-off between a business's two accounts names the payment's `id`, which
+	 * it keeps with itself, so its undo takes back exactly that payment.
 	 */
 	async settleFromReceipt(
 		orderId: string,
 		share: {
+			id?: string;
 			amountINR: number;
 			receiptNumber: string | null;
 			reference: string;
@@ -709,7 +789,7 @@ export class AdminOrdersService implements OnModuleInit {
 		const method = share.method ?? 'onAccount';
 		await this.payments.save(
 			{
-				id: `pay_${randomUUID()}`,
+				id: share.id ?? `pay_${randomUUID()}`,
 				orderId,
 				method,
 				state: 'received',
@@ -770,6 +850,7 @@ export class AdminOrdersService implements OnModuleInit {
 					'partShipped',
 					'partDelivered',
 					'delivered',
+					'notDelivered',
 					'cancelled',
 				].map((key) => [key, count(key)]),
 			) as OrderListResponse['counts'],
@@ -788,7 +869,7 @@ export class AdminOrdersService implements OnModuleInit {
 	}
 
 	private async row(order: Order, settings: OrderSettings, now: Date): Promise<OrderListRow> {
-		const shipped = ['shipped', 'out_for_delivery', 'delivered'].includes(order.status);
+		const shipped = ['shipped', 'out_for_delivery', 'delivered', 'not_delivered'].includes(order.status);
 		const [payments, requests, shipments] = await Promise.all([
 			this.payments.listByOrder(order.id),
 			this.requests.listByOrder(order.id),
@@ -800,6 +881,7 @@ export class AdminOrdersService implements OnModuleInit {
 			id: order.id,
 			orderNumber: order.orderNumber,
 			createdAt: order.createdAt ?? now.toISOString(),
+			...(order.orderedOn ? { orderedOn: order.orderedOn } : {}),
 			channel: order.channel,
 			buyerName: order.buyer?.name ?? '',
 			buyerKind: order.buyer?.kind ?? 'person',
@@ -839,7 +921,13 @@ export class AdminOrdersService implements OnModuleInit {
 		return order;
 	}
 
-	async detail(id: string, now = new Date()): Promise<AdminOrderDetail> {
+	/**
+	 * `reader` is the signed-in person the page is read for (the order page's own read passes them). What belongs to
+	 * another order (the "Money left over" card's items, total and payments of the order the money went to) is given
+	 * only to a reader whose locations let them see that order; with no reader (the answer of an action, a job) it is
+	 * left out.
+	 */
+	async detail(id: string, now = new Date(), reader?: OrderReader): Promise<AdminOrderDetail> {
 		const order = await this.get(id);
 		const [payments, requests, shipments, settings, courierNames, moneyStaff] = await Promise.all([
 			this.payments.listByOrder(id),
@@ -857,16 +945,22 @@ export class AdminOrdersService implements OnModuleInit {
 			await this.eWayBillLimit(order, istDay(now)),
 		);
 		const exporting = await this.exportFacts(order);
-		const moneyUsed = await this.moneyUsed(order);
+		const moneyUsed = await this.moneyUsed(order, reader);
+		const hidden = new Set(moneyUsed.filter((use) => use.outOfReach).map((use) => use.orderId));
 		const giftCardRefunds = giftCardRefundPreviews(payments, istDay(now));
 		const refundsDue = await this.refundsDue(id);
 		// The page shows the order money rule's own figures, worked out at this read: no stored copy is trusted, so an
 		// event that has not saved the order yet still shows right.
-		const live = this.summaryOf(order, (await this.moneyOf(order)).money, {
+		const { money } = await this.moneyOf(order);
+		const live = this.summaryOf(order, money, {
 			activeRequest: requests.some((request) => isRequestActive(request, now)),
 			pendingAtBank: payments.some((payment) => payment.state === 'pending'),
 		});
+		const parcels = parcelProgressOf(order, shipments);
+		// A-46: by the payment status worked out just above, as the steps themselves will read it once it is saved.
+		const held = disputeHoldReason({ ...order, ...live });
 		const invoicedINR = await this.invoicedTotal(id);
+		const payLinks = this.payLinkConfig ? new PayLinks(this.payLinkConfig) : null;
 		return {
 			// "On the invoice" is what the issued tax invoices state, added here so no screen adds invoices up itself.
 			order: {
@@ -875,9 +969,10 @@ export class AdminOrdersService implements OnModuleInit {
 				balance: live.balance && invoicedINR !== null ? { ...live.balance, invoicedINR } : live.balance,
 			},
 			payments,
-			requests,
+			// Each request with our link built again for the page's copy box; the stored request holds none.
+			requests: requests.map((request) => payLinks?.withLink(request) ?? request),
 			shipments,
-			parcels: parcelProgressOf(order, shipments),
+			parcels,
 			payouts: await this.payoutsOf(payments),
 			// Each step with the permission its route asks, so the pop-up greys a step the person may not make.
 			allowedNext: allowedNextStatuses(machine, rules).map((step) => ({
@@ -885,10 +980,11 @@ export class AdminOrdersService implements OnModuleInit {
 				permission: statusStepPermission(step.to),
 			})),
 			attention: attentionOf(order, requests, settings, now),
-			paypalCancelChargePercent: settings.paypalCancelChargePercent,
+			// Only shown here, so the page opens without it while it cannot be read.
+			paypalCancelChargePercent: orderSettingToShow(settings, 'paypalCancelChargePercent') ?? undefined,
 			// Brief "Gift cards" A3: the gift card share's new date and why, for Cancel and refund; absent without one.
 			...(Object.keys(giftCardRefunds).length ? { giftCardRefunds } : {}),
-			credit: await this.credit(order),
+			credit: await this.credit(order, money),
 			eDocuments: {
 				shown: eDocumentsRequired(machine, rules),
 				eInvoice: {
@@ -918,8 +1014,17 @@ export class AdminOrdersService implements OnModuleInit {
 			// B7-RF3: refunds still owed (refused or unanswered); absent when there are none.
 			...(refundsDue.length ? { refundsDue } : {}),
 			// Picture 5: each line's rows (a line with pieces left out is two), from the one rule the buyer's page reads too.
-			lineTrail: lineTrail(order, facts.invoiced ?? new Map()),
-			...(moneyUsed.length ? { replacedBy: replacedByOrders(order) } : {}),
+			lineTrail: lineTrail(order, facts.invoiced),
+			...(facts.taxInvoicesOn === false ? { taxInvoicesOff: true } : {}),
+			...(held && stillToSend(order, parcels) ? { disputeHold: held } : {}),
+			...(stillToSend(order, parcels) ? { shipAfter: shipAfterOf(order, now) } : {}),
+			...(moneyUsed.length
+				? {
+						replacedBy: replacedByOrders(order).map((other) =>
+							hidden.has(other.orderId) ? { ...other, outOfReach: true } : other,
+						),
+					}
+				: {}),
 			...(moneyUsed.length ? { moneyUsed } : {}),
 		};
 	}
@@ -929,18 +1034,34 @@ export class AdminOrdersService implements OnModuleInit {
 	 * and day are this order's own record; the other order's items, total and what else came in on it are read from
 	 * that order now (never copied here), so they follow a later change to it. An order that can no longer be read
 	 * keeps its entry with its number and amount alone.
+	 *
+	 * The other order is another record with its own locations, so the location rule judges it by itself (core
+	 * `placeVerdict`, as the place guard does for a record a route names): a reader who may not see it gets this
+	 * order's own record alone (number, amount, day), marked `outOfReach`, and nothing of that order is read for them.
 	 */
-	private async moneyUsed(order: Order): Promise<NonNullable<AdminOrderDetail['moneyUsed']>> {
+	private async moneyUsed(
+		order: Order,
+		reader: OrderReader | undefined,
+	): Promise<NonNullable<AdminOrderDetail['moneyUsed']>> {
 		const used: NonNullable<AdminOrderDetail['moneyUsed']> = [];
 		for (const use of order.moneyLeft?.usedOn ?? []) {
 			const other = await this.orders.findById(use.orderId);
+			const own = { orderId: use.orderId, orderNumber: use.orderNumber, amountINR: use.amountINR, at: use.at };
+			if (other && !(reader?.reach && placeVerdict(reader.reach, placesOf(other), 'see') === 'ok')) {
+				used.push({
+					...own,
+					outOfReach: true,
+					items: [],
+					totalINR: use.amountINR,
+					morePaidINR: 0,
+					morePaid: [],
+				});
+				continue;
+			}
 			const payments = other ? await this.payments.listByOrder(other.id) : [];
 			const more = payments.filter((payment) => payment.method !== 'heldMoney' && paymentCameIn(payment.state));
 			used.push({
-				orderId: use.orderId,
-				orderNumber: use.orderNumber,
-				amountINR: use.amountINR,
-				at: use.at,
+				...own,
 				items: (other?.lines ?? [])
 					.filter((line) => !line.parentLineId)
 					.map((line) => line.title['en'] ?? Object.values(line.title)[0] ?? line.sku),
@@ -979,7 +1100,7 @@ export class AdminOrdersService implements OnModuleInit {
 
 	/**
 	 * The order money rule's figures for an order as it stands (core-domain `orderMoney`; audit verdict, 23 Dec 2026):
-	 * its payments, refund vouchers, credit notes and lost disputes are read where the caller stands, so inside a
+	 * its payments, refund vouchers, credit notes, tax invoices and lost disputes are read where the caller stands, so inside a
 	 * transaction they are that transaction's own view. One read after the other: a session takes one operation at a time.
 	 */
 	async moneyOf(order: Order): Promise<{ money: OrderMoney; payments: OrderPayment[]; vouchers: RefundVoucher[] }> {
@@ -987,6 +1108,8 @@ export class AdminOrdersService implements OnModuleInit {
 		const vouchers = (await this.refundVouchers?.listForOrder(order.id)) ?? [];
 		const notes = (await this.creditNotes?.listForOrder(order.id)) ?? [];
 		const disputes = (await this.disputes?.listForOrder(order.id)) ?? [];
+		// A whole-rupee order's billed lines are read from its tax invoices, so its worth is what its papers say.
+		const invoices = order.wholeRupees ? ((await this.taxInvoices?.listForOrder(order.id)) ?? []) : [];
 		const money = orderMoney({
 			cancelled: order.status === 'cancelled',
 			// The whole-rupee rule (owner, 19 Dec 2026): an order placed under it is rounded to the rupee by the rule.
@@ -999,7 +1122,9 @@ export class AdminOrdersService implements OnModuleInit {
 			payments,
 			refundVouchers: vouchers,
 			creditNotes: notes.map((note) => noteMoney(note, !!order.buyer?.businessId)),
+			invoices: invoices.map(invoiceMoney),
 			disputesLost: disputes.flatMap(disputeMoney),
+			owedOnDisputesINR: disputes.map(disputeOwedINR),
 			heldUsedINR: round2((order.moneyLeft?.usedOn ?? []).reduce((sum, used) => sum + used.amountINR, 0)),
 		});
 		return { money, payments, vouchers };
@@ -1016,7 +1141,7 @@ export class AdminOrdersService implements OnModuleInit {
 		order: Order,
 		money: OrderMoney,
 		flags: { activeRequest: boolean; pendingAtBank: boolean },
-	): Pick<Order, 'balance' | 'paymentStatus'> & Partial<Pick<Order, 'moneyLeft'>> {
+	): Required<Pick<Order, 'balance'>> & Pick<Order, 'paymentStatus'> & Partial<Pick<Order, 'moneyLeft'>> {
 		const cancelled = order.status === 'cancelled';
 		const balance = orderSummary(money, cancelled);
 		const left = order.moneyLeft;
@@ -1031,6 +1156,7 @@ export class AdminOrdersService implements OnModuleInit {
 							onAccount: !cancelled && order.placedWith === 'onAccount',
 							activeRequest: !cancelled && flags.activeRequest,
 							pendingAtBank: !cancelled && flags.pendingAtBank,
+							disputeOwedINR: money.disputeOwedINR,
 						}),
 			...(left && !left.settledAt ? { moneyLeft: { ...left, amountINR: money.heldINR } } : {}),
 		};
@@ -1062,7 +1188,17 @@ export class AdminOrdersService implements OnModuleInit {
 	async moneyMoved(orderId: string, context: TransactionContext, now = new Date()): Promise<void> {
 		const order = await this.orders.findById(orderId);
 		if (!order) return;
-		const next: Order = { ...order, ...(await this.summary(order, now)) };
+		// R1-02: a refund sent or a dispute lost changes what a business owes on its account, in this same transaction.
+		await this.accountHold?.moneyFollows(order, null, now.toISOString(), context);
+		const { money, payments } = await this.moneyOf(order);
+		const requests = await this.linksWithin(order, money, payments, now.toISOString(), context);
+		const next: Order = {
+			...order,
+			...this.summaryOf(order, money, {
+				activeRequest: requests.some((request) => isRequestActive(request, now)),
+				pendingAtBank: payments.some((payment) => payment.state === 'pending'),
+			}),
+		};
 		const same =
 			JSON.stringify([next.balance, next.paymentStatus, next.moneyLeft ?? null]) ===
 			JSON.stringify([order.balance, order.paymentStatus, order.moneyLeft ?? null]);
@@ -1073,7 +1209,7 @@ export class AdminOrdersService implements OnModuleInit {
 		);
 	}
 
-	private async credit(order: Order): Promise<AdminOrderDetail['credit']> {
+	private async credit(order: Order, money?: OrderMoney): Promise<AdminOrderDetail['credit']> {
 		const businessId = order.buyer?.kind === 'business' ? order.buyer.businessId : null;
 		if (!businessId) return null;
 		const business = await this.businesses.findById(businessId);
@@ -1087,6 +1223,10 @@ export class AdminOrdersService implements OnModuleInit {
 			availableINR: Math.max(0, customer.creditLimitINR - Math.max(0, used)),
 			standing: customer.standing,
 			creditDays: customer.creditDays,
+			// Picture 18: the order's invoices on credit, what is due on each, and the reminders of the one unpaid.
+			...(money && this.creditReminders && this.taxInvoices
+				? await this.creditReminders.picture(await this.taxInvoices.listForOrder(order.id), money)
+				: {}),
 		};
 	}
 
@@ -1113,7 +1253,9 @@ export class AdminOrdersService implements OnModuleInit {
 	 * and refund refuses it too), then a received payment with money left after its refund vouchers. Without the vouchers
 	 * (tests), every received payment counts.
 	 */
-	private async cancelRefusal(id: string): Promise<string | null> {
+	private async cancelRefusal(
+		id: string,
+	): Promise<'refund_cancel_needs_credit_note' | 'refund_cancel_needs_cancel_and_refund' | null> {
 		if (await this.issuedInvoice(id)) return 'refund_cancel_needs_credit_note';
 		const vouchers = (await this.refundVouchers?.listForOrder(id)) ?? [];
 		const left = refundablePayments(await this.payments.listByOrder(id)).some(
@@ -1157,8 +1299,14 @@ export class AdminOrdersService implements OnModuleInit {
 		/**
 		 * OS-04: Cancel and refund on an order whose tax invoice stands makes the credit note for every invoiced piece
 		 * in `within` (the goods back in stock), so the cancel may go ahead; the menu's own step never passes this.
+		 * `madeAgain`: the order is made again in rupees (`RupeeOrderService`). It runs inside the cancel's transaction,
+		 * once this order's pieces are free, and answers what this order's history says of the new one. The customer is
+		 * told nothing of the cancel: their order goes on under its new number.
 		 */
-		how: { withCreditNote?: boolean } = {},
+		how: {
+			withCreditNote?: boolean;
+			madeAgain?: (order: Order, context: TransactionContext) => Promise<{ replacedBy: string; inRupees: true }>;
+		} = {},
 	): Promise<AdminOrderDetail> {
 		const order = await this.get(id);
 		// A page left open after the order moved on asks nothing of the order as it is now (owner, 23 Dec 2026): the
@@ -1182,10 +1330,23 @@ export class AdminOrdersService implements OnModuleInit {
 				codedRefusal('courier_needed', 'Type the courier and tracking number', 'shipped'),
 			);
 		}
-		if (input.shipped) this.refuseShippedOn(order, input.shipped.shippedOn, now);
+		const shippedStamp = input.shipped ? await this.checkLeaving(order, input.shipped, actor, now) : null;
 		if (input.to === 'delivered' && !input.delivered) {
 			throw new BadRequestException(codedRefusal('delivered_on_needed', 'Give the delivery date', 'delivered'));
 		}
+		// Delivered as a whole: the parcel still on its way (the machine allows at most one) is delivered too. A parcel
+		// that came back or was lost is not on its way and keeps its own end (A-37).
+		const onTheWay = input.delivered
+			? parcelsBefore.filter((shipment) => parcelOnTheWay(shipmentStatusOf(shipment)))
+			: [];
+		const deliveredStamp = input.delivered
+			? await this.checkParcelDay('order.deliveredOn', input.delivered.deliveredOn, {
+					record: deliveredOnFacts(order, onTheWay),
+					path: 'delivered.deliveredOn',
+					actor,
+					now,
+				})
+			: null;
 		if (input.to === 'cancelled' && !input.cancel) {
 			throw new BadRequestException(codedRefusal('cancel_reason_needed', 'Give a reason', 'cancel'));
 		}
@@ -1201,7 +1362,7 @@ export class AdminOrdersService implements OnModuleInit {
 		if (picked) this.refuseParcel(order, parcelsBefore, picked);
 		const at = now.toISOString();
 		// What the customer is told on reaching this status: the same list the menu's row shows for it.
-		const tells = [...STATUS_MESSAGES[input.to]];
+		const tells = how.madeAgain ? [] : [...STATUS_MESSAGES[input.to]];
 		// od06: "Customer told · Email · SMS": the messages that have somewhere to go (Settings ›
 		// Communications can still hold one back when it is sent). OD11 Q4: the first parcel of a split sends email only.
 		const before = shipmentProgress(order.lines, parcelsBefore);
@@ -1211,6 +1372,7 @@ export class AdminOrdersService implements OnModuleInit {
 		const told = this.notices?.plan(order, tells, splitting) ?? [];
 		// The parcel that left with this step, if any (set inside the transaction).
 		const leaving: { parcel: { shipment: Shipment; lines: Order['lines'] } | null } = { parcel: null };
+		let again: { replacedBy: string; inRupees: true } | undefined;
 		const saved = await this.transactions.withTransaction(async (context) => {
 			// The same check on the order read inside the step's own transaction: of two copies sending one step at
 			// once, the one that loses the save is run again by the database and is refused here by name.
@@ -1250,6 +1412,7 @@ export class AdminOrdersService implements OnModuleInit {
 				// OS-09 (copy check 5 before it): the business account stops holding credit for the order in this same
 				// transaction, with a row that lets go of what is still held (entries are never edited).
 				await this.accountHold?.letGo(order, 'order_cancelled', actor.id, at, context);
+				again = await how.madeAgain?.(order, context);
 			}
 			if (input.shipped) {
 				leaving.parcel = await this.shipParcel(
@@ -1261,18 +1424,19 @@ export class AdminOrdersService implements OnModuleInit {
 					input.comment,
 					actor,
 					at,
+					shippedStamp,
 					context,
 				);
 				lines = leaving.parcel.lines;
 				parcelsAfter = [...parcelsAfter, leaving.parcel.shipment];
 			}
 			if (input.delivered) {
-				// Delivered as a whole: the parcel still on its way (the machine allows at most one) is delivered too.
-				for (const open of parcelsBefore.filter((shipment) => shipmentStatusOf(shipment) !== 'delivered')) {
+				for (const open of onTheWay) {
 					const done = this.delivered(open, input.delivered, 'staff', input.comment, at);
 					await this.shipments.save(done, context);
 					parcelsAfter = parcelsAfter.map((shipment) => (shipment.id === done.id ? done : shipment));
 				}
+				await this.listKeyedLate('order.delivered_on', order, onTheWay, deliveredStamp, actor);
 			}
 			// B7-RF3: a cancelled order owes nothing; its money is worked out by the one rule in this same step, after
 			// Cancel and refund has saved its vouchers (so they count as money on its way back).
@@ -1284,6 +1448,7 @@ export class AdminOrdersService implements OnModuleInit {
 				// revision that left (read in this transaction; the caller's own revision is checked before).
 				if (within) cards = { ...cards, revision: (await this.get(id)).revision };
 				const worked = await this.moneyOf(cancelled);
+				await this.linksWithin(cancelled, worked.money, worked.payments, at, context);
 				money = this.summaryOf(cancelled, worked.money, { activeRequest: false, pendingAtBank: false });
 			}
 			const next: Order = {
@@ -1309,6 +1474,7 @@ export class AdminOrdersService implements OnModuleInit {
 						messages: told,
 						detail: {
 							...(input.cancel ? { reason: input.cancel.reason } : {}),
+							...again,
 							...(input.shipped
 								? { courier: input.shipped.courierName, tracking: input.shipped.trackingNumber }
 								: {}),
@@ -1333,6 +1499,9 @@ export class AdminOrdersService implements OnModuleInit {
 				() => this.orders.update(next, cards.revision, context, metaOf(next)),
 				'Someone else changed this order first',
 			);
+			// B-11: the coupon follows the order in this same step, placed or cancelled (Cancel and refund comes here too).
+			if (this.coupons && input.to === 'placed') await spendCouponUses(this.coupons, updated, context);
+			if (this.coupons) await giveCouponUsesBack(this.coupons, updated, parcelsBefore.length, context);
 			return leaving.parcel && leaving.parcel.shipment.extraDeliveryINR > 0
 				? this.chargeSplit(updated, leaving.parcel, actor, at, context)
 				: updated;
@@ -1349,6 +1518,7 @@ export class AdminOrdersService implements OnModuleInit {
 				reason: cancel.reason,
 				note: cancel.note ?? '',
 				totalINR: order.totalINR,
+				...again,
 			});
 		return this.detail(id, now);
 	}
@@ -1359,8 +1529,8 @@ export class AdminOrdersService implements OnModuleInit {
 	 * transaction: its lot is emptied, its sale leaves the books, a scheduled send is stopped, and the
 	 * order stops counting it, so its money goes back with the rest. A card someone has added or spent is kept: the
 	 * order stays worth that card and its money is not refunded. Each undo saves the order (the card's line), so the
-	 * cancel then saves over the revision the undos left; the caller's own revision is checked first, as a version
-	 * check for the whole step. Copied value: the order's `giftCards[].refundedAt` follows the card in this transaction.
+	 * cancel then saves over the revision the undos left; the cancel has checked the caller's own revision before this,
+	 * as a version check for the whole step. Copied value: the order's `giftCards[].refundedAt` follows the card in this transaction.
 	 */
 	private async undoGiftCards(
 		order: Order,
@@ -1372,10 +1542,6 @@ export class AdminOrdersService implements OnModuleInit {
 		const giftCards = this.giftCards;
 		const bought = (order.giftCards ?? []).filter((line) => line.cardId && !line.refundedAt);
 		if (!giftCards || !bought.length) return { revision };
-		if (order.revision !== revision)
-			throw new ConflictException(
-				codedRefusal('stale_revision', 'Someone else changed this order first', 'revision'),
-			);
 		let undone = 0;
 		for (const line of bought) {
 			const card = await giftCards.card(line.cardId as string, context);
@@ -1488,6 +1654,35 @@ export class AdminOrdersService implements OnModuleInit {
 	}
 
 	/**
+	 * Ship on or after (date rules, QD): the day the customer asked to wait for, from today to the company's furthest plan;
+	 * null clears it, whatever the day. It holds nothing back: checking, packing and shipping before it only warn.
+	 */
+	async setShipOnOrAfter(id: string, input: ShipOnOrAfterWrite, actor: Actor, now = new Date()) {
+		const order = await this.get(id);
+		const saved = order.shipOnOrAfter ?? null;
+		if (!stillToSend(order, parcelProgressOf(order, await this.shipments.listByOrder(id)))) {
+			throw new ConflictException(
+				codedRefusal('nothing_to_ship', 'Everything on this order has left, or it was cancelled', 'day'),
+			);
+		}
+		if (input.day)
+			await this.dates?.check('order.shipOnOrAfter', input.day, {
+				person: actor.dates ?? null,
+				record: {},
+				saved,
+				now,
+				path: 'day',
+			});
+		const entry = historyEntry(actor, now.toISOString(), 'shipOnOrAfter', { from: saved, to: input.day });
+		const next: Order = { ...order, shipOnOrAfter: input.day, history: [...order.history, entry] };
+		await refuseStale(
+			() => this.orders.update(next, input.revision, undefined, metaOf(next)),
+			'Someone else changed this order first',
+		);
+		return this.detail(id, now);
+	}
+
+	/**
 	 * One Pack list tick (bundle builder brief E08): a line goes in the parcel or comes back out. Ticks are kept until
 	 * Packed; a set's own line is never a piece, and a shipped or cancelled order has nothing left to pack.
 	 */
@@ -1495,8 +1690,13 @@ export class AdminOrdersService implements OnModuleInit {
 		const order = await this.get(id);
 		// OS-05: while tax invoices are on, pieces are checked on the stock-out note and the order is Packed by its
 		// invoice; the older Pack list is kept only while tax invoices are off.
-		if (!['placed', 'processing'].includes(order.status) || (await this.invoicesSvc?.enabled())) {
+		if (!['placed', 'processing'].includes(order.status)) {
 			throw new ConflictException(codedRefusal('pack_closed', 'This order is not being packed', 'status'));
+		}
+		if (await this.invoicesSvc?.enabled()) {
+			throw new ConflictException(
+				codedRefusal('pack_on_note', 'Its pieces are checked on the stock-out note', 'status'),
+			);
 		}
 		if (!packLines(order.lines).some((line) => line.lineId === input.lineId)) {
 			throw new BadRequestException(codedRefusal('pack_line_unknown', 'No such piece on this order', 'lineId'));
@@ -1531,12 +1731,18 @@ export class AdminOrdersService implements OnModuleInit {
 				),
 			);
 		}
-		if (input.address.countryCode !== 'IN') {
+		const homeCountry = await homeCountryOf(this.shippingRules);
+		if (countryAbroad(input.address, homeCountry)) {
+			const name = new Intl.DisplayNames(['en'], { type: 'region' }).of(homeCountry);
 			throw new BadRequestException(
-				codedRefusal('invoice_address_india', 'The invoice address must be in India', 'address'),
+				codedRefusal('invoice_address_india', `The invoice address must be in ${name}`, 'address', {
+					countryCode: homeCountry,
+				}),
 			);
 		}
-		const checked = await this.addressBook.check(input.address);
+		// A number of a country listed after the order was placed may stay on its invoice address.
+		const kept = order.addresses.invoice?.address ?? order.addresses.billing;
+		const checked = await this.addressBook.check(input.address, kept);
 		const at = now.toISOString();
 		const next: Order = {
 			...order,
@@ -1568,6 +1774,9 @@ export class AdminOrdersService implements OnModuleInit {
 		now = new Date(),
 	): Promise<RaiseEDocumentResult> {
 		const order = await this.get(id);
+		// A-46: no tax invoice is made while a payment dispute holds the order; one made before still gets its IRN in time.
+		if (disputeHoldReason(order) && !(await this.issuedInvoice(id)))
+			throw new ConflictException(accountsRefusal('order_held_by_dispute'));
 		// The portal needs the tax invoice's number: on a packed order it is issued now (D1, EI5B).
 		await this.invoicesSvc?.issueBeforeDispatch(order, actor.id ?? null, now.toISOString());
 		const port = kind === 'eInvoice' ? this.eInvoice : this.eWayBill;
@@ -1575,13 +1784,12 @@ export class AdminOrdersService implements OnModuleInit {
 		const invoice =
 			kind === 'eInvoice' ? await this.eInvoiceTarget(id) : ((await this.invoicesSvc?.currentFor(id)) ?? null);
 		const outcome = await port.raise(order);
-		// Typed by hand next: the answer names the invoice it will be recorded against (the one read just above).
+		// Typed by hand next, also after a refusal: the answer names the invoice it will be recorded against (the one
+		// read just above).
+		const named = invoice?.number ? { id: invoice.id, number: invoice.number } : null;
 		if (outcome.kind === 'notConnected')
-			return {
-				outcome: 'notConnected',
-				invoice: invoice?.number ? { id: invoice.id, number: invoice.number } : null,
-			};
-		if (outcome.kind === 'refused') return { outcome: 'refused', message: outcome.message };
+			return { outcome: 'notConnected', ...(outcome.why ? { why: outcome.why } : {}), invoice: named };
+		if (outcome.kind === 'refused') return { outcome: 'refused', message: outcome.message, invoice: named };
 		const at = now.toISOString();
 		const record = { ...outcome.record, by: actor.id ?? 'unknown', at };
 		const next: Order = {
@@ -1606,6 +1814,11 @@ export class AdminOrdersService implements OnModuleInit {
 		const order = await this.get(id);
 		// OS-11: the invoice this IRN is for, read before it is recorded.
 		const invoice = await this.eInvoiceTarget(id);
+		await this.dates?.check('eInvoice.ackDate', istDay(new Date(input.ackDate)), {
+			person: actor.dates ?? null,
+			record: portalPaperFacts(order, invoice),
+			now,
+		});
 		const at = now.toISOString();
 		const { revision, ...fields } = input;
 		const next: Order = {
@@ -1627,6 +1840,12 @@ export class AdminOrdersService implements OnModuleInit {
 
 	async setEWayBill(id: string, input: EWayBillWrite, actor: Actor, now = new Date()) {
 		const order = await this.get(id);
+		const invoice = (await this.invoicesSvc?.currentFor(id)) ?? null;
+		await this.dates?.checkRange(
+			{ from: 'eWayBill.generatedOn', to: 'eWayBill.validUntil' },
+			{ from: istDay(new Date(input.generatedOn)), to: istDay(new Date(input.validUntil)) },
+			{ person: actor.dates ?? null, record: portalPaperFacts(order, invoice), now },
+		);
 		const at = now.toISOString();
 		const { revision, ...fields } = input;
 		const next: Order = {
@@ -1642,13 +1861,7 @@ export class AdminOrdersService implements OnModuleInit {
 			'Someone else changed this order first',
 		);
 		const saved = await this.get(id);
-		await this.edocs?.recordForOrder(
-			saved,
-			'eWayBill',
-			'manual',
-			actor.id ?? 'unknown',
-			(await this.invoicesSvc?.currentFor(id)) ?? null,
-		);
+		await this.edocs?.recordForOrder(saved, 'eWayBill', 'manual', actor.id ?? 'unknown', invoice);
 		return this.detail(id, now);
 	}
 
@@ -1736,12 +1949,28 @@ export class AdminOrdersService implements OnModuleInit {
 				}
 			: null;
 		if (!picked && (input.method === 'card' || !settings.adminPaymentMethods[input.method])) {
-			throw new ConflictException(codedRefusal('method_off', 'That payment method is switched off', 'method'));
+			throw new ConflictException(
+				codedRefusal('method_off', 'That payment method is switched off', 'method', { reason: 'switchedOff' }),
+			);
 		}
 		if (order.status === 'cancelled') {
 			throw new ConflictException(codedRefusal('order_cancelled', 'This order is cancelled', 'id'));
 		}
+		// One still on its way has no day yet: "Mark received" gives it one.
+		if (input.received)
+			await this.checkMoneyDay('payment.receivedOn', input.receivedOn, {
+				record: paymentFacts(order),
+				actor,
+				now,
+			});
 		const abroad = input.abroad ? await this.abroadOf(order, input) : null;
+		if (abroad)
+			await this.checkMoneyDay('payment.firaDate', abroad.firaDate, {
+				record: firaFacts(input.receivedOn),
+				actor,
+				now,
+				path: 'abroad.firaDate',
+			});
 		// Brief 26 B9: split payments add up to the balance (worked out as settling does); more only as an advance.
 		// Payments recorded but not yet arrived count against it too, so two waiting transfers can't both take it all.
 		const recorded = await this.payments.listByOrder(id);
@@ -1759,14 +1988,19 @@ export class AdminOrdersService implements OnModuleInit {
 			) - waitingINR;
 		if (input.amountINR > due + 0.005 && !input.advance) {
 			throw new ConflictException(
-				codedRefusal('payment_over_balance', 'That is more than is due: mark it as an advance', 'amountINR'),
+				codedRefusal('payment_over_balance', 'That is more than is due: mark it as an advance', 'amountINR', {
+					dueINR: roundMoney(Math.max(0, due)),
+				}),
 			);
 		}
 		const at = now.toISOString();
 		// od08: a payment received on an order already placed gets a receipt email; a payment that
 		// places the order is in its Order confirmed message instead.
 		const receipt = input.received && order.status !== 'awaiting_payment' ? ['payment_receipt'] : [];
+		const collector = input.method === 'cashOnDelivery' ? (input.collector ?? 'staff') : null;
 		const { saved, payment } = await this.transactions.withTransaction(async (context) => {
+			if (input.received && collector === 'staff')
+				await this.refuseCashOver(order, input.amountINR, input.receivedOn, context);
 			const paymentId = `pay_${randomUUID()}`;
 			const payment: OrderPayment = {
 				id: paymentId,
@@ -1781,7 +2015,7 @@ export class AdminOrdersService implements OnModuleInit {
 				gateway: null,
 				paypal: null,
 				...(abroad ? { abroad } : {}),
-				collector: input.method === 'cashOnDelivery' ? (input.collector ?? 'staff') : null,
+				collector,
 				collectedBy: input.method === 'cashOnDelivery' ? (input.collectedBy ?? null) : null,
 				receivedOn: input.received ? input.receivedOn : null,
 				// N4: a receipt voucher while the order has no tax invoice (an advance), a money receipt after; a voucher is
@@ -1791,7 +2025,7 @@ export class AdminOrdersService implements OnModuleInit {
 							{ money: 'order', orderId: id },
 							{
 								// N7: the day it was received, as typed; core `PAPER_KINDS` says which day dates the paper.
-								date: input.receivedOn ?? now,
+								date: input.receivedOn,
 								locationId: order.shipsFromLocationId ?? place?.locationId ?? null,
 								holder: { kind: 'payment', id: paymentId },
 								by: actor.id,
@@ -1815,9 +2049,13 @@ export class AdminOrdersService implements OnModuleInit {
 			};
 			await this.payments.save(payment, context);
 			if (picked) await picked.methods.markUsed([picked.pick.methodId, picked.pick.instrumentId], context);
-			// A payment still on its way posts nothing; the books refuse in words when they can't take it (AP2).
-			await this.books?.paymentReceived(payment, order, context, actor.id);
-			if (input.received) await this.ledgerReceipt(order, payment, actor, at, context);
+			// A payment still on its way posts nothing; the books refuse in words when they can't take it (AP2). In a month
+			// shut for receipts the refusal offers the first open day, taken once the person sends it back (`bookOn`).
+			await this.books?.paymentReceived(payment, order, context, actor.id, {
+				keepCustomerPayment: true,
+				mayPostWhenClosed: actor.mayPostWhenClosed,
+				bookOn: input.bookOn,
+			});
 			const saved = await this.settle(order, input.revision, actor, at, context, {
 				kind: 'payment',
 				comment: input.note,
@@ -1862,6 +2100,33 @@ export class AdminOrdersService implements OnModuleInit {
 		return { ...abroad, rupeesCreditedINR: credited / 100 };
 	}
 
+	/**
+	 * A-65: cash our own staff took on an order, beside the same buyer's other cash of that day and this order's cash of
+	 * any day, against the limit on cash from one person. Called first in the payment's transaction, so a refusal comes
+	 * before anything is written and two payments at once are judged in turn.
+	 */
+	private async refuseCashOver(
+		order: Order,
+		cashINR: number,
+		day: string,
+		context: TransactionContext,
+	): Promise<void> {
+		await this.cashReceipts?.refuseOver(
+			{ day, buyer: cashBuyerOf(order), cashINR, orders: [{ orderId: order.id, cashINR }] },
+			context,
+		);
+	}
+
+	/** The day an order's money came in, or its certificate was made: the same limits its calendar shows, whoever sends it. */
+	private async checkMoneyDay(
+		field: 'payment.receivedOn' | 'payment.firaDate',
+		day: string,
+		how: { record: DateRecordFacts; actor: Actor; now: Date; path?: string },
+	): Promise<void> {
+		const { actor, ...rest } = how;
+		await this.dates?.check(field, day, { person: actor.dates ?? null, ...rest });
+	}
+
 	/** A bank transfer recorded as not yet arrived, now in the bank. */
 	async markReceived(id: string, paymentId: string, input: MarkPaymentReceivedWrite, actor: Actor, now = new Date()) {
 		const order = await this.get(id);
@@ -1874,9 +2139,12 @@ export class AdminOrdersService implements OnModuleInit {
 				codedRefusal('payment_not_pending', 'That payment is not waiting', 'paymentId'),
 			);
 		}
+		await this.checkMoneyDay('payment.receivedOn', input.receivedOn, { record: paymentFacts(order), actor, now });
 		const at = now.toISOString();
 		const receipt = order.status !== 'awaiting_payment' ? ['payment_receipt'] : [];
 		const { saved, received } = await this.transactions.withTransaction(async (context) => {
+			if (payment.method === 'cashOnDelivery' && payment.collector !== 'courier')
+				await this.refuseCashOver(order, payment.amountINR, input.receivedOn, context);
 			const received: OrderPayment = {
 				...payment,
 				state: 'received',
@@ -1887,7 +2155,7 @@ export class AdminOrdersService implements OnModuleInit {
 					{ money: 'order', orderId: id },
 					{
 						// N7: the day it was received, as typed; core `PAPER_KINDS` says which day dates the paper.
-						date: input.receivedOn ?? now,
+						date: input.receivedOn,
 						locationId: order.shipsFromLocationId ?? payment.placeLocationId ?? null,
 						holder: { kind: 'payment', id: payment.id },
 						by: actor.id,
@@ -1896,8 +2164,11 @@ export class AdminOrdersService implements OnModuleInit {
 				),
 			};
 			await this.payments.save(received, context);
-			await this.books?.paymentReceived(received, order, context, actor.id);
-			await this.ledgerReceipt(order, received, actor, at, context);
+			await this.books?.paymentReceived(received, order, context, actor.id, {
+				keepCustomerPayment: true,
+				mayPostWhenClosed: actor.mayPostWhenClosed,
+				bookOn: input.bookOn,
+			});
 			const saved = await this.settle(order, input.revision, actor, at, context, {
 				kind: 'payment',
 				messages: this.notices?.plan(order, receipt) ?? [],
@@ -1908,37 +2179,6 @@ export class AdminOrdersService implements OnModuleInit {
 		await this.tell(order, saved);
 		if (receipt.length) await this.notices?.send(saved, receipt, { payment: received }, received.id);
 		return this.detail(id, now);
-	}
-
-	/** A business's account: a payment on an order placed on account lowers what it owes. */
-	private async ledgerReceipt(
-		order: Order,
-		payment: OrderPayment,
-		actor: Actor,
-		at: string,
-		context: TransactionContext,
-	) {
-		const businessId = order.buyer?.kind === 'business' ? order.buyer.businessId : null;
-		if (!businessId || order.placedWith !== 'onAccount') return;
-		await this.ledgers.append(
-			{
-				id: `led_${randomUUID()}`,
-				businessId,
-				side: 'receivable',
-				kind: 'receipt',
-				amountINR: -payment.amountINR,
-				documentType: 'payment',
-				documentId: payment.id,
-				documentNumber: payment.receiptNumber,
-				dueOn: null,
-				note: `Order ${order.orderNumber}`,
-				reversalOf: null,
-				agreement: null,
-				at,
-				by: actor.id ?? 'unknown',
-			},
-			context,
-		);
 	}
 
 	/** Saves an order the caller built whole, with the revision check and the stored attention list. */
@@ -1962,25 +2202,81 @@ export class AdminOrdersService implements OnModuleInit {
 	}
 
 	/**
-	 * OS-16 (audit verdict, 23 Dec 2026; lead's decision): the day a parcel is said to have left is never before the
-	 * day the order was made and never after today in India (core `shippedOnProblem`).
+	 * The day a parcel left or came, as staff give it (date rules, Part 9; OS-16 before them): the same limits its calendar
+	 * shows. Answers the day's stamp for `listKeyedLate`.
 	 */
-	private refuseShippedOn(order: Order, shippedOn: string, now: Date): void {
-		const problem = shippedOnProblem({
-			shippedOn,
-			orderDay: order.createdAt ? istDay(new Date(order.createdAt)) : null,
-			today: istDay(now),
+	private async checkParcelDay(
+		field: 'order.shippedOn' | 'order.deliveredOn',
+		day: string,
+		how: { record: DateRecordFacts; path: string; actor: Actor; now: Date },
+	): Promise<DateStamp | null> {
+		const { record, path, actor, now } = how;
+		return (await this.dates?.check(field, day, { person: actor.dates ?? null, record, now, path })) ?? null;
+	}
+
+	/** The days typed as a parcel leaves: its own, and its shipping bill's when it goes abroad. Answers the parcel's stamp. */
+	private async checkLeaving(
+		order: Order,
+		shipped: ShippedWrite,
+		actor: Actor,
+		now: Date,
+	): Promise<DateStamp | null> {
+		if (shipped.export)
+			await this.dates?.check('shippingBill.date', shipped.export.shippingBillDate, {
+				person: actor.dates ?? null,
+				record: shippingBillFacts(order),
+				now,
+				path: 'shipped.export.shippingBillDate',
+			});
+		return this.checkParcelDay('order.shippedOn', shipped.shippedOn, {
+			record: shippedOnFacts(order),
+			path: 'shipped.shippedOn',
+			actor,
+			now,
 		});
-		if (problem)
-			throw new BadRequestException(
-				codedRefusal(
-					`shipped_on_${problem}`,
-					problem === 'after_today'
-						? 'The shipped day can’t be after today'
-						: 'The shipped day can’t be before the order was made',
-					'shipped.shippedOn',
-				),
-			);
+	}
+
+	/** One row for a parcel that left: named for its invoice where that was made later, else only when keyed late. */
+	private async listShipped(
+		order: Order,
+		shipment: Shipment,
+		invoices: readonly TaxInvoice[],
+		stamp: DateStamp | null,
+		actor: Actor,
+	): Promise<void> {
+		const before = leftBeforeInvoice(shipment, invoices);
+		await this.listKeyedLate(
+			before ? 'order.shipped_before_invoice' : 'order.shipped_on',
+			order,
+			[shipment],
+			stamp,
+			actor,
+			before ?? {},
+		);
+	}
+
+	/**
+	 * A day keyed after it happened goes into the audit log with how many days later, in the step's own transaction:
+	 * what the accountant's lists of backdated and late entries read. One keyed on its own day needs no row.
+	 */
+	private async listKeyedLate(
+		action: 'order.shipped_on' | 'order.shipped_before_invoice' | 'order.delivered_on',
+		order: Order,
+		parcels: readonly Shipment[],
+		stamp: DateStamp | null,
+		actor: Actor,
+		facts: Record<string, unknown> = {},
+	): Promise<void> {
+		if (!stamp?.keyedLate) return;
+		const parcel = parcels.map(({ number }) => number).join(', ');
+		await auditOrdersChange(
+			this.audit,
+			actor.id,
+			action,
+			'order',
+			order.id,
+			stamped({ orderNumber: order.orderNumber, parcel, ...facts }, stamp),
+		);
 	}
 
 	/**
@@ -2004,6 +2300,8 @@ export class AdminOrdersService implements OnModuleInit {
 		comment: string | null,
 		actor: Actor,
 		at: string,
+		/** The shipped day as checked, for its audit row. */
+		stamp: DateStamp | null,
 		context: TransactionContext,
 	): Promise<{ shipment: Shipment; lines: Order['lines'] }> {
 		// Decision 7: a parcel going abroad while export is on leaves with its shipping bill and port; otherwise none.
@@ -2088,6 +2386,8 @@ export class AdminOrdersService implements OnModuleInit {
 			pod: null,
 			events: [{ at, status: 'shipped', note: comment }],
 			status: 'shipped',
+			endedOn: null,
+			corrections: [],
 			extraDeliveryINR: shipped.extraDeliveryINR,
 			extraBilledBy: null,
 			...(exporting ? { export: shipped.export } : {}),
@@ -2116,20 +2416,14 @@ export class AdminOrdersService implements OnModuleInit {
 			context,
 		);
 		// OS-16: a shipped day earlier than the day of an invoice the parcel's pieces are on is accepted (the invoice
-		// was made after the courier took the parcel) and listed for the accountant in Governance › Audit.
-		const late = invoicesAfterShippedOn(
-			shipped.shippedOn,
-			[...issued, ...(invoice && !issued.some((i) => i.id === invoice.id) ? [invoice] : [])].filter((i) =>
-				i.lines.some((line) => shipment.lineIds.includes(line.lineId)),
-			),
+		// was made after the courier took the parcel) and listed for the accountant in Accounts › Reports › Audit report.
+		await this.listShipped(
+			order,
+			shipment,
+			[...issued, ...(invoice && !issued.some((i) => i.id === invoice.id) ? [invoice] : [])],
+			stamp,
+			actor,
 		);
-		if (late.length)
-			await auditOrdersChange(this.audit, actor.id, 'order.shipped_before_invoice', 'order', order.id, {
-				orderNumber: order.orderNumber,
-				parcel: shipment.number,
-				shippedOn: shipped.shippedOn,
-				invoices: late.map((i) => `${i.number} (${i.date})`).join(', '),
-			});
 		// Billed once: the parcels whose charge that invoice carries say so.
 		const extraINR = unbilled.reduce((sum, parcel) => sum + parcel.extraDeliveryINR, 0);
 		let billedBy: Shipment['extraBilledBy'] = invoice?.extraDeliveryINR
@@ -2265,9 +2559,11 @@ export class AdminOrdersService implements OnModuleInit {
 		if (!parcelProgressOf(order, existing).canAddParcel) {
 			throw new ConflictException(codedRefusal('parcel_not_now', 'No pieces are waiting for a parcel', 'id'));
 		}
+		// A-46: the order's other pieces wait too. The parcel is saved over this revision, which every dispute step moves.
+		if (disputeHoldReason(order)) throw new ConflictException(accountsRefusal('order_held_by_dispute'));
 		const pieces = parcelPieces(order.lines, existing, input.shipped);
 		this.refuseParcel(order, existing, pieces);
-		this.refuseShippedOn(order, input.shipped.shippedOn, now);
+		const stamp = await this.checkLeaving(order, input.shipped, actor, now);
 		const at = now.toISOString();
 		const sent: { shipment: Shipment | null } = { shipment: null };
 		const saved = await this.transactions.withTransaction(async (context) => {
@@ -2280,6 +2576,7 @@ export class AdminOrdersService implements OnModuleInit {
 				input.comment,
 				actor,
 				at,
+				stamp,
 				context,
 			);
 			sent.shipment = parcel.shipment;
@@ -2326,8 +2623,8 @@ export class AdminOrdersService implements OnModuleInit {
 
 	/**
 	 * OD11: one parcel moves on, by staff or by a connected courier: both come through here, so the manual and the
-	 * courier paths converge. The order becomes Delivered by itself once every piece has shipped and every parcel is
-	 * delivered.
+	 * courier paths converge. The order's status follows its parcels (`orderStatusFromParcels`): Delivered by itself once
+	 * every piece has shipped, no parcel is still on its way and at least one reached the buyer.
 	 */
 	async moveParcel(
 		id: string,
@@ -2355,7 +2652,15 @@ export class AdminOrdersService implements OnModuleInit {
 				sent.trackingUrl !== shipment.trackingUrl)
 				? sent
 				: null;
-		// The courier, number and link can be corrected on any parcel not yet delivered.
+		// A parcel that came back or was lost takes no step and no correction: a wrong mark is set back first (A-37).
+		if (parcelEnded(status)) {
+			throw new ConflictException(
+				codedRefusal('parcel_ended', 'That parcel came back or was lost', input.to ? 'to' : 'courier', {
+					status,
+				}),
+			);
+		}
+		// The courier, number and link can be corrected on any parcel still on its way.
 		if (courier && status === 'delivered') {
 			throw new ConflictException(codedRefusal('parcel_delivered', 'That parcel has been delivered', 'courier'));
 		}
@@ -2371,6 +2676,15 @@ export class AdminOrdersService implements OnModuleInit {
 		if (input.to === 'delivered' && !input.deliveredOn) {
 			throw new BadRequestException(codedRefusal('delivered_on_needed', 'Give the delivery date', 'deliveredOn'));
 		}
+		// The day staff give is checked. A courier's own message is never refused, whatever day it names: the parcel has
+		// come, and a day that can't be is kept as it was sent and listed in Accounts › Reports › Audit report.
+		const dayFacts = { record: deliveredOnFacts(order, [shipment]), path: 'deliveredOn', actor, now };
+		const day = input.to === 'delivered' ? input.deliveredOn : null;
+		const stamp = day && source === 'staff' ? await this.checkParcelDay('order.deliveredOn', day, dayFacts) : null;
+		const oddDay =
+			day && source === 'courier'
+				? await this.dates?.problem('order.deliveredOn', day, { ...dayFacts, person: null })
+				: null;
 		const at = now.toISOString();
 		const corrected: Shipment = courier ? { ...shipment, ...courier } : shipment;
 		const moved: Shipment =
@@ -2394,7 +2708,8 @@ export class AdminOrdersService implements OnModuleInit {
 						}
 					: corrected;
 		const after = shipments.map((row) => (row.id === shipmentId ? moved : row));
-		const allDelivered = shipmentProgress(order.lines, after).allDelivered && order.status !== 'delivered';
+		// The order's status is what its parcels make it, by the one rule every parcel step uses.
+		const reached = orderMovedByParcels(order, after, at);
 		const tells = input.to === 'delivered' ? ['order_delivered'] : [];
 		const saved = await this.transactions.withTransaction(async (context) => {
 			// The same check on the parcel read inside the step's own transaction: of two copies moving one parcel at
@@ -2402,6 +2717,15 @@ export class AdminOrdersService implements OnModuleInit {
 			for (const parcel of await this.shipments.listByOrder(id))
 				if (parcel.id === shipmentId) refuseIfMoved(shipmentStatusOf(parcel), input.from, parcelMoved);
 			await this.shipments.save(moved, context);
+			await this.listKeyedLate('order.delivered_on', order, [shipment], stamp, actor);
+			if (oddDay)
+				await auditOrdersChange(this.audit, actor.id, 'order.courier_day_off', 'order', order.id, {
+					orderNumber: order.orderNumber,
+					parcel: shipment.number,
+					deliveredOn: day,
+					why: oddDay.why,
+					boundary: oddDay.boundary,
+				});
 			const entry = historyEntry(actor, at, 'shipment', {
 				comment: input.comment,
 				// OD11 Q4: a parcel delivered before the last sends email only.
@@ -2419,21 +2743,16 @@ export class AdminOrdersService implements OnModuleInit {
 						: {}),
 				},
 			});
-			const parcelState = parcelStateOf(order.lines, after);
-			const next: Order = allDelivered
-				? {
-						...order,
-						parcelState,
-						status: 'delivered',
-						closedAt: at,
-						statusTimeline: [...order.statusTimeline, { status: 'delivered', at }],
-						history: [
-							...order.history,
-							entry,
-							historyEntry(actor, at, 'status', { from: order.status, to: 'delivered' }),
-						],
-					}
-				: { ...order, parcelState, history: [...order.history, entry] };
+			const next: Order = {
+				...order,
+				...reached,
+				parcelState: parcelStateOf(order.lines, after),
+				history: [
+					...order.history,
+					entry,
+					...(reached ? [historyEntry(actor, at, 'status', { from: order.status, to: reached.status })] : []),
+				],
+			};
 			return refuseStale(
 				() => this.orders.update(next, input.revision, context, metaOf(next)),
 				'Someone else changed this order first',
@@ -2553,7 +2872,7 @@ export class AdminOrdersService implements OnModuleInit {
 			const promo = (await within?.(context, shrunk)) ?? {};
 			// OS-09: with nothing more to invoice, an order on account holds no more of the business's credit.
 			const facts = await this.machineFacts(id);
-			if (!undecidedLines(shrunk, facts.invoiced ?? new Map()).length)
+			if (!undecidedLines(shrunk, facts.invoiced).length)
 				await this.accountHold?.letGo(shrunk, 'pieces_cancelled', actor.id, at, context);
 			const revision = within ? (await this.get(id)).revision : input.revision;
 			const settled = await this.settle({ ...shrunk, ...promo }, revision, actor, at, context, {
@@ -2580,20 +2899,23 @@ export class AdminOrdersService implements OnModuleInit {
 						: {}),
 				},
 			});
-			// The last waiting pieces gone and every parcel delivered: the order is delivered now (review A5), as a
-			// parcel's own Delivered would have made it.
-			if (!shipmentProgress(settled.lines, shipments).allDelivered) return { order: settled, delivered: false };
+			// The last waiting pieces gone and no parcel still on its way: the order's status is what its parcels make it
+			// (review A5), as a parcel's own end would have made it: Delivered, or Not delivered when each parcel came
+			// back or was lost.
+			const reached = orderMovedByParcels(settled, shipments, at);
+			if (!reached) return { order: settled, delivered: false };
 			const done: Order = {
 				...settled,
-				status: 'delivered',
-				closedAt: at,
-				statusTimeline: [...settled.statusTimeline, { status: 'delivered', at }],
+				...reached,
 				history: [
 					...settled.history,
-					historyEntry(actor, at, 'status', { from: settled.status, to: 'delivered' }),
+					historyEntry(actor, at, 'status', { from: settled.status, to: reached.status }),
 				],
 			};
-			return { order: await this.orders.update(done, settled.revision, context, metaOf(done)), delivered: true };
+			return {
+				order: await this.orders.update(done, settled.revision, context, metaOf(done)),
+				delivered: reached.status === 'delivered',
+			};
 		});
 		if (saved.delivered) {
 			await this.notices?.send(
@@ -2639,6 +2961,27 @@ export class AdminOrdersService implements OnModuleInit {
 	}
 
 	/**
+	 * The order's payment requests, once each that asks for more than the order now owes has ended (audit A-40; delivery
+	 * charges brief SC6): paid another way, reduced, or cancelled, when it owes nothing. They end in the transaction that
+	 * changed the order, so a buyer can't pay a link our page still shows for money nobody asks for any more; the gateway's
+	 * own link is stopped after it, by the round that asks about every request ended here (`askAgainAt`).
+	 */
+	private async linksWithin(
+		order: Order,
+		money: OrderMoney,
+		payments: readonly OrderPayment[],
+		at: string,
+		context: TransactionContext,
+	): Promise<PaymentRequest[]> {
+		const requests = await this.requests.listByOrder(order.id);
+		const { dueINR } = orderSummary(money, order.status === 'cancelled');
+		const beyond = requestsBeyondDue(requests, payments, dueINR);
+		for (const { id } of beyond)
+			await this.requests.change(id, ['active', 'making'], { status: 'cancelled', askAgainAt: at }, context);
+		return requests.map((request) => (beyond.includes(request) ? { ...request, status: 'cancelled' } : request));
+	}
+
+	/**
 	 * Works the balance and payment status out again from every payment, places an order that was
 	 * waiting for its money, and records the change in the history.
 	 */
@@ -2653,7 +2996,7 @@ export class AdminOrdersService implements OnModuleInit {
 		// One read after the other: settle runs inside the caller's transaction, and both reads join its session, which
 		// takes one operation at a time (MC-04).
 		const { money, payments } = await this.moneyOf(order);
-		const requests = await this.requests.listByOrder(order.id);
+		const requests = await this.linksWithin(order, money, payments, at, context);
 		// The one order money rule: refund vouchers, credit notes, lost disputes, left-out pieces and held money count
 		// with the payments (A-38, A-58, L-06).
 		const summary = this.summaryOf(order, money, {
@@ -2666,6 +3009,9 @@ export class AdminOrdersService implements OnModuleInit {
 		const next: Order = {
 			...order,
 			...summary,
+			// An open order's totals follow its lines and balance, in this same transaction. Once it is closed they stay as
+			// asked for, like those of an order placed in one go: an extra delivery is shown beside them.
+			...(order.status === 'open' ? orderTotals(order, summary.balance) : {}),
 			status: placeNow ? 'placed' : order.status,
 			statusTimeline: placeNow ? [...order.statusTimeline, { status: 'placed', at }] : order.statusTimeline,
 			history: [
@@ -2688,15 +3034,20 @@ export class AdminOrdersService implements OnModuleInit {
 		if (
 			next.status === 'awaiting_payment' &&
 			requests.length > 0 &&
-			!requests.some((request) => isRequestActive(request, nowAt)) &&
+			!requests.some((request) => isRequestOpen(request, nowAt)) &&
 			requests.some((request) => request.status !== 'paid')
 		) {
 			meta.attention.push('requestExpiredUnpaid');
 		}
-		return refuseStale(
+		const saved = await refuseStale(
 			() => this.orders.update(next, revision, context, meta),
 			'Someone else changed this order first',
 		);
+		// B-11: placed by this money, whoever recorded it: the order's coupon uses are spent in the same step.
+		if (this.coupons && placeNow) await spendCouponUses(this.coupons, saved, context);
+		// R1-02: whoever recorded the payment, a business's account follows it in the same transaction.
+		await this.accountHold?.moneyFollows(saved, actor.id, at, context);
+		return saved;
 	}
 }
 
@@ -2706,6 +3057,12 @@ const round2 = (value: number): number => roundMoney(value);
 /** The coupon shares the order's lines carry, in rupees. */
 function lineCoupons(lines: readonly OrderLine[]): number {
 	return round2(lines.reduce((sum, line) => sum + line.couponINR, 0));
+}
+
+/** The day the customer asked to wait for, and whether it is still to come in India. */
+function shipAfterOf(order: Pick<Order, 'shipOnOrAfter'>, now: Date): NonNullable<AdminOrderDetail['shipAfter']> {
+	const day = order.shipOnOrAfter ?? null;
+	return { day, ahead: day !== null && day > istDay(now) };
 }
 
 export function historyEntry(

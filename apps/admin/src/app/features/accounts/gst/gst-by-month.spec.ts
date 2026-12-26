@@ -16,7 +16,7 @@ import routes from '../edocs.routes';
 import { GstByMonthPage, financialYearMonths } from './gst-by-month-page';
 import { GST_REPORTS } from './gst-reports-page';
 
-import type { GstMonthQuery, GstMonthRow } from '@saha-textile/contracts';
+import type { GstMonthQuery, GstMonthRow, GstYear } from '@saha-textile/contracts';
 
 /**
  * Accounts › GST › Input and output tax by month (brief 26 B11): for one GSTIN and a range of months, each month's
@@ -54,11 +54,19 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-async function byMonth(options: { registrations?: unknown[]; rows?: GstMonthRow[]; now?: string } = {}) {
+async function byMonth(
+	options: { registrations?: unknown[]; rows?: GstMonthRow[]; now?: string; year?: GstYear } = {},
+) {
 	vi.useFakeTimers({ toFake: ['Date'] });
 	vi.setSystemTime(new Date(options.now ?? '2026-11-28T06:00:00.000Z'));
 	TestBed.resetTestingModule();
-	const gateway = { byMonth: vi.fn((_query: GstMonthQuery) => of(options.rows ?? ROWS)) };
+	const gateway = {
+		byMonth: vi.fn((_query: GstMonthQuery) => of(options.rows ?? ROWS)),
+		// GST's financial year today falls in, as the API reads it from the rule data (28 November 2026 unless given).
+		years: vi.fn(() =>
+			of({ current: options.year ?? { label: '2026-27', from: '2026-04-01', to: '2027-03-31' }, past: [] }),
+		),
+	};
 	TestBed.configureTestingModule({
 		imports: [
 			GstByMonthPage,
@@ -101,13 +109,15 @@ async function byMonth(options: { registrations?: unknown[]; rows?: GstMonthRow[
 }
 
 describe('the financial year’s months (B11)', () => {
-	it('runs from April to March, the year turning on 1 April', () => {
-		expect(['2026-04-01', '2026-03-31', '2027-01-15', '2026-12-31'].map(financialYearMonths)).toEqual([
-			{ from: '2026-04', to: '2027-03' },
-			{ from: '2025-04', to: '2026-03' },
-			{ from: '2026-04', to: '2027-03' },
-			{ from: '2026-04', to: '2027-03' },
-		]);
+	it('are the first and last months of the year the API read from the rule data', () => {
+		expect(financialYearMonths({ from: '2026-04-01', to: '2027-03-31' })).toEqual({
+			from: '2026-04',
+			to: '2027-03',
+		});
+		expect(financialYearMonths({ from: '2025-01-01', to: '2025-12-31' })).toEqual({
+			from: '2025-01',
+			to: '2025-12',
+		});
 	});
 });
 
@@ -121,8 +131,12 @@ describe('Input and output tax by month (B11)', () => {
 			['reg_wb', 'GSTIN: 19DBYPS6736R1ZZ'],
 			['reg_od', 'GSTIN: 21DBYPS6736R1ZQ'],
 		]);
-		// Half past midnight on 1 April in India starts the next year, though it is still 31 March in UTC.
-		const april = await byMonth({ now: '2027-03-31T19:00:00.000Z' });
+		// The year is the API's answer for today, never worked out on the page: half past midnight on 1 April in India
+		// the API names the next year, and the page opens on its months.
+		const april = await byMonth({
+			now: '2027-03-31T19:00:00.000Z',
+			year: { label: '2027-28', from: '2027-04-01', to: '2028-03-31' },
+		});
 		expect([april.page.from(), april.page.to()]).toEqual(['2027-04', '2028-03']);
 	});
 

@@ -54,23 +54,30 @@
 							/>
 						</td>
 						<td>
-							<input
-								type="date"
-								class="form-control form-control-sm"
-								[id]="'ins_season_from_' + $index"
-								[attr.aria-label]="'ins_season_from' | transloco"
+							<app-date-box
+								field="insightSeason.from"
+								[boxId]="'ins_season_from_' + $index"
+								[label]="'ins_season_from' | transloco"
 								[value]="season.from"
-								(change)="setSeason(season.id, { from: $any($event.target).value })"
+								[saved]="savedSeason(season.id)?.from"
+								[filled]="!savedSeason(season.id)"
+								[end]="season.to"
+								[required]="true"
+								(valueChange)="setSeason(season.id, { from: $event })"
 							/>
 						</td>
 						<td>
-							<input
-								type="date"
-								class="form-control form-control-sm"
-								[id]="'ins_season_to_' + $index"
-								[attr.aria-label]="'ins_season_to' | transloco"
+							<app-date-box
+								field="insightSeason.to"
+								[boxId]="'ins_season_to_' + $index"
+								[label]="'ins_season_to' | transloco"
 								[value]="season.to"
-								(change)="setSeason(season.id, { to: $any($event.target).value })"
+								[saved]="savedSeason(season.id)?.to"
+								[filled]="!savedSeason(season.id)"
+								[start]="season.from"
+								[limits]="longest()[$index]!"
+								[required]="true"
+								(valueChange)="setSeason(season.id, { to: $event })"
 							/>
 						</td>
 						<td class="text-end">
@@ -202,7 +209,7 @@
 					<tr>
 						<th>{{ 'ins_role' | transloco }}</th>
 						@for (tab of tabsList; track tab) {
-						<th class="text-center">{{ 'ins_tab_' + tab | transloco }}</th>
+						<th class="text-center text-wrap">{{ 'ins_tab_' + tab | transloco }}</th>
 						}
 					</tr>
 				</thead>
@@ -243,14 +250,15 @@
 				type="submit"
 				class="btn btn-theme"
 				id="ins_settings_save"
-				[disabled]="saving()"
+				[disabled]="saving() || !daysReady()"
 			>
 				{{ 'save' | transloco }}
 			</button>
 		</div>
 		@if (settings.updatedAt) {
 		<p class="ins-mini text-end">
-			{{ 'ins_settings_last_saved' | transloco: { who: settings.updatedBy ?? '—', when: settings.updatedAt } }}
+			{{ 'ins_settings_last_saved' | transloco: { who: settings.updatedBy ?? '—', when: (settings.updatedAt |
+			shortDateTime) } }}
 		</p>
 		}
 	</form>

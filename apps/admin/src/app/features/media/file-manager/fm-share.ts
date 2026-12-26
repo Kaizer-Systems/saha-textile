@@ -2,12 +2,14 @@ import { Component, type TemplateRef, computed, inject, signal, viewChild } from
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { lastDayOf, lastMomentOf } from '@saha-textile/core-domain/days';
 import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2 } from 'ng-select2-component';
 import { lastValueFrom } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { dateRefusal } from '@core/date-rules/date-refusal';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import {
 	type MediaFileRow,
@@ -18,6 +20,7 @@ import {
 import { AuthStore } from '@core/state/auth.store';
 import { MEDIA_LIBRARY_KEY } from '@data-access/queries/media-library.queries';
 import { FileSizePipe, PluralPipe } from '@shared/pipes/language.pipes';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { translatedOptions } from '@shared/ui/select/translated-options';
 
 import { fileKind } from './file-kinds';
@@ -39,7 +42,7 @@ export const shareAddress = (code: string): string => `${runtimeConfig.siteUrl.r
 @Component({
 	selector: 'app-fm-share',
 	templateUrl: './fm-share.html',
-	imports: [AdminDatePipe, TranslocoModule, FileSizePipe, PluralPipe, Select2],
+	imports: [AdminDatePipe, DateBox, TranslocoModule, FileSizePipe, PluralPipe, Select2],
 })
 export class FmShare {
 	readonly modal = inject(NgbActiveModal);
@@ -77,6 +80,9 @@ export class FmShare {
 	readonly copied = signal<string | null>(null);
 	/** The link whose end is being changed, with the choice so far. */
 	readonly changing = signal<{ id: string; expiry: FmShareExpiry; date: string } | null>(null);
+	/** The day a new link stops with, and the new one of a link in the list; each box says itself why a day can't be. */
+	private readonly newEnd = viewChild<DateBox>('newEnd');
+	private readonly changedEnd = viewChild<DateBox>('changedEnd');
 	/** The popup's lists as theme dropdowns (brief "Dropdowns, alerts and screen polish", dd-u_fm_share). */
 	readonly whoData = translatedOptions(() =>
 		(['anyone', 'admins'] as const).map((who) => ({ value: who, key: 'fm_share_' + who })),
@@ -125,10 +131,11 @@ export class FmShare {
 	async create(): Promise<void> {
 		if (this.expiry() === 'date' && !this.date())
 			return this.error.set(this.transloco.translate('fm_share_pick_date'));
+		if (this.newEnd()?.invalid()) return;
 		const body: ShareLinkCreate = {
 			expiry: this.expiry(),
 			who: this.who(),
-			...(this.expiry() === 'date' ? { expiresAt: this.endOfDay(this.date()) } : {}),
+			...(this.expiry() === 'date' ? { expiresAt: lastMomentOf(this.date()) } : {}),
 			...(this.who() === 'anyone' && this.askPassword() && this.password() ? { password: this.password() } : {}),
 		} as ShareLinkCreate;
 		await this.work(async () => {
@@ -142,12 +149,12 @@ export class FmShare {
 
 	async saveEnd(): Promise<void> {
 		const change = this.changing();
-		if (!change || (change.expiry === 'date' && !change.date)) return;
+		if (!change || (change.expiry === 'date' && (!change.date || this.changedEnd()?.invalid()))) return;
 		await this.work(async () => {
 			await lastValueFrom(
 				this.gateway.updateLink(change.id, {
 					expiry: change.expiry,
-					...(change.expiry === 'date' ? { expiresAt: this.endOfDay(change.date) } : {}),
+					...(change.expiry === 'date' ? { expiresAt: lastMomentOf(change.date) } : {}),
 				}),
 			);
 			this.changing.set(null);
@@ -186,11 +193,6 @@ export class FmShare {
 		}
 	}
 
-	/** “On a date…” means to the end of that day, in the admin's own time. */
-	private endOfDay(day: string): string {
-		return new Date(`${day}T23:59:59`).toISOString();
-	}
-
 	private async work(job: () => Promise<void>): Promise<void> {
 		this.busy.set(true);
 		this.error.set(null);
@@ -203,7 +205,13 @@ export class FmShare {
 		}
 	}
 
+	/** The day a link stops with, as its box holds it; empty for one that never does. */
+	lastDay(expiresAt: string | null): string {
+		return expiresAt ? lastDayOf(expiresAt) : '';
+	}
+
 	private words(error: unknown): string {
-		return readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed');
+		const refused = dateRefusal(error, (key, params) => this.transloco.translate(key, params ?? {}));
+		return refused ?? readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed');
 	}
 }

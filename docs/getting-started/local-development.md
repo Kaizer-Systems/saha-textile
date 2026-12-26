@@ -4,7 +4,7 @@ description: Local setup checklist for the monorepo and developer portal.
 search_keywords: 'mongo rs0 config.json env docker setup pnpm mongo:up check:naming replica set'
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - package.json
     - pnpm-workspace.yaml
@@ -28,11 +28,11 @@ source_of_truth:
     - apps/api/src/seed-local-catalog-photos.ts
     - apps/api/src/worker.ts
     - apps/api/.env.example
-    - apps/developer-portal/.env.example
-    - scripts/developer-portal-local-auth.mjs
+    - apps/portal-service/logins.mjs
+    - scripts/portal/mac-door.mjs
     - scripts/serve-developer-portal-persistent.mjs
     - scripts/portal/build-site.mjs
-    - apps/portal-answers/mac.mjs
+    - apps/portal-service/mac.mjs
     - apps/storefront/public/config.example.json
 ---
 
@@ -64,26 +64,33 @@ pnpm turbo run lint typecheck test
 
 `pnpm lint` runs the repository guards before package linting:
 
-| Guard                       | What it rejects                                                               |
-| --------------------------- | ----------------------------------------------------------------------------- |
-| `check:nitro-handlers`      | A file in the storefront's server routes or middleware that is not a handler  |
-| `check:naming`              | Identifiers and text that use the brand name in shortened form                |
-| `check:account-naming`      | Customer and operator naming mix-ups                                          |
-| `check:browser-auth`        | Browser tokens, bearer headers, browser session storage, cross-audience calls |
-| `check:i18n-parity`         | Translation keys missing from a locale file                                   |
-| `check:route-contracts`     | Unnamed controller-local request shapes and unstable operation identifiers    |
-| `check:route-authorization` | Admin routes without a declared permission                                    |
-| `check:route-inventory`     | A route inventory page that differs from the controllers                      |
-| `check:permission-registry` | Permission codes outside the registry                                         |
-| `check:icon-titles`         | An icon-only admin action without a translated hover name                     |
-| `check:law-values`          | A new State code, date, rate or money limit written into shipping source      |
-| `check:single-copy`         | Code that is only right while one copy of a part runs                         |
-| `check:infisical-names`     | API settings that differ from the Infisical name inventory                    |
-| `check:e2e-types`           | Type errors in the Playwright specs and their helpers                         |
+| Guard                       | What it rejects                                                                                        |
+| --------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `check:nitro-handlers`      | A file in the storefront's server routes or middleware that is not a handler                           |
+| `check:naming`              | Identifiers and text that use the brand name in shortened form                                         |
+| `check:account-naming`      | Customer and operator naming mix-ups                                                                   |
+| `check:browser-auth`        | Browser tokens, bearer headers, browser session storage, cross-audience calls                          |
+| `check:i18n-parity`         | Translation keys missing from a locale file                                                            |
+| `check:route-contracts`     | Unnamed controller-local request shapes and unstable operation identifiers                             |
+| `check:route-authorization` | Admin routes without a declared permission                                                             |
+| `check:route-inventory`     | A route inventory page that differs from the controllers                                               |
+| `check:permission-registry` | Permission codes outside the registry                                                                  |
+| `check:icon-titles`         | An icon-only admin action without a translated hover name                                              |
+| `check:law-values`          | A new State code, date, rate or money limit written into shipping source                               |
+| `check:single-copy`         | Code that is only right while one copy of a part runs                                                  |
+| `check:query-fields`        | A database query that filters on a field its model's schema does not declare                           |
+| `check:refusal-words`       | A refusal of the books, orders, purchases, stock, payroll or settings services with no words on screen |
+| `check:date-boxes`          | A browser date, month or time box, which takes typing, in the admin, the shop or the Release Console   |
+| `check:day-rules`           | A day a writing route takes, with no date rule or refusal that holds it and no reason written down     |
+| `check:days`                | A day, a month or an hour read by another clock than India's                                           |
+| `check:infisical-names`     | API settings that differ from the Infisical name inventory                                             |
+| `check:e2e-types`           | Type errors in the Playwright specs and their helpers                                                  |
 
 Each script documents its allow marker or allowlist file for deliberate exceptions. Run the root lint command before you finish a change.
 
 `pnpm typecheck` compiles each app's code with `ngc` and then its test files with `tsconfig.spec.json`, so a test whose types disagree with the code fails the check even though Vitest, which strips types, still runs it.
+
+A page of the shop or the admin takes only types from `@saha-textile/contracts` and `@saha-textile/core-domain`. Both packages are built as CommonJS, which a browser can't load. A value comes from an entry that is also built as ES modules: `@saha-textile/contracts/values` for lists and limits, and `@saha-textile/core-domain/purchasing`, `/access`, `/order-rules` and the other entries in that package's `exports` for rules. The admin's `storefront-setting.spec.ts` fails when a page imports a value from either package's root.
 
 ## Other commands
 
@@ -98,6 +105,7 @@ Each script documents its allow marker or allowlist file for deliberate exceptio
 | `pnpm e2e:session-rotation`                                                                                  | Run the session rotation end-to-end suite               |
 | `pnpm e2e:stack`                                                                                             | Build, seed a throwaway database, serve and test        |
 | `pnpm e2e:stack -- --two-copies`                                                                             | The same with two of every app part, then the races     |
+| `node e2e/stack/dev-servers.mjs`                                                                             | Open both apps on development servers of their own      |
 | `pnpm split-server:proof`                                                                                    | Run the production images on three stand-in servers     |
 | `pnpm report:single-copy`                                                                                    | List every single-copy finding without failing          |
 | `pnpm local:refresh`                                                                                         | Run the release steps on this machine (below)           |
@@ -282,24 +290,23 @@ It leaves a slot that already holds a banner alone, and it has the same safety c
 
 ## Developer portal commands
 
-Create the gitignored local credential file before starting the complete portal; the example has
-no default values and startup fails closed when either entry is absent:
+Add your login once. The command asks for the name, email, login ID, role and a six-digit PIN, which it does not show:
 
 ```bash
-cp apps/developer-portal/.env.example apps/developer-portal/.env.local
+pnpm portal:logins add
 ```
 
-Set `DEVELOPER_PORTAL_LOCAL_USERNAME` and `DEVELOPER_PORTAL_LOCAL_PASSWORD` in that file, then run:
+Then run the portal:
 
 ```bash
 pnpm portal:persistent
 ```
 
-The persistent server accepts loopback connections only. Its sign-in screen protects Docusaurus, every generated child site, assets, the OpenAPI and catalogue output, and reload events with an in-memory session. Credentials are removed from child build environments. Locking the portal, closing the browser session or restarting the server requires a new sign-in. This sign-in is independent of the Saha Textile API and MongoDB.
+The persistent server accepts loopback connections only. Its sign-in protects Docusaurus, every generated child site, assets, the OpenAPI and catalogue output, and reload events. The program in `apps/portal-service` checks each request; the server starts it on `127.0.0.1:8090` when it is not running yet. A session ends after 12 hours, when the browser closes or with the lock button, and locks after 15 minutes without use. This sign-in is independent of the Saha Textile API and MongoDB. See [Sign-in](/frontend/portal-experience-layer#sign-in).
 
 Each rebuild runs the same composite build as the portal image (`scripts/portal/build-site.mjs`): the content validator, then Docusaurus with Storybook, TypeDoc, the Scalar API reference and the database catalogue mounted under it.
 
-The persistent server passes requests under `/live/` to the answers program of the live CA questionnaire, which `pnpm portal:answers` starts on `127.0.0.1:8090` (`PORTAL_ANSWERS_URL` names another loopback address). Without the program those requests answer 502 and the rest of the portal works. See [Live CA questionnaire](/tooling/live-ca-questionnaire#running-it-on-the-mac).
+The same program answers the live CA questionnaire under `/live/`. `PORTAL_ANSWERS_URL` names another loopback address for it; the server then starts none. While the program does not answer, the portal shows a closed page and tries again. See [Live CA questionnaire](/tooling/live-ca-questionnaire#running-it-on-the-mac).
 
 `pnpm portal:serve` runs the portal's release image on this machine at `http://127.0.0.1:8081` instead. See [Developer portal](/deployment/overview#developer-portal).
 

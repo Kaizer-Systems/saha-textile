@@ -1,11 +1,20 @@
 import type { EDocDocumentType, EWayBillPartB, TaxRuleEntry } from '@saha-textile/contracts';
 
+import { OUTSIDE_INDIA_STATE } from '../company/gst-identity';
 import { turnoverChecks } from '../company/registration-limits';
 import { roundMoney } from '../pricing/money';
-import { entriesInForce, entryInForce } from '../templates/rule-lookup';
+import { entriesInForce, entryInForce, entryTestedOn } from '../templates/rule-lookup';
 import { gstYearOf } from '../templates/law-values';
 
-import { istDay } from '../purchasing/fiscal-year';
+import {
+	addDays,
+	dayMonthYear,
+	daysBetween,
+	firstMomentAfter,
+	isRealDay,
+	istDay,
+	readDayMonthYear,
+} from '../days/days';
 
 /**
  * E-invoice and e-way bill rules (accounts brief addendum 2; owner 23 Nov 2026). Pure: the API builds the
@@ -79,11 +88,8 @@ const r2 = (value: number): number => roundMoney(value);
 
 /** 2026-11-22 → 22/11/2026 (the government's date format). */
 export function toGovDate(isoDate: string): string {
-	const [y, m, d] = isoDate.slice(0, 10).split('-');
-	return `${d}/${m}/${y}`;
+	return dayMonthYear(isoDate, '/');
 }
-
-const IST_MINUTES = 330;
 
 /**
  * The government's date-times are Indian time: "2026-11-22 16:31:04" (e-invoice) or
@@ -92,22 +98,18 @@ const IST_MINUTES = 330;
 export function fromGovDateTime(value: string | null | undefined): string | null {
 	if (!value) return null;
 	const text = value.trim().replace(/\s+/g, ' ');
-	let y: number, mo: number, d: number, h: number, mi: number, s: number;
-	let match = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(text);
-	if (match) {
-		[y, mo, d, h, mi, s] = [+match[1]!, +match[2]!, +match[3]!, +match[4]!, +match[5]!, +(match[6] ?? 0)];
-	} else {
-		match = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?(?: ?([AP]M))?$/i.exec(text);
-		if (!match) return null;
-		[d, mo, y, h, mi, s] = [+match[1]!, +match[2]!, +match[3]!, +match[4]!, +match[5]!, +(match[6] ?? 0)];
-		const half = match[7]?.toUpperCase();
-		if (half === 'PM' && h < 12) h += 12;
-		if (half === 'AM' && h === 12) h = 0;
-		// "23:59:00 PM" in the examples: a 24-hour time with a stray suffix stays as it is.
-	}
-	// Every part is digits by the patterns above, so the time is always a number.
-	const utc = Date.UTC(y, mo - 1, d, h, mi, s) - IST_MINUTES * 60_000;
-	return new Date(utc).toISOString();
+	const match =
+		/^(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(text) ??
+		/^(\d{2}\/\d{2}\/\d{4}) (\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?(?: ?([AP]M))?$/i.exec(text);
+	if (!match) return null;
+	const [, date = '', hours, minutes, seconds = '00', half] = match;
+	const day = readDayMonthYear(date) ?? date;
+	let hour = Number(hours);
+	if (half?.toUpperCase() === 'PM' && hour < 12) hour += 12;
+	if (half?.toUpperCase() === 'AM' && hour === 12) hour = 0;
+	// "23:59:00 PM" in the examples: a 24-hour time with a stray suffix stays as it is.
+	const at = Date.parse(`${day}T${String(hour).padStart(2, '0')}:${minutes}:${seconds}+05:30`);
+	return isRealDay(day) && !Number.isNaN(at) ? new Date(at).toISOString() : null;
 }
 
 /**
@@ -117,9 +119,9 @@ export function fromGovDateTime(value: string | null | undefined): string | null
 export function eWayBillValidUntil(generatedAtIso: string, distanceKm: number, overDimension = false): string {
 	const per = overDimension ? 20 : 200;
 	const days = Math.max(1, Math.ceil(Math.max(distanceKm, 1) / per));
-	const [y, m, d] = istDay(generatedAtIso).split('-').map(Number) as [number, number, number];
-	const end = Date.UTC(y, m - 1, d + days, 23, 59, 59) - IST_MINUTES * 60_000;
-	return new Date(end).toISOString();
+	const last = addDays(istDay(generatedAtIso), days);
+	// To the second, as the portal prints it.
+	return new Date(Date.parse(firstMomentAfter(last)) - 1000).toISOString();
 }
 
 const HOUR = 3_600_000;
@@ -193,8 +195,10 @@ export function buildEInvoiceJson(sale: EDocSale, partB?: EWayBillPartB | null):
 		DocDtls: { Typ: typ, No: sale.number, Dt: toGovDate(sale.date) },
 		SellerDtls: party(sale.seller),
 		BuyerDtls: {
-			...party(exportSale ? { ...sale.buyer, gstin: null, pin: '999999', stateCode: '96' } : sale.buyer),
-			Pos: exportSale ? '96' : sale.placeOfSupply,
+			...party(
+				exportSale ? { ...sale.buyer, gstin: null, pin: '999999', stateCode: OUTSIDE_INDIA_STATE } : sale.buyer,
+			),
+			Pos: exportSale ? OUTSIDE_INDIA_STATE : sale.placeOfSupply,
 		},
 		ItemList: sale.lines.map((line, index) => ({
 			SlNo: String(index + 1),
@@ -352,6 +356,11 @@ export type EDocProblem =
 	| 'doc_date_too_old'
 	| 'doc_date_in_future'
 	| 'gstin_state_mismatch'
+	| 'billed_address_pin'
+	| 'billed_address_state'
+	| 'billed_address_unknown'
+	| 'delivery_address_pin'
+	| 'delivery_address_state'
 	| 'hsn_digits'
 	| 'unit_needed_for_goods'
 	| 'too_many_items'
@@ -371,12 +380,6 @@ export function withinGovTolerance(passed: number, calculated: number): boolean 
 }
 
 const DOC_NUMBER = /^[a-zA-Z1-9][a-zA-Z0-9/-]{0,15}$/;
-const daysBetween = (fromIsoDay: string, toIsoDay: string): number =>
-	Math.round(
-		(Date.UTC(...(toIsoDay.split('-').map(Number) as [number, number, number])) -
-			Date.UTC(...(fromIsoDay.split('-').map(Number) as [number, number, number]))) /
-			86_400_000,
-	);
 
 /**
  * Rule 138 (owner lock, 12 Dec 2026): the goods value from which a movement needs an e-way bill on its day, from RS-GST:
@@ -442,7 +445,8 @@ export function eInvoiceProblems(
 		problems.push('doc_date_too_old');
 	if (sale.date > context.todayIst) problems.push('doc_date_in_future');
 	for (const p of [sale.seller, ...(sale.supplyType.startsWith('EXP') ? [] : [sale.buyer])])
-		if (p.gstin && p.gstin.slice(0, 2) !== p.stateCode) problems.push('gstin_state_mismatch');
+		if (p.gstin && p.stateCode && p.gstin.slice(0, 2) !== p.stateCode) problems.push('gstin_state_mismatch');
+	problems.push(...addressProblems(sale));
 	if (sale.lines.length > 1000) problems.push('too_many_items');
 	if (sale.lines.some((l) => !/^(\d{4}|\d{6}|\d{8})$/.test(l.hsn))) problems.push('hsn_digits');
 	if (sale.lines.some((l) => !l.isService && (!l.unit || !(l.qty > 0)))) problems.push('unit_needed_for_goods');
@@ -463,17 +467,46 @@ export function eInvoiceProblems(
 	return [...new Set(problems)];
 }
 
-/** Before an e-way bill is made by any path. */
+/** A PIN code as the schema takes it: 100000 to 999999. */
+const PIN = /^[1-9]\d{5}$/;
+
+/**
+ * What an address of the document lacks, named by the address, so staff know which one to look at. An export is sent with
+ * the codes for a place outside India instead of the buyer's own.
+ */
+function addressProblems(sale: Pick<EDocSale, 'buyer' | 'shipTo' | 'supplyType'>): EDocProblem[] {
+	const problems: EDocProblem[] = [];
+	if (!sale.supplyType.startsWith('EXP')) {
+		if (!PIN.test(sale.buyer.pin)) problems.push('billed_address_pin');
+		if (!sale.buyer.stateCode) problems.push('billed_address_state');
+	}
+	if (sale.shipTo && !PIN.test(sale.shipTo.pin)) problems.push('delivery_address_pin');
+	if (sale.shipTo && !sale.shipTo.stateCode) problems.push('delivery_address_state');
+	return problems;
+}
+
+/**
+ * Before an e-way bill is made by any path. A document older than RS-GST's `ewaybill_generate_days` in force on its own
+ * day is refused (`law`): the day after it is the first day counted. With no such entry in force, no age refuses it.
+ */
 export function eWayBillProblems(
 	sale: EDocSale,
 	partB: EWayBillPartB | null,
-	context: { thresholdINR: number; todayIst: string; eInvoiceEnabled: boolean; viaIrn: boolean },
+	context: {
+		thresholdINR: number;
+		todayIst: string;
+		eInvoiceEnabled: boolean;
+		viaIrn: boolean;
+		law: readonly TaxRuleEntry[];
+	},
 ): EDocProblem[] {
 	const problems: EDocProblem[] = [];
 	if (sale.totals.totalINR < context.thresholdINR && sale.documentType !== 'deliveryChallan')
 		problems.push('ewb_below_threshold');
 	if (!sale.lines.some((l) => !l.isService)) problems.push('ewb_goods_needed');
-	if (daysBetween(sale.date, context.todayIst) > 180) problems.push('ewb_too_late');
+	problems.push(...addressProblems(sale));
+	const madeWithin = entryTestedOn(context.law, 'ewaybill_generate_days', { date: 'document_date', day: sale.date });
+	if (madeWithin?.days && daysBetween(sale.date, context.todayIst) > madeWithin.days) problems.push('ewb_too_late');
 	if (sale.lines.length > 250) problems.push('ewb_too_many_items');
 	if (!DOC_NUMBER.test(sale.number)) problems.push('doc_number_shape');
 	if (partB) {
@@ -559,7 +592,15 @@ export function decodeSignedQr(jws: string): SignedQrData | null {
 }
 
 export type SignedFileProblem =
-	'not_json' | 'no_irn' | 'no_signed_qr' | 'other_document' | 'other_seller' | 'other_buyer' | 'other_total';
+	| 'not_json'
+	| 'no_irn'
+	| 'no_signed_qr'
+	| 'other_document'
+	| 'other_seller'
+	| 'other_buyer'
+	| 'other_total'
+	/** Neither the file nor its QR gives a time of acknowledgement that can be read. */
+	| 'no_ack_date';
 
 export interface SignedEInvoice {
 	irn: string;
@@ -612,16 +653,15 @@ export function readSignedEInvoiceFile(
 			if (typeof qr.TotInvVal === 'number' && !withinGovTolerance(qr.TotInvVal, sale.totals.totalINR))
 				return { ok: false, problem: 'other_total' };
 		}
+		const ackDate = fromGovDateTime(pick(c, 'AckDt', 'ackDt')) ?? fromGovDateTime(qr?.IrnDt);
+		if (!ackDate) return { ok: false, problem: 'no_ack_date' };
 		const ewbNo = pick(c, 'EwbNo', 'ewbNo');
 		return {
 			ok: true,
 			value: {
 				irn: irn.toLowerCase(),
 				ackNo: pick(c, 'AckNo', 'ackNo') ?? '',
-				ackDate:
-					fromGovDateTime(pick(c, 'AckDt', 'ackDt')) ??
-					fromGovDateTime(qr?.IrnDt) ??
-					new Date(0).toISOString(),
+				ackDate,
 				signedQr,
 				signedInvoice: pick(c, 'SignedInvoice', 'signedInvoice'),
 				ewb: ewbNo

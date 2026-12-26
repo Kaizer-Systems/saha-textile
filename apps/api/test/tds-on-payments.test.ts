@@ -40,7 +40,7 @@ describe('a self-invoice paid with TDS (B2)', () => {
 			get: async () => INVOICE,
 			save: vi.fn(async (next: unknown, _version: number, _context?: unknown) => next),
 		};
-		const vouchers = { insert: vi.fn(async () => undefined) };
+		const vouchers = { insert: vi.fn(async () => undefined), forDocument: vi.fn(async () => []) };
 		const ledger = {
 			chart: async () => ({
 				groups: [{ id: 'g_bank', parentId: null, systemKey: 'bank_accounts' }],
@@ -55,15 +55,24 @@ describe('a self-invoice paid with TDS (B2)', () => {
 			unused,
 			unused,
 			unused,
-			unused,
+			{ list: async () => [] } as never,
 			{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }) } as never,
-			{ issue: async () => 'PV/26-27/000020' } as never,
+			{
+				issueMoney: async () => ({
+					number: 'PV/26-27/000020',
+					paper: 'paymentVoucher',
+					gstRegistrationId: 'reg_wb',
+				}),
+			} as never,
 			ledger as never,
 			unused,
-			unused,
+			{ ruleSetEntries: async () => [] } as never,
 			{ append: vi.fn(async () => undefined) } as never,
 			unused,
 			{ list: async () => [] } as never,
+			unused,
+			unused,
+			unused,
 			unused,
 			...(withTds ? [withTds.tds as never] : []),
 		);
@@ -127,7 +136,10 @@ describe('a purchase entry’s payment with TDS (B2)', () => {
 			save: vi.fn(async (_next: unknown, _version: number, _context?: unknown) => 4),
 		};
 		const payments = { save: vi.fn(async (_payment: unknown, _context?: unknown) => undefined) };
-		const books = { supplierPaid: vi.fn(async (..._args: unknown[]) => undefined) };
+		const books = {
+			supplierPaid: vi.fn(async (..._args: unknown[]) => undefined),
+			supplierBank: vi.fn(async () => null),
+		};
 		const support = {
 			today: () => '2026-11-25',
 			settings: async () => ({ booksClosedUpTo: null, stepRules: { paymentByDifferentPerson: false } }),
@@ -184,7 +196,10 @@ describe('a purchase entry’s payment with TDS (B2)', () => {
 			'adm_acc',
 			{ session: 'tx' },
 		);
-		expect(books.supplierPaid).toHaveBeenCalledWith(payment, ENTRY, { session: 'tx' }, 'adm_acc');
+		expect(books.supplierPaid).toHaveBeenCalledWith(payment, ENTRY, { session: 'tx' }, 'adm_acc', {
+			bookOn: null,
+			mayPostWhenClosed: false,
+		});
 		expect(entries.save.mock.calls[0]?.[0]).toMatchObject({ paidINR: 50_000, paymentStatus: 'paid' });
 		expect(paid).toMatchObject({ paidINR: 50_000, version: 4 });
 	});

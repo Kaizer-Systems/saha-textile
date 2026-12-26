@@ -211,7 +211,7 @@ export class DocumentNumberingSettings {
 		);
 		return [...ids]
 			.filter((id): id is string => id !== null)
-			.map((id) => ({ value: id, label: this.gstinOf(id) ?? id }));
+			.map((id) => ({ value: id, label: this.gstinOf(id) as string }));
 	});
 
 	/** The years an opening number may be set for, as the series names them. */

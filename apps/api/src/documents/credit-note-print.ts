@@ -8,12 +8,19 @@ import {
 	type ReturnReason,
 	type TaxInvoice,
 } from '@saha-textile/contracts';
-import { documentQuantityText, documentUnitPrice, gstStateName, rupeesInWords } from '@saha-textile/core-domain';
+import {
+	documentQuantityText,
+	documentUnitPrice,
+	gstPlaceName,
+	istDay,
+	partOfInvoice,
+	rupeesInWords,
+} from '@saha-textile/core-domain';
 
 import { longDate } from '../purchasing/purchase-order-document';
 import type { DocumentData, DocumentRow } from './document-data';
 import { money } from './record-prints';
-import { INVOICE_DECLARATION } from './tax-invoice-print';
+import { INVOICE_DECLARATION, shippedToLines } from './tax-invoice-print';
 
 /** Owner, 7 Dec 2026: a rupee refund put in the shop wallet because the buyer asked prints these words. */
 export const WALLET_AT_REQUEST_WORDS = 'Refunded to your shop wallet at your request';
@@ -44,8 +51,6 @@ const CONDITION_WORDS: Record<ReturnOutcome, string> = {
 	damaged: 'Damaged, kept (not for sale)',
 	write_off: 'Written off',
 };
-
-const state = (code: string) => (code === '96' ? 'Outside India (96)' : `${gstStateName(code) ?? code} (${code})`);
 
 type Note = Pick<
 	CreditNote,
@@ -105,7 +110,7 @@ function noteBody(note: Note, totalLabel: string) {
 }
 
 const buyerLines = (buyer: Note['buyer']) =>
-	[buyer.name, buyer.address, state(buyer.stateCode), ...(buyer.gstin ? [`GSTIN ${buyer.gstin}`] : [])].filter(
+	[buyer.name, buyer.address, gstPlaceName(buyer.stateCode), ...(buyer.gstin ? [`GSTIN ${buyer.gstin}`] : [])].filter(
 		Boolean,
 	);
 
@@ -123,7 +128,7 @@ export function creditNoteData(note: CreditNote, seller: { name: string; lines: 
 			noteDate: longDate(note.date),
 			originalInvoiceNo: note.invoiceNumber,
 			originalInvoiceDate: longDate(note.invoiceDate),
-			placeOfSupply: state(note.placeOfSupply),
+			placeOfSupply: gstPlaceName(note.placeOfSupply),
 			reason: note.reason,
 			refundTo: refundWords(note),
 			amountInWords: rupeesInWords(note.totalINR),
@@ -165,7 +170,7 @@ export const debitNoteFormat = (note: Pick<DebitNote, 'kind'>): 'debitNote' | 's
 /**
  * An extra charge on an invoice already issued (a split's extra delivery, s.34(3)) as its supplementary invoice prints
  * it (picture 24): its DN number and date as the invoice's, the order, the tax invoice it adds to with that invoice's
- * date (CGST rule 53(1A)), billed and shipped to the invoice's buyer, its one line read as the charge it is ("Extra
+ * date (CGST rule 53(1A)), billed and shipped to the invoice's own addresses, its one line read as the charge it is ("Extra
  * delivery for parcel ST-…/P2"), the HSN summary with that line's SAC, the totals (a round off only when there is one)
  * and the amount in words. Everything is read from the note, which keeps the invoice's buyer, place of supply, number
  * and date as issued on purpose.
@@ -192,7 +197,7 @@ function supplementaryInvoiceData(note: DebitNote, seller: { name: string; lines
 			forTaxInvoice: note.invoiceDate
 				? `${note.invoiceNumber} of ${longDate(note.invoiceDate)}`
 				: note.invoiceNumber,
-			placeOfSupply: state(note.placeOfSupply),
+			placeOfSupply: gstPlaceName(note.placeOfSupply),
 			reverseCharge: 'No',
 			amountInWords: rupeesInWords(note.totalINR),
 		},
@@ -200,7 +205,9 @@ function supplementaryInvoiceData(note: DebitNote, seller: { name: string; lines
 			billTo: { heading: 'Billed to', lines: buyerLines(note.buyer) },
 			shipTo: {
 				heading: 'Shipped to',
-				lines: [note.buyer.name, note.buyer.address, state(note.placeOfSupply)].filter(Boolean),
+				lines: note.shippedTo
+					? shippedToLines(note.shippedTo)
+					: [note.buyer.name, note.buyer.address, gstPlaceName(note.placeOfSupply)].filter(Boolean),
 			},
 		},
 		taxHeading: note.interState ? 'IGST' : 'CGST + SGST',
@@ -240,11 +247,11 @@ function supplementaryInvoiceData(note: DebitNote, seller: { name: string; lines
 /** B3 "Print return note": what came back, in what condition, and where the refund goes (Return note format). */
 export function returnNoteData(
 	entry: OrderReturn,
-	invoice: Pick<TaxInvoice, 'buyer'>,
+	invoice: Pick<TaxInvoice, 'buyer' | 'lines'>,
 	seller: { name: string; lines: string[] },
 ): DocumentData {
-	const value = entry.lines.reduce((sum, l) => sum + l.unitPriceINR * l.quantity, 0);
-	const date = longDate(entry.createdAt.slice(0, 10));
+	const value = partOfInvoice(invoice.lines, entry.lines);
+	const date = longDate(istDay(entry.createdAt));
 	return {
 		doc: 'returnNote',
 		title: 'Return note',

@@ -51,10 +51,19 @@ ENV NODE_ENV=production
 WORKDIR /app
 # Business documents as PDF (owner decision 2026-11-17): the worker drives Alpine's own Chromium
 # through playwright-core (Playwright's bundled builds need glibc). Documents carry their own
-# fonts, so no system font packs are needed. The sandbox needs kernel features containers lack.
-RUN apk add --no-cache chromium && ln -sf "$(command -v chromium || command -v chromium-browser)" /usr/local/bin/document-chromium
+# fonts; DejaVu draws the few signs none of those has (→ ✓ └) and a gift card's code. The sandbox
+# needs kernel features containers lack.
+RUN apk add --no-cache chromium font-dejavu && ln -sf "$(command -v chromium || command -v chromium-browser)" /usr/local/bin/document-chromium
 ENV PDF_CHROMIUM_EXECUTABLE=/usr/local/bin/document-chromium PDF_CHROMIUM_NO_SANDBOX=true
 COPY --from=build --chown=node:node /out/api /app
+# The gift card's picture is lettered with the system's fonts, and the tool that draws it reads no WOFF2: the documents'
+# own files are unpacked here, so the picture and the PDFs have the same fonts from the same place.
+COPY docker/images/fonts.conf /etc/fonts/conf.d/40-saha-textile.conf
+RUN apk add --no-cache --virtual .unpack woff2 \
+	&& mkdir -p /usr/share/fonts/saha-textile && cp /app/assets/documents/fonts/*.woff2 /usr/share/fonts/saha-textile/ \
+	&& cd /usr/share/fonts/saha-textile \
+	&& for font in *.woff2; do woff2_decompress "$font" && rm "$font" || exit 1; done \
+	&& apk del .unpack && fc-cache -f
 USER node
 EXPOSE 4000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \

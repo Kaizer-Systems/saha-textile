@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
 import { IsoDate } from './purchasing';
+import { IMPORT_FILE_MAX_BYTES } from './values';
 
 /** Bringing books in from another program (accounts brief I1, W1–W3) and taking them out (W4). */
 
@@ -11,13 +12,27 @@ export type ImportSource = z.infer<typeof ImportSource>;
 export const ImportStart = z.enum(['year_start', 'date']);
 export type ImportStart = z.infer<typeof ImportStart>;
 
+/**
+ * The one ceiling of a books import: a file of up to 5 MB. Everything else follows from it, so the screen, the
+ * contract, the API's route and the proxy in front of it agree:
+ * - the screen refuses a larger file before reading it (`IMPORT_FILE_MAX_BYTES`, and says the figure);
+ * - the text of such a file is never longer than its bytes, so the contract takes as many characters;
+ * - sent as JSON, a quote or a line break is written as two bytes, so the text can double: the two import routes
+ *   take a request of 12 MB (`IMPORT_BODY_MAX_BYTES`), which holds a doubled file and the person's choices. The
+ *   API sets it on those routes alone, and the edge's own location for them allows the same
+ *   (`client_max_body_size 12m` in `docker/production/nginx/edge.conf.template` and `docker/stack/nginx/edge.conf`;
+ *   `scripts/deploy/edge-config.test.mjs` keeps the three in step). Every other route keeps the ordinary limits.
+ */
+export const IMPORT_TEXT_MAX_CHARS = IMPORT_FILE_MAX_BYTES;
+export const IMPORT_BODY_MAX_BYTES = 12 * 1024 * 1024;
+
 /** W1: the file read, and the day the books start (balances are as at the day before). */
 export const ImportInput = z.object({
 	source: ImportSource,
 	start: ImportStart.default('year_start'),
 	startOn: IsoDate,
 	fileName: z.string().trim().max(200).default(''),
-	text: z.string().min(1).max(5_000_000),
+	text: z.string().min(1).max(IMPORT_TEXT_MAX_CHARS),
 });
 export type ImportInput = z.infer<typeof ImportInput>;
 export type ImportInputValue = z.input<typeof ImportInput>;
@@ -78,6 +93,13 @@ export const BooksImport = z.object({
 	createdAt: IsoDateTime,
 	undoneAt: IsoDateTime.nullable().default(null),
 	undoneBy: Id.nullable().default(null),
+	/**
+	 * What was brought in, as one short name: the day the books start, the location and every ledger's opening balance
+	 * (core `importBalancesText`, hashed by the API). Written once with the import and never changed: the same
+	 * balances stand once, so a second click or the same file again brings in nothing more. Absent on an import saved
+	 * before the name was kept.
+	 */
+	balancesKey: z.string().max(80).optional(),
 });
 export type BooksImport = z.infer<typeof BooksImport>;
 

@@ -16,16 +16,18 @@ left and the shop's own set block on the right. -->
 					<button
 						type="button"
 						class="btn btn-animation btn-md fw-bold"
-						[disabled]="saving() || !dirty()"
+						[disabled]="saving() || !dirty() || dayRefused()"
 						(click)="save()"
 					>
 						{{ 'save' | transloco }}
 					</button>
 					@if (v.product.status !== 'live') {
+					<!-- Go live asks the server for Put products live or take them off, as on the products list. -->
 					<button
+						*hasPermission="'product.publish'"
 						type="button"
 						class="btn btn-theme"
-						[disabled]="saving() || errors().length > 0"
+						[disabled]="saving() || errors().length > 0 || dayRefused()"
 						(click)="goLive()"
 					>
 						{{ 'go_live' | transloco }}
@@ -120,7 +122,7 @@ left and the shop's own set block on the right. -->
 					</div>
 
 					<!-- Levels (P1–P6): each holds products and says how many the shopper takes. -->
-					@for (level of d.levels; track level.code; let at = $index) {
+					@for (level of d.levels; track level.code; let at = $index) { @let takeWrong = takeRefusal(level);
 					<div class="card mb-3">
 						<div class="card-body">
 							<div class="d-flex align-items-end mb-2 flex-wrap gap-2">
@@ -140,7 +142,8 @@ left and the shop's own set block on the right. -->
 										class="form-control"
 										type="number"
 										min="1"
-										[max]="level.items.length || 1"
+										[class.is-invalid]="takeWrong"
+										[max]="mostTaken(level)"
 										[value]="level.take"
 										(change)="setLevel(at, { take: +$any($event.target).value || 1 })"
 									/>
@@ -179,8 +182,13 @@ left and the shop's own set block on the right. -->
 									<i class="ri-delete-bin-line"></i>
 								</button>
 							</div>
+							@if (takeWrong) {
+							<div class="invalid-feedback d-block mb-2">
+								{{ takeWrong.key | transloco: takeWrong.params }}
+							</div>
+							}
 							<!-- A level filled from a category (S3/S10): its newest live products join by themselves. -->
-							@if (level.source.kind === 'category') {
+							@if (level.source.kind === 'category') { @let limitWrong = categoryLimitRefusal(level);
 							<div class="row g-2 align-items-end">
 								<div class="col-md-6">
 									<label class="form-label-title">{{ 'category' | transloco }}</label>
@@ -201,11 +209,17 @@ left and the shop's own set block on the right. -->
 										class="form-control"
 										type="number"
 										min="1"
-										max="50"
+										[class.is-invalid]="limitWrong"
+										[max]="categoryMost"
 										[value]="level.source.limit"
 										(change)="setSource(at, 'category', level.source.categoryId, +$any($event.target).value || 12)"
 									/>
 								</div>
+								@if (limitWrong) {
+								<div class="invalid-feedback d-block">
+									{{ limitWrong.key | transloco: limitWrong.params }}
+								</div>
+								}
 								<p class="help-text mb-0">{{ 'bundle_source_help' | transloco }}</p>
 							</div>
 							} @else {
@@ -443,31 +457,46 @@ left and the shop's own set block on the right. -->
 						[for]="'bundle_tags'"
 						[required]="false"
 					>
-						<app-advanced-dropdown
-							[position]="'bottom'"
-							[selectedOption]="startTags()"
-							[options]="tags()"
-							(selectedItem)="setTags($event)"
+						<app-tag-box
+							[boxId]="'bundle_tags'"
+							[adds]="true"
+							[chosen]="details()?.tags ?? []"
+							(changed)="setDetail('tags', $event)"
 						/>
+						<p class="help-text">{{ 'tag_staff_only' | transloco }}</p>
 					</app-form-fields>
 					<!-- A sale window (suggestion S9): the set sells only between these days; empty means always. -->
 					<div class="row g-3 mb-3">
 						<div class="col-md-4">
-							<label class="form-label-title">{{ 'bundle_sale_from' | transloco }}</label>
-							<input
-								class="form-control"
-								type="date"
+							<label
+								class="form-label-title"
+								for="bundle_sale_from"
+							>
+								{{ 'bundle_sale_from' | transloco }}
+							</label>
+							<app-date-box
+								boxId="bundle_sale_from"
+								field="bundle.sellsFrom"
 								[value]="windowDay('from')"
-								(change)="setWindow('from', $any($event.target).value)"
+								[saved]="savedDay('from')"
+								[end]="windowDay('to')"
+								(valueChange)="setWindow('from', $event)"
 							/>
 						</div>
 						<div class="col-md-4">
-							<label class="form-label-title">{{ 'bundle_sale_to' | transloco }}</label>
-							<input
-								class="form-control"
-								type="date"
+							<label
+								class="form-label-title"
+								for="bundle_sale_to"
+							>
+								{{ 'bundle_sale_to' | transloco }}
+							</label>
+							<app-date-box
+								boxId="bundle_sale_to"
+								field="bundle.sellsUntil"
 								[value]="windowDay('to')"
-								(change)="setWindow('to', $any($event.target).value)"
+								[saved]="savedDay('to')"
+								[start]="windowDay('from')"
+								(valueChange)="setWindow('to', $event)"
 							/>
 						</div>
 						<p class="help-text mb-0">{{ 'bundle_sale_window_help' | transloco }}</p>
@@ -615,27 +644,33 @@ left and the shop's own set block on the right. -->
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'product' | transloco }}</th>
-					<th>{{ 'quantity' | transloco }}</th>
-					<th>{{ 'bundle_item_size' | transloco }}</th>
-					<th>{{ 'mrp' | transloco }}</th>
-					<th>{{ 'selling_price' | transloco }}</th>
+					<th class="holds-name">{{ 'product' | transloco }}</th>
+					<th class="holds-count">{{ 'quantity' | transloco }}</th>
+					<th class="holds-label">{{ 'bundle_item_size' | transloco }}</th>
+					<th class="holds-money">{{ 'mrp' | transloco }}</th>
+					<th class="holds-money">{{ 'selling_price' | transloco }}</th>
 					@if (anySale()) {
-					<th>{{ 'current_sale_price' | transloco }}</th>
+					<th class="holds-money">{{ 'current_sale_price' | transloco }}</th>
 					}
-					<th>{{ 'price_in_this_set' | transloco }}</th>
-					<th></th>
+					<th class="holds-count text-wrap">{{ 'price_in_this_set' | transloco }}</th>
+					<th class="holds-actions"></th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (row of rows; track $index; let itemAt = $index) { @let info = item(keyOf(row));
 				<tr>
 					<td>
-						{{ info?.title ?? row.productId }}
+						<span
+							class="name-lines"
+							[title]="info?.title ?? row.productId"
+						>
+							{{ info?.title ?? row.productId }}
+						</span>
 						<small class="help-text d-block">
-							{{ info?.sku }} @if (info && !info.shown) { · {{ 'hidden_from_shop' | transloco }} } @if
-							(info?.freeItems) { · {{ 'free_items_count' | transloco: { count: info?.freeItems } }} } @if
-							(info && info.available !== null && info.available < 1) {
+							<span class="d-inline text-nowrap">{{ info?.sku }}</span>
+							@if (info && !info.shown) { · {{ 'hidden_from_shop' | transloco }} } @if (info?.freeItems) {
+							· {{ 'free_items_count' | transloco: { count: info?.freeItems } }} } @if (info &&
+							info.available !== null && info.available < 1) {
 							<span class="text-danger">· {{ 'out_of_stock' | transloco }}</span>
 							}
 						</small>
@@ -646,7 +681,7 @@ left and the shop's own set block on the right. -->
 							type="number"
 							[step]="info?.soldBy === 'metre' ? 0.1 : 1"
 							min="0"
-							style="width: 80px"
+							style="width: 64px"
 							[value]="quantityText(row)"
 							[attr.aria-label]="'quantity' | transloco"
 							(change)="setQuantity(where, at, itemAt, row, $any($event.target).value)"
@@ -684,6 +719,7 @@ left and the shop's own set block on the right. -->
 							class="form-control form-control-sm"
 							type="number"
 							min="0"
+							style="width: 84px"
 							[class.is-valid]="row.priceInSetINR !== null"
 							[value]="row.priceInSetINR ?? info?.sellingINR ?? ''"
 							(change)="setPrice(where, at, itemAt, $any($event.target).value)"

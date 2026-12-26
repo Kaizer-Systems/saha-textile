@@ -3,11 +3,13 @@
  *
  * - The questions come from the round pages in docs/engineering-live-context, read at build time by
  *   plugins/ca-questionnaire (scripts/ca-questionnaire/live-questions.mjs). Nothing here keeps its own copy of them.
- * - Answers, history and comments live in the answers program (apps/portal-answers) under /live/; this page shows what
+ * - Answers, history and comments live in the portal service (apps/portal-service) under /live/; this page shows what
  *   it sends and the person's unsaved changes, and every other person's save arrives by server-sent events.
  * - A card turns green once it has a saved answer that says something (brief question 1, A). One shared answer per
  *   question (question 2, A). One green, with Final or Provisional on the badge (question 3, A). Answered cards stay
  *   full height (question 4, A).
+ * - A follow-up box (approved brief, 26 Dec 2026) is a question of its own, drawn as a red or yellow card around the
+ *   questions it is about. The boxes come with the answers, and `withBoxes` puts them among the questions here.
  */
 import React, { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
@@ -19,25 +21,35 @@ import Card from './Card';
 import {
 	type Answer,
 	type Block,
+	type Box,
 	type Draft,
 	type Filter,
 	type LiveQuestions,
+	type Question,
 	type Round,
 	counts,
 	differs,
 	hereLabel,
 	inline,
 	isAnswered,
+	named,
+	restored,
 	roleName,
 	roundKeys,
 	sectionKeys,
+	sectionParts,
 	shows,
+	spotOf,
+	withBoxes,
 } from './logic';
 import styles from './styles.module.css';
 import { setPageToc } from './toc';
 
 const DATA = live as LiveQuestions;
+const NO_BOXES: Box[] = [];
 const HOLD_MS = 6000;
+/** Where this tab keeps what was being written while the portal is locked. */
+const UNSAVED = 'caq-unsaved';
 const FILTERS: { key: Filter; label: string }[] = [
 	{ key: 'all', label: 'All' },
 	{ key: 'unanswered', label: 'Unanswered' },
@@ -105,6 +117,8 @@ const BlockText = ({ block }: { block: Block }): ReactNode => {
 	);
 };
 
+const idOf = (me: Me): string => `${me.role} ${me.who}`;
+
 /** The state with one answer put in. History counts a save once, whether its event or its reply comes first. */
 function withAnswer(now: State, answer: Answer, seq: number): State {
 	const before = now.answers[answer.qkey];
@@ -137,6 +151,7 @@ export default function CaQuestionnaire(): ReactNode {
 	draftsRef.current = drafts;
 	const basesRef = useRef(bases);
 	basesRef.current = bases;
+	const meRef = useRef<Me | null>(null);
 	/** Questions whose save is on its way: their own event is not someone else's save. */
 	const saving = useRef(new Set<string>());
 
@@ -157,8 +172,20 @@ export default function CaQuestionnaire(): ReactNode {
 		try {
 			const [who, now] = await Promise.all([client.me(), client.state()]);
 			setMe(who);
+			meRef.current = who;
 			setState(now);
 			setDown(false);
+			const back = restored(
+				sessionStorage.getItem(UNSAVED),
+				idOf(who),
+				withBoxes(DATA, now.boxes).questions,
+				now.answers,
+			);
+			sessionStorage.removeItem(UNSAVED);
+			if (!back) return;
+			setDrafts((mine) => ({ ...back.drafts, ...mine }));
+			setBases((mine) => ({ ...back.bases, ...mine }));
+			setConflicts((mine) => ({ ...back.conflicts, ...mine }));
 		} catch {
 			setDown(true);
 		}
@@ -207,24 +234,44 @@ export default function CaQuestionnaire(): ReactNode {
 		const warn = (event: BeforeUnloadEvent) => {
 			if (Object.keys(draftsRef.current).length) event.preventDefault();
 		};
+		// The portal is locking (15 minutes without use, or the lock button): nothing to ask. What is being written stays
+		// in this tab, and the PIN brings it back.
+		const keep = () => {
+			if (!meRef.current || !Object.keys(draftsRef.current).length) return;
+			const unsaved = { who: idOf(meRef.current), drafts: draftsRef.current, bases: basesRef.current };
+			sessionStorage.setItem(UNSAVED, JSON.stringify(unsaved));
+			draftsRef.current = {};
+		};
 		window.addEventListener('beforeunload', warn);
-		return () => window.removeEventListener('beforeunload', warn);
+		window.addEventListener('portal:leaving', keep);
+		return () => {
+			window.removeEventListener('beforeunload', warn);
+			window.removeEventListener('portal:leaving', keep);
+		};
 	}, []);
 
 	const answers = state?.answers ?? {};
-	const round: Round = DATA.rounds.find((one) => one.key === roundKey) ?? (DATA.rounds[0] as Round);
+	const boxes = state?.boxes ?? NO_BOXES;
+	const live = useMemo(() => withBoxes(DATA, boxes), [boxes]);
+	const round: Round = live.rounds.find((one) => one.key === roundKey) ?? (live.rounds[0] as Round);
 	const keys = useMemo(() => roundKeys(round), [round]);
-	const total = counts(keys, answers, DATA.links);
+	const total = counts(keys, answers, live);
 	const heldSet = useMemo(() => new Set([...Object.keys(held), ...Object.keys(drafts)]), [held, drafts]);
-	const visible = (key: string) => shows(key, filter, answers, DATA.links, heldSet);
+	const inView = (key: string) => shows(key, filter, answers, live, heldSet);
+	/** Just saved under Unanswered: one line says so, in place of the card. */
+	const leaving = (key: string) => filter === 'unanswered' && key in held;
+	const spot = (key: string) => spotOf(key, boxes, (box) => inView(box) && !leaving(box));
+	const visible = (key: string) => spot(key) !== 'card' || inView(key);
 	const rewritten = useMemo(() => new Set(state?.rewritten ?? []), [state?.rewritten]);
 	const canWrite = Boolean(api && me && state && !down);
 
 	// "On this page" lists the sections that have a card showing.
-	const shown = round.sections.filter((section) => sectionKeys(section).some(visible));
-	const tocKey = shown.map((section) => section.id).join();
+	const shown = round.sections
+		.map((section) => ({ section, items: sectionParts(section, filter, visible) }))
+		.filter(({ items }) => items.length > 0);
+	const tocKey = shown.map(({ section }) => section.id).join();
 	useEffect(() => {
-		setPageToc(shown.map((section) => ({ value: inline(section.title), id: section.id, level: 2 })));
+		setPageToc(shown.map(({ section }) => ({ value: inline(section.title), id: section.id, level: 2 })));
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [tocKey]);
 	useEffect(() => () => setPageToc(null), []);
@@ -248,7 +295,7 @@ export default function CaQuestionnaire(): ReactNode {
 	};
 
 	const save = async (key: string, baseRev: number | null) => {
-		const question = DATA.questions[key];
+		const question = live.questions[key];
 		const draft = drafts[key];
 		if (!api || !question || !draft) return;
 		setProblem(null);
@@ -258,7 +305,7 @@ export default function CaQuestionnaire(): ReactNode {
 			settle(key, answer);
 			const until = Date.now() + HOLD_MS;
 			setUndoable((now) => ({ ...now, [key]: until }));
-			if (filter === 'unanswered' && isAnswered(key, { [key]: answer }, DATA.links))
+			if (filter === 'unanswered' && isAnswered(key, { [key]: answer }, live))
 				setHeld((now) => ({ ...now, [key]: until }));
 			window.setTimeout(() => {
 				setUndoable(({ [key]: _gone, ...rest }) => rest);
@@ -303,12 +350,62 @@ export default function CaQuestionnaire(): ReactNode {
 		setFilter(key);
 		remember('caq-filter', key);
 	};
+	const look = (key: string) => document.getElementById(`q-${key}`)?.scrollIntoView({ block: 'start' });
 	const go = (key: string) => {
-		const target = DATA.questions[key];
+		const target = live.questions[key];
 		if (!target) return;
 		pickRound(target.round);
 		pickFilter('all');
-		window.setTimeout(() => document.getElementById(`q-${key}`)?.scrollIntoView({ block: 'start' }), 60);
+		window.setTimeout(() => look(key), 60);
+	};
+
+	const card = (question: Question, more: { box?: Box; inside?: ReactNode; partOf?: Box } = {}): ReactNode => {
+		const { key } = question;
+		return (
+			<Card
+				key={key}
+				question={question}
+				{...more}
+				answer={answers[key]}
+				draft={drafts[key]}
+				conflict={conflicts[key]}
+				rewritten={rewritten.has(key)}
+				movedTo={DATA.links.moved[key]}
+				changedBy={DATA.links.changes[key]}
+				replaces={DATA.links.replaces[key]}
+				history={state?.history[key] ?? 0}
+				comments={state?.comments[key]}
+				canWrite={canWrite}
+				undoable={Boolean(undoable[key])}
+				client={api}
+				onChange={(draft) => change(key, draft)}
+				onSave={() => void save(key, key in bases ? (bases[key] ?? null) : (answers[key]?.rev ?? null))}
+				onUndo={() => void undo(key)}
+				onUseTheirs={() => settle(key, conflicts[key] ?? (answers[key] as Answer))}
+				onSaveMine={() => void save(key, conflicts[key]?.rev ?? null)}
+				onGo={go}
+			/>
+		);
+	};
+	/** "D3.5 is in the red box above, together with D3.1." */
+	const pointer = (question: Question, box: Box): ReactNode => {
+		const others = box.of.filter((key) => key !== question.key).map((key) => live.questions[key]?.id ?? '');
+		const colour = isAnswered(box.key, answers, live) ? 'green' : box.tone === 'conflict' ? 'red' : 'yellow';
+		return (
+			<p
+				key={question.key}
+				className={styles.strip}
+			>
+				<b>{question.id}</b> is in the {colour} box above, together with {others.join(' and ')}.{' '}
+				<button
+					type="button"
+					className={styles.link}
+					onClick={() => look(box.key)}
+				>
+					Show it
+				</button>
+			</p>
+		);
 	};
 
 	const pill = (one: { key: Filter; label: string }, n: number) => (
@@ -337,7 +434,7 @@ export default function CaQuestionnaire(): ReactNode {
 			{me && state ? (
 				<div className={styles.who}>
 					<span className="portalStatusPill">
-						Signed in as <b>{roleName(me.role)}</b>
+						Signed in as <b>{named(roleName(me.role), me.who)}</b>
 					</span>
 					<span className={clsx('portalBadge', !down && 'portalBadge--live')}>
 						{down ? 'Reconnecting' : 'Live'}
@@ -369,8 +466,8 @@ export default function CaQuestionnaire(): ReactNode {
 				className={clsx('tabs', styles.tabs)}
 				role="tablist"
 			>
-				{DATA.rounds.map((one) => {
-					const n = counts(roundKeys(one), answers, DATA.links);
+				{live.rounds.map((one) => {
+					const n = counts(roundKeys(one), answers, live);
 					return (
 						<li
 							key={one.key}
@@ -436,26 +533,24 @@ export default function CaQuestionnaire(): ReactNode {
 						</div>
 					))
 				: null}
-			{shown.map((section) => {
+			{shown.map(({ section, items }) => {
 				const inSection = sectionKeys(section);
-				const done = inSection.filter((key) => isAnswered(key, answers, DATA.links)).length;
+				const done = inSection.filter((key) => isAnswered(key, answers, live)).length;
 				const parts: ReactNode[] = [];
-				let pending: ReactNode[] = [];
-				let showing = false;
-				section.items.forEach((item, i) => {
+				items.forEach((item, i) => {
 					if (item.kind === 'subsection') {
-						pending = [
+						parts.push(
 							<h3
 								key={`s${i}`}
 								className={styles.sub}
 							>
 								{item.title}
 							</h3>,
-						];
+						);
 						return;
 					}
 					if (item.kind === 'block') {
-						pending.push(
+						parts.push(
 							<div
 								key={`b${i}`}
 								className={styles.sectionText}
@@ -466,11 +561,16 @@ export default function CaQuestionnaire(): ReactNode {
 						return;
 					}
 					const key = item.key;
-					const question = DATA.questions[key];
+					const question = live.questions[key];
 					if (!question) return;
-					if (held[key] && filter === 'unanswered') {
-						parts.push(...pending);
-						pending = [];
+					const around = boxes.find((one) => one.of.includes(key));
+					const at = spot(key);
+					if (at === 'inside') return;
+					if (at === 'pointer' && around) {
+						parts.push(pointer(question, around));
+						return;
+					}
+					if (leaving(key)) {
 						parts.push(
 							<div
 								key={key}
@@ -496,45 +596,28 @@ export default function CaQuestionnaire(): ReactNode {
 						);
 						return;
 					}
-					if (!visible(key)) return;
-					parts.push(...pending);
-					pending = [];
-					showing = true;
+					const box = boxes.find((one) => one.key === key);
 					parts.push(
-						<Card
-							key={key}
-							question={question}
-							answer={answers[key]}
-							draft={drafts[key]}
-							conflict={conflicts[key]}
-							rewritten={rewritten.has(key)}
-							movedTo={DATA.links.moved[key]}
-							changedBy={DATA.links.changes[key]}
-							replaces={DATA.links.replaces[key]}
-							history={state?.history[key] ?? 0}
-							comments={state?.comments[key]}
-							canWrite={canWrite}
-							undoable={Boolean(undoable[key])}
-							client={api}
-							onChange={(draft) => change(key, draft)}
-							onSave={() =>
-								void save(key, key in bases ? (bases[key] ?? null) : (answers[key]?.rev ?? null))
-							}
-							onUndo={() => void undo(key)}
-							onUseTheirs={() => settle(key, conflicts[key] ?? (answers[key] as Answer))}
-							onSaveMine={() => void save(key, conflicts[key]?.rev ?? null)}
-							onGo={go}
-						/>,
+						box
+							? card(box, {
+									box,
+									inside: box.of.flatMap((inner) => {
+										const own = live.questions[inner];
+										return own ? [card(own)] : [];
+									}),
+								})
+							: card(question, { partOf: around }),
 					);
 				});
-				if (!showing && !parts.length) return null;
 				return (
 					<React.Fragment key={section.id}>
 						<section className={styles.section}>
 							<h2 id={section.id}>{section.title}</h2>
-							<p>
-								{done} of {inSection.length} answered
-							</p>
+							{inSection.length ? (
+								<p>
+									{done} of {inSection.length} answered
+								</p>
+							) : null}
 						</section>
 						<div className={styles.list}>{parts}</div>
 					</React.Fragment>

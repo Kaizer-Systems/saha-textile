@@ -36,7 +36,7 @@ function bench({ layout, layoutText, tls = true } = {}) {
 	]) {
 		cpSync(join(ROOT, part), join(repo, part), { recursive: true });
 	}
-	cpSync(join(ROOT, 'package.json'), join(repo, 'package.json'));
+	for (const file of ['package.json', 'scripts/india-time.mjs']) cpSync(join(ROOT, file), join(repo, file));
 	if (layout)
 		writeFileSync(
 			join(repo, 'docker/production/layouts/production.yaml'),
@@ -441,6 +441,8 @@ function moveBench(part = 'mongo') {
 	// The old copy takes over again when put back (a put back checks it before it stops the new one).
 	writeFileSync(join(b.answers, 'db-1.move mongo primary'), 'primary yes\n');
 	writeFileSync(join(b.answers, 'db-1.move redis master'), 'master yes\n');
+	// The new Redis copy, once promoted, says so when a put back asks whether it took over.
+	writeFileSync(join(b.answers, 'db-2.move redis master'), 'master yes\n');
 	let runs = 0;
 	const move = (args, env = {}) =>
 		b.run(
@@ -626,8 +628,15 @@ test('move-part --step: each stage its own run, sharing what the check found; pu
 	assert.match(readFileSync(join(w2, 'move.state'), 'utf8'), /STAGE=none/);
 });
 
-/** Starts one stage in the background, stops it (SIGTERM, as a cancelled run) once a request was made, and waits. */
-async function stopStage(b, part, work, stage, request, env) {
+/**
+ * Starts one stage in the background, stops it (SIGTERM, as a cancelled run) once it has made a request it had not made
+ * before, and waits. With `held` (the request as the stand-in logs it), the stand-in keeps that request open for two
+ * seconds, so the stop arrives while the request is still on its way.
+ */
+async function stopStage(b, part, work, stage, request, env, held = '') {
+	const made = () => b.calls().filter((call) => call.includes(request)).length;
+	const before = made();
+	if (held) writeFileSync(join(b.answers, 'slow'), `${held}\n`);
 	const child = spawn(
 		'bash',
 		[join(b.repo, 'scripts/deploy/move-part.sh'), 'production', part, b.release, ID, '--step', stage],
@@ -643,14 +652,24 @@ async function stopStage(b, part, work, stage, request, env) {
 			},
 		},
 	);
+	let stdout = '';
 	let stderr = '';
+	child.stdout.on('data', (chunk) => (stdout += chunk));
 	child.stderr.on('data', (chunk) => (stderr += chunk));
 	const closed = new Promise((resolve) => child.on('close', (code) => resolve(code)));
 	const deadline = Date.now() + 60_000;
-	while (!b.calls().some((call) => call.includes(request)) && Date.now() < deadline)
-		await new Promise((r) => setTimeout(r, 50));
+	while (made() === before && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
 	child.kill('SIGTERM');
-	return { status: await closed, stderr };
+	const status = await closed;
+	if (held) rmSync(join(b.answers, 'slow'));
+	return { status, stdout, stderr };
+}
+
+/** A stopped stage ended with 1 and said so; when it did not, the failure shows everything the stage printed. */
+function saidOnStop(stopped, pattern) {
+	const printed = `The stage ended with ${stopped.status}.\nIts stdout:\n${stopped.stdout}\nIts stderr:\n${stopped.stderr}`;
+	assert.equal(stopped.status, 1, printed);
+	assert.match(stopped.stderr, pattern, `${pattern} is not in the stage's stderr. ${printed}`);
 }
 
 test('move-part --step: a stopped stage exits at once, and put-back finishes what it left', async () => {
@@ -670,8 +689,19 @@ test('move-part --step: a stopped stage exits at once, and put-back finishes wha
 		MOVE_WATCH_SECONDS: '600',
 		MOVE_WATCH_POLL_SECONDS: '1',
 	});
-	assert.equal(watching.status, 1);
-	assert.match(watching.stderr, /Stopped during the watch stage; the put-back step leaves nothing half-moved\./);
+	saidOnStop(watching, /Stopped during the watch stage; the put-back step leaves nothing half-moved\./);
+	// The same when the stop arrives while a look at the API is still on its way. Bash handles a stop between two
+	// commands, so here inside the request, whose own output the watch throws away: what the stop says is not.
+	const looking = await stopStage(
+		b,
+		'redis',
+		work,
+		'watch',
+		'move redis health',
+		{ MOVE_WATCH_SECONDS: '600', MOVE_WATCH_POLL_SECONDS: '1' },
+		'app-1|move redis health',
+	);
+	saidOnStop(looking, /Stopped during the watch stage; the put-back step leaves nothing half-moved\./);
 	assert.ok(!b.calls().includes('db-1|move redis follow=db-2.redis.production.internal:6379'), 'not yet');
 	const back = stage('put-back');
 	assert.equal(back.status, 0, back.stderr);
@@ -691,8 +721,7 @@ test('move-part --step: a stopped stage exits at once, and put-back finishes wha
 		MOVE_COPY_SECONDS: '600',
 		MOVE_POLL_SECONDS: '1',
 	});
-	assert.equal(copying.status, 1);
-	assert.match(copying.stderr, /Stopped during the copy stage/);
+	saidOnStop(copying, /Stopped during the copy stage/);
 	const dropped = s2('put-back');
 	assert.match(
 		dropped.stdout,
@@ -962,4 +991,62 @@ test('move-part (review R6 A8): a put back stopped half-way resumes, and Redis n
 	assert.equal(w.stage('put-back').status, 0);
 	assert.equal(w.count(`db-2|move mongo handover=${MEMBER('db-1')}`), 1);
 	assert.equal(w.count(`db-1|move mongo demote=${MEMBER('db-2')}`), 2);
+});
+
+test('move-part: two servers that both fail to answer, or answer nothing, never count as the same', () => {
+	// The database: neither gives its counts, then both give an empty answer. The new copy goes; nothing has moved.
+	const m = moveBench('mongo');
+	const counts = 'move mongo counts=saha_textile_prod';
+	writeFileSync(join(m.answers, 'fail'), `db-1|${counts}\ndb-2|${counts}\n`);
+	const silent = m.move([m.release, ID]);
+	writeFileSync(join(m.answers, 'fail'), 'none\n');
+	for (const host of ['db-1', 'db-2']) writeFileSync(join(m.answers, `${host}.${counts}`), '');
+	const empty = m.move([m.release, ID]);
+	for (const run of [silent, empty]) {
+		assert.equal(run.status, 1);
+		assert.match(run.stdout, /the counts still differ, or one of the two servers did not give them\./);
+		assert.doesNotMatch(run.stdout, /the same documents/);
+		assert.match(run.stderr, /The copy did not complete\. Nothing has moved/);
+	}
+	assert.ok(!m.calls().some((call) => call.includes('handover')));
+	assert.equal(m.calls().at(-1), 'db-2|move mongo drop');
+
+	// Redis: the last write is not shown to be on the new copy, because both fail or because it stays behind.
+	for (const say of [
+		(r) => writeFileSync(join(r.answers, 'fail'), 'db-1|move redis offset\ndb-2|move redis offset\n'),
+		(r) => writeFileSync(join(r.answers, 'db-2.move redis offset'), 'offset 80\n'),
+	]) {
+		const r = staged('redis', 'verify');
+		writeFileSync(join(r.answers, 'db-1.move redis offset'), 'offset 121\n');
+		// The new copy still follows the old one, and says so.
+		writeFileSync(join(r.answers, 'db-2.move redis master'), 'master no\n');
+		say(r);
+		const run = r.stage('switch', { MOVE_STEP_SECONDS: '0' });
+		assert.equal(run.status, 1);
+		assert.match(
+			run.stdout,
+			/Switch: db-2 has not shown that it holds the last write of db-1, so it does not take over\./,
+		);
+		assert.equal(r.count('db-2|move redis promote'), 0);
+		// Put back: the old one still leads and holds every write, so it follows nobody; writes and jobs go on.
+		const back = r.stage('put-back');
+		assert.equal(back.status, 0, back.stderr);
+		assert.match(back.stdout, /Put back: redis serves from db-1 again\./);
+		assert.ok(!r.calls().some((call) => call.startsWith('db-1|move redis follow=')));
+		assert.equal(r.count('db-1|move redis unpause'), 1);
+		assert.ok(r.count('app-1|move redis workers-start') >= 1);
+		assert.equal(r.calls().at(-1), 'db-2|move redis drop');
+	}
+
+	// After the promote the key counts must be given, and be the same.
+	const k = staged('redis', 'verify');
+	writeFileSync(join(k.answers, 'fail'), 'db-1|move redis keys\ndb-2|move redis keys\n');
+	const keys = k.stage('switch');
+	assert.equal(keys.status, 1);
+	assert.match(keys.stdout, /Switch: the key counts differ, or one of the two servers did not give them\./);
+	// Whether the new one took over is not known: nobody follows anybody, and nothing is stopped.
+	writeFileSync(join(k.answers, 'fail'), 'db-2|move redis master\n');
+	assert.equal(k.stage('put-back').status, 1);
+	assert.ok(!k.calls().some((call) => call.startsWith('db-1|move redis follow=')));
+	assert.equal(k.count('db-2|move redis drop'), 0);
 });

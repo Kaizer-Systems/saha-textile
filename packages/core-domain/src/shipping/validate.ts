@@ -10,7 +10,7 @@ import type {
 } from '@saha-textile/contracts';
 
 import { checkRuleNode, idCounter, impossibleRuleCondition, type RuleTreeChecks } from '../rule-builder/validate';
-import { SHIPPING_FIELD_TYPES, isLineField } from './facts';
+import { SHIPPING_FIELD_TYPES, isLineField, shippingFactCanBeEmpty } from './facts';
 
 /**
  * Checks run before a rule set can be made active (rb07). Errors block "Save and make active";
@@ -37,6 +37,7 @@ export type ShippingIssueCode =
 	| 'bands_gap'
 	| 'bands_overlap'
 	| 'bands_uncovered'
+	| 'bands_value_missing'
 	| 'adjust_amount_missing'
 	| 'round_up_zero'
 	| 'minimum_above_maximum'
@@ -144,6 +145,7 @@ function stepChecks(
 		stepId: step.id,
 		types: SHIPPING_FIELD_TYPES,
 		outOfScope: (field) => isLineField(field) && step.scope === 'wholeCart',
+		canBeEmpty: shippingFactCanBeEmpty,
 		impossible: (type, op, value, field) => impossibleRuleCondition(type, op, value, field, COUNT_FIELDS),
 		checkResult: (result, blockId) => checkResult(result, blockId, step, issues, use),
 		seeId,

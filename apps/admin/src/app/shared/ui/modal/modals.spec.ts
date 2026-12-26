@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
+import { TranslocoService } from '@jsverse/transloco';
 import { ModalDismissReasons, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { describe, expect, it, vi } from 'vitest';
@@ -14,6 +15,10 @@ import { DeleteModal } from './delete-modal/delete-modal';
 import { ImportCsvModal } from './import-csv-modal/import-csv-modal';
 import { MediaModal } from './media-modal/media-modal';
 import { PayoutModal } from './payout-modal/payout-modal';
+
+/** The words come from the language files (24 Dec 2026): a sentence is its key, with what it names. */
+const translate = (key: string, params?: Record<string, unknown>) =>
+	params ? `${key}(${Object.values(params).join('|')})` : key;
 
 const render = <T>(type: new () => T, result: Promise<unknown> = Promise.resolve('closed')) => {
 	const open = vi.fn(() => ({ result }));
@@ -29,6 +34,7 @@ const render = <T>(type: new () => T, result: Promise<unknown> = Promise.resolve
 			{ provide: MediaUploadService, useValue: uploads },
 			{ provide: QueryClient, useValue: client },
 			{ provide: SettingStore, useValue: { setting: signal(null) } },
+			{ provide: TranslocoService, useValue: { translate } },
 		],
 	});
 	TestBed.overrideComponent(type, { set: { imports: [], template: '' } });
@@ -185,7 +191,7 @@ describe('MediaModal', () => {
 		modal.onSelect({ addedFiles: [file('1'), file('2'), file('3'), file('4'), file('5')] } as never);
 		expect(modal.files).toHaveLength(5);
 		modal.onSelect({ addedFiles: [file('6')] } as never);
-		expect(notification.showError).toHaveBeenCalledOnce();
+		expect(notification.showError.mock.calls).toEqual([['media_upload_limit']]);
 		modal.onRemove(modal.files[0]!);
 		expect(modal.files).toHaveLength(4);
 	});
@@ -213,10 +219,10 @@ describe('MediaModal', () => {
 			.mockRejectedValueOnce({ error: { message: 'refused' } });
 		const tabs = nav();
 		await modal.addMedia(tabs);
-		expect(notification.showSuccess).toHaveBeenCalledWith('2 image(s) ready.');
-		expect(notification.showSuccess).toHaveBeenCalledWith('b: not 3:4 — it was letterboxed on white.');
+		expect(notification.showSuccess).toHaveBeenCalledWith('media_upload_ready(2)');
+		expect(notification.showSuccess).toHaveBeenCalledWith('media_upload_letterboxed(b)');
 		expect(notification.showError).toHaveBeenCalledWith('c: too small');
-		expect(notification.showError).toHaveBeenCalledWith('d: processing did not finish');
+		expect(notification.showError).toHaveBeenCalledWith('d: media_upload_unfinished');
 		expect(notification.showError).toHaveBeenCalledWith('e: refused');
 		expect(client.invalidateQueries).toHaveBeenCalledOnce();
 		expect((tabs as unknown as { select: ReturnType<typeof vi.fn> }).select).toHaveBeenCalledWith('select');

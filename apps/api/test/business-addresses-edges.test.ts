@@ -2,8 +2,13 @@ import { NotFoundException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BusinessAddressesService } from '../src/admin-orders/business-addresses.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 const address = (id: string, isDefault = false) => ({ id, label: id, isDefault, line1: '1 Road', city: 'Kolkata' });
+
+const refusal = (code: string) => ({ response: { issues: [{ code }] } });
 
 function setup(addresses = [address('adr_home', true), address('adr_shop')], found = true) {
 	const save = vi.fn(async (business: unknown) => business);
@@ -16,7 +21,9 @@ function setup(addresses = [address('adr_home', true), address('adr_shop')], fou
 
 describe('a business’s delivery addresses: the remaining cases', () => {
 	it('refuses a business that does not exist', async () => {
-		await expect(setup([], false).service.remove('biz_x', 'adr_home')).rejects.toBeInstanceOf(NotFoundException);
+		const gone = setup([], false).service.remove('biz_x', 'adr_home');
+		await expect(gone).rejects.toBeInstanceOf(NotFoundException);
+		await expect(gone).rejects.toMatchObject(refusal('business_missing'));
 	});
 
 	it('replaces one address, keeping the default where it was unless the new one is marked', async () => {
@@ -36,9 +43,10 @@ describe('a business’s delivery addresses: the remaining cases', () => {
 			line1: '2 Road',
 		} as never);
 		expect(moved.addresses.find((row) => row.isDefault)?.id).toBe('adr_shop');
-		await expect(
-			service.replace('biz_1', 'adr_none', { label: 'X', isDefault: false } as never),
-		).rejects.toBeInstanceOf(NotFoundException);
+		const gone = service.replace('biz_1', 'adr_none', { label: 'X', isDefault: false } as never);
+		await expect(gone).rejects.toBeInstanceOf(NotFoundException);
+		await expect(gone).rejects.toMatchObject(refusal('address_missing'));
+		await expect(service.remove('biz_1', 'adr_none')).rejects.toMatchObject(refusal('address_missing'));
 	});
 
 	it('removes the last address, leaving none', async () => {

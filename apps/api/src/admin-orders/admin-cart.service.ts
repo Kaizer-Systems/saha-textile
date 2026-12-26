@@ -226,7 +226,9 @@ export class AdminCartService {
 							variantId: child.variantId,
 							variantLabel: child.variantLabel,
 							quantity: child.quantity,
+							...(child.soldBy ? { soldBy: child.soldBy } : {}),
 							priceINR: child.priceINR,
+							...(child.sale ? { sale: child.sale } : {}),
 							mrpINR: child.mrpINR,
 						}))
 					: [],
@@ -272,6 +274,11 @@ export class AdminCartService {
 			}));
 			const addOns = options.reduce((sum, option) => sum + option.priceDeltaINR, 0);
 			const pieceINR = zonePrice?.kind === 'priced' ? zonePrice.unitPriceINR : row.basePriceINR;
+			// The sale is named by the reading that set the price: the page's, or, for a business that pays the shop's
+			// price, the zone's own. A zone rule's price is no sale price, whatever it was worked out from.
+			const zoneSale = fact?.sale;
+			const byShopPrice = zonePrice?.kind === 'priced' && zonePrice.rule.tier === 'retail';
+			const sale = zonePrice === null ? row.sale : byShopPrice ? zoneSale : undefined;
 			const effective: PricedCartLine = {
 				...row,
 				options,
@@ -290,6 +297,7 @@ export class AdminCartService {
 			return {
 				...base,
 				unitPriceINR: effective.unitPriceINR,
+				...(sale ? { sale } : {}),
 				unitPrice: this.convert(effective.unitPriceINR, rate),
 				lineTotal: this.convert(lineTotalINR, rate),
 				lineTotalINR,
@@ -681,7 +689,9 @@ export class AdminCartService {
 
 	private async rate(code: string): Promise<Rate> {
 		const sample = await this.currency.convert(0, code).catch(() => {
-			throw new BadRequestException(codedRefusal('currency_unknown', 'That currency is not set up', 'currency'));
+			throw new BadRequestException(
+				codedRefusal('currency_unknown', 'That currency is not set up', 'currency', { currency: code }),
+			);
 		});
 		return { currency: sample.currency, rateFromINR: sample.rateFromINR, markupPercent: sample.markupPercent };
 	}

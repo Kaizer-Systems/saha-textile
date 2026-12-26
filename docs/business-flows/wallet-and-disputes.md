@@ -3,7 +3,7 @@ title: Customer wallet, refund rules and payment disputes
 description: How a customer's wallet is filled and spent, where each refund goes, when the PayPal mark-up goes back, how a refund is set off against a business customer's unpaid invoices, and how PayPal disputes are recorded.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/api/src/wallet/wallet.controller.ts
     - apps/api/src/wallet/wallet.service.ts
@@ -22,6 +22,7 @@ source_of_truth:
     - apps/api/src/disputes/dispute-check.ts
     - apps/api/src/disputes/paypal-dispute-notice.ts
     - packages/core-domain/src/disputes/dispute-rules.ts
+    - packages/core-domain/src/disputes/dispute-hold.ts
     - packages/contracts/src/payment-disputes.ts
     - packages/adapters-db-mongo/src/models/payment-dispute.model.ts
 ---
@@ -92,7 +93,7 @@ The mark-up given back is the order's percent applied to the PayPal share of the
 
 ## Refunds recorded from PayPal
 
-Staff record a refund they made inside PayPal itself with `POST /admin/orders/:id/paypal-refunds` (`accounts.post`), which takes the PayPal transaction id, the date, the amount in the payment's currency, the rupees PayPal debited, its fee and the GST on it, whether the money came from PayPal's balance or the bank, a reason and the credit note, refund voucher or order it settles. The rupees debited less what the customer was owed go to Exchange gain or loss. If the refund would also have gone to the wallet, the wallet gives up the same credit (`paid_in_paypal`). `GET /admin/orders/:id/paypal-refunds` lists them. A repeated PayPal transaction id is refused (`paypal_refund_recorded`).
+Staff record a refund they made inside PayPal itself with `POST /admin/orders/:id/paypal-refunds` (`accounts.post`), which takes the PayPal transaction id, the date PayPal gives (from the day of the payment to today in India, also when it is before the credit note's own day: the books take each on its own day), the amount in the payment's currency, the rupees PayPal debited, its fee and the GST on it, whether the money came from PayPal's balance or the bank, a reason and the credit note, refund voucher or order it settles. The rupees debited less what the customer was owed go to Exchange gain or loss. If the refund would also have gone to the wallet, the wallet gives up the same credit (`paid_in_paypal`). `GET /admin/orders/:id/paypal-refunds` lists them. A repeated PayPal transaction id is refused (`paypal_refund_recorded`).
 
 ## Set-off against a business customer's unpaid invoices
 
@@ -103,7 +104,7 @@ A refund of a business customer's money can be set off against what the business
 - The refund voucher or credit note refund gets status `kept`: the money stays on the business account and nothing is paid out. `setOffINR` on a credit note's refund holds the part set off.
 - If the money came through PayPal, set-off is open only when the feature switch **Set-off of PayPal refunds** (`paypal_set_off`, Settings › Features) is on. Otherwise `blocked` is `paypal_set_off_off`, and the save is refused as `set_off_paypal_off`.
 
-This is separate from the set-off between a business's customer and supplier accounts in Admin › Businesses, which needs a written agreement (`SetOffSetting`).
+This is separate from the set-off between a business's customer and supplier accounts in Admin › Businesses, which needs the company's switch and a written agreement ([Set-off](/admin/businesses-and-zones#set-off)).
 
 ## Payment disputes and chargebacks
 
@@ -119,6 +120,8 @@ A buyer can dispute a payment with PayPal, or their bank can reverse it. The gat
 
 A draft belongs to the order whose payment the case names. Creating it holds the wallet money that payment put in the customer's wallet (`walletHeldINR`), so the customer cannot spend it. A draft appears in the worklist under Accounts for whoever holds `accounts.post`: the 100 oldest drafts, oldest first, however many disputes are already open. `POST /admin/disputes/:id/confirm` takes PayPal's rupee figure, fee and the money's source and opens it.
 
+**Days.** A dispute is opened on or after the day of the payment it is about; it is closed, paid back and written off on or after the day it was opened. None of these days is after today in India. In the pop-ups each day is picked from a calendar that offers only these days, and starts on today by the server's clock; approving a write-off asks no day and saves that same today. The API refuses any other day, whoever sends it (`date_before_event`, `date_after_today`). A draft takes the day PayPal gives, and today when PayPal's clock runs ahead.
+
 **Statuses.** `draft`, `open`, `won`, `lost`.
 
 **Postings.** Opening moves the rupees PayPal took into the ledger **Held by payment gateways in disputes**, out of the gateway's money (or the bank, with `moneyFrom: bank` and its ledger). The fee is an expense (**Gateway charges**), with input IGST only when the gateway's invoice shows GST charged to the shop. The gateway making up its balance is not booked.
@@ -128,9 +131,17 @@ A draft belongs to the order whose payment the case names. Creating it holds the
 - **Won** takes `backINR` and any fee refunded out of the hold; the gap is Exchange gain or loss, and the wallet hold is released.
 - **Lost** turns the hold into the customer's refund, and settles what the customer was owed in this order: wallet money still held (recorded as `taken_back_dispute`), the payment still held as an advance when nothing is invoiced, an issued credit note that is still due (chosen with `creditNoteId`), and the rest as **Chargebacks due from customers** (`lostSplit`). `GET /admin/disputes/:id/lost-preview` shows the split before saving.
 
+**The order is held.** While a dispute is a draft or open, nothing of its order is checked on a stock-out note, turned into a tax invoice, packed or sent (`disputeHoldReason`). Each step of the dispute writes the hold on the order (`order.disputeHolds`) in its own transaction, over the order's revision, so a parcel sent from a copy read before it is refused, on any copy of the API. The hold is the same for every gateway. A parcel already on its way ends as it does, and the order can be cancelled.
+
+- **Won** ends the hold.
+- **Lost** makes the order not paid again: it reads Unpaid or Part paid (`derivePaymentStatus` counts what the case still leaves owing, which is collected on the dispute and never asked for twice), and stays held while money is waited for. Paid again, or with the amount paid back or written off, it goes on.
+- **Let the order go on** (`POST /admin/disputes/:id/let-go`, `accounts.post`) takes the hold off with a reason of 10 to 500 characters, which the order's History and the edit log keep. The dispute goes on as it was; if it is lost later, the order is held again.
+
+The order page says at the top that the order waits, and the status menu gives the reason (`disputeOpen`, `disputeLost`). A step refused elsewhere answers `order_held_by_dispute`.
+
 **What the customer still owes.** `GET /admin/customers/:id/owed` and `GET /admin/businesses/:id/owed` list each lost dispute's amount owed, paid back and left (the **Owed by the customer** card).
 
-- `POST /admin/disputes/:id/recoveries` records a payment back, picked as Record payment is picked (method and instrument, or a cash or bank ledger), with a reference. It is a money receipt, numbered in the MR series; `GET /admin/disputes/:id/recoveries/:index/receipt` prints it.
+- `POST /admin/disputes/:id/recoveries` records a payment back, picked as Record payment is picked (method and instrument, or a cash or bank ledger), with a reference. It is a money receipt, numbered in the MR series; `GET /admin/disputes/:id/recoveries/:index/receipt` prints it. A payment back in cash counts toward the income-tax limit on cash from one person, with the buyer's other cash of that day and the order's cash of any day, and is refused in words when it would reach it ([Cash from one buyer](../accounts/cash.md#cash-from-one-buyer)).
 - `POST /admin/disputes/:id/write-off` asks to write off what is left, with a reason of 10 to 500 characters. A super admin who asks approves it at once; otherwise it waits in the worklist and `POST /admin/disputes/:id/write-off/approve` (a super admin) posts it to **Bad debts written off**.
 
 Saves carry the record's `version`, so a change made meanwhile is never overwritten unseen. `GET /admin/disputes/open` (`accounts.index`) lists drafts and open disputes, oldest first; `GET /admin/orders/:id/disputes` (`order.index`) lists an order's own, with `canApproveWriteOff` for the person asking.

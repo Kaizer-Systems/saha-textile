@@ -1,26 +1,29 @@
-import { Component, computed, effect, inject, signal, type WritableSignal } from '@angular/core';
+import { Component, computed, effect, inject, signal, viewChild, type WritableSignal } from '@angular/core';
 import { Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { PAYMENT_KIND_ICON } from '@core/accounts/payment-methods.gateway';
+import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { injectGeoCountryQuery } from '@core/geo/geo.gateway';
 import { OrderDraftStore } from '@core/orders/order-draft.store';
 import { couponWhy, money, shippingReason } from '@core/orders/order-format';
-import { orderRefusal } from '@core/orders/order-refusal';
+import { orderProblem, orderRefusal } from '@core/orders/order-refusal';
 import { ORDERS_KEY, OrdersGateway } from '@core/orders/orders.gateway';
 import { roundOffWords } from '@core/orders/round-off';
-import { RupeesPipe, apiProblem, rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
+import { RupeesPipe, rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
+import { BookOnDeclined, sendOrBookOn } from '@features/accounts/book-on';
 import { buyerLabel } from '@features/order/create-order/order-buyer-card';
-import { indiaToday } from '@features/order/details/order-status-popup';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { PaymentMethodPickerComponent, type PaymentPick } from '@shared/ui/payment-method-picker/payment-method-picker';
 import { PaymentPlaceComponent } from '@shared/ui/payment-method-picker/payment-place';
 import { PostalAddressForm } from '@shared/ui/postal-address-form/postal-address-form';
@@ -35,6 +38,7 @@ import type {
 	AppliedCoupon,
 	AdminOrderAddressChoice,
 	AdminOrderCreate,
+	AdminOrderDetail,
 	PaymentMethodChoice,
 	PostalAddressInput,
 	SavedAddressRow,
@@ -101,6 +105,7 @@ const HELD_REFUSALS: Readonly<Record<string, string>> = {
 	selector: 'app-order-checkout',
 	templateUrl: './order-checkout.html',
 	imports: [
+		DateBox,
 		NumberDirective,
 		HasPermissionDirective,
 		PaymentMethodPickerComponent,
@@ -115,6 +120,7 @@ const HELD_REFUSALS: Readonly<Record<string, string>> = {
 export class OrderCheckout {
 	readonly draft = inject(OrderDraftStore);
 	private readonly gateway = inject(OrdersGateway);
+	private readonly dates = inject(DateRulesGateway);
 	private readonly router = inject(Router);
 	private readonly notifier = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
@@ -187,8 +193,28 @@ export class OrderCheckout {
 		return this.transloco.getActiveLang();
 	}
 	readonly amount = signal('');
+	/** What was typed in the box, in rupees; null while it only says what is left to pay. */
+	private readonly typedINR = signal<number | null>(null);
+	/** The text the box was filled with. While it still says that, it follows what is left to pay. */
+	private filled = '';
+	/** Less is left to pay now than was typed as received: the amount came down, and the alert says so. */
+	readonly cameDown = computed(() => {
+		const typed = this.typedINR();
+		const left = this.leftToPayINR();
+		return typed !== null && typed > left && this.amount() === String(left)
+			? { typed: rupees(typed), left: rupees(left) }
+			: null;
+	});
 	readonly reference = signal('');
-	readonly receivedOn = signal(indiaToday());
+	readonly receivedOn = signal('');
+	/** The UPI's or the card's date box: a day that can't be used keeps the order from being placed. */
+	private readonly dayBox = viewChild<DateBox>('paidOn');
+	/**
+	 * Date rules (Part 9): the day the order was taken; today, unless it is keyed later. The money typed here follows it.
+	 * Empty only when its limits couldn't be read and nobody chose a day: the order is then dated as it is placed.
+	 */
+	readonly orderedOn = signal('');
+	private readonly orderDay = viewChild<DateBox>('orderDay');
 	readonly received = signal(true);
 	readonly transferType = signal<'NEFT' | 'RTGS' | 'IMPS'>('NEFT');
 	readonly note = signal('');
@@ -196,7 +222,6 @@ export class OrderCheckout {
 	readonly overrideReason = signal('');
 	/** ck07: over the limit, Place order waits until staff with the override press Allow once. */
 	readonly overrideAllowed = signal(false);
-	readonly today = indiaToday();
 
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
@@ -368,6 +393,7 @@ export class OrderCheckout {
 			payment: this.payment(),
 			// ck05: the cash-on-delivery note goes on the order's first history line.
 			comment: this.method() === 'cashOnDelivery' && this.note().trim() ? this.note().trim() : null,
+			...(this.orderedOn() ? { orderedOn: this.orderedOn() } : {}),
 			idempotencyKey: this.key,
 			useWallet: this.useWallet(),
 			// Order to Invoice brief, picture 4: money held on another order of this buyer (set by "Use it for another item").
@@ -376,11 +402,14 @@ export class OrderCheckout {
 			expected: null,
 		};
 	});
+	/** The quote ignores the day too: one for as long as the page is open, so choosing another asks nothing again. */
+	private readonly quoteDay = istDay(new Date());
 	/**
 	 * The quote ignores the payment details typed by hand, so typing a UTR or an amount doesn't ask
 	 * again. The amount sent is a fixed ₹1 the server never uses: the typed one opens at the quote's
 	 * total, so an empty box (UPI chosen before the first quote came back, or cleared to retype)
-	 * would otherwise be refused and leave the summary empty for good.
+	 * would otherwise be refused and leave the summary empty for good. The order's day changes only the day an
+	 * order on account falls due: prices are those of today.
 	 */
 	private readonly quoteBody = computed(() => {
 		const body = this.body();
@@ -389,6 +418,7 @@ export class OrderCheckout {
 		return {
 			...body,
 			comment: null,
+			orderedOn: method === 'onAccount' ? body.orderedOn : undefined,
 			expected: body.useWallet || body.heldFrom ? { total: 0, walletTakes: 0, heldTakes: 0 } : null,
 			payment: LISTED_KINDS.includes(method)
 				? ({
@@ -397,6 +427,7 @@ export class OrderCheckout {
 							...(body.payment as { payment: object }).payment,
 							amountINR: 1,
 							reference: '—',
+							receivedOn: this.quoteDay,
 							note: null,
 						},
 					} as AdminCheckoutPayment)
@@ -604,15 +635,17 @@ export class OrderCheckout {
 		const quote = this.quote.data();
 		const method = this.method();
 		if (this.busy() || !this.body() || !quote || this.quote.isFetching()) return false;
-		if (quote.shipping.cannotShip.length) return false;
+		if (quote.shipping.cannotShip.length || this.orderDay()?.invalid()) return false;
 		if (this.paidAhead()) return true;
 		const off = this.methodOff().get(method);
 		if (off && !(method === 'onAccount' && off === 'overLimit' && this.overrideAllowed())) return false;
 		if (LISTED_KINDS.includes(method)) {
 			const value = parseRupees(this.amount());
 			if (value === null || value <= 0) return false;
-			if (method !== 'bankTransfer' && !this.reference().trim()) return false;
-			if (method === 'bankTransfer' && this.received() && !this.reference().trim()) return false;
+			// A transfer still to come has neither a reference nor a day.
+			if (method !== 'bankTransfer' || this.received()) {
+				if (!this.reference().trim() || !this.receivedOn() || this.dayBox()?.invalid()) return false;
+			}
 			if (!this.methodReady()) return false;
 		}
 		return true;
@@ -640,25 +673,39 @@ export class OrderCheckout {
 			const preferred = rows.find((row) => row.isDefault) ?? rows[0];
 			this.deliveryPick.set(preferred ? { kind: 'saved', id: preferred.id } : { kind: 'new' });
 		});
-		// The amount typed by hand opens at the order's ₹ total (K3), less held money (picture 4) and the wallet (W1).
+		// The amount typed by hand opens at the order's ₹ total (K3), less held money (picture 4) and the wallet (W1), and
+		// follows it. One typed is what was received: it stays when the figures move, or comes down to what is left.
 		effect(() => {
-			if (!this.quote.data() || this.amount()) return;
-			this.amount.set(String(this.leftToPayINR()));
+			const text = this.amount();
+			if (!this.quote.data() || (text && text !== this.filled)) return;
+			const left = this.leftToPayINR();
+			this.filled = String(Math.min(this.typedINR() ?? left, left));
+			this.amount.set(this.filled);
 		});
 	}
 
+	/** Typed in the box; emptied, it says what is left to pay again. */
+	typeAmount(text: string): void {
+		this.amount.set(text);
+		this.typedINR.set(parseRupees(text));
+	}
+
+	/** Why the order can't be priced: the server's refusal in words, or the general line when it gave none. */
+	readonly unpriced = computed(() => orderProblem(this.quote.error(), this.transloco, null, 'ord_quote_failed'));
+
 	/**
 	 * A refusal about the held money, at the quote or at Place order: the draft lets go of it (the quote then prices the
-	 * order without it), and the page says what happened. True when the refusal was one of these.
+	 * order without it), and the page says what happened: the words, or null when the refusal was another.
 	 */
-	private heldRefused(error: unknown): boolean {
+	private heldRefused(error: unknown): { key: string; number: string } | null {
 		const key = HELD_REFUSALS[orderRefusal(error).code];
 		const held = this.draft.heldFrom();
-		if (!key) return false;
-		this.heldGone.set({ key, number: held?.orderNumber ?? this.heldGone()?.number ?? '' });
+		if (!key) return null;
+		const gone = { key, number: held?.orderNumber ?? this.heldGone()?.number ?? '' };
+		this.heldGone.set(gone);
 		this.amount.set('');
 		this.draft.dropHeld();
-		return true;
+		return gone;
 	}
 
 	/** The alert's ×: staff choose not to use the held money on this order; it stays held on the first one. */
@@ -765,6 +812,21 @@ export class OrderCheckout {
 		this.couponCodes.update((codes) => codes.filter((row) => row !== code));
 	}
 
+	/**
+	 * A payment whose day lies in a shut month is offered the first open day of the books, as on Record payment (A-21); it
+	 * keeps its own day. Both tries carry the order's one key, so it is saved once. The wallet's share is of today, and a
+	 * request or a credit has no day: only a typed payment is offered one.
+	 */
+	private create(send: AdminOrderCreate): Promise<AdminOrderDetail> {
+		const { payment } = send;
+		if (payment.method !== 'manual') return firstValueFrom(this.gateway.create(send));
+		return sendOrBookOn(this.modals, (bookOn) =>
+			firstValueFrom(
+				this.gateway.create({ ...send, payment: { ...payment, payment: { ...payment.payment, bookOn } } }),
+			),
+		);
+	}
+
 	async place(): Promise<void> {
 		const body = this.body();
 		if (!body || !this.canPlace()) return;
@@ -784,7 +846,13 @@ export class OrderCheckout {
 			},
 		};
 		try {
-			const detail = await firstValueFrom(this.gateway.create(send));
+			// A transfer still to come is asked no day: Mark received asks it. Until then the order's own day stands, by the API's clock.
+			const { payment } = send;
+			if (payment.method === 'manual' && !payment.payment.received) {
+				const { today } = await firstValueFrom(this.dates.bounds({ field: 'payment.receivedOn' }));
+				send.payment = { ...payment, payment: { ...payment.payment, receivedOn: today } };
+			}
+			const detail = await this.create(send);
 			const order = detail.order;
 			this.placed = true;
 			let toast = 'ord_order_placed';
@@ -794,14 +862,15 @@ export class OrderCheckout {
 					await firstValueFrom(
 						this.gateway.requestPayment(order.id, {
 							amountINR: due,
-							currency: order.currency,
 							revision: order.revision,
 						}),
 					);
 					toast = 'ord_order_placed_request_sent';
 				} catch (error) {
 					// The order is saved; the request can be sent again from the order page.
-					this.notifier.showError(apiProblem(error, this.transloco.translate('ord_request_not_sent')));
+					this.notifier.showError(
+						orderProblem(error, this.transloco, 'ord_request_problem_', 'ord_request_not_sent'),
+					);
 				}
 			}
 			this.draft.clear();
@@ -809,7 +878,11 @@ export class OrderCheckout {
 			await this.router.navigate(['/order/details', order.id]);
 		} catch (error) {
 			const moved = amountChanged(error);
-			if (moved) {
+			const gone = moved ? null : this.heldRefused(error);
+			if (error instanceof BookOnDeclined) {
+				// Nothing is placed, and everything typed stays: the sentence says why its month can't take it.
+				this.error.set(this.t(error.message));
+			} else if (moved) {
 				// W5 at the admin: nothing is placed; the new figures come in and the sentence says what changed.
 				const walletMoved = moved.walletTakesBefore !== moved.walletTakesAfter;
 				this.error.set(
@@ -820,10 +893,21 @@ export class OrderCheckout {
 				);
 				this.amount.set('');
 				void this.quote.refetch();
-			} else if (this.heldRefused(error)) {
+			} else if (gone) {
 				// Nothing is placed: the order is priced again without the held money, and the alert says why.
-				this.error.set(this.t(this.heldGone()?.key ?? 'ord_held_gone', { number: this.heldGone()?.number }));
-			} else this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+				this.error.set(this.t(gone.key, { number: gone.number }));
+			} else if (orderRefusal(error).code === 'coupon_used_up') {
+				// Its last use went to another order meanwhile. Nothing is placed: the order is priced again without it.
+				const { coupon, limit } = orderRefusal(error).params;
+				this.error.set(
+					this.refusalWords({
+						code: String(coupon),
+						refusal: limit === 'buyer' ? 'usedUpForCustomer' : 'usedUp',
+					}),
+				);
+				this.amount.set('');
+				void this.quote.refetch();
+			} else this.error.set(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

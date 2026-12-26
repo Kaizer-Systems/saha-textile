@@ -1,13 +1,17 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient } from '@tanstack/angular-query-experimental';
-import { of, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -34,6 +38,7 @@ const h = vi.hoisted(() => ({
 	options: [] as Array<() => { queryKey: unknown[]; queryFn: () => unknown; enabled?: boolean }>,
 	bump: (): void => undefined,
 	users: undefined as unknown,
+	usersAsked: undefined as unknown,
 	reason: 'Wrong size' as unknown,
 	csv: vi.fn(),
 	pdf: vi.fn(),
@@ -63,7 +68,7 @@ vi.mock('@tanstack/angular-query-experimental', async (original) => {
 });
 vi.mock('@data-access/queries/admin-users.queries', () => ({
 	injectAdminUsersQuery: (params: () => unknown) => {
-		params();
+		h.usersAsked = params();
 		return { data: () => h.users };
 	},
 }));
@@ -102,7 +107,11 @@ function stockRow(over: Partial<StockListRow> = {}): StockListRow {
 		status: 'in_stock',
 		valueAtCostINR: 4000,
 		lastReceivedOn: '2026-11-01',
+		lastReceivedDays: 12,
 		oldestPieceDays: 12,
+		beingChecked: 0,
+		soldToShip: 0,
+		heldBy: [],
 		...over,
 	} as StockListRow;
 }
@@ -218,6 +227,7 @@ function make<T>(type: Type<T>, options: Options = {}) {
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			{ provide: StockGateway, useValue: gateway },
 			{
 				provide: LocationsGateway,
@@ -301,7 +311,7 @@ describe('All stock (i01)', () => {
 	it('draws the table, with cost only for those allowed, and filters it', async () => {
 		const empty = make(StockList, { permissions: [] });
 		expect(empty.c.tiles()).toBeNull();
-		expect(empty.c.counts()).toEqual({ low: 0, out: 0, held: 0, older180: 0 });
+		expect(empty.c.counts()).toEqual({ low: 0, out: 0, held: 0, older180: 0, soldToShip: 0 });
 		expect(empty.c.tableConfig().columns.some((column) => column.dataField === 'value')).toBe(false);
 		put('stock/list', {
 			items: [stockRow()],
@@ -411,6 +421,11 @@ describe('One item, held stock and approvals (i02, i06, i07)', () => {
 		expect(router.navigate).toHaveBeenCalledWith(['/purchase-returns', 'create'], {
 			queryParams: { hold: 'hold_1', sku: 'ST-1', reason: 'quality_after_accepting' },
 		});
+		// From where the pieces are held, when that is known.
+		c.returnToSupplier({ ...(hold as object), locationId: 'loc_mad' } as never);
+		expect(router.navigate).toHaveBeenLastCalledWith(['/purchase-returns', 'create'], {
+			queryParams: { hold: 'hold_1', sku: 'ST-1', reason: 'quality_after_accepting', location: 'loc_mad' },
+		});
 	});
 
 	it('approves, reviews and rejects adjustment requests', async () => {
@@ -468,6 +483,8 @@ describe('Stock counts (c01–c04)', () => {
 			],
 		};
 		const { c } = make(CountStart);
+		// Every person is offered, however many work here.
+		expect(h.usersAsked).toEqual({ every: true });
 		expect(c.categoryOptions()).toEqual([{ value: 'c1', label: 'Sarees' }]);
 		expect(c.staffOptions()).toEqual([
 			{ value: 'u1', label: 'Asha Roy' },
@@ -615,7 +632,10 @@ describe('Adjust stock (i04, i04b)', () => {
 	async function popup(
 		permissions?: string[],
 		row = stockRow(),
-		preset?: { action?: 'release' | 'remove' | 'hold' | 'add'; holdId?: string },
+		// Where the change happens; a hold names its own location instead.
+		preset: { action?: 'release' | 'remove' | 'hold' | 'add'; holdId?: string; locationId?: string } = {
+			locationId: 'loc_mad',
+		},
 	) {
 		const made = make(AdjustPopup, { permissions });
 		await made.c.start(row, preset);
@@ -658,7 +678,7 @@ describe('Adjust stock (i04, i04b)', () => {
 		c.changed();
 		await vi.advanceTimersByTimeAsync(350);
 		expect(gateway.preview).toHaveBeenCalledWith(
-			expect.objectContaining({ quantity: 2, note: 'torn', reasonCode: 'damage' }),
+			expect.objectContaining({ quantity: 2, note: 'torn', reasonCode: 'damage', locationId: 'loc_mad' }),
 		);
 		expect(c.preview()).toEqual({ refusal: null });
 		gateway.preview.mockReturnValueOnce(throwError(() => new Error('down')));
@@ -674,6 +694,36 @@ describe('Adjust stock (i04, i04b)', () => {
 		expect(c.body()).toMatchObject({ reasonCode: null, holdReason: 'waiting_for_supplier', holdId: null });
 		const blank = make(AdjustPopup);
 		expect(blank.c.units()).toBeNull();
+	});
+
+	it('asks where, among the places the reader works at, and takes that place’s own figures', async () => {
+		const place = (id: string, inReach: boolean) => ({ id, name: id, shortCode: id, inReach, isDefault: false });
+		gateway.places.mockReturnValueOnce(of([place('loc_mad', true), place('loc_hp', false)]) as never);
+		gateway.list.mockReturnValueOnce(of({ items: [stockRow({ onHand: 2, freeToSell: 2 })], total: 1 }));
+		const one = await popup(undefined, stockRow(), {});
+		expect(one.c.choices().map((choice) => choice.id)).toEqual(['loc_mad']);
+		// The only place there is, is filled in.
+		expect([one.c.where(), one.c.row()?.onHand, one.c.noPlace()]).toEqual(['loc_mad', 2, false]);
+		expect(gateway.list).toHaveBeenLastCalledWith({ locationId: 'loc_mad', q: 'ST-1', page: 1, pageSize: 100 });
+
+		gateway.places.mockReturnValueOnce(of([place('loc_mad', true), place('loc_hp', true)]) as never);
+		const { c } = await popup(undefined, stockRow(), {});
+		c.quantity.set('1');
+		c.note.set('Torn at the edge');
+		expect([c.where(), c.problem(), c.row()?.onHand]).toEqual([null, 'adjust_pick_location', 5]);
+		await c.save();
+		expect(gateway.adjust).not.toHaveBeenCalled();
+		// Nothing of the item at the place picked reads as nought.
+		gateway.list.mockReturnValueOnce(of({ items: [], total: 0 }));
+		await c.setWhere('loc_hp');
+		expect([c.problem(), c.row()?.onHand, c.row()?.freeToSell]).toEqual([null, 0, 0]);
+		await c.setWhere(null);
+		expect([c.problem(), c.row()?.onHand]).toEqual(['adjust_pick_location', 5]);
+
+		gateway.places.mockReturnValueOnce(throwError(() => new Error('down')));
+		const nowhere = await popup(undefined, stockRow(), {});
+		// Places that could not be read (the shared notice says so) are not said to be none.
+		expect([nowhere.c.noPlace(), nowhere.c.choices()]).toEqual([false, []]);
 	});
 
 	it('adds up to six photos, and saves or shows why not', async () => {
@@ -795,7 +845,6 @@ describe('Stock reports (i08–i10)', () => {
 		expect(reportTabFrom(undefined, 'nope')).toBe('ageing');
 		expect(reportTabFrom(undefined, null)).toBe('ageing');
 		expect(monthRange('2026-02')).toEqual({ from: '2026-02-01', to: '2026-02-28' });
-		expect(monthRange('bad').to).toMatch(/^bad-/);
 	});
 
 	it('ticks ageing rows into a sale, writes off and returns, and exports each report', async () => {
@@ -811,7 +860,9 @@ describe('Stock reports (i08–i10)', () => {
 		expect(gateway.ageing).toHaveBeenCalledWith(expect.objectContaining({ band: 90 }));
 		expect(gateway.movements).toHaveBeenCalledWith(expect.objectContaining({ q: 'silk', from: '2026-11-01' }));
 		expect(c.tickedProducts()).toEqual([]);
-		c.exportAgeing();
+		gateway.ageing.mockReturnValueOnce(of({ rows: [], total: 0 }));
+		expect((await c.exportAgeingSource()())?.rows).toEqual([]);
+		c.exportAgeing([]);
 		c.exportValuation();
 		c.exportUnpaid();
 		c.exportRegister();
@@ -883,17 +934,18 @@ describe('Stock reports (i08–i10)', () => {
 		expect(queryClient.invalidateQueries).toHaveBeenCalled();
 		answer = null;
 		await c.writeOff(ageingRow() as never);
-		c.exportAgeing();
+		c.exportAgeing([ageingRow() as never, ageingRow({ soldBy: 'metre' }) as never]);
 		c.exportValuation();
 		c.exportUnpaid();
 		c.exportRegister();
 		expect(h.csv).toHaveBeenCalledTimes(6);
 		const plain = make(Reports, { permissions: [], query: { tab: 'register' } });
 		expect(plain.c.tab()).toBe('register');
-		plain.c.exportAgeing();
+		plain.c.exportAgeing([ageingRow() as never]);
 		expect(h.csv.mock.calls.at(-1)?.[1]).not.toContain('value_at_cost');
 		plain.c.month.set('nope');
 		for (const options of h.options) void options().enabled;
+		plain.c.month.set('2026-11');
 		expect(c.t('x')).toBe('x');
 	});
 });
@@ -1073,13 +1125,10 @@ describe('Stock per location (brief "Locations, refunds and money from abroad" �
 		expect(gateway.list).toHaveBeenLastCalledWith({ locationId: 'loc_hp', q: 'ST-1', page: 1, pageSize: 100 });
 		expect([asked.c.where(), asked.c.row()?.onHand]).toEqual(['loc_hp', 2]);
 		expect(gateway.holdsOf).toHaveBeenLastCalledWith('v1', 'loc_hp');
-		// Nothing of it there, or the list can't be read: nought.
+		// Nothing of it there: nought.
 		gateway.list.mockReturnValueOnce(of({ items: [], total: 0 }) as never);
 		await asked.c.setWhere('loc_mad');
 		expect(asked.c.row()).toMatchObject({ onHand: 0, held: 0, inOrders: 0, freeToSell: 0 });
-		gateway.list.mockReturnValueOnce(throwError(() => new Error('down')));
-		await asked.c.setWhere('loc_hp');
-		expect(asked.c.row()?.onHand).toBe(0);
 		// Back to no location: the company's figures, and it asks again.
 		await asked.c.setWhere(null);
 		expect([asked.c.where(), asked.c.row()?.onHand, asked.c.problem()]).toEqual([null, 9, 'adjust_pick_location']);
@@ -1088,5 +1137,49 @@ describe('Stock per location (brief "Locations, refunds and money from abroad" �
 		const one = make(AdjustPopup, { permissions: ['stock.adjust'] });
 		await one.c.start(stockRow(), { ask: PLACES.slice(1, 2) });
 		expect(one.c.where()).toBe('loc_mad');
+	});
+});
+
+describe('Adjust stock when a read it stands on fails', () => {
+	const reach = [
+		{ id: 'loc_mad', name: 'Madhyamgram', inReach: true },
+		{ id: 'loc_hp', name: 'Howrah', inReach: true },
+	];
+	const down = () => throwError(() => new Error('down'));
+
+	it('never says that the person works nowhere because the locations could not be read', async () => {
+		const { c } = make(AdjustPopup, { permissions: ['stock.adjust'] });
+		gateway.places.mockReturnValueOnce(down());
+		await c.start(stockRow());
+		expect([c.noPlace(), c.choices(), c.problem()]).toEqual([false, [], 'adjust_pick_location']);
+		// Read, and none is theirs: that is said.
+		const nowhere = make(AdjustPopup, { permissions: ['stock.adjust'] });
+		gateway.places.mockReturnValueOnce(of([{ ...reach[0], inReach: false }]) as never);
+		await nowhere.c.start(stockRow());
+		expect(nowhere.c.noPlace()).toBe(true);
+	});
+
+	it('asks for the location again when its figures could not be read, never showing them as nought', async () => {
+		const { c } = make(AdjustPopup, { permissions: ['stock.adjust'] });
+		await c.start(stockRow({ onHand: 9 }), { ask: reach as never });
+		gateway.list.mockReturnValueOnce(down());
+		await c.setWhere('loc_hp');
+		expect([c.where(), c.row()?.onHand, c.problem()]).toEqual([null, 9, 'adjust_pick_location']);
+		gateway.list.mockReturnValueOnce(of({ items: [stockRow({ onHand: 2 })], total: 1 }) as never);
+		await c.setWhere('loc_hp');
+		expect([c.where(), c.row()?.onHand]).toEqual(['loc_hp', 2]);
+	});
+
+	it('lets a slow answer for the location picked before change nothing', async () => {
+		const { c } = make(AdjustPopup, { permissions: ['stock.adjust'] });
+		await c.start(stockRow({ onHand: 9 }), { ask: reach as never });
+		const slow = new Subject<never>();
+		gateway.list.mockReturnValueOnce(slow as never);
+		const first = c.setWhere('loc_mad');
+		gateway.list.mockReturnValueOnce(of({ items: [stockRow({ onHand: 2 })], total: 1 }) as never);
+		await c.setWhere('loc_hp');
+		slow.error(new Error('down'));
+		await first;
+		expect([c.where(), c.row()?.onHand]).toEqual(['loc_hp', 2]);
 	});
 });

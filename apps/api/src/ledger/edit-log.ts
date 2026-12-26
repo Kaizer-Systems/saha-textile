@@ -24,6 +24,7 @@ import {
 } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
 import { NotPlaceBound } from '../locations/place.decorator';
+import { everyPage } from '../common/every-page';
 
 /**
  * A document's edit log (Q11, B5) and the people in it: every row of the audit log for that document, oldest
@@ -53,7 +54,7 @@ export class EditLogService {
 	}
 
 	async entries(entityType: string, entityId: string): Promise<EditLogEntry[]> {
-		const page = await this.audit.list({ entityType, entityId, page: 1, pageSize: 200 });
+		const kept = await everyPage((page) => this.audit.list({ entityType, entityId, ...page }));
 		const people = new Map<string, Promise<{ who: string; role: string | null }>>();
 		const person = (id: string) => {
 			let found = people.get(id);
@@ -63,7 +64,7 @@ export class EditLogService {
 			}
 			return found;
 		};
-		const rows = [...page.items].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+		const rows = kept.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 		return Promise.all(
 			rows.map(async (row) => {
 				const actor = row.actorUserId ? await person(row.actorUserId) : { who: null, role: null };

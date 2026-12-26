@@ -133,7 +133,7 @@
 			>
 				<thead>
 					<tr>
-						<th class="sm-width">
+						<th class="sm-width holds-text">
 							<div class="custom-control custom-checkbox">
 								<input
 									type="checkbox"
@@ -144,13 +144,13 @@
 								/>
 							</div>
 						</th>
-						<th class="fm-namecol">{{ 'fm_file' | transloco }}</th>
-						<th>{{ 'fm_size_and_shape' | transloco }}</th>
+						<th class="fm-namecol holds-text">{{ 'fm_file' | transloco }}</th>
+						<th class="holds-text">{{ 'fm_size_and_shape' | transloco }}</th>
 						@if (flow.photos().length) {
-						<th>{{ 'image_profiles' | transloco }}</th>
+						<th class="holds-text">{{ 'image_profiles' | transloco }}</th>
 						}
-						<th>{{ 'fm_checks' | transloco }}</th>
-						<th></th>
+						<th class="holds-text">{{ 'fm_checks' | transloco }}</th>
+						<th class="holds-text"></th>
 					</tr>
 				</thead>
 				<tbody>
@@ -676,7 +676,7 @@
 				<table class="all-package theme-table no-footer fm-table table">
 					<thead>
 						<tr>
-							<th>{{ 'fm_used_on' | transloco }}</th>
+							<th class="holds-date">{{ 'fm_used_on' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>

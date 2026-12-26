@@ -3,8 +3,8 @@ title: Reports and the report builder
 description: The reports library on Accounts › Reports, the report builder with its sources, fields, conditions, groups, totals and pivot, saved reports and who may open them, and the reports for outstanding, the audit trail, stock verification, cash flow, ratios and the trial balance.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
-search_keywords: reports library report builder custom report dataset source ledger lines invoice lines invoices credit notes margin payments audit trail columns filters conditions all any none group by totals sort sum count average distinct date groups pivot columns shelf save as template saved report folder share roles moving period preview export trial balance cash flow ratios outstanding ageing debtors creditors audit report chips stock verification CARO customer money we hold
+last_verified: '2026-12-26'
+search_keywords: reports library report builder custom report dataset source ledger lines invoice lines invoices credit notes margin payments audit trail columns filters conditions all any none group by totals sort sum count average distinct date groups pivot columns shelf save as template saved report folder share roles moving period preview export trial balance cash flow ratios outstanding ageing debtors creditors audit report chips stock verification CARO customer money we hold cash paid above the limit not deductible 40A(3)
 source_of_truth:
     - packages/contracts/src/reports.ts
     - packages/core-domain/src/reports/report-engine.ts
@@ -19,6 +19,8 @@ source_of_truth:
     - apps/api/src/reports/statements.controller.ts
     - apps/api/src/reports/books-export.ts
     - apps/api/src/reports/caro-stock.ts
+    - apps/api/src/reports/cash-paid-over-limit.ts
+    - apps/api/src/reports/small-supplier-dues.ts
     - apps/api/src/insights/insights-report-sources.ts
     - apps/admin/src/app/features/accounts/reports
 ---
@@ -45,19 +47,23 @@ Accounts › **Reports** (`/accounts/reports`) opens for anyone with `accounts.i
 |                          | Sales register, Purchase register                                 | `/accounts/sales-and-purchases/…`                   | [Accounts lists](./accounts-lists.md#sales-and-purchases) |
 |                          | Journal register                                                  | `/accounts/vouchers/journal`                        | [Accounts lists](./accounts-lists.md#vouchers-tabs)       |
 |                          | Audit report                                                      | `/accounts/reports/audit`                           | [The audit report](#the-audit-report)                     |
+|                          | Statutory dues                                                    | `/accounts/reports/statutory-dues`                  | [Statutory dues](#statutory-dues)                         |
 | Receivables and payables | Customer outstanding with ageing                                  | `/accounts/reports/ageing/customers`                | [Outstanding with ageing](#outstanding-with-ageing)       |
 |                          | Customer money we hold                                            | `/accounts/reports/customer-money`                  | [Customer money we hold](#customer-money-we-hold)         |
 |                          | Supplier outstanding with ageing                                  | `/accounts/reports/ageing/suppliers`                | [Outstanding with ageing](#outstanding-with-ageing)       |
 |                          | Business statements                                               | `/businesses`                                       | [Businesses and zones](../admin/businesses-and-zones.md)  |
 |                          | Supplier bills unpaid                                             | `/stock/reports`, **Unpaid bills**                  | [Purchases and stock](../admin/purchases-and-stock.md)    |
+|                          | Unpaid to small suppliers                                         | `/accounts/reports/small-supplier-dues`             | [Unpaid to small suppliers](#unpaid-to-small-suppliers)   |
 | GST                      | GST returns, GSTR-2B, GSTR-9, every GST report                    | `/accounts/gst/…`                                   | [GST returns](./gst-returns.md)                           |
 |                          | Reverse charge register                                           | `/accounts/vouchers/selfInvoices`                   | [Self-invoices](./self-invoices.md)                       |
 |                          | E-invoices, E-way bills                                           | `/accounts/e-invoices`, `/accounts/e-way-bills`     | [Tax invoices](./tax-invoices.md)                         |
 | Stock                    | Stock ageing, valuation, register, movements, In transit, Reorder | `/stock/…`, `/transfers/stock`                      | [Purchases and stock](../admin/purchases-and-stock.md)    |
 |                          | Stock verification (CARO 3(ii)(a))                                | `/accounts/reports/caro-stock`                      | [Stock verification](#stock-verification)                 |
+|                          | Form 3CD quantities (clause 35)                                   | `/accounts/reports/form-3cd-quantities`             | [Form 3CD quantities](#form-3cd-quantities)               |
 | Sales                    | Sales by anything (builder)                                       | `/accounts/reports/new?data=invoices`               | [The report builder](#the-report-builder)                 |
 | Fixed assets and payroll | Asset register, Depreciation                                      | `/accounts/assets`, `/accounts/assets/depreciation` | [Fixed assets](./fixed-assets.md)                         |
 | Cash                     | Cash sheets, Differences, Petty expenses, Counter summary         | `/cash/…`                                           | [Cash](./cash.md), [Counter](./counter.md)                |
+|                          | Cash paid above the limit                                         | `/accounts/reports/cash-paid-over-limit`            | [Cash paid above the limit](#cash-paid-above-the-limit)   |
 
 The audit report is listed only for people who hold `accounts.lock`, so nobody is offered a link that answers No access.
 
@@ -85,6 +91,8 @@ Under the groups, the library shows one card per folder of saved reports this pe
 | `stock`            | Tracked variant, as it stands today (the period is not used)                   | Insights › Reports, `stock.index`    |
 | `purchases`        | Supplier with purchase orders or goods received in the period                  | Insights › Reports, `purchase.index` |
 | `shipments`        | Shipment delivered in the period                                               | Insights › Reports, `order.index`    |
+
+The order lines and orders sources have a **Salesman** column, the name a counter bill keeps for its salesman (empty on other orders). **Sales by salesman** is a report on `orders` grouped by Salesman, with Sales, Pieces and the order count as its figures; add Month under Columns to spread it by month, or a condition on the sales channel to keep counter bills only. It is saved, shared and exported like any other report ([Sales commission](./sales-commission.md#reports)).
 
 A credit note's quantities and amounts are negative, so a report of invoices and credit notes nets them. The last seven sources are read from the Insights summaries; how they are kept is in [Insights](../admin/insights.md#the-accounts-report-builder-as-a-pivot). "Insights › Reports" means the person holds `insights.index` and their role sees the Insights **Reports** tab.
 
@@ -138,7 +146,7 @@ The fields of the books' own sources:
 
 ### The preview and the full run
 
-The preview shows the first 50 rows and says how many there are. **Export** runs the whole report, up to 5,000 rows, and saves it through the [Export menu](../admin/exports.md).
+The preview shows the first 50 rows and says how many there are. **Export** runs the whole report and saves it through the [Export menu](../admin/exports.md). A report of more than 5,000 rows is not exported in part: the screen asks for a shorter period.
 
 In a grouped report:
 
@@ -184,25 +192,29 @@ A report never shows more than its reader may see:
 
 ### The starting audit reports
 
-People with `audit.index` also see fifteen starting reports on the audit trail, in three folders. They are built in (`AUDIT_REPORT_TEMPLATES`), open to everyone who may see the audit trail, and run for this month until the period is changed.
+People with `audit.index` also see twenty starting reports on the audit trail, in three folders. They are built in (`AUDIT_REPORT_TEMPLATES`), open to everyone who may see the audit trail, and run for this month until the period is changed.
 
-| Folder                   | Reports                                                                                                                                                                                                                                                                                                       |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Audit: for this business | `AR-PRICE` Price changes · `AR-STOCK` Stock write-offs, adjustments, counts and transfers · `AR-CANCEL` Cancelled, voided and reversed · `AR-LOCK` Periods locked and returns filed · `AR-PAY` Payroll: payslip edits, salary changes and attendance · `AR-PARTY` Supplier, bank and business details changed |
-| Audit: for any business  | `AR-ROLE` Users and roles · `AR-APPROVE` Approvals, by who approved · `AR-SELF` Approved by the person who asked · `AR-SETTING` Settings changed                                                                                                                                                              |
-| Audit: software usage    | `AR-ACCESS` Passwords, PINs and invitations · `AR-SIGNIN` Sign-ins, by person and device · `AR-ODD` Sign-ins at odd hours · `AR-DEVICE` Devices used to sign in · `AR-SESSION` Sign-outs, and passwords and PINs changed                                                                                      |
+| Folder                   | Reports                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Audit: for this business | `AR-PRICE` Price changes · `AR-STOCK` Stock write-offs, adjustments, counts and transfers · `AR-CANCEL` Cancelled, voided and reversed · `AR-LOCK` Periods locked and returns filed · `AR-RETURN` Returns and refunds · `AR-CASH` Cash sheets, differences and cash paid out · `AR-PAY` Payroll: payslip edits, salary changes and attendance · `AR-PARTY` Supplier, bank and business details changed |
+| Audit: for any business  | `AR-ROLE` Users and roles: who was given or lost which permission · `AR-APPROVE` Approvals, by who approved · `AR-EXPORT` Data exported · `AR-DELETE` Deleted records · `AR-SELF` Approved by the person who asked · `AR-SETTING` Settings changed                                                                                                                                                     |
+| Audit: software usage    | `AR-ACCESS` Passwords, PINs and invitations · `AR-SIGNIN` Sign-ins, by person and device · `AR-FAILED` Failed sign-ins and lock-outs · `AR-ODD` Sign-ins at odd hours · `AR-DEVICE` Devices used to sign in, by person · `AR-SESSION` Sign-outs, and passwords and PINs changed                                                                                                                        |
+
+`AR-FAILED` and `AR-ACCESS` also show each refused proof of who somebody is: a wrong password when somebody signed in to the admin must prove it is them before a sensitive change, and a wrong password or code when a shopper is asked to prove that the account is theirs. The shopper is shown by their id. Of what shoppers do, the audit trail source holds only that (`AUDIT_REPORT_SHOPPER_ACTIONS`); the rest is on the audit trail itself.
+
+A new action on people, sign-ins or refused tries goes into the report it belongs to. `report-builder-audit.test.ts` reads the API for such actions and fails on one that no report names.
 
 A starting report cannot be changed or deleted (`report_definition_built_in`). Saving it makes the person's own copy.
 
 ## Trial balance
 
-Accounts › Reports › **Trial balance** shows each ledger's balance as at a day, debit or credit, at **Group level** or for **Every ledger**, for the whole business or one location. Zero balances are left out, and total debits equal total credits.
+Accounts › Reports › **Trial balance** shows each ledger's balance as at a day up to today ([which days](./general-ledger.md#the-days-a-person-gives-the-books)), debit or credit, at **Group level** or for **Every ledger**, for the whole business or one location. Zero balances are left out, and total debits equal total credits.
 
-The figures are the year's: income and expense ledgers show the year so far, and earlier years' profit sits in the profit and loss account. On a financial year's last day the trial balance shows the books before closing: the voucher that moves the year's profit is left out, as the closing entries are, and the answer says so (`beforeClosing`).
+The figures are the year's: income and expense ledgers show the year so far, and earlier years' profit sits in the profit and loss account. The year is the company's books year, counted from the first day that Settings › Company's **Financial year starts in** gives for the day asked. On a financial year's last day the trial balance shows the books before closing: the voucher that moves the year's profit is left out, as the closing entries are, and the answer says so (`beforeClosing`). The page then shows a line above the table: the figures are the books before closing, and the balances on Accounts › Ledgers include that voucher.
 
 ## Cash flow
 
-Accounts › Reports › **Cash flow** gives the change in cash and bank over a period by the indirect method (`cashFlow` in `packages/core-domain/src/reports/cash-flow.ts`). Every ledger is placed by the nearest group above it that the report knows:
+Accounts › Reports › **Cash flow** gives the change in cash and bank over a period by the indirect method (`cashFlowStatement` in `packages/core-domain/src/reports/cash-flow.ts`). Every ledger is placed by the nearest group above it that the report knows:
 
 | Section                   | Lines                                                                                                                                                                          |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -243,19 +255,21 @@ The day can be any day up to today, so a year-end schedule can be printed after 
 
 ## The audit report
 
-Accounts › Reports › **Audit report** lists every change across the books in a period, newest first, with who made it. It needs `accounts.lock`. A change is the books' when its action starts with one of the prefixes in `BOOKS_AUDIT_PREFIXES`: accounts, accounts templates, banks, cash, the counter, credit and debit notes, document locks, e-documents, GST, payment vouchers, purchases, refund vouchers, returns, self-invoices, settlements, stock and transfers.
+Accounts › Reports › **Audit report** lists every change across the books in a period, newest first, with who made it. It needs `accounts.lock`. A change is the books' when its action starts with one of the prefixes in `BOOKS_AUDIT_PREFIXES`: accounts, accounts templates, banks, set-offs between a business's two accounts, cash, the counter, credit and debit notes, document locks, e-documents, GST, the days an order's parcels left and came, payment vouchers, purchases, refund vouchers, returns, self-invoices, settlements, stock and transfers.
 
 The chips narrow the list, each with its count:
 
-| Chip        | A change falls under it when                          |
-| ----------- | ----------------------------------------------------- |
-| All         | Always                                                |
-| Edits       | Its action ends in update, edit or save               |
-| Backdated   | It is dated before the day it was made                |
-| Cancelled   | Its action cancels, voids or reverses                 |
-| Unlocks     | It makes a month's lock looser, or unlocks a document |
-| Take-overs  | Someone took a document over from another person      |
-| Super admin | A person who holds the Administrator role made it     |
+| Chip        | A change falls under it when                                                        |
+| ----------- | ----------------------------------------------------------------------------------- |
+| All         | Always                                                                              |
+| Edits       | Its action ends in update, edit or save                                             |
+| Backdated   | It is dated before the day it was made                                              |
+| Cancelled   | Its action cancels, voids or reverses                                               |
+| Unlocks     | It makes a month's lock looser, unlocks a document, or takes a return's filing back |
+| Take-overs  | Someone took a document over from another person                                    |
+| Super admin | A person who holds the Administrator role made it                                   |
+
+A parcel's row reads the parcel, the day it left or came, and, where it left before its tax invoice was made, that invoice with its day and the GST of the parcel's pieces ([The day a parcel left](../business-flows/order-fulfilment.md#the-day-a-parcel-left)).
 
 The search box matches the person, the action, the record and the change. **Export** saves every matching row. One report reads at most 10,000 audit records; narrow the period beyond that.
 
@@ -271,6 +285,35 @@ Whether the order applies to the company's year, and the line itself, are read f
 
 Accounts › Reports › **Customer money we hold** lists, as at today, each customer's money that is still theirs: paid for orders with no issued tax invoice, held after a stock-out note and not decided, and in their wallet. Under the table the two ledgers the money sits in are shown, with whether they agree with the table. See [Financial statements](./financial-statements.md#customer-money-we-hold).
 
+## Statutory dues
+
+Accounts › Reports › **Statutory dues** (`/accounts/reports/statutory-dues`) lists every GST, TDS and payroll payment or return that is overdue, due soon or due later: what it is and for whom (a GSTIN, a TDS section, a State), the period, the due day, the money still owed where there is any, and its state. **Due soon** looks 7, 15, 30, 60 or 90 days ahead. Two notes show above the list when they apply: TDS has been deducted and the company has no TAN (with the last day to apply), and GSTINs whose due dates could not be read, with a link to Settings › Accounts templates. The figures come from `GET /admin/accounts/statutory-dues` ([Payroll rules](./payroll-rules.md#statutory-dues)). Below desktop width each due is a card.
+
+## Form 3CD quantities
+
+Accounts › Reports › **Form 3CD quantities (clause 35)** (`/accounts/reports/form-3cd-quantities`) shows the quantities of goods traded in a books year, item by item: opening, opening stock loaded, purchases, purchase returns, sales, sales returns, shortage, excess, other and closing, in pieces or metres. The line above the table says whether a tax audit applies on the year's turnover, with the turnover and the limits in force from `RS-LIMITS`, and whether the turnover is the one confirmed on Settings › Company or the books' sales. The year is one of the books years Close the year offers. Below desktop width each item is a card.
+
+## Cash paid above the limit
+
+Accounts › Reports › **Cash paid above the limit** (`/accounts/reports/cash-paid-over-limit`) lists, for a books year, every person paid more cash in a day than the income-tax limit in force that day, for the CA. Each row gives the day, the person with their PAN, the day's cash and that day's limit, and every payment of the day with a link to it, what it was (the exception chosen, or not deductible), and who answered and when. The line above the table adds up what is not deductible, what is under an exception and what has no answer.
+
+- Payments to suppliers, petty expenses and cash to staff (net pay, a bonus, a staff advance, an expense claim) are all listed. A salary opens its month’s payroll, a bonus opens the payroll of its year’s last month, and an advance opens the person’s advances.
+- A payment made within the limit before another passed it shows as **not answered**: the law looks at the whole day.
+- A payment on a bill that bought a fixed asset is marked: for income tax the amount is left out of the asset's cost.
+- The rows are read from the payments themselves (`cashDaysOver`), so a payment that is reversed or cancelled leaves the list.
+
+[Cash paid to one person](./cash.md#cash-paid-to-one-person) says which payments are added up and how the answer is asked.
+
+## Unpaid to small suppliers
+
+Accounts › Reports › **Unpaid to small suppliers** (`/accounts/reports/small-supplier-dues`) lists, for the CA, every bill of a micro or small supplier still unpaid when a books year ended, with the last day the law gave to pay it ([Paying small suppliers in time](../admin/purchases-and-stock.md#paying-small-suppliers-in-time)). The page opens on the last year ended; a year still running is read as it stands today.
+
+- **The line above the table** adds up what was unpaid past its last day and, apart from it, what was still within its days. Below it is the income-tax section by which the first is deducted only in the year it is paid, from the rule in force on the year's last day.
+- **What each bill still owed** is the creditors' ageing's own working on that day (`supplierRowsAsAt`), so the two reports agree. A set-off kept only on the business's account settles the oldest bills first.
+- **A bill whose last day is the year's last day** and that was not paid on it is past its day.
+- **Suppliers nobody has asked** about a registration, and who were owed money on that day, are named below the table: their bills may belong in the list.
+- The registration read is the one saved today. The supplier's record keeps no earlier ones, so a supplier that registered later is counted for its older bills too.
+
 ## Exports
 
 | What                                    | Where                                    | Formats                                                         |
@@ -282,23 +325,25 @@ Accounts › Reports › **Customer money we hold** lists, as at today, each cus
 
 ## API
 
-| Method | Path                                                | Permission       | Does                                                               |
-| ------ | --------------------------------------------------- | ---------------- | ------------------------------------------------------------------ |
-| GET    | `/admin/accounts/reports/catalogue`                 | `accounts.index` | Every source and its fields                                        |
-| POST   | `/admin/accounts/reports/run`                       | `accounts.index` | A report's table for a period (`ReportRun`; `preview` for 50 rows) |
-| GET    | `/admin/accounts/reports/saved`                     | `accounts.index` | Saved reports this person may open                                 |
-| GET    | `/admin/accounts/reports/saved/:id`                 | `accounts.index` | One saved report                                                   |
-| POST   | `/admin/accounts/reports/saved`                     | `accounts.index` | Save a report as a template                                        |
-| PUT    | `/admin/accounts/reports/saved/:id`                 | `accounts.index` | Change a saved report (its maker only)                             |
-| DELETE | `/admin/accounts/reports/saved/:id`                 | `accounts.index` | Delete a saved report (its maker only)                             |
-| GET    | `/admin/accounts/reports/ageing/:side`              | `accounts.index` | Outstanding with ageing; `asAt` optional                           |
-| GET    | `/admin/accounts/reports/audit`                     | `accounts.lock`  | The audit report: `from`, `to`, `chip`, `q`, `page`, `pageSize`    |
-| GET    | `/admin/accounts/reports/cash-flow`                 | `accounts.index` | Cash flow for `from`–`to`                                          |
-| GET    | `/admin/accounts/reports/ratios`                    | `accounts.index` | Ratios for `from`–`to`                                             |
-| GET    | `/admin/accounts/reports/caro-stock`                | `accounts.index` | Stock verification for a period and location                       |
-| GET    | `/admin/accounts/reports/customer-money`            | `accounts.index` | Customer money held today                                          |
-| GET    | `/admin/accounts/reports/form-3cd-quantities?year=` | `accounts.index` | Quantities of goods traded in a year, for the tax audit form       |
-| GET    | `/admin/accounts/trial-balance?on=&locationId=`     | `accounts.index` | The trial balance as at a day                                      |
+| Method | Path                                                 | Permission       | Does                                                               |
+| ------ | ---------------------------------------------------- | ---------------- | ------------------------------------------------------------------ |
+| GET    | `/admin/accounts/reports/catalogue`                  | `accounts.index` | Every source and its fields                                        |
+| POST   | `/admin/accounts/reports/run`                        | `accounts.index` | A report's table for a period (`ReportRun`; `preview` for 50 rows) |
+| GET    | `/admin/accounts/reports/saved`                      | `accounts.index` | Saved reports this person may open                                 |
+| GET    | `/admin/accounts/reports/saved/:id`                  | `accounts.index` | One saved report                                                   |
+| POST   | `/admin/accounts/reports/saved`                      | `accounts.index` | Save a report as a template                                        |
+| PUT    | `/admin/accounts/reports/saved/:id`                  | `accounts.index` | Change a saved report (its maker only)                             |
+| DELETE | `/admin/accounts/reports/saved/:id`                  | `accounts.index` | Delete a saved report (its maker only)                             |
+| GET    | `/admin/accounts/reports/ageing/:side`               | `accounts.index` | Outstanding with ageing; `asAt` optional                           |
+| GET    | `/admin/accounts/reports/audit`                      | `accounts.lock`  | The audit report: `from`, `to`, `chip`, `q`, `page`, `pageSize`    |
+| GET    | `/admin/accounts/reports/cash-flow`                  | `accounts.index` | Cash flow for `from`–`to`                                          |
+| GET    | `/admin/accounts/reports/ratios`                     | `accounts.index` | Ratios for `from`–`to`                                             |
+| GET    | `/admin/accounts/reports/caro-stock`                 | `accounts.index` | Stock verification for a period and location                       |
+| GET    | `/admin/accounts/reports/customer-money`             | `accounts.index` | Customer money held today                                          |
+| GET    | `/admin/accounts/reports/form-3cd-quantities?year=`  | `accounts.index` | Quantities of goods traded in a year, for the tax audit form       |
+| GET    | `/admin/accounts/reports/cash-paid-over-limit?year=` | `accounts.index` | Cash paid to one person above the day's limit in a year            |
+| GET    | `/admin/accounts/reports/small-supplier-dues?year=`  | `accounts.index` | Unpaid to micro and small suppliers when a year ended              |
+| GET    | `/admin/accounts/trial-balance?on=&locationId=`      | `accounts.index` | The trial balance as at a day                                      |
 
 Every route here gives figures of the whole company and opens only for people who have every location (`403 location_out_of_scope`; [the place guard](../backend/security-and-identity.md)).
 
@@ -361,7 +406,5 @@ Saved reports are kept in `reportDefinitions`, one document per report with its 
 
 ## Limitations
 
-- The trial balance reads the day before 1 April as the eve of the year, whatever year start is set on Settings › Company.
-- No admin screen shows the quantities of goods traded in a year; `form-3cd-quantities` is read through the API.
-- The audit report reads at most 10,000 audit records and the audit trail source 5,000; a longer period is cut off at the newest records.
+- The audit report reads at most 10,000 audit records of a period. For a longer period its answer carries `complete: false` and holds the newest records only; the page says so above the table and asks for a shorter period. The edit log export refuses such a period instead ([Books import and export](./books-import-and-export.md#exporting-the-books)). The audit trail source reads 5,000 and is cut off at the newest records.
 - A pivot spreads at most 24 values; the rest are left out in their sorted order.

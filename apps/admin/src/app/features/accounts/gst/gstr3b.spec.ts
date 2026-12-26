@@ -1,21 +1,27 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { ApplicationRef, TemplateRef, signal, type EmbeddedViewRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BanksGateway } from '@core/accounts/banks.gateway';
 import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { saveBlob } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { Gstr3bPage, gstr3bRows, setOffRows, signedPaise, tableKey } from './gstr3b-page';
+import { Gstr3bPage, gstr3bRows, setOffRows, tableKey } from './gstr3b-page';
 import { MarkFiledPopup } from './mark-filed-popup';
+import { signedPaise } from './typed-amount';
 
 vi.mock('@core/purchasing/purchasing-format', async (original) => ({
 	...(await original<typeof import('@core/purchasing/purchasing-format')>()),
@@ -32,7 +38,7 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 	}
 };
 const refusal = (code: string) => ({ error: { message: code } });
-const ALL = ['accounts.index', 'accounts.edit', 'accounts.post', 'accounts.lock'];
+const ALL = ['accounts.index', 'accounts.edit', 'accounts.post', 'accounts.lock', 'gst_return.approve'];
 const heads = (igst: number, cgst: number, sgst: number) => ({ igst, cgst, sgst });
 
 const SET_OFF = {
@@ -74,6 +80,8 @@ const draft = (over: Record<string, unknown> = {}) => ({
 	approvedByName: '',
 	arn: null,
 	filedOn: null,
+	// Nothing stops it being marked filed, and no filing to take back.
+	filing: { waits: null, canTakeBack: false, canRecordOutside: false },
 	version: 4,
 	setOff: SET_OFF,
 	adjustments: CHANGES,
@@ -111,13 +119,17 @@ function mount(gst: Record<string, unknown>, options: { permissions?: string[]; 
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(queries),
 			provideRouter([]),
 			{ provide: GstReturnsGateway, useValue: gst },
 			// The bank accounts a set-off is paid from.
 			{ provide: BanksGateway, useValue: BANKS },
 			{ provide: NotificationService, useValue: notifier },
-			{ provide: AuthStore, useValue: { permissions: signal(options.permissions ?? ALL) } },
+			{
+				provide: AuthStore,
+				useValue: { permissions: signal(options.permissions ?? ALL), administrator: signal(false) },
+			},
 			{
 				provide: ActivatedRoute,
 				useValue: { paramMap: of(convertToParamMap(options.id === null ? {} : { id: options.id ?? 'd3' })) },
@@ -377,8 +389,16 @@ describe('the GSTR-3B page (G6)', () => {
 			await settle(fixture);
 			expect(one).not.toHaveBeenCalled();
 			expect([page.id(), page.monthName(), page.open()]).toEqual(['', '', false]);
+			expect(page.beforeReturn()).toEqual([{ event: 'before_return', on: null }]);
 		}
 	});
+});
+
+it('takes the last return filed elsewhere for a month before this one', async () => {
+	const { page } = await gstr3b();
+	const { month } = page.draft.data() as { month: string };
+	expect(month).toBe('2026-10');
+	expect(page.beforeReturn()).toEqual([{ event: 'before_return', on: '2026-09' }]);
 });
 
 describe('changing a GSTR-3B table (G6 “Can change here”)', () => {
@@ -449,6 +469,38 @@ describe('changing a GSTR-3B table (G6 “Can change here”)', () => {
 		fresh.page.changeReason.set('Fee');
 		await fresh.page.saveChange(fresh.page.draft.data() as never);
 		expect(fresh.notifier.showSuccess).toHaveBeenLastCalledWith('gst_done_prepared');
+	});
+
+	it('lists each bill whose credit goes back or comes back, and the credit it does not claim', async () => {
+		const tax = (igst: number) => ({ igst, cgst: 0, sgst: 0 });
+		const row = { supplierGstin: 'G', supplierName: 'Rang Mahal', date: '2026-09-01', billId: 'pe_1' };
+		const { fixture } = await gstr3b({
+			credit: [
+				{ ...row, why: 'claimed', number: 'RM/1', tax: tax(500) },
+				{ ...row, why: 'changed', number: 'RM/2', tax: tax(-18_000) },
+				{ ...row, why: 'paid', number: 'RM/3', tax: tax(900) },
+			],
+			waiting: [
+				{ ...row, why: 'late_bill_not_in_2b', number: 'RM/4', tax: tax(700) },
+				{ why: 'credit_not_as_filed', supplierName: '', number: '', billId: null, tax: tax(-100) },
+				{ ...row, why: 'charge_without_invoice', supplierName: 'CCAvenue', number: '2026-05', tax: tax(360) },
+				{ ...row, why: 'input_tax_not_listed', supplierName: '', number: 'JV/26-27/000009', tax: tax(100) },
+			],
+		});
+		const lines = (id: string) =>
+			all(fixture, `#${id} li`).map((li) => li.textContent?.replace(/\s+/g, ' ').trim());
+		expect(lines('gst_credit_moves')).toEqual([
+			'Rang Mahal · RM/2 · IGST ₹180.00 · CGST ₹0.00 · SGST ₹0.00 gstr3b_credit_why_changed',
+			'Rang Mahal · RM/3 · IGST ₹9.00 · CGST ₹0.00 · SGST ₹0.00 gstr3b_credit_why_paid',
+		]);
+		expect(lines('gst_credit_waiting')).toEqual([
+			'Rang Mahal · RM/4 · IGST ₹7.00 · CGST ₹0.00 · SGST ₹0.00 gstr3b_waiting_late_bill_not_in_2b',
+			'IGST −₹1.00 · CGST ₹0.00 · SGST ₹0.00 gstr3b_waiting_credit_not_as_filed',
+			'CCAvenue · May 2026 · IGST ₹3.60 · CGST ₹0.00 · SGST ₹0.00 gstr3b_waiting_charge_without_invoice',
+			'JV/26-27/000009 · IGST ₹1.00 · CGST ₹0.00 · SGST ₹0.00 gstr3b_waiting_input_tax_not_listed',
+		]);
+		const plain = await gstr3b();
+		expect(all(plain.fixture, '#gst_credit_moves, #gst_credit_waiting')).toHaveLength(0);
 	});
 
 	it('removes one change and prepares the return again without it', async () => {
@@ -530,7 +582,7 @@ describe('posting the set-off (Q7)', () => {
 		expect(page.payFrom()).toBe('b1');
 		expect(confirm.disabled).toBe(true);
 		type(modal('#gst_challan'), 'CPIN26110012345');
-		type(modal('#gst_paid_on'), '2026-11-20');
+		pickDay(modal('#gst_paid_on'), '2026-11-20');
 		redraw();
 		expect(confirm.disabled).toBe(false);
 		confirm.click();

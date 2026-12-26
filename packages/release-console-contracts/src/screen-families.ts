@@ -193,6 +193,11 @@ export const opsSwitchesSchema = z.object({
 			updatedAt: z.string().nullable(),
 		}),
 	),
+	/**
+	 * The shop's saved settings that cannot be read, so what needs them waits: each one's key and the names inside it,
+	 * never a value. An environment whose release does not answer it yet reads as none.
+	 */
+	unreadableSettings: z.array(z.object({ setting: z.string(), names: z.array(z.string()) })).default([]),
 });
 export type OpsSwitchesView = z.infer<typeof opsSwitchesSchema>;
 export const opsSwitchesAnswerSchema = vendorAnswer(opsSwitchesSchema);

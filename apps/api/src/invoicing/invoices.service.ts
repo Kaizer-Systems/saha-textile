@@ -10,56 +10,61 @@ import {
 } from '@nestjs/common';
 import {
 	type GstRegistration,
+	type InvoiceAddress,
 	type InvoiceCheck,
+	mainCategoryId,
 	type Order,
 	type OrderLine,
 	type OrderTaxInvoice,
+	type Product,
 	TaxInvoice,
 	type TaxInvoiceAccounting,
 } from '@saha-textile/contracts';
 import {
 	invoiceBuyerName,
 	invoicedPieces,
+	billedAddressOf,
 	buildInvoiceLines,
-	closingInvoiceTotals,
+	type BusinessRepository,
+	type CategoryRepository,
 	type CompanyRepository,
-	type CreditNoteRepository,
-	decideInvoiceAddress,
 	defaultStockLocation,
 	exportDetails,
-	exportOn,
-	gstStateCodeOf,
 	gstStateName,
+	hsnSoldUnder,
 	type InvoiceLineInput,
-	type InvoiceTotals,
-	isExport,
+	invoiceDueOn,
 	invoicePosting,
 	istDay,
-	noteMoney,
-	orderMoney,
 	termsOn,
 	type LocationRepository,
+	OUTSIDE_INDIA_STATE,
 	type ProductRepository,
+	type ProductVariantRepository,
 	type ShippingRuleRepository,
 	type ShopDetailsRepository,
 	type TaxInvoiceRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
 	rolesOf,
+	runningInvoiceTotals,
+	shippedAddressOf,
 	undecidedLines,
 } from '@saha-textile/core-domain';
 
 import {
+	BUSINESS_REPOSITORY,
+	CATEGORY_REPOSITORY,
 	COMPANY_REPOSITORY,
-	CREDIT_NOTE_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PRODUCT_REPOSITORY,
+	PRODUCT_VARIANT_REPOSITORY,
 	SHIPPING_RULE_REPOSITORY,
 	SHOP_DETAILS_REPOSITORY,
 	TAX_INVOICE_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
-import { DEFAULT_SHIPPING_SETTINGS } from '../shipping/shipping-admin.service';
+import { shippingSettingsOf } from '../shipping/home-country';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { hsnRates } from '../gst/gst-law-entries';
 import { GstLocations } from '../gst/gst-locations';
@@ -67,7 +72,8 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
 import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
-import { AccountHoldService } from './account-hold.service';
+import { AccountHoldService, onAccountBusiness } from './account-hold.service';
+import { currentInvoice } from './current-invoice';
 
 export interface DispatchInput {
 	order: Order;
@@ -95,12 +101,19 @@ export function partOf<T extends Pick<OrderLine, 'quantity' | 'lineTotalINR' | '
 ): T {
 	if (quantity >= line.quantity) return line;
 	const share = (value: number) => Math.round((value * 100 * quantity) / line.quantity) / 100;
+	// What these pieces come to after their coupon share is the line less the share of the pieces that stay behind, to
+	// the paisa as the order money rule takes left-out pieces off (`orderMoney`): the invoice then bills exactly what the
+	// order still asks for the line.
+	const paise = (value: number) => Math.round(value * 100);
+	const whole = paise(line.lineTotalINR) - paise(line.couponINR);
+	const behind = Math.round((whole * (line.quantity - quantity)) / line.quantity);
+	const couponINR = share(line.couponINR);
 	return {
 		...line,
 		quantity,
-		lineTotalINR: share(line.lineTotalINR),
+		lineTotalINR: (whole - behind + paise(couponINR)) / 100,
 		lineTotalPaid: share(line.lineTotalPaid),
-		couponINR: share(line.couponINR),
+		couponINR,
 	};
 }
 
@@ -136,10 +149,15 @@ export class InvoicesService {
 		@Optional()
 		@Inject(AccountHoldService)
 		private readonly accountHold: Pick<AccountHoldService, 'invoiced'> | null = null,
-		/** The whole-rupee rule: the last invoice of an order reads the credit notes that cancelled invoiced pieces. */
+		/** Picture 18: the credit days of the business an order on account is for, as they are when its invoice is made. */
 		@Optional()
-		@Inject(CREDIT_NOTE_REPOSITORY)
-		private readonly creditNotes: Pick<CreditNoteRepository, 'listForOrder'> | null = null,
+		@Inject(BUSINESS_REPOSITORY)
+		private readonly businesses: Pick<BusinessRepository, 'findById'> | null = null,
+		/** A variant's own HSN and the main category's, for a line sold under one of them; last. Not optional where wired. */
+		@Inject(PRODUCT_VARIANT_REPOSITORY)
+		private readonly variants: Pick<ProductVariantRepository, 'findById'> | null = null,
+		@Inject(CATEGORY_REPOSITORY)
+		private readonly categories: Pick<CategoryRepository, 'findById'> | null = null,
 	) {
 		this.gst = new GstLocations(locations, shop, company);
 	}
@@ -165,52 +183,20 @@ export class InvoicesService {
 	}
 
 	/**
-	 * The address the invoice is made out to and its GST State, by the same rule as checkout and the order page
-	 * (decideInvoiceAddress). Under export off: the billing address in India, else the delivery address in India, else the
-	 * Indian address staff added or the one given at checkout; none of those refuses the invoice. Place of supply 96 is
-	 * only for standard export, for goods going abroad (decision 7); goods staying at home under it are billed as any
-	 * sale. An order saved before addresses were kept takes the seller's State.
+	 * The address the invoice is made out to (core `billedAddressOf`, one rule with the e-invoice) and the parcel's when it
+	 * goes to another one in India. No address in India refuses the invoice; null for an order saved before addresses were
+	 * kept, which is taxed in the seller's State.
 	 */
-	private async billTo(order: Order): Promise<{
-		address: Partial<Record<'fullName' | 'line1' | 'city' | 'postalCode', string>>;
-		stateCode: string | null;
-		/** Decision 7: goods going abroad while export is on; their invoice goes out as an export. */
-		exporting?: true;
-	}> {
-		const addresses = order.addresses;
-		if (!addresses?.delivery) return { address: {}, stateCode: null };
-		// "Same as delivery" orders saved before billing was kept on its own.
-		const billing = addresses.billing ?? addresses.delivery;
-		const settings =
-			(this.shippingRules ? await this.shippingRules.getSettings() : null) ?? DEFAULT_SHIPPING_SETTINGS;
-		// An address saved before the country was kept is in the home country.
-		const withCountry = <T extends { country?: string; countryCode?: string | null }>(a: T) => ({
-			...a,
-			country: a.countryCode || a.country || settings.homeCountry,
-		});
-		const exporting = isExport(
-			settings.abroadPolicy,
-			settings.homeCountry,
-			withCountry(addresses.delivery).country,
-		);
-		const decision = decideInvoiceAddress({
-			policy: exportOn(settings.abroadPolicy) && !exporting ? 'indiaOnly' : settings.abroadPolicy,
-			homeCountry: settings.homeCountry,
-			billing: withCountry(billing) as never,
-			delivery: withCountry(addresses.delivery) as never,
-			givenAtCheckout: (addresses.addressInIndia as never) ?? null,
-			addedByStaff: addresses.invoice?.source === 'staff' ? (addresses.invoice.address as never) : null,
-		});
-		if (decision.status === 'needed')
-			throw new BadRequestException(accountsRefusal('invoice_problem:invoice_address_needed'));
-		if (decision.status === 'notAllowed') {
-			if (decision.reason === 'deliveryAbroadRefused')
-				throw new BadRequestException(accountsRefusal('invoice_problem:delivery_abroad'));
-			// Only standard export with the goods going abroad comes here (goods at home were decided as India only).
-			return { address: addresses.delivery, stateCode: '96', exporting: true };
-		}
-		const address = decision.address as typeof decision.address & { gstStateCode?: string };
-		return { address, stateCode: address.gstStateCode ?? gstStateCodeOf(address.state) };
+	private async addressesOf(
+		order: Order,
+	): Promise<{ billed: InvoiceAddress; shipped: InvoiceAddress | null; exporting: boolean } | null> {
+		const settings = await shippingSettingsOf(this.shippingRules);
+		const billed = billedAddressOf(order, settings);
+		if (billed.status === 'none') return null;
+		if (billed.status === 'refused')
+			throw new BadRequestException(accountsRefusal(`invoice_problem:${billed.problem}`));
+		const shipped = shippedAddressOf(order, billed.address, settings.homeCountry);
+		return { billed: billed.address, shipped, exporting: billed.exporting };
 	}
 
 	async enabled(): Promise<boolean> {
@@ -233,7 +219,7 @@ export class InvoicesService {
 
 	async get(id: string): Promise<TaxInvoice> {
 		const invoice = await this.invoices.get(id);
-		if (!invoice) throw new NotFoundException('invoice_not_found');
+		if (!invoice) throw new NotFoundException(accountsRefusal('invoice_not_found'));
 		return invoice;
 	}
 
@@ -260,7 +246,7 @@ export class InvoicesService {
 				return !!ledger && rolesOf(ledger).includes('cost_of_goods_sold');
 			})
 			.reduce((sum, line) => sum + line.debitPaise, 0);
-		const state = (code: string) => (code === '96' ? 'Outside India' : (gstStateName(code) ?? code));
+		const state = (code: string) => (code === OUTSIDE_INDIA_STATE ? 'Outside India' : (gstStateName(code) ?? code));
 		const checks: InvoiceCheck[] = [
 			{ key: 'period_open', ok: !!voucher, params: { month: invoice.date.slice(0, 7) } },
 			{ key: 'number_in_series', ok: earlier !== false, params: earlier ? { previous: earlier } : {} },
@@ -419,13 +405,18 @@ export class InvoicesService {
 		return !!registration && termsOn(registration, day)?.kind === 'composition';
 	}
 
-	/** An invoice's line inputs: the HSN snapshot on the line, else the product's own. */
+	/**
+	 * An invoice's line inputs. The HSN is the line's own copy when it has one, else the one the piece is sold under now
+	 * (`hsnSoldUnder`: its variant's, its product's, its main category's), so a code put right after the sale is the one
+	 * the invoice prints. The product is read whatever its status: a piece taken off sale after it sold is still invoiced.
+	 * The reads run one after the other, because an invoice is made inside a transaction.
+	 */
 	private async inputsOf(lines: readonly OrderLine[]): Promise<InvoiceLineInput[]> {
 		const inputs: InvoiceLineInput[] = [];
 		for (const line of lines) {
 			// The product says whether it is sold by the metre (its quantities kept in tenths) and gives the HSN a line lacks.
-			const product = await this.products.findById(line.productId).catch(() => null);
-			const hsn = line.tax?.hsn || product?.hsnCode || null;
+			const product = await this.products.findById(line.productId, 'admin').catch(() => null);
+			const hsn = line.tax?.hsn || (await this.hsnNow(line, product));
 			inputs.push({
 				lineId: line.lineId as string,
 				sku: line.sku,
@@ -441,46 +432,28 @@ export class InvoicesService {
 		return inputs;
 	}
 
+	/** The HSN a line's piece is sold under now. The category is read only when neither the variant nor the product has one. */
+	private async hsnNow(line: OrderLine, product: Product | null): Promise<string | null> {
+		const variant = line.variationId ? await this.variants?.findById(line.variationId, 'admin') : null;
+		const own = hsnSoldUnder(variant?.taxProfile?.hsnCode, product?.hsnCode, null);
+		const main = own ? null : mainCategoryId(product?.categoryIds ?? []);
+		return own ?? ((main && (await this.categories?.findById(main))?.hsnCode) || null);
+	}
+
 	/** The order's invoice waiting for its parcel or, failing that, its latest one (e-documents cite it). */
 	async currentFor(orderId: string): Promise<TaxInvoice | null> {
-		const issued = (await this.invoices.listForOrder(orderId)).filter((i) => i.status === 'issued');
-		return issued.find((i) => !i.shipmentId) ?? issued.at(-1) ?? null;
+		return currentInvoice(await this.invoices.listForOrder(orderId));
 	}
 
 	/**
-	 * The whole-rupee rule (owner, 19 Dec 2026; Order to Invoice brief, approved 22 Dec 2026: "the second invoice’s
-	 * Round off takes the difference, always under ₹1"). The invoice that decides the last pieces of an order placed
-	 * under the rule closes the order to the rupee: it comes to what the order's invoices must come to together (the
-	 * order money rule's `invoicesINR`, from the order as it stands with its left-out pieces) less the invoices issued
-	 * before it. Every other invoice, and every invoice of an order from before the rule, rounds its own total. Read
-	 * inside the caller's transaction, one read after the other.
+	 * Order to Invoice brief, picture 18 ("Credit days count from the invoice date"): the invoice of an order on account
+	 * keeps the business's credit days of today and the day its money is due. Null for every other order.
 	 */
-	private async closing(
-		order: Order,
-		shipped: readonly { lineId: string; quantity: number }[],
-		earlier: readonly TaxInvoice[],
-		totals: InvoiceTotals,
-		extraDeliveryINR: number,
-	): Promise<InvoiceTotals> {
-		if (!order.wholeRupees) return totals;
-		const invoiced = invoicedPieces([...earlier, { status: 'issued' as const, lines: shipped }]);
-		if (undecidedLines(order, invoiced).length) return totals;
-		const notes = (await this.creditNotes?.listForOrder(order.id)) ?? [];
-		const { invoicesINR } = orderMoney({
-			cancelled: false,
-			wholeRupees: true,
-			lines: order.lines,
-			couponINR: order.balance?.couponINR ?? 0,
-			// The delivery charge as the first invoice bills it; a split's extra charge is on its own paper.
-			shippingINR: order.shipping?.chargeINR ?? 0,
-			payments: [],
-			creditNotes: notes.map((note) => noteMoney(note)),
-		});
-		const paise = (amount: number) => Math.round(amount * 100);
-		// An extra delivery charge billed on a tax invoice (the older dispatch way) is on top of the order's own delivery.
-		const extras = earlier.reduce((sum, invoice) => sum + paise(invoice.extraDeliveryINR), paise(extraDeliveryINR));
-		const before = earlier.reduce((sum, invoice) => sum + paise(invoice.totalINR), 0);
-		return closingInvoiceTotals(totals, (paise(invoicesINR) + extras - before) / 100);
+	private async creditOf(order: Order, date: string): Promise<NonNullable<TaxInvoice['credit']> | null> {
+		const businessId = onAccountBusiness(order);
+		if (!businessId || !this.businesses) return null;
+		const days = (await this.businesses.findById(businessId))?.roles.customer?.creditDays ?? 0;
+		return { days, dueOn: invoiceDueOn(date, days) };
 	}
 
 	private async issue(
@@ -514,13 +487,13 @@ export class InvoicesService {
 		const registration = await this.registrationAt(location.id);
 		if (!registration) throw new BadRequestException(accountsRefusal('invoice_problem:no_gst_registration'));
 		const sellerState = registration.stateCode;
-		const billTo = await this.billTo(order);
-		const placeOfSupply = billTo.stateCode ?? sellerState;
+		const addresses = await this.addressesOf(order);
+		const placeOfSupply = addresses?.billed.stateCode ?? sellerState;
 		const interState = placeOfSupply !== sellerState;
 		const date = istDay(at);
 		// Decision 7: goods going abroad while export is on go out under the GSTIN's LUT in force, without IGST, or
 		// paying IGST without one; nothing changes while export is off.
-		const exported = billTo.exporting
+		const exported = addresses?.exporting
 			? exportDetails({
 					lut: registration.lut,
 					day: date,
@@ -549,7 +522,14 @@ export class InvoicesService {
 			const sku = inputs.find((l) => l.lineId === problem.lineId)?.sku;
 			throw new BadRequestException(accountsRefusal(`invoice_problem:${problem.problem}${sku ? `:${sku}` : ''}`));
 		}
-		const totals = await this.closing(order, shipped, earlier, built.totals, extraDeliveryINR);
+		// The whole-rupee rule (owner, 19 Dec 2026): the order's invoices are rounded as a running total, so they come to
+		// what the order asks however many places it leaves from, each Round off under ₹1. An order from before the rule
+		// has each invoice round its own total. `earlier` is read inside the transaction that issues this one. A
+		// stock-out note, a parcel leaving and a counter sale save the order over its revision in it, so of two invoices
+		// of one order made at the same moment one is made again after the other; an invoice made ahead for an e-way bill
+		// takes every line still left, so a second one is refused by the key of its lines.
+		const totals = order.wholeRupees ? runningInvoiceTotals(built.totals, earlier) : built.totals;
+		const credit = await this.creditOf(order, date);
 		const id = `ti_${randomUUID()}`;
 		const number = await this.numbers.issue(
 			'taxInvoice',
@@ -599,14 +579,17 @@ export class InvoicesService {
 				stateCode: sellerState,
 			},
 			buyer: {
-				name: order.buyer ? invoiceBuyerName(order.buyer) : (billTo.address.fullName ?? 'Customer'),
+				name: order.buyer ? invoiceBuyerName(order.buyer) : addresses?.billed.name || 'Customer',
 				gstin: order.buyer?.gstin ?? null,
 				taxId: order.buyer?.taxId ?? null,
-				address: [billTo.address.line1, billTo.address.city, billTo.address.postalCode]
+				address: [addresses?.billed.line1, addresses?.billed.city, addresses?.billed.postalCode]
 					.filter(Boolean)
 					.join(', '),
 				stateCode: placeOfSupply,
 			},
+			// Copied values, kept as issued on purpose: both addresses as the order held them when the invoice was made.
+			...(addresses ? { billedTo: addresses.billed } : {}),
+			...(addresses?.shipped ? { shippedTo: addresses.shipped } : {}),
 			placeOfSupply,
 			interState,
 			lines: built.lines,
@@ -615,13 +598,15 @@ export class InvoicesService {
 			ratesPendingCa: true,
 			billOfSupply: composition,
 			...(exported ? { export: exported } : {}),
+			// Copied values, kept as issued on purpose: the credit days and the due day of the day the invoice is made.
+			...(credit ? { credit } : {}),
 			voucherId: voucher.id,
 			createdBy: actorId,
 			createdAt: at,
 		});
 		await this.invoices.insert(invoice, context).catch((error: Error) => {
 			if (error.message === 'tax_invoice_line_taken')
-				throw new ConflictException(accountsRefusal('invoice_problem:line_already_invoiced'));
+				throw new ConflictException(accountsRefusal('invoice_problem:just_invoiced'));
 			throw error;
 		});
 		// OS-09: an order on account is charged from this invoice; its hold is let go of by as much, and wholly once

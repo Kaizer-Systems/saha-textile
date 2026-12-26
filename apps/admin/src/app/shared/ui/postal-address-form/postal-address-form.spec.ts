@@ -10,8 +10,19 @@ import { GeoGateway } from '@core/geo/geo.gateway';
 import { PostalAddressForm } from './postal-address-form';
 
 const subdivisions = signal([{ code: 'WB', name: 'West Bengal', gstStateCode: '19' }]);
+/** The server's one list (Settings, Countries we don't offer). */
+const LISTS = {
+	version: 'v1',
+	countries: [
+		{ code: 'IN', name: 'India', callingCode: '91' },
+		{ code: 'GB', name: 'United Kingdom', callingCode: '44' },
+	],
+	notOffered: [],
+};
+const lists = signal<unknown>(LISTS);
 vi.mock('@core/geo/geo.gateway', async (original) => ({
 	...(await original<typeof import('@core/geo/geo.gateway')>()),
+	injectCountryList: () => lists,
 	injectGeoCountryQuery: (code: () => string | null) => ({
 		data: () =>
 			code() === 'GB'
@@ -26,12 +37,6 @@ vi.mock('@core/geo/geo.gateway', async (original) => ({
 
 function render() {
 	const geo = {
-		countries: vi.fn(() =>
-			of([
-				{ code: 'IN', name: 'India', callingCode: '91' },
-				{ code: 'GB', name: 'United Kingdom', callingCode: '44' },
-			]),
-		),
 		pin: vi.fn(() =>
 			of({
 				pin: '700026',

@@ -3,7 +3,7 @@ title: Set up a new shop
 description: Take a fresh system to its first sale in order - the company and its books, GST registrations, shop details, locations, bank accounts, payment methods, document numbering, opening balances, opening stock and the people - and finish the software's own setup list.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: set up new shop first steps company kind of business proprietorship partnership LLP private limited save and set up the books GST registration GSTIN returns monthly quarterly shop details location warehouse store office short code bank account opening balance cash box payment method pays into needs a bank document numbering opening number every series starts at 1 bring your books in opening trial balance opening stock template features setup to finish worklist going live
 source_of_truth:
     - apps/admin/src/app/features/setting/company
@@ -68,7 +68,7 @@ Have these papers at hand: the GST registration certificate, the PAN and TAN, ea
 
 1. Open **Settings › Company**.
 2. Under **What kind of business is it?**, choose one: **Proprietorship**, **Partnership firm**, **LLP**, **Private limited · one person (OPC)** or **Private limited · two or more directors**. The card **What opens for** that kind shows the chart of accounts, the reports and the tax rules the choice brings.
-3. Under **The business**, type the **Legal name** and **Trade name**, the tax numbers the form asks for, and the month the **Financial year starts**. The home currency is the Indian rupee.
+3. Under **The business**, type the **Legal name** and **Trade name**, the tax numbers the form asks for, and the month the **Financial year starts**. Pick **Books start on**, the first day these books cover; the opening balances of step 8 sit on the day before. The home currency is the Indian rupee.
 4. Fill in the owners. The form follows the kind: the **Proprietor's name** and **Opening capital**; the partners with their capital, **Profit share %**, **Interest on capital %** and **Remuneration**; or the directors, shareholders and share capital.
 5. Press **Save and set up the books**.
 
@@ -76,7 +76,7 @@ The software installs the chart of accounts for that kind of business and record
 
 Choose the kind with care. Once the books are set up the choice is greyed, and changing it goes through **Convert to another kind**.
 
-**Books start on** is the first day these books cover. The opening balances of step 8 set it.
+The company cannot be set up without **Books start on**, and step 8 must name the same day. Only the Administrator can move a day already set to an earlier one, and no one can move it later than the first entry in the books.
 
 ## Step 2: GST registrations
 
@@ -163,14 +163,14 @@ The opening balances carry the earlier books into these.
 
 1. From the earlier books, export the closing trial balance as a CSV with the columns Ledger, Group, Debit and Credit.
 2. Open **Accounts › Import**. The page is **Bring your books in**, in four steps.
-3. Set **Books start on** (the first day of these books), choose the location the **Balances sit at**, choose the **File**, and press **Next**.
+3. Set **Books start on** to the day picked in step 1, choose the location the **Balances sit at**, choose the **File**, and press **Next**.
 4. Match the ledgers. Each row shows **Their ledger** and **Their group** beside **Ours**. Where the software has not matched one, choose **An existing ledger** or **A new ledger in** a group. **Only those to check** narrows the list. Press **Next**.
 5. Read the checks: **Opening trial balance balances**, with its debit and credit totals, and **Every ledger with a balance has a place**.
 6. Press **Bring in**. The software makes any new ledgers, then posts one opening journal dated the day before the books start.
 
-The import can be undone, by a person who holds **Close and lock months**, until the first entry after it is posted.
+The Administrator can undo the import until the first entry after it is posted.
 
-Stock, open bills and fixed assets are not read from the file. Stock comes in through step 9. An asset bought before the books start is added on **Accounts › Fixed assets** with its original cost and the depreciation already charged. Party balances come in on the control ledgers, with each party named.
+Stock, open bills and fixed assets are not read from the file. Stock comes in through step 9. An asset bought before the books start is added on **Accounts › Fixed assets** with its original cost, the depreciation already charged (0 when none was) and the ledger that holds its cost. Party balances come in on the control ledgers, with each party named.
 
 ## Step 9: opening stock
 
@@ -198,6 +198,7 @@ The software keeps its own list of what is still missing.
 
     | The row says                                              | Fix it on                            |
     | --------------------------------------------------------- | ------------------------------------ |
+    | The day the books start is not set, or not confirmed      | **Settings › Company**               |
     | A location has no bank account linked                     | **Settings › Locations**             |
     | A store has no GST registration picked, so it cannot bill | **Settings › Locations**             |
     | A payment method has no bank account to pay into          | **Settings › Payment methods**       |
@@ -205,8 +206,9 @@ The software keeps its own list of what is still missing.
     | SMS and email are not set up                              | The operator sets them on the server |
     | A State has employees and no payroll rules                | **Settings › Payroll rules**         |
     | The opening document numbers are not confirmed            | **Settings › Document numbering**    |
+    | Tax invoices are switched off                             | **Settings › Features**              |
 
-2. Open **Settings › Features** and switch on the parts of the software the business uses. A part that is off hides its screens and menus and posts nothing. A switch that depends on another says so under its name.
+2. Open **Settings › Features** and switch on the parts of the software the business uses. A part that is off hides its screens and menus and posts nothing. A switch that depends on another says so under its name. **Tax invoices** is on in a new database; leave it on: while it is off, no order can be invoiced or packed and the counter cannot sell.
 3. Put the first products live, set the delivery rules under **Shipping**, and arrange the home page ([Change the home page with Page Builder](./change-the-home-page-with-page-builder.md)).
 4. Make one sale at the counter and one order on the shop, and follow each to its invoice.
 
@@ -214,21 +216,23 @@ The shop is ready when the **Setup to finish** tab is empty and both test sales 
 
 ## What can go wrong
 
-| The screen says                                                                                                      | What it means                                                              | What to do                                                              |
-| -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| "Add the proprietor." / "Add the nominee." / "Add the CIN." / "Add the LLPIN."                                       | The kind of business needs a field that is empty.                          | Fill it in and save again.                                              |
-| "Profit shares add up to …%; they must make 100%."                                                                   | The partners' shares are incomplete.                                       | Correct the shares.                                                     |
-| "Paid-up capital can't be more than authorised capital."                                                             | The share capital figures contradict each other.                           | Correct them.                                                           |
-| "The books are set up for this kind; changing it goes through Convert."                                              | The kind of business is fixed once the books exist.                        | Use **Convert to another kind**.                                        |
-| "Quarterly returns are only for turnover up to ₹5 crore." / "Composition is over its turnover limit for this state." | The turnover typed does not allow the terms chosen.                        | Choose terms the turnover allows.                                       |
-| "Set up a location first: the opening balance posts at one."                                                         | A bank account's opening balance has no location to post at.               | Do step 4 first.                                                        |
-| "An account with this IFSC and number is already in the books."                                                      | The bank account exists.                                                   | Open the existing account.                                              |
-| "Until a bank is chosen here or on a row inside it, it can't take payments."                                         | A payment method has no bank.                                              | Choose one under **Pays into (required)**.                              |
-| A row reads "In use: format locked"                                                                                  | The series has issued a number, so its format is fixed.                    | Keep the format.                                                        |
-| "Only the Administrator role can change number formats and opening numbers."                                         | As it says.                                                                | Ask the Administrator.                                                  |
-| A row in opening stock reads **Unknown SKU**                                                                         | No product has that SKU.                                                   | Add the product, or correct the SKU in the sheet.                       |
-| A row in opening stock reads **Already has stock**                                                                   | The SKU already has stock or stock movements. Opening stock is given once. | Leave it out. Correct its quantity with a stock count or an adjustment. |
-| "You can see the switches; changing them needs the Edit company permission."                                         | **Settings › Features** is read only for you.                              | Ask the Administrator.                                                  |
+| The screen says                                                                                                            | What it means                                                              | What to do                                                                  |
+| -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| "Add the proprietor." / "Add the nominee." / "Add the CIN." / "Add the LLPIN."                                             | The kind of business needs a field that is empty.                          | Fill it in and save again.                                                  |
+| "Pick the day your books start."                                                                                           | **Books start on** is empty.                                               | Pick the day in **Settings › Company**.                                     |
+| "Settings › Company says your books start on …, not …. Bring the balances in for that day, or change the day there first." | The import names another start day than the company.                       | Type the day the company has, or correct the day in **Settings › Company**. |
+| "Profit shares add up to …%; they must make 100%."                                                                         | The partners' shares are incomplete.                                       | Correct the shares.                                                         |
+| "Paid-up capital can't be more than authorised capital."                                                                   | The share capital figures contradict each other.                           | Correct them.                                                               |
+| "The books are set up for this kind; changing it goes through Convert."                                                    | The kind of business is fixed once the books exist.                        | Use **Convert to another kind**.                                            |
+| "Quarterly returns are only for turnover up to ₹5 crore." / "Composition is over its turnover limit for this state."       | The turnover typed does not allow the terms chosen.                        | Choose terms the turnover allows.                                           |
+| "Set up a location first: the opening balance posts at one."                                                               | A bank account's opening balance has no location to post at.               | Do step 4 first.                                                            |
+| "An account with this IFSC and number is already in the books."                                                            | The bank account exists.                                                   | Open the existing account.                                                  |
+| "Until a bank is chosen here or on a row inside it, it can't take payments."                                               | A payment method has no bank.                                              | Choose one under **Pays into (required)**.                                  |
+| A row reads "In use: format locked"                                                                                        | The series has issued a number, so its format is fixed.                    | Keep the format.                                                            |
+| "Only the Administrator role can change number formats and opening numbers."                                               | As it says.                                                                | Ask the Administrator.                                                      |
+| A row in opening stock reads **Unknown SKU**                                                                               | No product has that SKU.                                                   | Add the product, or correct the SKU in the sheet.                           |
+| A row in opening stock reads **Already has stock**                                                                         | The SKU already has stock or stock movements. Opening stock is given once. | Leave it out. Correct its quantity with a stock count or an adjustment.     |
+| "You can see the switches; changing them needs the Edit company permission."                                               | **Settings › Features** is read only for you.                              | Ask the Administrator.                                                      |
 
 ## Behind this guide
 

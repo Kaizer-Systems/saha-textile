@@ -19,19 +19,19 @@
 	</li>
 	}
 </ul>
-@if (problem(); as key) {
+@if (problem(); as why) {
 <div
 	class="alert alert-warning"
 	role="alert"
 >
-	{{ key | transloco }}
+	{{ why.key | transloco: why.params }}
 </div>
 } @if (loading()) {
 <div class="table-loader position-static">
 	<span>{{ 'please_wait' | transloco }}...</span>
 </div>
-} @else if (failure(); as key) {
-<div class="alert alert-warning">{{ key | transloco }}</div>
+} @else if (failure(); as why) {
+<div class="alert alert-warning">{{ why.key | transloco: why.params }}</div>
 } @else if (settings(); as s) { @switch (tab()) { @case ('filters') {
 <p class="help-text">{{ 'inbox_filters_help' | transloco }}</p>
 @if (filterEdit(); as form) {
@@ -254,12 +254,13 @@
 			>
 				{{ 'inbox_vacation_first_day' | transloco }}
 			</label>
-			<input
-				type="date"
-				class="form-control"
-				id="inbox_vacation_first"
+			<app-date-box
+				boxId="inbox_vacation_first"
+				field="vacation.startTime"
 				[value]="istDay(v.startTime)"
-				(change)="setDay('startTime', $any($event.target).value)"
+				[saved]="keptDay(v, 'startTime')"
+				[end]="lastDay(v.endTime)"
+				(valueChange)="setDay('startTime', $event)"
 			/>
 		</div>
 		<div class="col-sm-6">
@@ -269,12 +270,13 @@
 			>
 				{{ 'inbox_vacation_last_day' | transloco }}
 			</label>
-			<input
-				type="date"
-				class="form-control"
-				id="inbox_vacation_last"
-				[value]="istDay(v.endTime)"
-				(change)="setDay('endTime', $any($event.target).value)"
+			<app-date-box
+				boxId="inbox_vacation_last"
+				field="vacation.endTime"
+				[value]="lastDay(v.endTime)"
+				[saved]="keptDay(v, 'endTime')"
+				[start]="istDay(v.startTime)"
+				(valueChange)="setDay('endTime', $event)"
 			/>
 		</div>
 	</div>

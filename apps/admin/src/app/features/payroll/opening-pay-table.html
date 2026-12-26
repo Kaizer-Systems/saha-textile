@@ -1,0 +1,106 @@
+@let s = setup(); @if (months().length) {
+<h6 class="mt-4 mb-2">{{ 'payroll_opening_pay_title' | transloco: { year: s?.year ?? '' } }}</h6>
+<p class="help-text mb-2">{{ 'payroll_opening_pay_help' | transloco: { date: day(s?.booksStartOn ?? '') } }}</p>
+<div class="table-responsive datatable-wrapper border-table">
+	<table
+		class="all-package theme-table no-footer table-sticky-first table"
+		id="emp_opening_pay"
+	>
+		<thead>
+			<tr>
+				<th class="holds-text"></th>
+				@for (m of months(); track m) {
+				<th class="holds-entry text-nowrap">{{ name(m) }}</th>
+				}
+			</tr>
+		</thead>
+		<tbody>
+			@for (h of heads; track h) {
+			<tr>
+				<td class="text-start text-nowrap">{{ 'payroll_head_' + h | transloco }}</td>
+				@for (m of months(); track m) {
+				<td>
+					<input
+						numbersOnly="2"
+						class="form-control"
+						type="number"
+						min="0"
+						[id]="'emp_op_' + h + '_' + m"
+						[attr.aria-label]="('payroll_head_' + h | transloco) + ' · ' + name(m)"
+						[ngModel]="head(m, h)"
+						(ngModelChange)="setHead(m, h, $event)"
+					/>
+				</td>
+				}
+			</tr>
+			}
+			<tr class="fw-semibold">
+				<td class="text-start text-nowrap">{{ 'payroll_col_gross' | transloco }}</td>
+				@for (m of months(); track m) {
+				<td [id]="'emp_op_gross_' + m">
+					{{ gross(m) }} @if (over(m)) {
+					<small class="d-block text-danger fw-normal">{{ 'payroll_opening_pay_over' | transloco }}</small>
+					}
+				</td>
+				}
+			</tr>
+			@for (k of figures; track k) {
+			<tr>
+				<td class="text-start text-nowrap">{{ 'payroll_opening_pay_' + k | transloco }}</td>
+				@for (m of months(); track m) {
+				<td>
+					<input
+						numbersOnly="2"
+						class="form-control"
+						type="number"
+						min="0"
+						[id]="'emp_op_' + k + '_' + m"
+						[attr.aria-label]="('payroll_opening_pay_' + k | transloco) + ' · ' + name(m)"
+						[ngModel]="figure(m, k)"
+						(ngModelChange)="setFigure(m, k, $event)"
+					/>
+				</td>
+				}
+			</tr>
+			}
+		</tbody>
+	</table>
+</div>
+@if (copyFrom(); as first) {
+<button
+	type="button"
+	class="btn btn-sm btn-outline mt-2"
+	id="emp_op_copy"
+	(click)="copyFirst()"
+>
+	{{ 'payroll_opening_pay_copy' | transloco: { month: name(first.month) } }}
+</button>
+} @if (filled()) {
+<label
+	class="form-label-title mt-3"
+	for="emp_op_note"
+>
+	{{ 'payroll_opening_pay_note' | transloco }}
+</label>
+<input
+	class="form-control"
+	id="emp_op_note"
+	maxlength="300"
+	[ngModel]="note()"
+	(ngModelChange)="setNote($event)"
+/>
+} @if (s) {
+<small
+	class="text-muted d-block mt-2"
+	id="emp_op_total"
+>
+	{{ 'payroll_opening_pay_total' | transloco: { people: s.broughtIn.people, gross: money(s.broughtIn.grossPaise), tds:
+	money(s.broughtIn.tdsPaise) } }} @if (s.books; as b) { {{ 'payroll_opening_pay_books' | transloco: { salaries:
+	money(b.salariesPaise), payable: money(b.tdsPayablePaise) } }} }
+</small>
+} } @else if (s && !s.booksStartOn) {
+<small class="text-muted d-block mt-2">
+	{{ 'payroll_opening_pay_no_start' | transloco }}
+	<a routerLink="/setting/company">{{ 'co_title' | transloco }}</a>
+</small>
+}

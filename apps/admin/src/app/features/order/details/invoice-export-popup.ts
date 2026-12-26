@@ -3,7 +3,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 
-import { dateWords } from '@core/i18n/date-language';
+import { shortDate } from '@core/purchasing/purchasing-format';
 
 import type { TaxInvoice } from '@saha-textile/contracts';
 
@@ -27,13 +27,7 @@ export class InvoiceExportPopup {
 	readonly lutText = computed(() => {
 		const lut = this.details()?.lut;
 		if (!lut) return '—';
-		const till = dateWords(
-			new Date(`${lut.validTill}T00:00:00`).toLocaleDateString('en-GB', {
-				day: 'numeric',
-				month: 'short',
-				year: 'numeric',
-			}),
-		);
+		const till = shortDate(lut.validTill);
 		return this.transloco.translate('inv_export_lut_value', { arn: lut.arn, till });
 	});
 	/** "84.2300" rupees per unit, to four places; null for an invoice in rupees. */

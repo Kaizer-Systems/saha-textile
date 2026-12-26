@@ -1,4 +1,5 @@
 import type { BankLine } from '@saha-textile/contracts';
+import { EVERY_PLACE } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ReconcileService } from '../src/banks/reconcile.service';
@@ -164,7 +165,7 @@ describe('a counter UPI payment waiting in UPI and card clearing (B13)', () => {
 		expect(view.counts).toEqual({ suggested: 1, unmatched: 0, accepted: 0 });
 		expect(view.items[0]?.match).toMatchObject({ why: 'upi_ref', entry: 'upi_settlement', sure: false });
 		// The clearing is read a week either side; only the payment of an amount a line has is looked up.
-		expect(books.statementLines).toHaveBeenCalledWith('led_upi', '2026-10-25', '2026-12-07', []);
+		expect(books.statementLines).toHaveBeenCalledWith('led_upi', '2026-10-25', '2026-12-07', EVERY_PLACE);
 		expect(payments.findById.mock.calls).toEqual([['opay_1']]);
 	});
 
@@ -182,6 +183,7 @@ describe('a counter UPI payment waiting in UPI and card clearing (B13)', () => {
 				narration: 'UPI SETTLEMENT 402112345678 (bank statement)',
 				source: { type: 'bankLine', id: 'l_upi', number: null },
 				idempotencyKey: 'bankLine:l_upi',
+				mayPostWhenClosed: false,
 				lines: [
 					{
 						ledger: { role: 'upi_card_clearing' },

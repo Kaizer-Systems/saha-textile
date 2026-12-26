@@ -42,12 +42,29 @@ const CHART: ChartOfAccounts = {
 function build(
 	profile: unknown,
 	scope = { all: true, ids: [] as string[] },
-	options: { locks?: unknown[]; filings?: unknown[]; companies?: unknown } = {},
+	options: {
+		locks?: unknown[];
+		filings?: unknown[];
+		companies?: unknown;
+		vouchers?: Record<string, unknown>[];
+		closes?: unknown[];
+	} = {},
 ) {
 	const inserted: unknown[] = [];
+	const store = new Map((options.vouchers ?? []).map((voucher) => [String(voucher['id']), voucher]));
 	const books = {
-		findVoucherByKey: async () => null,
-		insertVoucher: vi.fn(async (voucher: unknown) => void inserted.push(voucher)),
+		findVoucherByKey: async (key: string) =>
+			[...store.values()].find((voucher) => voucher['idempotencyKey'] === key) ?? null,
+		getVoucher: async (id: string) => store.get(id) ?? null,
+		versionsOf: async () => [],
+		markReversed: vi.fn(
+			async (id: string, reversedById: string) => void store.set(id, { ...store.get(id), reversedById }),
+		),
+		listVouchers: vi.fn(async (_query: unknown) => ({ items: [...store.values()], total: store.size })),
+		insertVoucher: vi.fn(async (voucher: Record<string, unknown>) => {
+			inserted.push(voucher);
+			store.set(String(voucher['id']), voucher);
+		}),
 		balancesAt: vi.fn(async () => ({ led_capital: -100_000, led_pl: 5_000, led_cash: 95_000 })),
 	};
 	const unused = {} as never;
@@ -76,6 +93,12 @@ function build(
 		undefined,
 		undefined,
 		options.companies as never,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		{ list: async () => options.closes ?? [] } as never,
 	);
 	vi.spyOn(service, 'chart').mockResolvedValue(CHART);
 	return { service, books, inserted, numbers };
@@ -110,6 +133,140 @@ describe('posting and the books’ start (V-14, DT-03)', () => {
 		await build({ booksStartOn: null }).service.post(request('2021-10-31'), {} as never);
 		await build(null).service.post(request('2021-10-31'), {} as never);
 		expect(inserted).toHaveLength(2);
+	});
+});
+
+describe('whether a day is from before the books', () => {
+	it.each([
+		['2025-03-31', '2025-04-01', true],
+		['2025-04-01', '2025-04-01', false],
+		// No start set: every day is inside the books.
+		['2021-10-31', null, false],
+	])('%s, the books starting on %s: %s', async (day, booksStartOn, before) => {
+		expect(await build({ booksStartOn }).service.beforeBooks(day)).toBe(before);
+	});
+
+	it('before Settings › Company is saved: no', async () => {
+		expect(await build(null).service.beforeBooks('2021-10-31')).toBe(false);
+	});
+});
+
+describe('an entry older than the books reversed on its own page (V-14)', () => {
+	const START = { booksStartOn: '2025-04-01', financialYearStartMonth: 4 };
+	const older = (over: Record<string, unknown> = {}) => ({
+		id: 'jv_old',
+		number: 'JV/21-22/000007',
+		kind: 'journal',
+		date: '2021-10-31',
+		narration: 'Depreciation for 2021-10',
+		source: { type: 'depreciation', id: '2021-10', number: null },
+		idempotencyKey: 'depreciation:2021-10',
+		reversedById: null,
+		reversalOfId: null,
+		replaced: false,
+		attachments: [],
+		lines: [
+			{ ledgerId: 'led_rent', locationId: 'loc_bar', debitPaise: 95_000, creditPaise: 0, narration: '' },
+			{ ledgerId: 'led_fees', locationId: 'loc_bar', debitPaise: 0, creditPaise: 95_000, narration: '' },
+		],
+		...over,
+	});
+	const administrator = { userId: 'adm_owner', administrator: true, permissions: ['accounts.post'] } as never;
+	const write = (date: string, over: Record<string, unknown> = {}) => ({
+		date,
+		reason: 'Held in the opening balances already',
+		idempotencyKey: 'rev-key-0001',
+		...over,
+	});
+	const refusal = (message: string, params?: Record<string, string>) => ({
+		response: { message, ...(params ? { issues: [expect.objectContaining({ params })] } : {}) },
+	});
+
+	it('goes onto the books’ eve, by the Administrator alone, and the same key gives the first reversal back', async () => {
+		const { service, inserted } = build(START, undefined, { vouchers: [older()] });
+		expect((await service.voucher('jv_old')).booksEve).toBe('2025-03-31');
+		await expect(
+			service.reverseEntry('jv_old', write('2025-03-31'), { userId: 'adm_acc', administrator: false } as never),
+		).rejects.toMatchObject(refusal('reverse_super_admin_only'));
+		const reversal = await service.reverseEntry('jv_old', write('2025-03-31'), administrator);
+		expect(reversal).toMatchObject({ date: '2025-03-31', reversalOfId: 'jv_old', totalPaise: 95_000 });
+		expect(await service.reverseEntry('jv_old', write('2025-03-31'), administrator)).toEqual(reversal);
+		expect(inserted).toHaveLength(1);
+		expect((await service.voucher('jv_old')).booksEve).toBeNull();
+		await expect(
+			service.reverseEntry('jv_old', write('2025-03-31', { idempotencyKey: 'rev-key-0002' }), administrator),
+		).rejects.toMatchObject(refusal('voucher_problem:already_reversed'));
+	});
+
+	it('lets nothing dated inside the books past its document, and no other day before the books', async () => {
+		const inside = older({ id: 'jv_in', date: '2025-04-30', idempotencyKey: 'depreciation:2025-04' });
+		const { service } = build(START, undefined, { vouchers: [older(), inside] });
+		expect((await service.voucher('jv_in')).booksEve).toBeNull();
+		await expect(service.reverseEntry('jv_in', write('2025-04-30'), administrator)).rejects.toMatchObject(
+			refusal('voucher_posted_by_document', { document: 'depreciation' }),
+		);
+		await expect(service.reverseEntry('jv_old', write('2025-03-30'), administrator)).rejects.toMatchObject(
+			refusal('voucher_problem:before_books_start'),
+		);
+		// Without a books start no day is before it.
+		await expect(
+			build(null, undefined, { vouchers: [older()] }).service.reverseEntry(
+				'jv_old',
+				write('2025-03-31'),
+				administrator,
+			),
+		).rejects.toMatchObject(refusal('voucher_posted_by_document'));
+	});
+
+	it('refuses a document that would be left saying posted, whatever its date', async () => {
+		for (const [type, idempotencyKey] of [
+			['purchaseEntry', 'purchaseEntry:pe_1'],
+			['fixedAsset', 'fixedAssetDisposal:fa_1:1'],
+		]) {
+			const { service } = build(START, undefined, {
+				vouchers: [older({ source: { type, id: 'doc_1', number: null }, idempotencyKey })],
+			});
+			expect((await service.voucher('jv_old')).booksEve).toBeNull();
+			await expect(service.reverseEntry('jv_old', write('2025-03-31'), administrator)).rejects.toMatchObject(
+				refusal('voucher_posted_by_document', { document: String(type) }),
+			);
+		}
+	});
+
+	it('names the first day that takes it once the first year is closed, or its month or the eve is shut', async () => {
+		const lock = (month: string) => ({ month, part: 'journal', state: 'locked', by: null });
+		const cases: [{ locks?: unknown[]; closes?: unknown[] }, string][] = [
+			[{ locks: [lock('2025-03')] }, '2025-04-01'],
+			[{ locks: [lock('2025-04'), lock('2025-05')] }, '2025-06-01'],
+			[{ closes: [{ year: '2025-26', closedAt: at }] }, '2026-04-01'],
+		];
+		for (const [options, bookOn] of cases) {
+			const { service, inserted } = build(START, undefined, { vouchers: [older()], ...options });
+			await expect(service.reverseEntry('jv_old', write('2025-03-31'), administrator)).rejects.toMatchObject(
+				refusal('books_eve_shut', { eve: '2025-03-31', bookOn }),
+			);
+			// That day takes it, as an entry of its own year.
+			await service.reverseEntry('jv_old', write(bookOn), administrator);
+			expect(inserted).toEqual([expect.objectContaining({ date: bookOn, reversalOfId: 'jv_old' })]);
+		}
+	});
+
+	it('lists what still stands before the books, and nothing while no start is set', async () => {
+		const { service, books } = build(START, undefined, { vouchers: [older()] });
+		expect(await service.vouchersBeforeBooks({ page: 1, pageSize: 25 })).toMatchObject({
+			total: 1,
+			page: 1,
+			pageSize: 25,
+			booksStartOn: '2025-04-01',
+		});
+		expect(books.listVouchers.mock.calls[0]?.[0]).toMatchObject({ to: '2025-03-31', standingBefore: '2025-03-31' });
+		expect(await build(null).service.vouchersBeforeBooks({ page: 1, pageSize: 25 })).toEqual({
+			items: [],
+			total: 0,
+			page: 1,
+			pageSize: 25,
+			booksStartOn: null,
+		});
 	});
 });
 

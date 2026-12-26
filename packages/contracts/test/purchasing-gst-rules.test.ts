@@ -53,6 +53,16 @@ describe('suppliers', () => {
 		expect(problems(SupplierWrite, { ...supplier, stateCode: '27' })).toEqual(['state_differs_from_gstin']);
 	});
 
+	it('keeps who a small supplier is, with the days agreed in writing; none and not asked are told apart', () => {
+		const msme = { udyam: 'UDYAM-WB-10-1234567', size: 'micro', activity: 'manufacturer' };
+		expect(SupplierWrite.parse({ ...supplier, msme }).msme).toEqual({ ...msme, agreedDays: null });
+		expect(SupplierWrite.parse({ ...supplier, msme: null }).msme).toBeNull();
+		expect(SupplierWrite.parse(supplier).msme).toBeUndefined();
+		for (const wrong of [{ udyam: 'WB-10-1234567' }, { size: 'large' }, { activity: 'shop' }, { agreedDays: 0 }]) {
+			expect(SupplierWrite.safeParse({ ...supplier, msme: { ...msme, ...wrong } }).success).toBe(false);
+		}
+	});
+
 	it('a payment to a supplier is more than nothing', () => {
 		const payment = { amountINR: 5000, paidOn: '2026-11-23', mode: 'upi' };
 		expect(problems(SupplierPaymentWrite, payment)).toEqual([]);

@@ -4,7 +4,7 @@ wide: true
 description: Guest and customer carts, the merge at sign-in, the return to the page a guard stopped, the Notify me request kept across sign-in, cart lifetimes, and the cart page without a connection.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/storefront/src/app/core/state/cart
     - apps/api/src/cart
@@ -22,6 +22,8 @@ source_of_truth:
 A cart belongs to a guest or to a signed-in customer. This page covers how each is held and priced, how a guest cart joins an account at sign-in, how a visitor who must sign in returns to the page they were on, the one action that is kept and finished after sign-in (Notify me), and what the cart page does without a connection.
 
 The server cart is authoritative. The API holds it with guest or user ownership and prices every line from the live catalogue on each read. The storefront writes it through `/cart/current`. Classic NgRx keeps a browser copy (`ngrx_cart` in `localStorage`: the lines and the total) for drawing the page before the API answers.
+
+Every answer from `/cart/current` is the whole priced cart, and it replaces the browser copy. So the storefront sends its calls one at a time, in the order they were asked, reads as much as changes (`cart.effects.ts`, `serverCart$`): a call waits until the one before it has answered. A read that began before a change can therefore never land after that change's answer and put the older cart back, and a second tap on a line's stepper counts on from the first tap's answer.
 
 ## Routes
 
@@ -74,13 +76,15 @@ A set (bundle) is a line whose chosen pieces, free items and extras show beneath
 
 A gift card is a line of its own every time, one card a line, because each card goes to its own person. The API checks and prices it by the gift card rules (the sale is on, the design is live, the amount is in whole hundreds within the range), refuses an incomplete choice with `gift_card_line_invalid` and a quantity other than one with `gift_card_one_per_line`, and shows the line as `unavailable` once its design or the sale stops. A gift card line is changed by removing it and choosing again on the gift card page. See [Gift cards](/business-flows/gift-cards).
 
+A priced line names the running sale event that set its price (`sale`), and a set's piece the sale that lowered its share; the order line keeps that name when the order is placed. No sale, no name.
+
 A line of a made-to-order product reads `madeToOrder` in the priced cart, from the product's own switch each time the cart is priced; checkout marks the order line with it.
 
 ## Proceed to checkout
 
 Checkout is for signed-in shoppers. A guest who opens it meets the auth guard, which keeps the address they were on (`redirectUrl`) and sends them to sign in; after sign-in or sign-up the shopper returns to that address.
 
-At sign-in, sign-up and the social and OTP flows, the API adopts the guest cart (`mergeGuestCartForUser`) and clears the `st_guest` cookie:
+At sign-in, sign-up, the social and OTP flows and each session refresh, the API adopts the guest cart (`mergeGuestCartForUser`) and clears the `st_guest` cookie. The guest cart is claimed and its lines added in one step in the store, so two tabs or two API copies doing it at once add its lines once:
 
 - Without a user cart, the guest cart becomes the user's.
 - With a user cart, lines merge and the guest cart is deleted. Lines are the same when product, variant, add-ons, set picks and free items match; their quantities are summed. A gift card line never merges with another.
@@ -88,7 +92,11 @@ At sign-in, sign-up and the social and OTP flows, the API adopts the guest cart 
 - A guest cart that is missing, already adopted or bound to another user is ignored without saying which.
 - A failed merge is logged and never fails the sign-in.
 
+The cart routes are public, so a guest can shop, and they carry `@BindsToPerson()`: a request whose access cookie has lapsed while the browser still holds a refresh cookie is answered `session_expired`, the browser refreshes the session and sends it again, and the line goes to the account's cart. A browser whose session has really ended is a guest again, and the shop asks once more as that guest. See [Security, sessions, and authorization](/backend/security-and-identity#refresh-rotation).
+
 The same cart is read again at checkout, where the API prices and validates every line again. See [Checkout](/business-flows/checkout).
+
+Pieces the shopper's own unpaid orders keep count as in stock in their bag, whether or not they change it, so going back from the payment page doesn't mark their own piece as sold ([The pieces the shopper already holds](./checkout.md#the-pieces-the-shopper-already-holds)). A guest's bag has no such order and reads the stock as it is.
 
 ## Account-bound actions
 

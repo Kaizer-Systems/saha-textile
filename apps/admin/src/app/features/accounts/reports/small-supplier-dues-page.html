@@ -1,0 +1,82 @@
+<!-- Accounts › Reports › Unpaid to small suppliers: each bill unpaid at the year's end, with its last legal day. -->
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'reports_title'"
+>
+	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
+		<div>
+			<h5 class="mb-1">{{ 'report_small_supplier_dues' | transloco }}</h5>
+			<small class="text-muted">{{ 'ssd_sub' | transloco }}</small>
+		</div>
+		<div class="d-flex align-items-center flex-wrap gap-2">
+			<select2
+				class="custom-select"
+				id="ssd_year"
+				[data]="yearOptions"
+				[value]="year()"
+				[attr.aria-label]="'c35_year' | transloco"
+				(update)="pickYear($event)"
+			/>
+			<a
+				class="btn btn-outline"
+				routerLink="/accounts/reports"
+			>
+				{{ 'accounts_reports' | transloco }}
+			</a>
+		</div>
+	</div>
+	@if (report.error()) {
+	<div class="alert alert-warning py-2">{{ 'statement_problem' | transloco }}</div>
+	} @if (report.data(); as r) { @if (r.rows.length) {
+	<div
+		class="alert alert-warning py-2"
+		id="ssd_totals"
+	>
+		{{ 'ssd_totals' | transloco: { late: inr(r.totals.lateINR), within: inr(r.totals.withinINR), day: day(r.asAt) }
+		}} @if (r.incomeTax; as rule) {
+		<small
+			class="d-block"
+			id="ssd_income_tax"
+		>
+			{{ 'ssd_income_tax' | transloco: { section: rule.code } }}
+		</small>
+		}
+	</div>
+	<app-table
+		[tableConfig]="table()"
+		[topbar]="false"
+		[pagination]="false"
+		[loading]="false"
+		(rowClicked)="open($event)"
+	/>
+	} @else {
+	<div
+		class="alert alert-success py-2"
+		id="ssd_none"
+	>
+		{{ 'ssd_none' | transloco: { day: day(r.asAt) } }}
+	</div>
+	} @if (r.notAsked.length) {
+	<div
+		class="alert alert-info mt-3 py-2"
+		id="ssd_not_asked"
+	>
+		{{ 'ssd_not_asked' | transloco }}
+		<ul class="mt-1 mb-0">
+			@for (row of r.notAsked; track row.supplierId) {
+			<li>
+				<a
+					class="text-decoration-underline"
+					[routerLink]="['/suppliers', row.supplierId]"
+				>
+					{{ row.supplierName }}
+				</a>
+				· {{ inr(row.leftINR) }}
+			</li>
+			}
+		</ul>
+	</div>
+	}
+	<small class="help-text d-block mt-2">{{ 'ssd_help' | transloco }}</small>
+	}
+</app-page-wrapper>

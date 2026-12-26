@@ -83,10 +83,20 @@ function build(
 		}),
 		line: async (id: string) => store.get(id) ?? null,
 		saveLine: vi.fn(async (next: BankLine) => void store.set(next.id, next)),
-		inPeriod: async (accountId: string, from: string, to: string) =>
+		inPeriod: async (accountId: string, from: string, to: string, open = false) =>
 			[...store.values()]
 				.filter((l) => l.bankAccountId === accountId && l.date >= from && l.date <= to)
+				.filter((l) => !open || l.status !== 'accepted')
 				.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)),
+		statementTo: async (accountId: string, day: string) => {
+			const upTo = [...store.values()].filter((l) => l.bankAccountId === accountId && l.date <= day);
+			return {
+				netPaise: upTo.reduce((sum, l) => sum + l.inPaise - l.outPaise, 0),
+				clearedIds: new Set(
+					upTo.filter((l) => l.status === 'accepted').flatMap((l) => l.match?.voucherIds ?? []),
+				),
+			};
+		},
 		earliestLine: async (accountId: string) =>
 			[...store.values()]
 				.filter((l) => l.bankAccountId === accountId)
@@ -238,7 +248,9 @@ describe('a bank charge’s GST rate from the law (owner lock 12 Dec 2026)', () 
 		const view = await service.view('bank_1', { ...period, tab: 'suggested' });
 		expect(view.items.find((i) => i.id === 'l_sms')?.match).toMatchObject({ entry: 'bank_charge', gstPercent: 18 });
 		const shown = await service.rulesShown(new Date('2026-12-01T06:00:00Z'));
-		expect(shown.find((r) => r.id === 'rule_bank_charges')?.gstPercent).toBe(18);
+		// Beside the rule's own rate, never in its place: what the page saves back pins nothing.
+		expect(shown.find((r) => r.id === 'rule_bank_charges')).toMatchObject({ gstPercent: null, lawGstPercent: 18 });
+		expect(shown.find((r) => r.id === 'rule_interest')).not.toHaveProperty('lawGstPercent');
 		// The rule as stored keeps no rate of its own; one a person sets stands.
 		expect((await service.rules()).find((r) => r.id === 'rule_bank_charges')?.gstPercent).toBeNull();
 		const own = build(LINES(), BOOKS, {
@@ -246,7 +258,9 @@ describe('a bank charge’s GST rate from the law (owner lock 12 Dec 2026)', () 
 				{ ...(await service.rules()).find((r) => r.id === 'rule_bank_charges'), gstPercent: 12 } as MatchRule,
 			],
 		});
-		expect((await own.service.rulesShown()).find((r) => r.id === 'rule_bank_charges')?.gstPercent).toBe(12);
+		expect(
+			(await own.service.rulesShown(new Date('2026-12-01T06:00:00Z'))).find((r) => r.id === 'rule_bank_charges'),
+		).toMatchObject({ gstPercent: 12, lawGstPercent: 18 });
 	});
 
 	it('leaves the charge without GST when no rate can be read', async () => {
@@ -256,7 +270,10 @@ describe('a bank charge’s GST rate from the law (owner lock 12 Dec 2026)', () 
 			entry: 'bank_charge',
 			gstPercent: null,
 		});
-		expect((await service.rulesShown()).find((r) => r.id === 'rule_bank_charges')?.gstPercent).toBeNull();
+		expect((await service.rulesShown()).find((r) => r.id === 'rule_bank_charges')).toMatchObject({
+			gstPercent: null,
+			lawGstPercent: null,
+		});
 	});
 });
 

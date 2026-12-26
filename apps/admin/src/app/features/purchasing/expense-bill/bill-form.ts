@@ -1,34 +1,47 @@
-import { Component, computed, effect, inject, signal, untracked, type TemplateRef } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked, viewChildren, type TemplateRef } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
-import { expenseBillTotals } from '@saha-textile/core-domain/expense-bills';
+import {
+	expenseBillTotals,
+	reverseChargeRulesFor,
+	reverseChargeUnanswered,
+} from '@saha-textile/core-domain/expense-bills';
 import { istDay } from '@saha-textile/core-domain/purchasing';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2SearchEvent, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { AssetsGateway } from '@core/accounts/assets.gateway';
+import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
-import { EXPENSE_BILL_KEYS, ExpenseBillsGateway, expenseBillProblemKey } from '@core/purchasing/expense-bills.gateway';
-import { ShortDatePipe, apiProblem } from '@core/purchasing/purchasing-format';
-import { injectSuppliersQuery } from '@core/purchasing/purchasing.gateway';
+import { EXPENSE_BILL_KEYS, ExpenseBillsGateway, owedOn } from '@core/purchasing/expense-bills.gateway';
+import { EXPENSE_BILL, purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { ShortDatePipe } from '@core/purchasing/purchasing-format';
+import { PURCHASING_KEYS, injectSuppliersQuery } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
-import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
+import { BookOnDeclined, askBookOn, bookOnOffer, sendOrBookOn } from '@features/accounts/book-on';
+import { bankLedgers, cashLedgers } from '@features/accounts/cash-bank-ledgers';
+import { askingOverLimit } from '@features/accounts/cash-over-limit';
 import { BillParcels } from '@features/accounts/delivery-bills/bill-parcels';
+import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
-import { TdsDeduct, type TdsPicked } from '@features/accounts/tds-deduct';
+import { TdsDeduct, amountBeside, tdsWriteOf, type TdsPicked, type TdsWait } from '@features/accounts/tds-deduct';
+import { monthLabel } from '@features/payroll/payroll-format';
 import { defaultRate, rateChoices } from '@features/purchasing/purchase-entry/entry-lines';
+import { claimedCredit } from '@features/purchasing/shared/claimed-credit';
+import { PayByLawNotice } from '@features/purchasing/shared/pay-by-law';
 import { PAYMENT_MODES, parseRupees } from '@features/purchasing/shared/payment-popup';
 import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { AttachmentsBox } from '@shared/ui/attachments-box/attachments-box';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import type {
 	AttachmentLink,
@@ -55,7 +68,15 @@ export interface ExpenseFormLine {
 	blockedClause: string;
 	/** Revision 10, H5: the line is equipment, a fixed asset of a kind, put to use on a day (null: an expense). */
 	asset?: { categoryKey: string; putToUseOn: string; locationId: string } | null;
+	/**
+	 * Audit A-03, NB-09, on a line the supplier charged no GST on: the reverse-charge rule picked, `none` with the reason
+	 * why it falls under no rule, or left out while nobody has said.
+	 */
+	reverseCharge?: { pick: string; reason: string };
 }
+
+/** The pick that says a line falls under no reverse-charge rule. */
+export const NO_REVERSE_CHARGE = 'none';
 
 export const blankExpenseLine = (): ExpenseFormLine => ({
 	expenseLedgerId: '',
@@ -85,11 +106,6 @@ export function withSacRates(
 		return { ...line, gstRatePct: rate };
 	});
 	return changed ? next : lines;
-}
-
-/** What is still owed on a bill: its total less what was paid and what their credit notes took off (H4). */
-export function owedOn(bill: Pick<ExpenseBill, 'totalINR' | 'paidINR' | 'creditedINR'>): number {
-	return Math.round((bill.totalINR - bill.paidINR - (bill.creditedINR ?? 0)) * 100) / 100;
 }
 
 /**
@@ -133,6 +149,14 @@ export function expenseLineWrite(
 					},
 				}
 			: {}),
+		...(line.reverseCharge?.pick
+			? {
+					reverseCharge: {
+						ruleKey: line.reverseCharge.pick === NO_REVERSE_CHARGE ? null : line.reverseCharge.pick,
+						reason: line.reverseCharge.pick === NO_REVERSE_CHARGE ? line.reverseCharge.reason.trim() : '',
+					},
+				}
+			: {}),
 	};
 }
 
@@ -140,8 +164,11 @@ export function expenseLineWrite(
  * Purchases › Expense bills › New (brief 25 EB1, as drawn): the supplier, their bill number and date, the location
  * (and GSTIN) it is billed to, and a line per expense with its SAC, taxable value, GST rate and whether the credit is
  * claimed or blocked (s.17(5)). The tax is worked out as typed: CGST and SGST within the State, IGST from another;
- * blocked tax joins the expense. Save draft keeps it; Post numbers it (EB) and books it. A posted bill is read-only
- * here, with Cancel, which books the opposite.
+ * blocked tax joins the expense. A supplier with no GSTIN charges no GST; a line the reverse-charge list may cover
+ * (shop rent, an advocate) asks which rule it falls under, or why it falls under none, and posting then makes the
+ * self-invoice (audit A-03). A line at 0% from a supplier with a GSTIN asks the same, for the services we pay the GST on
+ * whoever supplies them (NB-09). Save draft keeps it; Post numbers it (EB) and books it. A posted bill is read-only here,
+ * with Cancel, which books the opposite.
  */
 @Component({
 	selector: 'app-expense-bill-form',
@@ -150,7 +177,9 @@ export function expenseLineWrite(
 		NumberDirective,
 		AttachmentsBox,
 		BillParcels,
+		DateBox,
 		PageWrapper,
+		PayByLawNotice,
 		TranslocoModule,
 		FormsModule,
 		RouterLink,
@@ -169,6 +198,7 @@ export class ExpenseBillFormPage {
 	private readonly modals = inject(NgbModal);
 	private readonly queries = inject(QueryClient);
 	private readonly ledgers = inject(LedgerGateway);
+	private readonly gst = inject(GstReturnsGateway);
 
 	readonly id = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('id') ?? '')), { initialValue: '' });
 	readonly today = istDay(new Date());
@@ -192,7 +222,9 @@ export class ExpenseBillFormPage {
 	}));
 	readonly supplierId = signal('');
 	readonly billNumber = signal('');
-	readonly billDate = signal(this.today);
+	readonly billDate = signal('');
+	/** The bill's day and the day each piece of equipment was first used; the pop-ups check their own. */
+	private readonly dayBoxes = viewChildren(DateBox);
 	readonly locationId = signal('');
 	readonly note = signal('');
 	readonly lines = signal<ExpenseFormLine[]>([blankExpenseLine()]);
@@ -279,7 +311,8 @@ export class ExpenseBillFormPage {
 				what: line.what,
 				sac: line.sac,
 				taxable: String(foreign ? (line.foreignAmount ?? 0) : line.taxableINR),
-				gstRatePct: line.gstRatePct,
+				// Under a rule the saved rate is the rule's; what the supplier charged is none.
+				gstRatePct: bill.status === 'draft' && line.reverseCharge?.ruleKey ? 0 : line.gstRatePct,
 				credit: line.credit,
 				blockedClause: line.blockedClause,
 				...(line.asset
@@ -288,6 +321,14 @@ export class ExpenseBillFormPage {
 								categoryKey: line.asset.categoryKey,
 								putToUseOn: line.asset.putToUseOn,
 								locationId: line.asset.locationId ?? '',
+							},
+						}
+					: {}),
+				...(line.reverseCharge
+					? {
+							reverseCharge: {
+								pick: line.reverseCharge.ruleKey ?? NO_REVERSE_CHARGE,
+								reason: line.reverseCharge.reason,
 							},
 						}
 					: {}),
@@ -314,26 +355,69 @@ export class ExpenseBillFormPage {
 	);
 	readonly interState = computed(() => {
 		if (this.abroad()) return true;
-		const gstin = this.supplier()?.gstin;
+		const supplier = this.supplier();
+		// An unregistered supplier's State counts only for the GST we pay ourselves, as the API works it out.
+		const from = supplier?.gstin?.slice(0, 2) ?? (this.underReverseCharge() ? supplier?.stateCode : null);
 		const location = this.location();
-		return !!gstin && !!location && gstin.slice(0, 2) !== location.stateCode;
+		return !!from && !!location && from !== location.stateCode;
 	});
+	/** A-03: a supplier in India with no GSTIN: it charges no GST, and some of its services put the GST on us. */
+	readonly unregistered = computed(() => !!this.supplier() && !this.abroad() && !this.supplier()?.gstin);
+	private readonly rulesQuery = injectQuery(() => ({
+		queryKey: EXPENSE_BILL_KEYS.reverseCharge(this.billDate(), this.locationId()),
+		queryFn: () => firstValueFrom(this.gateway.reverseChargeRules(this.billDate(), this.locationId())),
+		enabled: !!this.supplier() && !this.abroad() && !this.readOnly() && !!this.billDate() && !!this.locationId(),
+	}));
+	/** The list as it falls on this supplier: one registered for GST, only the services the buyer pays on from anyone. */
+	readonly reverseChargeRules = computed(() =>
+		(this.rulesQuery.data()?.rules ?? []).filter((rule) => this.unregistered() || rule.anySupplier),
+	);
+	readonly underReverseCharge = computed(
+		() =>
+			!this.abroad() &&
+			this.lines().some((line) => !!line.reverseCharge?.pick && line.reverseCharge.pick !== NO_REVERSE_CHARGE),
+	);
+	/** A line under a rule is worked at the rule's rate; an unregistered supplier's other lines carry none. */
+	private readonly atRuleRates = computed(() =>
+		this.lines().map((line) => ({
+			...line,
+			gstRatePct:
+				this.reverseChargeRules().find((rule) => rule.key === line.reverseCharge?.pick)?.ratePercent ??
+				(this.unregistered() && !this.readOnly() ? 0 : line.gstRatePct),
+		})),
+	);
 	readonly writeLines = computed(() =>
-		this.lines().map((line) =>
+		this.atRuleRates().map((line) =>
 			expenseLineWrite(line, this.composition(), this.foreign() ? (this.rateINR() ?? 0) : null),
 		),
 	);
-	readonly totals = computed(() => expenseBillTotals(this.writeLines(), this.interState(), !!this.abroad()));
+	readonly totals = computed(() =>
+		expenseBillTotals(this.writeLines(), this.interState(), !!this.abroad() || this.underReverseCharge()),
+	);
+	/** Whether a line may fall under reverse charge, so it is asked before the bill posts. */
+	asksReverseCharge(index: number): boolean {
+		const line = this.writeLines()[index];
+		return !!line && reverseChargeRulesFor(line, this.reverseChargeRules()).length > 0;
+	}
+	/** NB-09: a line at 0% from a registered supplier shows the reverse-charge pick beside its rate when a rule may cover it. */
+	showsReverseCharge(index: number): boolean {
+		const line = this.lines()[index];
+		return !!line && (!!line.reverseCharge?.pick || (line.gstRatePct === 0 && this.asksReverseCharge(index)));
+	}
+	/** The rate the supplier charged; one above 0% is their GST, so nothing on that line is ours to pay. */
+	setRate(index: number, gstRatePct: number): void {
+		this.setLine(index, { gstRatePct, ...(gstRatePct ? { reverseCharge: undefined } : {}) });
+	}
+	/** A line is still to be answered for: a draft may wait, posting may not. */
+	readonly reverseChargeOpen = computed(
+		() => !this.abroad() && !!reverseChargeUnanswered(this.writeLines(), this.reverseChargeRules()),
+	);
+	setReverseCharge(index: number, change: { pick?: string; reason?: string }): void {
+		const now = this.lines()[index]?.reverseCharge ?? { pick: '', reason: '' };
+		this.setLine(index, { reverseCharge: { ...now, ...change } });
+	}
 	/** H2: the bill as billed, in its own currency. */
 	readonly foreignTotal = computed(() => this.writeLines().reduce((sum, line) => sum + (line.foreignAmount ?? 0), 0));
-	/** Reverse charge from someone in India without a GSTIN is a self-invoice, not this bill. */
-	readonly needsSelfInvoice = computed(
-		() =>
-			!!this.supplier() &&
-			!this.abroad() &&
-			!this.supplier()?.gstin &&
-			this.writeLines().some((l) => l.gstRatePct > 0),
-	);
 	/**
 	 * Each step asks what its route asks since 23 Dec 2026: entering or changing a bill, its files and its courier
 	 * parcels, Enter expense bills (it was Edit the books); posting and cancelling, Post to the books; the supplier's
@@ -348,7 +432,9 @@ export class ExpenseBillFormPage {
 				(line.asset ? !!line.asset.categoryKey && !!line.asset.putToUseOn : !!line.expenseLedgerId) &&
 				!!line.what.trim() &&
 				parseRupees(line.taxable) !== null &&
-				line.gstRatePct !== null,
+				(line.gstRatePct !== null || this.unregistered()) &&
+				// "Not under reverse charge" says why.
+				(line.reverseCharge?.pick !== NO_REVERSE_CHARGE || line.reverseCharge.reason.trim().length >= 3),
 		),
 	);
 	readonly ready = computed(
@@ -359,10 +445,9 @@ export class ExpenseBillFormPage {
 			!!this.supplier() &&
 			!!this.billNumber().trim() &&
 			!!this.billDate() &&
-			this.billDate() <= this.today &&
+			!this.dayBoxes().some((box) => box.invalid()) &&
 			!!this.location() &&
 			this.linesReady() &&
-			!this.needsSelfInvoice() &&
 			this.rateReady(),
 	);
 	/** H2: a bill in another currency needs its rate. */
@@ -382,8 +467,12 @@ export class ExpenseBillFormPage {
 		const tax = (line.taxableINR * line.gstRatePct) / 100;
 		if (this.abroad())
 			return `${line.gstRatePct}%: IGST ${this.inr(tax)} ${this.transloco.translate('eb_under_reverse_charge')}`;
-		if (this.interState()) return `${line.gstRatePct}%: IGST ${this.inr(tax)}`;
-		return `${line.gstRatePct}%: CGST ${this.inr(tax / 2)} · SGST ${this.inr(tax / 2)}`;
+		const ours =
+			this.underReverseCharge() && this.lines()[index]?.reverseCharge?.pick
+				? ` ${this.transloco.translate('eb_under_reverse_charge')}`
+				: '';
+		if (this.interState()) return `${line.gstRatePct}%: IGST ${this.inr(tax)}${ours}`;
+		return `${line.gstRatePct}%: CGST ${this.inr(tax / 2)} · SGST ${this.inr(tax / 2)}${ours}`;
 	}
 
 	/** H6: the files kept with a saved bill, with links. */
@@ -476,13 +565,14 @@ export class ExpenseBillFormPage {
 		return this.run(async () => {
 			const amountINR = this.setOffAmount();
 			const paid = await firstValueFrom(
-				this.gateway.setOff(bill.id, { amountINR, date: this.paidOn() || this.today, version: bill.version }),
+				this.gateway.setOff(bill.id, { amountINR, date: this.paidOn(), version: bill.version }),
 			);
 			this.advanceHeld.update((held) => Math.round((held - amountINR) * 100) / 100);
 			await this.settle(paid);
 			// The bill the server answered with: the query's copy may not have caught up yet.
 			const left = owedOn(paid);
 			this.amount.set(String(left));
+			this.typed.set(null);
 			this.notifier.showSuccess(this.transloco.translate('eb_set_off_done', { amount: this.inr(amountINR) }));
 			if (left < 0.005) this.modal?.close();
 		});
@@ -528,16 +618,62 @@ export class ExpenseBillFormPage {
 		}
 	}
 
-	/** A refusal in words: the bill's own, the books', or the message as it came. */
+	/** A refusal in words: the bill's own, the purchases', or the books'. */
 	problem(error: unknown): string {
-		const message = apiProblem(error, this.transloco.translate('purchasing_action_failed'));
-		const known = expenseBillProblemKey(message);
-		return known ? this.transloco.translate(known.key, known.params) : message;
+		// A day offered and declined: why the payment's own month could not take it.
+		if (error instanceof BookOnDeclined) return this.transloco.translate(error.message);
+		return purchaseRefusal(error, this.transloco, EXPENSE_BILL);
+	}
+
+	/** A-21: the month a late bill's input tax was claimed in, in words ("January 2027"). */
+	monthWords(day: string): string {
+		return monthLabel(day.slice(0, 7), this.transloco.getActiveLang());
+	}
+
+	/** NB-01: a supplier's credit note recorded wrongly is undone here: its entry is turned round. */
+	async undoCreditNote(note: { id: string; number: string }): Promise<void> {
+		const bill = this.bill.data();
+		if (!bill) return;
+		let saved: ExpenseBill | null = null;
+		const done = await askUndo(this.modals, this.transloco, {
+			title: 'undo_eb_note_title',
+			body: 'undo_eb_note_body',
+			params: { number: note.number },
+			act: async (reason) => {
+				saved = await firstValueFrom(
+					this.gateway.undoCreditNote(bill.id, note.id, { reason, version: bill.version }),
+				);
+			},
+		});
+		if (!done || !saved) return;
+		await this.settle(saved);
+		this.notifier.showSuccess(this.transloco.translate('undo_done'));
+	}
+
+	/** R5-10: an amount set against the advance by mistake is undone here: the bill owes it again. */
+	async undoSetOff(setOff: { journalVoucherId: string; amountINR: number }): Promise<void> {
+		const bill = this.bill.data();
+		if (!bill) return;
+		let saved: ExpenseBill | null = null;
+		const done = await askUndo(this.modals, this.transloco, {
+			title: 'undo_eb_set_off_title',
+			body: 'undo_eb_set_off_body',
+			params: { amount: this.inr(setOff.amountINR) },
+			act: async (reason) => {
+				saved = await firstValueFrom(
+					this.gateway.undoSetOff(bill.id, setOff.journalVoucherId, { reason, version: bill.version }),
+				);
+			},
+		});
+		if (!done || !saved) return;
+		await this.settle(saved);
+		this.notifier.showSuccess(this.transloco.translate('undo_done'));
 	}
 
 	private async settle(bill: ExpenseBill): Promise<void> {
 		this.queries.setQueryData(EXPENSE_BILL_KEYS.one(bill.id), bill);
 		await this.queries.invalidateQueries({ queryKey: EXPENSE_BILL_KEYS.all });
+		void this.queries.invalidateQueries({ queryKey: PURCHASING_KEYS.suppliers });
 	}
 
 	save(): Promise<void> {
@@ -552,21 +688,39 @@ export class ExpenseBillFormPage {
 	post(): Promise<void> {
 		return this.run(async () => {
 			const saved = await this.persist();
-			const posted = await firstValueFrom(this.gateway.post(saved.id));
+			const posted = await this.postOrBookOn(saved.id);
+			if (!posted) return;
 			await this.settle(posted);
 			this.notifier.showSuccess(this.transloco.translate('eb_posted', { number: posted.number }));
 			if (!this.id()) await this.router.navigate(['/expense-bills', posted.id]);
 		});
 	}
 
+	/**
+	 * A-21: a bill whose own month is shut is refused with the first open day; the person is asked "Book it on
+	 * <day>?" and the posting is sent again with that day. The bill keeps its own dates. Null when they said no.
+	 */
+	private async postOrBookOn(id: string): Promise<ExpenseBill | null> {
+		try {
+			return await firstValueFrom(this.gateway.post(id));
+		} catch (error) {
+			const day = await askBookOn(this.modals, error);
+			if (day) return firstValueFrom(this.gateway.post(id, day));
+			// No day offered: the refusal is shown. A day offered and declined: the bill stays a draft, with no error.
+			if (!bookOnOffer(error)) throw error;
+			return null;
+		}
+	}
+
 	/* Pay (the self-invoice page's pop-up, as purchase bills are paid): a payment voucher is issued with it. */
 	readonly modes = PAYMENT_MODES;
 	readonly amount = signal('');
-	readonly paidOn = signal(this.today);
+	readonly paidOn = signal('');
 	readonly mode = signal<PaymentMode>('bank_transfer');
 	readonly reference = signal('');
 	readonly paidFrom = signal('');
 	readonly banks = signal<Ledger[]>([]);
+	readonly cash = signal<Ledger[]>([]);
 	private modal: NgbModalRef | null = null;
 
 	/** What is still owed: the total less what was paid and what their credit notes took off (H4). */
@@ -583,7 +737,10 @@ export class ExpenseBillFormPage {
 		untracked(() => void this.startAgainst(first));
 	});
 	private async startAgainst(firstId: string): Promise<void> {
-		const first = await firstValueFrom(this.gateway.get(firstId)).catch(() => null);
+		const first = await firstValueFrom(this.gateway.get(firstId)).catch(() => {
+			this.notifier.showError(this.transloco.translate('eb_against_unread'));
+			return null;
+		});
 		if (!first || this.supplierId()) return;
 		this.supplierId.set(first.supplierId);
 		this.supplierSearch.set(first.supplierName);
@@ -623,7 +780,7 @@ export class ExpenseBillFormPage {
 
 	openCreditNote(template: TemplateRef<unknown>): void {
 		this.cnNumber.set('');
-		this.cnDate.set(this.today);
+		this.cnDate.set('');
 		this.cnTake.set(this.lineLeft().map(() => ''));
 		this.modal = this.modals.open(template, { centered: true, size: 'lg' });
 	}
@@ -654,21 +811,38 @@ export class ExpenseBillFormPage {
 		() => this.status() === 'posted' && this.owed() > 0 && this.auth.permissions().includes('purchase.payment'),
 	);
 	readonly amountValue = computed(() => parseRupees(this.amount()));
-	/** "Paid from" shows only when a transfer could come from more than one bank. */
-	readonly choosesBank = computed(() => this.mode() !== 'cash' && this.banks().length > 1);
+	/** Where it can be paid from: the cash ledgers for cash, else the banks. */
+	readonly payFrom = computed(() => (this.mode() === 'cash' ? this.cash() : this.banks()));
+	/** "Paid from" shows only when it could come from more than one of them. */
+	readonly choosesFrom = computed(() => this.payFrom().length > 1);
+	/** The ledger picked, when it is one this way of paying can come from. */
+	private readonly from = computed(() => this.payFrom().find((ledger) => ledger.id === this.paidFrom())?.id ?? null);
 	/** Brief 26 B2: TDS deducted with this payment; the bill is settled by both. */
 	readonly tds = signal<TdsPicked | null>(null);
+	/** What a ticked "Deduct TDS" still waits for; nothing is paid until its TDS is known, or the tick is taken off. */
+	readonly tdsWait = signal<TdsWait | null>(null);
 	/** B2: the share of the bill before GST that what is owed settles. */
-	readonly tdsBase = computed(() => {
+	readonly tdsBase = computed(() => this.beforeGst(this.owed()));
+	/** The bill before GST, less its credit notes: TDS is worked on no more than this over all of its payments. */
+	readonly tdsPaper = computed(() => this.beforeGst((this.bill.data()?.paidINR ?? 0) + this.owed()));
+
+	private beforeGst(amountINR: number): number {
 		const bill = this.bill.data();
 		const share = bill && bill.totalINR > 0 ? bill.taxableINR / bill.totalINR : 1;
-		return Math.round(this.owed() * share * 100) / 100;
-	});
+		return Math.round(amountINR * share * 100) / 100;
+	}
 
-	/** B2: what reaches the payee is what is owed less the TDS. */
+	/** The amount a person typed for this payment; null while it is the one the pop-up filled in. */
+	private readonly typed = signal<number | null>(null);
+	setAmount(text: string): void {
+		this.amount.set(text);
+		this.typed.set(parseRupees(text));
+	}
+
+	/** B2: what reaches the payee is what was typed, or what is owed less the TDS. */
 	pickTds(picked: TdsPicked | null): void {
 		this.tds.set(picked);
-		this.amount.set(String(Math.round((this.owed() - (picked?.amountINR ?? 0)) * 100) / 100));
+		this.amount.set(amountBeside(picked, this.owed(), this.typed()));
 	}
 
 	/**
@@ -710,12 +884,13 @@ export class ExpenseBillFormPage {
 		const settles = this.payForeign() ? this.foreignSettles() : (value ?? 0);
 		return (
 			!this.busy() &&
+			!this.tdsWait() &&
 			value !== null &&
 			value > 0 &&
 			(!this.payForeign() || (this.foreignPaidValue() ?? 0) > 0) &&
 			settles + (this.tds()?.amountINR ?? 0) <= this.owed() + 0.005 &&
 			!!this.paidOn() &&
-			(!this.choosesBank() || !!this.paidFrom())
+			(!this.choosesFrom() || !!this.from())
 		);
 	});
 	readonly settles = computed(() => (this.amountValue() ?? 0) + (this.tds()?.amountINR ?? 0) >= this.owed() - 0.005);
@@ -725,11 +900,13 @@ export class ExpenseBillFormPage {
 		const bill = this.bill.data();
 		if (!bill) return;
 		this.amount.set(String(this.owed()));
-		this.paidOn.set(this.today);
+		this.typed.set(null);
+		this.paidOn.set('');
 		this.mode.set('bank_transfer');
 		this.reference.set('');
 		this.paidFrom.set('');
 		this.tds.set(null);
+		this.tdsWait.set(null);
 		this.foreignPaid.set(
 			this.payForeign() ? String(Math.round((this.owed() / Number(bill.rateINR)) * 100) / 100) : '',
 		);
@@ -737,47 +914,69 @@ export class ExpenseBillFormPage {
 		this.form15cb.set(null);
 		this.remittanceNotNeeded.set(false);
 		try {
-			if (!this.banks().length) this.banks.set(bankLedgers(await firstValueFrom(this.ledgers.chart())));
+			await this.loadPayFrom();
 		} catch (error) {
 			this.notifier.showError(this.problem(error));
 			return;
 		}
-		// H3: an advance held offers itself first; a supplier with none shows nothing.
-		const held = await firstValueFrom(this.gateway.prepayments(bill.supplierId)).catch(() => null);
+		// H3: an advance held offers itself first, to someone who may set the bill against it (Edit the books); a
+		// supplier with none shows nothing.
+		const held = this.canBooksEdit()
+			? await firstValueFrom(this.gateway.prepayments(bill.supplierId)).catch(() => {
+					// Not the same as none held: said, so that a bill already paid ahead is not paid once more.
+					this.notifier.showError(this.transloco.translate('eb_advance_unread'));
+					return null;
+				})
+			: null;
 		this.advanceHeld.set(held?.advanceHeldINR ?? 0);
 		this.modal = this.modals.open(template, { centered: true });
 	}
 
-	private tdsWrite(): { key: string; baseINR: number } | null {
-		const picked = this.tds();
-		return picked ? { key: picked.key, baseINR: picked.baseINR } : null;
+	/** The banks and the cash a payment can come from, read once for the page. */
+	private async loadPayFrom(): Promise<void> {
+		if (this.banks().length) return;
+		const chart = await firstValueFrom(this.ledgers.chart());
+		this.banks.set(bankLedgers(chart));
+		this.cash.set(cashLedgers(chart));
+	}
+
+	private tdsWrite() {
+		return tdsWriteOf(this.tds());
 	}
 
 	pay(bill: ExpenseBill): Promise<void> {
 		return this.run(async () => {
-			const { bill: paid, voucher } = await firstValueFrom(
-				this.gateway.pay(bill.id, {
-					amountINR: this.amountValue() ?? 0,
-					paidOn: this.paidOn(),
-					mode: this.mode(),
-					reference: this.reference().trim() || null,
-					paidFromLedgerId: this.choosesBank() ? this.paidFrom() : null,
-					version: bill.version,
-					tds: this.payForeign() ? null : this.tdsWrite(),
-					...(this.payForeign()
-						? {
-								foreignAmount: this.foreignPaidValue(),
-								remittance: {
-									form15caAck: this.form15caAck().trim() || null,
-									form15cbMediaId: this.remittanceNotNeeded()
-										? null
-										: (this.form15cb()?.assetId ?? null),
-									notNeeded: this.remittanceNotNeeded(),
-								},
-							}
-						: {}),
-				}),
+			// The late-document rule: a payment whose day lies in a shut month is offered the first open day ("Book it on
+			// <day>?", saying why); the voucher keeps its own day, only its entry in the books takes the day accepted.
+			// Cash above the day's limit for one person is asked about first (audit A-70).
+			const send = askingOverLimit(this.modals, (cashOverLimit, bookOn: string | null) =>
+				firstValueFrom(
+					this.gateway.pay(bill.id, {
+						amountINR: this.amountValue() ?? 0,
+						paidOn: this.paidOn(),
+						mode: this.mode(),
+						reference: this.reference().trim() || null,
+						paidFromLedgerId: this.choosesFrom() ? this.from() : null,
+						cashOverLimit,
+						version: bill.version,
+						tds: this.payForeign() ? null : this.tdsWrite(),
+						...(this.payForeign()
+							? {
+									foreignAmount: this.foreignPaidValue(),
+									remittance: {
+										form15caAck: this.form15caAck().trim() || null,
+										form15cbMediaId: this.remittanceNotNeeded()
+											? null
+											: (this.form15cb()?.assetId ?? null),
+										notNeeded: this.remittanceNotNeeded(),
+									},
+								}
+							: {}),
+						bookOn,
+					}),
+				),
 			);
+			const { bill: paid, voucher } = await sendOrBookOn(this.modals, send);
 			this.modal?.close();
 			await this.settle(paid);
 			this.notifier.showSuccess(this.transloco.translate('eb_paid_done', { number: voucher.number }));
@@ -787,10 +986,15 @@ export class ExpenseBillFormPage {
 	async cancel(): Promise<void> {
 		const bill = this.bill.data();
 		if (!bill) return;
+		const claimed =
+			bill.status === 'posted'
+				? await claimedCredit(this.gst, 'expense-bill', bill.id, this.transloco.getActiveLang())
+				: null;
+		const posted = claimed ? 'eb_cancel_body_claimed' : 'eb_cancel_body_posted';
 		const done = await askReason(this.modals, {
 			title: 'eb_cancel_title',
-			body: bill.status === 'posted' ? 'eb_cancel_body_posted' : 'eb_cancel_body_draft',
-			params: { number: bill.number ?? bill.billNumber },
+			body: bill.status === 'posted' ? posted : 'eb_cancel_body_draft',
+			params: { number: bill.number ?? bill.billNumber, ...claimed },
 			label: 'reason',
 			confirm: 'eb_cancel',
 			confirmClass: 'btn-danger',

@@ -11,7 +11,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AttendanceGateway } from '@core/accounts/attendance.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { pickRow, timeIn } from '@shared/ui/time-box/time-box.testing';
 
+import { PAYROLL_REFUSALS } from '../payroll-refusals.testing';
 import { PersonCalendar, phoneKinds } from './person-calendar';
 
 import type { AttendanceDay, PersonCalendar as PersonCalendarData } from '@saha-textile/contracts';
@@ -101,6 +103,7 @@ function calendarOf(from: string, to: string, over: Partial<PersonCalendarData> 
 			leftOn: null,
 		},
 		today: '2026-12-02',
+		askFrom: null,
 		from,
 		to,
 		days: DAYS.filter((d) => d.day >= from && d.day <= to),
@@ -218,7 +221,7 @@ async function calendar(options: Options = {}) {
 		imports: [
 			PersonCalendar,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: PAYROLL_REFUSALS },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -230,7 +233,7 @@ async function calendar(options: Options = {}) {
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: NgbOffcanvas, useValue: offcanvas },
 			{ provide: NgbModal, useValue: modals },
-			{ provide: AuthStore, useValue: { permissions: signal(options.permissions ?? ['accounts.index']) } },
+			{ provide: AuthStore, useValue: { permissions: signal(options.permissions ?? ['payroll.index']) } },
 		],
 	});
 	if (options.bare) TestBed.overrideComponent(PersonCalendar, { set: { template: '' } });
@@ -314,7 +317,12 @@ describe('a person’s calendar (K A)', { timeout: 20_000 }, () => {
 	});
 
 	it('sums the month shown once it is over, else the last month over; hides what is not there', async () => {
-		const { c, go, find } = await calendar({ employeeId: 'rina', permissions: [], over: { holidaysAhead: [] } });
+		// The payslip opens with See payroll; the books' permissions do not open it (23 Dec 2026).
+		const { c, go, find } = await calendar({
+			employeeId: 'rina',
+			permissions: ['accounts.index'],
+			over: { holidaysAhead: [] },
+		});
 		expect(find('#cal_person_payslip_open')).toBeNull();
 		await go(() => c.anchor.set('2026-12-02'));
 		expect(c.summary()?.month).toBe('2026-11');
@@ -484,7 +492,7 @@ describe('a person’s calendar (K A)', { timeout: 20_000 }, () => {
 			throwError(() => ({ error: { message: 'attendance_nothing_waiting' } })),
 		);
 		await c.withdraw('2026-12-01');
-		expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_attendance_nothing_waiting');
+		expect(notifier.showError).toHaveBeenCalledWith('Nothing waits on that day any more.');
 		listeners[0]?.({ matches: false });
 		expect(c.phone()).toBe(false);
 		expect(all('#cal_phone').length).toBe(1);
@@ -533,7 +541,11 @@ describe('a person’s calendar (K A)', { timeout: 20_000 }, () => {
 			inPanel<HTMLButtonElement>('#cal_day_send')?.disabled,
 			text(inPanel('.alert-warning')),
 		]).toEqual(['cal_ask_change · Mon, 30 Nov 2026', true, 'cal_ask_goes_to']);
-		c.setForm({ reason: 'The machine missed me', inTime: '10:20', outTime: '19:40' });
+		expect([timeIn(inPanel('#cal_day_in')), timeIn(inPanel('#cal_day_out'))]).toEqual(['10:30', '19:30']);
+		// The minute the machine should have kept is picked; the hour stays.
+		pickRow(inPanel('#cal_day_in_minute'), '20');
+		pickRow(inPanel('#cal_day_out_minute'), '40');
+		c.setForm({ reason: 'The machine missed me' });
 		await c.sendAsk();
 		expect(gateway.askMyChange).toHaveBeenCalledWith('2026-11-30', {
 			status: 'present',
@@ -559,7 +571,7 @@ describe('a person’s calendar (K A)', { timeout: 20_000 }, () => {
 			outAt: null,
 			reason: 'The machine missed me',
 		});
-		expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_attendance_already_asked');
+		expect(notifier.showError).toHaveBeenCalledWith('Something already waits on this day; withdraw it first.');
 		c.setForm({ status: 'leave', leaveKey: '' });
 		await c.sendAsk();
 		expect(gateway.askMyChange.mock.calls.at(-1)?.[1]).toMatchObject({ leaveKey: null });
@@ -567,6 +579,26 @@ describe('a person’s calendar (K A)', { timeout: 20_000 }, () => {
 		c.setForm({ reason: 'x' });
 		await c.sendAsk();
 		expect(gateway.askMyChange).toHaveBeenCalledTimes(3);
+	});
+
+	it('offers nothing on a day too old to ask about, and says from which day on they may (date rules)', async () => {
+		const { c, go } = await calendar({
+			phone: true,
+			over: { days: [], lockedMonths: [], askFrom: '2026-11-25' },
+		});
+		const sheet = async (day: string) => {
+			await go(() => c.openSheet(day));
+			return [
+				inPanel('#cal_sheet_ask')?.tagName ?? null,
+				inPanel('#cal_sheet_leave')?.tagName ?? null,
+				text(inPanel('#cal_sheet_too_old')) ?? null,
+			];
+		};
+		expect(await sheet('2026-11-24')).toEqual([null, null, 'cal_ask_from']);
+		expect(c.sheetInfo()?.tooOld).toBe('2026-11-25');
+		expect(await sheet('2026-11-25')).toEqual(['BUTTON', 'BUTTON', null]);
+		// Before joining nothing is said: there was no day to ask about.
+		expect(await sheet('2019-03-10')).toEqual([null, null, null]);
 	});
 
 	it('opens no sheet or form before their templates are there; with no day open there is no sheet', async () => {

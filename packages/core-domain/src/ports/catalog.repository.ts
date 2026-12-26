@@ -12,10 +12,13 @@ export interface ProductFilter extends PageQuery {
 	 */
 	audience?: CatalogAudience;
 	categoryId?: string;
-	tag?: string;
+	/** Admin lists: only products with one of these tags. A public list never reads tags. */
+	tagIds?: readonly string[];
 	/** Narrowing only: a public caller can never widen beyond the storefront-visible set. */
 	status?: ProductStatus;
 	search?: string;
+	/** Admin lists: the tags the search text names; a product with one of them is found by it too. */
+	searchTagIds?: readonly string[];
 	featured?: boolean;
 	onSale?: boolean;
 	insight?: 'bestseller' | 'trending';
@@ -43,7 +46,16 @@ export interface ProductRepository {
 	findById(id: string, audience?: CatalogAudience): Promise<Product | null>;
 	findBySlug(slug: string, audience?: CatalogAudience): Promise<Product | null>;
 	list(filter: ProductFilter): Promise<Paginated<Product>>;
+	/**
+	 * Writes the whole product, except the tags of one that is there already: those change only through
+	 * `ProductTagRepository`, so a copy read before somebody tagged it never takes the tag off again.
+	 */
 	save(product: Product): Promise<Product>;
+	/**
+	 * The categories a product is filed under as stored now, read inside the running transaction: what a save in that
+	 * transaction replaces, even when somebody else saved the product a moment before. Empty for an unknown product.
+	 */
+	storedCategoryIds?(id: string): Promise<string[]>;
 	deleteById(id: string): Promise<void>;
 	/** Live product slugs for the storefront redirect allow-list. */
 	listPublicSlugs(): Promise<string[]>;
@@ -55,6 +67,21 @@ export interface ProductRepository {
 	listWithVideos(): Promise<Product[]>;
 	/** Every product, any status, whose main (first) category is this one (F03 HSN refill, PD3). */
 	listByMainCategory(categoryId: string): Promise<Product[]>;
+	/** How many products take their measurements from an add-on template, drafts included, and the first few SKUs. */
+	usingAddonTemplate(code: string): Promise<{ count: number; skus: string[] }>;
+	/** Live products with a made-to-measure option whose add-on template is gone, up to `limit`. */
+	listLiveWithoutAddonTemplate(limit: number): Promise<Product[]>;
+	/** The HSN codes live products hold themselves, and those any variant holds of its own, each once. */
+	liveHsnCodes(): Promise<string[]>;
+	/**
+	 * Live products, sets left out, that may be sold under one of these HSN codes: their own, one of their variants', or,
+	 * with none of their own, their main category's (`categoryIds`: the categories that hold one). In id order.
+	 */
+	listLiveUnderHsn(filter: {
+		codes: readonly string[];
+		categoryIds: readonly string[];
+		limit: number;
+	}): Promise<Product[]>;
 	/** Replaces the weekly badges: every other product loses them. */
 	setInsightBadges(input: { bestseller: readonly string[]; trending: readonly string[] }): Promise<void>;
 }

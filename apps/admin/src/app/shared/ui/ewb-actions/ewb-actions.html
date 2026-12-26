@@ -1,4 +1,6 @@
 <!-- E-way bill actions brief (approved 30 Nov 2026), EW1: the buttons under an e-way bill, each greyed with why. -->
+<!-- Each button also follows the record's location (`appActsAt`, from the page's `appRecordAt`): greyed with the
+reason for someone who can only look there. The permission for each step comes in the server's answer (`notPermitted`). -->
 @if (view.data(); as v) { @if (v.document.status === 'active') { @if (link()) {
 <!-- EW5: the E-way bills list's warning names only Extend, opening the same pop-up. -->
 <a
@@ -48,6 +50,7 @@
 			type="button"
 			class="btn btn-outline btn-sm"
 			id="ewb_part_b"
+			appActsAt
 			[disabled]="!v.partB.open"
 			[title]="v.partB.why ? ('ewb_why_' + v.partB.why | transloco) : ''"
 			(click)="open(partBPopup, v.connected)"
@@ -58,6 +61,7 @@
 			type="button"
 			class="btn btn-sm"
 			id="ewb_extend"
+			appActsAt
 			[class.btn-theme]="v.extend.open"
 			[class.btn-outline]="!v.extend.open"
 			[disabled]="!v.extend.open"
@@ -71,6 +75,7 @@
 			type="button"
 			class="btn btn-outline btn-sm text-danger"
 			id="ewb_cancel"
+			appActsAt
 			[disabled]="!v.cancel.open"
 			[title]="v.cancel.why ? ('ewb_why_' + v.cancel.why | transloco) : ''"
 			(click)="open(cancelPopup, v.connected)"
@@ -180,12 +185,12 @@
 				>
 					{{ 'ewb_valid_until_portal' | transloco }}
 				</label>
-				<input
-					class="form-control"
-					type="datetime-local"
-					id="ewb_partb_valid"
-					[ngModel]="form().validUntil"
-					(ngModelChange)="set('validUntil', $event)"
+				<app-date-box
+					boxId="ewb_partb_valid"
+					field="eWayBill.partBValidUntil"
+					[record]="v.document.id"
+					[value]="form().validUntil"
+					(valueChange)="set('validUntil', $event)"
 				/>
 				<p class="help-text mb-0">{{ 'ewb_valid_until_portal_help' | transloco }}</p>
 			</div>
@@ -216,7 +221,7 @@
 			type="button"
 			class="btn btn-theme"
 			id="ewb_partb_save"
-			[disabled]="busy()"
+			[disabled]="busy() || dayRefused()"
 			(click)="submit('partB', v.document.id)"
 		>
 			{{ (byHand() ? 'ewb_save' : 'ewb_update') | transloco }}
@@ -384,12 +389,12 @@
 				>
 					{{ 'ewb_new_valid_until' | transloco }}
 				</label>
-				<input
-					class="form-control"
-					type="datetime-local"
-					id="ewb_extend_valid"
-					[ngModel]="form().validUntil"
-					(ngModelChange)="set('validUntil', $event)"
+				<app-date-box
+					boxId="ewb_extend_valid"
+					field="eWayBill.extendedUntil"
+					[record]="v.document.id"
+					[value]="form().validUntil"
+					(valueChange)="set('validUntil', $event)"
 				/>
 			</div>
 			}
@@ -415,7 +420,7 @@
 			type="button"
 			class="btn btn-theme"
 			id="ewb_extend_save"
-			[disabled]="busy()"
+			[disabled]="busy() || dayRefused()"
 			(click)="submit('extend', v.document.id)"
 		>
 			{{ (byHand() ? 'ewb_save' : 'ewb_extend') | transloco }}
@@ -547,12 +552,12 @@
 		>
 			{{ 'ewb_doc_date' | transloco }}
 		</label>
-		<input
-			class="form-control"
-			type="date"
-			id="ewb_doc_date"
-			[ngModel]="form().transportDocDate"
-			(ngModelChange)="set('transportDocDate', $event)"
+		<app-date-box
+			boxId="ewb_doc_date"
+			field="eWayBill.transportDocDate"
+			[record]="view.data()?.document?.id"
+			[value]="form().transportDocDate"
+			(valueChange)="set('transportDocDate', $event)"
 		/>
 	</div>
 	}

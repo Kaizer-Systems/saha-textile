@@ -1,12 +1,12 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
-import { CashGateway, cashProblemKey } from '@core/cash/cash.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
+import { cashProblem } from '@core/cash/cash-refusal';
+import { CashGateway } from '@core/cash/cash.gateway';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { paiseOf } from './cash-format';
@@ -25,6 +25,7 @@ import type { CashBox, CashMoveWrite } from '@saha-textile/contracts';
 export class CashMovePopup {
 	readonly modal = inject(NgbActiveModal);
 	private readonly gateway = inject(CashGateway);
+	private readonly transloco = inject(TranslocoService);
 
 	readonly kinds: CashMoveWrite['kind'][] = ['bank_deposit', 'bank_withdrawal', 'box_move'];
 	readonly sheetId = signal('');
@@ -72,7 +73,7 @@ export class CashMovePopup {
 			};
 			this.modal.close(await firstValueFrom(this.gateway.move(this.sheetId(), write)));
 		} catch (error) {
-			this.problem.set(cashProblemKey(apiProblem(error, 'cash_failed')));
+			this.problem.set(cashProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

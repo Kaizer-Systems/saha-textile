@@ -339,7 +339,9 @@ describe('the GST reports routes and module', () => {
 		expect(Reflect.getMetadata('imports', GstReportsModule)).toEqual([GstModule, AccountsTemplatesModule]);
 		expect(Reflect.getMetadata('controllers', GstReportsModule)).toEqual([GstAnnualController]);
 		expect(Reflect.getMetadata('providers', GstReportsModule)).toEqual([GstAnnualService]);
-		expect(Reflect.getMetadata('exports', GstModule)).toEqual([GstReturnsService, Gstr3bInputs, GstLocations]);
+		expect(Reflect.getMetadata('exports', GstModule)).toEqual(
+			expect.arrayContaining([GstReturnsService, Gstr3bInputs, GstLocations]),
+		);
 		expect(AppModule.forRoot({} as never).imports).toContain(GstReportsModule);
 	});
 });

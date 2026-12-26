@@ -304,6 +304,7 @@
 				@if (selected(); as section) {
 				<app-pb-section-form
 					[section]="section"
+					[saved]="savedSection()"
 					[locale]="locale()"
 					[readOnly]="readOnly()"
 					(changed)="updateSection($event)"

@@ -16,6 +16,7 @@ import { PostalAddressForm } from './postal-address-form';
 
 vi.mock('@core/geo/geo.gateway', async (original) => ({
 	...(await original<typeof import('@core/geo/geo.gateway')>()),
+	injectCountryList: () => () => ({ version: '', countries: [], notOffered: [] }),
 	injectGeoCountryQuery: () => ({
 		data: () => ({
 			subdivisionLabel: 'state',
@@ -39,10 +40,7 @@ function addressForm() {
 		providers: [
 			{
 				provide: GeoGateway,
-				useValue: {
-					countries: vi.fn(() => of([{ code: 'IN', name: 'India', callingCode: '91' }])),
-					pin: vi.fn(() => of({ pin: '700091', found: false })),
-				},
+				useValue: { pin: vi.fn(() => of({ pin: '700091', found: false })) },
 			},
 		],
 	});

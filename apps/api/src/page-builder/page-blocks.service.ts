@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Optional } from '@nestjs/common';
 import type { AdminSavedBlockRow, AuditLog, PageTypeKey, SaveBlockRequest, SavedBlock } from '@saha-textile/contracts';
 import {
 	type AdminUserRepository,
@@ -12,12 +12,14 @@ import {
 	registeredPageTypes,
 } from '@saha-textile/core-domain';
 
+import { codedRefusal } from '../common/coded-refusal';
 import {
 	ADMIN_USER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
 	PAGE_LAYOUT_REPOSITORY,
 	SAVED_BLOCK_REPOSITORY,
 } from '../infra/tokens';
+import { gone } from './page-builder-refusals';
 
 /**
  * Saved blocks (Page Builder SG-5, P7, Q18 A): any section kept on its own and reused as a copy (changes stay in that
@@ -68,7 +70,7 @@ export class PageBlocksService {
 		now = new Date(),
 	): Promise<AdminSavedBlockRow> {
 		const current = await this.blocks.find(id);
-		if (!current) throw new NotFoundException('No such block');
+		if (!current) throw gone('saved_block_not_found');
 		const block: SavedBlock = {
 			...current,
 			name: request.name,
@@ -83,14 +85,12 @@ export class PageBlocksService {
 	}
 
 	async remove(actor: string | null, id: string): Promise<void> {
-		if (!(await this.blocks.find(id))) throw new NotFoundException('No such block');
+		if (!(await this.blocks.find(id))) throw gone('saved_block_not_found');
 		const uses = (await this.linkedUses()).get(id) ?? 0;
 		if (uses > 0) {
-			throw new ConflictException({
-				message: 'Layouts are linked to this block',
-				code: 'block_in_use',
-				linkedUses: uses,
-			});
+			throw new ConflictException(
+				codedRefusal('block_in_use', 'Layouts are linked to this block', 'block', { linkedUses: uses }),
+			);
 		}
 		await this.blocks.remove(id);
 		await this.record(actor, 'page_block.delete', id, {});

@@ -35,17 +35,17 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'variant' | transloco }}</th>
-					<th>{{ 'sku' | transloco }}</th>
-					<th class="text-end">{{ 'on_hand_now' | transloco }}</th>
+					<th class="holds-label">{{ 'variant' | transloco }}</th>
+					<th class="holds-number">{{ 'sku' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'on_hand_now' | transloco }}</th>
 					<th
-						class="text-end"
+						class="holds-entry text-end"
 						style="width: 150px"
 					>
 						{{ 'qty_on_this_document' | transloco }}
 					</th>
 					<th
-						class="text-end"
+						class="holds-entry text-end"
 						style="width: 160px"
 					>
 						{{ priceLabel() | transloco }}
@@ -56,7 +56,7 @@
 				@for (row of rows(); track row.option.variantId; let i = $index) {
 				<tr>
 					<td>{{ row.option.optionsLabel || row.option.title }}</td>
-					<td>{{ row.option.sku }}</td>
+					<td><span class="d-inline text-nowrap">{{ row.option.sku }}</span></td>
 					<td class="text-end text-nowrap">{{ row.option.onHand | stockQty: row.option.soldBy }}</td>
 					<td class="text-end">
 						<div class="input-group input-group-sm justify-content-end">

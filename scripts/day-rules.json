@@ -1,0 +1,883 @@
+{
+	"reasons": {
+		"offered": "The first open day of the books, offered by the API and sent back by the person who accepts it. Only that very day is taken.",
+		"try": "It works something out and saves nothing.",
+		"version": "It says which version or which saved thing is meant, and is only compared with it.",
+		"file": "A moment inside a file this system wrote itself, or written by the system and sent back by the page. Nobody picks it.",
+		"reported": "Another system says when something happened there. Its word is kept.",
+		"view": "A range somebody looks at, or picks rows by. A day with no rows brings none.",
+		"condition": "A day that a rule compares a sale with. Any real day is right.",
+		"unused": "The body has this field for another route. This one takes no notice of it.",
+		"listed": "One of the open days the entry itself lists. The service takes no other.",
+		"column": "The name of a column in an uploaded sheet, not a day.",
+		"undo": "The day an undo is dated. The ledger refuses one after today (`undo_in_future`) and one before the entry it takes back (`reverse_on_before_date`).",
+		"shown": "It only says whose page the answer shows. It is not saved."
+	},
+	"unnamed": {
+		"counterSummary.date": "The counter's day is read, never written: `GET` asks for it, and this register lists what a write takes.",
+		"inboxSearch.date": "Only a page that shows things takes it, in its address. No writing route sends it.",
+		"smsHours.tryDay": "Only the box asks for it: a try, or a filter, that stays on the screen. No writing route sends it.",
+		"payChange.joinedBefore": "Only the box asks for it: a try, or a filter, that stays on the screen. No writing route sends it.",
+		"booksView.asAt": "A balance is looked at on it, in the address of a page. No writing route sends it.",
+		"feeInvoiceList.month": "The list of fee invoices is read by it, in its address. No writing route sends it.",
+		"gstr2b.month": "The month stands inside the portal's own 2B file: the service reads it there and judges it as the file comes in.",
+		"stockReport.asOn": "The stock reports are read on it, in their address. No writing route sends it.",
+		"stockReport.month": "The stock reports are read by it, in their address. No writing route sends it.",
+		"payrollRules.triedJoiningOn": "Only the box asks for it: a try, or a filter, that stays on the screen. No writing route sends it.",
+		"commissionRule.triedOn": "Only the box asks for it: the day of a sale tried on the screen, which may be any (\"free: try\").",
+		"commissionRule.soldOn": "Only the box asks for it: a condition may name any day of a sale (\"free: condition\")."
+	},
+	"routes": {
+		"POST /admin/accounts/templates/import": {
+			"versions[].publishedAt": "free: file",
+			"draft.savedAt": "free: file",
+			"createdAt": "free: file",
+			"updatedAt": "free: file",
+			"versions[].validFrom": "ruleData.validFrom",
+			"versions[].content.entries[].from": "ruleData.from",
+			"versions[].content.entries[].to": "ruleData.to",
+			"versions[].content.entries[].due.period": "ruleData.duePeriod",
+			"draft.content.entries[].from": "ruleData.from",
+			"draft.content.entries[].to": "ruleData.to",
+			"draft.content.entries[].due.period": "ruleData.duePeriod",
+			"draft.validFrom": "ruleData.validFrom",
+			"versions[].validTo": "ruleData.to"
+		},
+		"POST /admin/orders/checkout/coupons": {
+			"orderedOn": "free: try",
+			"payment.payment.receivedOn": "free: try",
+			"payment.payment.bookOn": "free: offered",
+			"payment.payment.abroad.firaDate": "free: try"
+		},
+		"POST /admin/orders/checkout/quote": {
+			"orderedOn": "free: try",
+			"payment.payment.receivedOn": "free: try",
+			"payment.payment.bookOn": "free: offered",
+			"payment.payment.abroad.firaDate": "free: try"
+		},
+		"POST /admin/orders": {
+			"orderedOn": "order.orderedOn",
+			"payment.payment.receivedOn": "payment.receivedOn",
+			"payment.payment.bookOn": "free: offered",
+			"payment.payment.abroad.firaDate": "free: unused"
+		},
+		"POST /admin/orders/:id/status": {
+			"shipped.shippedOn": "order.shippedOn",
+			"delivered.deliveredOn": "order.deliveredOn",
+			"shipped.export.shippingBillDate": "shippingBill.date"
+		},
+		"POST /admin/orders/:id/parcels": {
+			"shipped.shippedOn": "order.shippedOn",
+			"shipped.export.shippingBillDate": "shippingBill.date"
+		},
+		"PUT /admin/orders/:id/ship-on-or-after": {
+			"day": "order.shipOnOrAfter"
+		},
+		"PUT /admin/orders/:id/e-invoice": {
+			"ackDate": "eInvoice.ackDate"
+		},
+		"PUT /admin/orders/:id/e-way-bill": {
+			"generatedOn": "eWayBill.generatedOn",
+			"validUntil": "eWayBill.validUntil"
+		},
+		"POST /admin/edocs/:id/e-way-bill/part-b": {
+			"transportDocDate": "eWayBill.transportDocDate",
+			"validUntil": "eWayBill.partBValidUntil"
+		},
+		"POST /admin/edocs/:id/e-way-bill/extend": {
+			"transportDocDate": "eWayBill.transportDocDate",
+			"validUntil": "eWayBill.extendedUntil"
+		},
+		"PUT /admin/edocs/settings": {
+			"settings.eInvoiceEnabledFrom": "edocs.eInvoiceEnabledFrom"
+		},
+		"POST /cart/current/lines": {
+			"giftCard.sendAt": "giftCard.sendAt"
+		},
+		"POST /admin/businesses/:id/set-offs/:documentId/reverse": {
+			"on": "setOff.undoneOn"
+		},
+		"POST /admin/orders/:id/parcels/:shipmentId/status": {
+			"deliveredOn": "order.deliveredOn"
+		},
+		"POST /admin/orders/:id/payments": {
+			"receivedOn": "payment.receivedOn",
+			"bookOn": "free: offered",
+			"abroad.firaDate": "payment.firaDate"
+		},
+		"POST /admin/orders/:id/payments/:paymentId/received": {
+			"receivedOn": "payment.receivedOn",
+			"bookOn": "free: offered"
+		},
+		"POST /admin/coupons/try": {
+			"coupon.validFrom": "free: try",
+			"coupon.validUntil": "free: try"
+		},
+		"POST /admin/businesses/:id/receipts": {
+			"receivedOn": "businessReceipt.receivedOn",
+			"bookOn": "free: offered"
+		},
+		"POST /admin/orders/:id/payments/:paymentId/bounced": {
+			"bookOn": "free: offered",
+			"returnedOn": "businessReceipt.returnedOn"
+		},
+		"POST /admin/businesses/:id/receipts/:receiptId/bounced": {
+			"bookOn": "free: offered",
+			"returnedOn": "businessReceipt.returnedOn"
+		},
+		"POST /admin/accounts/assets/recurring/:id/missed": {
+			"day": "free: listed"
+		},
+		"POST /admin/accounts/assets/depreciation/:month": {
+			":month": "depreciation.month"
+		},
+		"POST /admin/accounts/assets": {
+			"putToUseOn": "asset.putToUseOn"
+		},
+		"POST /admin/accounts/assets/:id/dispose": {
+			"bookOn": "free: offered",
+			"on": "assetDisposal.on"
+		},
+		"POST /admin/accounts/assets/:id/dispose/preview": {
+			"on": "free: try",
+			"bookOn": "free: offered"
+		},
+		"POST /admin/accounts/assets/:id/dispose/credit-note": {
+			"bookOn": "free: offered",
+			"on": "assetSaleNote.on"
+		},
+		"POST /admin/accounts/assets/:id/correct": {
+			"bookOn": "free: offered",
+			"on": "assetCorrection.on"
+		},
+		"POST /auth/storefront/signup/finalise": {
+			"offersWording.date": "free: version"
+		},
+		"POST /auth/storefront/activate": {
+			"offersWording.date": "free: version"
+		},
+		"POST /admin/accounts/banks/:id/reconcile/accept-sure": {
+			"from": "free: view",
+			"to": "free: view"
+		},
+		"POST /admin/accounts/banks/:id/lines/:lineId/accept": {
+			"from": "free: view",
+			"to": "free: view"
+		},
+		"POST /admin/accounts/banks/:id/lines/:lineId/confirm": {
+			"from": "free: view",
+			"to": "free: view"
+		},
+		"POST /admin/accounts/banks/:id/reconcile/confirm-drafts": {
+			"from": "free: view",
+			"to": "free: view"
+		},
+		"POST /admin/accounts/banks/:id/lines/:lineId/reject": {
+			"from": "free: view",
+			"to": "free: view"
+		},
+		"POST /admin/accounts/banks/:id/lines": {
+			"lines[].date": "bankStatement.lineDate"
+		},
+		"POST /admin/accounts/banks": {
+			"maturesOn": "bankAccount.maturesOn",
+			"openingOn": "bankAccount.openingOn"
+		},
+		"PUT /admin/accounts/banks/:id": {
+			"maturesOn": "bankAccount.maturesOn",
+			"openingOn": "free: version"
+		},
+		"POST /admin/accounts/banks/transfer": {
+			"date": "bankTransfer.date"
+		},
+		"POST /admin/accounts/settlements/preview": {
+			"rows[].date": "free: try",
+			"rows[].salesDate": "free: try"
+		},
+		"POST /admin/accounts/settlements": {
+			"rows[].date": "settlement.date",
+			"rows[].salesDate": "settlement.salesDate"
+		},
+		"POST /admin/cash/sheets/:id/settle": {
+			"depositDate": "cashSheet.depositDate"
+		},
+		"POST /admin/cash/petty": {
+			"gst.billDate": "petty.billDate"
+		},
+		"POST /admin/cash/claims": {
+			"spentOn": "expenseClaim.spentOn"
+		},
+		"POST /admin/catalog/product-drafts": {
+			"baseSavedAt": "free: version"
+		},
+		"POST /admin/catalog/product-drafts/:id": {
+			"baseSavedAt": "free: version"
+		},
+		"POST /admin/catalog/products/:idOrSlug": {
+			"videos[].publishedAt": "free: file",
+			"videos[].unavailableSince": "free: file"
+		},
+		"POST /admin/commission/try": {
+			"body.steps[].node.when.items[].value[]": "free: try",
+			"body.inForce.from": "free: try",
+			"body.inForce.to": "free: try",
+			"saleDate": "free: try"
+		},
+		"PUT /admin/commission/rule-sets/:id": {
+			"draft.inForce.from": "commissionRule.from",
+			"draft.inForce.to": "commissionRule.to",
+			"draft.steps[].node.when.items[].value[]": "free: condition",
+			"testSales[].saleDate": "free: try"
+		},
+		"PUT /storefront/account/offers": {
+			"wording.date": "free: version"
+		},
+		"POST /newsletter/subscribe": {
+			"wording.date": "free: version"
+		},
+		"POST /admin/orders/:id/disputes": {
+			"openedOn": "dispute.openedOn"
+		},
+		"POST /admin/disputes/:id/close": {
+			"on": "dispute.closedOn"
+		},
+		"POST /admin/disputes/:id/recoveries": {
+			"on": "dispute.paidBackOn"
+		},
+		"POST /admin/disputes/:id/write-off/approve": {
+			"on": "dispute.writtenOffOn"
+		},
+		"PUT /admin/document-formats/:id": {
+			"blocks[].signatureHistory[].from": "free: file"
+		},
+		"POST /admin/document-formats/:id/preview": {
+			"blocks[].signatureHistory[].from": "free: file"
+		},
+		"POST /admin/document-formats/:id/pdf": {
+			"blocks[].signatureHistory[].from": "free: file"
+		},
+		"POST /admin/events": {
+			"startsAt": "saleEvent.startsAt",
+			"endsAt": "saleEvent.endsAt"
+		},
+		"POST /admin/events/:id": {
+			"startsAt": "saleEvent.startsAt",
+			"endsAt": "saleEvent.endsAt"
+		},
+		"POST /admin/offer-sms-hours/preview": {
+			"from": "free: try",
+			"to": "free: try"
+		},
+		"POST /admin/expense-bills": {
+			"billDate": "expenseBill.billDate",
+			"lines[].asset.putToUseOn": "expenseBill.assetPutToUseOn"
+		},
+		"PUT /admin/expense-bills/:id": {
+			"billDate": "expenseBill.billDate",
+			"lines[].asset.putToUseOn": "expenseBill.assetPutToUseOn"
+		},
+		"POST /admin/expense-bills/:id/post": {
+			"bookOn": "free: offered"
+		},
+		"POST /admin/expense-bills/:id/pay": {
+			"paidOn": "expenseBillPayment.paidOn",
+			"bookOn": "free: offered"
+		},
+		"POST /admin/suppliers/:id/advances": {
+			"paidOn": "supplierAdvance.paidOn",
+			"bookOn": "free: offered"
+		},
+		"POST /admin/accounts/fee-invoices": {
+			"date": "feeInvoice.date",
+			"month": "feeInvoice.month"
+		},
+		"POST /admin/accounts/gst/returns/:id/set-off": {
+			"paidOn": "gstSetOff.paidOn"
+		},
+		"POST /admin/insights/charts": {
+			"spec.from": "free: view",
+			"spec.to": "free: view"
+		},
+		"PUT /admin/insights/charts/:id": {
+			"spec.from": "free: view",
+			"spec.to": "free: view"
+		},
+		"POST /admin/accounts/import/check": {
+			"startOn": "free: try"
+		},
+		"POST /admin/accounts/vouchers/drafts": {
+			"date": "voucher.date",
+			"reverseOn": "voucher.reverseOn"
+		},
+		"PUT /admin/accounts/vouchers/drafts/:id": {
+			"date": "voucher.date",
+			"reverseOn": "voucher.reverseOn"
+		},
+		"PUT /admin/accounts/vouchers/:id": {
+			"date": "voucher.date",
+			"reverseOn": "voucher.reverseOn"
+		},
+		"POST /admin/accounts/vouchers": {
+			"date": "voucher.date",
+			"reverseOn": "voucher.reverseOn"
+		},
+		"POST /admin/accounts/vouchers/:id/reverse": {
+			"date": "voucherReversal.date"
+		},
+		"POST /admin/accounts/tds/challans": {
+			"paidOn": "tdsChallan.paidOn"
+		},
+		"POST /admin/locations": {
+			"biometricColumns.day": "free: column"
+		},
+		"PUT /admin/locations/:id": {
+			"biometricColumns.day": "free: column"
+		},
+		"PUT /ops/watch/:watcher": {
+			"views[].since": "free: reported"
+		},
+		"POST /admin/zones/try": {
+			"rules[].validFrom": "free: try",
+			"rules[].validUntil": "free: try"
+		},
+		"POST /admin/page-builder/pages/:type/cancel-switch": {
+			"from": "free: version"
+		},
+		"POST /admin/page-builder/pages/:type/import": {
+			"exportedAt": "free: file",
+			"sections[].from": "pageSection.from",
+			"sections[].until": "pageSection.until",
+			"sections[].pieces[].pictures[].from": "pageSection.from",
+			"sections[].pieces[].pictures[].until": "pageSection.until"
+		},
+		"POST /admin/businesses/:id/openings/:openingId/pay": {
+			"paidOn": "partyOpeningPayment.paidOn",
+			"bookOn": "free: offered"
+		},
+		"POST /admin/attendance/biometric": {
+			"month": "attendance.month",
+			"columns.day": "free: column"
+		},
+		"POST /admin/payroll/increments/preview": {
+			"from": "free: try"
+		},
+		"POST /admin/payroll/employees/:id/revision/preview": {
+			"from": "free: try"
+		},
+		"POST /admin/purchases/entries": {
+			"billDate": "purchase.billDate",
+			"goodsReceivedOn": "purchase.goodsReceivedOn"
+		},
+		"PUT /admin/purchases/entries/:id": {
+			"billDate": "purchase.billDate",
+			"goodsReceivedOn": "purchase.goodsReceivedOn"
+		},
+		"POST /admin/purchases/entries/:id/post": {
+			"bookOn": "free: offered"
+		},
+		"POST /admin/purchases/entries/:id/payments": {
+			"paidOn": "purchasePayment.paidOn",
+			"bookOn": "free: offered"
+		},
+		"POST /admin/opening-stock/check": {
+			"rows[].receivedOn": "free: try"
+		},
+		"POST /admin/accounts/reports/run": {
+			"from": "free: view",
+			"to": "free: view"
+		},
+		"POST /admin/accounts/reports/saved": {
+			"from": "free: view",
+			"to": "free: view"
+		},
+		"PUT /admin/accounts/reports/saved/:id": {
+			"from": "free: view",
+			"to": "free: view"
+		},
+		"POST /admin/orders/:id/paypal-refunds": {
+			"date": "paypalRefund.date"
+		},
+		"POST /admin/accounts/credit-notes/:id/courier-claim": {
+			"receivedOn": "courierClaim.receivedOn",
+			"bookOn": "free: offered"
+		},
+		"POST /admin/accounts/credit-notes/:id/refund-undo": {
+			"on": "refundUndo.cameBackOn"
+		},
+		"POST /admin/accounts/self-invoices/:id/pay": {
+			"paidOn": "selfInvoicePayment.paidOn",
+			"bookOn": "free: offered"
+		},
+		"POST /admin/purchases/entries/:id/pay-with-voucher": {
+			"paidOn": "purchasePayment.paidOn",
+			"bookOn": "free: offered"
+		},
+		"POST /admin/orders/:id/payments/:paymentId/entered-wrongly": {
+			"on": "free: undo"
+		},
+		"POST /admin/businesses/:id/receipts/:receiptId/entered-wrongly": {
+			"on": "free: undo"
+		},
+		"POST /admin/accounts/assets/depreciation/:month/undo": {
+			":month": "refused: depreciation_not_posted"
+		},
+		"POST /admin/accounts/settlements/:id/undo": {
+			"on": "free: undo"
+		},
+		"POST /admin/expense-bills/:id/credit-notes/:noteId/undo": {
+			"on": "free: undo"
+		},
+		"POST /admin/expense-bills/:id/set-offs/:entryId/undo": {
+			"on": "free: undo"
+		},
+		"POST /admin/suppliers/:id/prepaid-use/:useId/undo": {
+			"on": "free: undo"
+		},
+		"POST /admin/accounts/fee-invoices/:id/unmatch": {
+			"on": "free: undo"
+		},
+		"POST /admin/accounts/gst/returns/:id/postings/undo": {
+			"on": "free: undo"
+		},
+		"POST /admin/accounts/tds/challans/:id/undo": {
+			"on": "free: undo"
+		},
+		"POST /admin/purchase-returns/:id/undo": {
+			"on": "refused: purchase_return_undo_date_range"
+		},
+		"POST /admin/transfers/:id/undo": {
+			"on": "refused: transfer_undo_date_range"
+		},
+		"POST /admin/transfers": {
+			"neededBy": "transfer.neededBy"
+		},
+		"POST /admin/transfers/send": {
+			"neededBy": "transfer.neededBy"
+		},
+		"POST /admin/transfers/:id/pack": {
+			"ewayBillMadeAt": "transfer.ewayBillMadeAt",
+			"ewayBillValidUntil": "transfer.ewayBillValidUntil"
+		},
+		"POST /admin/transfers/:id/e-way-bill": {
+			"ewayBillMadeAt": "transfer.ewayBillMadeAt",
+			"ewayBillValidUntil": "transfer.ewayBillValidUntil"
+		},
+		"POST /admin/transfers/:id/claim/paid": {
+			"receivedOn": "transfer.claimReceivedOn",
+			"bookOn": "free: offered"
+		},
+		"POST /admin/accounts/gst/opening": {
+			"month": "free: shown",
+			"lastPeriod": "gstOpening.lastPeriod"
+		},
+		"POST /admin/accounts/gst/returns/filed-outside": {
+			"month": "refused: gst_period_not_over"
+		},
+		"POST /admin/accounts/gst-filings": {
+			"month": "refused: gst_period_not_over",
+			"filedOn": "gstFiling.filedOn"
+		},
+		"POST /admin/accounts/gst-filings/take-back": {
+			"month": "refused: gst_filing_not_found"
+		},
+		"POST /admin/accounts/year-close/:year/confirm": {
+			":year": "refused: year_not_over"
+		},
+		"POST /admin/accounts/year-close/:year/banks/:bankAccountId": {
+			":year": "refused: year_not_over"
+		},
+		"POST /admin/accounts/year-close/:year/stock-counts/:countId/accept": {
+			":year": "refused: year_not_over"
+		},
+		"POST /admin/accounts/year-close/:year/stock-not-counted": {
+			":year": "refused: year_not_over"
+		},
+		"POST /admin/accounts/year-close/:year/payroll-outside": {
+			":year": "refused: year_not_over",
+			"months[]": "refused: payroll_month_outside_year"
+		},
+		"POST /admin/accounts/year-close/:year/closing-entries": {
+			":year": "refused: year_not_over"
+		},
+		"POST /admin/accounts/year-close/:year/close": {
+			":year": "refused: year_not_over"
+		},
+		"POST /admin/accounts/year-close/:year/reopen": {
+			":year": "refused: year_not_closed"
+		},
+		"POST /admin/accounts/year-close/:year/reopen/answer": {
+			":year": "refused: year_reopen_no_request"
+		},
+		"POST /admin/accounts/year-close/:year/finalise": {
+			":year": "refused: year_not_closed",
+			"on": "yearClose.finalisedOn"
+		},
+		"POST /admin/order-settings/numbering/opening-number": {
+			"year": "refused: opening_year_unknown"
+		},
+		"POST /admin/attendance/days/:employeeId/:day/approve": {
+			":day": "refused: attendance_nothing_waiting"
+		},
+		"POST /admin/attendance/days/:employeeId/:day/reject": {
+			":day": "refused: attendance_nothing_waiting"
+		},
+		"DELETE /admin/attendance/calendar/:locationId/:day": {
+			":day": "refused: calendar_day_not_found"
+		},
+		"POST /admin/attendance/penalties/:employeeId/:month/:correctionId/approve": {
+			":month": "refused: penalty_nothing_waiting"
+		},
+		"POST /admin/attendance/penalties/:employeeId/:month/:correctionId/reject": {
+			":month": "refused: penalty_nothing_waiting"
+		},
+		"DELETE /admin/attendance/me/leave/requests/:day": {
+			":day": "refused: attendance_nothing_waiting"
+		},
+		"DELETE /admin/attendance/leave/:employeeId/requests/:day": {
+			":day": "refused: attendance_nothing_waiting"
+		},
+		"POST /admin/payroll/statutory/:kind/:period/filed": {
+			":period": "refused: statutory_return_not_found",
+			"filedOn": "payroll.statutoryFiledOn"
+		},
+		"POST /admin/payroll/overpayments/:month/:employeeId": {
+			":month": "refused: payroll_overpayment_not_found"
+		},
+		"POST /admin/payroll/advances/:employeeId/:advanceId/undo": {
+			"on": "free: undo"
+		},
+		"POST /admin/payroll/employees": {
+			"openingPay[].year": "refused: opening_pay_before_books_only",
+			"openingPay[].months[].month": "refused: opening_pay_before_books_only",
+			"joinedOn": "employee.joinedOn",
+			"leftOn": "employee.leftOn",
+			"dateOfBirth": "employee.dateOfBirth",
+			"taxDeclarations[].year": "employee.taxYear",
+			"taxDeclarations[].chosenOn": "employee.regimeChosenOn",
+			"openingLeave[].asOf": "employee.leaveAsOf"
+		},
+		"PUT /admin/payroll/employees/:id": {
+			"openingPay[].year": "refused: opening_pay_before_books_only",
+			"openingPay[].months[].month": "refused: opening_pay_before_books_only",
+			"joinedOn": "employee.joinedOn",
+			"leftOn": "employee.leftOn",
+			"dateOfBirth": "employee.dateOfBirth",
+			"taxDeclarations[].year": "employee.taxYear",
+			"taxDeclarations[].chosenOn": "employee.regimeChosenOn",
+			"openingLeave[].asOf": "employee.leaveAsOf"
+		},
+		"POST /admin/payroll/bonus/:year/pay": {
+			":year": "refused: bonus_nothing",
+			"paidOn": "payroll.bonusPaidOn"
+		},
+		"POST /admin/payroll/bonus/:year/undo": {
+			":year": "refused: bonus_payment_not_found",
+			"on": "free: undo"
+		},
+		"POST /admin/payroll/runs/:month": {
+			":month": "refused: payroll_attendance_not_locked"
+		},
+		"POST /admin/payroll/runs/:month/step": {
+			":month": "refused: payroll_run_not_found",
+			"paidOn": "payroll.paidOn",
+			"bookOn": "free: offered"
+		},
+		"POST /admin/payroll/runs/:month/posting/undo": {
+			":month": "refused: payroll_run_not_found",
+			"on": "free: undo"
+		},
+		"POST /admin/payroll/runs/:month/keep-figures": {
+			":month": "refused: payroll_run_not_found"
+		},
+		"PUT /admin/payroll/runs/:month/rows/:employeeId/edits": {
+			":month": "refused: payroll_run_not_found"
+		},
+		"POST /admin/payroll/statutory/:kind/:period/paid": {
+			":period": "refused: statutory_return_not_found",
+			"paidOn": "payroll.statutoryPaidOn",
+			"bookOn": "free: offered"
+		},
+		"POST /admin/payroll/statutory/:kind/:period/paid/undo": {
+			":period": "refused: statutory_payment_not_found",
+			"on": "free: undo"
+		},
+		"POST /admin/businesses/:id/set-off-setting": {
+			"signedOn": "businessAgreement.signedOn",
+			"validUntil": "businessAgreement.validUntil"
+		},
+		"POST /admin/payroll/overpayments/settle/:employeeId": {
+			"on": "payroll.advanceSettledOn",
+			"bookOn": "free: offered"
+		},
+		"POST /admin/payroll/advances/:employeeId": {
+			"givenOn": "payroll.advanceGivenOn",
+			"bookOn": "free: offered"
+		},
+		"POST /admin/blog/posts": {
+			"publishedAt": "blogPost.publishedAt"
+		},
+		"POST /admin/blog/posts/:id": {
+			"publishedAt": "blogPost.publishedAt"
+		},
+		"POST /admin/catalog/products/:idOrSlug/bundle": {
+			"saleWindow.from": "bundle.sellsFrom",
+			"saleWindow.to": "bundle.sellsUntil"
+		},
+		"POST /admin/catalog/products/:idOrSlug/bundle/draft": {
+			"saleWindow.from": "free: try",
+			"saleWindow.to": "free: try"
+		},
+		"PUT /admin/catalog/products/:idOrSlug/bundle/build": {
+			"saleWindow.from": "bundle.sellsFrom",
+			"saleWindow.to": "bundle.sellsUntil"
+		},
+		"POST /admin/offer-sms-hours": {
+			"from": "smsHours.from",
+			"to": "smsHours.to"
+		},
+		"PUT /admin/inbox/:mailboxId/settings/vacation": {
+			"startTime": "vacation.startTime",
+			"endTime": "vacation.endTime"
+		},
+		"PUT /admin/content-blocks": {
+			"startsAt": "banner.startsAt",
+			"endsAt": "banner.endsAt"
+		},
+		"POST /admin/media/library/files/:id/links": {
+			"expiresAt": "shareLink.expiresAt"
+		},
+		"PATCH /admin/media/library/links/:linkId": {
+			"expiresAt": "shareLink.expiresAt"
+		},
+		"POST /admin/coupons": {
+			"validFrom": "coupon.validFrom",
+			"validUntil": "coupon.validUntil"
+		},
+		"PUT /admin/coupons/:id": {
+			"validFrom": "coupon.validFrom",
+			"validUntil": "coupon.validUntil"
+		},
+		"POST /admin/zones": {
+			"rules[].validFrom": "zoneRule.validFrom",
+			"rules[].validUntil": "zoneRule.validUntil"
+		},
+		"PUT /admin/zones/:id": {
+			"rules[].validFrom": "zoneRule.validFrom",
+			"rules[].validUntil": "zoneRule.validUntil"
+		},
+		"PUT /admin/page-builder/layouts/:id/draft": {
+			"sections[].from": "pageSection.from",
+			"sections[].until": "pageSection.until",
+			"sections[].pieces[].pictures[].from": "pageSection.from",
+			"sections[].pieces[].pictures[].until": "pageSection.until"
+		},
+		"POST /admin/page-builder/layouts/:id/go-live": {
+			"from": "pageSwitch.from",
+			"until": "pageSwitch.until"
+		},
+		"POST /admin/page-builder/blocks": {
+			"section.from": "pageSection.from",
+			"section.until": "pageSection.until",
+			"section.pieces[].pictures[].from": "pageSection.from",
+			"section.pieces[].pictures[].until": "pageSection.until"
+		},
+		"PUT /admin/page-builder/blocks/:id": {
+			"section.from": "pageSection.from",
+			"section.until": "pageSection.until",
+			"section.pieces[].pictures[].from": "pageSection.from",
+			"section.pieces[].pictures[].until": "pageSection.until"
+		},
+		"POST /admin/attendance/me/days/:day/ask": {
+			":day": "attendance.askedDay",
+			"inAt": "refused: attendance_times_other_day or attendance_time_to_come",
+			"outAt": "refused: attendance_times_other_day or attendance_time_to_come"
+		},
+		"DELETE /admin/attendance/me/days/:day/ask": {
+			":day": "free: version"
+		},
+		"POST /admin/attendance/me/leave": {
+			"from": "attendance.leaveDay",
+			"to": "attendance.leaveDay"
+		},
+		"POST /admin/attendance/leave/:employeeId": {
+			"from": "attendance.leaveDayFor",
+			"to": "attendance.leaveDayFor"
+		},
+		"PUT /admin/attendance/days/:employeeId/:day": {
+			":day": "attendance.changedDay or attendance.leaveDayFor",
+			"inAt": "refused: attendance_times_other_day or attendance_time_to_come",
+			"outAt": "refused: attendance_times_other_day or attendance_time_to_come"
+		},
+		"POST /admin/attendance/calendar/:day": {
+			":day": "attendance.calendarDay"
+		},
+		"POST /admin/attendance/everyone/:locationId/:day": {
+			":day": "attendance.changedDay"
+		},
+		"POST /admin/attendance/penalties/:employeeId/:month": {
+			":month": "attendance.month"
+		},
+		"POST /admin/payroll/increments/accept": {
+			"from": "payChange.from"
+		},
+		"POST /admin/attendance/me/leave/requests": {
+			"days[].day": "attendance.leaveDay"
+		},
+		"POST /admin/attendance/leave/:employeeId/requests": {
+			"days[].day": "attendance.leaveDayFor"
+		},
+		"PUT /admin/company": {
+			"profile.booksStartOn": "company.booksStartOn",
+			"profile.deedFrom": "company.deedFrom",
+			"profile.earlierDeeds[].from": "refused: deed_dates_out_of_order",
+			"profile.earlierDeeds[].to": "refused: deed_dates_out_of_order",
+			"profile.directors[].since": "company.directorSince"
+		},
+		"PUT /admin/company/books-start": {
+			"booksStartOn": "company.booksStartOn"
+		},
+		"PUT /admin/insights/settings": {
+			"seasons[].from": "insightSeason.from",
+			"seasons[].to": "insightSeason.to"
+		},
+		"POST /admin/insights/notes": {
+			"day": "insightNote.day"
+		},
+		"POST /admin/gift-cards/promotional": {
+			"expiresOn": "giftCard.expiresOn"
+		},
+		"POST /admin/gift-card-designs/occasions": {
+			"season.from": "occasionSeason.from",
+			"season.to": "occasionSeason.to"
+		},
+		"PUT /admin/gift-card-designs/occasions/:id": {
+			"season.from": "occasionSeason.from",
+			"season.to": "occasionSeason.to"
+		},
+		"POST /admin/payroll/rules": {
+			"from": "payrollRules.from",
+			"states[].minimumWages[].from": "payrollRules.wagesFrom",
+			"states[].holidays[].day": "payrollRules.holiday"
+		},
+		"POST /admin/attendance/lock/:month": {
+			":month": "attendance.month"
+		},
+		"PUT /admin/payroll/attendance/:month": {
+			":month": "attendance.month",
+			"rows[].extraDays[].day": "attendance.extraDay"
+		},
+		"POST /admin/payroll/employees/:id/revision": {
+			"from": "payChange.from"
+		},
+		"PUT /admin/accounts/templates/:code/draft": {
+			"content.entries[].from": "ruleData.from",
+			"content.entries[].to": "ruleData.to",
+			"content.entries[].due.period": "ruleData.duePeriod",
+			"validFrom": "ruleData.validFrom"
+		},
+		"POST /admin/accounts/assets/recurring": {
+			"startOn": "recurring.startOn",
+			"endOn": "recurring.endOn"
+		},
+		"PUT /admin/accounts/assets/recurring/:id": {
+			"startOn": "recurring.startOn",
+			"endOn": "recurring.endOn"
+		},
+		"POST /admin/businesses/:id/set-offs": {
+			"basis.signedOn": "businessAgreement.signedOn",
+			"on": "businessSetOff.on"
+		},
+		"PUT /admin/company/asset-first-month": {
+			"from": "assetFirstMonth.from"
+		},
+		"POST /admin/expense-bills/:id/credit-notes": {
+			"date": "expenseBillNote.date"
+		},
+		"POST /admin/expense-bills/:id/set-off": {
+			"date": "expenseBillSetOff.date"
+		},
+		"POST /admin/suppliers/:id/prepaid-use": {
+			"date": "supplierPrepaidUse.date"
+		},
+		"POST /admin/accounts/gov-corrections": {
+			"period.month": "govCorrection.month",
+			"order.date": "govCorrection.orderDate",
+			"appeal.filedOn": "govCorrection.appealOn"
+		},
+		"PUT /admin/accounts/gov-corrections/:id": {
+			"period.month": "govCorrection.month",
+			"order.date": "govCorrection.orderDate",
+			"appeal.filedOn": "govCorrection.appealOn"
+		},
+		"POST /admin/accounts/gov-corrections/:id/payments": {
+			"paidOn": "govCorrection.paidOn"
+		},
+		"POST /admin/accounts/gov-corrections/:id/decision": {
+			"decidedOn": "govCorrection.decidedOn"
+		},
+		"POST /admin/accounts/gst/2b/decisions": {
+			"month": "free: version"
+		},
+		"POST /admin/accounts/import": {
+			"startOn": "booksImport.startOn"
+		},
+		"POST /admin/businesses/:id/openings": {
+			"date": "partyOpening.billDate or partyOpening.date",
+			"dueOn": "partyOpening.dueOn"
+		},
+		"POST /admin/suppliers/:id/advance-uses": {
+			"date": "advanceUse.date"
+		},
+		"POST /admin/purchase-orders": {
+			"expectedBy": "purchaseOrder.expectedBy"
+		},
+		"PUT /admin/purchase-orders/:id": {
+			"expectedBy": "purchaseOrder.expectedBy"
+		},
+		"POST /admin/purchase-returns/:id/settle": {
+			"date": "purchaseReturn.settledOn",
+			"noteDate": "purchaseReturn.noteDate"
+		},
+		"POST /admin/accounts/self-invoices": {
+			"forMonth": "selfInvoice.forMonth",
+			"receivedOn": "selfInvoice.receivedOn"
+		},
+		"PUT /admin/accounts/self-invoices/:id": {
+			"forMonth": "selfInvoice.forMonth",
+			"receivedOn": "selfInvoice.receivedOn"
+		}
+	},
+	"toDo": {
+		"books": {
+			"work": "The books, purchases, suppliers, tax returns, assets and stock",
+			"routes": {
+				"POST /admin/accounts/gov-corrections": ["period.year"],
+				"PUT /admin/accounts/gov-corrections/:id": ["period.year"],
+				"POST /admin/accounts/gst/annual/notes": ["year"],
+				"POST /admin/accounts/gst/returns": ["month"],
+				"POST /admin/accounts/periods": ["months[]"],
+				"POST /admin/accounts/tds/challans": ["month"],
+				"POST /admin/accounts/tds/receivable/:id/26as": ["on"],
+				"POST /admin/opening-stock": ["rows[].receivedOn"],
+				"POST /admin/settings/inventory": ["booksClosedUpTo"]
+			}
+		},
+		"people": {
+			"work": "Payroll and attendance, the company, marketing, the pages of the shop, and Insights",
+			"routes": {
+				"PUT /admin/company/turnover": ["financialYear"],
+				"POST /admin/company/registrations": ["terms.from", "lut.validTill"],
+				"PUT /admin/company/registrations/:id": ["terms.from", "lut.validTill"],
+				"POST /admin/payments/routing": [
+					"paysInto.ccavenue[].from",
+					"paysInto.razorpay[].from",
+					"paysInto.paypal[].from"
+				],
+				"POST /admin/company/convert": ["lastDay"],
+				"POST /admin/payment-methods": ["firstBank.from"],
+				"POST /admin/payment-methods/:id": ["firstBank.from", "movesOn"],
+				"POST /admin/payment-methods/:id/bank": ["from"]
+			}
+		}
+	}
+}

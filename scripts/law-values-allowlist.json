@@ -23,18 +23,18 @@
 			"reason": "open start of a list or report date range: it filters, decides nothing"
 		},
 		{
-			"path": "apps/admin/src/app/features/cash/petty-popup.ts",
-			"line": 20,
+			"path": "apps/admin/src/app/features/media/file-manager/file-manager.ts",
+			"line": 99,
 			"kind": "rate",
-			"text": "export const PETTY_RATES = [5, 12, 18, 28, 40] as const;",
-			"reason": "LAW: the admin keeps its own GST rate list; read it from the API rule data (builder G, owner lock item 4)"
+			"text": "export const STORAGE_ALERT_PERCENT = 85;",
+			"reason": "how full the storage is before the file manager warns: not law"
 		},
 		{
-			"path": "apps/admin/src/app/features/payroll/payroll-rules-page.ts",
-			"line": 1078,
-			"kind": "date",
-			"text": "readonly tryJoined = signal('2026-08-12');",
-			"reason": "the sample joining date of the payroll rules \"Try it\" box (builder T)"
+			"path": "apps/admin/src/app/features/product/bulk/product-sale-popup.ts",
+			"line": 26,
+			"kind": "rate",
+			"text": "const WARN_PERCENT = 60;",
+			"reason": "the shop's own warning on a large price cut: not law"
 		},
 		{
 			"path": "apps/admin/src/app/features/stock/opening-stock.ts",
@@ -77,48 +77,6 @@
 			"kind": "limit",
 			"text": "export const REPORT_LINE_LIMIT = 50_000;",
 			"reason": "a row, size or time cap, not money"
-		},
-		{
-			"path": "apps/api/src/invoicing/invoices.service.ts",
-			"line": 226,
-			"kind": "date",
-			"text": "from: '2000-01-01',",
-			"reason": "open start of a list or report date range: it filters, decides nothing"
-		},
-		{
-			"path": "apps/api/src/ledger/accounts-overview.ts",
-			"line": 170,
-			"kind": "date",
-			"text": "from: '2017-07-01',",
-			"reason": "open start of a list date range at the start of GST (1 Jul 2017): it filters, decides nothing; could become the books-start date (builder Y)"
-		},
-		{
-			"path": "apps/api/src/ledger/accounts-overview.ts",
-			"line": 179,
-			"kind": "date",
-			"text": "from: '2017-07-01',",
-			"reason": "open start of a list date range at the start of GST (1 Jul 2017): it filters, decides nothing; could become the books-start date (builder Y)"
-		},
-		{
-			"path": "apps/api/src/ledger/accounts-overview.ts",
-			"line": 201,
-			"kind": "date",
-			"text": "AccountsListQuery.parse({ from: '2017-07-01', to: today, chip: entry.chip, pageSize: 1 }),",
-			"reason": "open start of a list date range at the start of GST (1 Jul 2017): it filters, decides nothing; could become the books-start date (builder Y)"
-		},
-		{
-			"path": "apps/api/src/ledger/tds.service.ts",
-			"line": 193,
-			"kind": "date",
-			"text": "this.store.deductions('2000-01-01', '9999-12-31'),",
-			"reason": "open start of a list or report date range: it filters, decides nothing"
-		},
-		{
-			"path": "apps/api/src/ledger/tds.service.ts",
-			"line": 275,
-			"kind": "date",
-			"text": "this.store.deductions('2000-01-01', '9999-12-31'),",
-			"reason": "open start of a list or report date range: it filters, decides nothing"
 		},
 		{
 			"path": "apps/api/src/payroll/payroll-rules.service.ts",
@@ -184,6 +142,13 @@
 			"reason": "a row, size or time cap, not money"
 		},
 		{
+			"path": "packages/adapters-db-mongo/src/repositories/dashboard.repository.ts",
+			"line": 36,
+			"kind": "limit",
+			"text": "const CATEGORY_PRODUCT_CAP = 2000;",
+			"reason": "a row cap, not money"
+		},
+		{
 			"path": "packages/adapters-db-mongo/src/repositories/insights.repository.ts",
 			"line": 182,
 			"kind": "limit",
@@ -203,6 +168,20 @@
 			"kind": "date",
 			"text": "from: '2014-04-01',",
 			"reason": "LAW: Companies Act 2013 Schedule II from 1 Apr 2014; move into dated rule data (builder K)"
+		},
+		{
+			"path": "packages/core-domain/src/events/sale-pricing.ts",
+			"line": 9,
+			"kind": "rate",
+			"text": "export const SALE_WARNING_PERCENT = 60;",
+			"reason": "the shop's own warning on a large price cut: not law"
+		},
+		{
+			"path": "packages/core-domain/src/ledger/foreign-receipt.ts",
+			"line": 18,
+			"kind": "rate",
+			"text": "export const BANK_CHARGE_GST_PERCENT = 18;",
+			"reason": "LAW: GST on a bank's charge; read it from RS-HSN-RATES (SAC 9971) on the charge's day, as Reconcile does (audit NB-03, banks)"
 		},
 		{
 			"path": "packages/core-domain/src/orders/numbering.ts",
@@ -231,6 +210,13 @@
 			"kind": "date",
 			"text": "from: '2026-04-01',",
 			"reason": "LAW-ADJACENT: the built-in payroll rule version dates (builder T: payroll rule versions)"
+		},
+		{
+			"path": "packages/core-domain/src/payroll/payroll-rules.ts",
+			"line": 200,
+			"kind": "limit",
+			"text": "const taxable = Math.max(0, annualSalaryPaise - 75_000_00);",
+			"reason": "LAW: the standard deduction from salary in the new regime; payroll's rule versions hold it by the year (payroll)"
 		},
 		{
 			"path": "packages/core-domain/src/payroll/payroll-statutory.ts",

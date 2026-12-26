@@ -658,8 +658,11 @@ test('ensure_database hands mongo-members.js its member, the members and those t
 			`exec -T -e MODE=prepare -e APP_DATABASE=shop -e APP_USER=app -e MEMBER=${C} -e MEMBERS=${[A, B, C].join(',')} -e NEVER_LEADS=${C} mongo sh -c umask 077`,
 		),
 	);
-	assert.match(s.calls(), /mongosh --quiet --port "\$\{MONGO_PORT:-27017\}" --username/);
-	assert.equal(readFileSync(join(s.dir, 'stdin-0.txt'), 'utf8'), SCRIPT);
+	// The script goes in on standard input and signs itself in: no login on a command line.
+	assert.match(s.calls(), /mongosh --quiet --port "\$\{MONGO_PORT:-27017\}" admin "\$folder\/run\.js"/);
+	assert.doesNotMatch(s.calls(), /password/);
+	assert.ok(LOGIN.length > 0);
+	assert.equal(readFileSync(join(s.dir, 'stdin-0.txt'), 'utf8'), `${LOGIN}\n${SCRIPT}`);
 	assert.ok(s.lib(`in_member_set "${s.release}" && last_member "${s.release}"`).status === 0);
 	// A single server: its member is mongo:27017 and there is no list.
 	const one = memberServer();
@@ -774,8 +777,9 @@ test('mongosh scripts: a try returns only an answer it already holds', () => {
 const MONGO_PART = readFileSync(join(ROOT, 'docker/production/parts/mongo.yaml'), 'utf8');
 const MONGO_IMAGE = /image: (mongo:\S+)/.exec(MONGO_PART)?.[1] ?? 'mongo';
 const LIB_TEXT = readFileSync(join(BIN, 'lib.sh'), 'utf8');
-/** ensure_database's command in the member's container, and roll_database's in its one-off container (lib.sh). */
-const PREPARE = /^MONGO_SCRIPT='([^']*)'$/m.exec(LIB_TEXT)?.[1] ?? '';
+/** ensure_database's command and login in the member's container (mongo_js), and roll_database's command in its one-off container (lib.sh). */
+const PREPARE = /^MONGO_RUN='([^']*)'$/m.exec(LIB_TEXT)?.[1];
+const LOGIN = /^MONGO_LOGIN='([^']*)'$/m.exec(LIB_TEXT)?.[1];
 const ROLL = /MODE=roll[\s\S]*?mongo -c '([^']*)'/.exec(LIB_TEXT)?.[1] ?? '';
 const dockerHere = spawnSync('docker', ['version'], { encoding: 'utf8' }).status === 0;
 const sh = (args, input = '') => spawnSync('docker', args, { encoding: 'utf8', input, timeout: 600_000 });
@@ -903,7 +907,7 @@ test(
 			const flags = Object.entries({ ...env, MEMBERS: members, NEVER_LEADS: neverLeads }).flatMap(
 				([key, value]) => ['-e', `${key}=${value}`],
 			);
-			const prepared = sh(['exec', '-i', ...flags, container(name), 'sh', '-c', PREPARE], SCRIPT);
+			const prepared = sh(['exec', '-i', ...flags, container(name), 'sh', '-c', PREPARE], `${LOGIN}\n${SCRIPT}`);
 			assert.equal(prepared.status, 0, `${name}: ${prepared.stderr}`);
 		};
 		const appSignsIn = (name, port) =>

@@ -1,5 +1,5 @@
 import type { YearCloseRecord } from '@saha-textile/core-domain';
-import { shareProfit } from '@saha-textile/core-domain';
+import { EVERY_PLACE, PARTNER_PAY, PARTNER_PAY_SET, partnerPayOn, shareProfit } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { YearCloseService } from '../src/ledger/year-close';
@@ -165,7 +165,7 @@ interface VoucherLine {
 interface Voucher {
 	id: string;
 	date: string;
-	source: { type: string } | null;
+	source: { type: string; id: string } | null;
 	reversedById: string | null;
 	lines: VoucherLine[];
 }
@@ -204,13 +204,18 @@ function build(options: Options = {}) {
 	const records: Record<string, YearCloseRecord> = { [YEAR]: record(), ...options.records };
 	const store = {
 		get: vi.fn(async (year: string) => records[year] ?? null),
-		save: vi.fn(async (next: YearCloseRecord) => void (records[next.year] = next)),
+		list: vi.fn(async () => Object.values(records)),
+		save: vi.fn(async (next: YearCloseRecord, _context?: unknown) => {
+			records[next.year] = { ...next, revision: (next.revision ?? 0) + 1 };
+			return records[next.year] as YearCloseRecord;
+		}),
 	};
 	const vouchers = new Map((options.vouchers ?? []).map((v) => [v.id, v]));
 	const chart = { groups: GROUPS, ledgers: [...(options.ledgers ?? PROPRIETOR_LEDGERS)] };
 	const books = {
-		balancesAt: vi.fn(async (day: string, ids: readonly string[]) => {
-			if (day !== '2027-03-31' || !ids.length) return {};
+		balancesAt: vi.fn(async (day: string, places: { every: boolean; ids?: readonly string[] }) => {
+			const ids = places.ids ?? [];
+			if (day !== '2027-03-31' || places.every) return {};
 			const out: Record<string, number> = { ...(options.balances ?? BALANCES)[ids[0] as string] };
 			for (const v of vouchers.values())
 				if (v.source?.type === 'profitShare' && !v.reversedById)
@@ -222,6 +227,9 @@ function build(options: Options = {}) {
 		getVoucher: vi.fn(async (id: string) => vouchers.get(id) ?? null),
 		balanceBefore: vi.fn(async (ledgerId: string) => CAPITAL_BEFORE[ledgerId] ?? 0),
 		statementLines: vi.fn(async (ledgerId: string) => CAPITAL_LINES[ledgerId] ?? []),
+		vouchersOfSource: vi.fn(async (type: string, id: string) =>
+			[...vouchers.values()].filter((v) => v.source?.type === type && v.source.id === id),
+		),
 	};
 	let posted = options.vouchers?.length ?? 0;
 	const ledger = {
@@ -230,7 +238,7 @@ function build(options: Options = {}) {
 			async (
 				request: {
 					date: string;
-					source: { type: string };
+					source: { type: string; id: string };
 					lines: { ledger: { id: string }; locationId: string; debitPaise: number; creditPaise: number }[];
 				},
 				_context: unknown,
@@ -252,11 +260,13 @@ function build(options: Options = {}) {
 				return { id };
 			},
 		),
-		reverse: vi.fn(async (id: string, _write: { idempotencyKey: string }) => {
+		reverseForDocument: vi.fn(async (id: string, _write: { idempotencyKey: string }, ..._rest: unknown[]) => {
 			vouchers.set(id, { ...(vouchers.get(id) as Voucher), reversedById: `${id}_undo` });
 			return { id: `${id}_undo` };
 		}),
 		lockPeriods: vi.fn(async () => []),
+		isSuperAdmin: vi.fn(async () => true),
+		nameOf: vi.fn(async (id: string) => `Name of ${id}`),
 		ensureRoleLedger: vi.fn(async (role: string, name: string, groupKey: string) => {
 			const id = `led_made_${role}`;
 			chart.ledgers.push(led(id, name, GROUPS.find((g) => g.systemKey === groupKey)?.id ?? 'g_none', [role]));
@@ -288,7 +298,11 @@ function build(options: Options = {}) {
 			withTransaction: vi.fn(async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' })),
 		} as never,
 		{ list: async () => [] } as never,
-		{ ruleSetEntries: vi.fn(async () => options.tdsRules ?? [TDS_194T]) } as never,
+		{
+			ruleSetEntries: vi.fn(async (code: string) =>
+				code === PARTNER_PAY_SET ? PARTNER_PAY.entries : (options.tdsRules ?? [TDS_194T]),
+			),
+		} as never,
 	);
 	return { service, store, books, ledger, vouchers, records, chart };
 }
@@ -432,8 +446,8 @@ describe('a firm’s sharing (YC3)', () => {
 	it('reads each partner’s capital through the year, opening entries as capital at the start, and shares as the deed says', async () => {
 		const { service, books } = build({ profile: FIRM, ledgers: FIRM_LEDGERS });
 		const view = await service.view(YEAR);
-		expect(books.balanceBefore).toHaveBeenCalledWith('led_cap_p1', '2026-04-01', []);
-		expect(books.statementLines).toHaveBeenCalledWith('led_cap_p1', '2026-04-01', '2027-03-31', []);
+		expect(books.balanceBefore).toHaveBeenCalledWith('led_cap_p1', '2026-04-01', EVERY_PLACE);
+		expect(books.statementLines).toHaveBeenCalledWith('led_cap_p1', '2026-04-01', '2027-03-31', EVERY_PLACE);
 		// Each partner once, though both are in the earlier deed too.
 		expect(books.balanceBefore).toHaveBeenCalledTimes(2);
 		const expected = shareProfit({
@@ -444,6 +458,7 @@ describe('a firm’s sharing (YC3)', () => {
 			book: FIRM as never,
 			capital: TRAILS,
 			partnerTds: { ratePercent: 10, limitINR: 20_000 },
+			partnerPay: partnerPayOn(PARTNER_PAY.entries, '2027-03-31', 'partnership'),
 		});
 		expect(view.profitPlan).toMatchObject({
 			option: 'deed',
@@ -666,9 +681,9 @@ describe('closing entries out of date (YC1)', () => {
 			profitChoice: { option: 'to_capital_keep_drawings', reserveBasis: 'percent', reserveValue: 0 },
 		});
 		await service.postClosing(YEAR, ca, now);
-		expect(ledger.reverse.mock.calls.map(([id, write]) => [id, write.idempotencyKey])).toEqual([
-			['jv_2', 'yearCloseUndo:jv_2'],
+		expect(ledger.reverseForDocument.mock.calls.map(([id, write]) => [id, write.idempotencyKey])).toEqual([
 			['jv_1', 'yearCloseUndo:jv_1'],
+			['jv_2', 'yearCloseUndo:jv_2'],
 		]);
 		expect(records[YEAR]).toMatchObject({ postedChoice: '["to_capital_keep_drawings"]' });
 		expect(await closingState(service)).toBe('ok');
@@ -686,7 +701,7 @@ describe('choosing where the profit goes', () => {
 			now,
 		);
 		expect(view.profitChoice).toEqual(toCapital);
-		expect(store.save).toHaveBeenCalledWith(expect.objectContaining({ profitChoice: toCapital }));
+		expect(store.save.mock.calls.map(([saved]) => saved.profitChoice)).toEqual([toCapital]);
 		const deed = { option: 'deed', reserveBasis: 'percent', reserveValue: 0 } as const;
 		await expect(
 			service.confirm(YEAR, { accruals: false, suspenseNote: null, profitChoice: deed }, ca, now),

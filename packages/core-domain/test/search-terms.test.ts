@@ -5,7 +5,9 @@ import {
 	cleanSpellings,
 	cleanWord,
 	searchTermGaps,
+	searchTermNameKey,
 	searchVocabulary,
+	sharedWords,
 	termWords,
 	withDescendants,
 } from '../src/catalog/search-terms';
@@ -17,6 +19,7 @@ const term = (over: Partial<SearchTerm> = {}): SearchTerm => ({
 	categoryIds: ['cat_red_white'],
 	productIds: ['prd_9'],
 	status: 'live',
+	revision: 1,
 	...over,
 });
 
@@ -95,5 +98,26 @@ describe('search vocabulary', () => {
 		expect(first.showsFirst({ categoryIds: ['cat_laal'] })).toBe(true);
 		expect(first.showsFirst({ categoryIds: ['cat_suits'] })).toBe(false);
 		expect(searchVocabulary([], tree).showsFirst({ categoryIds: ['cat_sarees'] })).toBe(false);
+	});
+});
+
+describe('words that share a name or a spelling', () => {
+	it('has one key for each English name, whatever its case and spaces', () => {
+		expect(searchTermNameKey(term({ name: { en: '  Durga   PUJA ', bn: '' } }))).toBe(
+			searchTermNameKey(term({ name: { en: 'durga puja', bn: '' } })),
+		);
+		expect(searchTermNameKey({ name: {} } as never)).toBeNull();
+	});
+
+	it('names each shared word with the other term, by the word itself when that term has no English name', () => {
+		const others = [
+			term({ id: 't2', name: { en: 'Festive', bn: '' }, spellings: { en: ['pujo'], bn: [] } }),
+			term({ id: 't3', name: { bn: 'পুজো' } as never, spellings: { en: [], bn: [] } }),
+			term({ id: 't4', name: { en: 'Wedding', bn: '' }, spellings: { en: [], bn: [] } }),
+		];
+		expect(sharedWords(term(), others)).toEqual([
+			{ word: 'pujo', with: 'Festive' },
+			{ word: 'পুজো', with: 'পুজো' },
+		]);
 	});
 });

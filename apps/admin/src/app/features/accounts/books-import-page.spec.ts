@@ -1,14 +1,19 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BooksImportGateway } from '@core/accounts/books-import.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -24,7 +29,16 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 		fixture.detectChanges();
 	}
 };
-const refusal = (code: string) => ({ error: { message: code } });
+const refusal = (code: string) => ({
+	error: { error: { issues: [{ path: ['refused'], code, message: code }] } },
+});
+const REFUSED = {
+	import_problem_import_not_tally: 'That is not a Tally file.',
+	import_problem_import_books_not_empty: 'The books already have entries.',
+	import_problem_import_used_since: 'Entries after it use its ledgers.',
+	import_problem_import_start_differs: 'The books start on {{startsOn}}, not {{typed}}.',
+	import_problem_file_too_large: 'Larger than {{limit}} MB.',
+};
 const row = (name: string, how: string, over: Record<string, unknown> = {}) => ({
 	name,
 	group: 'Sundry Debtors',
@@ -90,6 +104,7 @@ const IMPORTS = [
 function mount(
 	gateway: Record<string, unknown> = {},
 	permissions = ['accounts.index', 'accounts.post', 'accounts.lock'],
+	administrator = true,
 ) {
 	TestBed.resetTestingModule();
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
@@ -106,12 +121,13 @@ function mount(
 		imports: [
 			BooksImportPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: REFUSED },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(queries),
 			provideRouter([]),
 			{ provide: BooksImportGateway, useValue: calls },
@@ -121,7 +137,10 @@ function mount(
 				useValue: { list: vi.fn(() => of([{ id: 'l1', name: 'Barasat', active: true }])) },
 			},
 			{ provide: NotificationService, useValue: notifier },
-			{ provide: AuthStore, useValue: { permissions: signal(permissions) } },
+			{
+				provide: AuthStore,
+				useValue: { permissions: signal(permissions), administrator: signal(administrator) },
+			},
 		],
 	});
 	const fixture = TestBed.createComponent(BooksImportPage);
@@ -129,8 +148,8 @@ function mount(
 	return { fixture, page: fixture.componentInstance, notifier, invalidate, calls };
 }
 
-async function importer(gateway: Record<string, unknown> = {}, permissions?: string[]) {
-	const harness = mount(gateway, permissions);
+async function importer(gateway: Record<string, unknown> = {}, permissions?: string[], administrator?: boolean) {
+	const harness = mount(gateway, permissions, administrator);
 	await settle(harness.fixture);
 	return harness;
 }
@@ -187,7 +206,7 @@ describe('reading the file (W1)', () => {
 		(el(fixture, '#imp_zoho_csv') as HTMLInputElement).dispatchEvent(new Event('change'));
 		(el(fixture, '#imp_start_date') as HTMLInputElement).dispatchEvent(new Event('change'));
 		expect((el(fixture, '#imp_start_history') as HTMLInputElement).disabled).toBe(true);
-		enter(el(fixture, '#imp_on'), '2026-10-01');
+		pickDay(el(fixture, '#imp_on'), '2026-10-01');
 		enter(el(fixture, '#imp_loc'), 'l1');
 		await page.read(fileEvent(null));
 		expect(page.fileName()).toBe('');
@@ -214,8 +233,68 @@ describe('reading the file (W1)', () => {
 			check: vi.fn(() => throwError(() => refusal('import_not_tally'))),
 		});
 		await page.check();
-		expect(notifier.showError).toHaveBeenCalledWith('import_problem_import_not_tally');
+		expect(notifier.showError).toHaveBeenCalledWith(REFUSED.import_problem_import_not_tally);
 		expect([page.step(), page.busy()]).toEqual(['source', false]);
+	});
+});
+
+describe('a file larger than one import takes', () => {
+	const TOO_LARGE = 'Larger than 5 MB.';
+
+	it('is refused in words before it is read, and clears the one read before it', async () => {
+		const { page, notifier, calls } = await importer();
+		await page.read(fileEvent({ name: 'Master.xml', size: 1_000, text: async () => '<ENVELOPE/>' }));
+		expect([page.fileName(), page.text()]).toEqual(['Master.xml', '<ENVELOPE/>']);
+		const text = vi.fn(async () => 'never read');
+		const target = {
+			value: 'C:\\fakepath\\Whole.xml',
+			files: [{ name: 'Whole.xml', size: 5 * 1024 * 1024 + 1, text }],
+		};
+		await page.read({ target } as unknown as Event);
+		expect(notifier.showError).toHaveBeenCalledWith(TOO_LARGE);
+		expect(text).not.toHaveBeenCalled();
+		// The box is emptied, so picking the same file again is a change the page hears.
+		expect([target.value, page.fileName(), page.text()]).toEqual(['', '', '']);
+		expect(calls.check).not.toHaveBeenCalled();
+	});
+
+	it('is taken at exactly the most one import takes', async () => {
+		const { page, notifier } = await importer();
+		await page.read(fileEvent({ name: 'Full.xml', size: 5 * 1024 * 1024, text: async () => '<ENVELOPE/>' }));
+		expect(page.fileName()).toBe('Full.xml');
+		expect(notifier.showError).not.toHaveBeenCalled();
+	});
+
+	it('is named the same way when the server, or the proxy before it, finds the request too large', async () => {
+		const { page, notifier } = await importer({
+			check: vi.fn(() => throwError(() => ({ status: 413, error: '<html>Request Entity Too Large</html>' }))),
+		});
+		await page.check();
+		expect(notifier.showError).toHaveBeenCalledWith(TOO_LARGE);
+		expect([page.step(), page.busy()]).toEqual(['source', false]);
+	});
+});
+
+describe('a refusal that names days', () => {
+	it('writes them as the screens write a day, not as the API sends them', async () => {
+		const differs = {
+			status: 409,
+			error: {
+				error: {
+					issues: [
+						{
+							path: ['refused'],
+							code: 'import_start_differs',
+							message: 'import_start_differs',
+							params: { startsOn: '2026-10-01', typed: '2026-04-01' },
+						},
+					],
+				},
+			},
+		};
+		const { page, notifier } = await importer({ check: vi.fn(() => throwError(() => differs)) });
+		await page.check();
+		expect(notifier.showError).toHaveBeenCalledWith('The books start on 1 Oct 2026, not 1 Apr 2026.');
 	});
 });
 
@@ -304,7 +383,7 @@ describe('checking and bringing the books in (W3)', () => {
 		expect(fixture.nativeElement.querySelector('.ri-close-circle-line.text-danger')).not.toBeNull();
 		expect((el(fixture, '#import_bring_in') as HTMLButtonElement).disabled).toBe(true);
 		await page.bringIn();
-		expect(notifier.showError).toHaveBeenCalledWith('import_problem_import_books_not_empty');
+		expect(notifier.showError).toHaveBeenCalledWith(REFUSED.import_problem_import_books_not_empty);
 		expect([page.step(), page.busy()]).toEqual(['check', false]);
 	});
 });
@@ -325,12 +404,16 @@ describe('imports done before', () => {
 		expect(page.busy()).toBe(false);
 	});
 
-	it('names a refused undo, offers Undo only to those who may lock, and says when there are none', async () => {
+	it('names a refused undo, offers Undo only to an Administrator who may lock, and says when there are none', async () => {
 		const refused = await importer({ undo: vi.fn(() => throwError(() => refusal('import_used_since'))) });
 		await refused.page.undo(IMPORTS[0] as never);
-		expect(refused.notifier.showError).toHaveBeenCalledWith('import_problem_import_used_since');
+		expect(refused.notifier.showError).toHaveBeenCalledWith(REFUSED.import_problem_import_used_since);
 		const accountant = await importer({}, ['accounts.index', 'accounts.post']);
 		expect(buttonSaying(accountant.fixture, 'import_undo')).toBeUndefined();
+		// The API undoes an import for an Administrator only: the right to lock months alone is refused there.
+		const mayLock = await importer({}, undefined, false);
+		expect(buttonSaying(mayLock.fixture, 'import_undo')).toBeUndefined();
+		expect(mayLock.fixture.nativeElement.querySelectorAll('tbody tr')).toHaveLength(IMPORTS.length);
 		const empty = await importer({ list: vi.fn(() => of([])) });
 		expect(empty.fixture.nativeElement.querySelector('tbody td[colspan]')).not.toBeNull();
 	});

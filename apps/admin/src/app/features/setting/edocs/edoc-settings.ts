@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 
@@ -6,10 +6,12 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { dateRefusal } from '@core/date-rules/date-refusal';
 import { EDOC_KEYS, EDocsGateway, type EDocSettingsView } from '@core/edocs/edocs.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
 import type {
@@ -57,7 +59,7 @@ const SANDBOX_URL: Partial<Record<EDocProvider, string>> = {
  */
 @Component({
 	selector: 'app-edoc-settings',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, RouterLink],
 	templateUrl: './edoc-settings.html',
 })
 export class EDocSettingsPage {
@@ -79,6 +81,8 @@ export class EDocSettingsPage {
 	readonly eWayBillPath = signal<EWayBillPath>('manual');
 	readonly withEInvoice = signal(true);
 	readonly enabledFrom = signal('');
+	/** A day that can't be used keeps the settings from being sent. */
+	private readonly dayBox = viewChild(DateBox);
 	/** Rule 138's general limit today as the API reads it from RS-GST (shown; it decides nothing here). */
 	readonly threshold = signal<number | null>(null);
 	readonly saving = signal(false);
@@ -172,7 +176,8 @@ export class EDocSettingsPage {
 		} catch (error) {
 			const code = (error as { error?: { error?: { message?: string } } }).error?.error?.message ?? '';
 			const key = code.startsWith('edoc_') ? code.split(':')[0]! : 'edoc_save_failed';
-			this.notifier.showError(this.transloco.translate(key));
+			const day = dateRefusal(error, (word, params) => this.transloco.translate(word, params));
+			this.notifier.showError(day ?? this.transloco.translate(key));
 			return false;
 		} finally {
 			this.saving.set(false);
@@ -180,7 +185,7 @@ export class EDocSettingsPage {
 	}
 
 	async save(): Promise<void> {
-		if (!this.canEdit()) return;
+		if (!this.canEdit() || this.dayBox()?.invalid()) return;
 		await this.run(
 			() =>
 				firstValueFrom(

@@ -11,7 +11,7 @@ import {
 } from '@saha-textile/contracts';
 import type { FastifyReply } from 'fastify';
 
-import { OpsTokenGuard } from './ops-token.guard';
+import { OpsCaller, OpsTokenGuard } from './ops-token.guard';
 import { OpsWatchService } from './ops-watch.service';
 import { Public } from '../auth/session.guard';
 import { Returns } from '../common/returns.decorator';
@@ -21,12 +21,13 @@ import { API_TAGS } from '../openapi-tags';
 /**
  * The servers' health watchers (droplet brief R3-E d): every server's scaler reports what it sees of every server here
  * every 10 seconds and reads every report back; one claims a server's rotation change before it asks its host helper
- * to make it, and records the change made. Same key and limits as the rest of the operations address; off unless
- * `OPS_TOKEN` is set.
+ * to make it, and records the change made. The servers' own key (`OPS_TOKEN`) only, on the private network only (the
+ * edge answers 404 for it); off unless that key is set.
  */
 @ApiTags(API_TAGS.operations)
 @Public()
 @UseGuards(OpsTokenGuard)
+@OpsCaller('servers')
 @Controller('ops/watch')
 export class OpsWatchController {
 	constructor(private readonly watch: OpsWatchService) {}

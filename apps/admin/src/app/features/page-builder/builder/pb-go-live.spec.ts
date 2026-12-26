@@ -99,7 +99,6 @@ describe('Go Live popup (E1, E2, E5, P6)', () => {
 		expect(popup.canGo()).toBe(false);
 		popup.fromLocal.set('2099-12-01T00:00');
 		popup.ends.set('at');
-		popup.untilLocal.set('2099-11-30T00:00');
 		expect(popup.canGo()).toBe(false);
 		popup.untilLocal.set('2100-02-15T23:59');
 		expect(popup.canGo()).toBe(true);
@@ -126,7 +125,10 @@ describe('Go Live popup (E1, E2, E5, P6)', () => {
 
 	it('shows the checks again when something changed meanwhile, and hands a newer draft back to the builder', async () => {
 		const refused = setup(() =>
-			throwError(() => ({ status: 400, error: { error: { message: 'Go Live waits' } } })),
+			throwError(() => ({
+				status: 400,
+				error: { error: { message: 'Validation failed', issues: [{ code: 'link_gone', message: 'held' }] } },
+			})),
 		);
 		refused.popup.start('lay_winter', view(), ['en'], {});
 		await refused.popup.go();

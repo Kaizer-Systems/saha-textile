@@ -4,7 +4,7 @@ wide: true
 description: How the shop shows sets on cards, in the cart and in orders, how a shopper's own orders read on phones and laptops, and how the quick view reuses the product page.
 status: implemented
 audience: [beginner, frontend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - packages/contracts/src/catalog-read.ts
     - packages/contracts/src/shop-orders.ts
@@ -46,18 +46,20 @@ A set is one cart line with its children (`CartViewLine.children`): pieces at th
 
 ## My orders (`/account/order`)
 
-`GET /orders/mine` answers with the shopper's own orders only (`ShopOrderSummary`: number, date, status and when it began, total, counts of sets, products, pieces and free items, up to four pictures).
+`GET /orders/mine` answers with the shopper's own orders only (`ShopOrderSummary`: number, date, status and when it began, total, counts of sets, products, pieces and free items, up to four pictures). Its dates, like those on an order's own page, are days in India, whatever zone the shopper's device is set to.
 
 - **Phones and tablets:** each order is a card (`OrderCard`): number and date, the pictures fanned out beside the first item's name and "+ N more", chips for sets, pieces and free items, the status pill with "since" or "on" its date, a five-step progress bar (`OrderProgress`) and the total. The whole card opens the order. Tablets show two per row.
 - **Laptops:** the table, with the picture stack (`ThumbStack`) in the Items column and the progress bar under the status.
+- **An unpaid order that a newer one replaced** reads "Replaced by" with the newer order's number under its **Cancelled** pill (`replacedByOrder`), on cards and in the table; its own page says the newer order took its place, or that we made the order again in ₹ when staff [switched it to rupees](/admin/orders-list-and-order-page#switch-an-order-to-rupees). See [A changed checkout takes the first order's place](/business-flows/checkout#a-changed-checkout-takes-the-first-orders-place).
 
 ## One order (`/account/order/details/:number`)
 
-`GET /orders/mine/:number` (`ShopOrderView`) answers only for the shopper's own order, else 404. The page keeps the status steps across the top, then:
+`GET /orders/mine/:number` (`ShopOrderView`) answers only for the shopper's own order, else 404. The page keeps the status steps across the top; an order that was cancelled, or none of whose parcels reached the shopper, ends them with a box that says **Cancelled** or **Not delivered**. Then:
 
 - a row of facts: when placed, how many items, the pieces in the parcel, free items;
 - on phones and tablets, each item as a card (`OrderLines`): picture, name, choices as chips, unit price × quantity and line total; a set's pieces (numbered on their pictures), their free items and its extras hang beneath on a rail; on phones a child's price sits under its name; on laptops the table with the same tree;
-- the summary with free items at ₹0, the coupon, shipping, the total, and "You saved ₹X on this order" (sets against their pieces bought separately, free items' printed prices and the coupon). An order in rupees whose total was rounded to the rupee shows a **Round off** row after Shipping (`roundOff` on the read, the order money rule's figure); without paise there is no row, and an order paid in another currency never has one;
+- cloth in metres beside its price for one metre, "₹160.00 × 2.3 m" (`ShopOrderLine.soldBy`; the quantities stay in tenths). The order's counts of pieces and free items take a cut of cloth as one; a split order's parcel counts still count its tenths. An order placed before order lines kept how they were sold shows the bare number;
+- the summary with free items at ₹0, the coupon, shipping, the total, and "You saved ₹X on this order" (sets against their pieces bought separately, free items' printed prices and the coupon). An order in rupees whose total was rounded to the rupee shows a **Round off** row after Shipping (`roundOff` on the read, the order money rule's figure); without paise there is no row, and an order paid in another currency never has one. An order that used no coupon shows no coupon row, even when its amounts, each converted on its own, come to a cent more than its converted total;
 - delivery with icons and a phone number to tap;
 - for an order bought as a business, its name and its GSTIN or foreign tax ID (**Business**, **Tax ID**).
 
@@ -66,7 +68,8 @@ A set is one cart line with its children (`CartViewLine.children`): pieces at th
 An order can go in more than one parcel. When several parcels have left, or pieces still wait for one, the page says
 "We're sending your order in N parcels" and shows one block per parcel: **Parcel N of M**, the courier, the tracking
 number with a **Track** link, and the parcel's own three steps (shipped, out for delivery, delivered). Pieces still at
-the shop sit in a block that reads **Being packed**. Each line says which parcel holds its pieces, and the orders
+the shop sit in a block that reads **Being packed**. A parcel that came back to us, or that the courier lost or damaged,
+ends its steps with a box that says so and shows that day. Each line says which parcel holds its pieces, and the orders
 list shows "N of M items shipped" for a split order.
 
 ### Money still due
@@ -76,7 +79,7 @@ and shows **Paid** and **Still to pay**, with a sentence that says why. While a 
 adds that the link went by email and SMS, or by email alone for a £ or $ link, and a **Pay** button (for example
 **Pay ₹150**) opens the request's pay page (see [Routing and rendering](./routing-and-rendering.md#pay-links)).
 
-An order that was never paid and was cancelled shows **Cancelled because it wasn’t paid. Nothing was charged.**
+An order that was never paid and was cancelled shows **Cancelled because it wasn’t paid. Nothing was taken from your card or bank.**
 
 ### Gift cards on an order
 

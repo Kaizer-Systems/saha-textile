@@ -1,4 +1,4 @@
-import { isPlatformBrowser } from '@angular/common';
+import { NgTemplateOutlet, isPlatformBrowser } from '@angular/common';
 import {
 	Component,
 	DOCUMENT,
@@ -15,19 +15,12 @@ import {
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 
 import { TranslocoModule } from '@jsverse/transloco';
-import {
-	NgbCalendar,
-	NgbDate,
-	NgbDateParserFormatter,
-	NgbDropdownModule,
-	NgbInputDatepicker,
-	NgbRating,
-	NgbRatingConfig,
-} from '@ng-bootstrap/ng-bootstrap';
+import { NgbDate, NgbDropdownModule, NgbInputDatepicker, NgbRating, NgbRatingConfig } from '@ng-bootstrap/ng-bootstrap';
 import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
 
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
+import { plainText } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { LoaderStore } from '@core/state/loader.store';
 import { Params } from '@data-access/interfaces/core.interface';
@@ -41,6 +34,9 @@ import {
 } from '@data-access/interfaces/table.interface';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { CurrencySymbolPipe } from '@shared/pipes/currency-symbol.pipe';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
+import { dayShown } from '@shared/ui/date-box/date-box-i18n';
+import { NarrowScreen } from '@shared/util/narrow-screen';
 
 import { ConfirmationModal } from '../modal/confirmation-modal/confirmation-modal';
 import { DeleteModal } from '../modal/delete-modal/delete-modal';
@@ -84,11 +80,13 @@ const STORE_PREFIX = 'saha-textile:table-picks:';
 	templateUrl: './table.html',
 	styleUrls: ['./table.scss'],
 	imports: [
+		WholeNumbersPipe,
 		ReactiveFormsModule,
 		NgbInputDatepicker,
 		NgbRating,
 		NgbDropdownModule,
 		HasPermissionDirective,
+		NgTemplateOutlet,
 		Pagination,
 		DeleteModal,
 		ConfirmationModal,
@@ -101,8 +99,7 @@ const STORE_PREFIX = 'saha-textile:table-picks:';
 export class Table<T extends IBaseRow = IBaseRow> {
 	private document = inject<Document>(DOCUMENT);
 	private renderer = inject(Renderer2);
-	private calendar = inject(NgbCalendar);
-	formatter = inject(NgbDateParserFormatter);
+	protected readonly dayShown = dayShown;
 
 	readonly loader = inject(LoaderStore);
 	private readonly injector = inject(Injector);
@@ -119,6 +116,44 @@ export class Table<T extends IBaseRow = IBaseRow> {
 	}
 	get tableConfig(): ITableConfig<T> {
 		return this.config;
+	}
+	/** Below desktop width each row is a card. */
+	protected readonly narrow = inject(NarrowScreen);
+	/**
+	 * The name in a cell that is a name and nothing else, held to two lines with the whole of it on hover; null for every
+	 * other cell (one with markup of its own holds its name with `nameLines`).
+	 */
+	nameOf(row: IBaseRow, column: ITableColumn | undefined): string | null {
+		if (column?.holds !== 'name' && column?.holds !== 'person') return null;
+		const words = String((row as IBaseRow & Record<string, unknown>)[String(column.dataField)] ?? '');
+		return words.includes('<') ? null : plainText(words);
+	}
+	/** The columns the list can be sorted by, offered above the cards as the table's headings offer them. */
+	get sortColumns(): ITableColumn[] {
+		return (this.config?.columns ?? []).filter((column) => column.sortable);
+	}
+	/** The picture that stands beside a card's name, in a list that has one. */
+	get cardPicture(): ITableColumn | undefined {
+		return this.config?.columns?.find((column) => column.type === 'image');
+	}
+	/**
+	 * The column that names a row's card (the first, or the one beside the picture), and the columns drawn under it. A
+	 * numbered list without a picture has no name line: its number and its name are among the columns, each with its label.
+	 */
+	get cardName(): string {
+		return String(this.nameColumn?.dataField ?? '');
+	}
+	get cardColumns(): ITableColumn[] {
+		const columns = this.config?.columns ?? [];
+		if (!this.cardPicture) return columns.filter((column) => column !== this.nameColumn);
+		return columns.filter(
+			(column) => column !== this.nameColumn && column !== this.cardPicture && column.type !== 'no',
+		);
+	}
+	get nameColumn(): ITableColumn | undefined {
+		const columns = this.config?.columns ?? [];
+		if (this.cardPicture) return columns.find((column) => column.holds === 'name');
+		return columns[0]?.type === 'no' ? undefined : columns[0];
 	}
 	// TODO: Skipped for migration because:
 	//  Your application code writes to the input. This prevents migration.
@@ -572,11 +607,6 @@ export class Table<T extends IBaseRow = IBaseRow> {
 			this.isInside(date) ||
 			this.isHovered(date)
 		);
-	}
-
-	validateInput(currentValue: NgbDate | null, input: string): NgbDate | null {
-		const parsed = this.formatter.parse(input);
-		return parsed && this.calendar.isValid(NgbDate.from(parsed)) ? NgbDate.from(parsed) : currentValue;
 	}
 
 	ngOnDestroy() {

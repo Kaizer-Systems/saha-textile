@@ -31,11 +31,16 @@ export interface DashboardProductSales {
 	productId: string;
 	title: I18nString;
 	lastSoldAt: string;
-	/** Amount ÷ pieces, rounded to the rupee. */
+	soldBy: 'piece' | 'metre';
+	/** Amount ÷ pieces, or ÷ metres of fabric, rounded to the rupee. */
 	averagePriceINR: number;
 	/** Orders it sold in, each once however many of its lines it had. */
 	orders: number;
+	/** Pieces, as Insights counts them: a cut of fabric is one, and a set's own line is none (its pieces are lines). */
 	quantitySold: number;
+	/** Metres in those cuts; null for a product sold by the piece. */
+	metresSold: number | null;
+	/** What the lines came to after their coupons, without pieces left out of the order. */
 	revenueINR: number;
 }
 
@@ -46,6 +51,8 @@ export interface DashboardVariantStock {
 	sku: string;
 	title: I18nString;
 	galleryAssetId: string | null;
+	soldBy: 'piece' | 'metre';
+	/** Free to sell, in stock units: pieces, or tenths of a metre of fabric, as the thresholds are kept. */
 	quantity: number;
 	variantThreshold: number | null;
 	productThreshold: number | null;
@@ -74,7 +81,7 @@ export interface DashboardRepository {
 	topProducts(range: DashboardRange, limit: number): Promise<DashboardProductSales[]>;
 	/** Every customer except deleted accounts. */
 	customerCount(): Promise<number>;
-	/** Live, tracked variants of live products, lowest stock first. */
+	/** Live, tracked variants of live products, lowest stock first (a metre of fabric beside a piece). */
 	lowestStock(input: { limit: number; categoryId?: string }): Promise<DashboardVariantStock[]>;
 	/** Newest first, in any moderation state. */
 	latestReviews(limit: number): Promise<Review[]>;

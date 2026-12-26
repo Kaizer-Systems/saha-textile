@@ -1,4 +1,13 @@
-import { createError, defineEventHandler, getCookie, getQuery, sendRedirect, setCookie, setResponseHeaders } from 'h3';
+import {
+	defineEventHandler,
+	getCookie,
+	getRequestURL,
+	send,
+	sendRedirect,
+	setCookie,
+	setResponseHeaders,
+	setResponseStatus,
+} from 'h3';
 
 import { previewAdminOrigin } from '../admin-origin';
 import { serverApiUrl } from '../api-url';
@@ -20,7 +29,7 @@ export const PREVIEW_COOKIE = 'st_preview';
 export default defineEventHandler(async (event) => {
 	const req = event.node.req;
 	const full = 'originalUrl' in req && typeof req.originalUrl === 'string' ? req.originalUrl : event.path;
-	const path = full.split('?')[0];
+	const [path, query] = full.split('?');
 	const match = PREVIEW_PATH.exec(path);
 	if (!match) return;
 
@@ -31,14 +40,32 @@ export default defineEventHandler(async (event) => {
 		'Content-Security-Policy': `frame-ancestors ${previewAdminOrigin() || "'none'"}`,
 	});
 
-	const code = getQuery(event)['code'];
-	if (typeof code === 'string' && code.length >= 32) {
+	// The answer the built server gives a thrown 404, word for word: never framed, no script. It is sent here and not
+	// thrown, because the development server does not catch what a middleware throws, and the whole server stops.
+	const noSuchPreview = async () => {
+		const words = 'No such preview';
+		const { href } = getRequestURL(event, { xForwardedHost: true, xForwardedProto: true });
+		setResponseStatus(event, 404, words);
+		setResponseHeaders(event, {
+			'X-Content-Type-Options': 'nosniff',
+			'X-Frame-Options': 'DENY',
+			'Content-Security-Policy': "script-src 'none'; frame-ancestors 'none';",
+		});
+		const answer = { error: true, url: href, statusCode: 404, statusMessage: words, message: words };
+		await send(event, JSON.stringify(answer, null, 2), 'application/json');
+		return true;
+	};
+
+	// Read from the address the visitor asked for: Vite's own middleware has turned `event.path` into `/index.html` by
+	// now, without the code.
+	const code = new URLSearchParams(query).get('code');
+	if (code && code.length >= 32) {
 		const answer = await fetch(`${serverApiUrl()}/storefront/preview/exchange`, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
 			body: JSON.stringify({ code }),
 		}).catch(() => null);
-		if (!answer || !answer.ok) throw createError({ statusCode: 404, statusMessage: 'No such preview' });
+		if (!answer || !answer.ok) return noSuchPreview();
 		const session = await answer.json();
 		setCookie(event, PREVIEW_COOKIE, session.token, {
 			path: `/${match[1]}/__preview`,
@@ -51,5 +78,5 @@ export default defineEventHandler(async (event) => {
 		return true;
 	}
 
-	if (!getCookie(event, PREVIEW_COOKIE)) throw createError({ statusCode: 404, statusMessage: 'No such preview' });
+	return getCookie(event, PREVIEW_COOKIE) ? undefined : noSuchPreview();
 });

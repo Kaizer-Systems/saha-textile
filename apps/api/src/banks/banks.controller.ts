@@ -18,12 +18,15 @@ import {
 	ReconcileQuery,
 	StatementPreviewWrite,
 	StatementSaveWrite,
+	type BankAccountChoices,
+	type BankAccountList,
 } from '@saha-textile/contracts';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
+import { seesBooks } from '../ledger/may-post';
 import { BanksService } from './banks.service';
 import { ReconcileService } from './reconcile.service';
 import { StatementsService } from './statements.service';
@@ -236,10 +239,12 @@ export class BanksController {
 	@WithinReach('see')
 	@Get()
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('accounts.index')
+	// The books' pages read each account with its balance. Settings › Payment gateways, Payment methods and a location's
+	// form only choose an account: See Settings pages opens it too, and those people are answered with the names alone.
+	@RequirePermissions(['accounts.index', 'setting.index'])
 	@ApiOperation({ operationId: 'bankAccounts', summary: 'Bank accounts with their balance in the books' })
-	list(@Principal() principal?: AuthenticatedPrincipal) {
-		return this.banks.list(principal);
+	list(@Principal() principal?: AuthenticatedPrincipal): Promise<BankAccountList | BankAccountChoices> {
+		return seesBooks(principal) ? this.banks.list(principal) : this.banks.choices(principal);
 	}
 
 	@NotPlaceBound('looks a branch up by its IFSC; nothing of ours is read')

@@ -16,15 +16,24 @@ import {
 	type MailboxTokenStore,
 	mailboxRights,
 } from '@saha-textile/core-domain';
+import { istDay, lastDayOf } from '@saha-textile/core-domain/days';
 
+import { DateRulesService } from '../date-rules/date-rules.service';
 import { MAILBOX_ACCESS_REPOSITORY, MAILBOX_PORT, MAILBOX_REPOSITORY, MAILBOX_TOKEN_STORE } from '../infra/tokens';
-import { MailboxBookkeeping, needsReconnect } from './mailbox-support';
+import { accountsRefusal } from '../ledger/accounts-refusal';
+import { MailboxBookkeeping, needsReconnect, rightMissing } from './mailbox-support';
 
 /** The audit action for every Gmail settings change made here. */
 export const SETTINGS_CHANGED = 'mailbox.settings_changed';
 
 /** A signature with pictures is changed in Gmail: the compose box's cleaning would drop them. */
 const HAS_PICTURES = /<img\b/i;
+
+/** An automatic reply's first and last day in India. Gmail keeps the moment it stops, after the whole of the last one. */
+const replyDays = ({ startTime, endTime }: Pick<MailboxVacation, 'startTime' | 'endTime'>) => ({
+	from: startTime && istDay(startTime),
+	to: endTime && lastDayOf(endTime),
+});
 
 interface Opened {
 	mailbox: Mailbox;
@@ -45,6 +54,8 @@ export class MailboxSettingsService {
 		@Inject(MAILBOX_ACCESS_REPOSITORY) private readonly access: MailboxAccessRepository,
 		@Inject(MAILBOX_TOKEN_STORE) private readonly tokens: MailboxTokenStore,
 		private readonly books: MailboxBookkeeping,
+		/** Not optional where the app wires it. */
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'checkRange'> | null = null,
 	) {}
 
 	async read(adminUserId: string, mailboxId: string): Promise<MailboxSettings> {
@@ -75,8 +86,8 @@ export class MailboxSettingsService {
 		if (write.replaces) {
 			const current = await this.books.guard(mailbox, () => this.gmail.listFilters(credentials));
 			const old = current.find((filter) => filter.id === write.replaces);
-			if (!old) throw new NotFoundException({ code: 'filter_gone' });
-			if (old.forwardTo) throw new ForbiddenException({ code: 'forwarding_filter' });
+			if (!old) throw new NotFoundException(accountsRefusal('filter_gone'));
+			if (old.forwardTo) throw new ForbiddenException(accountsRefusal('forwarding_filter'));
 		}
 		const created = await this.books.guard(mailbox, () => this.gmail.createFilter(credentials, write));
 		if (write.replaces) {
@@ -94,14 +105,26 @@ export class MailboxSettingsService {
 		const { mailbox, credentials } = await this.open(adminUserId, mailboxId);
 		const current = await this.books.guard(mailbox, () => this.gmail.listFilters(credentials));
 		const filter = current.find((entry) => entry.id === filterId);
-		if (!filter) throw new NotFoundException({ code: 'filter_gone' });
-		if (filter.forwardTo) throw new ForbiddenException({ code: 'forwarding_filter' });
+		if (!filter) throw new NotFoundException(accountsRefusal('filter_gone'));
+		if (filter.forwardTo) throw new ForbiddenException(accountsRefusal('forwarding_filter'));
 		await this.books.guard(mailbox, () => this.gmail.deleteFilter(credentials, filterId));
 		await this.audit(adminUserId, mailboxId, 'filter_deleted', { filterId });
 	}
 
+	/**
+	 * Saves the automatic reply. Its days are judged while it is on: those it is on with already may stay, so an end that
+	 * has passed since is refused only when the reply is switched on again.
+	 */
 	async saveVacation(adminUserId: string, mailboxId: string, write: MailboxVacationWrite): Promise<MailboxVacation> {
 		const { mailbox, credentials } = await this.open(adminUserId, mailboxId);
+		if (write.enabled) {
+			const current = await this.books.guard(mailbox, () => this.gmail.getVacation(credentials));
+			await this.dates?.checkRange({ from: 'vacation.startTime', to: 'vacation.endTime' }, replyDays(write), {
+				person: null,
+				saved: current.enabled ? replyDays(current) : undefined,
+				paths: { from: 'startTime', to: 'endTime' },
+			});
+		}
 		const saved = await this.books.guard(mailbox, () => this.gmail.updateVacation(credentials, write));
 		await this.audit(adminUserId, mailboxId, 'vacation', { enabled: saved.enabled });
 		return saved;
@@ -112,8 +135,8 @@ export class MailboxSettingsService {
 		const { mailbox, credentials } = await this.open(adminUserId, mailboxId);
 		const sendAs = await this.books.guard(mailbox, () => this.gmail.listSendAs(credentials));
 		const main = sendAs.find((entry) => entry.isPrimary) ?? sendAs[0];
-		if (!main) throw new NotFoundException('Mailbox address not found');
-		if (HAS_PICTURES.test(main.signature)) throw new ConflictException({ code: 'signature_has_pictures' });
+		if (!main) throw new NotFoundException(accountsRefusal('mailbox_address_not_found'));
+		if (HAS_PICTURES.test(main.signature)) throw new ConflictException(accountsRefusal('signature_has_pictures'));
 		await this.books.guard(mailbox, () => this.gmail.updateSignature(credentials, main.address, html));
 		const fresh = await this.books.guard(mailbox, () => this.gmail.listSendAs(credentials));
 		await this.mailboxes.save({ ...mailbox, sendAs: fresh });
@@ -125,13 +148,13 @@ export class MailboxSettingsService {
 	/** The Settings right in this mailbox, and Google's permission for settings. */
 	private async open(adminUserId: string, mailboxId: string): Promise<Opened> {
 		const rights = mailboxRights(await this.access.listForAdminUser(adminUserId), adminUserId, mailboxId);
-		if (!rights.size) throw new NotFoundException('Mailbox not found');
-		if (!rights.has('settings')) throw new ForbiddenException({ code: 'mailbox_right_missing', right: 'settings' });
+		if (!rights.size) throw new NotFoundException(accountsRefusal('mailbox_not_found'));
+		if (!rights.has('settings')) throw rightMissing('settings');
 		const mailbox = await this.mailboxes.findById(mailboxId);
-		if (!mailbox) throw new NotFoundException('Mailbox not found');
+		if (!mailbox) throw new NotFoundException(accountsRefusal('mailbox_not_found'));
 		if (mailbox.status !== 'connected') throw needsReconnect(mailbox.address);
 		if (this.gmail.featuresMissing(mailbox.grantedScopes).includes('settings')) {
-			throw new ConflictException({ code: 'mailbox_reconnect_for_feature', feature: 'settings' });
+			throw new ConflictException(accountsRefusal('mailbox_reconnect_for_settings'));
 		}
 		const refreshToken = await this.tokens.get(mailbox.id);
 		if (!refreshToken) {

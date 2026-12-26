@@ -7,14 +7,18 @@ import { firstValueFrom } from 'rxjs';
 import { runtimeConfig, runtimeConfigReady } from '@core/config/runtime-config';
 import { IShareSettings } from '@data-access/interfaces/share.interface';
 
-/** What the share menu shows before admin has saved Sharing, or while the API is away: every app. */
+/** Before admin has saved Sharing, or while the API is away: the button is there, with every app. */
 export const SHARE_DEFAULTS: IShareSettings = {
+	onProductPages: true,
 	xHandle: '',
 	hashtags: true,
 	apps: ['whatsapp', 'instagram', 'facebook', 'telegram', 'email', 'x', 'linkedin', 'pinterest'],
 };
 
-/** Storefront settings › Sharing (`GET /catalog/share-settings`), read when the share menu first opens. */
+/**
+ * Storefront settings › Sharing (`GET /catalog/share-settings`), read with the product page: it says whether the page has
+ * a Share button. The server's answer travels with the page, so the browser draws the same thing at once.
+ */
 export function injectShareSettingsQuery() {
 	const http = inject(HttpClient);
 	return injectQuery(() => ({

@@ -17,6 +17,8 @@ export interface InsightGlobeOrderRow {
 	id: string;
 	orderNumber: string;
 	createdAt: string;
+	/** The day of an order keyed later (`Order.orderedOn`). */
+	orderedOn?: string;
 	buyerName: string;
 	totalINR: number;
 	status: InsightGlobeOrder['status'];

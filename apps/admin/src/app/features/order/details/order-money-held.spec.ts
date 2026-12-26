@@ -7,9 +7,12 @@ import { TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { CASH_SHORT } from '@core/accounts/cash-short.testing';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { setDateLanguage } from '@core/i18n/date-language';
+import { ORDER_REFUSALS, saysRefusals } from '@core/orders/order-refusals.testing';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -58,7 +61,7 @@ const chart = {
 } as unknown as ChartOfAccounts;
 
 describe('the Held card (Order to Invoice brief, picture 3)', () => {
-	function card(permissions: string[] = ['order.edit', 'refund.action'], query: Record<string, string> = {}) {
+	function card(permissions: string[] = ['order.index', 'refund.action'], query: Record<string, string> = {}) {
 		const open = vi.fn();
 		const navigate = vi.fn(() => Promise.resolve(true));
 		TestBed.resetTestingModule();
@@ -100,14 +103,14 @@ describe('the Held card (Order to Invoice brief, picture 3)', () => {
 	});
 
 	it('names the buyer from the delivery address, and words the card by who looks and whose money it is', () => {
-		const { fixture, c } = card(['order.edit']);
+		const { fixture, c } = card(['order.index', 'order.edit']);
 		fixture.componentRef.setInput('detail', detail({}, { buyer: null }));
 		// Order › Edit alone may not give money back: the card says who can, and shows no button (OA-07, OA-18).
 		expect([c.name(), c.rights().giveBack, c.bodyKey()]).toEqual(['Delivery Name', false, 'mh_body_look']);
 		fixture.componentRef.setInput('detail', detail({}, { buyer: null, addresses: {} }));
 		expect([c.name(), c.first()]).toEqual(['', '']);
 		// A guest's money can only be refunded; a business's waits on the business's page (OA-08, OA-19).
-		const full = card(['order.edit', 'refund.action', 'order.create']);
+		const full = card(['order.index', 'refund.action', 'order.create']);
 		full.fixture.componentRef.setInput('detail', detail({}, { buyer: { name: 'Guest', kind: 'person' } }));
 		expect([full.c.bodyKey(), full.c.rights().wallet, full.c.rights().another]).toEqual([
 			'mh_body_guest',
@@ -123,6 +126,8 @@ describe('the Held card (Order to Invoice brief, picture 3)', () => {
 			true,
 			true,
 		]);
+		full.fixture.componentRef.setInput('detail', detail({}, { buyer: { name: 'Asha', customerId: 'cus_1' } }));
+		expect([full.c.bodyKey(), full.c.rights().wallet, full.c.rights().another]).toEqual(['mh_body', true, true]);
 	});
 
 	it('opens "Give back" on the way pressed, and says so once the money went back', async () => {
@@ -155,7 +160,7 @@ describe('the Held card (Order to Invoice brief, picture 3)', () => {
 			return made.c.rights().another;
 		};
 		expect(another()).toBe(false);
-		expect(another(['order.edit', 'refund.action', 'order.create'])).toBe(true);
+		expect(another(['order.index', 'refund.action', 'order.create'])).toBe(true);
 		expect(another(['order.create'])).toBe(false);
 	});
 
@@ -197,6 +202,8 @@ describe('the Held card (Order to Invoice brief, picture 3)', () => {
 });
 
 describe('the "Give back" pop-up', () => {
+	afterEach(() => setDateLanguage('en'));
+
 	function popup(
 		post: () => unknown = () => of({}),
 		chartOf: () => unknown = () => of(chart),
@@ -213,9 +220,10 @@ describe('the "Give back" pop-up', () => {
 				{ provide: HttpClient, useValue: http },
 				{ provide: NgbActiveModal, useValue: modal },
 				{ provide: LedgerGateway, useValue: { chart: vi.fn(chartOf) } },
+				{ provide: AuthStore, useValue: { permissions: signal(['order.index', 'refund.action']) } },
 				{ provide: OrdersGateway, useValue: { detail: vi.fn(fresh) } },
 				{ provide: NotificationService, useValue: notifier },
-				{ provide: TranslocoService, useValue: { translate: t } },
+				{ provide: TranslocoService, useValue: { translate: saysRefusals(t) } },
 			],
 		});
 		TestBed.overrideComponent(OrderGiveBack, { set: { imports: [], template: '' } });
@@ -252,6 +260,24 @@ describe('the "Give back" pop-up', () => {
 		const { c } = popup(undefined, () => throwError(() => new Error('down')));
 		await c.start(detail(), 'own');
 		expect([c.bankLedgers(), c.cashLedgers()]).toEqual([[], []]);
+	});
+
+	it('starts on the way it was paid when the wallet was pressed for a buyer with no account', async () => {
+		const { c } = popup();
+		await c.start(detail({}, { buyer: { kind: 'person', name: 'Guest' } }), 'wallet');
+		expect([c.walletAskable(), c.rowChoices(), c.ready()]).toEqual([false, {}, false]);
+	});
+
+	it('stays open and says so when the order can’t be read again after it changed: nothing is given back on a guess', async () => {
+		const { c, http, modal } = popup(
+			() => throwError(() => ({ error: { error: { issues: [{ code: 'order_changed' }] } } })),
+			undefined,
+			() => throwError(() => new Error('down')),
+		);
+		await c.start(detail({ payments: [pay('w1', 'wallet', 6300)] }), 'own');
+		await c.give();
+		expect([http.post.mock.calls.length, modal.dismiss.mock.calls.length, c.saving()]).toEqual([1, 0, false]);
+		expect(c.error()).toBe('ord_changed_unread');
 	});
 
 	it('gives the money back, one instruction per payment', async () => {
@@ -305,8 +331,8 @@ describe('the "Give back" pop-up', () => {
 			// The order changed meanwhile: it is read again, and the pop-up goes on from its new revision (OA-05).
 			[{ error: { error: { issues: [{ code: 'order_changed' }] } } }, 'ships_from_changed'],
 			[
-				{ error: { error: { issues: [{ code: 'refund_way_not_allowed' }] } } },
-				'rf_problem_refund_way_not_allowed',
+				{ error: { error: { issues: [{ code: 'refund_upi_needs_bank' }] } } },
+				ORDER_REFUSALS.en['rf_problem_refund_upi_needs_bank'],
 			],
 			[{ error: { error: { issues: [{ code: 'something_else' }] } } }, 'gb_failed'],
 			[new Error('down'), 'gb_failed'],
@@ -329,13 +355,118 @@ describe('the "Give back" pop-up', () => {
 		expect(none.notifier.showError).toHaveBeenCalledWith('gb_none');
 		expect(none.modal.dismiss).toHaveBeenCalled();
 	});
+
+	it.each([
+		['en', '26 Dec 2026'],
+		['bn', '26 ডিসেঃ 2026'],
+	])('names the cash box that is short, the day and the amount (%s)', async (lang, day) => {
+		setDateLanguage(lang);
+		const { c, modal } = popup(() => throwError(() => CASH_SHORT));
+		await c.start(detail({ payments: [pay('w1', 'wallet', 6300)] }), 'own');
+		await c.give();
+		expect(c.error()).toBe(`cash_problem_cash_box_below_zero_by(Gariahat till|${day}|₹1,500)`);
+		expect(modal.close).not.toHaveBeenCalled();
+	});
 });
 
 describe('opening "Give back"', () => {
 	it('starts the pop-up on the way and tells whether money went back', async () => {
 		const start = vi.fn(() => Promise.resolve());
-		const open = vi.fn(() => ({ componentInstance: { start }, result: Promise.resolve(undefined) }));
+		const instance = { start, saving: () => sending };
+		let sending = true;
+		const open = vi.fn((..._args: [unknown, { beforeDismiss: () => boolean }]) => ({
+			componentInstance: instance,
+			result: Promise.resolve(undefined),
+		}));
 		expect(await openGiveBack({ open } as unknown as NgbModal, detail(), 'own')).toBe(false);
 		expect(open).toHaveBeenCalledWith(OrderGiveBack, expect.objectContaining({ ariaLabelledBy: 'gb_title' }));
+		// Esc and a click outside wait while the refund is on its way (OA-05).
+		const beforeDismiss = open.mock.calls[0]?.[1].beforeDismiss as () => boolean;
+		expect(beforeDismiss()).toBe(false);
+		sending = false;
+		expect(beforeDismiss()).toBe(true);
+	});
+});
+
+describe('"Give back" after "changed meanwhile": what the order says when it is read again', () => {
+	const refusal = (code: string) => ({ error: { error: { issues: [{ code }] } } });
+
+	/** The pop-up on ₹2,100 held, a bank transfer typed for it, then the press the server refuses. */
+	async function pressed(code: string, read: () => unknown) {
+		const modal = { close: vi.fn(), dismiss: vi.fn() };
+		const notifier = { showError: vi.fn() };
+		const orders = { detail: vi.fn(read) };
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({
+			providers: [
+				provideTanStackQuery(new QueryClient()),
+				{ provide: HttpClient, useValue: { post: vi.fn(() => throwError(() => refusal(code))) } },
+				{ provide: NgbActiveModal, useValue: modal },
+				{ provide: LedgerGateway, useValue: { chart: vi.fn(() => of(chart)) } },
+				{ provide: AuthStore, useValue: { permissions: signal(['order.index', 'refund.action']) } },
+				{ provide: OrdersGateway, useValue: orders },
+				{ provide: NotificationService, useValue: notifier },
+				{ provide: TranslocoService, useValue: { translate: t } },
+			],
+		});
+		TestBed.overrideComponent(OrderGiveBack, { set: { imports: [], template: '' } });
+		const c = TestBed.createComponent(OrderGiveBack).componentInstance;
+		await c.start(detail(), 'bank_transfer');
+		const typed = {
+			p1: { ...(c.rowChoices()['p1'] as RefundRowChoice), ledgerId: 'l_bank', reference: 'UTR123456' },
+		};
+		c.rowChoices.set(typed);
+		await c.give();
+		return { c, modal, notifier, orders, typed };
+	}
+
+	it('a read that failed is said, and the pop-up stays with what was typed', async () => {
+		for (const code of ['order_changed', 'money_left_none']) {
+			const { c, modal, notifier, orders, typed } = await pressed(code, () =>
+				throwError(() => new Error('down')),
+			);
+			expect(c.error()).toBe('ord_changed_unread');
+			expect([modal.dismiss.mock.calls.length, notifier.showError.mock.calls.length]).toEqual([0, 0]);
+			expect(c.rowChoices()).toEqual(typed);
+			expect([c.detail()?.order.revision, c.saving(), c.ready()]).toEqual([7, false, true]);
+			// The connection is back: the next press reads the order and goes on from it.
+			orders.detail.mockReturnValue(of(detail({}, { revision: 8 })));
+			await c.give();
+			expect([c.error(), c.detail()?.order.revision]).toEqual(['ships_from_changed', 8]);
+		}
+	});
+
+	it('says nothing is held only when the order, read again, says so', async () => {
+		for (const order of [
+			{ moneyLeft: null },
+			{ moneyLeft: { amountINR: 2100, since: 'x', choice: 'hold', settledAt: '2026-12-22T01:00:00.000Z' } },
+			{ moneyLeft: { amountINR: 0, since: 'x', choice: 'hold', settledAt: null } },
+			{ status: 'cancelled' },
+		]) {
+			const { c, modal, notifier } = await pressed('order_changed', () => of(detail({}, order)));
+			expect(notifier.showError.mock.calls).toEqual([['gb_none']]);
+			expect([modal.dismiss.mock.calls.length, c.saving(), c.error()]).toEqual([1, false, null]);
+		}
+	});
+
+	it('the order read again keeps the way chosen and the reference typed: no second press by another way', async () => {
+		const { c, typed } = await pressed('order_changed', () => of(detail({}, { revision: 8 })));
+		expect([c.error(), c.detail()?.order.revision]).toEqual(['ships_from_changed', 8]);
+		expect([c.rowChoices(), c.ready()]).toEqual([typed, true]);
+	});
+
+	it('a wallet chosen for a buyer who has no account any more starts on the card’s way again', async () => {
+		const { c, orders } = await pressed('order_changed', () => throwError(() => new Error('down')));
+		c.rowChoices.update((all) => ({
+			p1: {
+				...(all['p1'] as RefundRowChoice),
+				how: 'wallet',
+				askedHow: 'phone',
+				askedWords: 'Asked for the wallet',
+			},
+		}));
+		orders.detail.mockReturnValue(of(detail({}, { revision: 8, buyer: { kind: 'person', name: 'Guest' } })));
+		await c.give();
+		expect(c.rowChoices()['p1']).toMatchObject({ how: 'bank_transfer', reference: '' });
 	});
 });

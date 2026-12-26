@@ -26,14 +26,14 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th class="sm-width">{{ 'order' | transloco }}</th>
-					<th class="sm-width">{{ 'photo' | transloco }}</th>
-					<th>{{ 'name' | transloco }}</th>
-					<th>{{ 'pincode' | transloco }}</th>
-					<th>{{ 'phone' | transloco }}</th>
-					<th>{{ 'languages' | transloco }}</th>
-					<th>{{ 'active' | transloco }}</th>
-					<th>{{ 'actions' | transloco }}</th>
+					<th class="sm-width holds-actions">{{ 'order' | transloco }}</th>
+					<th class="sm-width holds-picture">{{ 'photo' | transloco }}</th>
+					<th class="holds-name">{{ 'name' | transloco }}</th>
+					<th class="holds-number">{{ 'pincode' | transloco }}</th>
+					<th class="holds-number">{{ 'phone' | transloco }}</th>
+					<th class="holds-text">{{ 'languages' | transloco }}</th>
+					<th class="holds-pill">{{ 'active' | transloco }}</th>
+					<th class="holds-actions">{{ 'actions' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody
@@ -101,7 +101,14 @@
 						</div>
 						}
 					</td>
-					<td>{{ name(row) }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="name(row)"
+						>
+							{{ name(row) }}
+						</span>
+					</td>
 					<td>{{ row.store.pinCode }}</td>
 					<td>{{ phone(row) }}</td>
 					<td>

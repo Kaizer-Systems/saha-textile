@@ -4,6 +4,8 @@
  */
 import { z } from 'zod';
 
+import { isRealDay } from './india-time.js';
+
 /** `CONSOLE_MODE`: `mac` (the default) or `server`. */
 export const consoleModeNameSchema = z.enum(['mac', 'server']);
 export type ConsoleModeName = z.infer<typeof consoleModeNameSchema>;
@@ -24,5 +26,7 @@ export const consoleModeSchema = z.object({
 	access: z.boolean(),
 	/** The Mac reads Fleet from the console on the server, through Access. */
 	fleetFromServer: z.boolean(),
+	/** Today in India by this API's clock: what the calendars of the connections and code pages offer. */
+	today: z.string().refine(isRealDay).optional(),
 });
 export type ConsoleMode = z.infer<typeof consoleModeSchema>;

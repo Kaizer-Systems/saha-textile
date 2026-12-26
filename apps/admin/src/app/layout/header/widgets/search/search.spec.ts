@@ -3,9 +3,11 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
+import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { Subject, of } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NavService } from '@data-access/services/nav.service';
 
@@ -21,7 +23,8 @@ const ALL = [
 	'attachment.index',
 ];
 
-const setup = (permissions = ALL) => {
+/** The header pill's answer: `elsewhere` names the open locations this person has no access to. */
+const setup = (permissions = ALL, elsewhere: Array<{ id: string; name: string }> = []) => {
 	const held = signal(permissions);
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
@@ -29,6 +32,8 @@ const setup = (permissions = ALL) => {
 			provideRouter([{ path: '**', children: [] }]),
 			{ provide: AuthStore, useValue: { permissions: held } },
 			{ provide: NavService, useValue: { search: false } },
+			provideTanStackQuery(new QueryClient()),
+			{ provide: LocationsGateway, useValue: { chip: () => of({ choices: [], lookOnly: [], elsewhere }) } },
 			{
 				provide: TranslocoService,
 				useValue: {
@@ -52,6 +57,18 @@ const key = (name: string, extra: Partial<KeyboardEventInit> = {}) =>
 afterEach(() => localStorage.clear());
 
 describe('admin search', () => {
+	it('lists a page of whole-company figures only for someone who sees every location', async () => {
+		const found = async (elsewhere: Array<{ id: string; name: string }>) => {
+			const { search } = setup(['accounts.index'], elsewhere);
+			search.query.set('vouchers');
+			await vi.waitFor(() => expect(TestBed.inject(QueryClient).isFetching()).toBe(0));
+			TestBed.tick();
+			return search.rows().map((entry) => entry.path);
+		};
+		expect(await found([])).toContain('/accounts/vouchers');
+		expect(await found([{ id: 'loc_siliguri', name: 'Siliguri' }])).not.toContain('/accounts/vouchers');
+	});
+
 	it('shows Go to quick links when nothing is typed and nothing was opened before', () => {
 		const { search } = setup();
 		expect(search.groups().map((group) => group.titleKey)).toEqual(['search_group_go_to']);

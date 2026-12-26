@@ -3,7 +3,7 @@ import { Component, PLATFORM_ID, computed, inject, signal } from '@angular/core'
 import { toObservable } from '@angular/core/rxjs-interop';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { indianDay } from '@saha-textile/core-domain/gift-cards';
+import { istDay } from '@saha-textile/core-domain/days';
 import { Observable, firstValueFrom } from 'rxjs';
 
 import { refusalCode } from '@core/auth/refusal-code';
@@ -14,7 +14,21 @@ import { INotification } from '@data-access/interfaces/notification.interface';
 import { injectNotificationsQuery } from '@data-access/queries/notification.queries';
 import { NoData } from '@shared/ui/no-data/no-data';
 
-import type { AccountOffersResponse, OfferChannel, OfferSwitchView } from '@saha-textile/contracts';
+import type { AccountOffersResponse, OfferChannel, OfferSource, OfferSwitchView } from '@saha-textile/contracts';
+
+/** Where a switch was last set, in words to the customer. A closed account has none: the line ends at the date. */
+const HOW: Readonly<Partial<Record<OfferSource, string>>> = {
+	signup: 'ofr_how_signup',
+	activation: 'ofr_how_activation',
+	account: 'ofr_how_account',
+	newsletter_box: 'ofr_how_newsletter',
+	newsletter_confirm: 'ofr_how_newsletter',
+	email_link: 'ofr_how_email_link',
+	sms_link: 'ofr_how_sms_link',
+	link_undo: 'ofr_how_link_undo',
+	mail_app: 'ofr_how_mail_app',
+	admin: 'ofr_how_admin',
+};
 
 /** One switch row as the page draws it. */
 export interface OfferRow {
@@ -25,6 +39,8 @@ export interface OfferRow {
 	label: string;
 	/** Where it goes and since when, with its values. */
 	line: { key: string; params: Record<string, string> };
+	/** Where it was last set, after the date ("at sign-up"); null when there is no date or no words for it. */
+	how: string | null;
 	on: boolean;
 	/** Off with no address to send to: nothing to turn on. */
 	disabled: boolean;
@@ -32,8 +48,9 @@ export interface OfferRow {
 
 /**
  * Account › Notifications. On top, offers by email and SMS (consent brief, approved by the owner on 23 Dec 2026): one
- * row per channel with where it goes, since when and a switch that saves at once and says "Saved". Both rows show for
- * every customer, whatever the country of their mobile. Below, the in-app notification list as before.
+ * row per channel with where it goes, since when, where it was last set, and a switch that saves at once and says
+ * "Saved". Both rows show for every customer, whatever the country of their mobile. Below, the in-app notification
+ * list as before.
  */
 @Component({
 	selector: 'app-notification',
@@ -102,7 +119,7 @@ export class Notification {
 
 	private row(channel: OfferChannel, view: OfferSwitchView): OfferRow {
 		const lang = this.transloco.getActiveLang();
-		const date = view.since ? shortDay(indianDay(new Date(view.since)), lang, true) : '';
+		const date = view.since ? shortDay(istDay(new Date(view.since)), lang, true) : '';
 		const address = view.address ?? '';
 		let key = view.on ? 'ofr_row_on' : view.since ? 'ofr_row_off_since' : 'ofr_row_off';
 		if (!view.address) key = `ofr_row_no_${channel}`;
@@ -111,9 +128,16 @@ export class Notification {
 			title: `ofr_by_${channel}`,
 			label: `ofr_account_${channel}`,
 			line: { key, params: { address, date } },
+			how: view.address && view.since ? this.how(channel, view.source) : null,
 			on: view.on,
 			disabled: !view.address && !view.on,
 		};
+	}
+
+	/** The approved words for each place (consent brief, question 4 A, 24 Dec 2026). */
+	private how(channel: OfferChannel, source: OfferSource | null): string | null {
+		if (source === 'contact_change') return `ofr_how_contact_change_${channel}`;
+		return (source && HOW[source]) ?? null;
 	}
 
 	private refusalWords(error: unknown): string {

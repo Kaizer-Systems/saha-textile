@@ -31,6 +31,9 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { datePersonOf } from '../date-rules/date-person';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { extendedValidityFacts, partBValidityFacts } from '../date-rules/records-order-papers';
 import {
 	ADMIN_ORDER_REPOSITORY,
 	EDOC_REPOSITORY,
@@ -49,8 +52,11 @@ interface Link {
 }
 const refuse = (code: string) => new ConflictException(accountsRefusal(code));
 const HOUR = 3_600_000;
-/** Goods still on their way: an order not yet delivered (nor cancelled), a transfer not yet received. */
-const ORDER_DONE = new Set(['delivered', 'cancelled']);
+/**
+ * Goods still on their way: an order not yet delivered (nor cancelled, nor ended with every parcel come back or lost),
+ * a transfer not yet received.
+ */
+const ORDER_DONE = new Set(['delivered', 'not_delivered', 'cancelled']);
 /** Who made the change; a call with nobody signed in is the system's. */
 const byOf = (principal: AuthenticatedPrincipal | undefined) => principal?.userId ?? 'system';
 /** The connection's own codes keep the adapter's spelling ("others"). */
@@ -71,6 +77,7 @@ export class EWayBillActionsService {
 			'findActive' | 'findActiveByOrder' | 'findById' | 'replace' | 'eWayBillsEnding'
 		>,
 		@Inject(EDocsService) private readonly edocs: Pick<EDocsService, 'automatic' | 'log' | 'eWayBillChanged'>,
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'>,
 		@Optional()
 		@Inject(MEDIA_ASSET_REPOSITORY)
 		private readonly media: Pick<MediaAssetRepository, 'findManyByIds'> | null = null,
@@ -239,6 +246,42 @@ export class EWayBillActionsService {
 		return this.view(next, principal, now);
 	}
 
+	/** The day on the carrier's own paper, by rail, air or sea: never after today. Nothing by road, or held on the way. */
+	private async refusePaperDay(
+		{ transportDocDate }: EWayBillPartB,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+	): Promise<void> {
+		if (transportDocDate)
+			await this.dates.check('eWayBill.transportDocDate', transportDocDate, {
+				person: datePersonOf(principal),
+				now,
+			});
+	}
+
+	/** The validity the portal shows after a change: never before the bill was made; an extension's, past the one it had. */
+	private async refuseValidity(
+		doc: EDocument,
+		action: 'partB' | 'extend',
+		validUntil: string | undefined,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+	): Promise<void> {
+		if (!validUntil) return;
+		const how = { person: datePersonOf(principal), now, path: 'validUntil' };
+		if (action === 'extend')
+			await this.dates.check('eWayBill.extendedUntil', validUntil, {
+				...how,
+				record: extendedValidityFacts(doc),
+			});
+		else
+			await this.dates.check('eWayBill.partBValidUntil', validUntil, {
+				...how,
+				record: partBValidityFacts(doc),
+				saved: doc.validUntil,
+			});
+	}
+
 	/** EW2: a new vehicle or transport document, from a place; the validity changes only if the system or portal says. */
 	async partB(
 		id: string,
@@ -258,6 +301,8 @@ export class EWayBillActionsService {
 			transportDocDate: write.mode === 'road' ? null : write.transportDocDate,
 			distanceKm: doc.partB?.distanceKm ?? 0,
 		};
+		await this.refusePaperDay(partB, principal, now);
+		await this.refuseValidity(doc, 'partB', write.validUntil, principal, now);
 		const link = await this.connection(write.byHand);
 		const answer = link
 			? await this.send(doc, 'partB', by, link, () =>
@@ -299,6 +344,8 @@ export class EWayBillActionsService {
 			transportDocDate: moving && write.mode !== 'road' ? write.transportDocDate : null,
 			distanceKm: write.remainingKm,
 		};
+		await this.refusePaperDay(partB, principal, now);
+		await this.refuseValidity(doc, 'extend', write.validUntil, principal, now);
 		const link = await this.connection(write.byHand);
 		const answer = link
 			? await this.send(doc, 'extend', by, link, () =>

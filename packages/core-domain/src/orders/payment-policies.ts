@@ -1,6 +1,9 @@
-import type { OrderBalance, PaymentRequestStatus } from '@saha-textile/contracts';
+import type { OrderBalance, OrderPayment, PaymentRequestStatus } from '@saha-textile/contracts';
 
+import { addDays, indiaClockOf, istDay } from '../days/days';
 import { roundMoney } from '../pricing/money';
+
+import { smsDestination } from './order-notices';
 
 /**
  * Payment policies for admin orders (brief K1–K3, K7, K9, K10; ck01–ck08, oo03–oo07, pl01–pl05).
@@ -58,14 +61,12 @@ export function requestExpiryHours(now: Date, hours: number): string {
 	return new Date(now.getTime() + hours * 3_600_000).toISOString();
 }
 
-const IST_MS = 5.5 * 3_600_000;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** An instant as India writes it on the link (Q1 A): `2 Dec 2026, 17:11`. */
 export function indiaDateTime(iso: string): string {
-	const at = new Date(Date.parse(iso) + IST_MS);
-	const time = `${String(at.getUTCHours()).padStart(2, '0')}:${String(at.getUTCMinutes()).padStart(2, '0')}`;
-	return `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}, ${time}`;
+	const [year, month, day] = istDay(iso).split('-').map(Number) as [number, number, number];
+	return `${day} ${MONTHS[month - 1]} ${year}, ${indiaClockOf(iso)}`;
 }
 
 /**
@@ -82,6 +83,51 @@ export function foreignLinkNote(orderNumber: string, hours: number, expiresAt: s
 /** A request that is still usable now. */
 export function isRequestActive(request: { status: PaymentRequestStatus; expiresAt: string }, now: Date): boolean {
 	return request.status === 'active' && Date.parse(request.expiresAt) > now.getTime();
+}
+
+/** A request the buyer can pay now, or one being made at its gateway this moment: the order has a link, or is getting one. */
+export function isRequestOpen(request: { status: PaymentRequestStatus; expiresAt: string }, now: Date): boolean {
+	return request.status === 'making' || isRequestActive(request, now);
+}
+
+/**
+ * The open requests that ask for more than their order still owes (delivery charges brief SC6: a request is never for
+ * more than is due). `dueINR` is nothing for a cancelled order, so its links all end with it. What a request has
+ * already brought in counts as paid on it.
+ */
+export function requestsBeyondDue<T extends { id: string; status: PaymentRequestStatus; amountINR: number }>(
+	requests: readonly T[],
+	payments: readonly Pick<OrderPayment, 'amountINR' | 'gateway'>[],
+	dueINR: number,
+): T[] {
+	return requests.filter((request) => {
+		if (request.status !== 'active' && request.status !== 'making') return false;
+		const paid = payments
+			.filter((payment) => payment.gateway?.requestId === request.id)
+			.reduce((sum, payment) => sum + payment.amountINR, 0);
+		return roundMoney(request.amountINR - paid) > dueINR;
+	});
+}
+
+/** How long a request the gateway gave no answer about is left before it is looked up there, and between looks. */
+export const REQUEST_MAKING_ASK_MS = 2 * 60_000;
+/** After this long a request the gateway holds no trace of was never made. */
+export const REQUEST_MAKING_GIVE_UP_MS = 10 * 60_000;
+/** How often a gateway is asked about a link that has ended here and can still be paid there. */
+export const REQUEST_ASK_AGAIN_MS = 30 * 60_000;
+/** The last ask comes this long after the gateway's own link ended: a payment made at its last minute is seen too. */
+export const REQUEST_LAST_ASK_AFTER_MS = 10 * 60_000;
+
+/**
+ * When a request that has ended here is asked about next. A gateway that stops requests (`stops`) is asked every half hour
+ * until it has stopped this one. One that can't keeps its own link payable for the days it was made for, whatever ended
+ * the request here: it is asked every half hour until then, once more just after, then never (null).
+ */
+export function nextRequestAsk(request: { expiresAt: string }, stops: boolean, now: Date): string | null {
+	const next = now.getTime() + REQUEST_ASK_AGAIN_MS;
+	if (stops) return new Date(next).toISOString();
+	const last = Date.parse(request.expiresAt) + REQUEST_LAST_ASK_AFTER_MS;
+	return now.getTime() >= last ? null : new Date(Math.min(next, last)).toISOString();
 }
 
 /**
@@ -107,9 +153,12 @@ export function currentRequest<
 	return at && isRequestActive(at, now) ? at : null;
 }
 
-/** Our SMS goes only to Indian mobile numbers (DLT); other numbers get the email only (pr01). */
+/**
+ * Whether our own SMS can go to this mobile: any country (owner, 24 Dec 2026, replacing pr01's Indian numbers only),
+ * by the same check as order messages (`smsDestination`).
+ */
 export function canSendSms(mobile: { countryCallingCode: string; number: string } | null): boolean {
-	return !!mobile && mobile.countryCallingCode === '91' && /^[6-9]\d{9}$/.test(mobile.number);
+	return !!mobile && smsDestination(`+${mobile.countryCallingCode}${mobile.number}`) !== null;
 }
 
 /** K2: a foreign-currency request to a buyer billed in India (PayPal India takes payers outside India only). */
@@ -162,9 +211,7 @@ export function canOrderAtAll(standing: 'active' | 'creditOnHold' | 'blocked'): 
 
 /** The due date of an order on account: the order day plus the business's credit days. */
 export function onAccountDueDate(orderDay: string, creditDays: number): string {
-	const date = new Date(`${orderDay}T00:00:00Z`);
-	date.setUTCDate(date.getUTCDate() + creditDays);
-	return date.toISOString().slice(0, 10);
+	return addDays(orderDay, creditDays);
 }
 
 /* ---------------------------------------------------------------------------------------------- */
@@ -177,20 +224,24 @@ export type SetOffRefusal =
 export interface SetOffCheckInput {
 	setting: { mode: 'never' } | { mode: 'agreement'; signedOn: string; validUntil: string | null };
 	basis: 'standingAgreement' | 'oneOff';
+	/** The day the one-off agreement was signed. */
+	oneOffSignedOn?: string;
 	receivableINR: number;
 	payableINR: number;
 	amountINR: number;
-	today: string;
+	/** The set-off's own day, never today: an agreement that has ended since still covers a set-off dated inside it. */
+	on: string;
 }
 
 /** At most the smaller of the two balances, only under a written agreement (standing or one-off). */
 export function checkSetOff(input: SetOffCheckInput): SetOffRefusal | null {
 	const limit = Math.min(input.receivableINR, input.payableINR);
 	if (limit <= 0) return 'nothingToSetOff';
+	if (input.oneOffSignedOn && input.oneOffSignedOn > input.on) return 'agreementNotYetSigned';
 	if (input.basis === 'standingAgreement') {
 		if (input.setting.mode !== 'agreement') return 'notAllowed';
-		if (input.setting.signedOn > input.today) return 'agreementNotYetSigned';
-		if (input.setting.validUntil && input.setting.validUntil < input.today) return 'agreementExpired';
+		if (input.setting.signedOn > input.on) return 'agreementNotYetSigned';
+		if (input.setting.validUntil && input.setting.validUntil < input.on) return 'agreementExpired';
 	}
 	if (input.amountINR > limit + 0.005) return 'moreThanSmallerBalance';
 	return null;

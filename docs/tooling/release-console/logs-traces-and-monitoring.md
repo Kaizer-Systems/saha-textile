@@ -3,7 +3,7 @@ title: Logs, traces and monitoring
 description: The Overview, Run and Watch screens that read a running environment in the Release Console; services, machine figures, live logs, the traffic map, APM, traces and how tracing is turned on, the database monitor, health, uptime and the console's own checks, on this Mac and on a server.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: release console overview health orb services parts map server infrastructure processes live logs request id traffic map apm p95 apdex traces victoriatraces tracing diagnose database monitor slow queries health uptime checks check-history observer digitalocean monitoring
 source_of_truth:
     - apps/release-console/src/app/screens/overview-screen.ts
@@ -75,7 +75,7 @@ Both draw each core's busy share as bars, red from 85% and amber from 60%, besid
 
 ## Live logs
 
-**Run › Logs and traffic › Live logs** merges several containers into one stream, each in its own colour, oldest first by their own time.
+**Run › Logs and traffic › Live logs** merges several containers into one stream, each in its own colour, oldest first by their own time, which it shows in India's time. Docker stamps UTC, and a time inside a line's own words stays as the app wrote it.
 
 - **The title row** counts errors, warnings and info lines over the last hour (pressing one shows or hides that level), finds a request id, words or `/a regex/`, and pauses with the count of lines that arrived meanwhile.
 - **Lines per minute** over the hour, with errors in red.
@@ -92,7 +92,7 @@ Both draw each core's busy share as bars, red from 85% and amber from 60%, besid
 
 `?container=` opens on one container, and `?tab=errors` on errors and warnings.
 
-The apps' JSON lines and the edge's request lines are read into time, level, source and message. On a server's environment the lines come through its read-only observer, masked on the server.
+The apps' JSON lines and the edge's request lines are read into time, level, source and message. On a server's environment the lines come through its read-only observer, every line masked on the server, whichever part wrote it. Of a request's errors Nginx writes the critical ones only, so a slow or refused request is read from the request lines.
 
 The phone shows stream chips, an errors chip and the stream. Tapping a line opens it whole.
 

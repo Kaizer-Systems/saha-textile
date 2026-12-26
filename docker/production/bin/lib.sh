@@ -15,6 +15,40 @@ die() {
 	exit 1
 }
 
+CHANGE_LOCK="$SAHA_TEXTILE_ROOT/change.flock"
+# ---- This server's change lock -------------------------------------------------------------------------------
+# The same lines in bin/lib.sh and bin/receive-release.sh, which runs from outside a release (a test keeps them in step).
+# One change at a time on this server. The lock is the system's own (flock) on the file CHANGE_LOCK, held through file
+# descriptor 9, so it ends with the run that holds it, however that run ends: a kill, a power cut or a reboot leaves
+# nothing to clear. A script the run started holds it too, so nothing else changes the server until that has ended. The
+# file holds the run's process number while it is held, for a person who looks; the number decides nothing.
+# hold_server <seconds>: waits that long for another change to end; answers 1 when it still holds the lock.
+hold_server() {
+	exec 9>>"$CHANGE_LOCK"
+	# Always a second of tries: the scaler's host helper holds the file for a moment when it looks (bin/scaler-host.sh).
+	python3 -c '
+import fcntl, sys, time
+end = time.monotonic() + max(float(sys.argv[1]), 1)
+while True:
+    try:
+        fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        break
+    except BlockingIOError:
+        if time.monotonic() >= end:
+            sys.exit(1)
+        time.sleep(0.1)
+' "$1" || {
+		exec 9>&-
+		return 1
+	}
+	printf '%s\n' "$$" >"$CHANGE_LOCK"
+}
+free_server() {
+	: >"$CHANGE_LOCK"
+	exec 9>&-
+}
+# ---- end of the change lock ----------------------------------------------------------------------------------
+
 # Runs Compose for one release folder, with that release's image digests and hostnames.
 compose_for() {
 	local release="$1"
@@ -26,6 +60,227 @@ compose_for() {
 # Reads one value from a release.env without running it as shell.
 release_value() {
 	sed -n "s/^$2=//p" "$1/release.env" | tail -n 1
+}
+
+# The machine against the size its layout plans it at. A layout fits every part's memory to the size it names for the
+# server (SERVER_SIZE and SERVER_MEMORY_MB in release.env, scripts/deploy/layout/split.mjs), never to the machine: a
+# server made smaller than that and not resized yet would take the larger arrangement, start, and then swap or lose
+# its parts under load. So a deploy stops here, before anything starts or changes, and says both ways out. A machine
+# reports a little less than its plan's name (the kernel keeps its own share): nine tenths of the plan counts as the
+# plan. A release with no planned size has nothing to compare.
+# Read in place of /proc by the tests (bin/scale.sh reads the same folder).
+PROC_ROOT="${PROC_ROOT:-/proc}"
+check_server_size() {
+	local release="$1" planned size have
+	planned="$(release_value "$release" SERVER_MEMORY_MB)"
+	[[ "$planned" =~ ^[0-9]+$ ]] || return 0
+	size="$(release_value "$release" SERVER_SIZE)"
+	have="$(sed -n 's/^MemTotal:[[:space:]]*\([0-9][0-9]*\) kB$/\1/p' "$PROC_ROOT/meminfo" 2>/dev/null | head -n 1)" || true
+	[[ -n "$have" ]] || die "This server's memory could not be read ($PROC_ROOT/meminfo), so it cannot be held to its layout's size ($size)."
+	have=$((have / 1024))
+	((have * 10 >= planned * 9)) && return 0
+	die "This server has $have MB of memory and its layout plans it at $size ($planned MB), so its parts' memory would not fit. Resize the server to $size before deploying (pnpm server:plan -- $(release_value "$release" DEPLOY_ENV) lists the step), or give the environment a layout that names this server's real size."
+}
+
+# ---- The server's clock --------------------------------------------------------------------------------------
+# The same lines in docker/production/bin/lib.sh and docker/release-console/bin/receive-console.sh, which runs from
+# outside a release (a test keeps them in step). A container has no clock of its own: it reads its server's. chrony
+# keeps that clock, and a timer writes what chrony says to <folder>/status/clock.json every minute, which the server's
+# agent sends to the Release Console. The first-boot files set both up; a server made before them, or without one, gets
+# here what it lacks.
+SYSTEMD_RUN="${SYSTEMD_RUN:-/run/systemd/system}"
+CLOCK_CONF="${CLOCK_CONF:-/etc/chrony/conf.d/saha-textile.conf}"
+CLOCK_SCRIPT="${CLOCK_SCRIPT:-/usr/local/sbin/saha-textile-clock-status}"
+CLOCK_UNITS="${CLOCK_UNITS:-/etc/systemd/system}"
+# Further off than this is said, here and by the console's alert (CLOCK_ALERT_MS).
+CLOCK_WARN_MS=500
+
+clock_conf() { printf 'makestep 1 3\n'; }
+
+clock_script() {
+	cat <<'SCRIPT'
+#!/bin/sh
+# The clock's offset from chrony (its System time in milliseconds, signed as `chronyc -c tracking` gives it), its
+# stratum and leap status, and when it was read. Nulls when chrony does not answer.
+dir="${SAHA_TEXTILE_ROOT:-/opt/saha-textile}/status"
+mkdir -p "$dir"
+at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+chronyc -c tracking 2>/dev/null | awk -F, -v at="$at" '
+  NF >= 14 && !done { printf "{\"offsetMs\":%.3f,\"stratum\":%d,\"leap\":\"%s\",\"at\":\"%s\"}\n", $5 * 1000, $3, $14, at; done = 1 }
+  END { if (!done) printf "{\"offsetMs\":null,\"stratum\":null,\"leap\":null,\"at\":\"%s\"}\n", at }' >"$dir/clock.json.new"
+mv "$dir/clock.json.new" "$dir/clock.json"
+SCRIPT
+}
+
+# The first-boot file of <folder>'s server writes the same unit.
+clock_service() {
+	cat <<'UNIT'
+[Unit]
+Description=Write the clock's offset for the Release Console's agent
+After=chrony.service
+[Service]
+Type=oneshot
+UNIT
+	[[ "$1" == /opt/saha-textile ]] || printf 'Environment=SAHA_TEXTILE_ROOT=%s\n' "$1"
+	printf 'ExecStart=/usr/local/sbin/saha-textile-clock-status\n'
+}
+
+clock_timer() {
+	cat <<'UNIT'
+[Unit]
+Description=The clock's offset, every minute
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+[Install]
+WantedBy=timers.target
+UNIT
+}
+
+# Writes what <command…> prints to <file> as <mode>, whole, only when the file says something else.
+put_text() {
+	local mode="$1" file="$2"
+	shift 2
+	cmp -s <("$@") "$file" && return 0
+	[[ -d "$(dirname "$file")" ]] || install -d -m 0755 "$(dirname "$file")" || return 1
+	"$@" >"$file.new" && chmod "$mode" "$file.new" && mv "$file.new" "$file"
+}
+
+# Makes a chrony that starts from now on only slew (-R: its makestep is ignored). Starting, it would otherwise set a clock
+# that is over a second off in one jump, and under a running shop that puts orders and expiries out of order. It lives in
+# /run, so after the server's next start chrony steps again as usual, before anything runs.
+clock_without_steps() {
+	local dir="$SYSTEMD_RUN/chrony.service.d"
+	mkdir -p "$dir" && printf 'DAEMON_OPTS="-F 1 -R"\n' >"$dir/no-step.env" &&
+		printf '[Service]\nEnvironmentFile=%s\n' "$dir/no-step.env" >"$dir/no-step.conf" &&
+		systemctl daemon-reload >/dev/null 2>&1
+}
+
+# From Ubuntu's own packages; its time servers are asked with NTS, which needs the certificates. Nothing else is
+# restarted for it (NEEDRESTART_SUSPEND), and it waits for an upgrade that is running.
+install_chrony() {
+	export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
+	apt-get -qq -o DPkg::Lock::Timeout=120 -o Acquire::http::Timeout=20 update </dev/null >/dev/null 2>&1 || true
+	apt-get -qq -y -o DPkg::Lock::Timeout=120 -o Acquire::http::Timeout=20 -o Acquire::Retries=2 \
+		--no-install-recommends install ca-certificates chrony </dev/null >/dev/null 2>&1
+}
+
+# Gives this server what its clock lacks and touches nothing else: a chrony that runs is never restarted. <folder> holds
+# the server's status/. <busy> 1: something runs here already, so a chrony that starts now never steps the clock. Never
+# fails: a problem is one WARNING line.
+put_clock() {
+	local folder="$1" busy="$2" timer=saha-textile-clock-status.timer zone
+	# Not a machine systemd runs (a container, a computer that is no server): its clock is its host's.
+	[[ -d "$SYSTEMD_RUN" ]] || return 0
+	if ! command -v chronyd >/dev/null 2>&1; then
+		say "Installing chrony, which keeps this server's clock"
+		[[ "$busy" == 0 ]] || say 'chrony corrects the clock a little at a time, never in one jump: something runs here'
+		{ [[ "$busy" == 0 ]] || clock_without_steps; } && install_chrony ||
+			warn "chrony could not be installed, so nothing keeps this server's clock: run apt-get install chrony over SSH."
+	fi
+	if command -v chronyd >/dev/null 2>&1; then
+		# A running chrony reads it at its next start.
+		put_text 0644 "$CLOCK_CONF" clock_conf || warn "chrony's settings could not be written: $CLOCK_CONF."
+		if ! systemctl is-active --quiet chrony 2>/dev/null; then
+			say 'Starting chrony, which was not running'
+			{ [[ "$busy" == 0 ]] || clock_without_steps; } && systemctl enable --now chrony >/dev/null 2>&1 ||
+				warn 'chrony does not start: read systemctl status chrony over SSH.'
+		elif ! systemctl is-enabled --quiet chrony 2>/dev/null; then
+			systemctl enable chrony >/dev/null 2>&1 || warn 'chrony would not start with the server: run systemctl enable chrony over SSH.'
+		fi
+	fi
+	if ! cmp -s <(clock_script) "$CLOCK_SCRIPT" ||
+		! cmp -s <(clock_service "$folder") "$CLOCK_UNITS/saha-textile-clock-status.service" ||
+		! cmp -s <(clock_timer) "$CLOCK_UNITS/$timer" ||
+		! systemctl is-enabled --quiet "$timer" 2>/dev/null || ! systemctl is-active --quiet "$timer" 2>/dev/null; then
+		{ put_text 0755 "$CLOCK_SCRIPT" clock_script &&
+			put_text 0644 "$CLOCK_UNITS/saha-textile-clock-status.service" clock_service "$folder" &&
+			put_text 0644 "$CLOCK_UNITS/$timer" clock_timer &&
+			systemctl daemon-reload >/dev/null 2>&1 && systemctl enable "$timer" >/dev/null 2>&1 &&
+			systemctl restart "$timer" >/dev/null 2>&1 && say "The clock's report for the Release Console brought up to date"; } ||
+			warn "The clock's report for the Release Console could not be installed: read systemctl status $timer over SSH."
+	fi
+	zone="$(timedatectl show --property=Timezone --value 2>/dev/null)" || zone=''
+	case "$zone" in
+	'' | UTC | Etc/UTC) ;;
+	*) warn "This server's time zone is not UTC: run timedatectl set-timezone Etc/UTC over SSH. The apps do not read it; the server's own logs do." ;;
+	esac
+	return 0
+}
+
+# What chrony says now: `silent` (it does not answer), `unsynced` (no time server has answered it; its offset then reads
+# 0 and says nothing), or the offset in whole milliseconds, signed as chrony signs it (positive when the clock is slow).
+clock_reading() {
+	{ chronyc -c tracking 2>/dev/null || true; } | awk -F, '
+		NF >= 14 {
+			said = 1
+			if ($14 == "Not synchronised" || $3 < 1 || $3 > 15) print "unsynced"
+			else printf "%.0f\n", $5 * 1000
+		}
+		END { if (!said) print "silent" }'
+}
+
+# What chrony says once its clock is within <limit> milliseconds, or whatever it says after <seconds>.
+clock_within() {
+	local limit="$1" deadline=$((SECONDS + $2)) reading=silent
+	while command -v chronyc >/dev/null 2>&1; do
+		reading="$(clock_reading)"
+		case "$reading" in
+		silent | unsynced) ;;
+		*) if ((${reading#-} <= limit)); then break; fi ;;
+		esac
+		((SECONDS < deadline)) || break
+		sleep 2
+	done
+	printf '%s' "$reading"
+}
+
+# What is wrong with a <reading>, in words; nothing when the clock is right.
+clock_trouble() {
+	local way=slow
+	case "$1" in
+	silent) printf '%s' "chrony does not answer, so nothing is known to keep this server's clock: read systemctl status chrony over SSH" ;;
+	unsynced) printf '%s' "chrony has no answer from its time servers, so nothing corrects this server's clock: read chronyc sources over SSH (it needs UDP 123 and TCP 4460 outwards)" ;;
+	*)
+		[[ "$1" != -* ]] || way=fast
+		((${1#-} <= CLOCK_WARN_MS)) ||
+			printf "this server's clock is %s ms %s; chrony corrects it a little at a time, at most 5 seconds each minute" "${1#-}" "$way"
+		;;
+	esac
+}
+# ---- end of the server's clock --------------------------------------------------------------------------------
+
+# The clock before a release starts anything here (deploy.sh, and the stage wave of a layout): what the server lacks is
+# put in place, a new server waits for its first time from a time server, and a clock too far off stops the release.
+# Too far is 5 seconds, the most our own servers allow each other: past it one no longer takes another's word (the
+# scaler's state, the health watchers' reports; SCALER_CLOCK_AHEAD_MS, which a test keeps in step).
+CLOCK_STOP_MS=5000
+# How long, in seconds, for that first time: on a new server, where nobody waits for the shop yet, and on a running one,
+# where chrony may only just have been started.
+CLOCK_FIRST_WAIT="${CLOCK_FIRST_WAIT:-180}"
+CLOCK_WAIT="${CLOCK_WAIT:-30}"
+check_clock() {
+	local release="$1" busy=0 reading trouble
+	[[ "$(release_value "$release" DEPLOY_ENV)" != local && -d "$SYSTEMD_RUN" ]] || return 0
+	say "Checking this server's clock"
+	if [[ -L "$SAHA_TEXTILE_ROOT/current" ]] ||
+		[[ -n "$(docker ps --quiet --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" 2>/dev/null)" ]]; then
+		busy=1
+	fi
+	put_clock "$SAHA_TEXTILE_ROOT" "$busy"
+	reading="$(clock_within "$CLOCK_STOP_MS" "$((busy == 1 ? CLOCK_WAIT : CLOCK_FIRST_WAIT))")"
+	trouble="$(clock_trouble "$reading")"
+	case "$reading" in
+	silent | unsynced)
+		[[ "$busy" == 1 ]] ||
+			die "This server's clock was never set: $trouble. Nothing was started: the database's first start waits for a right clock. Deploy again once chronyc tracking shows a stratum of 1 to 15."
+		;;
+	*)
+		((${reading#-} <= CLOCK_STOP_MS)) ||
+			die "The release was not started, because $trouble. Past $((CLOCK_STOP_MS / 1000)) seconds the servers stop taking each other's word, and orders would carry wrong times. Deploy again once chronyc tracking shows less. When that takes too long, stop the apps, run chronyc makestep over SSH, and deploy again."
+		;;
+	esac
+	if [[ -n "$trouble" ]]; then warn "The release goes ahead, but $trouble."; else say 'The clock is right'; fi
 }
 
 # Runs a command in one running copy of a service. Compose's own `exec` picks copy number 1, which
@@ -47,7 +302,7 @@ ops() {
 # ---- The edge's lists of copies (droplet brief R2-A) ---------------------------------------------
 # Each public part's upstream in edge.conf.template reads its servers from snippets/upstreams/<service>.conf. In
 # normal running the file names the service by its Docker name, so every copy Docker knows under it takes traffic and
-# a copy that starts or stops joins or leaves within a second. While a deploy or a restart takes copies out of
+# a copy that starts or stops joins or leaves within two seconds. While a deploy or a restart takes copies out of
 # traffic, the file names each copy by its container's name, the leaving ones `down`, and the edge reloads gracefully:
 # requests in flight finish, new ones go to the others. <service>-backup.conf is for other servers' copies (as
 # `backup`), written by a later step; it starts empty. The edge mounts snippets/ as a folder, so it sees the files
@@ -283,7 +538,7 @@ ready_check() {
 # none.
 wait_ready() {
 	local container="$1" service="${2:-}" deadline=$((SECONDS + ${HEALTH_TIMEOUT:-180})) state
-	while ((SECONDS < deadline)); do
+	while :; do
 		state="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container" 2>/dev/null || echo gone)"
 		case "$state" in
 		healthy) ready_check "$container" "$service" && return 0 ;;
@@ -291,9 +546,10 @@ wait_ready() {
 		running) sleep 2 && return 0 ;;
 		unhealthy | exited | dead | gone) return 1 ;;
 		esac
+		# Asked at least once, however short the time.
+		((SECONDS < deadline)) || return 1
 		sleep 1
 	done
-	return 1
 }
 
 # ---- How many copies run (droplet brief SC4) ---------------------------------------------------------------
@@ -357,7 +613,7 @@ swap_in() {
 	done
 	[[ -n "$new" ]] || return 1
 	take_out_of_traffic "$release" "$service" "$old"
-	# Nginx re-reads Docker's DNS every second; give it time to send traffic to the new copies.
+	# Nginx asks Docker's DNS again every two seconds; give it time to send traffic to the new copies.
 	sleep 3
 	for container in $old; do
 		# No --time: the container's own grace, from its stop_grace_period.
@@ -447,9 +703,9 @@ swap_apps() {
 		[[ "$services" == *" $service "* ]] || continue
 		swap_in "$release" "$service" || return 1
 	done
-	# The console keeps its own database, so it never runs twice side by side; the tunnels follow what they serve. The
-	# scaler holds a fixed address, so it is replaced, never doubled.
-	for service in console console-tunnel portal-tunnel scaler; do
+	# The console and the portal's program keep their own databases, so neither ever runs twice side by side; the
+	# tunnels follow what they serve. The scaler holds a fixed address, so it is replaced, never doubled.
+	for service in console console-tunnel portal-service portal-tunnel scaler; do
 		[[ "$services" == *" $service "* ]] || continue
 		compose_for "$release" up --detach --no-deps --force-recreate "$service" >/dev/null
 	done
@@ -527,9 +783,11 @@ ensure_layout_search_key() {
 	compose_for "$release" exec -T -e KEY_UID="$uid" meilisearch sh -c '
 		master="$(sed -n "s/^master_key *= *\"\(.*\)\"/\1/p" /run/secrets/meilisearch.toml)"
 		keys="http://127.0.0.1:${SEARCH_PORT:-7700}/keys"
-		code="$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $master" "$keys/$KEY_UID")"
+		# The master key goes to curl on standard input, never on its command line.
+		signed() { printf "header = \"Authorization: Bearer %s\"\n" "$master" | curl --config - "$@"; }
+		code="$(signed -s -o /dev/null -w "%{http_code}" "$keys/$KEY_UID")"
 		[ "$code" = 200 ] && exit 0
-		curl -fsS -o /dev/null -X POST -H "Authorization: Bearer $master" -H "Content-Type: application/json" \
+		signed -fsS -o /dev/null -X POST -H "Content-Type: application/json" \
 			--data "{\"uid\":\"$KEY_UID\",\"name\":\"Saha Textile API\",\"actions\":[\"*\"],\"indexes\":[\"*\"],\"expiresAt\":null}" \
 			"$keys"'
 }
@@ -542,7 +800,7 @@ ensure_layout_search_key() {
 DATA_SECRET_FILES='mongo-keyfile mongo-root-username mongo-root-password mongo-app-password mongo-monitor-password redis-password meilisearch.toml'
 DATA_SECRETS="$SAHA_TEXTILE_ROOT/data-secrets"
 # The order changes are made in: the administrator first, because every later step logs in with it.
-ROTATION_ORDER='mongo-root-password mongo-app-password mongo-monitor-password redis-password meilisearch.toml mongo-keyfile'
+ROTATION_ORDER='mongo-root-password mongo-app-password mongo-monitor-password redis-password redis-sentinel-password meilisearch.toml mongo-keyfile'
 
 # ---- Who may read each secret file ----------------------------------------------------------------
 # Compose mounts a secret as the file itself (outside swarm its uid and mode settings do nothing), and the scaler its
@@ -604,16 +862,25 @@ put_data_secret() {
 # set (a repeated step) is fine. The passwords pass through standard input and files, never a log.
 change_root_password() {
 	local release="$1" current="$2"
-	exec_one "$release" mongo sh -c '
-		read -r current || [ -n "$current" ]
-		user="$(cat /run/secrets/mongo-root-username)"
-		target="$(cat /run/secrets/mongo-root-password)"
-		ping="db.adminCommand({ ping: 1 }).ok"
-		port="${MONGO_PORT:-27017}"
-		mongosh --quiet --port "$port" -u "$user" -p "$target" --authenticationDatabase admin admin --eval "$ping" >/dev/null 2>&1 && exit 0
-		mongosh --quiet --port "$port" -u "$user" -p "$current" --authenticationDatabase admin admin --eval \
-			"db.changeUserPassword(\"$user\", require(\"fs\").readFileSync(\"/run/secrets/mongo-root-password\", \"utf8\").replace(/\\n+\$/, \"\"))" >/dev/null
-	' <"$current"
+	{
+		printf 'const current = Buffer.from("%s", "base64").toString("utf8").replace(/\\n+$/, "");\n' "$(base64 <"$current" | tr -d '\n')"
+		cat <<'JS'
+const read = (name) => require('fs').readFileSync(`/run/secrets/${name}`, 'utf8').replace(/\n+$/, '');
+const admin = db.getSiblingDB('admin');
+const user = read('mongo-root-username');
+const target = read('mongo-root-password');
+let done = false;
+try {
+	done = admin.auth(user, target).ok === 1;
+} catch (error) {
+	done = false;
+}
+if (!done) {
+	admin.auth(user, current);
+	admin.changeUserPassword(user, target);
+}
+JS
+	} | exec_one "$release" mongo sh -c "$MONGO_RUN" >/dev/null
 }
 
 # Sets Redis's password to the server's copy on the running server, logging in with the one in <file>.
@@ -629,6 +896,31 @@ change_redis_password() {
 		printf "%s" "$target" | REDISCLI_AUTH="$current" redis-cli -p "$port" --no-auth-warning -x CONFIG SET masterauth >/dev/null &&
 		printf "%s" "$target" | REDISCLI_AUTH="$current" redis-cli -p "$port" --no-auth-warning -x CONFIG SET requirepass | grep -q OK
 	' <"$current"
+}
+
+# True when <release> runs Redis on this server: one may hold the third Sentinel, with the password's file, and no Redis.
+redis_here() {
+	[[ "$(release_services "$1")" == *' redis '* ]]
+}
+
+# This server's Sentinel signs in again to every Redis copy, with the password in the server's file. <when> `always`, or
+# `if-down`: only when it holds a copy for down. A Sentinel keeps the links it has when a password changes, so it goes on
+# watching; but one it opens with another password than the copy has then is refused for as long as it stays open, and
+# that copy is neither a standby nor a main to it. So it signs in once every copy has the new password (deploy-wave.sh
+# live), and looks again every ten minutes (reboot-check.sh). Setting the password makes it open every link anew.
+sentinel_signs_in() {
+	local release="$1" when="$2"
+	[[ -n "$(layout_value "$release" SENTINEL_PORT)" ]] || return 0
+	exec_one "$release" redis-sentinel sh -c '
+		REDISCLI_AUTH="$(cat /run/secrets/redis-sentinel-password)"
+		export REDISCLI_AUTH
+		ask() { redis-cli -p "$SENTINEL_PORT" --no-auth-warning "$@"; }
+		if [ "$1" = if-down ]; then
+			seen="$(ask SENTINEL MASTER saha-textile && ask SENTINEL REPLICAS saha-textile)" || exit 1
+			printf "%s\n" "$seen" | tr "," "\n" | grep -qx s_down || exit 0
+		fi
+		printf "%s" "$(cat /run/secrets/sentinel-redis-password)" | ask -x SENTINEL SET saha-textile auth-pass | grep -qx OK
+	' sh "$when"
 }
 
 # Restarts one data service and waits until it is healthy again.
@@ -656,8 +948,12 @@ rotate_data_secrets() {
 			say 'The database administrator password could not be changed.'
 			return 1
 		} ;;
-		redis-password) change_redis_password "$release" "$before/$name" || {
+		redis-password) if redis_here "$release" && ! change_redis_password "$release" "$before/$name"; then
 			say 'The Redis password could not be changed.'
+			return 1
+		fi ;;
+		redis-sentinel-password) restart_data_service "$release" redis-sentinel || {
+			say "Redis's Sentinel did not come back with its new password."
 			return 1
 		} ;;
 		meilisearch.toml) restart_data_service "$release" meilisearch || {
@@ -690,7 +986,8 @@ restore_data_secrets() {
 		put_data_secret "$before/$name" "$name"
 		case "$name" in
 		mongo-root-password) (change_root_password "$release" "$release/secrets/$name") || failed+=" $name" ;;
-		redis-password) (change_redis_password "$release" "$release/secrets/$name") || failed+=" $name" ;;
+		redis-password) (! redis_here "$release" || change_redis_password "$release" "$release/secrets/$name") || failed+=" $name" ;;
+		redis-sentinel-password) (restart_data_service "$release" redis-sentinel) || failed+=" $name" ;;
 		meilisearch.toml) (restart_data_service "$release" meilisearch) || failed+=" $name" ;;
 		esac
 		say "data-secrets/$name put back"
@@ -725,15 +1022,30 @@ last_member() {
 	[[ "$(database_members "$1" | tail -n 1)" == "$(layout_value "$1" MONGO_MEMBER_HOST)" ]]
 }
 
-# mongosh with the administrator's login, the script on standard input, its own output kept off the log (its errors
-# are not: they name members and steps only).
-MONGO_SCRIPT='umask 077
-cat >/tmp/members.js
-mongosh --quiet --port "${MONGO_PORT:-27017}" --username "$(cat /run/secrets/mongo-root-username)" \
-	--password "$(cat /run/secrets/mongo-root-password)" --authenticationDatabase admin admin /tmp/members.js >/dev/null
+# mongosh as the database's administrator. A command line can be read by anyone who can list the processes, so no
+# password is ever on one: the script goes in on standard input, to a file only this run reads, and signs itself in
+# with the login read from the container's own secret files.
+MONGO_RUN='umask 077
+folder="$(mktemp -d)" || exit 1
+cat >"$folder/run.js"
+mongosh --quiet --port "${MONGO_PORT:-27017}" admin "$folder/run.js"
 status=$?
-rm -f /tmp/members.js
+rm -rf "$folder"
 exit $status'
+MONGO_LOGIN='{
+	const secret = (name) => require("fs").readFileSync(`/run/secrets/${name}`, "utf8").replace(/\n+$/, "");
+	db.getSiblingDB("admin").auth(secret("mongo-root-username"), secret("mongo-root-password"));
+}'
+# Runs the script on standard input so, in <release>'s own database container; any more words are Compose's (-e
+# NAME=value). Its errors name members and steps only; a caller that wants its output off the log drops it.
+mongo_js() {
+	local release="$1"
+	shift
+	{
+		printf '%s\n' "$MONGO_LOGIN"
+		cat
+	} | compose_for "$release" exec -T "$@" mongo sh -c "$MONGO_RUN"
+}
 
 # Safe to repeat. Starts the replica set once (on the layout's first member only), adds this server's member to it
 # and waits until it has copied the data, sets the members' priorities, removes members the layout dropped (from the
@@ -748,10 +1060,9 @@ ensure_database() {
 	database="$(sed -n 's/^MONGODB_DB_NAME=//p' "$settings")"
 	user="$(sed -n 's/^MONGODB_USERNAME=//p' "$settings")"
 	member="$(layout_value "$release" MONGO_MEMBER_HOST)"
-	compose_for "$release" exec -T -e MODE=prepare -e APP_DATABASE="$database" -e APP_USER="$user" \
+	mongo_js "$release" -e MODE=prepare -e APP_DATABASE="$database" -e APP_USER="$user" \
 		-e MEMBER="${member:-mongo:27017}" -e MEMBERS="$(layout_value "$release" MONGO_MEMBERS)" \
-		-e NEVER_LEADS="$(layout_value "$release" MONGO_NEVER_LEADS)" mongo sh -c "$MONGO_SCRIPT" \
-		<"$release/bin/mongo-members.js"
+		-e NEVER_LEADS="$(layout_value "$release" MONGO_NEVER_LEADS)" <"$release/bin/mongo-members.js" >/dev/null
 }
 
 # Restarts every member of the database once, one at a time, for a new keyfile: secondaries first, then the primary
@@ -862,10 +1173,113 @@ WantedBy=timers.target
 UNIT
 }
 
-# The reboot rule follows <release>, once it is live. Never fails a deploy: a problem is one WARNING line.
+# ---- After a start of the server -----------------------------------------------------------------------------
+# Docker does not start a container again that was stopped by hand (`restart: unless-stopped`), and the app copies are
+# stopped by hand before the server's own reboot, so each has its own grace. saha-textile-boot.service runs
+# /usr/local/sbin/saha-textile-boot once after every start of the server, which hands over to the live release's
+# bin/boot.sh: it brings back every part this server runs and checks it. first-boot.yaml installs both; a server made
+# before them gets them here (a test keeps the two in step).
+BOOT_SCRIPT="${BOOT_SCRIPT:-/usr/local/sbin/saha-textile-boot}"
+BOOT_UNIT="${BOOT_UNIT:-/etc/systemd/system/saha-textile-boot.service}"
+
+boot_script() {
+	cat <<'SCRIPT'
+#!/bin/sh
+# After every start of the server the live release brings its parts back (its bin/boot.sh; the release before it has the
+# script when the live one is older than it). Nothing before the first deploy.
+for name in current previous; do
+  release="$(readlink -f "/opt/saha-textile/$name" 2>/dev/null)"
+  if [ -n "$release" ] && [ -f "$release/bin/boot.sh" ]; then
+    exec bash "$release/bin/boot.sh"
+  fi
+done
+exit 0
+SCRIPT
+}
+
+boot_unit() {
+	cat <<'UNIT'
+[Unit]
+Description=Bring back every part this server runs after a start, and check it
+Wants=docker.service network-online.target
+After=docker.service network-online.target
+# A part that is not back is looked at again every 2 minutes, five times in an hour at most; then a person must look.
+StartLimitIntervalSec=1h
+StartLimitBurst=5
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/saha-textile-boot
+Restart=on-failure
+RestartSec=2min
+[Install]
+WantedBy=multi-user.target
+UNIT
+}
+
+# True when the next start of this server brings its parts back: without the unit nothing may be stopped by hand before
+# a reboot (bin/reboot-check.sh).
+boots_by_itself() {
+	[[ -x "$BOOT_SCRIPT" ]] && command -v systemctl >/dev/null 2>&1 &&
+		systemctl is-enabled --quiet saha-textile-boot.service 2>/dev/null
+}
+
+# The unit is only enabled here, never started: it runs at the server's next start. A report that a part did not come
+# back ends with the deploy or rollback that has just checked every part.
+sync_boot() {
+	rm -f "$SAHA_TEXTILE_ROOT/status/last-boot-failed"
+	if ! cmp -s <(boot_script) "$BOOT_SCRIPT"; then
+		{ boot_script >"$BOOT_SCRIPT.new" && chmod 0755 "$BOOT_SCRIPT.new" && mv "$BOOT_SCRIPT.new" "$BOOT_SCRIPT"; } ||
+			warn 'What brings the parts back after a restart could not be brought up to date: install it over SSH.'
+	fi
+	command -v systemctl >/dev/null 2>&1 || return 0
+	if ! cmp -s <(boot_unit) "$BOOT_UNIT" || ! systemctl is-enabled --quiet saha-textile-boot.service 2>/dev/null; then
+		{ boot_unit >"$BOOT_UNIT" && systemctl daemon-reload >/dev/null 2>&1 &&
+			systemctl enable saha-textile-boot.service >/dev/null 2>&1; } ||
+			warn 'The unit that brings the parts back after a restart could not be enabled: enable it over SSH.'
+	fi
+	return 0
+}
+
+# ---- Backups and restores ------------------------------------------------------------------------------------
+# While a restore runs, and after one that stopped half-way, this file is there: this server's apps stay stopped, and no
+# deploy, restart, scale, backup or reboot happens here (bin/restore.sh writes it, and removes it when the data is whole).
+RESTORING="$SAHA_TEXTILE_ROOT/restoring"
+
+# Everything in the bucket's copies, one object a line: "<bytes> <daily|monthly>/<stamp>/<name>". Fails when the bucket
+# cannot be read; a folder with nothing in it (`aws s3 ls` answers 1) is no failure.
+list_copies() {
+	ops "$1" sh -c '
+		for prefix in daily monthly; do
+			aws s3 ls "s3://$BACKUP_BUCKET/$prefix/" --recursive --endpoint-url "$BACKUP_ENDPOINT" || [ "$?" -eq 1 ] || exit 1
+		done' | sed -nE 's#^[^ ]+ +[^ ]+ +([0-9]+) +(.*/)?((daily|monthly)/[^/]+/[^/]+)$#\1 \3#p'
+}
+
+# The whole copies in <listing> (list_copies) that hold <file>: "<daily|monthly>/<stamp>", oldest first. A copy is whole
+# when bin/backup.sh wrote its `whole` mark, which it does last, once every step before it ended well.
+whole_copies() {
+	printf '%s\n' "$1" | awk -v file="$2" '
+		NF == 2 {
+			at = match($2, /\/[^\/]*$/)
+			folder = substr($2, 1, at - 1)
+			name = substr($2, at + 1)
+			if (name == "whole") whole[folder] = 1
+			if (name == file) holds[folder] = 1
+		}
+		END { for (folder in holds) if (folder in whole) print folder }' | sort -t / -k 2
+}
+
+# True while a release received in waves is being deployed here (marked within the last 6 hours, a deploy job's longest
+# run; receive-release.sh writes and clears the mark).
+deploying_now() {
+	[[ -f "$SAHA_TEXTILE_ROOT/deploying" && -n "$(find "$SAHA_TEXTILE_ROOT/deploying" -mmin -360 2>/dev/null)" ]]
+}
+
+# The reboot rule and what follows a restart, for <release>, once it is live. Never fails a deploy: a problem is one
+# WARNING line.
 sync_reboot() {
 	local release="$1"
 	[[ "$(release_value "$release" DEPLOY_ENV)" != local && -f "$release/bin/reboot-check.sh" ]] || return 0
+	[[ ! -f "$release/bin/boot.sh" ]] || sync_boot
 	if ! cmp -s <(reboot_check_script) "$REBOOT_CHECK"; then
 		{ reboot_check_script >"$REBOOT_CHECK.new" && chmod 0755 "$REBOOT_CHECK.new" && mv "$REBOOT_CHECK.new" "$REBOOT_CHECK"; } ||
 			warn 'The reboot check could not be brought up to date: install it over SSH.'

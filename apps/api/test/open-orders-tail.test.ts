@@ -1,7 +1,11 @@
-import { Order, OrderSettings } from '@saha-textile/contracts';
+import { Order, OrderSettings, type LedgerEntry } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { OpenOrdersService } from '../src/admin-orders/open-orders.service';
+import { accountHoldOn } from './account-hold-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 const line = (lineId: string, total: number, over: Record<string, unknown> = {}) => ({
 	lineId,
@@ -57,7 +61,7 @@ interface Setup {
 function harness(order: Order, setup: Setup = {}) {
 	let stored = order;
 	const tried: unknown[] = [];
-	const ledger: Array<Record<string, unknown>> = [];
+	const ledger: LedgerEntry[] = [];
 	const svc = new OpenOrdersService(
 		{
 			get: async () => stored,
@@ -84,8 +88,10 @@ function harness(order: Order, setup: Setup = {}) {
 		{ listByOrder: async () => [] } as never,
 		{ get: async () => OrderSettings.parse({}) } as never,
 		{ findById: async () => setup.business ?? null } as never,
-		{ balance: async () => 0, append: async (entry: Record<string, unknown>) => ledger.push(entry) } as never,
+		{ balance: async () => 0 } as never,
 		{ withTransaction: async (work: (context: unknown) => Promise<unknown>) => work({}) } as never,
+		null,
+		accountHoldOn({ rows: ledger, business: setup.business ?? null }),
 	);
 	return { svc, tried, ledger, current: () => stored };
 }

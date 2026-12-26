@@ -1,0 +1,67 @@
+@if (about(); as a) {
+<div class="modal-header">
+	<h5 class="modal-title">{{ 'gst_outside_title' | transloco: { type: a.returnType, month: monthName() } }}</h5>
+	<button
+		type="button"
+		class="btn btn-close"
+		[title]="'close' | transloco"
+		(click)="modal.dismiss()"
+	></button>
+</div>
+<div class="modal-body theme-form theme-form-2">
+	<p class="small text-muted">{{ 'gst_outside_help' | transloco }}</p>
+	<label
+		class="form-label-title"
+		for="gst_outside_value"
+	>
+		{{ forms[a.returnType].value | transloco }}
+	</label>
+	<input
+		class="form-control"
+		inputmode="decimal"
+		id="gst_outside_value"
+		[ngModel]="value()"
+		(ngModelChange)="value.set($event)"
+	/>
+	@for (r of forms[a.returnType].rows; track r.key) {
+	<b class="d-block small mt-3">{{ r.words | transloco }}</b>
+	<div class="row g-2">
+		@for (h of r.heads; track h) {
+		<div class="col-4">
+			<label
+				class="form-label-title"
+				[for]="'gst_outside_' + r.key + '_' + h"
+			>
+				{{ h.toUpperCase() }} (₹)
+			</label>
+			<input
+				class="form-control"
+				inputmode="decimal"
+				[id]="'gst_outside_' + r.key + '_' + h"
+				[ngModel]="figures()[r.key + '.' + h] ?? ''"
+				(ngModelChange)="typeFigure(r.key + '.' + h, $event)"
+			/>
+		</div>
+		}
+	</div>
+	}
+</div>
+<div class="modal-footer">
+	<button
+		type="button"
+		class="btn btn-outline"
+		(click)="modal.dismiss()"
+	>
+		{{ 'cancel' | transloco }}
+	</button>
+	<button
+		type="button"
+		class="btn btn-theme"
+		id="gst_outside_save"
+		[disabled]="busy() || belowNil()"
+		(click)="save()"
+	>
+		{{ 'gst_outside_save' | transloco }}
+	</button>
+</div>
+}

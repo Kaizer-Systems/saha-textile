@@ -3,6 +3,7 @@ import type { Employee, PayrollAdvance } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PayrollAdvancesService } from '../src/payroll/payroll-advances.service';
+import { dateRulesOver, refusedDay } from './date-rules-memory';
 
 /**
  * Audit F-20 with audit 2's C-09 (12 Dec 2026): a month already run is never worked out again. Someone paid for more
@@ -49,7 +50,9 @@ const RUNS = [
 	{ month: '2027-05', status: 'draft', rows: [row('emp_new', 31)] },
 ];
 
-function build(options: { employees?: Employee[]; given?: PayrollAdvance[]; ledgers?: unknown[] } = {}) {
+function build(
+	options: { employees?: Employee[]; given?: PayrollAdvance[]; ledgers?: unknown[]; runs?: unknown[] } = {},
+) {
 	const people = new Map((options.employees ?? [LEAVER, JOINER, RIGHT]).map((e) => [e.id, e]));
 	const given = [...(options.given ?? [])];
 	const employees = {
@@ -85,9 +88,12 @@ function build(options: { employees?: Employee[]; given?: PayrollAdvance[]; ledg
 	const service = new PayrollAdvancesService(
 		employees as never,
 		advances as never,
-		{ list: async () => RUNS } as never,
+		{ list: async () => options.runs ?? RUNS } as never,
 		ledger as never,
 		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }) } as never,
+		// The box is at a place the giver works at, and the payment within the day's limit (payroll-cash-limit.test.ts).
+		{ leaves: async (id: string) => ({ id }), answerFor: async () => null } as never,
+		dateRulesOver(),
 	);
 	return { service, employees, advances, ledger, people };
 }
@@ -134,6 +140,7 @@ describe('people paid for days they were not employed (F-20)', () => {
 				narration: 'Paid over to Sumon for 2027-04, to recover: Paid 30 days, joined on the 23rd',
 				source: { type: 'payrollOverpayment', id: 'adv_over_2027-04_emp_new', number: null },
 				idempotencyKey: 'payrollOverpayment:adv_over_2027-04_emp_new',
+				mayPostWhenClosed: false,
 				lines: [
 					{ ledger: { id: 'led_staff_advance' }, locationId: 'loc_shop', debitPaise: 6_000_00 },
 					{ ledger: { id: 'led_salaries' }, locationId: 'loc_shop', creditPaise: 6_000_00 },
@@ -224,7 +231,7 @@ describe('settling what someone who has left owes (F-20)', () => {
 		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({
 			kind: 'receipt',
 			date: '2027-04-08',
-			narration: 'Ritu: salary paid over received back · Repaid by bank transfer',
+			narration: 'Ritu: owed after leaving, received back · Repaid by bank transfer',
 			lines: [
 				{ ledger: { id: 'led_hdfc' }, locationId: 'loc_bar', debitPaise: 20_000_00 },
 				{ ledger: { id: 'led_staff_advance' }, locationId: 'loc_bar', creditPaise: 20_000_00 },
@@ -259,12 +266,80 @@ describe('settling what someone who has left owes (F-20)', () => {
 		);
 		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({
 			kind: 'journal',
-			narration: 'Ritu: salary paid over written off · Not traceable',
+			narration: 'Ritu: owed after leaving, written off · Not traceable',
 		});
 		expect(people.get('emp_e003')?.advanceDueINR).toBe(0);
 	});
 
-	it('refuses someone still on the roll, more than is owed, a day ahead, a stale person, a ledger not money, no books', async () => {
+	it('receives back what someone on the roll is to repay in cash, and only that part', async () => {
+		const short = person('emp_on', 'On roll', { advanceDueINR: 900, repayInCashINR: 400 });
+		const write = {
+			how: 'collected' as const,
+			amountINR: 150,
+			on: '2027-04-08',
+			ledgerId: 'led_till',
+			reason: 'Paid at the counter',
+			version: 2,
+		};
+		const { service, people, ledger } = build({ employees: [short] });
+		const schedule = await service.settleOverpayment('emp_on', write, ca, now);
+		expect(people.get('emp_on')).toMatchObject({ advanceDueINR: 750, repayInCashINR: 250 });
+		expect([schedule.leftPaise, schedule.inCashPaise]).toEqual([75_000, 25_000]);
+		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({
+			narration: 'On roll: owed in cash, received back · Paid at the counter',
+		});
+		const over = await build({ employees: [short] })
+			.service.settleOverpayment('emp_on', { ...write, amountINR: 400.02 }, ca, now)
+			.catch((e: unknown) => code(e));
+		expect(over).toBe('payroll_overpayment_over_due');
+	});
+
+	it('is not settled below what an approved payroll is about to take of it: that payroll is posted first', async () => {
+		const run = {
+			month: '2027-04',
+			status: 'approved',
+			rows: [{ employeeId: 'emp_e003', advancePaise: 6_000_00 }],
+		};
+		const { service, ledger, people } = build({ employees: [owing], runs: [run] });
+		const settle = (amountINR: number) =>
+			service.settleOverpayment(
+				'emp_e003',
+				{ how: 'collected', amountINR, on: '2027-04-08', ledgerId: 'led_hdfc', reason: 'Repaid', version: 2 },
+				ca,
+				now,
+			);
+		// ₹36,129 is owed; ₹6,000 of it is in the approved run.
+		await expect(settle(30_130)).rejects.toMatchObject({
+			response: {
+				message: 'employee_advance_in_run',
+				issues: [{ params: { month: '2027-04', askedINR: 6_000 } }],
+			},
+		});
+		expect(ledger.post).not.toHaveBeenCalled();
+		await settle(30_129);
+		expect(people.get('emp_e003')?.advanceDueINR).toBe(6_000);
+	});
+
+	it('counts someone as gone only once their last day is behind them', async () => {
+		const settle = (leftOn: string) =>
+			build({ employees: [{ ...owing, leftOn }] })
+				.service.settleOverpayment(
+					'emp_e003',
+					{ how: 'written_off', amountINR: 1, on: '2027-04-08', ledgerId: null, reason: 'Kept', version: 2 },
+					ca,
+					now,
+				)
+				.then(() => 'settled')
+				.catch((e: unknown) => code(e));
+		// `now` is 10 April 2027 in India.
+		expect(await Promise.all(['2027-04-09', '2027-04-10', '2027-05-31'].map(settle))).toEqual([
+			'settled',
+			'payroll_overpayment_on_roll',
+			'payroll_overpayment_on_roll',
+		]);
+	});
+
+	it('refuses someone still on the roll, more than is owed, a day it can’t be, a stale person, a ledger not money, no books', async () => {
 		const write = {
 			how: 'collected' as const,
 			amountINR: 100,
@@ -279,7 +354,38 @@ describe('settling what someone who has left owes (F-20)', () => {
 				.catch((e: unknown) => code(e));
 		expect(await settle([person('emp_on', 'On roll', { advanceDueINR: 500 })])).toBe('payroll_overpayment_on_roll');
 		expect(await settle([owing], { amountINR: 36_129.02 })).toBe('payroll_overpayment_over_due');
-		expect(await settle([owing], { on: '2027-04-11' })).toBe('paid_in_future');
+		// It is 10 April 2027, and they joined on 1 April 2025: paid back on a day between the two.
+		for (const [on, refused] of [
+			['2027-04-11', 'paid_in_future'],
+			['2025-03-31', 'date_before_event'],
+		] as const)
+			expect(
+				await refusedDay(
+					build({ employees: [owing] }).service.settleOverpayment(owing.id, { ...write, on }, ca, now),
+				),
+			).toEqual({
+				code: refused,
+				path: 'on',
+				field: 'payroll.advanceSettledOn',
+				sent: on,
+				first: '2025-04-01',
+				last: '2027-04-10',
+			});
+		// ₹20,000 given on 5 January and ₹20,000 on 8 March; ₹3,871 has come back, so January's is still open.
+		const given = ['2027-01-05', '2027-03-08'].map(
+			(givenOn) =>
+				({ id: `adv_${givenOn}`, employeeId: owing.id, givenOn, amountPaise: 20_000_00 }) as PayrollAdvance,
+		);
+		const back = (on: string, person = owing) =>
+			refusedDay(
+				build({ employees: [person], given }).service.settleOverpayment(owing.id, { ...write, on }, ca, now),
+			);
+		expect(await back('2027-01-04')).toMatchObject({ code: 'date_before_event', first: '2027-01-05' });
+		expect(await back('2027-01-05')).toBe('taken');
+		// Once ₹20,000 has come back only March's is owed.
+		const less = { ...owing, advanceDueINR: 20_000 };
+		expect(await back('2027-03-07', less)).toMatchObject({ code: 'date_before_event', first: '2027-03-08' });
+		expect(await back('2027-03-08', less)).toBe('taken');
 		expect(await settle([owing], { version: 1 })).toBe('employee_changed');
 		expect(await settle([owing], { ledgerId: 'led_salaries' })).toBe('cash_move_needs_bank');
 		expect(await settle([owing], {}, [])).toBe('books_not_set_up');

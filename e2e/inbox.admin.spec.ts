@@ -241,8 +241,9 @@ test.describe('the admin Inbox', () => {
 		await page.reload();
 		await expect(page.locator('.inbox-rail-slot .inbox-rail')).not.toHaveClass(/is-icons/);
 
-		// R4: ticking rows swaps the toolbar in place; nothing under it moves.
-		const top = async () => (await firstRow.boundingBox())?.y;
+		// R4: ticking rows swaps the toolbar in place; nothing under it moves. Measured on the page, not in the window: the
+		// page is a few pixels taller than this window, and a click may scroll it.
+		const top = () => firstRow.evaluate((row) => row.getBoundingClientRect().top + scrollY);
 		const before = await top();
 		await page.locator('label[for="inbox_select_all"]').click();
 		await expect(page.locator('#inbox_clear_selection')).toBeVisible();

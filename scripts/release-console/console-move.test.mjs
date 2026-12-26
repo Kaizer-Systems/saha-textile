@@ -6,14 +6,14 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 
-import { MoveError, askPin, consoleAt, main, moveIn, moveOut, parseArgs, tunnelHint } from './console-move.mjs';
+import { MoveError, askId, askPin, consoleAt, main, moveIn, moveOut, parseArgs, tunnelHint } from './console-move.mjs';
 
 const SERVER = 'https://console.example.com';
 const MAC = 'http://127.0.0.1:4407';
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
 
 /** Two consoles in memory, answering as the console API does (parts of 4 bytes). */
-function consoles({ copy = Buffer.from('the console database, compressed') } = {}) {
+function consoles({ copy = Buffer.from('the console database, compressed'), named = true } = {}) {
 	const seen = [];
 	const got = { bytes: Buffer.alloc(0), finished: null };
 	const sha = createHash('sha256').update(copy).digest('hex');
@@ -22,8 +22,13 @@ function consoles({ copy = Buffer.from('the console database, compressed') } = {
 		const { origin, pathname } = new URL(url);
 		const body = init.body ? JSON.parse(init.body) : undefined;
 		seen.push({ origin, path: pathname, method: init.method, headers: init.headers, body });
+		if (pathname === '/api/lock/status') return json({ pinSet: true, named });
+		if (pathname === '/api/lock/find')
+			return body.id === 'asha'
+				? json({ account: { id: `asha-${origin}`, name: 'Asha Roy' } })
+				: json({ message: 'No account uses that email or login ID. Check it and try again.' }, 404);
 		if (pathname === '/api/lock/unlock')
-			return body.pin === '135790'
+			return body.pin === '135790' && body.account === (named ? `asha-${origin}` : undefined)
 				? json({ session: `s-${origin}` })
 				: json({ message: 'Wrong PIN or password.' }, 401);
 		if (pathname === '/api/console/move/state')
@@ -81,7 +86,7 @@ test('reaches a console only at an https address or this Mac, through Access whe
 	await assert.rejects(answers(new Response('', { status: 302 })).call('/x'), /Access asked for a sign-in/);
 	await assert.rejects(answers(json({ message: 'Locked.' }, 403)).call('/x'), /answered 403: Locked\.$/);
 	await assert.rejects(answers(new Response('oops', { status: 502 })).call('/x'), /answered 502\.$/);
-	await assert.rejects(answers(json({ nope: 1 })).unlock('135790'), /gave no session/);
+	await assert.rejects(answers(json({ nope: 1 })).unlock({ pin: '135790' }), /gave no session/);
 });
 
 test('moves the data across: the copy fetched in parts, saved 0600, checked, sent in parts and brought in', async () => {
@@ -92,6 +97,7 @@ test('moves the data across: the copy fetched in parts, saved 0600, checked, sen
 		await main(['--from', SERVER, '--to', MAC, '--force'], {
 			fetchImpl: c.fetchImpl,
 			home: dir,
+			id: async () => 'asha',
 			pin: async () => '135790',
 			say: (l) => lines.push(l),
 		});
@@ -114,7 +120,13 @@ test('out, in, take-back, undo and status, one console at a time', async () => {
 	const c = consoles();
 	const lines = [];
 	const dir = home();
-	const deps = { fetchImpl: c.fetchImpl, home: dir, pin: async () => '135790', say: (l) => lines.push(l) };
+	const deps = {
+		fetchImpl: c.fetchImpl,
+		home: dir,
+		id: async () => 'asha',
+		pin: async () => '135790',
+		say: (l) => lines.push(l),
+	};
 	try {
 		const file = join(dir, 'copy.db.gz');
 		await main(['out', '--console', SERVER, '--file', file], deps);
@@ -134,9 +146,26 @@ test('out, in, take-back, undo and status, one console at a time', async () => {
 		await assert.rejects(main(['--from', SERVER], deps), /--from <url> --to <url>/);
 		await assert.rejects(main(['open'], deps), /Use: pnpm console:move/);
 		await assert.rejects(main(['out', '--console', SERVER], { ...deps, pin: async () => '000000' }), /Wrong PIN/);
+		await assert.rejects(
+			main(['out', '--console', SERVER], { ...deps, id: async () => 'asah' }),
+			/No account uses/,
+		);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+test('asks only for the PIN on a console without named accounts', async () => {
+	const c = consoles({ named: false });
+	const lines = [];
+	await main(['take-back', '--console', MAC], {
+		fetchImpl: c.fetchImpl,
+		id: async () => assert.fail('no ID is asked'),
+		pin: async () => '135790',
+		say: (l) => lines.push(l),
+	});
+	assert.match(lines.at(-1), /takes the agents' frames again/);
+	assert.ok(c.seen.every((s) => s.path !== '/api/lock/find'));
 });
 
 test('refuses a copy that did not arrive whole', async () => {
@@ -150,11 +179,12 @@ test('refuses a copy that did not arrive whole', async () => {
 				path.endsWith('/out') ? { id: 'copy-1', bytes: 10, sha256: 'x', parts: 1 } : Buffer.from('short'),
 		};
 		await assert.rejects(
-			moveOut(broken, '135790', { home: dir, say: () => undefined }),
+			moveOut(broken, { pin: '135790' }, { home: dir, say: () => undefined }),
 			/did not arrive whole \(5 of 10/,
 		);
 		writeFileSync(join(dir, 'empty.db.gz'), '');
-		const done = await moveIn(consoleAt(MAC, { fetchImpl: c.fetchImpl }), '135790', join(dir, 'empty.db.gz'), {
+		const to = consoleAt(MAC, { fetchImpl: c.fetchImpl });
+		const done = await moveIn(to, { id: 'asha', pin: '135790' }, join(dir, 'empty.db.gz'), {
 			say: () => undefined,
 		});
 		assert.equal(done.before, 'before-1.db');
@@ -163,7 +193,7 @@ test('refuses a copy that did not arrive whole', async () => {
 	}
 });
 
-test('reads flags, and asks for the PIN without showing it', async () => {
+test('reads flags, and asks for the login ID, and the PIN without showing it', async () => {
 	assert.deepEqual(parseArgs(['in', '--file', 'a', '--force']), { flags: { file: 'a', force: true }, words: ['in'] });
 	assert.throws(() => parseArgs(['--file']), /--file needs a value/);
 	assert.throws(() => parseArgs(['--file', '--force']), /--file needs a value/);
@@ -173,6 +203,10 @@ test('reads flags, and asks for the PIN without showing it', async () => {
 	const output = new PassThrough();
 	let shown = '';
 	output.on('data', (d) => (shown += String(d)));
+	const who = askId(MAC, { input, output });
+	input.write(' asha \n');
+	assert.equal(await who, 'asha');
+	assert.match(shown, /Email or login ID for the console at http:\/\/127\.0\.0\.1:4407: /);
 	const asked = askPin(MAC, { input, output });
 	input.write('135790\n');
 	assert.equal(await asked, '135790');

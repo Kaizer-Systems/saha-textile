@@ -6,15 +6,16 @@ import { ActivatedRoute, RouterModule } from '@angular/router';
 import { TranslocoModule } from '@jsverse/transloco';
 import { firstValueFrom, map } from 'rxjs';
 
+import { quantityIn, quantityText } from '@core/catalog/metre-length';
 import { orderGiftWords } from '@core/gift-cards/gift-card-words';
 import { ACTIVE_LOCALE } from '@core/i18n/active-locale';
 import { injectMyOrderQuery } from '@data-access/queries/order.queries';
 import { OrderService } from '@data-access/services/order.service';
-import { ORDER_STEPS, orderStepRank } from '@shared/ui/order-progress/order-steps';
+import { ORDER_STEPS, orderEndedUndelivered, orderStepRank } from '@shared/ui/order-progress/order-steps';
 
 import { orderSaved } from '../order-lines/order-line-groups';
 import { OrderLines } from '../order-lines/order-lines';
-import { orderMoney, orderPill, roundOffMoney } from '../order-money';
+import { orderMoney, parcelPill, roundOffMoney } from '../order-money';
 import { isSplit, parcelBlocks, splitFact, wherePieces } from '../order-parcels';
 import { lineParts, notSentKey, piecesNotSent } from '../order-trail';
 
@@ -94,7 +95,10 @@ export class OrderDetails {
 	readonly money = orderMoney;
 	/** Picture 26: the Summary's "Round off" amount, "− ₹ 0.25" or "+ ₹ 0.10". */
 	readonly roundOffMoney = roundOffMoney;
-	readonly pill = orderPill;
+	/** One parcel's pill on a phone: come back or lost reads as Cancelled does. */
+	readonly parcelPill = parcelPill;
+	/** The order stopped without reaching the buyer (cancelled, or every parcel came back or was lost). */
+	readonly endedUndelivered = orderEndedUndelivered;
 
 	reached(step: OrderStatus): boolean {
 		const at = orderStepRank(this.order()?.status ?? 'placed');
@@ -170,6 +174,8 @@ export class OrderDetails {
 	/** Order to Invoice brief, picture 6: a line's rows (two when some of its pieces couldn't be sent). */
 	readonly parts = lineParts;
 	readonly notSentKey = notSentKey;
+	readonly quantityIn = quantityIn;
+	readonly quantityText = quantityText;
 	/** Pieces that couldn't be sent, and the pieces that go (the parcel chip counts only those). */
 	readonly notSentPieces = computed(() => piecesNotSent(this.order()?.lines ?? []));
 	readonly sentPieces = computed(() => (this.order()?.pieces ?? 0) - this.notSentPieces());

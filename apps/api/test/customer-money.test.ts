@@ -24,12 +24,20 @@ const held = (amountINR: number, settledAt: string | null = null) => ({
 	settledAt,
 });
 
+const ADVANCES = {
+	id: 'led_adv',
+	systemKey: 'customer_advances',
+	name: 'Advances from customers',
+	groupId: 'grp_current',
+};
+const WALLETS = { id: 'led_wal', systemKey: 'customer_wallet', name: 'Customer wallets', groupId: 'grp_wallets' };
+
 function setup(
 	options: {
 		orders?: unknown[] | null;
 		wallets?: Array<{ customerId: string; balanceINR: number }> | null;
 		issued?: string[];
-		ledgers?: Array<{ id: string; systemKey: string }>;
+		ledgers?: Array<{ id: string; systemKey: string; name: string; groupId: string }>;
 		balances?: Record<string, number>;
 	} = {},
 ) {
@@ -60,12 +68,8 @@ function setup(
 		} as never,
 		{
 			chart: async () => ({
-				ledgers: (
-					options.ledgers ?? [
-						{ id: 'led_adv', systemKey: 'customer_advances' },
-						{ id: 'led_wal', systemKey: 'customer_wallet' },
-					]
-				).map((ledger) => ({ ...ledger, active: true })),
+				ledgers: (options.ledgers ?? [ADVANCES, WALLETS]).map((ledger) => ({ ...ledger, active: true })),
+				groups: [{ id: 'grp_current', name: 'Current liabilities' }],
 			}),
 			balances: async (day: string, principal: unknown) => (asked.push([day, principal]), options.balances ?? {}),
 		} as never,
@@ -148,20 +152,46 @@ describe('customer money we hold', () => {
 			'Mitali Ghosh': 'customer',
 		});
 		expect(report.totals).toEqual({ paidNotInvoiced: 545_000, held: 210_000, wallet: 140_000, total: 895_000 });
-		expect(report.books).toEqual({ advances: 847_000, wallet: 140_000 });
+		// The advances ledger holds 8,470 where the orders make 5,450 + 2,100: not tied, so the report says so.
+		expect(report.books).toEqual({
+			advances: 847_000,
+			wallet: 140_000,
+			tied: false,
+			ledgers: {
+				advances: { name: 'Advances from customers', group: 'Current liabilities' },
+				// Its group is not in the chart any more.
+				wallet: { name: 'Customer wallets', group: '' },
+			},
+		});
 		expect(asked).toEqual([['2026-12-22', undefined]]);
+	});
+
+	it('is tied when the two ledgers hold exactly what the orders and wallets make', async () => {
+		const { service } = setup({
+			orders: [
+				order('a', { balance: balance(6_300), moneyLeft: held(2_100) }),
+				order('b', { balance: balance(3_150) }),
+			],
+			wallets: [{ customerId: 'cus_mitali', balanceINR: 750 }],
+			balances: { led_adv: -525_000, led_wal: -75_000 },
+		});
+		expect((await service.report(undefined, NOW)).books).toMatchObject({ tied: true });
+		// The wallets apart by a rupee: not tied.
+		const apart = setup({
+			wallets: [{ customerId: 'cus_mitali', balanceINR: 750 }],
+			balances: { led_wal: -74_900 },
+		});
+		expect((await apart.service.report(undefined, NOW)).books).toMatchObject({ tied: false });
 	});
 
 	it('shows no books before they are set up, a wallet ledger not made yet as nothing, and works without the reads', async () => {
 		expect((await setup({ ledgers: [] }).service.report(undefined, NOW)).books).toBeNull();
-		expect(
-			(
-				await setup({ ledgers: [{ id: 'led_adv', systemKey: 'customer_advances' }] }).service.report(
-					undefined,
-					NOW,
-				)
-			).books,
-		).toEqual({ advances: 0, wallet: 0 });
+		expect((await setup({ ledgers: [ADVANCES] }).service.report(undefined, NOW)).books).toEqual({
+			advances: 0,
+			wallet: 0,
+			tied: true,
+			ledgers: { advances: { name: 'Advances from customers', group: 'Current liabilities' }, wallet: null },
+		});
 		const bare = await setup({ orders: null, wallets: null }).service.report(undefined, NOW);
 		expect([bare.rows, bare.totals.total]).toEqual([[], 0]);
 	});

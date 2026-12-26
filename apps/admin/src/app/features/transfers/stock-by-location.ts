@@ -1,11 +1,12 @@
 import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
-import { firstValueFrom } from 'rxjs';
+import { injectQuery, keepPreviousData, QueryClient } from '@tanstack/angular-query-experimental';
+import { Subject, debounceTime, distinctUntilChanged, firstValueFrom } from 'rxjs';
 
 import { escapeHtml } from '@core/purchasing/purchasing-format';
 import { TRANSFER_KEYS, TransfersGateway } from '@core/transfers/transfers.gateway';
@@ -30,6 +31,8 @@ import type { LocationStockQuery, LocationStockView, StockTransfer } from '@saha
 
 export const STOCK_CHIPS = ['all', 'low', 'out'] as const;
 const PAGE_SIZE = 25;
+/** How long typing pauses before the list asks the server again. */
+const SEARCH_PAUSE_MS = 300;
 
 /** A box filled in request mode: an item asked from one store. */
 export interface GridAsk extends AskedLine {
@@ -104,7 +107,10 @@ export class StockByLocationPage {
 	readonly chips = STOCK_CHIPS;
 	readonly pageSize = PAGE_SIZE;
 	readonly chip = signal<(typeof STOCK_CHIPS)[number]>('all');
+	/** What the search box shows, as typed; the list asks the server for `search`, set from it after a pause. */
+	readonly typed = signal('');
 	readonly search = signal('');
+	private readonly typing = new Subject<string>();
 	readonly page = signal(1);
 	readonly query = computed((): Partial<LocationStockQuery> => ({
 		chip: this.chip(),
@@ -115,6 +121,8 @@ export class StockByLocationPage {
 	readonly view = injectQuery(() => ({
 		queryKey: TRANSFER_KEYS.stock(this.query()),
 		queryFn: () => firstValueFrom(this.gateway.stock(this.query())),
+		// The last list stays on screen while the next one loads, so the page never empties between searches.
+		placeholderData: keepPreviousData,
 	}));
 
 	private readonly transloco = inject(TranslocoService);
@@ -181,6 +189,13 @@ export class StockByLocationPage {
 	constructor() {
 		// A reload or a closed tab with boxes filled asks first (the in-app leave asks through the route's guard).
 		inject(DestroyRef).onDestroy(inject(UnsavedChanges).register(() => this.multi() && this.asked().length > 0));
+		// The list follows the search box once typing pauses: one request for a word, not one for each key press.
+		this.typing
+			.pipe(debounceTime(SEARCH_PAUSE_MS), distinctUntilChanged(), takeUntilDestroyed())
+			.subscribe((text) => {
+				this.search.set(text);
+				this.page.set(1);
+			});
 	}
 
 	private key(variantId: string, locationId: string): string {
@@ -294,9 +309,10 @@ export class StockByLocationPage {
 		this.page.set(1);
 	}
 
+	/** A key press in the search box: shown at once, asked of the server once typing pauses. */
 	find(text: string): void {
-		this.search.set(text);
-		this.page.set(1);
+		this.typed.set(text);
+		this.typing.next(text);
 	}
 
 	/** N2 for one row, or for any item on the page from the header button; Send stock (revision 6, C1) the other way. */

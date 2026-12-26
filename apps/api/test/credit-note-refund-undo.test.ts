@@ -1,11 +1,16 @@
 import { Reflector } from '@nestjs/core';
-import { CreditNote, type CreditNoteRefund } from '@saha-textile/contracts';
+import { CreditNote, type CreditNoteRefund, DateRulesSettings } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
+import { DateFactsReader } from '../src/date-rules/date-facts';
+import { DateRulesService } from '../src/date-rules/date-rules.service';
 import { CreditNotesController } from '../src/returns/returns.controller';
 import { ReturnsService } from '../src/returns/returns.service';
 import { WalletService } from '../src/wallet/wallet.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('cn_undo_problem_', 'ret_problem_');
 
 /**
  * B7-ED5 (brief "Refunds, fees and draft entries", round 7): Reverse this refund on a credit note. CN/25-26/000002 as
@@ -90,6 +95,24 @@ interface Options {
 	noReturn?: boolean;
 }
 
+const none = { list: async () => [] };
+const dates = new DateRulesService(
+	new DateFactsReader(
+		{ get: async () => DateRulesSettings.parse({}) },
+		{ getProfile: async () => ({ financialYearStartMonth: 4, booksStartOn: '2025-04-01' }) as never },
+		{} as never,
+		none,
+		none,
+		none,
+		{} as never,
+	),
+	...(Array(4).fill({}) as [never, never, never, never]),
+);
+/** What a refused day answers: the reason, and the day it hit. */
+const dayRefused = (code: string, boundary: string) => ({
+	response: { issues: [expect.objectContaining({ code, params: expect.objectContaining({ boundary }) })] },
+});
+
 function setup(o: Options = {}) {
 	const notes = new Map([['cn_2', o.note ?? noteOf()]]);
 	const reversed: [string, Record<string, unknown>][] = [];
@@ -99,13 +122,16 @@ function setup(o: Options = {}) {
 	const walletMoves: Record<string, unknown>[] = [];
 	const takenBack: Record<string, unknown>[] = [];
 	const savedPayments: Record<string, unknown>[] = [];
+	/** The payments' caps this undo gave back. */
+	const released: [string, number][] = [];
 	const service = new ReturnsService(
 		{
 			findById: async () => ({
 				id: 'ord_1',
 				orderNumber: 'ST-2506-493414',
+				...(o.business ? { placedWith: 'onAccount' } : {}),
 				buyer: o.business
-					? { businessId: 'biz_1' }
+					? { kind: 'business', businessId: 'biz_1' }
 					: o.customerId === null
 						? null
 						: { customerId: o.customerId ?? 'cus_1' },
@@ -167,6 +193,7 @@ function setup(o: Options = {}) {
 				{ id: 'pay_old' },
 			],
 			save: async (payment: Record<string, unknown>) => void savedPayments.push(payment),
+			releaseRefund: async (id: string, paise: number) => void released.push([id, paise]),
 		} as never,
 		{ append: async (row: Record<string, unknown>) => (accounts.push(row), row) } as never,
 		{} as never,
@@ -189,10 +216,24 @@ function setup(o: Options = {}) {
 				}
 			: null) as never,
 	);
+	// The real check of the day, on books open from 1 April 2025 (the constructor's last part).
+	Object.assign(service, { dates });
 	const saveReturn = vi
 		.spyOn(service as unknown as { saveReturn: () => Promise<unknown> }, 'saveReturn')
 		.mockImplementation(async () => ({}));
-	return { service, notes, reversed, posted, accounts, audit, walletMoves, saveReturn, takenBack, savedPayments };
+	return {
+		service,
+		notes,
+		reversed,
+		posted,
+		accounts,
+		audit,
+		walletMoves,
+		saveReturn,
+		takenBack,
+		savedPayments,
+		released,
+	};
 }
 
 const write = (patch: Record<string, unknown> = {}) =>
@@ -206,6 +247,20 @@ const write = (patch: Record<string, unknown> = {}) =>
 	}) as never;
 
 describe('Reverse this refund on a credit note (B7-ED5)', () => {
+	it('gives the undone refund’s claims back to their payments, so the next refund can take them again (RR-02)', async () => {
+		const claims = [
+			{ paymentId: 'pay_card', paise: 200_000, gatewayReference: null },
+			{ paymentId: 'pay_old', paise: 50_000, gatewayReference: null },
+		];
+		const s = setup({ note: noteOf({ refund: paid({ claims }) }) });
+		const next = await s.service.undoRefund('cn_2', write(), 'adm_owner', NOW);
+		expect(next.refund?.status).toBe('due');
+		expect(s.released).toEqual([
+			['pay_card', 200_000],
+			['pay_old', 50_000],
+		]);
+	});
+
 	it('checks a refund paid by bank transfer: both answers offered, its entry named, the books open', async () => {
 		const s = setup();
 		expect(await s.service.refundUndoChecks('cn_2', undefined, NOW)).toEqual({
@@ -287,10 +342,10 @@ describe('Reverse this refund on a credit note (B7-ED5)', () => {
 		);
 		await expect(
 			s.service.undoRefund('cn_2', write({ how: 'came_back', on: '2025-06-17' }), 'adm_owner', NOW),
-		).rejects.toThrow('credit_note_refund_undo_date_range');
+		).rejects.toMatchObject(dayRefused('date_before_event', '2025-06-18'));
 		await expect(
 			s.service.undoRefund('cn_2', write({ how: 'came_back', on: '2026-12-23' }), 'adm_owner', NOW),
-		).rejects.toThrow('credit_note_refund_undo_date_range');
+		).rejects.toMatchObject(dayRefused('date_after_today', TODAY));
 		await expect(
 			s.service.undoRefund('cn_2', write({ how: 'came_back', on: TODAY, ledgerId: 'led_rent' }), null, NOW),
 		).rejects.toThrow('credit_note_refund_needs_cash_or_bank');
@@ -337,7 +392,7 @@ describe('Reverse this refund on a credit note (B7-ED5)', () => {
 		const unissued = setup({ note: noteOf({ refund: paid({ paidAt: null }), issuedAt: null, returnId: null }) });
 		await expect(
 			unissued.service.undoRefund('cn_2', write({ how: 'came_back', on: '2025-06-15' }), null, NOW),
-		).rejects.toThrow('credit_note_refund_undo_date_range');
+		).rejects.toMatchObject(dayRefused('date_before_event', '2025-06-16'));
 		await unissued.service.undoRefund(
 			'cn_2',
 			write({ how: 'came_back', on: '2025-06-16', ledgerId: 'led_hdfc' }),
@@ -352,7 +407,7 @@ describe('Reverse this refund on a credit note (B7-ED5)', () => {
 				null,
 				NOW,
 			),
-		).rejects.toThrow('credit_note_refund_undo_date_range');
+		).rejects.toMatchObject(dayRefused('date_before_event', '2025-06-17'));
 		// With no reference typed, the narration names none.
 		const plain = setup({ noReturn: true });
 		await plain.service.undoRefund('cn_2', write({ how: 'came_back', on: TODAY, ledgerId: 'led_hdfc' }), null, NOW);
@@ -554,10 +609,14 @@ describe('Reverse this refund on a credit note (B7-ED5)', () => {
 		const returns = { refundUndoChecks: vi.fn(async () => 'checks'), undoRefund: vi.fn(async () => 'undo') };
 		const c = new CreditNotesController(returns as never, {} as never, {} as never);
 		expect(await c.refundUndoChecks('cn_2', { on: TODAY })).toBe('checks');
-		expect(returns.refundUndoChecks).toHaveBeenCalledWith('cn_2', TODAY);
-		expect(await c.undoRefund('cn_2', write(), { userId: 'adm_owner' } as never)).toBe('undo');
+		// Nobody known by the right that posts into a closed day: the undo is dated by the open days only.
+		expect(returns.refundUndoChecks).toHaveBeenCalledWith('cn_2', TODAY, expect.any(Date), false);
+		expect(await c.undoRefund('cn_2', write(), { userId: 'adm_owner', permissions: [] } as never)).toBe('undo');
 		expect(await c.undoRefund('cn_2', write(), undefined)).toBe('undo');
-		expect(returns.undoRefund).toHaveBeenLastCalledWith('cn_2', write(), null);
+		expect(returns.undoRefund).toHaveBeenLastCalledWith('cn_2', write(), null, expect.any(Date), {
+			accountant: false,
+			mayPostWhenClosed: false,
+		});
 		const perm = (m: keyof CreditNotesController) =>
 			new Reflector().get(PERMISSIONS_KEY, CreditNotesController.prototype[m]);
 		expect([perm('refundUndoChecks'), perm('undoRefund')]).toEqual([['refund.action'], ['refund.action']]);

@@ -9,6 +9,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { refusalCode } from '@core/auth/refusal-code';
+import { quantityText } from '@core/catalog/metre-length';
 import { CheckoutGateway } from '@core/checkout/checkout.gateway';
 import { payRestTail, type RateChange, refusalParams, shopMoney } from '@features/shop/checkout/checkout';
 
@@ -215,7 +216,16 @@ export interface PayRateChange extends RateChange {
 															/>
 															<div class="cart-content">
 																<h4>{{ item.title }}</h4>
-																<h5 class="text-theme">× {{ item.quantity }}</h5>
+																<h5 class="text-theme">
+																	×
+																	{{
+																		quantityText(
+																			item.quantity,
+																			item.soldBy,
+																			'unit_m' | transloco
+																		)
+																	}}
+																</h5>
 															</div>
 														</li>
 													}
@@ -384,6 +394,7 @@ export class PayPage {
 	private readonly gateway = inject(CheckoutGateway);
 	private readonly doc = inject(DOCUMENT);
 	private readonly modals = inject(NgbModal);
+	readonly quantityText = quantityText;
 
 	readonly token = toSignal(this.route.paramMap.pipe(map((params) => params.get('token'))), { initialValue: null });
 	readonly view = injectQuery(() => ({

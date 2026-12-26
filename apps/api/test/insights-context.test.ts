@@ -18,6 +18,11 @@ import {
 import { MemoryLeases } from './cluster-memory-ports';
 
 import { context, fakeRepo, NOW, principal, SETTINGS, type FakeRepo } from './insights-fixtures';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ins_problem_');
+
+const refusal = (code: string) => expect.objectContaining({ code });
 
 /** Business Insights: who may see what, fresh summaries, and the dates asked for. */
 
@@ -106,7 +111,7 @@ describe('InsightsContext', () => {
 		expect((await ctx.viewer(principal([], 'u-gone'))).name).toBe('u-gone');
 	});
 
-	it('is closed without a signed-in person, or when the Administrator role is missing', async () => {
+	it('is closed without a signed-in person, and names no one Administrator whom the session guard does not', async () => {
 		const ctx = context(fakeRepo());
 		await expect(ctx.viewer(undefined)).rejects.toBeInstanceOf(ForbiddenException);
 		const noRole = new InsightsContext(
@@ -117,7 +122,7 @@ describe('InsightsContext', () => {
 			new MemoryLeases(),
 			'api-a',
 		);
-		expect((await noRole.viewer(principal())).admin).toBe(false);
+		expect((await noRole.viewer({ ...principal(), administrator: false })).admin).toBe(false);
 	});
 
 	it('carries the company’s year start: Settings › Company, the setting’s default until it is saved', async () => {
@@ -149,6 +154,13 @@ describe('InsightsContext', () => {
 		);
 		const viewer = await ctx.allow(principal(['insights.index'], 'u-mgr'), ['deep', 'sales']);
 		expect(() => ctx.need(viewer, 'stock.cost')).toThrow(ForbiddenException);
+		for (const [permission, code] of [
+			['stock.cost', 'insights_cost_permission_needed'],
+			['accounts.index', 'insights_accounts_permission_needed'],
+		] as const)
+			expect(() => ctx.need({ ...viewer, permissions: new Set() }, permission)).toThrow(
+				expect.objectContaining({ response: expect.objectContaining({ issues: [refusal(code)] }) }),
+			);
 		expect(() => ctx.need({ ...viewer, permissions: new Set(['stock.cost']) }, 'stock.cost')).not.toThrow();
 	});
 

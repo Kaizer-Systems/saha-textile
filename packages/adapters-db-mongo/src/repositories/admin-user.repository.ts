@@ -12,6 +12,7 @@ import {
 	AdminInviteModel,
 	type AdminUserDoc,
 	AdminUserModel,
+	IS_TEXT,
 	PinCredentialModel,
 	StaffIdReservationModel,
 } from '../models/index';
@@ -88,7 +89,8 @@ export class MongoAdminUserRepository implements AdminUserRepository {
 		const [total, docs] = await Promise.all([
 			AdminUserModel.countDocuments(filter).exec(),
 			AdminUserModel.find(filter)
-				.sort({ createdAt: -1 })
+				// People added in one moment stand by their id, so each is on one page of the list, never two.
+				.sort({ createdAt: -1, _id: -1 })
 				.skip((page - 1) * pageSize)
 				.limit(pageSize)
 				.lean<AdminUserDoc[]>()
@@ -225,10 +227,11 @@ export class MongoStaffIdReservationRepository implements StaffIdReservationRepo
 	}
 
 	async signInNameTaken(candidate: string): Promise<boolean> {
-		// An email's part before the @, matched from the start of the address (an anchored prefix uses the index).
+		// An email's part before the @, matched from the start of the address in any letter case.
 		const localPart = { $regex: `^${literal(candidate)}@`, $options: 'i' };
 		const account = await AdminUserModel.exists({
-			$or: [{ username: candidate }, { staffId: candidate }, { email: localPart }],
+			// `IS_TEXT` lets the addresses be read from their index, and only the matching accounts themselves.
+			$or: [{ username: candidate }, { staffId: candidate }, { email: { ...IS_TEXT, ...localPart } }],
 		}).exec();
 		if (account) return true;
 		const invite = await AdminInviteModel.exists({

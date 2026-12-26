@@ -6,7 +6,7 @@ import { Id, IsoDateTime, LocaleCode, Slug } from './common';
 import { FreeWithTake } from './free-with';
 import { ResolvedImage } from './media';
 import { BundleLevelPriceMode } from './product-bundle';
-import { SaleRule } from './shop-event';
+import { PriceSale, SetSaleRule } from './shop-event';
 import { ProductVideo } from './site-settings';
 
 const money = z.number().int().nonnegative();
@@ -253,6 +253,8 @@ export const CatalogPageVariant = z.object({
 	/** Variation-axis code to term code. */
 	selections: z.record(z.string(), z.string()),
 	sellingINR: money,
+	/** The running sale that set `sellingINR`; left out when none did. */
+	sale: PriceSale.optional(),
 	mrpINR: money.nullable(),
 	quantity: z.number().int().nonnegative(),
 	buyable: z.boolean(),
@@ -306,7 +308,10 @@ export const CatalogPageFreeWith = z.object({
 			image: ResolvedImage.nullable().default(null),
 			mrpINR: money.nullable(),
 			sellingINR: money,
+			/** Pieces, or tenths of a metre when `soldBy` is metre. */
 			quantity: z.number().int().positive(),
+			/** Cloth, sold by the metre; left out for pieces. */
+			soldBy: z.literal('metre').optional(),
 			inStock: z.boolean(),
 			variantId: Id.nullable(),
 			variantLabel: z.string().nullable(),
@@ -332,6 +337,8 @@ export const CatalogPageBundleItem = z.object({
 	priceInSetINR: money,
 	/** What one unit costs bought alone today (the sale price while a sale runs). */
 	todayINR: amount,
+	/** The event of `saleINR`, from the same answer; left out when no sale runs on it. */
+	saleEventId: Id.optional(),
 	quantity: z.number().int().positive(),
 	soldBy: z.enum(['piece', 'metre']).default('piece'),
 	inStock: z.boolean(),
@@ -384,7 +391,7 @@ export const CatalogPageBundle = z.object({
 		capAtSeparately: z.boolean(),
 		roundTo: z.enum(['none', 'one', 'ten']),
 		/** Running sale events that include sets and reach this one: the lowest price wins, as for products. */
-		eventSale: z.array(SaleRule).default([]),
+		eventSale: z.array(SetSaleRule).default([]),
 	}),
 	stock: z.object({
 		setsPossible: z.number().int().nonnegative(),
@@ -444,6 +451,8 @@ export const CatalogProductPage = z.object({
 	madeToOrder: z.boolean(),
 	/** When a running sale on this product ends, for the "Sale ends in" timer. Null with no sale. */
 	saleEndsAt: z.string().nullable().default(null),
+	/** Whether a buyer may return it, worked out on each read (core `productReturnable`). */
+	returnable: z.boolean().default(true),
 	estimatedDeliveryText: z.string().nullable(),
 	sareeLengthM: z.number().nullable(),
 	blousePieceM: z.number().nullable(),
@@ -454,6 +463,8 @@ export const CatalogProductPage = z.object({
 		.object({
 			sku: z.string(),
 			sellingINR: money,
+			/** The running sale that set `sellingINR`; left out when none did. */
+			sale: PriceSale.optional(),
 			mrpINR: money.nullable(),
 			quantity: z.number().int().nonnegative(),
 			buyable: z.boolean(),

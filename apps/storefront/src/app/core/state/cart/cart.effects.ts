@@ -3,8 +3,8 @@ import { inject, Injectable } from '@angular/core';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { Actions, createEffect, ofType } from '@ngrx/effects';
-import { Store } from '@ngrx/store';
-import { concatMap, delay, EMPTY, filter, map, Observable, switchMap, withLatestFrom } from 'rxjs';
+import { Action, Store } from '@ngrx/store';
+import { concatMap, delay, EMPTY, filter, map, Observable, switchMap, take } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 
 import { CartService } from '@data-access/services/cart.service';
@@ -16,9 +16,21 @@ import { selectCartItems } from './cart.selectors';
 
 const loaded = (view: ApiCartView) => ({ items: view.lines.map(cartItem), total: view.subtotalINR });
 
+/** What goes to the server's cart: a read, or one of the shopper's changes. */
+type CartCall = ReturnType<
+	| typeof CartActions.getCartItems
+	| typeof CartActions.addToCart
+	| typeof CartActions.updateCart
+	| typeof CartActions.editLine
+	| typeof CartActions.deleteCart
+>;
+
 /**
  * Every change goes to the API and the whole priced cart comes back, so nothing here works out a
- * price or a stock limit. Writes run one at a time, because each builds on the last.
+ * price or a stock limit. Every call to the server's cart, a read as much as a change, runs one at a time and in the
+ * order it was asked: a change builds on the last, and each answer replaces the cart on screen, so an answer from
+ * before a change must never arrive after that change's own. A read with its own turn beside the changes could: one
+ * that answered late put the empty cart back over the line a shopper had just added, while the server held the line.
  */
 @Injectable()
 export class CartEffects {
@@ -42,16 +54,71 @@ export class CartEffects {
 		);
 	}
 
-	getCartItems$ = createEffect(() =>
-		this.actions$.pipe(
-			ofType(CartActions.getCartItems),
-			switchMap(() =>
-				this.cartService.current().pipe(
+	/** One call to the server's cart, made when its turn comes, and the action its answer becomes. */
+	private call(action: CartCall): Observable<Action> {
+		switch (action.type) {
+			case CartActions.getCartItems.type:
+				return this.cartService.current().pipe(
 					map((view) => CartActions.loadCartSuccess(loaded(view))),
 					// Keep what is on screen. The next read will correct it.
 					catchError(() => EMPTY),
-				),
+				);
+			case CartActions.addToCart.type: {
+				// Nothing to add at zero; a negative quantity goes to its line instead (`lowerFromCard$`).
+				const { payload } = action;
+				if (payload.quantity <= 0) return EMPTY;
+				return this.cartService
+					.add({ productId: String(payload.product_id), quantity: payload.quantity, ...lineChoice(payload) })
+					.pipe(
+						map((view) => CartActions.cartLineAdded(loaded(view))),
+						catchError(this.refused),
+					);
+			}
+			case CartActions.updateCart.type: {
+				// The steppers send a change of one. At zero the line goes. The line is read when the call's turn
+				// comes, so a second tap counts on from the first tap's answer.
+				const { payload } = action;
+				return this.store.select(selectCartItems).pipe(
+					take(1),
+					switchMap((items) => {
+						const item = items.find((row) => row.id === payload.id);
+						if (!item) return EMPTY;
+						const quantity = item.quantity + payload.quantity;
+						return this.saved(
+							quantity < 1
+								? this.cartService.remove(item.id)
+								: this.cartService.update(item.id, { quantity }),
+						);
+					}),
+				);
+			}
+			case CartActions.editLine.type: {
+				// The edit modal replaces a line's choices and sets its quantity outright.
+				const { payload } = action;
+				if (payload.id === null) return EMPTY;
+				return this.saved(
+					this.cartService.update(payload.id as string, {
+						quantity: payload.quantity,
+						...lineChoice(payload),
+					}),
+				);
+			}
+			case CartActions.deleteCart.type:
+				return this.saved(this.cartService.remove(action.id));
+		}
+	}
+
+	/** The one queue of calls to the server's cart: reads and changes, each after the one before it has answered. */
+	serverCart$ = createEffect(() =>
+		this.actions$.pipe(
+			ofType(
+				CartActions.getCartItems,
+				CartActions.addToCart,
+				CartActions.updateCart,
+				CartActions.editLine,
+				CartActions.deleteCart,
 			),
+			concatMap((action) => this.call(action)),
 		),
 	);
 
@@ -64,66 +131,12 @@ export class CartEffects {
 		),
 	);
 
-	addToCart$ = createEffect(() =>
-		this.actions$.pipe(
-			ofType(CartActions.addToCart),
-			filter(({ payload }) => payload.quantity > 0),
-			concatMap(({ payload }) =>
-				this.cartService
-					.add({ productId: String(payload.product_id), quantity: payload.quantity, ...lineChoice(payload) })
-					.pipe(
-						map((view) => CartActions.cartLineAdded(loaded(view))),
-						catchError(this.refused),
-					),
-			),
-		),
-	);
-
 	// Sticky cart closes 1.5s after a line is added.
 	closeStickyAfterAdd$ = createEffect(() =>
 		this.actions$.pipe(
 			ofType(CartActions.cartLineAdded),
 			delay(1500),
 			map(() => CartActions.closeStickyCart()),
-		),
-	);
-
-	/** The steppers send a change of one. At zero the line goes. */
-	updateCart$ = createEffect(() =>
-		this.actions$.pipe(
-			ofType(CartActions.updateCart),
-			withLatestFrom(this.store.select(selectCartItems)),
-			concatMap(([{ payload }, items]) => {
-				const item = items.find((row) => row.id === payload.id);
-				if (!item) return EMPTY;
-				const quantity = item.quantity + payload.quantity;
-				return this.saved(
-					quantity < 1 ? this.cartService.remove(item.id) : this.cartService.update(item.id, { quantity }),
-				);
-			}),
-		),
-	);
-
-	/** The edit modal replaces a line's choices and sets its quantity outright. */
-	editLine$ = createEffect(() =>
-		this.actions$.pipe(
-			ofType(CartActions.editLine),
-			filter(({ payload }) => payload.id !== null),
-			concatMap(({ payload }) =>
-				this.saved(
-					this.cartService.update(payload.id as string, {
-						quantity: payload.quantity,
-						...lineChoice(payload),
-					}),
-				),
-			),
-		),
-	);
-
-	deleteCart$ = createEffect(() =>
-		this.actions$.pipe(
-			ofType(CartActions.deleteCart),
-			concatMap(({ id }) => this.saved(this.cartService.remove(id))),
 		),
 	);
 }

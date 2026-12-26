@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { BundlePriceMethodRow } from './bundle-rules';
 import { CatalogPageBundle } from './catalog-read';
+import { ProductTagChange } from './catalog-write';
 import { Id, LocalizedText } from './common';
 import { BundleStockSummary, ProductBundle } from './product-bundle';
 import { ProductStatus } from './product';
@@ -110,7 +111,8 @@ export const BundleDetailsWrite = z.object({
 	shortDescription: LocalizedText,
 	description: LocalizedText,
 	categoryIds: z.array(Id).max(30),
-	tags: z.array(z.string().trim().min(1).max(60)).max(40),
+	/** The tags this save puts on and takes off. Absent keeps them all. */
+	tagChange: ProductTagChange.optional(),
 	seo: z.object({ title: LocalizedText, description: LocalizedText }),
 	faqEnabled: z.boolean(),
 	faq: z.array(BundleFaqRow).max(30).default([]),

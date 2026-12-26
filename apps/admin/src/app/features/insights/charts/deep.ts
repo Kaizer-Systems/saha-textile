@@ -11,6 +11,7 @@ import {
 	inr,
 	inrShort,
 	legend,
+	measured,
 	monthLabel,
 	nameIn,
 	type Option,
@@ -878,6 +879,7 @@ export function returnReasons(t: ChartTokens, w: Words, d: InsightCountRowsRespo
 
 /** D16: one saree's stock, the order-again line, safety stock and when orders went out and arrived. */
 export function reorder(t: ChartTokens, w: Words, d: InsightReorderResponse): Option {
+	const metres = d.variant?.soldBy === 'metre';
 	const at = (day: string) => d.days.indexOf(day);
 	const pin = (day: string, word: string, colour: string) => ({
 		coord: [at(day), d.stock[at(day)]],
@@ -890,7 +892,7 @@ export function reorder(t: ChartTokens, w: Words, d: InsightReorderResponse): Op
 			trigger: 'axis',
 			formatter: (params: Array<{ name: string; value: number }>) => {
 				const first = params[0] as { name: string; value: number };
-				return `<div class="ins-tip-head">${escapeHtml(first.name)}</div>${tipRow(t.s[0] as string, w('ins_pieces_in_stock'), count(first.value))}`;
+				return `<div class="ins-tip-head">${escapeHtml(first.name)}</div>${tipRow(t.s[0] as string, w(metres ? 'ins_metres_in_stock' : 'ins_pieces_in_stock'), measured(w, first.value, metres ? 'metre' : 'piece'))}`;
 			},
 		}),
 		xAxis: categoryAxis(t, {
@@ -898,7 +900,10 @@ export function reorder(t: ChartTokens, w: Words, d: InsightReorderResponse): Op
 			boundaryGap: false,
 			axisLabel: { color: t.muted, fontSize: 10, hideOverlap: true },
 		}),
-		yAxis: valueAxis(t, { name: w('ins_pieces'), nameTextStyle: { color: t.muted, fontSize: 10 } }),
+		yAxis: valueAxis(t, {
+			name: w(metres ? 'ins_metres' : 'ins_pieces'),
+			nameTextStyle: { color: t.muted, fontSize: 10 },
+		}),
 		series: [
 			{
 				type: 'line',
@@ -912,7 +917,9 @@ export function reorder(t: ChartTokens, w: Words, d: InsightReorderResponse): Op
 					data: [
 						{
 							yAxis: d.reorderPoint,
-							name: w('ins_d16_order_again_at', { count: Math.round(d.reorderPoint) }),
+							name: w(metres ? 'ins_d16_order_again_at_metres' : 'ins_d16_order_again_at', {
+								count: Math.round(d.reorderPoint),
+							}),
 							lineStyle: { color: t.s[1], width: 1.5, type: 'solid' },
 							label: { formatter: '{b}', position: 'insideStartBottom', color: t.ink2, fontSize: 10 },
 						},
@@ -1295,22 +1302,42 @@ export function abroadCountries(t: ChartTokens, w: Words, d: InsightAbroadRespon
 /* ================================================= E · where the money goes ==== */
 
 /** D25: one average order from the bill down to what is left. */
+/** What D25 says beside its title when the courier cost is not this market's own bills, or is not there at all. */
+export function courierWords(w: Words, d: InsightUnitEconomicsResponse): string | null {
+	return d.courierFrom === 'parcels' ? null : w(`ins_d25_courier_${d.courierFrom}`);
+}
+
 export function unitSteps(w: Words, d: InsightUnitEconomicsResponse): Step[] {
 	const abroad = d.market === 'abroad';
+	const hidden = d.courierFrom === 'hidden';
 	const steps: Step[] = [
 		{ name: w('ins_d25_bill'), value: d.bill, total: true },
 		{ name: w('ins_d25_gst'), value: -d.gst },
 		{ name: w('ins_d25_cost'), value: -d.cost },
-		{
-			name: w('ins_d25_courier'),
-			value: -d.courier,
-			note: w(abroad ? 'ins_d25_courier_abroad' : 'ins_d25_courier_india'),
-		},
-		{ name: w('ins_d25_fees'), value: -d.fees, note: w(abroad ? 'ins_d25_fees_abroad' : 'ins_d25_fees_india') },
+		...(d.delivery ? [{ name: w('ins_step_delivery'), value: d.delivery, note: w('ins_d25_delivery_note') }] : []),
+		...(hidden
+			? []
+			: [
+					{
+						name: w('ins_d25_courier'),
+						value: -d.courier,
+						note: courierWords(w, d) ?? w(abroad ? 'ins_d25_courier_abroad' : 'ins_d25_courier_india'),
+					},
+				]),
+		// India's gateway charges stand in the books, so they go with the courier's when those are hidden.
+		...(hidden && !d.fees
+			? []
+			: [
+					{
+						name: w('ins_d25_fees'),
+						value: -d.fees,
+						note: w(abroad ? 'ins_d25_fees_abroad' : 'ins_d25_fees_india'),
+					},
+				]),
 		{ name: w('ins_d25_packing'), value: -d.packing },
 	];
 	if (abroad) steps.push({ name: w('ins_d25_markup'), value: d.markup, note: w('ins_d25_markup_note') });
-	steps.push({ name: w('ins_d25_left'), value: d.left, total: true });
+	steps.push({ name: w(hidden ? 'ins_d25_left_hidden' : 'ins_d25_left'), value: d.left, total: true });
 	return steps;
 }
 

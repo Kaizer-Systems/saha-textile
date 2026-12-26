@@ -1,5 +1,4 @@
 import type { GiftCard, Order } from '@saha-textile/contracts';
-import { CouponUsedUpError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { giftCardHarness, giftOrder, orderCard } from './gift-card-store';
@@ -101,17 +100,20 @@ describe('the after-placing steps, once per order', () => {
 		h.placedEffects.add('ord_1');
 		await paid(h);
 		expect(h.orders.get('ord_1')?.status).toBe('placed');
-		expect(h.calls.uses).toBe(0);
+		// The coupon was spent by the step that placed the order; it is no after-placing step.
+		expect(h.calls.uses).toBe(1);
 		expect(h.calls.told).toEqual([]);
 		expect(h.cart.lines).toHaveLength(2);
 		const wallet = harness();
 		wallet.placedEffects.add('ord_1');
 		wallet.payments.push({ id: 'pay_w', orderId: 'ord_1', state: 'received', amountINR: 20_000 } as never);
-		expect((await wallet.service.placedByWallet(wallet.orders.get('ord_1') as Order, NOW)).status).toBe('placed');
+		expect((await wallet.service.placeWhenNothingDue(wallet.orders.get('ord_1') as Order, NOW)).status).toBe(
+			'placed',
+		);
 		expect(wallet.calls.told).toEqual([]);
 	});
 
-	it('count each coupon inside a transaction of its own, and keep going past one used up meanwhile', async () => {
+	it('leave the coupons to the step that placed the order, which spends each once', async () => {
 		const h = harness({
 			order: {
 				...makeOrder(),
@@ -121,17 +123,8 @@ describe('the after-placing steps, once per order', () => {
 				],
 			} as never,
 		});
-		const recordUse = vi.fn(async (couponId: string, _buyer: string, _order: string, context: unknown) => {
-			expect(context).toEqual({});
-			if (couponId === 'cpn_2') throw new CouponUsedUpError(couponId);
-			return true;
-		});
-		Object.assign(h.service, { coupons: { recordUse } });
 		await paid(h);
-		expect(recordUse.mock.calls.map((call) => call.slice(0, 3))).toEqual([
-			['cpn_1', 'customer:cus_1', 'ord_1'],
-			['cpn_2', 'customer:cus_1', 'ord_1'],
-		]);
+		expect(h.calls.uses).toBe(2);
 		expect(h.calls.told).toEqual(['awaiting_payment→placed']);
 	});
 });

@@ -5,10 +5,11 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ToastrService } from '@damjantonkli/ngx-toastr';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { endMoment } from '@saha-textile/core-domain/days';
 import { languageName } from '@saha-textile/core-domain/languages';
-import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { lastValueFrom } from 'rxjs';
 
+import { PAGE_BUILDER_PAGES, pageProblem, pageWords } from '@core/accounts/page-refusals';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import {
 	type AdminBuilderPage,
@@ -20,6 +21,7 @@ import {
 import { AuthStore } from '@core/state/auth.store';
 import { type ITableClickedAction } from '@data-access/interfaces/table.interface';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { ConfirmationModal } from '@shared/ui/modal/confirmation-modal/confirmation-modal';
 
 import { PbNewLayout } from './pb-new-layout';
@@ -54,7 +56,16 @@ export const STATUS_CLASS: Record<AdminLayoutRow['status'] | 'waiting', string> 
 @Component({
 	selector: 'app-page-builder-home',
 	templateUrl: './page-builder-home.html',
-	imports: [ConfirmationModal, AdminDatePipe, DecimalPipe, PageWrapper, PbThumb, RouterLink, TranslocoModule],
+	imports: [
+		WholeNumbersPipe,
+		ConfirmationModal,
+		AdminDatePipe,
+		DecimalPipe,
+		PageWrapper,
+		PbThumb,
+		RouterLink,
+		TranslocoModule,
+	],
 })
 export class PageBuilderHome {
 	private readonly gateway = inject(PageBuilderGateway);
@@ -109,9 +120,9 @@ export class PageBuilderHome {
 					cancel: { revisionId: entry.revisionId, from: entry.from },
 					waitingLayoutId: null,
 				});
-			if (entry.until && Date.parse(entry.until) > now && live && entry.layoutId !== live.layoutId) {
+			if (entry.until && endMoment(entry.until).getTime() > now && live && entry.layoutId !== live.layoutId) {
 				rows.push({
-					from: entry.until,
+					from: endMoment(entry.until).toISOString(),
 					name: names.get(live.layoutId) ?? '',
 					back: true,
 					status: 'scheduled',
@@ -139,8 +150,7 @@ export class PageBuilderHome {
 	load(): void {
 		this.gateway.page(this.pageType).subscribe({
 			next: (page) => this.page.set(page),
-			error: (error) =>
-				this.toastr.error(readApiErrorMessage(error) ?? this.transloco.translate('pb_action_failed')),
+			error: (error) => this.toastr.error(pageProblem(error, this.transloco, PAGE_BUILDER_PAGES)),
 		});
 		if (this.canSeeSales()) {
 			this.gateway.sales(this.pageType).subscribe({
@@ -166,7 +176,7 @@ export class PageBuilderHome {
 			link.click();
 			setTimeout(() => URL.revokeObjectURL(link.href), 1_000);
 		} catch (error) {
-			this.toastr.error(readApiErrorMessage(error) ?? this.transloco.translate('pb_action_failed'));
+			this.toastr.error(pageProblem(error, this.transloco, PAGE_BUILDER_PAGES));
 		}
 	}
 
@@ -181,7 +191,9 @@ export class PageBuilderHome {
 			this.toastr.success(this.transloco.translate('pb_imported'));
 			this.load();
 		} catch (error) {
-			this.toastr.error(readApiErrorMessage(error) ?? this.transloco.translate('pb_import_refused'));
+			this.toastr.error(
+				pageWords(error, this.transloco, PAGE_BUILDER_PAGES) ?? this.transloco.translate('pb_import_refused'),
+			);
 		}
 	}
 
@@ -205,7 +217,7 @@ export class PageBuilderHome {
 			this.page.set(await lastValueFrom(call()));
 			this.toastr.success(this.transloco.translate('pb_done_' + action.actionToPerform));
 		} catch (error) {
-			this.toastr.error(readApiErrorMessage(error) ?? this.transloco.translate('pb_action_failed'));
+			this.toastr.error(pageProblem(error, this.transloco, PAGE_BUILDER_PAGES));
 		}
 	}
 
@@ -235,7 +247,7 @@ export class PageBuilderHome {
 			this.toastr.success(this.transloco.translate('pb_layout_created'));
 			this.load();
 		} catch (error) {
-			this.toastr.error(readApiErrorMessage(error) ?? this.transloco.translate('pb_action_failed'));
+			this.toastr.error(pageProblem(error, this.transloco, PAGE_BUILDER_PAGES));
 		}
 	}
 }

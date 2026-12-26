@@ -29,6 +29,7 @@ import {
 	opsTimedJobRunsSchema,
 	opsTimedJobsSchema,
 } from '@saha-textile/release-console-contracts';
+import { z } from 'zod';
 
 import { ProjectsService, githubCliToken } from './projects.service.js';
 import { KeySourceService } from '../keys/key-source.js';
@@ -47,6 +48,15 @@ const OPS_SCHEMAS = {
 	switches: opsSwitchesSchema,
 	'timed-jobs': opsTimedJobsSchema,
 } as const;
+
+/** A refused read as the shop's API answers it: its own sentence is the first issue's message. */
+const opsRefusalSchema = z.object({
+	error: z.object({ issues: z.tuple([z.object({ message: z.string() })], z.unknown()) }),
+});
+
+/** Why the shop's API refused a read, such as a timed job no server runs, in its own words; null when it sent none. */
+const opsRefusal = (body: unknown): string | null =>
+	opsRefusalSchema.safeParse(body).data?.error.issues[0].message ?? null;
 
 const notConnected = <T>(message: string): VendorAnswer<T> => ({ state: 'not-connected', message });
 
@@ -83,7 +93,7 @@ export class VendorReadsService {
 		if (!token)
 			return {
 				state: 'not-connected',
-				message: `Add ${name} in Infisical (saha-textile-local · dev · /release-console) with the same value as this environment's OPS_TOKEN, then run pnpm console:env.`,
+				message: `Add ${name} in Infisical (saha-textile-local · dev · /release-console) with the same value as this environment's OPS_CONSOLE_TOKEN (its /api folder), then run pnpm console:env.`,
 			};
 		const schema = job ? opsTimedJobRunsSchema : OPS_SCHEMAS[kind];
 		const path = `${kind}${job ? `/${encodeURIComponent(job)}` : ''}`;
@@ -98,7 +108,13 @@ export class VendorReadsService {
 					headers: { authorization: `Bearer ${token}` },
 					signal: AbortSignal.timeout(10_000),
 				});
-				if (!res.ok) return { state: 'error', message: `${host} answered ${res.status} to /ops/${path}.` };
+				if (!res.ok) {
+					const why = opsRefusal(await res.json().catch(() => null));
+					return {
+						state: 'error',
+						message: `${host} answered ${res.status} to /ops/${path}${why ? `: ${why}` : '.'}`,
+					};
+				}
 				raw = await res.json();
 			}
 			return { state: 'ok', readAt: new Date().toISOString(), data: schema.parse(raw) };

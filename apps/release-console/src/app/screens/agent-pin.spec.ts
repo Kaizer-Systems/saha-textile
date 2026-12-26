@@ -2,6 +2,13 @@ import type { Type } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
+import {
+	indiaClock,
+	indiaWords,
+	type ConsoleMode,
+	type Environment,
+	type Repository,
+} from '@saha-textile/release-console-contracts';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -11,8 +18,6 @@ import { AgentStream } from '../data/agent-stream';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ThisDevice } from '../devices/this-device';
-
-import type { ConsoleMode, Environment, Repository } from '@saha-textile/release-console-contracts';
 
 /**
  * Round 7 December, Q10 A: linking a server's agent while the Mac reads Fleet from the console on its server, the
@@ -232,7 +237,7 @@ describe('Pin this agent’s key on the console’s server (Q10-A2, A3)', () => 
 		// Review R5 F4: where it was made and saved is what the Mac says, not proven here.
 		expect([...el(f).querySelectorAll('.xkv dd')].map((d) => d.textContent?.trim())).toEqual([
 			'saha-textile-staging · Staging',
-			`MacBook Pro · ${new Date(OFFER.madeAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${new Date(OFFER.madeAt).toTimeString().slice(0, 5)} · said by the Mac`,
+			`MacBook Pro · ${indiaWords(OFFER.madeAt, { day: 'numeric', month: 'short' })}, ${indiaClock(OFFER.madeAt)} · said by the Mac`,
 			'ed25519 · SHA256:Qm3fV9x2…7Ka2 · the same on the Mac',
 			'in Infisical /servers/saha-textile-staging/AGENT_KEY · said by the Mac · never here',
 		]);

@@ -1,11 +1,12 @@
 import { TestBed } from '@angular/core/testing';
 
+import { TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ConfirmPopup } from './confirm-popup';
 import { askConfirm, askConfirmComment, askReason, askYesNo } from './popups';
-import { linesQuantity, returnStatus, returnWhy, unitsText } from './purchasing-labels';
+import { linesQuantity, quantityText, returnStatus, returnWhy, unitsText } from './purchasing-labels';
 import { importRows } from './sheet-rows';
 import { entryStep } from '../purchase-entry/entry-steps';
 import { adjust, countBody, countFrom, countProblem } from '../purchase-entry/goods-check';
@@ -70,7 +71,12 @@ describe('the small popups', () => {
 	const mount = <T>(type: new () => T) => {
 		const modal = { close: vi.fn(), dismiss: vi.fn() };
 		TestBed.resetTestingModule();
-		TestBed.configureTestingModule({ providers: [{ provide: NgbActiveModal, useValue: modal }] });
+		TestBed.configureTestingModule({
+			providers: [
+				{ provide: NgbActiveModal, useValue: modal },
+				{ provide: TranslocoService, useValue: { translate: (key: string) => key } },
+			],
+		});
 		TestBed.overrideComponent(type, { set: { imports: [], template: '' } });
 		return { popup: TestBed.createComponent(type).componentInstance, modal };
 	};
@@ -107,6 +113,8 @@ describe('asking through a popup', () => {
 		await expect(askReason(modals(closed()), {} as never)).resolves.toBeNull();
 		await expect(askConfirm(modals(Promise.resolve(true)), {} as never)).resolves.toBe(true);
 		await expect(askConfirm(modals(closed()), {} as never)).resolves.toBe(false);
+		await expect(askYesNo(modals(Promise.resolve(true)), {} as never)).resolves.toBe(true);
+		await expect(askYesNo(modals(Promise.resolve(false)), {} as never)).resolves.toBe(false);
 		await expect(askYesNo(modals(Promise.resolve('maybe')), {} as never)).resolves.toBeNull();
 		await expect(askYesNo(modals(closed()), {} as never)).resolves.toBeNull();
 	});
@@ -137,6 +145,10 @@ describe('purchasing words', () => {
 	it('joins pieces and metres the reader’s way, and writes metres alone', () => {
 		expect(linesQuantity([{ quantity: 125, soldBy: 'metre' }], count, t, 'bn')).toContain('unit_metres');
 		expect(unitsText([{ quantity: 125, soldBy: 'metre' }], t)).toBe('unit_metres:{"value":"12.5"}');
+		expect([quantityText(125, 'metre', t), quantityText(6, 'piece', t)]).toEqual([
+			'unit_metres:{"value":"12.5"}',
+			'6',
+		]);
 	});
 
 	it('names how a return settled, with or without a credit note number, and why it was made', () => {

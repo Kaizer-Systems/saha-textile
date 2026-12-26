@@ -6,9 +6,8 @@ import { AccessService } from '../src/access/access.service';
 import { AdminAuthController } from '../src/auth/admin-auth.controller';
 
 /**
- * `/auth/admin/me` must return effective permissions (embedded ∪ active role grants),
- * not only the embedded array. First-admin leaves `permissions: []` and assigns the
- * system administrator role — returning embedded alone blanks the whole admin UI.
+ * `/auth/admin/me` answers what a person holds today: the role they were given plus their extra permissions (Users and
+ * Roles, 23 Dec 2026), as the session guard reads it. The list an account itself once carried counts for nothing.
  */
 describe('AdminAuthController.me effective permissions', () => {
 	const principal = {
@@ -42,22 +41,25 @@ describe('AdminAuthController.me effective permissions', () => {
 	};
 
 	let auth: {
-		adminAuthRepository: { findAuthStateById: ReturnType<typeof vi.fn> };
+		adminAuthRepository: { findAuthStateById: ReturnType<typeof vi.fn>; findStanding: ReturnType<typeof vi.fn> };
 		publicAdminUser: ReturnType<typeof vi.fn>;
-		adminUserRepository: { findById: ReturnType<typeof vi.fn>; save: ReturnType<typeof vi.fn> };
+		adminUserRepository: { setProfile: ReturnType<typeof vi.fn> };
 	};
 	let sessions: { findLiveById: ReturnType<typeof vi.fn> };
-	let roles: { findById: ReturnType<typeof vi.fn> };
+	let roles: { listAll: ReturnType<typeof vi.fn> };
+	let extras: { listLiveForUser: ReturnType<typeof vi.fn> };
 	let assignments: { listActiveForUser: ReturnType<typeof vi.fn> };
 	let controller: AdminAuthController;
 
 	beforeEach(() => {
 		auth = {
-			adminAuthRepository: { findAuthStateById: vi.fn(async () => authState) },
+			adminAuthRepository: {
+				findAuthStateById: vi.fn(async () => authState),
+				findStanding: vi.fn(async () => ({ status: 'active', displayName: 'Owner' })),
+			},
 			publicAdminUser: vi.fn(async () => publicUser),
 			adminUserRepository: {
-				findById: vi.fn(async () => publicUser),
-				save: vi.fn(async (u: unknown) => u),
+				setProfile: vi.fn(async (_id: string, fields: object) => ({ ...publicUser, ...fields })),
 			},
 		};
 		sessions = {
@@ -66,20 +68,15 @@ describe('AdminAuthController.me effective permissions', () => {
 				absoluteExpiresAt: new Date(Date.now() + 3_600_000).toISOString(),
 			})),
 		};
-		roles = { findById: vi.fn() };
+		roles = { listAll: vi.fn(async () => []) };
+		extras = { listLiveForUser: vi.fn(async () => []) };
 		assignments = { listActiveForUser: vi.fn(async () => []) };
 		controller = new AdminAuthController(
 			auth as never,
 			sessions as never,
 			{} as never,
 			{} as never,
-			new AccessService(
-				roles as never,
-				assignments as never,
-				{ listLiveForUser: async () => [] } as never,
-				{} as never,
-				{} as never,
-			),
+			new AccessService(roles as never, assignments as never, extras as never, {} as never, {} as never),
 			{} as never,
 			{ withTransaction: async (work: (context: object) => unknown) => work({}) } as never,
 			{ append: async () => ({}) } as never,
@@ -90,7 +87,7 @@ describe('AdminAuthController.me effective permissions', () => {
 		await expect(controller.me(undefined)).rejects.toBeInstanceOf(UnauthorizedException);
 	});
 
-	it('returns embedded permissions when there are no role assignments', async () => {
+	it('gives nothing to an account with no role, whatever list it still carries itself', async () => {
 		auth.adminAuthRepository.findAuthStateById.mockResolvedValue({
 			...authState,
 			permissions: ['order.index'],
@@ -98,11 +95,12 @@ describe('AdminAuthController.me effective permissions', () => {
 		assignments.listActiveForUser.mockResolvedValue([]);
 
 		const me = await controller.me(principal);
-		expect(me.permissions).toEqual(['order.index']);
+		expect(me.permissions).toEqual([]);
+		expect(me.administrator).toBe(false);
 		expect(me.user.id).toBe('adm_owner');
 	});
 
-	it('unions administrator role grants when embedded permissions are empty', async () => {
+	it('answers what the role gives, with the extra permissions on top', async () => {
 		assignments.listActiveForUser.mockResolvedValue([
 			{
 				id: 'ura_1',
@@ -112,7 +110,10 @@ describe('AdminAuthController.me effective permissions', () => {
 				revokedAt: null,
 			},
 		]);
-		roles.findById.mockResolvedValue({
+		extras.listLiveForUser.mockResolvedValue([
+			{ id: 'ext_1', userId: 'adm_owner', code: 'role.index', takenAwayAt: null },
+		]);
+		const administrator = {
 			id: 'role_system_administrator',
 			key: 'administrator',
 			label: 'Administrator',
@@ -121,21 +122,22 @@ describe('AdminAuthController.me effective permissions', () => {
 			isSystem: true,
 			createdAt: new Date().toISOString(),
 			updatedAt: new Date().toISOString(),
-		});
+		};
+		roles.listAll.mockResolvedValue([administrator]);
 
 		const me = await controller.me(principal);
-		expect(me.permissions.sort()).toEqual(['customer.index', 'product.index', 'setting.index'].sort());
+		expect(me.permissions.sort()).toEqual(['customer.index', 'product.index', 'role.index', 'setting.index']);
+		expect(me.administrator).toBe(true);
 	});
 
-	it('fails closed to embedded grants if assignment lookup throws', async () => {
+	it('answers nothing at all when the roles cannot be read, never the account’s own list', async () => {
 		auth.adminAuthRepository.findAuthStateById.mockResolvedValue({
 			...authState,
 			permissions: ['role.index'],
 		});
 		assignments.listActiveForUser.mockRejectedValue(new Error('db down'));
 
-		const me = await controller.me(principal);
-		expect(me.permissions).toEqual(['role.index']);
+		await expect(controller.me(principal)).rejects.toThrow('db down');
 	});
 
 	it('carries the company’s books year for every admin screen (owner lock, 12 Dec 2026)', async () => {
@@ -196,8 +198,11 @@ describe('AdminAuthController.me effective permissions', () => {
 			displayName: 'Owner',
 			phone: '+919876543210',
 		});
-		expect(auth.adminUserRepository.save).toHaveBeenCalledWith(
-			expect.objectContaining({ displayName: 'Owner', phone: '+919876543210' }),
+		// Only these two fields are written, inside the transaction the account was read in.
+		expect(auth.adminUserRepository.setProfile).toHaveBeenCalledWith(
+			'adm_owner',
+			{ displayName: 'Owner', phone: '+919876543210' },
+			{},
 		);
 		expect(saved).toMatchObject({ displayName: 'Owner', phone: '+919876543210' });
 	});

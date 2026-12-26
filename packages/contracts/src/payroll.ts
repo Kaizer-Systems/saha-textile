@@ -1,9 +1,9 @@
 import { z } from 'zod';
 
-import { EnteredINR, Id, IsoDateTime } from './common';
-import { YearMonth } from './ledger';
+import { EnteredINR, FormKey, Id, IsoDateTime } from './common';
+import { DocumentUndo, DocumentUndone, YearMonth } from './ledger';
 import { BiometricColumns } from './locations';
-import { IsoDate } from './purchasing';
+import { CashOverLimit, CashOverLimitPick, IsoDate } from './purchasing';
 
 /**
  * Payroll (accounts brief S): employees with their statutory details and salary structure, a month's attendance
@@ -122,6 +122,65 @@ export const OpeningLeave = z.object({
 });
 export type OpeningLeave = z.infer<typeof OpeningLeave>;
 
+/**
+ * GL-1: one month a person was paid by this company before these books start, from the payroll kept then: the salary
+ * heads earned, what was deducted, the days paid, and the month's bonus wages with the bonus provided on them (it is in
+ * the opening balance of Bonus payable). Rupees.
+ */
+export const OpeningPayMonth = z
+	.object({
+		month: YearMonth,
+		heads: SalaryStructureWrite,
+		paidDays: z.number().min(0).max(31),
+		pfINR: Rupees.default(0),
+		esiINR: Rupees.default(0),
+		ptINR: Rupees.default(0),
+		tdsINR: Rupees.default(0),
+		bonusWagesINR: Rupees.default(0),
+		bonusProvidedINR: Rupees.default(0),
+	})
+	.refine(
+		(m) =>
+			m.pfINR + m.esiINR + m.ptINR + m.tdsINR <=
+			Object.values(m.heads).reduce((sum, head) => sum + head, 0) + 0.005,
+		{ message: 'opening_pay_over_gross', path: ['tdsINR'] },
+	);
+export type OpeningPayMonth = z.infer<typeof OpeningPayMonth>;
+
+/**
+ * GL-1: what this company paid a person earlier in the financial year its books start in, month by month. It is this
+ * employer's own pay: the year's tax, the TDS still to deduct, Form 16 and the year's bonus count it with the payrolls
+ * run here; a tax declaration's previous employer stays for a real earlier employer. `note` says where it came from.
+ */
+export const OpeningPay = z.object({
+	/** The financial year, `2026-27`. */
+	year: z.string().regex(/^\d{4}-\d{2}$/),
+	months: z
+		.array(OpeningPayMonth)
+		.min(1)
+		.max(12)
+		.refine((months) => new Set(months.map((m) => m.month)).size === months.length, {
+			message: 'opening_pay_month_twice',
+		}),
+	note: z.string().trim().min(3).max(300),
+});
+export type OpeningPay = z.infer<typeof OpeningPay>;
+
+/**
+ * GL-1: what the employee form asks for: the months of the year before the books start (none when they start with the
+ * year, or when the day is not set), and the check against the opening balances: what is brought in for everyone, beside
+ * Salaries and wages and TDS payable as they stood the day before the books start.
+ */
+export const OpeningPaySetup = z.object({
+	booksStartOn: IsoDate.nullable(),
+	year: z.string().nullable(),
+	months: z.array(YearMonth),
+	broughtIn: z.object({ people: z.number().int(), grossPaise: z.number().int(), tdsPaise: z.number().int() }),
+	/** Null for someone who may not see the books. */
+	books: z.object({ salariesPaise: z.number().int(), tdsPayablePaise: z.number().int() }).nullable(),
+});
+export type OpeningPaySetup = z.infer<typeof OpeningPaySetup>;
+
 const ClockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 
 /** Brief 26 PN2: a person's own shift, when it differs from their store's (a night shift crosses midnight). */
@@ -135,6 +194,24 @@ export const PersonShift = z
 	})
 	.refine((s) => s.start !== s.end, { message: 'shift_ends_before_start' });
 export type PersonShift = z.infer<typeof PersonShift>;
+
+/** An age for work, in full years, on the joining days the law set it for. */
+export const WorkingAge = z.object({ from: IsoDate, to: IsoDate.nullable(), years: z.number().int() });
+export type WorkingAge = z.infer<typeof WorkingAge>;
+
+/**
+ * `GET /admin/payroll/employees/day-rules`: what the employee form judges a joining day and a birth date by. The ages
+ * come from the dated labour data; `own` is the company's youngest age (Settings › Date rules), never below the law's.
+ */
+export const EmployeeDayRules = z.object({
+	/** India's day, by the API's clock. */
+	today: IsoDate,
+	youngest: z.array(WorkingAge),
+	/** From the youngest age to this one a person is an adolescent, whose own rules apply. */
+	adult: z.array(WorkingAge),
+	own: z.number().int().nullable(),
+});
+export type EmployeeDayRules = z.infer<typeof EmployeeDayRules>;
 
 export const EmployeeWrite = z.object({
 	name: z.string().trim().min(2).max(120),
@@ -201,6 +278,8 @@ export const EmployeeWrite = z.object({
 	penaltySet: z.string().trim().max(8).nullable().optional(),
 	/** OB1, OB2: leave on the day the person was added, per type. */
 	openingLeave: z.array(OpeningLeave).max(20).optional(),
+	/** GL-1: pay from this company before these books start, for the year they start in. */
+	openingPay: z.array(OpeningPay).max(5).optional(),
 	/** An advance still to be recovered, and how much a month (S9). */
 	advanceDueINR: z.number().nonnegative().default(0),
 	advancePerMonthINR: z.number().nonnegative().default(0),
@@ -208,12 +287,50 @@ export const EmployeeWrite = z.object({
 export type EmployeeWrite = z.infer<typeof EmployeeWrite>;
 export type EmployeeWriteInput = z.input<typeof EmployeeWrite>;
 
+/**
+ * A payment of a year's bonus to one person, kept on their record: a later payment pays only the rest, and the amount
+ * is salary of the month it was paid for income tax.
+ */
+export const BonusPaid = z.object({
+	/** The payment, by its form's key: everyone paid with one press shares it. */
+	paymentId: FormKey,
+	/** The financial year whose bonus it is ("2026-27"). */
+	year: z.string().regex(/^\d{4}-\d{2}$/),
+	paidOn: IsoDate,
+	paise: z.number().int().nonnegative(),
+	/** What it took off Bonus payable, which the runs had set aside; the rest was booked as the year's expense. */
+	fromPayablePaise: z.number().int().nonnegative(),
+	/** It left as cash: counted with the person's cash of the day against the income-tax limit. */
+	inCash: z.boolean().optional(),
+	/** Audit A-70: the answer for a payment in cash above the day's limit; null within it. */
+	cashOverLimit: CashOverLimit.nullable().optional(),
+	/** Undone with its reason: it counts nowhere, and stays on the record. */
+	undone: DocumentUndone.optional(),
+});
+export type BonusPaid = z.infer<typeof BonusPaid>;
+
+/** The personal numbers kept sealed under the payroll key. */
+export const SealedNumber = z.enum(['aadhaar', 'bankAccount']);
+export type SealedNumber = z.infer<typeof SealedNumber>;
+
 export const Employee = EmployeeWrite.extend({
 	ptState: z.string().regex(/^\d{2}$/),
 	/** Brief 26 WL2: leave types whose opening carried forward above the cap was accepted on the worklist. */
 	openingLeaveAccepted: z.array(z.string()).max(20).optional(),
+	/**
+	 * The part of `advanceDueINR` to be repaid in cash (a cash shortage they agreed to repay so): no payroll takes it,
+	 * it is received back or written off under Advances and loans. Kept by the server, never typed.
+	 */
+	repayInCashINR: z.number().nonnegative().optional(),
+	/** R4-10: what they were paid of each year's bonus, written with each payment; never typed. */
+	bonusPaid: z.array(BonusPaid).max(200).optional(),
 	/** SR2: the dated salaries before the one in `structure` (oldest first); none before revisions began. */
 	salaryHistory: z.array(SalaryVersion).max(200).optional(),
+	/**
+	 * Numbers stored but sealed with another key than this server's: they read back empty and are not lost. Said by the
+	 * repository with each read, never stored.
+	 */
+	unreadable: z.array(SealedNumber).optional(),
 	id: Id,
 	createdAt: IsoDateTime,
 	updatedAt: IsoDateTime,
@@ -222,11 +339,32 @@ export const Employee = EmployeeWrite.extend({
 export type Employee = z.infer<typeof Employee>;
 
 /** An employee as the screens show them: the personal numbers masked unless the person may see them whole. */
-export const EmployeeView = Employee.extend({ masked: z.boolean() });
+export const EmployeeView = Employee.extend({
+	masked: z.boolean(),
+	/** An approved month has used their latest pay change: only another revision changes the pay, never the form. */
+	payByRevision: z.boolean().optional(),
+});
 export type EmployeeView = z.infer<typeof EmployeeView>;
 
 export const EmployeeEdit = EmployeeWrite.extend({ version: z.number().int().nonnegative() });
 export type EmployeeEdit = z.infer<typeof EmployeeEdit>;
+
+/**
+ * A login the employee form can link a person to: an admin account by its name and email, and the employee it is
+ * linked to already (a login is one person's, so that one is not offered to anyone else).
+ */
+export const EmployeeLoginChoice = z.object({
+	userId: Id,
+	name: z.string(),
+	email: z.string(),
+	/** False for an account that is switched off or locked: it can be linked, and cannot sign in until it is on. */
+	active: z.boolean(),
+	/** Whether they hold `attendance.use` (by role or as an extra): without it My attendance never opens for them. */
+	marksAttendance: z.boolean(),
+	employeeId: Id.nullable(),
+	employeeName: z.string().nullable(),
+});
+export type EmployeeLoginChoice = z.infer<typeof EmployeeLoginChoice>;
 
 /** S8: a month's paid days per person, locked before the run. */
 /** Brief 26 N6: what working an extra day pays: a multiple of a day's pay, a fixed amount, a % of a day's pay. */
@@ -279,6 +417,10 @@ export type Attendance = z.infer<typeof Attendance>;
 
 export const AttendanceWrite = z.object({
 	rows: z.array(AttendanceRow).max(2000),
+	/**
+	 * Never takes the first lock: a month is locked by the daily attendance, with its checks. True on a month that is
+	 * not locked is refused (`attendance_lock_on_days`); on a locked month it changes nothing.
+	 */
 	lock: z.boolean().default(false),
 	version: z.number().int().nonnegative(),
 });
@@ -336,6 +478,8 @@ export const OverpaymentSettle = z
 		/** The bank or cash ledger the money came into; only when collected. */
 		ledgerId: Id.nullable().default(null),
 		reason: z.string().trim().min(3).max(300),
+		/** The first open day the person accepted, when the day's own month is shut for the entry (the late-document rule). */
+		bookOn: IsoDate.nullable().optional(),
 		version: z.number().int().nonnegative(),
 	})
 	.refine((w) => (w.how === 'collected') === !!w.ledgerId, { message: 'overpayment_ledger', path: ['ledgerId'] });
@@ -375,8 +519,10 @@ export const AttendanceDay = z.object({
 	markedBy: Id.nullable().default(null),
 	changedBy: Id.nullable().default(null),
 	reason: z.string().nullable().default(null),
-	/** L A: a half day of leave's half, as it was asked for. */
+	/** L A: a half day of leave's half, as it was asked for (or as the mark in shows it). */
 	halfOf: z.enum(['first', 'second']).nullable().optional(),
+	/** Half a day of leave whose other half was marked for less than half a day's hours: the leave stands, that half is unpaid. */
+	halfAbsent: z.boolean().optional(),
 	pending: DayChange.extend({ askedBy: Id, askedAt: IsoDateTime }).nullable().default(null),
 	version: z.number().int().nonnegative().default(0),
 	/** Brief 26 B1: marked from the biometric machine's report (a later upload may replace it). */
@@ -478,6 +624,8 @@ export const AttendanceMonthGrid = z.object({
 	 * month whose last day has not passed cannot be locked yet.
 	 */
 	today: IsoDate.optional(),
+	/** The oldest day whoever reads it may change (Settings › Date rules); null where nothing limits them. */
+	changeFrom: IsoDate.nullable(),
 	/**
 	 * Payfix (T A, bug 6): the lock is for the whole company's month, so the grid says what still holds it at every
 	 * location: days with no answer (past, and still to come), changes waiting and incomplete days. The name is blank
@@ -611,6 +759,62 @@ export const PayslipCheck = z.object({
 });
 export type PayslipCheck = z.infer<typeof PayslipCheck>;
 
+/** What a year's income tax is worked from (paise a year): see `TaxYearInput` in core. */
+export const PayrollTaxInput = z.object({
+	regime: z.enum(['new', 'old']),
+	ageBand: z.enum(['below_60', '60_to_79', '80_plus']),
+	salaryPaise: z.number(),
+	hraPaise: z.number(),
+	basicDaPaise: z.number(),
+	pfPaise: z.number(),
+	professionalTaxPaise: z.number(),
+	rentPaise: z.number(),
+	metro: z.boolean(),
+	s80cPaise: z.number(),
+	s80dPaise: z.number(),
+	health: z
+		.object({
+			selfPaise: z.number(),
+			selfCheckupPaise: z.number(),
+			selfSenior: z.boolean(),
+			parentsPaise: z.number(),
+			parentsCheckupPaise: z.number(),
+			parentsSenior: z.boolean(),
+			seniorMedicalPaise: z.number(),
+			selfSeniorMedicalPaise: z.number().optional(),
+		})
+		.optional(),
+	homeLoanInterestPaise: z.number(),
+});
+export type PayrollTaxInput = z.infer<typeof PayrollTaxInput>;
+
+/** TX: the year's working behind a month's TDS, kept so a payslip shows what the run used. */
+export const PayrollRowTax = z.object({
+	regime: z.enum(['new', 'old']),
+	yearSalaryPaise: z.number().int(),
+	deductionsPaise: z.number().int(),
+	taxablePaise: z.number().int(),
+	yearTaxPaise: z.number().int(),
+	deductedBeforePaise: z.number().int(),
+	monthsLeft: z.number().int(),
+	/**
+	 * Payroll documents brief PD2 (approved 2 Dec 2026): the parts of the year's tax, so the payslip names them:
+	 * by the slabs, the 87A rebate, the surcharge before and the marginal relief off it, and the cess. Runs made
+	 * before kept none of them.
+	 */
+	slabTaxPaise: z.number().int().optional(),
+	rebatePaise: z.number().int().optional(),
+	surchargePaise: z.number().int().optional(),
+	marginalReliefPaise: z.number().int().optional(),
+	cessPaise: z.number().int().optional(),
+	/**
+	 * What the year was worked from, so a payslip edited on the draft is taxed again on its own pay. Read again from
+	 * the person's record and the earlier runs at each Prepare.
+	 */
+	input: PayrollTaxInput.optional(),
+});
+export type PayrollRowTax = z.infer<typeof PayrollRowTax>;
+
 /** PE2: the payslip as the rules made it, kept once it is edited, for "By the rules" and the publish pop-ups. */
 export const PayslipByRules = z.object({
 	headsPaise: z.record(z.string(), z.number().int()),
@@ -629,6 +833,8 @@ export const PayslipByRules = z.object({
 	 */
 	pfWagesPaise: z.number().int().optional(),
 	epsPaise: z.number().int().optional(),
+	/** The year's working by the rules, given back when the edits are undone. */
+	tax: PayrollRowTax.optional(),
 });
 export type PayslipByRules = z.infer<typeof PayslipByRules>;
 
@@ -684,6 +890,24 @@ export const PayrollRowCommission = z.object({
 });
 export type PayrollRowCommission = z.infer<typeof PayrollRowCommission>;
 
+/**
+ * The sales behind a payslip's Sales commission (Salesman and commission brief, picture d3's small line: "Sales of
+ * 2 Feb and 14 Mar (paid after 90 and 60 days), less ₹20.00 taken back for a return"): each sale day once, oldest
+ * first; how many days after its sale each fell due, each number once in the same order (a pay date on the sale day
+ * is left out); and what was taken back from the month's commission, with how many of those take-backs were for a
+ * return and how many for a bill whose salesman was changed.
+ */
+export const PayslipCommissionSales = z.object({
+	saleDays: z.array(IsoDate),
+	waitDays: z.array(z.number().int().positive()),
+	takenBackPaise: z.number().int().nonnegative(),
+	takenBackFor: z.object({
+		returns: z.number().int().nonnegative(),
+		salesmanChanges: z.number().int().nonnegative(),
+	}),
+});
+export type PayslipCommissionSales = z.infer<typeof PayslipCommissionSales>;
+
 /** S5: one person's pay for the month (paise). */
 export const PayrollRow = z.object({
 	employeeId: Id,
@@ -706,10 +930,22 @@ export const PayrollRow = z.object({
 		.string()
 		.regex(/^\d{2}$/)
 		.optional(),
+	/**
+	 * PT2: what the State's tax period paid the person before this month (the pay professional tax is worked on), kept
+	 * where the State taxes the period's actual pay, so a payslip edited on the draft is taxed on the same pay as the
+	 * run taxed it. A copy of the earlier runs' rows: read again each time the draft is prepared, kept as prepared after.
+	 */
+	ptPeriodBeforePaise: z.number().int().nonnegative().optional(),
 	/** The labour welfare fund of the person's State in its months (S2), and the month's gratuity provision. */
 	lwfEmployeePaise: z.number().int().optional(),
 	lwfEmployerPaise: z.number().int().optional(),
 	gratuityPaise: z.number().int().optional(),
+	/**
+	 * Employed for part of the month only: the day they joined, or left, inside it (null for the end that is outside),
+	 * so the run says whose pay is for part of the month. A copy of the employee's dates: read again each time the
+	 * draft is prepared, kept as prepared after.
+	 */
+	employed: z.object({ joinedOn: IsoDate.nullable(), leftOn: IsoDate.nullable() }).optional(),
 	/** S6: each head paid for the days worked, kept so a reprint never changes. */
 	headsPaise: z.record(z.string(), z.number().int()).optional(),
 	/**
@@ -734,35 +970,38 @@ export const PayrollRow = z.object({
 	checks: z.array(PayslipCheck).optional(),
 	otherDeductionsPaise: z.number().int().nonnegative().optional(),
 	reimbursementsPaise: z.number().int().nonnegative().optional(),
+	/**
+	 * Staff expense claims paid back with this salary, beside the wages: in the net, outside the gross. Read again from
+	 * the approved claims each time the draft is prepared; the run's approval takes them, and they are kept as taken.
+	 */
+	claims: z
+		.array(
+			z.object({
+				claimId: Id,
+				number: z.string(),
+				headName: z.string(),
+				/** The place whose books owe the claim: what the posting clears. */
+				locationId: Id,
+				paise: z.number().int().positive(),
+			}),
+		)
+		.optional(),
 	/** PS-D2: the payslip's number, given when the run is paid; a reprint carries the same one. */
 	payslipNo: z.string().optional(),
+	/** Audit A-70: the answer for net pay handed over in cash above the day's limit to one person; null within it. */
+	cashOverLimit: CashOverLimit.nullable().optional(),
 	/** Sales commission (Salesman and commission brief, d3): an earning inside the gross, and any take-back deducted. */
 	commission: PayrollRowCommission.optional(),
 	/** BN1: the month's bonus wages and the bonus provided on them (when the Act applies and it is provided monthly). */
 	bonusWagesPaise: z.number().int().optional(),
 	bonusPaise: z.number().int().optional(),
-	/** TX: the year's working behind this month's TDS, kept so a payslip shows what the run used. */
-	tax: z
-		.object({
-			regime: z.enum(['new', 'old']),
-			yearSalaryPaise: z.number().int(),
-			deductionsPaise: z.number().int(),
-			taxablePaise: z.number().int(),
-			yearTaxPaise: z.number().int(),
-			deductedBeforePaise: z.number().int(),
-			monthsLeft: z.number().int(),
-			/**
-			 * Payroll documents brief PD2 (approved 2 Dec 2026): the parts of the year's tax, so the payslip names them:
-			 * by the slabs, the 87A rebate, the surcharge before and the marginal relief off it, and the cess. Runs made
-			 * before kept none of them.
-			 */
-			slabTaxPaise: z.number().int().optional(),
-			rebatePaise: z.number().int().optional(),
-			surchargePaise: z.number().int().optional(),
-			marginalReliefPaise: z.number().int().optional(),
-			cessPaise: z.number().int().optional(),
-		})
-		.optional(),
+	/**
+	 * The full month's salary in force (paise), which ESI cover was judged on: kept so an edited payslip is judged as
+	 * the run judged it. Read again from the person's record at each Prepare.
+	 */
+	monthSalaryPaise: z.number().int().optional(),
+	/** TX: the year's working behind this month's TDS (on the pay as edited, for an edited payslip). */
+	tax: PayrollRowTax.optional(),
 });
 export type PayrollRow = z.infer<typeof PayrollRow>;
 
@@ -794,9 +1033,25 @@ export const PayrollRun = z.object({
 	paidBeyondEmployment: z.array(Id).optional(),
 	/** Owner, 2 Dec 2026: schemes the law applies this month whose Feature switch is off; nothing of them is taken. */
 	schemesOff: z.array(z.enum(['pf', 'esi', 'bonus', 'gratuity', 'lwf'])).optional(),
+	/**
+	 * Every scheme whose Feature switch was off when the run was prepared, whether or not the law applies it this
+	 * month: a payslip edited on the draft takes nothing of them, as the run that made it took nothing. A copy of
+	 * Settings › Features: it follows its source by being read again each time the draft is prepared, and is kept as
+	 * prepared once the run is approved. Missing on a run prepared before it was kept.
+	 */
+	switchedOff: z.array(z.enum(['pf', 'esi', 'bonus', 'gratuity', 'lwf'])).optional(),
 	voucherId: Id.nullable().default(null),
 	payVoucherId: Id.nullable().default(null),
 	paidOn: IsoDate.nullable().optional(),
+	/** The net pay left as cash: counted with each person's cash of the day against the income-tax limit. */
+	paidInCash: z.boolean().optional(),
+	/**
+	 * NB-01: how many times the run's posting was undone. A posting after an undo carries this number in its key, so
+	 * it is a new entry that still posts once. Missing on a run never undone: read as 0.
+	 */
+	postRun: z.number().int().nonnegative().optional(),
+	/** NB-01: each undo of the run's posting, oldest first. */
+	postingsUndone: z.array(DocumentUndone).optional(),
 	approvedBy: Id.nullable().default(null),
 	approvedAt: IsoDateTime.nullable().default(null),
 	createdAt: IsoDateTime,
@@ -805,14 +1060,42 @@ export const PayrollRun = z.object({
 });
 export type PayrollRun = z.infer<typeof PayrollRun>;
 
+/** One person whose payslip would differ if the draft were prepared now: the net pay it holds, and the net pay now. */
+export const PayrollRunChange = z.object({
+	employeeId: Id,
+	name: z.string(),
+	/** Null for someone the draft does not hold yet. */
+	netPaise: z.number().int().nullable(),
+	/** Null for someone the draft holds and a fresh working leaves out. */
+	netNowPaise: z.number().int().nullable(),
+});
+export type PayrollRunChange = z.infer<typeof PayrollRunChange>;
+
+/**
+ * A month's run as its page reads it. `outOfDate`, on a draft: something it was worked out from (the attendance, a
+ * salary, a leaving date, an advance, a declaration, the rules) has changed since it was prepared, with the people it
+ * changes (none when only the run's own figures differ); it is prepared again before it can be approved. Null while
+ * the draft is right, and once the run is approved. Worked out each time it is read, never stored.
+ */
+export const PayrollRunView = PayrollRun.extend({ outOfDate: z.array(PayrollRunChange).nullable() });
+export type PayrollRunView = z.infer<typeof PayrollRunView>;
+
 export const PayrollStep = z.object({
 	to: z.enum(['approved', 'posted', 'paid']),
 	/** Paid: the bank ledger the net pay left from, and the day. */
 	bankLedgerId: Id.nullable().default(null),
 	paidOn: IsoDate.nullable().default(null),
+	/** Paid in cash above the day's limit for someone: the answer for everyone above it (audit A-70). */
+	cashOverLimit: CashOverLimitPick.nullable().optional(),
+	/** The first open day the person accepted, when the day's own month is shut for the entry (the late-document rule). */
+	bookOn: IsoDate.nullable().optional(),
 	version: z.number().int().nonnegative(),
 });
 export type PayrollStep = z.infer<typeof PayrollStep>;
+
+/** NB-01: undo a posted run's posting (it goes back to approved), over the run's version as read. */
+export const PayrollPostingUndo = DocumentUndo.extend({ version: z.number().int().nonnegative() });
+export type PayrollPostingUndo = z.infer<typeof PayrollPostingUndo>;
 
 const Pct = z.number().min(0).max(100);
 const Paise = z.number().int().nonnegative();
@@ -1129,8 +1412,11 @@ export const BonusYearRow = z.object({
 	providedPaise: z.number().int(),
 	/** Days paid in the year's runs; under 30 earns no bonus (s.8). */
 	daysWorked: z.number().nonnegative().default(0),
-	/** What the Act asks for: the rate on the wages, at least the minimum. */
+	/** What the Act asks for on the months posted so far: the rate on the wages, at least the minimum. */
 	duePaise: z.number().int(),
+	/** Paid already, over every payment of the year's bonus, and what is left to pay. */
+	paidPaise: z.number().int(),
+	restPaise: z.number().int(),
 });
 export type BonusYearRow = z.infer<typeof BonusYearRow>;
 
@@ -1140,12 +1426,39 @@ export const BonusYear = z.object({
 	rows: z.array(BonusYearRow),
 	providedPaise: z.number().int(),
 	duePaise: z.number().int(),
-	paidVoucherId: Id.nullable(),
+	paidPaise: z.number().int(),
+	restPaise: z.number().int(),
+	/** The year's last month while its payroll is not posted: the bonus is not worked out in full yet. */
+	lastMonthOpen: YearMonth.nullable(),
+	/** Something is left for Pay bonus to post: a rest to pay, or, once the year is over, money set aside beyond it. */
+	toPay: z.boolean(),
+	/** The payments that stand, oldest first, each with its entry. */
+	payments: z.array(
+		z.object({
+			paymentId: FormKey,
+			paidOn: IsoDate,
+			people: z.number().int(),
+			paise: z.number().int(),
+			voucherId: Id.nullable(),
+		}),
+	),
 });
 export type BonusYear = z.infer<typeof BonusYear>;
 
-export const BonusPay = z.object({ bankLedgerId: Id, paidOn: IsoDate });
+/** Pays what is left of a year's bonus: `restPaise` is the total the page showed, refused when it is another by now. */
+export const BonusPay = z.object({
+	requestKey: FormKey,
+	bankLedgerId: Id,
+	paidOn: IsoDate,
+	restPaise: z.number().int().nonnegative(),
+	/** Paid in cash above the day's limit for someone: the answer for everyone above it (audit A-70). */
+	cashOverLimit: CashOverLimitPick.nullable().optional(),
+});
 export type BonusPay = z.infer<typeof BonusPay>;
+
+/** Undoes one payment of a year's bonus, with a reason. */
+export const BonusUndo = DocumentUndo.extend({ paymentId: FormKey });
+export type BonusUndo = z.infer<typeof BonusUndo>;
 
 /** TX1: one regime's working for a year (paise). */
 export const IncomeTaxWorking = z.object({
@@ -1254,6 +1567,14 @@ export const PayrollRulesWrite = z.object({
 export type PayrollRulesWrite = z.infer<typeof PayrollRulesWrite>;
 export type PayrollRulesWriteInput = z.input<typeof PayrollRulesWrite>;
 
+/** PT1: asks for the yearly most of professional tax on a day: a new rule version's first day. */
+export const PtYearCapQuery = z.object({ on: IsoDate });
+export type PtYearCapQuery = z.infer<typeof PtYearCapQuery>;
+
+/** PT1: the most professional tax one person may pay in a year on that day, from RS-LIMITS; null when it holds none. */
+export const PtYearCapView = z.object({ capINR: z.number().nonnegative().nullable() });
+export type PtYearCapView = z.infer<typeof PtYearCapView>;
+
 export const PayrollRulesVersion = PayrollRulesWrite.extend({
 	id: Id,
 	/** The built-in starting version, until a person adds one. */
@@ -1301,6 +1622,12 @@ export const StructurePreviewInput = z.object({
 	payINR: Rupees,
 	/** Brief 26 SR1: `payINR` is the yearly CTC, split with the employer's share inside it. */
 	ctc: z.boolean().default(false),
+	/**
+	 * For a CTC: whether the person the split is for is on PF and on ESI (the ticks of the employee form), so the
+	 * employer's share inside the CTC is theirs; on when not said (a structure's own example).
+	 */
+	pfOn: z.boolean().optional(),
+	esiOn: z.boolean().optional(),
 });
 export type StructurePreviewInput = z.infer<typeof StructurePreviewInput>;
 export type StructurePreviewInputValue = z.input<typeof StructurePreviewInput>;
@@ -1378,6 +1705,8 @@ export const Payslip = z.object({
 			paise: z.number().int(),
 			/** PF: the wages it was worked out on. Advance: which recovery of how many. */
 			wagesPaise: z.number().int().nullable().default(null),
+			/** PF: the rate of those wages it was worked out at, from the payroll rules of the month. */
+			ratePct: z.number().nonnegative().optional(),
 			recovery: z.object({ n: z.number().int(), of: z.number().int() }).nullable().default(null),
 		}),
 	),
@@ -1393,6 +1722,13 @@ export const Payslip = z.object({
 	payslipNo: z.string().nullable().default(null),
 	/** Sales commission still on hold for later months, by month (d3's note). */
 	commissionOnHold: z.array(z.object({ month: YearMonth, paise: z.number().int() })).optional(),
+	/** d3's small line under Sales commission: the sales it was earned on; none on a payslip with no commission paid. */
+	commissionSales: PayslipCommissionSales.optional(),
+	/**
+	 * d3's note, its second sentence: how the month's Sales commission counts for TDS, PF wages and bonus wages, as the
+	 * run kept it from the payroll rules in force (a reprint never changes); none on a payslip with no commission.
+	 */
+	commissionCounts: CommissionEarningCounts.optional(),
 });
 export type Payslip = z.infer<typeof Payslip>;
 
@@ -1442,6 +1778,8 @@ export const StatutoryPaymentWrite = z
 		paidFromLedgerId: Id,
 		interestINR: z.number().finite().nonnegative().max(10_000_000).default(0),
 		damagesINR: z.number().finite().nonnegative().max(10_000_000).default(0),
+		/** The first open day the person accepted, when the day's own month is shut for the entry (the late-document rule). */
+		bookOn: IsoDate.nullable().optional(),
 		/** Professional tax and the welfare fund: the State paid. */
 		stateCode: z
 			.string()
@@ -1452,6 +1790,17 @@ export const StatutoryPaymentWrite = z
 	.refine((w) => w.amountINR + w.interestINR + w.damagesINR > 0, { message: 'amount_positive' });
 export type StatutoryPaymentWrite = z.infer<typeof StatutoryPaymentWrite>;
 export type StatutoryPaymentWriteInput = z.input<typeof StatutoryPaymentWrite>;
+
+/** NB-01: undo a statutory payment recorded wrongly, named by its challan reference (and its State, where paid by State). */
+export const StatutoryPaymentUndo = DocumentUndo.extend({
+	reference: z.string().trim().min(1).max(60),
+	stateCode: z
+		.string()
+		.regex(/^\d{2}$/)
+		.nullable()
+		.default(null),
+});
+export type StatutoryPaymentUndo = z.infer<typeof StatutoryPaymentUndo>;
 
 /**
  * F-19: the employees' own PF and ESI money of a month, when it was due and when it reached the fund. Paid after the
@@ -1539,6 +1888,10 @@ export const AdvanceGive = z.object({
 	ledgerId: Id,
 	perMonthINR: EnteredINR.max(10_000_000),
 	note: z.string().trim().max(200).default(''),
+	/** Given in cash above the day's limit to one person: the answer (audit A-70). */
+	cashOverLimit: CashOverLimitPick.nullable().optional(),
+	/** The first open day the person accepted, when the day's own month is shut for the entry (the late-document rule). */
+	bookOn: IsoDate.nullable().optional(),
 	version: z.number().int().nonnegative(),
 });
 export type AdvanceGive = z.infer<typeof AdvanceGive>;
@@ -1551,6 +1904,17 @@ export const PayrollAdvance = z.object({
 	ledgerId: Id,
 	voucherId: Id,
 	note: z.string(),
+	/** It left as cash: counted with the person's cash of the day against the income-tax limit. */
+	inCash: z.boolean().optional(),
+	/** Audit A-70: the answer for an advance in cash above the day's limit; null within it. */
+	cashOverLimit: CashOverLimit.nullable().optional(),
+	/**
+	 * The monthly recovery this advance set and the one before it, kept as they were on purpose: its undo puts the
+	 * earlier one back. Missing on an advance given before it was kept.
+	 */
+	perMonth: z.object({ setINR: z.number().nonnegative(), beforeINR: z.number().nonnegative() }).optional(),
+	/** Given by mistake and undone: its entry was turned round and nobody owes it. */
+	undone: DocumentUndone.nullable().optional(),
 	createdBy: Id.nullable(),
 	createdAt: IsoDateTime,
 });
@@ -1561,7 +1925,12 @@ export const AdvanceSchedule = z.object({
 	name: z.string(),
 	perMonthPaise: z.number().int(),
 	leftPaise: z.number().int(),
+	/** The part of what is left that is repaid in cash, never through a payroll. */
+	inCashPaise: z.number().int(),
+	/** The advances that stand. */
 	given: z.array(PayrollAdvance),
+	/** Those given by mistake and undone; nothing here counts them. */
+	undone: z.array(PayrollAdvance),
 	rows: z.array(
 		z.object({
 			month: YearMonth,
@@ -1813,6 +2182,8 @@ export const PenaltyMonthView = z.object({
 	month: YearMonth,
 	locationId: Id,
 	lockedAt: IsoDateTime.nullable(),
+	/** The last month a penalty may be added to by hand (date rules). */
+	addUntil: YearMonth.nullable(),
 	leaveTypes: z.array(z.object({ key: z.string(), name: z.string() })),
 	people: z.array(
 		z.object({

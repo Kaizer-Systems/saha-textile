@@ -647,6 +647,19 @@ describe.skipIf(!hasMongoEnv())('customer, catalogue and inventory repositories 
 			expect(await repo.replaceFromInsightSet({ insightSetId: 's', relations: [] })).toBe(0);
 		});
 
+		it('shows a suggestion that ends at 11:59 pm through that minute, and not from midnight in India', async () => {
+			const night = `${P}night`;
+			await repo.save(relation('night', { sourceProductId: night, endsAt: '2027-03-31T18:29:00.000Z' }));
+			const shownAt = async (now: string) => {
+				vi.useFakeTimers({ now: new Date(now), toFake: ['Date'] });
+				const rows = await repo.listForProduct({ sourceProductId: night } as never);
+				vi.useRealTimers();
+				return rows.length;
+			};
+			expect(await shownAt('2027-03-31T18:29:59.999Z')).toBe(1);
+			expect(await shownAt('2027-03-31T18:30:00.000Z')).toBe(0);
+		});
+
 		it('disables for a target, fills gaps, and deletes', async () => {
 			await repo.save(relation('r4', { targetId: `${P}gone` }));
 			expect(await repo.disableForTarget(`${P}gone`)).toBe(1);

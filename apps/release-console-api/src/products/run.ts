@@ -22,6 +22,7 @@ import {
 	toneOf,
 	view,
 	when,
+	india,
 } from './kit.js';
 import { checkHost } from '../vendors/tls-check.js';
 import { VendorError, arr, num, rec, str } from '../vendors/http.js';
@@ -469,13 +470,14 @@ const logsTab = (since: string, tail: number) => async (ctx: ProductCtx) => {
 			tables: [
 				table(
 					`${picker.value} log`,
-					[col('at', 'When', true), col('line', 'Line', true)],
+					// Docker stamps UTC, and an app's own line may hold it too: this column says whose clock it is.
+					[col('at', 'When (India)', true), col('line', 'Line', true)],
 					lines.map((l, i) => {
 						const m = /^(\S+)\s(.*)$/.exec(l);
 						return row(
 							String(i),
 							String(i),
-							{ at: (m?.[1] ?? '').slice(11, 19), line: (m?.[2] ?? l).slice(0, 400) },
+							{ at: india(m?.[1] ?? '').slice(11, 19), line: (m?.[2] ?? l).slice(0, 400) },
 							/error|fatal|exception/i.test(l) ? 'red' : /warn/i.test(l) ? 'amber' : null,
 						);
 					}),

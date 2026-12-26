@@ -13,7 +13,6 @@ export const BUNDLE_PRICE_METHOD_REPOSITORY = Symbol('BundlePriceMethodRepositor
 /** Reads a bundle's items against their live products: shop page, builder, cart, checkout and stock. */
 export const BUNDLE_READER = Symbol('BundleReader');
 /** Refreshes bundles' worked-out stock after a piece's stock moves. */
-export const BUNDLE_STOCK = Symbol('BundleStock');
 export const SEARCH_PORT = Symbol('SearchPort');
 /** The search change queue (outbox). */
 export const SEARCH_OUTBOX = Symbol('SearchOutboxRepository');
@@ -40,6 +39,7 @@ export const AUTH_SESSION_REPOSITORY = Symbol('AuthSessionRepository');
 export const CUSTOMER_AUTH_REPOSITORY = Symbol('CustomerAuthRepository');
 export const PENDING_SIGNUP_REPOSITORY = Symbol('PendingSignupRepository');
 export const PENDING_CONTACT_CHANGE_REPOSITORY = Symbol('PendingContactChangeRepository');
+export const PENDING_ACCOUNT_MESSAGE_REPOSITORY = Symbol('PendingAccountMessageRepository');
 export const AUTH_IDENTITY_REPOSITORY = Symbol('AuthIdentityRepository');
 export const ADMIN_USER_AUTH_REPOSITORY = Symbol('AdminUserAuthRepository');
 export const OTP_CHALLENGE_REPOSITORY = Symbol('OtpChallengeRepository');
@@ -60,8 +60,20 @@ export const CONSENT_REPOSITORY = Symbol('ConsentRepository');
 export const MARKETING_CONSENT_REPOSITORY = Symbol('MarketingConsentRepository');
 /** Every tick of the terms box, add-only. */
 export const TERMS_ACCEPTANCE_REPOSITORY = Symbol('TermsAcceptanceRepository');
-/** Offer SMS held until the promotional hours open (owner, 23 Dec 2026). */
+/** Offer SMS batched for each person's own sending window (owner, 23 and 24 Dec 2026). */
 export const HELD_OFFER_SMS_REPOSITORY = Symbol('HeldOfferSmsRepository');
+/** Every country with its IANA time zones, for the offer SMS window (owner, 24 Dec 2026). */
+export const COUNTRY_TIME_ZONES_REPOSITORY = Symbol('CountryTimeZonesRepository');
+/** The offer SMS sending hours by country, dated rule data (owner, 24 Dec 2026). */
+export const PROMOTIONAL_SMS_HOURS_REPOSITORY = Symbol('PromotionalSmsHoursRepository');
+/** Each country's public holidays, for the sending hours that allow nothing on them (empty until entered). */
+export const COUNTRY_HOLIDAYS_REPOSITORY = Symbol('CountryHolidaysRepository');
+/** How many promotional SMS a number got in 24 hours, for the countries that limit them (Vietnam, Bangladesh). */
+export const PROMOTIONAL_SMS_COUNT_REPOSITORY = Symbol('PromotionalSmsCountRepository');
+/** The countries and zones of the tz data this copy's Node ships. */
+export const TIME_ZONE_DATA_PORT = Symbol('TimeZoneDataPort');
+/** The offer SMS sending window: per country hours, all of a country's zones, daylight saving from the tz data. */
+export const SMS_SEND_WINDOW = Symbol('SmsSendWindow');
 export const AUDIT_LOG_REPOSITORY = Symbol('AuditLogRepository');
 export const ROLE_REPOSITORY = Symbol('RoleRepository');
 export const ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY = Symbol('AdminUserRoleAssignmentRepository');
@@ -80,8 +92,11 @@ export const PREVIEW_TOKEN_REPOSITORY = Symbol('PreviewTokenRepository');
 export const SAVED_BLOCK_REPOSITORY = Symbol('SavedBlockRepository');
 export const CONTENT_BLOCK_REPOSITORY = Symbol('ContentBlockRepository');
 export const SITE_SETTINGS_REPOSITORY = Symbol('SiteSettingsRepository');
+export const DATE_RULES_REPOSITORY = Symbol('DateRulesRepository');
 export const SEARCH_ANALYTICS_REPOSITORY = Symbol('SearchAnalyticsRepository');
 export const SEARCH_TERM_REPOSITORY = Symbol('SearchTermRepository');
+/** Staff's tags on products, for staff only. */
+export const PRODUCT_TAG_REPOSITORY = Symbol('ProductTagRepository');
 export const REVIEW_REPOSITORY = Symbol('ReviewRepository');
 export const MEDIA_JOB_QUEUE = Symbol('MediaJobQueuePort');
 export const CDN_PURGE = Symbol('CdnPurgePort');
@@ -98,6 +113,8 @@ export const SHIPPING_RULE_REPOSITORY = Symbol('ShippingRuleRepository');
 export const COMMISSION_REPOSITORY = Symbol('CommissionRepository');
 export const COMMUNICATION_SWITCH_REPOSITORY = Symbol('CommunicationSwitchRepository');
 export const LANGUAGE_REPOSITORY = Symbol('LanguageRepository');
+export const COUNTRY_NOT_OFFERED_REPOSITORY = Symbol('CountryNotOfferedRepository');
+export const COUNTRY_USE_REPOSITORY = Symbol('CountryUseRepository');
 /** The Media page (step 1). */
 export const MEDIA_FOLDER_REPOSITORY = Symbol('MediaFolderRepository');
 export const MEDIA_FAVOURITE_REPOSITORY = Symbol('MediaFavouriteRepository');
@@ -171,6 +188,7 @@ export const LAW_UPDATES_REPOSITORY = Symbol('LawUpdatesRepository');
 export const ACCOUNTS_LISTS_READER = Symbol('AccountsListsReader');
 /** Self-invoices and payment vouchers (accounts brief D). */
 export const SELF_INVOICE_REPOSITORY = Symbol('SelfInvoiceRepository');
+export const PARTY_OPENING_REPOSITORY = Symbol('PartyOpeningRepository');
 /** Accounts › Government corrections (E7, 19 Dec 2026). */
 export const GOV_CORRECTION_REPOSITORY = Symbol('GovCorrectionRepository');
 /** Cash boxes, sheets, petty expenses and claims (accounts brief O). */
@@ -208,6 +226,8 @@ export const STATUTORY_FILING_REPOSITORY = Symbol('StatutoryFilingRepository');
 export const PAYROLL_ADVANCE_REPOSITORY = Symbol('PayrollAdvanceRepository');
 export const YEAR_CLOSE_REPOSITORY = Symbol('YearCloseRepository');
 export const EXPENSE_BILL_REPOSITORY = Symbol('ExpenseBillRepository');
+/** The register of supplier papers already in the books (one document per supplier paper). */
+export const SUPPLIER_BILL_REGISTER = Symbol('SupplierBillRegister');
 export const BOOKS_IMPORT_REPOSITORY = Symbol('BooksImportRepository');
 export const PAYMENT_VOUCHER_REPOSITORY = Symbol('PaymentVoucherRepository');
 /** Where money lands (Postings and Convert brief AP-D1). */
@@ -239,6 +259,8 @@ export const COUPON_REPOSITORY = Symbol('CouponRepository');
 export const DOCUMENT_NUMBERING_REPOSITORY = Symbol('DocumentNumberingRepository');
 export const ORDER_SETTINGS_REPOSITORY = Symbol('OrderSettingsRepository');
 export const GEO_DATA_PORT = Symbol('GeoDataPort');
+/** Which country a mobile number belongs to, and the code that tells countries sharing one apart (core `PhoneNumbersPort`). */
+export const PHONE_NUMBERS_PORT = Symbol('PhoneNumbersPort');
 export const EINVOICE_PORT = Symbol('EInvoicePort');
 export const EWAYBILL_PORT = Symbol('EWayBillPort');
 /** The gateways' own payment requests, by gateway (CCAvenue Quick Invoice, PayPal Invoicing). */

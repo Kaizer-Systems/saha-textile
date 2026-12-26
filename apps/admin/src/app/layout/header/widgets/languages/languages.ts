@@ -4,7 +4,7 @@ import { Component, PLATFORM_ID, inject } from '@angular/core';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { languageFlag, languageName } from '@saha-textile/core-domain/languages';
 
-import { ActiveLanguages } from '@core/i18n/active-languages';
+import { ActiveLanguages, CHOSEN_LANGUAGE_KEY, chosenLanguage } from '@core/i18n/active-languages';
 import { ClickOutsideDirective } from '@shared/directives/out-side-directive';
 import { Button } from '@shared/ui/button/button';
 
@@ -42,15 +42,9 @@ export class Languages {
 
 	constructor() {
 		if (isPlatformBrowser(this.platformId)) {
-			let saved: unknown = null;
-			try {
-				saved = JSON.parse(localStorage.getItem('language') ?? 'null');
-			} catch {
-				saved = null;
-			}
-			const code = (saved as Partial<ILanguage> | null)?.code;
-			// A saved language that is no longer active falls back to English.
-			this.selectedLanguage = this.languages.find((language) => language.code === code) ?? this.languages[0]!;
+			// A saved language that is no longer offered falls back to English; the answer is always one of the list.
+			const code = chosenLanguage(this.languages.map((language) => language.code));
+			this.selectedLanguage = this.languages.find((language) => language.code === code)!;
 			this.translate.setActiveLang(this.selectedLanguage.code);
 		}
 	}
@@ -59,7 +53,7 @@ export class Languages {
 		this.active = false;
 		this.translate.setActiveLang(language.code);
 		this.selectedLanguage = language;
-		localStorage.setItem('language', JSON.stringify(this.selectedLanguage));
+		localStorage.setItem(CHOSEN_LANGUAGE_KEY, JSON.stringify(this.selectedLanguage));
 	}
 
 	clickHeaderOnMobile() {

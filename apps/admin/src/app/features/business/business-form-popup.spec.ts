@@ -27,6 +27,7 @@ import type { Business } from '@saha-textile/contracts';
 vi.mock('@core/business/businesses.gateway', async (original) => ({
 	...(await original<typeof import('@core/business/businesses.gateway')>()),
 	injectZoneChoicesQuery: () => ({ data: () => [] }),
+	injectSetOffSwitchQuery: () => ({ data: () => ({ on: false }) }),
 }));
 vi.mock('@core/purchasing/stock.gateway', async (original) => ({
 	...(await original<typeof import('@core/purchasing/stock.gateway')>()),

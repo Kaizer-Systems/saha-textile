@@ -1,6 +1,6 @@
 import { Controller, Get, Header, Param, Query, UseInterceptors } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { CatalogSearchTrending, CatalogSearchTrendingQuery } from '@saha-textile/contracts';
+import { CatalogSearchTrending, CatalogSearchTrendingQuery, type Product } from '@saha-textile/contracts';
 import type { ProductFilter } from '@saha-textile/core-domain';
 
 import { CatalogPublicService } from './catalog-public.service';
@@ -12,6 +12,9 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { CatalogEtagInterceptor } from './catalog-etag.interceptor';
 import { CatalogLocaleInterceptor } from './catalog-locale';
+
+/** A product as the shop may have it: without its tags, which are for staff only. */
+const forShop = ({ tags: _tags, ...product }: Product): Omit<Product, 'tags'> => product;
 
 /**
  * PUBLIC catalog surface. It never accepts a `status` filter: only `live` products
@@ -38,14 +41,12 @@ export class ProductsController {
 	@ApiQuery({ name: 'page', required: false, type: Number })
 	@ApiQuery({ name: 'pageSize', required: false, type: Number })
 	@ApiQuery({ name: 'categoryId', required: false })
-	@ApiQuery({ name: 'tag', required: false })
 	@ApiQuery({ name: 'search', required: false })
 	@ApiOkResponse({ description: 'Paginated list of live products' })
-	list(
+	async list(
 		@Query('page') page?: string,
 		@Query('pageSize') pageSize?: string,
 		@Query('categoryId') categoryId?: string,
-		@Query('tag') tag?: string,
 		@Query('search') search?: string,
 	) {
 		const filter: ProductFilter = {
@@ -53,10 +54,10 @@ export class ProductsController {
 			page: page ? Number(page) : undefined,
 			pageSize: pageSize ? Number(pageSize) : undefined,
 			categoryId,
-			tag,
 			search,
 		};
-		return this.catalog.listProducts(filter);
+		const found = await this.catalog.listProducts(filter);
+		return { ...found, items: found.items.map(forShop) };
 	}
 
 	@Get('legacy-redirects')
@@ -107,7 +108,7 @@ export class ProductsController {
 
 	@Get(':idOrSlug')
 	@ApiOperation({ operationId: 'getProduct', summary: 'Get a single product by id or slug' })
-	get(@Param('idOrSlug') idOrSlug: string) {
-		return this.catalog.getProduct(idOrSlug);
+	async get(@Param('idOrSlug') idOrSlug: string) {
+		return forShop(await this.catalog.getProduct(idOrSlug));
 	}
 }

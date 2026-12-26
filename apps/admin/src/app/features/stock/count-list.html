@@ -32,14 +32,14 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'count_no' | transloco }}</th>
-					<th>{{ 'what' | transloco }}</th>
-					<th>{{ 'started' | transloco }}</th>
-					<th>{{ 'by' | transloco }}</th>
-					<th class="text-end">SKUs</th>
-					<th class="text-end">{{ 'counted' | transloco }}</th>
-					<th class="text-end">{{ 'differences' | transloco }}</th>
-					<th>{{ 'status' | transloco }}</th>
+					<th class="holds-number">{{ 'count_no' | transloco }}</th>
+					<th class="holds-text">{{ 'what' | transloco }}</th>
+					<th class="holds-date">{{ 'started' | transloco }}</th>
+					<th class="holds-person">{{ 'by' | transloco }}</th>
+					<th class="holds-count text-end">SKUs</th>
+					<th class="holds-count text-end">{{ 'counted' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'differences' | transloco }}</th>
+					<th class="holds-pill">{{ 'status' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -53,14 +53,27 @@
 					</td>
 					<td>{{ count.label || ('count_scope_' + count.scope.kind | transloco) }}</td>
 					<td>{{ count.startedAt | shortDate }}</td>
-					<td>{{ count.counterNames.join(', ') || '—' }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="count.counterNames.join(', ') || '—'"
+						>
+							{{ count.counterNames.join(', ') || '—' }}
+						</span>
+					</td>
 					<td class="text-end">{{ count.totals.skus }}</td>
 					<td class="text-end">{{ count.totals.counted }}</td>
 					<td class="text-end">{{ count.status === 'counting' ? '—' : count.totals.differences }}</td>
 					<td>
+						@if (count.reversal) {
+						<div class="status-danger">
+							<span>{{ 'sa_status_reversed' | transloco }}</span>
+						</div>
+						} @else {
 						<div [class]="'status-' + pills.count[count.status]">
 							<span>{{ 'count_status_' + count.status | transloco }}</span>
 						</div>
+						}
 					</td>
 				</tr>
 				} @empty {

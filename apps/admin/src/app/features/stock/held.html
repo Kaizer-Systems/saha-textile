@@ -5,7 +5,7 @@
 	<div class="d-flex mb-3 flex-wrap gap-2">
 		<!-- Part 7 (locations brief §8, 8.2): the holds at one location, as All Stock's Location choice. -->
 		<select
-			class="form-select w-auto"
+			class="form-select mw-100 w-auto"
 			id="held_location"
 			[attr.aria-label]="'location' | transloco"
 			[ngModel]="locationId()"
@@ -50,13 +50,21 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th style="width: 280px">{{ 'item' | transloco }}</th>
-					<th class="text-end">{{ 'held' | transloco }}</th>
-					<th>{{ 'hold_why' | transloco }}</th>
-					<th>{{ 'since' | transloco }}</th>
-					<th>{{ 'by' | transloco }}</th>
-					<th>{{ 'note' | transloco }}</th>
-					<th style="width: 330px"></th>
+					<th
+						class="holds-name"
+						style="width: 280px"
+					>
+						{{ 'item' | transloco }}
+					</th>
+					<th class="holds-count text-end">{{ 'held' | transloco }}</th>
+					<th class="holds-pill">{{ 'hold_why' | transloco }}</th>
+					<th class="holds-date">{{ 'since' | transloco }}</th>
+					<th class="holds-person">{{ 'by' | transloco }}</th>
+					<th class="holds-text">{{ 'note' | transloco }}</th>
+					<th
+						class="holds-actions"
+						style="width: 330px"
+					></th>
 				</tr>
 			</thead>
 			<tbody>
@@ -64,10 +72,16 @@
 				<tr [class.table-warning]="hold.overdue">
 					<td>
 						<a [routerLink]="['/stock', 'items', hold.variantId]">
-							<h6 class="mb-0">{{ hold.title }}</h6>
+							<h6
+								class="name-lines mb-0"
+								[title]="hold.title"
+							>
+								{{ hold.title }}
+							</h6>
 						</a>
 						<small class="text-muted">
-							{{ hold.sku }}@if (hold.optionsLabel) { · {{ hold.optionsLabel }} }
+							<span class="d-inline text-nowrap">{{ hold.sku }}</span>
+							@if (hold.optionsLabel) { · {{ hold.optionsLabel }} }
 						</small>
 					</td>
 					<td class="text-end text-nowrap">{{ hold.quantity | stockQty: hold.soldBy }}</td>
@@ -77,7 +91,14 @@
 						</div>
 					</td>
 					<td>{{ hold.since | shortDate }}</td>
-					<td>{{ hold.byName ?? '—' }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="hold.byName ?? '—'"
+						>
+							{{ hold.byName ?? '—' }}
+						</span>
+					</td>
 					<td>
 						{{ hold.note }}@if (hold.overdue) {
 						<div class="small text-warning">

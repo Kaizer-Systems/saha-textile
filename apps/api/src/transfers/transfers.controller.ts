@@ -4,6 +4,8 @@ import {
 	LocationStockQuery,
 	TransferBackWrite,
 	TransferCancelWrite,
+	TransferClaimPaidWrite,
+	TransferClaimReasonWrite,
 	TransferDecisionWrite,
 	TransferEWayBillWrite,
 	TransferListQuery,
@@ -25,6 +27,7 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
+import { TransferClaimsService } from './transfer-claims.service';
 import { TransfersService } from './transfers.service';
 import { AtPlace, NotPlaceBound, PlaceNamed, WithinReach } from '../locations/place.decorator';
 
@@ -33,7 +36,10 @@ import { AtPlace, NotPlaceBound, PlaceNamed, WithinReach } from '../locations/pl
 @Audience('admin')
 @Controller('admin/transfers')
 export class TransfersController {
-	constructor(private readonly transfers: TransfersService) {}
+	constructor(
+		private readonly transfers: TransfersService,
+		private readonly claims: TransferClaimsService,
+	) {}
 
 	@NotPlaceBound(
 		'quantities at every location are open to anyone who may see stock (owner, 7 Dec 2026), so that a transfer can be asked for',
@@ -218,6 +224,55 @@ export class TransfersController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.transfers.sendBack(id, body, principal);
+	}
+
+	@AtPlace('transfer', 'act')
+	@Post(':id/claim/paid')
+	@RequirePermissions('accounts.post')
+	@Returns(StockTransfer, 201)
+	@ApiOperation({
+		operationId: 'transferClaimPaid',
+		summary: 'What the carrier paid for the pieces lost on the way, part or all of the claim still open',
+	})
+	claimPaid(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(TransferClaimPaidWrite)) body: TransferClaimPaidWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.claims.paid(id, body, principal);
+	}
+
+	@AtPlace('transfer', 'act')
+	@Post(':id/claim/write-off')
+	@RequirePermissions('accounts.post')
+	@Returns(StockTransfer, 201)
+	@ApiOperation({
+		operationId: 'transferClaimWriteOff',
+		summary: 'Write off to Transit loss what the carrier will not pay of the claim',
+	})
+	claimWriteOff(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(TransferClaimReasonWrite)) body: TransferClaimReasonWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.claims.writeOff(id, body, principal);
+	}
+
+	@AtPlace('transfer', 'act')
+	@Post(':id/claim/:entryId/undo')
+	@RequirePermissions('accounts.post')
+	@Returns(StockTransfer, 201)
+	@ApiOperation({
+		operationId: 'transferClaimUndo',
+		summary: 'Undo one step on the claim: a payment from the carrier, or the write-off',
+	})
+	claimUndo(
+		@Param('id') id: string,
+		@Param('entryId') entryId: string,
+		@Body(new ZodValidationPipe(TransferClaimReasonWrite)) body: TransferClaimReasonWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.claims.undo(id, entryId, body, principal);
 	}
 
 	@AtPlace('transfer', 'see')

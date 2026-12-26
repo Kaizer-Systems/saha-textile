@@ -6,6 +6,7 @@ import {
 	Get,
 	Header,
 	HttpCode,
+	Inject,
 	Param,
 	Post,
 	Put,
@@ -41,6 +42,7 @@ import {
 	PaymentRequestWrite,
 	ParcelStatusWrite,
 	ParcelWrite,
+	ShipOnOrAfterWrite,
 	StatusChangeWrite,
 } from '@saha-textile/contracts';
 
@@ -55,7 +57,10 @@ import { AdminCartService } from './admin-cart.service';
 import { AdminOrderCreateService, type CheckoutRights } from './admin-order-create.service';
 import { AdminOrdersService, statusStepPermission, type Actor } from './admin-orders.service';
 import { BusinessAddressesService } from './business-addresses.service';
+import { datePersonOf } from '../date-rules/date-person';
+import { mayPostWhenClosed } from '../ledger/may-post';
 import { BusinessReceiptsService } from './business-receipts.service';
+import { CreditReminderRound } from './credit-reminder-round';
 import { OpenOrdersService } from './open-orders.service';
 import { PaymentRequestsService } from './payment-requests.service';
 import { AtPlace, NotPlaceBound, PlaceNamed, WithinReach } from '../locations/place.decorator';
@@ -64,10 +69,12 @@ import { AtPlace, NotPlaceBound, PlaceNamed, WithinReach } from '../locations/pl
  * Who acts, and where they may act: the service checks each location's own part against it (the pieces a parcel
  * takes, a cancel of every location's part), which the route's place mark cannot know from the path alone.
  */
-const actorOf = (principal: AuthenticatedPrincipal | undefined): Actor => ({
+export const actorOf = (principal: AuthenticatedPrincipal | undefined): Actor => ({
 	id: principal?.userId ?? null,
 	name: null,
 	...(principal?.reach ? { act: principal.reach.act } : {}),
+	mayPostWhenClosed: mayPostWhenClosed(principal),
+	dates: datePersonOf(principal),
 });
 const rightsOf = (principal: AuthenticatedPrincipal | undefined): CheckoutRights => ({
 	belowCost: principal?.permissions.includes('stock.cost') ?? false,
@@ -89,6 +96,9 @@ export class AdminOrdersController {
 		private readonly checkout: AdminOrderCreateService,
 		private readonly paymentRequests: PaymentRequestsService,
 		private readonly openOrders: OpenOrdersService,
+		// Only its two hand-sent messages are used here, so a test hands in those methods.
+		@Inject(CreditReminderRound)
+		private readonly creditReminders: Pick<CreditReminderRound, 'sendNow' | 'sendInvoice'>,
 	) {}
 
 	@WithinReach('see')
@@ -265,8 +275,9 @@ export class AdminOrdersController {
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('order.index')
 	@ApiOperation({ operationId: 'getAdminOrder', summary: 'Everything the order page shows, in one read' })
-	detail(@Param('id') id: string) {
-		return this.orders.detail(id);
+	detail(@Param('id') id: string, @Principal() principal?: AuthenticatedPrincipal) {
+		// The reader goes with the read: what the page says of another order follows the reader's own locations.
+		return this.orders.detail(id, new Date(), principal);
 	}
 
 	@AtPlace('order', 'act')
@@ -335,6 +346,21 @@ export class AdminOrdersController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.orders.comment(id, body.comment, body.revision, actorOf(principal));
+	}
+
+	@AtPlace('order', 'act')
+	@Put(':id/ship-on-or-after')
+	@RequirePermissions('order.edit')
+	@ApiOperation({
+		operationId: 'setOrderShipOnOrAfter',
+		summary: 'Set or clear the day the customer asked to have the order shipped on or after',
+	})
+	shipOnOrAfter(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(ShipOnOrAfterWrite)) body: ShipOnOrAfterWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.orders.setShipOnOrAfter(id, body, actorOf(principal));
 	}
 
 	@AtPlace('order', 'act')
@@ -464,6 +490,38 @@ export class AdminOrdersController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.paymentRequests.cancel(id, requestId, actorOf(principal));
+	}
+
+	@AtPlace('order', 'act')
+	@Post(':id/invoices/:invoiceId/reminders')
+	@HttpCode(200)
+	@RequirePermissions('order.send')
+	@ApiOperation({
+		operationId: 'sendPaymentReminder',
+		summary: 'Send a payment reminder for a tax invoice on credit now (one a day for an invoice)',
+	})
+	sendReminder(
+		@Param('id') id: string,
+		@Param('invoiceId') invoiceId: string,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.creditReminders.sendNow(id, invoiceId, actorOf(principal));
+	}
+
+	@AtPlace('order', 'act')
+	@Post(':id/invoices/:invoiceId/send')
+	@HttpCode(200)
+	@RequirePermissions('order.send')
+	@ApiOperation({
+		operationId: 'sendTaxInvoice',
+		summary: 'Email a tax invoice to its buyer as a PDF (one message a day for an invoice)',
+	})
+	sendTaxInvoice(
+		@Param('id') id: string,
+		@Param('invoiceId') invoiceId: string,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.creditReminders.sendInvoice(id, invoiceId, actorOf(principal));
 	}
 
 	@AtPlace('order', 'see')

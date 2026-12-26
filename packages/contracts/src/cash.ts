@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
 import { Paise } from './ledger';
-import { IsoDate } from './purchasing';
+import { CashOverLimit, CashOverLimitPick, IsoDate } from './purchasing';
 
 /**
  * Cash (accounts brief O1–O14): cash boxes per location, the day's sheet a cashier opens by counting the float and
@@ -473,6 +473,14 @@ export const PettyGstBill = z.object({
 	cgstPaise: Paise,
 	sgstPaise: Paise,
 	igstPaise: Paise,
+	/**
+	 * Audit A-71: whether the bill shows our GSTIN, whether its tax was claimed or stayed in the expense, and why it was
+	 * claimed on a head whose credit is usually blocked. Absent on a bill paid before these were asked: its tax was
+	 * claimed.
+	 */
+	showsOurGstin: z.boolean().optional(),
+	credit: z.enum(['claim', 'blocked']).optional(),
+	creditReason: z.string().max(200).optional(),
 });
 export type PettyGstBill = z.infer<typeof PettyGstBill>;
 
@@ -494,6 +502,8 @@ export const PettyExpense = z.object({
 	voucherId: Id,
 	/** The refill that put it back, once one has. */
 	refillId: Id.nullable(),
+	/** A-70: cash above the day's limit for one person: the exception picked, or paid anyway. */
+	cashOverLimit: CashOverLimit.nullable().optional(),
 	createdAt: IsoDateTime,
 	createdBy: Id.nullable(),
 });
@@ -514,9 +524,23 @@ export const PettyExpenseWrite = z.object({
 			billDate: IsoDate,
 			/** Owner lock (12 Dec 2026): a technical bound only; the API checks the rate against RS-GST’s dated `gst_rate` list. */
 			ratePercent: z.number().min(0).max(100),
+			/** The bill names our GSTIN: without it the law allows no credit, whatever the head (s.16(2)(a), rule 46). */
+			showsOurGstin: z.boolean(),
+			/** `claim`: the tax goes to input tax. `blocked`: it stays in the expense. */
+			credit: z.enum(['claim', 'blocked']),
+			/** Needed to claim on a head whose credit is usually blocked. */
+			creditReason: z.string().trim().max(200).default(''),
 		})
 		.nullable()
 		.default(null),
+	/**
+	 * Why this is not the same payment again, when no supplier's GST bill is named and the same payee was already paid the
+	 * same amount from petty cash that day. Left out, such a payment is refused with the earlier one's number to show; the
+	 * reason goes into the edit log word for word.
+	 */
+	sameAgainReason: z.string().trim().min(3).max(500).optional(),
+	/** A-70: the answer for cash above the day's limit; left out, such a payment is refused with the figures to ask with. */
+	cashOverLimit: CashOverLimitPick.nullable().optional(),
 });
 export type PettyExpenseWrite = z.infer<typeof PettyExpenseWrite>;
 
@@ -530,6 +554,10 @@ export const PettyCheck = z.object({
 	billNeeded: z.boolean(),
 	/** Settings › Cash boxes "Bill photo needed for a petty expense over". */
 	billOverPaise: Paise,
+	/** The GST rates a bill of that date may carry (RS-GST), for the rate list. */
+	gstRates: z.array(z.number()),
+	/** The head's input tax is usually blocked on a bill of that date (RS-ITC-BLOCKED): what for, and the clause. */
+	creditBlocked: z.object({ name: z.string(), clause: z.string() }).nullable(),
 });
 export type PettyCheck = z.infer<typeof PettyCheck>;
 
@@ -603,12 +631,18 @@ export const ExpenseClaim = z.object({
 	payBoxId: Id.nullable(),
 	bankLedgerId: Id.nullable(),
 	payrollMonth: z.string().nullable(),
+	/** Salary: the employee whose pay it goes with, their login's when it was approved (kept as issued on purpose). */
+	employeeId: Id.nullable().optional(),
+	/** Salary: the payroll run that took it, on its approval. One run pays a claim back; none until then. */
+	payrollRunId: Id.nullable().optional(),
 	decidedAt: IsoDateTime.nullable(),
 	decidedBy: Id.nullable(),
 	rejectReason: z.string().max(300).nullable(),
 	approvalVoucherId: Id.nullable(),
 	paymentVoucherId: Id.nullable(),
 	paidAt: IsoDateTime.nullable(),
+	/** Audit A-70: the answer for a claim paid back in cash above the day's limit to one person; null within it. */
+	cashOverLimit: CashOverLimit.nullable().optional(),
 	createdAt: IsoDateTime,
 	createdBy: Id.nullable(),
 	version: z.number().int().nonnegative(),
@@ -633,6 +667,8 @@ export const ClaimDecisionWrite = z.discriminatedUnion('decision', [
 		payBack: ClaimPayBack,
 		payBoxId: Id.nullable().default(null),
 		bankLedgerId: Id.nullable().default(null),
+		/** Paid back in cash above the day's limit to one person: the answer (audit A-70). */
+		cashOverLimit: CashOverLimitPick.nullable().optional(),
 		version: z.number().int().nonnegative(),
 	}),
 	z.object({
@@ -674,6 +710,9 @@ export const PettyCheckQuery = z.object({
 	boxId: Id,
 	paidTo: z.string().trim().max(120).default(''),
 	amountPaise: z.coerce.number().int().min(0).max(1_000_000_000_000),
+	/** The expense head and the bill's date a GST bill is asked about (today when left out). */
+	headLedgerId: Id.optional(),
+	billDate: IsoDate.optional(),
 });
 export type PettyCheckQuery = z.infer<typeof PettyCheckQuery>;
 

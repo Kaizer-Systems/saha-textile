@@ -1,17 +1,19 @@
-import type {
-	BranchRow,
-	BranchRules,
-	CodeActivity,
-	CodeBranches,
-	CodeChecks,
-	CodeCommit,
-	CodeHistory,
-	CodeRefs,
-	CodeRelease,
-	CodeReleases,
-	CodeTags,
-	ReleaseNotes,
-	RepoInfo,
+import {
+	indiaDayEnd,
+	indiaDayStart,
+	type BranchRow,
+	type BranchRules,
+	type CodeActivity,
+	type CodeBranches,
+	type CodeChecks,
+	type CodeCommit,
+	type CodeHistory,
+	type CodeRefs,
+	type CodeRelease,
+	type CodeReleases,
+	type CodeTags,
+	type ReleaseNotes,
+	type RepoInfo,
 } from '@saha-textile/release-console-contracts';
 
 import { gh, graphql } from '../pulls/github-pulls.js';
@@ -526,7 +528,7 @@ const HISTORY = `query($o: String!, $n: String!, $r: String!, $p: String, $after
 	} }
 } }`;
 
-/** The commits that reach a branch (or one file on it), newest first, 100 a page, by author and date if asked. */
+/** The commits that reach a branch (or one file on it), newest first, 100 a page, by author and India's days if asked. */
 export async function historyOf(
 	repository: string,
 	key: string,
@@ -538,8 +540,8 @@ export async function historyOf(
 		r: `${q.ref}^{commit}`,
 		p: q.path || null,
 		after: q.after || null,
-		since: q.since ? `${q.since}T00:00:00Z` : null,
-		until: q.until ? `${q.until}T23:59:59Z` : null,
+		since: q.since ? indiaDayStart(q.since) : null,
+		until: q.until ? indiaDayEnd(q.until) : null,
 		author,
 	});
 	const history = rec(rec(rec(data['repository'])['object'])['history']);

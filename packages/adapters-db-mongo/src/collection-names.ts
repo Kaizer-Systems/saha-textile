@@ -109,6 +109,12 @@ export const COLLECTION_NAMES = {
 	 * account's recovery channel can only move once somebody has proven the new one.
 	 */
 	PendingContactChange: 'pendingContactChanges',
+	/**
+	 * Sign-in codes and reset links asked for and not sent yet — intentionally NOT a Schema Nebula node,
+	 * for the same reasons as `pendingSignups`. A row lives seconds, minutes at most, and exists so
+	 * that a server that stops after answering loses no message.
+	 */
+	PendingAccountMessage: 'pendingAccountMessages',
 	// --- Governance, privacy, notifications ----------------------------------
 	AuditLog: 'auditLogs',
 	ConsentEvent: 'consentEvents',
@@ -121,8 +127,16 @@ export const COLLECTION_NAMES = {
 	NotificationChannelSettings: 'notificationChannelSettings',
 	NotificationTemplate: 'notificationTemplates',
 	MessageOutbox: 'messageOutbox',
-	/** Offer SMS held until the promotional hours open, one per send key (owner, 23 Dec 2026). */
+	/** Offer SMS batched for each person's own sending window, one per send key (owner, 23 and 24 Dec 2026). */
 	HeldOfferSms: 'heldOfferSms',
+	/** Every country with its IANA time zones, loaded from the tz data (owner, 24 Dec 2026). */
+	CountryTimeZones: 'countryTimeZones',
+	/** The offer SMS sending hours by country, dated rule data (owner, 24 Dec 2026). */
+	PromotionalSmsHours: 'promotionalSmsHours',
+	/** Each country's public holidays, dated, for the sending hours that allow nothing on them (24 Dec 2026). */
+	CountryHoliday: 'countryHolidays',
+	/** The promotional SMS a number got in the last 24 hours, where a country limits them (owner, 24 Dec 2026). */
+	PromotionalSmsCount: 'promotionalSmsCounts',
 	// --- Media and inventory -------------------------------------------------
 	MediaAsset: 'mediaAssets',
 	/** Editable size ladder (owner log § Media, `mediaRoles` locked 2026-08-23). */
@@ -133,6 +147,10 @@ export const COLLECTION_NAMES = {
 	InventoryCostLayer: 'inventoryCostLayers',
 	Supplier: 'suppliers',
 	SupplierItemCode: 'supplierItemCodes',
+	/** The register of supplier papers already in the books: one row per key a document holds. */
+	SupplierBillKey: 'supplierBillKeys',
+	/** One supplier credit note settling purchase returns: its total and how much of it is used. */
+	SupplierReturnNote: 'supplierReturnNotes',
 	PurchaseOrder: 'purchaseOrders',
 	PurchaseInvoice: 'purchaseInvoices',
 	SupplierPayment: 'supplierPayments',
@@ -199,6 +217,8 @@ export const COLLECTION_NAMES = {
 	TemplateInstall: 'templateInstalls',
 	SelfInvoice: 'selfInvoices',
 	PaymentVoucher: 'paymentVouchers',
+	/** What customers and suppliers owed, or had paid ahead, when the books started, bill by bill (25 Dec 2026). */
+	PartyOpening: 'partyOpenings',
 	/** Corrections filed with, or demanded by, the government (E7, 19 Dec 2026). */
 	GovCorrection: 'govCorrections',
 	LedgerSetting: 'ledgerSettings',
@@ -208,6 +228,8 @@ export const COLLECTION_NAMES = {
 	CashSheet: 'cashSheets',
 	/** Brief 26 B5: deposits and cash moves waiting for a second person. */
 	CashMoveRequest: 'cashMoveRequests',
+	/** Turns taken by the cash rules, so two payments at once are judged one after the other (machinery). */
+	CashTurn: 'cashTurns',
 	/** Brief 26 B2, B3: TDS deducted on payments, and the challans that paid it. */
 	TdsDeduction: 'tdsDeductions',
 	TdsChallan: 'tdsChallans',
@@ -318,6 +340,8 @@ export const COLLECTION_NAMES = {
 	StorageReservation: 'storageReservations',
 	/** Settings › Languages: every language ever added, English included (step 0d, 2026-11-15). */
 	Language: 'languages',
+	/** Settings › Countries we don't offer: left out of every country and phone-code list (owner, 24 Dec 2026). */
+	CountryNotOffered: 'countriesNotOffered',
 	/** Settings › Communications: message × channel switches an operator changed. */
 	CommunicationSwitch: 'communicationSwitches',
 	/** Gmail mailboxes connected in the admin, who may open them, and Contact Us messages. */
@@ -362,6 +386,8 @@ export const COLLECTION_NAMES = {
 	// --- Search and analytics ------------------------------------------------
 	/** The admin's search words — catalog plan §7.16. */
 	SearchTerm: 'searchDictionary',
+	/** Staff's tags on products, never shown to a shopper (owner, 25 Dec 2026). */
+	ProductTag: 'productTags',
 	/** Search totals per normalised words and language — catalog plan §7.18. */
 	SearchQueryAggregate: 'searchQueryAggregates',
 	/** Daily figures per grain and key — catalog plan §7.38. */
@@ -371,6 +397,8 @@ export const COLLECTION_NAMES = {
 	InsightNote: 'insightNotes',
 	InsightChart: 'insightCharts',
 	InsightBoard: 'insightBoards',
+	/** Orders whose money or goods changed since Business Insights last summarised them; emptied by its refresh. */
+	InsightOrderChange: 'insightOrderChanges',
 	/** The order globe's postal-places reference: postal codes and cities with their State and position (owner, 2026-12-02). */
 	PostalPlace: 'postalPlaces',
 	// --- Customer lists ------------------------------------------------------
@@ -395,13 +423,18 @@ const RUNTIME_ONLY_COLLECTIONS = [
 	'authRateLimits',
 	'pendingSignups',
 	'pendingContactChanges',
+	'pendingAccountMessages',
 	'releaseMigrations',
 	'searchOutbox',
 	'searchChecks',
+	'insightOrderChanges',
+	'cashTurns',
 	'releaseMarkers',
 	'storageReservations',
 	'mailboxOutbox',
 	'giftCardWrongCodes',
+	'supplierBillKeys',
+	'supplierReturnNotes',
 ] as const;
 
 /**

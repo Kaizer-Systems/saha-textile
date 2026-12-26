@@ -21,6 +21,7 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Subject, catchError, debounceTime, firstValueFrom, forkJoin, map, of, switchMap } from 'rxjs';
 
 import { ActiveLanguages } from '@core/i18n/active-languages';
+import { ShortDateTimePipe } from '@core/purchasing/purchasing-format';
 import { duplicateStep, newAdjust, newStep } from '@core/shipping/blocks';
 import { plainWords, type ChargeAmount, type ChargeAmounts } from '@core/shipping/plain-words';
 import {
@@ -76,6 +77,7 @@ const HISTORY = 50;
 		CdkDragHandle,
 		SrbNode,
 		SrbTry,
+		ShortDateTimePipe,
 	],
 })
 export class RuleBuilder {

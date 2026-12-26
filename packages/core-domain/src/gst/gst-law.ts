@@ -5,6 +5,7 @@ import { termsOn } from '../company/company-rules';
 import { daysAfter, yearEndLimitDay } from '../templates/law-values';
 import { entriesInForce, entryInForce } from '../templates/rule-lookup';
 import { financialYear } from './gst-calendar';
+import { monthEnd, monthPlus } from '../days/days';
 
 /**
  * GST's law values as dated rule data (owner lock 12 Dec 2026: no law value in code). They are the RS-GST rule set's
@@ -26,21 +27,17 @@ export const GST_YEAR_SET = 'RS-YEARS';
  * `documentsIssued`).
  */
 export const DOCUMENTS_ISSUED_SET = 'RS-GSTR1-DOCS';
+/**
+ * The rule set of what the GST returns read of the form and the portal: table 4(B)'s row for each reason credit is taken
+ * back, what the portal allows for a supplier's note, and which day puts reverse-charge tax in a return.
+ */
+export const GST_RETURNS_SET = 'RS-GST-RETURNS';
 /** The rule set of GST rates by HSN (or SAC) and price band (`gst_rate_by_hsn`, read with `hsnRateOn`). */
 export const HSN_RATE_SET = 'RS-HSN-RATES';
 
 /** How a GSTIN files GSTR-3B: each month, or each quarter under QRMP. */
 export type ReturnScheme = 'monthly' | 'qrmp';
-
-const addMonths = (month: string, n: number): string => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
-};
 const isQuarterEnd = (month: string) => Number(month.slice(5, 7)) % 3 === 0;
-const monthEnd = (month: string) => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-};
 /** A limit, or the annual return's filing day when that came first. */
 const earlier = (limit: string, annualFiledOn: string | null): string =>
 	annualFiledOn && annualFiledOn < limit ? annualFiledOn : limit;
@@ -112,7 +109,7 @@ export function billClaimEndsOn(
 export function claimPeriodOf(month: string, scheme: ReturnScheme): string {
 	if (scheme === 'monthly') return month;
 	let period = month;
-	while (!isQuarterEnd(period)) period = addMonths(period, 1);
+	while (!isQuarterEnd(period)) period = monthPlus(period, 1);
 	return period;
 }
 
@@ -122,8 +119,8 @@ export function claimPeriodOf(month: string, scheme: ReturnScheme): string {
  * (October for 30 November), under QRMP the last quarter that ended before it (July–September).
  */
 export function lastClaimPeriod(endsOn: string, scheme: ReturnScheme): string {
-	let period = addMonths(endsOn.slice(0, 7), -1);
-	if (scheme === 'qrmp') while (!isQuarterEnd(period)) period = addMonths(period, -1);
+	let period = monthPlus(endsOn.slice(0, 7), -1);
+	if (scheme === 'qrmp') while (!isQuarterEnd(period)) period = monthPlus(period, -1);
 	return period;
 }
 
@@ -140,7 +137,7 @@ export function oldestOpenYearStart(day: string, entries: readonly TaxRuleEntry[
 	let year = financialYear(day.slice(0, 7), entries);
 	if (!year) return day;
 	for (;;) {
-		const before = financialYear(addMonths(year.firstMonth, -1), entries);
+		const before = financialYear(monthPlus(year.firstMonth, -1), entries);
 		const deadline = before ? itcClaimDeadline(monthEnd(before.lastMonth), entries) : null;
 		if (!before || !deadline || deadline < day) break;
 		year = before;

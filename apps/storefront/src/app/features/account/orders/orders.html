@@ -29,7 +29,7 @@
 					@for (order of orders(); track order.orderNumber) {
 					<tr>
 						<td class="mo-number"><span class="fw-bolder">#{{ order.orderNumber }}</span></td>
-						<td class="mo-date">{{ order.placedAt | date: 'd MMM yyyy' }}</td>
+						<td class="mo-date">{{ order.placedAt | date: 'd MMM yyyy' : '+0530' }}</td>
 						<td class="mo-items">
 							<div class="d-flex align-items-center gap-3">
 								<app-thumb-stack
@@ -55,6 +55,11 @@
 							<!-- OD11: a split order says how many of its items have shipped. -->
 							<small class="d-block text-content mt-1">
 								{{ 'my_order_list_split' | transloco: split }}
+							</small>
+							} @if (order.replacedByOrder; as newer) {
+							<!-- Unpaid, and the shopper's newer order took its place: said here, so it never reads as a payment that failed. -->
+							<small class="d-block text-content mt-1">
+								{{ 'my_order_list_replaced' | transloco: { order: newer } }}
 							</small>
 							}
 							<app-order-progress

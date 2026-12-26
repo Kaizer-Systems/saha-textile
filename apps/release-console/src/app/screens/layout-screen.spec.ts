@@ -298,11 +298,11 @@ afterEach(() => vi.restoreAllMocks());
 describe('Run › Layout', () => {
 	it('words the times of a move’s steps', () => {
 		expect(stepTime('done', null, 0)).toBe('');
-		const at = new Date(2026, 11, 7, 2, 16).toISOString();
+		const at = new Date('2026-12-07T02:16:00+05:30').toISOString();
 		expect(stepTime('done', at, 0)).toBe('02:16');
 		expect(stepTime('now', at, Date.parse(at) + 38_000)).toBe('0:38');
 		expect(stepTime('now', at, Date.parse(at) - 5000)).toBe('0:00');
-		expect(shortWhen(new Date(2026, 11, 2, 9, 5).toISOString())).toBe('2 Dec 09:05');
+		expect(shortWhen(new Date('2026-12-02T09:05:00+05:30').toISOString())).toBe('2 Dec 09:05');
 	});
 
 	it('says why an environment has no layout, and waits while it reads', async () => {

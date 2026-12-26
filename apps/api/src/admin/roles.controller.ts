@@ -8,6 +8,7 @@ import {
 	Param,
 	Patch,
 	Post,
+	Query,
 	Req,
 	UnauthorizedException,
 } from '@nestjs/common';
@@ -16,6 +17,8 @@ import {
 	RoleCreateRequest,
 	type RoleListResponse,
 	type RoleResponse,
+	RoleSeeKeptQuery,
+	type RoleSeeKeptResponse,
 	RoleUpdateRequest,
 } from '@saha-textile/contracts';
 import type { FastifyRequest } from 'fastify';
@@ -63,6 +66,19 @@ export class RolesController {
 	@ApiOperation({ operationId: 'getRole', summary: 'Get one role definition' })
 	get(@Param('id') id: string): Promise<RoleResponse> {
 		return this.roles.get(id);
+	}
+
+	@Get(':id/see-kept')
+	@RequirePermissions('role.update', 'admin_user.index')
+	@ApiOperation({
+		operationId: 'countRoleSeeKept',
+		summary: 'How many people keep a See an edit takes out of the role, because an extra of theirs needs it',
+	})
+	seeKept(
+		@Param('id') id: string,
+		@Query(new ZodValidationPipe(RoleSeeKeptQuery)) query: RoleSeeKeptQuery,
+	): Promise<RoleSeeKeptResponse> {
+		return this.roles.seeKept(id, query.without);
 	}
 
 	@Post()

@@ -9,6 +9,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { BehaviorSubject, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { refusedStep, said } from '@core/accounts/refused-screen.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { DocumentFormatService } from '@data-access/services/document-format.service';
@@ -98,11 +99,11 @@ describe('Settings › Document formats (bundle builder brief F01–F03)', () =>
 		setUp({
 			switchOn: () => of({ active: format('compact', { active: true }), switchedOff: format('standard') }),
 			switchOff: () =>
-				throwError(
-					() => new HttpErrorResponse({ status: 409, error: { code: 'document_format_only_format' } }),
-				),
+				throwError(() => new HttpErrorResponse({ status: 409, ...refusedStep('document_format_only_format') })),
 		});
 		TestBed.overrideComponent(DocumentFormatsSettings, { set: { imports: [], template: '' } });
+		vi.spyOn(TestBed.inject(TranslocoService), 'translate').mockImplementation(((key: string) =>
+			said('en', key)) as never);
 		const page = TestBed.createComponent(DocumentFormatsSettings).componentInstance;
 		const input = { checked: true } as HTMLInputElement;
 		await page.toggle(format('compact'), { target: input } as unknown as Event);

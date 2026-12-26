@@ -2,6 +2,10 @@ import { Order, OrderSettings, type OrderPayment, type PaymentRequest } from '@s
 import { describe, expect, it } from 'vitest';
 
 import { PaymentRequestsService } from '../src/admin-orders/payment-requests.service';
+import { cancelClaims } from './payment-request-claims';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /**
  * £ and $ payment links (owner, 1 Dec 2026; brief U3H8muxAvqH963xkBx7hZe, Q1–Q3 A): one price for the store's
@@ -12,7 +16,17 @@ import { PaymentRequestsService } from '../src/admin-orders/payment-requests.ser
 const order = Order.parse({
 	id: 'ord_1',
 	orderNumber: 'ST-2611-482190',
-	currency: 'INR',
+	currency: 'USD',
+	// The rate the order was placed at and keeps: every link asks for the order's amounts at it.
+	currencyRecord: {
+		code: 'USD',
+		rateFromINR: 1 / 90,
+		inrPerUnit: 90,
+		source: 'fetch',
+		rateSetAt: null,
+		markupPercent: 6,
+		pricedAt: '2026-11-20T06:00:00.000Z',
+	},
 	lines: [
 		{
 			lineId: 'l1',
@@ -72,6 +86,8 @@ function harness(options: { status?: Status | Error; cancelFails?: boolean; hour
 	const told: string[] = [];
 	const paypal = {
 		gateway: 'paypal',
+		stopsRequests: true,
+		requestReach: () => ({ email: true, sms: false, needs: 'email' }),
 		createPaymentRequest: async (input: Record<string, unknown>) => {
 			created.push(input);
 			return {
@@ -111,22 +127,10 @@ function harness(options: { status?: Status | Error; cancelFails?: boolean; hour
 			issue: async () => 'RC/26-27/000010',
 		} as never,
 		{
-			listEnabled: async () => [
-				{ code: 'USD', symbol: 'US$' },
-				{ code: 'INR', symbol: '₹' },
-			],
-			convert: async (amountINR: number, code: string) => ({
-				currency: code,
-				amount: Math.round(((amountINR * 1.06) / 90) * 100) / 100,
-				rateFromINR: 1 / 90,
-				markupPercent: 6,
-				amountINR,
-			}),
-		} as never,
-		{
 			listByOrder: async () => requests,
 			findById: async (id: string) => requests.find((row) => row.id === id) ?? null,
 			findByTokenHash: async (hash: string) => requests.find((row) => row.tokenHash === hash) ?? null,
+			...cancelClaims(() => requests),
 			save: async (request: PaymentRequest) => {
 				const index = requests.findIndex((row) => row.id === request.id);
 				if (index >= 0) requests[index] = request;
@@ -143,7 +147,11 @@ function harness(options: { status?: Status | Error; cancelFails?: boolean; hour
 		{ get: async () => ({}) } as never,
 		new Map(options.noPort ? [] : [['paypal', paypal]]) as never,
 		{ withTransaction: async (work: (context: unknown) => Promise<unknown>) => work({}) } as never,
-		{ media: { shopOrigin: 'https://localhost:4200' } } as never,
+		{
+			media: { shopOrigin: 'https://localhost:4200' },
+			cookies: { csrfSecret: 'unit-test-token-key' },
+			jwt: { refreshSecret: 'unit-test-refresh-key' },
+		} as never,
 		{} as never,
 	);
 	return { svc, requests, payments, created, cancelled, told };
@@ -153,14 +161,19 @@ const actor = { id: 'adm_1', name: null };
 const SENT = new Date('2026-12-01T11:41:00.000Z');
 
 describe('pound and dollar links: one price for 24 hours', () => {
+	it('is in the order’s own currency at the rate the order keeps, however long after it was placed (25 Dec 2026)', async () => {
+		const made = harness();
+		const weeksLater = new Date('2027-02-01T06:00:00.000Z');
+		const whole = await made.svc.create('ord_1', { amountINR: 30_000, revision: 0 }, actor, weeksLater);
+		// ₹30,000 at the order's US$1 = ₹90 with 6%.
+		expect(whole).toMatchObject({ currency: 'USD', amount: 353.33, rateFromINR: 1 / 90, markupPercent: 6 });
+		expect(made.created[0]).toMatchObject({ currency: 'USD', amountMinor: 35_333 });
+		expect(await made.svc.preview('ord_1', {})).toMatchObject({ currency: 'USD', amount: 353.33 });
+	});
+
 	it('lasts the store’s hours, whatever days were asked, with PayPal due that day and our note naming the end', async () => {
 		const made = harness();
-		const link = await made.svc.create(
-			'ord_1',
-			{ amountINR: 1_500, currency: 'USD', validDays: 14, revision: 0 },
-			actor,
-			SENT,
-		);
+		const link = await made.svc.create('ord_1', { amountINR: 1_500, validDays: 14, revision: 0 }, actor, SENT);
 		expect(link).toMatchObject({ gateway: 'paypal', expiresAt: '2026-12-02T11:41:00.000Z', amount: 17.67 });
 		// The shop's pay page is told the link's life, so it says "for 24 hours".
 		const token = (link.ourUrl as string).split('/pay/')[1] as string;
@@ -172,39 +185,60 @@ describe('pound and dollar links: one price for 24 hours', () => {
 		});
 		// 72 hours is three days to a gateway that counts days.
 		const long = harness({ hours: 72 });
-		await long.svc.create('ord_1', { amountINR: 1_500, currency: 'USD', revision: 0 }, actor, SENT);
+		await long.svc.create('ord_1', { amountINR: 1_500, revision: 0 }, actor, SENT);
 		expect(long.created[0]).toMatchObject({ validDays: 3, validUntil: '2026-12-04T11:41:00.000Z' });
 	});
 
 	it('prices the rest after a wallet part-pay at the link’s own rate, with its own 24 hours (Q2 A)', async () => {
 		const made = harness();
-		const link = { currency: 'USD', rateFromINR: 1 / 80, markupPercent: 6 };
-		const rest = await made.svc.create(
+		const link = { id: 'req_1', currency: 'USD', rateFromINR: 1 / 80, markupPercent: 6 };
+		const { request: rest } = await made.svc.ask(
 			'ord_1',
-			{ amountINR: 500, currency: 'USD', revision: 0 },
+			{ amountINR: 500 },
 			actor,
 			new Date('2026-12-02T11:00:00.000Z'),
 			link,
 		);
-		// ₹500 at the link's US$1 = ₹80 with 6%: US$6.63, not today's ₹90 rate.
+		// ₹500 at the link's US$1 = ₹80 with 6%: US$6.63, whatever the order's own rate is.
 		expect(rest).toMatchObject({ amount: 6.63, rateFromINR: 1 / 80, expiresAt: '2026-12-03T11:00:00.000Z' });
-		// A link in another currency, or a rupee request, is priced today.
-		const other = await made.svc.create('ord_1', { amountINR: 500, currency: 'USD', revision: 0 }, actor, SENT, {
-			...link,
-			currency: 'GBP',
+		// So does a link made in another currency, before links followed the order's own.
+		const older = await harness().svc.ask('ord_1', { amountINR: 500 }, actor, SENT, { ...link, currency: 'GBP' });
+		expect(older.request).toMatchObject({ currency: 'GBP', amount: 6.63, rateFromINR: 1 / 80 });
+		// Asked for, and on record as being made: the caller makes it the order's own, in its own transaction.
+		expect(made.requests).toMatchObject([
+			{ id: rest.id, status: 'making', gatewayRequestId: 'INV2-1', restOf: 'req_1' },
+		]);
+	});
+
+	it('ends a rest left being made instead of asking the shopper for it, and records one that was paid', async () => {
+		const left = async (options: Parameters<typeof harness>[0]) => {
+			const made = harness(options);
+			const link = await made.svc.create('ord_1', { amountINR: 1_500, revision: 0 }, actor, SENT);
+			const at = new Date('2026-12-01T12:00:00.000Z');
+			await made.svc.ask('ord_1', { amountINR: 500 }, actor, at, link);
+			const rest = made.requests[1] as PaymentRequest;
+			await made.svc.askAgain({ ...rest }, new Date('2026-12-01T12:03:00.000Z'));
+			return { ...made, statuses: made.requests.map((request) => request.status) };
+		};
+		const open = await left({});
+		expect([open.statuses, open.cancelled]).toEqual([['active', 'cancelled'], ['INV2-2']]);
+		expect(open.requests[1]?.askAgainAt).toBeNull();
+		// The gateway doesn't stop it now: it is over here all the same, and asked about again.
+		const busy = await left({ cancelFails: true });
+		expect([busy.statuses, busy.cancelled]).toEqual([['active', 'cancelled'], []]);
+		expect(busy.requests[1]?.askAgainAt).not.toBeNull();
+		// The buyer paid it from the gateway's own email: the money is theirs on the order.
+		const paid = await left({
+			status: { state: 'paid', payments: [{ gatewayReference: 'PAY-6', amountMinor: 589 }] },
 		});
-		expect(other.rateFromINR).toBe(1 / 90);
+		expect(paid.statuses).toEqual(['active', 'paid']);
+		expect(paid.payments).toMatchObject([{ reference: 'PAY-6', amountINR: 500 }]);
 	});
 
 	it('at its end, records a paid link, cancels an open one, and waits on anything it can’t be sure of', async () => {
 		const link = async (options: Parameters<typeof harness>[0]) => {
 			const made = harness(options);
-			const request = await made.svc.create(
-				'ord_1',
-				{ amountINR: 1_500, currency: 'USD', revision: 0 },
-				actor,
-				SENT,
-			);
+			const request = await made.svc.create('ord_1', { amountINR: 1_500, revision: 0 }, actor, SENT);
 			const END = new Date('2026-12-02T11:42:00.000Z');
 			return { made, request, end: await made.svc.closeAtEnd(request, END) };
 		};
@@ -240,12 +274,13 @@ describe('pound and dollar links: one price for 24 hours', () => {
 		const made = harness({
 			status: { state: 'partlyPaid', payments: [{ gatewayReference: 'PAY-7', amountMinor: 11_778 }] },
 		});
-		const request = await made.svc.create(
-			'ord_1',
-			{ amountINR: 20_000.01, currency: 'USD', revision: 0 },
-			actor,
-			SENT,
-		);
+		// Only what a wallet part-pay leaves is in paise: staff ask for whole rupees.
+		const { request } = await made.svc.ask('ord_1', { amountINR: 20_000.01 }, actor, SENT, {
+			id: 'req_1',
+			currency: 'USD',
+			rateFromINR: 1 / 90,
+			markupPercent: 6,
+		});
 		expect(request.amount).toBe(235.56);
 		await made.svc.closeAtEnd(request, new Date('2026-12-02T11:42:00.000Z'));
 		// Half the US$235.56 link is half its ₹20,000.01: ₹10,000.005, so ₹10,000.01 (the old rounding gave ₹10,000.00).
@@ -264,7 +299,7 @@ describe('pound and dollar links: one price for 24 hours', () => {
 
 	it('says the hours in the preview', async () => {
 		const made = harness({ hours: 36 });
-		expect(await made.svc.preview('ord_1', { currency: 'USD' } as never)).toMatchObject({
+		expect(await made.svc.preview('ord_1', {})).toMatchObject({
 			foreignLinkHours: 36,
 			validDays: 7,
 		});

@@ -1,5 +1,7 @@
 import { expect, type APIRequestContext } from '@playwright/test';
 
+import { todayInIndia } from '../packages/core-domain/src/days/days';
+
 import { withDatabase } from './database';
 import { API_URL } from './support';
 
@@ -52,7 +54,7 @@ export class AdminApi {
 }
 
 /** Today in India, as the API dates a payment and the bank a method pays into. */
-export const indianToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+export const indianToday = () => todayInIndia();
 
 /** A valid GSTIN for this run (state, PAN with this run's digits, entity, Z, then the check character). */
 const ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -185,8 +187,8 @@ export async function ensureShopTakesUpi(api: AdminApi): Promise<void> {
  * A shop that moves an order along as the Order to Invoice flow does: each piece is checked on its stock-out note, the
  * note's tax invoice makes the order Packed, and the parcel leaves after. For that the shop has what `ensureShopTakesUpi`
  * gives, a GST registration (the shop's own GSTIN) that the warehouse online orders go from is linked to, and Tax
- * invoices on in Settings › Features. With that switch on, Packed comes only from a note's tax invoice, so the specs
- * that need it run in their own project after the admin specs that pack through the API with it off.
+ * invoices on in Settings › Features. Packed comes only from a note's tax invoice: with that switch off an order
+ * cannot be invoiced or packed at all.
  */
 export async function ensureShopMakesTaxInvoices(api: AdminApi): Promise<void> {
 	await ensureShopTakesUpi(api);
@@ -235,16 +237,39 @@ export async function ensureShopMakesTaxInvoices(api: AdminApi): Promise<void> {
 	await api.ok('PUT', '/admin/company/features', { on, expectedUpdatedAt: features.updatedAt });
 }
 
+/** The bank account the shop's money comes to and is paid from, where nobody has set one: the first of its accounts. */
+export async function ensureMoneyLands(api: AdminApi): Promise<void> {
+	const { updatedAt: _at, updatedBy: _by, ...landing } = await api.ok<Json>('GET', '/admin/accounts/money-landing');
+	if (landing['receivedByBank'] && landing['paidByBank']) return;
+	const { items } = await api.ok<{ items: Json[] }>('GET', '/admin/accounts/banks');
+	const bank = items[0]?.['ledgerId'] ?? items[0]?.id;
+	expect(bank, 'a bank account of the shop').toBeTruthy();
+	await api.ok('PUT', '/admin/accounts/money-landing', {
+		...landing,
+		receivedByBank: landing['receivedByBank'] ?? bank,
+		paidByBank: landing['paidByBank'] ?? bank,
+	});
+}
+
 /**
- * Test data in this database only, for the products of one order: an HSN code where a product has none (the demo
- * catalogue is seeded without; a tax invoice is refused for a piece with no HSN code), and for each variant a cost as
- * if bought, since demo stock is seeded with no cost and a piece with no recorded cost is never sold at ₹0.
+ * Test data in this database only: an HSN code where a product has none (the demo catalogue is seeded without; a tax
+ * invoice is refused for a piece with no HSN code).
+ */
+export async function giveHsn(productIds: readonly string[]): Promise<void> {
+	await withDatabase((db) =>
+		db
+			.collection('products')
+			.updateMany({ _id: { $in: productIds as never[] }, hsnCode: null }, { $set: { hsnCode: '5007' } }),
+	);
+}
+
+/**
+ * Test data in this database only, for the products of one order: an HSN code (`giveHsn`), and for each variant a
+ * cost as if bought, since demo stock is seeded with no cost and a piece with no recorded cost is never sold at ₹0.
  */
 export async function giveHsnAndCost(productIds: readonly string[], tag: string): Promise<void> {
+	await giveHsn(productIds);
 	await withDatabase(async (db) => {
-		await db
-			.collection('products')
-			.updateMany({ _id: { $in: productIds as never[] }, hsnCode: null }, { $set: { hsnCode: '5007' } });
 		const variants = await db
 			.collection('productVariants')
 			.find({ productId: { $in: productIds } })
@@ -381,3 +406,58 @@ export async function ensureSahaTextileShipping(api: AdminApi, run: string): Pro
 	if (answer.status >= 300)
 		expect(sahaTextileShippingSet(await api.ok<ShippingOverview>('GET', '/admin/shipping/overview'))).toBe(true);
 }
+
+/** A live price zone taking 10% off everything, for a business to buy in (every business customer has a zone). */
+export async function tenPercentZone(api: AdminApi, code: string, name: string): Promise<{ id: string }> {
+	const zone = await api.ok<{ id: string; revision: number }>('POST', '/admin/zones', {
+		code,
+		name,
+		description: '',
+		rules: [
+			{
+				id: 'r1',
+				name: '10% off everything',
+				enabled: true,
+				scope: { tier: 'allProducts' },
+				when: null,
+				price: { kind: 'percentOffBase', base: 'regularSelling', percent: 10 },
+				rounding: 'none',
+				floorINR: null,
+				ceilingINR: null,
+				minQuantityPerLine: null,
+				validFrom: null,
+				validUntil: null,
+			},
+		],
+	});
+	await api.ok('POST', `/admin/zones/${zone.id}/status`, { status: 'live', revision: zone.revision });
+	return zone;
+}
+
+/** One product's only variant, as a case that counts its pieces needs it; `kept` is what other orders already keep. */
+export type Piece = { productId: string; slug: string; title: string; variantId: string; kept: number };
+
+/**
+ * Test data in this database only: `free` pieces left to sell, where the shop's stock already stands (nowhere, before
+ * the shop's first warehouse).
+ */
+export const piecesLeft = (productId: string, free: number): Promise<Piece> =>
+	withDatabase(async (db) => {
+		const product = await db.collection('products').findOne({ _id: productId as never });
+		const variant = await db.collection('productVariants').findOne({ productId });
+		const variantId = String(variant?._id);
+		const { held = 0, reserved = 0 } = variant?.['stock'] as { held?: number; reserved?: number };
+		const quantity = held + reserved + free;
+		await db
+			.collection('productVariants')
+			.updateOne({ _id: variantId as never }, { $set: { 'stock.quantity': quantity } });
+		const places = await db.collection('locationStock').updateMany({ variantId }, { $set: { onHand: quantity } });
+		expect(places.matchedCount, 'places the piece stands in').toBeLessThanOrEqual(1);
+		return {
+			productId,
+			slug: String(product?.['slug']),
+			title: (product?.['title'] as { en: string }).en,
+			variantId,
+			kept: reserved,
+		};
+	});

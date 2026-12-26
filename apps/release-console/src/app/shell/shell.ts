@@ -20,6 +20,8 @@ import { injectAgents } from '../data/agent-stream';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
+import { injectMe } from '../data/me';
+import { ConsoleSession } from '../data/session';
 import { drawsOwnTop, usesEnvironment } from '../kit/env';
 import { KitIconDirective, iconifySrc } from '../kit/ic';
 import { Viewport } from '../kit/viewport';
@@ -36,10 +38,11 @@ import { ConfirmHost } from '../shared/confirm-dialog';
 import { CONSOLE_PAGE_ICONS, PROJECT_PAGE_ICONS, SETTINGS_TAB_ICONS, screenIcon } from '../shared/icons';
 import { LoadOverlay } from '../shared/loaders/load-overlay';
 import { LOADER_OF_PAGE, LOADER_OF_SCREEN } from '../shared/loaders/loader-art';
+import { Picture } from '../shared/picture';
 import { VersionBanner } from '../shared/version-banner';
 
 import type { ConsoleMenu, MenuGroup, MenuSub } from '../menu/menu.types';
-import type { Project, Repository } from '@saha-textile/release-console-contracts';
+import type { AccountPerson, Project, Repository } from '@saha-textile/release-console-contracts';
 
 /** The console-level menus. */
 export const CONSOLE_PAGES: [string, string][] = [
@@ -49,6 +52,7 @@ export const CONSOLE_PAGES: [string, string][] = [
 	['audit', 'Audit (every project)'],
 	['devices', 'Devices and alerts'],
 	['settings', 'Console settings'],
+	['profile', 'Profile'],
 ];
 /** The six project-level menus. */
 export const PROJECT_PAGES: [string, string][] = [
@@ -145,6 +149,8 @@ export interface PaletteRow {
 	label: string;
 	path: string;
 	icon: string;
+	/** The person's own picture instead of the icon (Profile). */
+	person?: AccountPerson | null;
 	kbd: string;
 	link: string[];
 	query: Record<string, string>;
@@ -168,6 +174,8 @@ export interface SideRow {
 	small: string;
 	icon: string;
 	logo: boolean;
+	/** The person's own picture instead of the icon (Profile). */
+	person?: AccountPerson | null;
 	/** The page the detail shows. */
 	on: boolean;
 	/** The row's right side: › or what a screen waits for (a plan, "later"). */
@@ -188,7 +196,8 @@ const tabQuery = (tab: string | null): Record<string, string> => (tab ? { tab } 
 const PAGE_WORDS: Record<string, string[]> = {
 	attention: ['expiring', 'failed', 'approval', 'needs me'],
 	audit: ['who did what', 'history', 'log'],
-	settings: ['pin', 'lock', 'keys', 'connections', 'infisical'],
+	settings: ['accounts', 'people', 'lock', 'keys', 'connections', 'infisical'],
+	profile: ['picture', 'photo', 'pin', 'password', 'my name', 'email', 'login id'],
 	add: ['new project', 'wizard'],
 	repositories: ['repo', 'source code'],
 	environments: ['staging', 'production', 'local'],
@@ -212,6 +221,7 @@ const PAGE_WORDS: Record<string, string[]> = {
 		FleetRestart,
 		ShipCards,
 		InstallCard,
+		Picture,
 	],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	providers: [TabletList],
@@ -225,6 +235,9 @@ export class Shell {
 	protected readonly ctx = inject(ConsoleContext);
 	protected readonly vp = inject(Viewport);
 	private readonly pwa = inject(Pwa);
+	private readonly session = inject(ConsoleSession);
+	/** The person signed in: their name and picture in the top bar, the menu under it, More and Profile. */
+	protected readonly me = injectMe().person;
 	/** A screen's own list for the tablet's left column (Fleet's containers, D3b), while it has one. */
 	private readonly tabletList = inject(TabletList);
 	protected readonly rail = RAIL;
@@ -420,16 +433,26 @@ export class Shell {
 						.join(', ');
 			return [{ key, label: item.full, small, icon: item.icon, logo: !!item.logo }];
 		});
+		const me = this.me();
 		return [
-			...groups,
+			{
+				key: 'profile',
+				label: me?.name ?? 'Profile',
+				small: 'profile, picture and PIN',
+				icon: CONSOLE_PAGE_ICONS['profile'] as string,
+				logo: false,
+				person: me,
+			},
+			...groups.map((g) => ({ ...g, person: null })),
 			{
 				key: 'settings',
 				label: 'Settings',
 				small: 'repository and console',
 				icon: 'tabler/settings',
 				logo: false,
+				person: null,
 			},
-			{ key: 'lock', label: 'Lock now', small: '', icon: 'tabler/lock', logo: false },
+			{ key: 'lock', label: 'Lock now', small: '', icon: 'tabler/lock', logo: false, person: null },
 		];
 	});
 
@@ -466,6 +489,7 @@ export class Shell {
 							small: r.small,
 							icon: r.icon,
 							logo: r.logo,
+							person: r.person,
 							on: false,
 							kbd: '›',
 							open: () => this.openMore(r.key),
@@ -601,7 +625,7 @@ export class Shell {
 		if (kind === 'search') return [{ label: q ? `In ${this.scope()}` : 'Go to', rows: this.hits() }];
 		if (kind === 'project') return [{ label: 'Projects', rows: keep(this.projectRows()) }];
 		if (kind === 'repo') return [{ label: 'Repositories', rows: keep(this.repoRows()) }];
-		if (kind === 'who') return [{ label: 'Owner', rows: keep(this.whoRows()) }];
+		if (kind === 'who') return [{ label: this.me()?.name ?? 'You', rows: keep(this.whoRows()) }];
 		const g = this.groupOf(kind.slice(6));
 		if (!g) return [];
 		return g.subs
@@ -638,6 +662,11 @@ export class Shell {
 	});
 
 	constructor() {
+		// Whose session this tab has, so a lock in the middle of the work opens at their picture and PIN.
+		effect(() => {
+			const me = this.me();
+			if (me && this.session.person()?.id !== me.id) this.session.belongsTo({ id: me.id, typed: me.login });
+		});
 		// Keep the chosen environment one that the current repository or project has (Tools only where it shows).
 		effect(() => {
 			const envs = this.ctx.environments();
@@ -728,9 +757,10 @@ export class Shell {
 			groups: [
 				{
 					label: '',
-					rows: CONSOLE_PAGES.map(([key, label]) =>
-						row(key, label, CONSOLE_PAGE_ICONS[key] as string, () => this.go(['/console', key])),
-					),
+					rows: CONSOLE_PAGES.map(([key, label]) => ({
+						...row(key, label, CONSOLE_PAGE_ICONS[key] as string, () => this.go(['/console', key])),
+						person: key === 'profile' ? this.me() : null,
+					})),
 				},
 			],
 		};
@@ -806,8 +836,17 @@ export class Shell {
 	private whoRows(): PaletteRow[] {
 		return [
 			{
+				label: 'Profile',
+				path: 'picture, name and PIN',
+				icon: CONSOLE_PAGE_ICONS['profile'] as string,
+				person: this.me(),
+				kbd: '↵',
+				link: ['/console', 'profile'],
+				query: {},
+			},
+			{
 				label: 'Lock now',
-				path: 'the PIN opens it again',
+				path: 'your PIN opens it again',
 				icon: 'tabler/lock',
 				kbd: '↵',
 				link: [],
@@ -816,7 +855,7 @@ export class Shell {
 			},
 			{
 				label: 'Console settings',
-				path: 'PIN, keys, the Mac helper',
+				path: 'where it runs, accounts',
 				icon: 'tabler/settings',
 				kbd: '↵',
 				link: ['/console', 'settings'],
@@ -930,6 +969,7 @@ export class Shell {
 	}
 	protected openMore(key: string): void {
 		if (key === 'lock') return this.lockNow();
+		if (key === 'profile') return this.go(['/console', 'profile']);
 		if (key === 'settings') return this.openRail(RAIL[RAIL.length - 1] as RailItem);
 		this.phoneList.set(key);
 	}

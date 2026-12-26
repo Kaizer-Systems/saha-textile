@@ -38,14 +38,34 @@ export function balanceTake(balanceINR: number, dueINR: number): number {
 	return fromPaise(balance >= due ? due : wholeRupeesDown(balance));
 }
 
-/** How far a paper's total may be moved from its own rounding to close an order or an invoice to the rupee. */
+/** What the papers issued before one add up to: the exact amounts on them, and the whole rupees they state. */
+export interface PapersBefore {
+	exactPaise: number;
+	totalPaise: number;
+}
+
+/**
+ * The total of one of several papers that must add up to the whole-rupee figure of the whole (an order's tax
+ * invoices, one from each place it leaves from): the running total is rounded, never each paper alone. The paper comes
+ * to the whole rupees of everything up to and with it, less what the papers before it state.
+ *
+ * So after every paper the papers state exactly the whole-rupee figure of what they bill, however many there are, and
+ * each one's round off is under a rupee either way: the running total is never more than 50 paise from its whole
+ * rupee, before the paper or after it. No paper needs to know whether it is the last. Papers before it that were each
+ * rounded alone are taken at what they really state, and this one puts the sum right.
+ */
+export function runningTotalPaise(exactPaise: number, before: PapersBefore): number {
+	return Math.max(0, wholeRupeePaise(before.exactPaise + exactPaise) - before.totalPaise);
+}
+
+/** How far a paper's total may be moved from its own rounding to close an invoice to the rupee. */
 const CLOSING_REACH_PAISE = 100;
 
 /**
- * The total of a paper that closes something to the rupee (the last tax invoice of an order, a credit note that takes
- * all its invoice has left): `targetPaise` when that is within one rupee of the paper's own rounding, else its own
- * rounding. The brief: "the second invoice’s Round off takes the difference, always under ₹1". The reach keeps a
- * paper from ever being moved by more than a rupee, whatever else is wrong with the figures it is given.
+ * The total of a paper that closes something to the rupee (a credit note that takes all its invoice has left):
+ * `targetPaise` when that is within one rupee of the paper's own rounding, else its own rounding. The reach keeps a
+ * paper from ever being moved by more than a rupee, whatever else is wrong with the figures it is given. A tax
+ * invoice's round off is under ₹1 (`runningTotalPaise`), so its own total is always within reach.
  */
 export function closingTotalPaise(exactPaise: number, targetPaise: number | null): number {
 	const own = wholeRupeePaise(exactPaise);

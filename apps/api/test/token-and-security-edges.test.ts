@@ -1,4 +1,4 @@
-import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, HttpException, UnauthorizedException } from '@nestjs/common';
 import jwt from 'jsonwebtoken';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -61,6 +61,7 @@ describe('AdminSecurityService', () => {
 		pinRevalidationRequiredAt: null,
 		emailVerified: true,
 	};
+	const BY = { device: 'dev_1', ip: '1.2.3.4', userAgent: 'Mozilla/5.0 (Macintosh) Chrome/131', requestId: 'r' };
 	const build = () => {
 		const repo = {
 			findAuthStateById: vi.fn(async () => user as unknown),
@@ -71,6 +72,11 @@ describe('AdminSecurityService', () => {
 			adminAuthRepository: repo,
 			verifyPassword: vi.fn(async () => true),
 			hashPassword: vi.fn(async () => 'hashed'),
+			reserveRateLimitAttempt: vi.fn(async (_action: string, _identifier: string) => true),
+			clearRateLimitIdentifier: vi.fn(async () => {}),
+			recordRateLimitFailure: vi.fn(async () => {}),
+			firstRefusalOf: vi.fn(async () => true),
+			clearDevicePinTries: vi.fn(async () => {}),
 		};
 		const sessions = { countActiveForUser: vi.fn(async () => 2) };
 		const audit = { append: vi.fn(async () => {}) };
@@ -98,13 +104,13 @@ describe('AdminSecurityService', () => {
 		await service.setPin(
 			'adm_1',
 			{ pin: '482915', currentPassword: 'p', preferredLoginMethod: 'pin' } as never,
-			'r',
+			BY,
 		);
 		expect(repo.setPreferredLoginMethod).toHaveBeenCalledWith('adm_1', 'pin');
 		expect(action(audit)).toMatchObject({ action: 'admin.security.pin.change' });
 		expect(action(audit).diffs).toHaveLength(2);
 		repo.findAuthStateById.mockResolvedValue({ ...user, pinHash: null });
-		await service.setPin('adm_1', { pin: '482915', currentPassword: 'p' } as never, null);
+		await service.setPin('adm_1', { pin: '482915', currentPassword: 'p' } as never, BY);
 		expect(action(audit)).toMatchObject({ action: 'admin.security.pin.set' });
 		expect(action(audit).diffs).toHaveLength(1);
 		expect(repo.setPreferredLoginMethod).toHaveBeenCalledTimes(1);
@@ -112,7 +118,7 @@ describe('AdminSecurityService', () => {
 
 	it('removes a PIN and returns to password login', async () => {
 		const { service, repo } = build();
-		await service.removePin('adm_1', 'p', null);
+		await service.removePin('adm_1', 'p', BY);
 		expect(repo.setPinHash).toHaveBeenCalledWith('adm_1', null);
 		expect(repo.setPreferredLoginMethod).toHaveBeenCalledWith('adm_1', 'password');
 	});
@@ -120,8 +126,45 @@ describe('AdminSecurityService', () => {
 	it('needs the password for every change', async () => {
 		const { service, repo, auth } = build();
 		auth.verifyPassword.mockResolvedValue(false);
-		await expect(service.removePin('adm_1', 'p', null)).rejects.toBeInstanceOf(ForbiddenException);
+		await expect(service.removePin('adm_1', 'p', BY)).rejects.toBeInstanceOf(ForbiddenException);
 		repo.findAuthStateById.mockResolvedValue(null);
-		await expect(service.removePin('adm_1', 'p', null)).rejects.toBeInstanceOf(ForbiddenException);
+		await expect(service.removePin('adm_1', 'p', BY)).rejects.toBeInstanceOf(ForbiddenException);
+	});
+
+	it('takes one of the browser’s own tries before the password is looked at, and gives them back for a right one', async () => {
+		const { service, auth } = build();
+		await service.confirmCurrentPassword('adm_1', 'p', BY);
+		expect(auth.reserveRateLimitAttempt).toHaveBeenCalledWith('admin_known_device', 'adm_1:dev_1');
+		expect(auth.reserveRateLimitAttempt.mock.invocationCallOrder[0]).toBeLessThan(
+			auth.verifyPassword.mock.invocationCallOrder[0] as number,
+		);
+		expect(auth.clearRateLimitIdentifier).toHaveBeenCalledWith('admin_known_device', 'adm_1:dev_1');
+	});
+
+	it('writes a wrong password to the audit log, never the password itself', async () => {
+		const { service, auth, audit } = build();
+		auth.verifyPassword.mockResolvedValue(false);
+		await expect(service.confirmCurrentPassword('adm_1', 'guess-1', BY)).rejects.toBeInstanceOf(ForbiddenException);
+		expect(action(audit)).toMatchObject({
+			action: 'admin.security.password.refused',
+			actorUserId: 'adm_1',
+			requestId: 'r',
+			metadata: { reason: 'wrong_password', device: 'Chrome on macOS (Desktop)' },
+		});
+		expect(JSON.stringify(audit.append.mock.calls)).not.toContain('guess-1');
+		expect(auth.recordRateLimitFailure).toHaveBeenCalledWith('admin_login', { ip: '1.2.3.4' });
+		expect(auth.clearRateLimitIdentifier).not.toHaveBeenCalled();
+	});
+
+	it('looks at no password once the tries are spent, says so, and writes one row for the window', async () => {
+		const { service, auth, audit } = build();
+		auth.reserveRateLimitAttempt.mockResolvedValue(false);
+		const spent = await service.confirmCurrentPassword('adm_1', 'p', BY).catch((caught: unknown) => caught);
+		expect((spent as HttpException).getStatus()).toBe(429);
+		auth.firstRefusalOf.mockResolvedValue(false);
+		await expect(service.confirmCurrentPassword('adm_1', 'p', BY)).rejects.toBeInstanceOf(HttpException);
+		expect(auth.verifyPassword).not.toHaveBeenCalled();
+		expect(audit.append).toHaveBeenCalledTimes(1);
+		expect(action(audit)).toMatchObject({ metadata: { reason: 'too_many_attempts' } });
 	});
 });

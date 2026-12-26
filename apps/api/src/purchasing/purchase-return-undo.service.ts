@@ -35,6 +35,7 @@ import {
 	STOCK_READ_REPOSITORY,
 } from '../infra/tokens';
 import { LedgerService } from '../ledger/ledger.service';
+import { mayPostWhenClosed } from '../ledger/may-post';
 import { PurchaseLocations } from './purchase-locations';
 import { PurchasingSupport, missing, refuse } from './purchasing-support';
 
@@ -43,6 +44,9 @@ const movedStock = (doc: Pick<PurchaseReturn, 'kind' | 'origin'>): boolean =>
 	doc.kind === 'return_goods' && doc.origin !== 'goods_check';
 
 type Layer = Awaited<ReturnType<StockReadRepository['layersForEntry']>>[number];
+
+/** The layers a return's line left: one row for each, with how much of the line it gave. */
+type LineLayers = Array<{ layer: Layer; quantity: number }>;
 
 /**
  * B7-ED5 (brief "Refunds, fees and draft entries", round 7; owner, 22 Dec 2026: "build all three as drawn, each undo
@@ -77,30 +81,47 @@ export class PurchaseReturnUndoService {
 		return doc;
 	}
 
-	/** The entry's layer each line left from, for a return that moved stock. */
-	private async layerOf(doc: PurchaseReturn): Promise<Map<string, Layer>> {
+	/**
+	 * The layers each line left from, for a return that moved stock: the ones it kept when it was sent, or, on a return
+	 * sent before they were kept, the one layer its entry made for the line. A line whose layers aren't all there is
+	 * left out.
+	 */
+	private async layerOf(doc: PurchaseReturn): Promise<Map<string, LineLayers>> {
 		if (!movedStock(doc)) return new Map();
 		const rows = await this.stock.layersForEntry(doc.purchaseEntryId);
-		const out = new Map<string, Layer>();
+		const out = new Map<string, LineLayers>();
 		for (const line of doc.lines) {
-			const layer = rows.find((row) => row.sourceLineId === line.entryLineId);
-			if (layer) out.set(line.lineId, layer);
+			const own = rows.find(
+				(row) => row.entryLineId === line.entryLineId && row.sourceType === 'purchase_invoice',
+			);
+			const parts = line.drawn ?? (own ? [{ layerId: own.id, quantity: line.quantity }] : []);
+			const found = parts.flatMap((part) => {
+				const layer = rows.find((row) => row.id === part.layerId);
+				return layer ? [{ layer, quantity: part.quantity }] : [];
+			});
+			if (found.length && found.length === parts.length) out.set(line.lineId, found);
 		}
 		return out;
 	}
 
 	/** The pop-up's checks for the day the books would date the undo. */
-	async checks(id: string, on: string | undefined): Promise<PurchaseReturnUndoChecks> {
+	async checks(
+		id: string,
+		on: string | undefined,
+		/** A-22: the person asking may post into a month closed for staff, so "Books for <day>" is answered for them. */
+		mayPost = false,
+	): Promise<PurchaseReturnUndoChecks> {
 		const doc = await this.load(id);
 		const [entry, layers] = await Promise.all([this.entries.findById(doc.purchaseEntryId), this.layerOf(doc)]);
-		return this.checksFor(doc, entry, layers, on ?? this.support.today());
+		return this.checksFor(doc, entry, layers, on ?? this.support.today(), mayPost);
 	}
 
 	private async checksFor(
 		doc: PurchaseReturn,
 		entry: PurchaseEntry | null,
-		layers: Map<string, Layer>,
+		layers: Map<string, LineLayers>,
 		on: string,
+		mayPost = false,
 	): Promise<PurchaseReturnUndoChecks> {
 		const voucher = await this.ledger.voucherByKey(`purchaseReturn:${doc.id}`);
 		const settings = await this.support.settings();
@@ -108,7 +129,7 @@ export class PurchaseReturnUndoService {
 		const registration = voucher?.lines[0]?.gstRegistrationId ?? null;
 		const booksOpen =
 			!booksClosedProblem([on], settings.booksClosedUpTo) &&
-			(await this.ledger.dayOpenFor(on, 'purchaseReturn', registration));
+			(await this.ledger.dayOpenFor(on, 'purchaseReturn', registration, mayPost));
 		const settled = doc.status === 'settled' || doc.settledINR > 0 || doc.settlements.length > 0;
 		const layerFound = !movedStock(doc) || doc.lines.every((line) => layers.has(line.lineId));
 		return {
@@ -151,7 +172,7 @@ export class PurchaseReturnUndoService {
 		const entry = await this.entries.findById(doc.purchaseEntryId);
 		if (!entry) throw missing('Purchase entry');
 		const layers = await this.layerOf(doc);
-		const checks = await this.checksFor(doc, entry, layers, on);
+		const checks = await this.checksFor(doc, entry, layers, on, mayPostWhenClosed(principal));
 		if (checks.settled)
 			throw refuse(
 				'purchase_return_undo_settled',
@@ -185,6 +206,7 @@ export class PurchaseReturnUndoService {
 							{ date: on, reason: write.reason, idempotencyKey: `purchaseReturn:${doc.id}:cancel` },
 							context,
 							actor,
+							mayPostWhenClosed(principal),
 						)
 					: null;
 				const next: PurchaseReturn = {
@@ -241,15 +263,16 @@ export class PurchaseReturnUndoService {
 	}
 
 	/**
-	 * The pieces back. Never left: onto the layer each left from, at the place it left, held again when it came from a
-	 * hold. Came back: in at the place they arrived, on a layer at the same cost dated the day they arrived.
+	 * The pieces back. Never left: onto the layers each left from, at the place it left, held again when it came from a
+	 * hold. Came back: in at the place they arrived, on a layer at the same cost dated the day they arrived, which keeps
+	 * the entry and line they were bought on, so they can go back to the supplier another time.
 	 */
 	private async stockBack(
 		doc: PurchaseReturn,
 		how: PurchaseReturnUndoWrite['how'],
 		on: string,
 		arrivedAt: string | null,
-		layers: Map<string, Layer>,
+		layers: Map<string, LineLayers>,
 		actor: string | null,
 		now: string,
 		context: TransactionContext,
@@ -259,10 +282,15 @@ export class PurchaseReturnUndoService {
 		const closed = hold?.status === 'returned';
 		let closedLeft = closed ? (hold as NonNullable<typeof hold>).quantity : 0;
 		for (const line of doc.lines) {
-			const layer = layers.get(line.lineId) as Layer;
+			// Never left needs every layer still there (refused before this); came back only takes its age from them.
+			const left = layers.get(line.lineId) ?? [];
 			if (how === 'never_left')
 				await this.layers.releaseFifo(
-					{ variantId: line.variantId, allocations: [{ layerId: layer.id, quantity: line.quantity }], on },
+					{
+						variantId: line.variantId,
+						allocations: left.map(({ layer, quantity }) => ({ layerId: layer.id, quantity })),
+						on,
+					},
 					context,
 				);
 			else
@@ -270,14 +298,16 @@ export class PurchaseReturnUndoService {
 					{
 						id: `layer_${randomUUID()}`,
 						variantId: line.variantId,
-						purchaseInvoiceId: null,
+						// Copied from the return, which never leaves its entry; the entry's own lines never change.
+						purchaseInvoiceId: doc.purchaseEntryId,
+						entryLineId: line.entryLineId,
 						sourceType: 'return_restock',
 						sourceLineId: null,
 						sourceNumber: doc.number,
-						unitCostINR: layer?.unitCostINR ?? line.unitCostINR,
+						unitCostINR: left[0]?.layer.unitCostINR ?? line.unitCostINR,
 						quantityReceived: line.quantity,
 						quantityRemaining: line.quantity,
-						receivedAt: layer?.receivedAt ?? `${on}T00:00:00.000Z`,
+						receivedAt: left[0]?.layer.receivedAt ?? `${on}T00:00:00.000Z`,
 						createdAt: now,
 						locationId: arrivedAt,
 						inputTaxRatePct: line.gstRatePct,

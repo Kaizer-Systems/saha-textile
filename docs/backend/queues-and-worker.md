@@ -3,7 +3,7 @@ title: Queues and the worker
 description: The BullMQ queues, the one Redis connection builder, the worker's leased recurring jobs, the Redis safety net, start-up tasks, health answers and the drain on stop.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - packages/adapters-queue-bullmq/src/redis-connection.ts
     - packages/adapters-queue-bullmq/src/bullmq-media-queue.ts
@@ -26,19 +26,36 @@ Background work runs in the worker process (`node dist/worker.js`, the same imag
 
 ## The queues
 
-| Queue                     | Sent by                                                                                  | Worked by                       | Job key                                                                                                                                                            |
-| ------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `saha-textile-media`      | the API (photos, cuts, Replaces, .zip downloads, purges) and the worker's own schedulers | the worker                      | `process-<asset>`, `reprocess-<asset>-<reason>`, `replace-<asset>`, `cut-<asset>`, `zip-<zip>`, `page-warm-<page>-<moment>`; purges and file deletes are not keyed |
-| `saha-textile-documents`  | the API (PDFs)                                                                           | the worker (Chromium)           | none: the API waits up to 45 s for the PDF, the job is tried once and the person can press again                                                                   |
-| `saha-textile-gift-cards` | the API (cards sent at a moment)                                                         | the API's gift-card send worker | `send-<card>`                                                                                                                                                      |
+| Queue                     | Sent by                                                                                  | Worked by                       | Job key                                                                                                                                                                                                    |
+| ------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `saha-textile-media`      | the API (photos, cuts, Replaces, .zip downloads, purges) and the worker's own schedulers | the worker                      | `process-<asset>`, `reprocess-<asset>-<reason>`, `replace-<asset>`, `cut-<asset>`, `zip-<zip>`, `page-warm-<page>-<moment>`; the other jobs (purges, file deletes, dropped cuts, word spots) are not keyed |
+| `saha-textile-documents`  | the API (PDFs)                                                                           | the worker (Chromium)           | none: the API waits up to 45 s for the PDF, the job is tried once and the person can press again                                                                                                           |
+| `saha-textile-gift-cards` | the API (cards sent at a moment)                                                         | the API's gift-card send worker | `send-<card>`                                                                                                                                                                                              |
 
 A keyed job folds a second request into the one still waiting or running. A finished job keeps its key for a day of history, so a request a person can make again on the same record (Reprocess, Replace, a swatch cut) clears a finished or failed job first. A cut asked for while its earlier cut is running is queued after it under its own id, so it reads the new original.
 
 The queue counts on the operations address (`BullMqQueueStats`) read the media and document queues.
 
+## PDFs in the worker
+
+The worker draws one document at a time, in one Chromium that opens on the first PDF and closes after a minute without work. Laying a page out takes memory by the cell of its tables, so the longest export is limited to what fits beside the worker's other work ([Exports](../admin/exports.md)).
+
+A document that can't be drawn ends by name (`DocumentRenderError`), and the API answers 503 with that code:
+
+- `document_too_large`: the browser, or the worker with it, ran out of memory. The job isn't given to another worker (`maxStalledCount: 0`), which it would take down as well.
+- `document_too_slow`: it took longer than `PDF_RENDER_TIMEOUT_MS` from start to end, or no worker took it within the API's wait. A document still in the queue is then taken out.
+
+After either, the browser is closed and the next document gets a new one. A failed job stays in Redis for a day.
+
+The limits are for a worker of 1 GB, as an 8 GB server gives it. Less has not been shown to be enough: on a smaller server a print may end with one of these two codes.
+
+The server has no fonts of a desktop, so a character that a page's own fonts lack prints as a blank there and looks right everywhere else. Every print loads the three files of `apps/api/src/documents/document-fonts.ts` (Public Sans with ₹, Noto Sans Bengali). The image adds DejaVu for three signs those files lack (→ ✓ └). `prints-have-their-fonts.test.ts` reads each print against the fonts it carries, and fails when a new place that prints is not among them.
+
 ## One Redis connection builder
 
 Every queue, worker and count takes its connection from `redisConnectionOptions(config)` in `redis-connection.ts`; work outside BullMQ (the shared request limits) opens a plain client with `createRedisClient(config, purpose, overrides)` on the same connection, named `saha-textile-<purpose>` in Redis's client list. The config is checked with zod.
+
+With Sentinels, a connection that owes an answer and stays silent for 15 seconds is closed and opened again (`REDIS_SILENT_MS`), and a Sentinel that does not answer within 2 seconds is passed over. A frozen server or a cut network keeps connections open without a word, so without these limits a server waited minutes for Redis after the network was back. A short read that closes its queue at once (`BullMqQueueStats`) does not listen to the Sentinels: closing a queue leaves those listeners open.
 
 - With one Redis (`REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `REDIS_DB`) the options are host, port, database, password and `maxRetriesPerRequest: null` (a BullMQ worker's blocking command waits for Redis instead of giving up).
 - With `REDIS_SENTINELS` (comma-separated `host:port`, `[ipv6]:port` allowed) and `REDIS_MASTER_NAME` set together, the same config asks the Sentinels for the main Redis, listens for a promotion (`failoverDetector`), and opens the connection again when a demoted main answers `READONLY`. `REDIS_SENTINEL_PASSWORD` is the Sentinels' own password when they ask for one. Standbys need three Sentinels on three servers, so the layout lists them only then.
@@ -51,7 +68,8 @@ The media queue's 19 recurring jobs are listed once in `MEDIA_SCHEDULES` (schedu
 
 BullMQ queues a scheduler's next run the moment the current one starts, and a worker takes two jobs at a time, so a run longer than its interval, or two worker copies, could otherwise run the same job twice at once. `leaseScheduledHandlers` runs every recurring job's handler under its own lease, `worker-<scheduler>` (for example `worker-media-gc`), in the `jobLeases` collection on the database's clock:
 
-- a run whose lease another run holds ends at once and returns `{ skipped: 'running-elsewhere' }`;
+- a run whose lease another run holds never runs beside it. A job whose next run is close (every 30 s, 1 minute or 2 minutes) ends at once and returns `{ skipped: 'running-elsewhere' }`;
+- a job at a set time, or every 15 minutes or more, waits for its lease instead (`waitsForItsLease`): it asks again every 2 s for the lease's own 120 s and one more ask. A held lease is either a run still going or a run whose worker was killed, and the queue hands a killed worker's job out again before the dead run's lease has lapsed. After a killed run the waiting run gets the lease when it lapses and does the night's work; when the lease is still held after that, its holder is alive and the run ends skipped. A skipped run counts as finished in the queue, so without the wait a nightly job would wait for its next night;
 - the lease is renewed every third of its 120 s while the run lasts, and given back at the end; a worker that stops lets it lapse;
 - each run holds the lease as `<holder>:<run>`, because a lease is re-entrant for its holder and two runs in one process must not share it;
 - each run leaves a row in `jobRuns` (job, holder, start, outcome `done`, `failed` or `lost`, what it said); the jobs every 30 s, 1 minute and 2 minutes leave one only when they fail or lose their lease;
@@ -88,7 +106,7 @@ Work the safety net does not need to cover:
 
 - **Gift cards sent at a moment.** The gift-card round (every 5 minutes, in the API) sends every card whose moment has passed straight from the database, whether or not its delayed job survived.
 - **Search changes.** They wait in the `searchOutbox` collection; the drain is a recurring job, which step 1 brings back.
-- **PDFs.** The API waits for each one; a lost job ends that request, and the person presses again.
+- **PDFs.** The API waits for each one; a lost job ends that request, and the person presses again ([PDFs in the worker](#pdfs-in-the-worker)).
 - **Page warms, purges and file deletes.** A lost warm leaves a page cold for its first visitor; a lost delete leaves a file the nightly Spaces check reports.
 
 ## Start-up tasks
@@ -96,7 +114,8 @@ Work the safety net does not need to cover:
 The worker runs its start-up work through the cluster's start-up task registry:
 
 - `media-roles` (keyed, same result twice) before it takes jobs, so the first photo is made with every size;
-- `search-catch-up` (under a lease, once per release) after the queues are served: the changes the old release took while this one's search index was built or switched in. Jobs never wait for it.
+- `email-pictures-home` (under a lease, once per release) after the queues are served: every photo whose making stopped at the `email/` folder is sent back as a `reprocess` job ([Media pipeline](./media-pipeline.md#pictures-made-once-per-photo));
+- `search-catch-up` (under a lease, once per release) after it: the changes the old release took while this one's search index was built or switched in. Jobs never wait for it.
 
 ## Health and the drain
 

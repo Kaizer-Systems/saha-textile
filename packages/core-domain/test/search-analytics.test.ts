@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	TRENDING_WINDOW_DAYS,
-	indiaDay,
 	normalizeSearchQuery,
 	rankTrending,
 	trendingRange,
@@ -20,10 +19,10 @@ describe('normalizeSearchQuery', () => {
 	});
 });
 
-describe('indiaDay and trendingRange', () => {
+describe('trendingRange', () => {
 	it('uses the shop calendar, which runs 5.5 hours ahead of UTC', () => {
-		expect(indiaDay(new Date('2026-11-08T18:29:00Z'))).toBe('2026-11-08');
-		expect(indiaDay(new Date('2026-11-08T18:31:00Z'))).toBe('2026-11-09');
+		expect(trendingRange(new Date('2026-11-08T18:29:00Z')).toDate).toBe('2026-11-08');
+		expect(trendingRange(new Date('2026-11-08T18:31:00Z')).toDate).toBe('2026-11-09');
 	});
 
 	it('covers the window ending today', () => {

@@ -148,6 +148,13 @@ describe('Page Builder sections', () => {
 		expect(part.data()).toMatchObject({ title: '', sub_title: '' });
 	});
 
+	it('newsletter: a published strip names its revision and section; a preview’s draft names none', () => {
+		const { part, fixture } = render(PbNewsletter, { section: section({ id: 'news', title: 'Join' }) });
+		expect(part.writtenIn()).toBeNull();
+		fixture.componentRef.setInput('revisionId', 'rev_1');
+		expect(part.writtenIn()).toEqual({ revisionId: 'rev_1', sectionId: 'news' });
+	});
+
 	it('blog posts and promos: their container, and promos’ early picture switch', () => {
 		const blog = render(PbBlogPosts, { section: section() }).part;
 		expect(blog.container()).toBe('container-fluid-lg');

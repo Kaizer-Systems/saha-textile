@@ -4,7 +4,7 @@ import { Router, RouterModule } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 
 import { injectBusinessesQuery } from '@core/business/businesses.gateway';
-import { escapeHtml, rupees } from '@core/purchasing/purchasing-format';
+import { escapeHtml, nameLines, rupees } from '@core/purchasing/purchasing-format';
 import { tablePage } from '@core/purchasing/purchasing.gateway';
 import { Params } from '@data-access/interfaces/core.interface';
 import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
@@ -45,13 +45,17 @@ export function toBusinessRow(
 	const roles = [
 		row.buysFromUs ? `<span class="badge badge-theme">${escapeHtml(translate('biz_buys_from_us'))}</span>` : '',
 		row.sellsToUs ? `<span class="badge badge-theme">${escapeHtml(translate('biz_sells_to_us'))}</span>` : '',
+		// Sells to us, but its GST kind or payment terms were never saved: no bill can be entered until they are.
+		row.supplierIncomplete
+			? `<span class="badge bg-secondary">${escapeHtml(translate('biz_supplier_incomplete'))}</span>`
+			: '',
 	]
 		.filter(Boolean)
 		.join(' ');
 	const none = '<span class="text-muted">—</span>';
 	return {
 		id: row.id,
-		business: `<h6 class="mb-0">${escapeHtml(name)}${inactive}</h6><small class="text-muted">${escapeHtml(under.join(' · '))}</small>`,
+		business: `<h6 class="mb-0">${nameLines(name)}${inactive}</h6><small class="text-muted">${escapeHtml(under.join(' · '))}</small>`,
 		gstin: row.gstin ? escapeHtml(row.gstin) : none,
 		roles,
 		zone: row.zone ? escapeHtml(row.zone.name) : none,
@@ -120,14 +124,14 @@ export class BusinessList {
 
 	readonly tableConfig = signal<ITableConfig<BusinessTableRow>>({
 		columns: [
-			{ title: 'biz_business', dataField: 'business', width: 240 },
-			{ title: 'gstin', dataField: 'gstin', width: 170 },
-			{ title: 'biz_roles', dataField: 'roles' },
-			{ title: 'biz_zone', dataField: 'zone' },
-			{ title: 'biz_credit_used', dataField: 'credit' },
-			{ title: 'biz_they_owe_us', dataField: 'owesUs', align: 'end' },
-			{ title: 'biz_we_owe_them', dataField: 'weOwe', align: 'end' },
-			{ title: 'biz_standing', dataField: 'standing' },
+			{ title: 'biz_business', dataField: 'business', holds: 'name' },
+			{ title: 'gstin', dataField: 'gstin', holds: 'number' },
+			{ title: 'biz_roles', dataField: 'roles', holds: 'text' },
+			{ title: 'biz_zone', dataField: 'zone', holds: 'label' },
+			{ title: 'biz_credit_used', dataField: 'credit', holds: 'text' },
+			{ title: 'biz_they_owe_us', dataField: 'owesUs', holds: 'money', align: 'end' },
+			{ title: 'biz_we_owe_them', dataField: 'weOwe', holds: 'money', align: 'end' },
+			{ title: 'biz_standing', dataField: 'standing', holds: 'pill' },
 		],
 		rowActions: [
 			{ label: 'biz_view', actionToPerform: 'view', icon: 'ri-eye-line', permission: 'business.index' },

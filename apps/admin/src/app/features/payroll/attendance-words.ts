@@ -1,3 +1,5 @@
+import { monthPlus } from '@saha-textile/core-domain/days';
+
 import { dateWords } from '@core/i18n/date-language';
 
 /**
@@ -46,11 +48,7 @@ export function rangeWords(from: string, to: string): string {
 
 /** The months a page offers, the newest first: `ahead` months after `month` and `back` months before it. */
 export function monthChoices(month: string, back: number, ahead: number): string[] {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return Array.from({ length: back + ahead + 1 }, (_, i) => {
-		const d = new Date(Date.UTC(y, m - 1 + ahead - i, 1));
-		return d.toISOString().slice(0, 7);
-	});
+	return Array.from({ length: back + ahead + 1 }, (_, i) => monthPlus(month, ahead - i));
 }
 
 /** What the API says of a person's leave of one type: days left (none kept: null) and days already asked for. */

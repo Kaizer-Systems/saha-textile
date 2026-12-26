@@ -1,4 +1,9 @@
 import {
+	MOVE_WATCH_LINES,
+	MOVE_WATCH_MINUTES,
+	acceptedTitle,
+	acceptedWarningsOf,
+	indiaWords,
 	type AcceptedWarning,
 	type LayoutDataPart,
 	type LayoutFile,
@@ -12,10 +17,6 @@ import {
 	type LayoutView,
 	type LayoutWatch,
 	type LayoutWatchLine,
-	MOVE_WATCH_LINES,
-	MOVE_WATCH_MINUTES,
-	acceptedTitle,
-	acceptedWarningsOf,
 } from '@saha-textile/release-console-contracts';
 
 import type { Tone } from '../kit/blocks';
@@ -288,7 +289,7 @@ export function draftNote(view: LayoutView): string {
 		: view.plan.source === 'default'
 			? `draft from today's arrangement: no layout file on ${view.branch} yet`
 			: view.saved
-				? `${file} · saved ${new Date(view.saved).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`
+				? `${file} · saved ${indiaWords(view.saved, { day: 'numeric', month: 'short' })}`
 				: file;
 	return `${from} · names only go to git; addresses stay in Infisical`;
 }

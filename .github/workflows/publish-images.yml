@@ -77,11 +77,11 @@ jobs:
               file: docker/developer-portal/Dockerfile,
               optional: true,
             }
-          # The live CA questionnaire's answers program (apps/portal-answers), beside the portal on its server.
+          # The portal's own service: its sign-in and the live CA questionnaire (apps/portal-service), beside the portal on its server.
           - {
-              target: portal-answers,
-              image: saha-textile-portal-answers,
-              file: docker/developer-portal/answers.Dockerfile,
+              target: portal-service,
+              image: saha-textile-portal-service,
+              file: docker/developer-portal/service.Dockerfile,
               optional: true,
             }
           - {
@@ -200,20 +200,20 @@ jobs:
           cache-from: type=gha,scope=portal
           cache-to: type=gha,mode=max,scope=portal
 
-      # Its answers program (the live CA questionnaire, apps/portal-answers), with the same tags, so deploy-tools.yml
+      # Its own service (sign-in and live CA questionnaire, apps/portal-service), with the same tags, so deploy-tools.yml
       # finds both by the code's tree tag.
-      - name: Build and push the answers program
+      - name: Build and push the portal service
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
-          file: docker/developer-portal/answers.Dockerfile
-          target: portal-answers
+          file: docker/developer-portal/service.Dockerfile
+          target: portal-service
           push: true
           tags: |
-            ghcr.io/${{ steps.tree.outputs.owner }}/saha-textile-portal-answers:sha-${{ github.sha }}
-            ghcr.io/${{ steps.tree.outputs.owner }}/saha-textile-portal-answers:tree-${{ steps.tree.outputs.hash }}
+            ghcr.io/${{ steps.tree.outputs.owner }}/saha-textile-portal-service:sha-${{ github.sha }}
+            ghcr.io/${{ steps.tree.outputs.owner }}/saha-textile-portal-service:tree-${{ steps.tree.outputs.hash }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
-          cache-from: type=gha,scope=portal-answers
-          cache-to: type=gha,mode=max,scope=portal-answers
+          cache-from: type=gha,scope=portal-service
+          cache-to: type=gha,mode=max,scope=portal-service

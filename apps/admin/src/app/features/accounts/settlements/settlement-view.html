@@ -14,6 +14,14 @@
 	></button>
 </div>
 <div class="modal-body">
+	@if (s.undone; as u) {
+	<div
+		class="alert alert-warning py-2"
+		id="stl_view_undone"
+	>
+		{{ 'stl_undone_on' | transloco: { date: day(u.on), reason: u.reason } }}
+	</div>
+	}
 	<ul class="list-unstyled small row g-2 mb-3">
 		<li class="col-md-3">
 			<b>{{ 'stl_col_gross' | transloco }}</b>
@@ -59,13 +67,15 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'reference' | transloco }}</th>
-					<th>{{ (s.kind === 'card_machine' ? 'stl_col_card_sales' : 'stl_col_order') | transloco }}</th>
-					<th class="text-end">{{ 'stl_col_gross' | transloco }}</th>
+					<th class="holds-number">{{ 'reference' | transloco }}</th>
+					<th class="holds-text">
+						{{ (s.kind === 'card_machine' ? 'stl_col_card_sales' : 'stl_col_order') | transloco }}
+					</th>
+					<th class="holds-label text-end">{{ 'stl_col_gross' | transloco }}</th>
 					@if (s.kind !== 'cod') {
-					<th class="text-end">{{ 'stl_col_refund' | transloco }}</th>
+					<th class="holds-number text-end">{{ 'stl_col_refund' | transloco }}</th>
 					}
-					<th class="text-end">{{ 'stl_col_charges' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'stl_col_charges' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -74,7 +84,8 @@
 					<td>{{ r.reference }}</td>
 					@if (r.refundDocument) {
 					<td>
-						{{ r.orderNumber }}
+						<span class="d-inline text-nowrap">{{ r.orderNumber }}</span>
+						&ngsp;
 						<small class="text-muted d-block">
 							{{ 'stl_row_refund' | transloco: { number: r.refundDocument.number } }}
 						</small>
@@ -96,6 +107,18 @@
 	</div>
 </div>
 <div class="modal-footer">
+	@if (!s.undone) {
+	<button
+		*hasPermission="'accounts.edit'"
+		type="button"
+		class="btn btn-outline"
+		id="stl_view_undo"
+		(click)="undo(s)"
+	>
+		<i class="ri-arrow-go-back-line"></i>
+		{{ 'undo_this' | transloco }}
+	</button>
+	}
 	<button
 		type="button"
 		class="btn btn-outline"

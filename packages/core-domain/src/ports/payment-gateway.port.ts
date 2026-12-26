@@ -61,6 +61,12 @@ export interface PaymentReport {
 		receivableINR: number | null;
 		exchangeRate: { sourceCurrency: string; targetCurrency: string; value: number } | null;
 	};
+	/**
+	 * With `pending` only: the gateway says the buyer has done no more than open its page. No bank, card or balance has
+	 * been asked, so no money is on its way. Left out when money may be on its way or the gateway doesn't say; whoever
+	 * would let go of the order on this answer then leaves it alone.
+	 */
+	onlyOpened?: true;
 	/** Brief 26 revision 8 (R8-D2): how the shopper paid, when the gateway says (CCAvenue), for its agreed charge. */
 	wayOfPaying?: GatewayWayOfPaying;
 }

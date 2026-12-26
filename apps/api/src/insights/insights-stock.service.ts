@@ -29,6 +29,7 @@ import {
 	mean,
 	restockAdvice,
 	sellThrough,
+	stockDays,
 	stockOutRuns,
 	tidy,
 	weekStart,
@@ -82,18 +83,23 @@ export class InsightsStockService {
 		return this.ctx.repo;
 	}
 
-	/** Pieces per day per variant over a range, zeros filled. */
-	private async dailyPieces(range: InsightRange): Promise<Map<string, number[]>> {
+	/** What each variant sold per day over a range, zeros filled: pieces, or metres of fabric, as its stock is counted. */
+	private async dailySold(range: InsightRange): Promise<Map<string, number[]>> {
 		const days = eachDay(range);
 		const index = new Map(days.map((day, position) => [day, position]));
 		const out = new Map<string, number[]>();
 		for (const row of await this.repo.variantDaily(range)) {
 			const list = out.get(row.variantId) ?? new Array<number>(days.length).fill(0);
 			const at = index.get(row.day) as number;
-			list[at] = (list[at] as number) + row.pieces;
+			list[at] = (list[at] as number) + row.measured;
 			out.set(row.variantId, list);
 		}
 		return out;
+	}
+
+	/** The stock on sale in the shop: what can run out, sell out or be ordered again. */
+	private async onSale(): Promise<InsightStockItem[]> {
+		return (await this.repo.stock()).filter((item) => item.onSale);
 	}
 
 	private async kindLabels(ids: readonly string[]): Promise<Record<string, InsightLabel>> {
@@ -105,18 +111,18 @@ export class InsightsStockService {
 	private async restockRows(): Promise<InsightRestockRow[]> {
 		const today = this.ctx.today();
 		const [stock, daily] = await Promise.all([
-			this.repo.stock(),
-			this.dailyPieces({ from: addDays(today, -27), to: today }),
+			this.onSale(),
+			this.dailySold({ from: addDays(today, -27), to: today }),
 		]);
 		return stock
 			.flatMap((item) => {
-				const pieces = daily.get(item.variantId);
-				if (!pieces) return [];
+				const sold = daily.get(item.variantId);
+				if (!sold) return [];
 				const leadDays = Math.round(item.leadDays ?? DEFAULT_LEAD_DAYS);
 				const advice = restockAdvice({
 					inStock: item.inStock,
 					onOrder: item.onOrder,
-					dailyPieces: pieces,
+					dailyPieces: sold,
 					leadDays,
 				});
 				return [
@@ -125,6 +131,7 @@ export class InsightsStockService {
 						variantId: item.variantId,
 						title: item.title,
 						sku: item.sku,
+						soldBy: item.soldBy,
 						inStock: item.inStock,
 						perWeek: tidy(advice.perWeek),
 						daysLeft: advice.daysLeft === null ? null : tidy(advice.daysLeft),
@@ -156,13 +163,12 @@ export class InsightsStockService {
 		await this.ctx.fresh();
 		const to = this.ctx.today();
 		const range = { from: addDays(to, -89), to };
-		const [rows, stock] = await Promise.all([this.repo.variantDaily(range), this.repo.stock()]);
+		const [rows, stock] = await Promise.all([this.repo.variantDaily(range), this.onSale()]);
 		const sales = new Map<string, number>();
 		for (const row of rows) sales.set(row.variantId, (sales.get(row.variantId) ?? 0) + row.sales);
 		const top = stock
 			.filter((item) => sales.has(item.variantId))
-			.sort((a, b) => (sales.get(b.variantId) as number) - (sales.get(a.variantId) as number))
-			.slice(0, 40);
+			.sort((a, b) => (sales.get(b.variantId) as number) - (sales.get(a.variantId) as number));
 		const balances = await this.repo.balances(
 			top.map((item) => item.variantId),
 			range,
@@ -170,17 +176,16 @@ export class InsightsStockService {
 		const days = eachDay(range);
 		const items = top
 			.map((item) => {
-				const line = balances.get(item.variantId) as number[];
+				const line = balances.get(item.variantId) as Array<number | null>;
 				const runs = stockOutRuns(days, line);
-				const inStockDays = line.filter((balance) => balance > 0).length;
-				const outDays = days.length - inStockDays;
-				const perDay = inStockDays ? (sales.get(item.variantId) as number) / inStockDays : 0;
+				const { inStock, soldOut } = stockDays(line);
+				const perDay = inStock ? (sales.get(item.variantId) as number) / inStock : 0;
 				return {
 					productId: item.productId,
 					variantId: item.variantId,
 					title: item.title,
 					runs,
-					missedSales: tidy(outDays * perDay),
+					missedSales: tidy(soldOut * perDay),
 				};
 			})
 			.filter((item) => item.runs.length >= 2)
@@ -201,7 +206,9 @@ export class InsightsStockService {
 		for (const item of stock) {
 			if (item.inStock <= 0) continue;
 			const kind = kindOf(item, viewer.settings.kindLevel) ?? 'none';
-			const age = item.lastSoldDay ? daysFrom(item.lastSoldDay, today) : Number.POSITIVE_INFINITY;
+			// Stock that has never sold has waited since it came in, so a saree received last week is not old stock.
+			const since = item.lastSoldDay ?? item.onShelfSince;
+			const age = since ? daysFrom(since, today) : Number.POSITIVE_INFINITY;
 			const bucket = age <= 30 ? 0 : age <= 90 ? 1 : age <= 180 ? 2 : 3;
 			const values = rows.get(kind) ?? [0, 0, 0, 0];
 			values[bucket] = (values[bucket] as number) + (cost ? item.valueAtCost : item.inStock);
@@ -210,6 +217,7 @@ export class InsightsStockService {
 		const labels = await this.kindLabels([...rows.keys()]);
 		return {
 			basis: cost ? 'cost' : 'pieces',
+			metres: !cost && stock.some((item) => item.inStock > 0 && item.soldBy === 'metre'),
 			rows: [...rows.entries()]
 				.map(([kindId, values]) => ({ kindId, label: labels[kindId] ?? kindId, values: values.map(tidy) }))
 				.sort((a, b) => b.values.reduce((x, y) => x + y, 0) - a.values.reduce((x, y) => x + y, 0)),
@@ -223,14 +231,14 @@ export class InsightsStockService {
 		const refreshedAt = await this.ctx.fresh();
 		const today = this.ctx.today();
 		const range = { from: addDays(today, -55), to: today };
-		const [stock, daily] = await Promise.all([this.repo.stock(), this.dailyPieces(range)]);
+		const [stock, daily] = await Promise.all([this.onSale(), this.dailySold(range)]);
 		const kinds = new Map<string, { stock: number; sold: number }>();
 		for (const item of stock) {
 			const kind = kindOf(item, viewer.settings.kindLevel);
 			if (!kind) continue;
 			const entry = kinds.get(kind) ?? { stock: 0, sold: 0 };
 			entry.stock += Math.max(0, item.inStock);
-			entry.sold += (daily.get(item.variantId) ?? []).reduce((total, pieces) => total + pieces, 0);
+			entry.sold += (daily.get(item.variantId) ?? []).reduce((total, sold) => total + sold, 0);
 			kinds.set(kind, entry);
 		}
 		const labels = await this.kindLabels([...kinds.keys()]);
@@ -255,14 +263,14 @@ export class InsightsStockService {
 		const [opening, received, daily] = await Promise.all([
 			this.repo.openingStock(range.from),
 			this.repo.received(range),
-			this.dailyPieces(range),
+			this.dailySold(range),
 		]);
 		const kinds = new Map<string, { sold: number; opening: number; received: number }>();
 		for (const item of stock) {
 			const kind = kindOf(item, level);
 			if (!kind) continue;
 			const entry = kinds.get(kind) ?? { sold: 0, opening: 0, received: 0 };
-			entry.sold += (daily.get(item.variantId) ?? []).reduce((total, pieces) => total + pieces, 0);
+			entry.sold += (daily.get(item.variantId) ?? []).reduce((total, sold) => total + sold, 0);
 			entry.opening += opening.get(item.variantId) ?? 0;
 			entry.received += received.get(item.variantId) ?? 0;
 			kinds.set(kind, entry);
@@ -328,7 +336,7 @@ export class InsightsStockService {
 			this.repo.stock(),
 			this.repo.openingStock(range.from),
 			this.repo.received(range),
-			this.dailyPieces(range),
+			this.dailySold(range),
 		]);
 		const cells = new Map<string, { row: string; column: string; sold: number; base: number }>();
 		for (const item of stock) {
@@ -337,7 +345,7 @@ export class InsightsStockService {
 			if (!row || !column) continue;
 			const key = `${row}\u0000${column}`;
 			const cell = cells.get(key) ?? { row, column, sold: 0, base: 0 };
-			cell.sold += (daily.get(item.variantId) ?? []).reduce((total, pieces) => total + pieces, 0);
+			cell.sold += (daily.get(item.variantId) ?? []).reduce((total, sold) => total + sold, 0);
 			cell.base += (opening.get(item.variantId) ?? 0) + (received.get(item.variantId) ?? 0);
 			cells.set(key, cell);
 		}
@@ -360,7 +368,7 @@ export class InsightsStockService {
 				row: cell.row,
 				column: cell.column,
 				value: tidy((sellThrough(cell.sold, cell.base, 0) ?? 1) * 100),
-				pieces: cell.sold,
+				pieces: tidy(cell.sold),
 			})),
 		};
 	}
@@ -404,10 +412,10 @@ export class InsightsStockService {
 		const viewer = await this.ctx.allow(principal, ['deep']);
 		const refreshedAt = await this.ctx.fresh();
 		const { range, compareRange } = this.ctx.resolve(query, viewer);
-		const [rows, stock] = await Promise.all([this.repo.variantDaily(range), this.repo.stock()]);
+		const [rows, stock] = await Promise.all([this.repo.variantDaily(range), this.onSale()]);
 		const sales = new Map<string, number>();
 		for (const row of rows) sales.set(row.variantId, (sales.get(row.variantId) ?? 0) + row.sales);
-		const top = stock.filter((item) => sales.has(item.variantId)).slice(0, 300);
+		const top = stock.filter((item) => sales.has(item.variantId));
 		const balances = await this.repo.balances(
 			top.map((item) => item.variantId),
 			range,
@@ -416,9 +424,8 @@ export class InsightsStockService {
 		for (const item of top) {
 			const kind = kindOf(item, viewer.settings.kindLevel);
 			if (!kind) continue;
-			const line = balances.get(item.variantId) as number[];
-			const inStock = line.filter((balance) => balance > 0).length;
-			const missed = inStock ? ((line.length - inStock) * (sales.get(item.variantId) as number)) / inStock : 0;
+			const { inStock, soldOut } = stockDays(balances.get(item.variantId) as Array<number | null>);
+			const missed = inStock ? (soldOut * (sales.get(item.variantId) as number)) / inStock : 0;
 			kinds.set(kind, (kinds.get(kind) ?? 0) + missed);
 		}
 		const labels = await this.kindLabels([...kinds.keys()]);
@@ -445,7 +452,7 @@ export class InsightsStockService {
 		const today = this.ctx.today();
 		const range = { from: addDays(today, -119), to: today };
 		const rows = await this.restockRows();
-		const stock = await this.repo.stock();
+		const stock = await this.onSale();
 		const chosen =
 			stock.find((item) => item.variantId === variantId) ??
 			stock.find((item) => item.variantId === [...rows].sort((a, b) => b.perWeek - a.perWeek)[0]?.variantId);
@@ -463,7 +470,7 @@ export class InsightsStockService {
 		const leadDays = Math.round(chosen.leadDays ?? DEFAULT_LEAD_DAYS);
 		const [balances, daily, history] = await Promise.all([
 			this.repo.balances([chosen.variantId], range),
-			this.dailyPieces({ from: addDays(today, -27), to: today }),
+			this.dailySold({ from: addDays(today, -27), to: today }),
 			this.repo.reorderHistory(chosen.variantId, range),
 		]);
 		const advice = restockAdvice({
@@ -473,9 +480,15 @@ export class InsightsStockService {
 			leadDays,
 		});
 		return {
-			variant: { productId: chosen.productId, variantId: chosen.variantId, title: chosen.title, sku: chosen.sku },
+			variant: {
+				productId: chosen.productId,
+				variantId: chosen.variantId,
+				title: chosen.title,
+				sku: chosen.sku,
+				soldBy: chosen.soldBy,
+			},
 			days: eachDay(range),
-			stock: balances.get(chosen.variantId) as number[],
+			stock: (balances.get(chosen.variantId) as Array<number | null>).map((balance) => balance ?? 0),
 			reorderPoint: advice.reorderPoint,
 			safetyStock: tidy(advice.safetyStock),
 			leadDays,
@@ -498,7 +511,7 @@ export class InsightsStockService {
 			this.repo.suppliers(range),
 			this.repo.openingStock(range.from),
 			this.repo.received(range),
-			this.dailyPieces(range),
+			this.dailySold(range),
 		]);
 		return {
 			range,
@@ -521,7 +534,7 @@ export class InsightsStockService {
 					sellThrough: through === null ? null : tidy(through * 100),
 					spent: cost ? tidy(fact.spent) : null,
 					fillRate: fact.orderedPieces ? tidy((fact.receivedPieces / fact.orderedPieces) * 100) : null,
-					returnedPieces: fact.returnedPieces,
+					returnedPieces: tidy(fact.returnedPieces),
 				};
 			}),
 		};
@@ -539,11 +552,12 @@ export class InsightsStockService {
 			this.repo.grouped(slice, 'product', null),
 		]);
 		const weeks = [...new Set(eachDay(range).map(weekStart))];
-		const piecesByWeek = new Map<string, Map<string, number>>();
+		// Steadiness is of how much sells: a cut of 20 m is not the same week as a cut of 1 m.
+		const soldByWeek = new Map<string, Map<string, number>>();
 		for (const row of byWeek) {
-			const map = piecesByWeek.get(String(row.key)) ?? new Map<string, number>();
-			map.set(String(row.split), row.sums.pieces);
-			piecesByWeek.set(String(row.key), map);
+			const map = soldByWeek.get(String(row.key)) ?? new Map<string, number>();
+			map.set(String(row.split), row.sums.measured);
+			soldByWeek.set(String(row.key), map);
 		}
 		const classed = abcClasses(
 			byProduct
@@ -551,7 +565,7 @@ export class InsightsStockService {
 				.map((row) => ({ productId: String(row.key), sales: row.sums.sales })),
 		);
 		const items = classed.map((item) => {
-			const map = piecesByWeek.get(item.productId) ?? new Map<string, number>();
+			const map = soldByWeek.get(item.productId) ?? new Map<string, number>();
 			return { ...item, xyz: xyzClass(weeks.map((week) => map.get(week) ?? 0)) };
 		});
 		const titles = await this.repo.labels(

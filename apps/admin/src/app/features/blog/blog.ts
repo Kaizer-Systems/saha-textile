@@ -42,17 +42,24 @@ export class Blog {
 	/** A signal, so the table redraws when an answer arrives after it was first drawn. */
 	readonly tableConfig = signal<ITableConfig<IBlog>>({
 		columns: [
-			{ title: 'No.', dataField: 'no', type: 'no' },
+			{ title: 'No.', dataField: 'no', holds: 'count', type: 'no' },
 			{
 				title: 'image',
 				dataField: 'blog_thumbnail',
+				holds: 'picture',
 				class: 'tbl-image',
 				type: 'image',
 				placeholder: 'assets/images/product.png',
 			},
-			{ title: 'title', dataField: 'title', sortable: true, sort_direction: 'desc' },
-			{ title: 'publish_date', dataField: 'published_at', type: 'date', date_format: 'dd MMM yyyy' },
-			{ title: 'status', dataField: 'status', type: 'switch' },
+			{ title: 'title', dataField: 'title', holds: 'name', sortable: true, sort_direction: 'desc' },
+			{
+				title: 'publish_date',
+				dataField: 'published_at',
+				holds: 'date',
+				type: 'date',
+				date_format: 'dd MMM yyyy',
+			},
+			{ title: 'status', dataField: 'status', holds: 'pill', type: 'switch' },
 		],
 		rowActions: [
 			{ label: 'edit', actionToPerform: 'edit', icon: 'ri-pencil-line', permission: 'blog.edit' },

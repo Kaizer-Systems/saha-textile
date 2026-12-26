@@ -46,11 +46,11 @@ export class Cookie {
 	}
 
 	necessaryOnly() {
-		this.answer(() => this.settings().necessaryOnly());
+		this.answer(() => this.settings().answerFromBox(false));
 	}
 
 	acceptAll() {
-		this.answer(() => this.settings().acceptAll());
+		this.answer(() => this.settings().answerFromBox(true));
 	}
 
 	choose() {

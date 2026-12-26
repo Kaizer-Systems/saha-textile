@@ -1,11 +1,21 @@
 import { Reflector } from '@nestjs/core';
 import type { TdsDeduction } from '@saha-textile/contracts';
-import { TDS_DUE_DATES, TDS_DUE_RULE_SET, entriesOn } from '@saha-textile/core-domain';
+import {
+	LAW_YEARS_V2,
+	TDS_CHALLAN_LINES,
+	TDS_DUE_DATES,
+	TDS_DUE_DATES_V2,
+	TDS_DUE_RULE_SET,
+	TDS_SECTIONS_V3,
+	TDS_SECTIONS_V4,
+	entriesOn,
+} from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { TdsController } from '../src/ledger/tds.controller';
-import { TdsService, quarterBounds } from '../src/ledger/tds.service';
+import { TdsService, quarterBounds, quoteWithoutTurnover } from '../src/ledger/tds.service';
+import { dayChecks } from './day-checks';
 
 /**
  * TDS on payments to suppliers (brief 26 B2, B3): the sections in force from the TDS rule set, whether a payment
@@ -13,7 +23,10 @@ import { TdsService, quarterBounds } from '../src/ledger/tds.service';
  * it is reversed, TDS payable by month and section, a challan paid from the bank, and a quarter's deductions.
  */
 
-const code = (error: unknown) => (error as { response?: { message?: string } }).response?.message;
+const code = (error: unknown) => {
+	const { response } = error as { response?: { message?: string; issues?: { code: string }[] } };
+	return response?.issues?.[0]?.code ?? response?.message;
+};
 const owner = { userId: 'adm_owner', permissions: ['accounts.index', 'accounts.edit'] } as never;
 
 const entry = (
@@ -50,18 +63,22 @@ const ENTRIES = [
 		tds: { form: '26QC', tanNeeded: false, deductAt: 'year_or_tenancy_end' },
 	}),
 ];
+/** The section salary TDS goes under, by the Act in force for the month, as RS-TDS ships it. */
+const SALARY = TDS_SECTIONS_V3.entries.filter((e) => e.tds?.effect === 'salary');
 /** 206AA: 20% from a payee with no PAN, RS-TDS's higher-rate entry. */
 const NO_PAN = entry('no_pan_rate', 'No PAN', '206AA', 20, null, null, { tds: { effect: 'higher_rate' } });
 const SUPPLIERS: Record<string, unknown> = {
 	sup_landlord: { id: 'sup_landlord', legalName: 'Sen Properties', pan: 'ABCPS1234K', gstin: null },
 	sup_ca: { id: 'sup_ca', legalName: 'Ghosh & Co', pan: '', gstin: '19AAAFG1234A1Z5' },
 	sup_painter: { id: 'sup_painter', legalName: 'Raju Painter', pan: '', gstin: null },
+	sup_austin: { id: 'sup_austin', legalName: 'Austin Design', pan: '', gstin: null, abroad: { countryCode: 'US' } },
 };
-const voucher = (date: string, amountINR: number, tdsINR: number, status = 'paid') => ({
+const voucher = (date: string, amountINR: number, tdsINR: number, status = 'paid', bill = '') => ({
 	date,
 	amountINR,
 	tdsINR,
 	status,
+	against: { kind: bill ? 'expenseBill' : 'selfInvoice', id: bill || 'si_1', number: 'SI/1', detail: '' },
 });
 /** The landlord: paid in June and on 5 November this year, one cancelled, one last year, one after the day asked. */
 const LANDLORD_VOUCHERS = [
@@ -105,8 +122,14 @@ function build(
 		/** RS-TDS's other entries (the 206AA no-PAN rate) and RS-LIMITS. */
 		higher?: unknown[];
 		limits?: unknown[];
+		/** Each supplier record's payment vouchers, and the records under the payee's PAN. */
+		paid?: Record<string, unknown[]>;
+		samePan?: string[];
+		/** What set-offs paid of their bills, and the undos. */
+		setOffs?: unknown[] | null;
 	} = {},
 ) {
+	const inserted: unknown[] = [];
 	const store = {
 		insertDeduction: vi.fn(async (_d: TdsDeduction, _context?: unknown) => undefined),
 		deductions: vi.fn(
@@ -119,10 +142,33 @@ function build(
 		),
 		forSource: vi.fn(async () => (options.found === undefined ? null : options.found)),
 		markReversed: vi.fn(async () => undefined),
-		insertChallan: vi.fn(async () => undefined),
+		insertChallan: vi.fn(async (challan: unknown) => {
+			inserted.push(challan);
+		}),
+		/** The month and section as the transaction reads it: what is kept, and the challan it just wrote. */
+		claimMonth: vi.fn(
+			async (month: string, code: string): Promise<{ deductions: unknown[]; challans: unknown[] }> => {
+				const here = (row: unknown) => (row as { code: string }).code === code;
+				return {
+					deductions: (await store.deductions(`${month}-01`, `${month}-31`)).filter(
+						(d) => here(d) && (d as { date: string }).date.startsWith(month),
+					),
+					challans: [...(await store.challans()), ...inserted].filter(
+						(c) => here(c) && (c as { month: string }).month === month,
+					),
+				};
+			},
+		),
 		tieChallan: vi.fn(async (_ids: readonly string[], _challanId: string, _context?: unknown) => undefined),
 		challans: vi.fn(async () => [
-			{ month: '2026-10', code: '194J', cin: '0510308-07112026-00042', paidOn: '2026-11-07', amountINR: 5_000 },
+			{
+				id: 'tdc_j',
+				month: '2026-10',
+				code: '194J',
+				cin: '0510308-07112026-00042',
+				paidOn: '2026-11-07',
+				amountINR: 5_000,
+			},
 		]),
 		// Revision 10, H7: TDS customers deducted from us.
 		receivables: vi.fn(async () => ['receivable']),
@@ -140,7 +186,9 @@ function build(
 				? (options.dueRules ?? TDS_DUE_DATES.entries)
 				: code === 'RS-LIMITS'
 					? (options.limits ?? [])
-					: [...ENTRIES, ...higher],
+					: code === 'RS-YEARS'
+						? LAW_YEARS_V2.entries
+						: [...ENTRIES, ...higher, ...SALARY],
 		),
 		tdsSectionsOn: vi.fn(async (day: string) =>
 			entriesOn(ENTRIES as never, 'proprietorship', day).map((e) => ({
@@ -168,8 +216,13 @@ function build(
 	const log = { append: vi.fn(async (..._args: unknown[]) => undefined) };
 	const service = new TdsService(
 		store as never,
-		{ findById: async (id: string) => SUPPLIERS[id] ?? null } as never,
-		{ forSupplier: async (id: string) => (id === 'sup_landlord' ? LANDLORD_VOUCHERS : []) } as never,
+		{
+			findById: async (id: string) => SUPPLIERS[id] ?? null,
+			findByPan: async (pan: string) => (options.samePan ?? []).map((id) => ({ id, pan })),
+		} as never,
+		{
+			forSupplier: async (id: string) => options.paid?.[id] ?? (id === 'sup_landlord' ? LANDLORD_VOUCHERS : []),
+		} as never,
 		templates as never,
 		ledger as never,
 		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }) } as never,
@@ -185,6 +238,12 @@ function build(
 			getProfile: async () =>
 				options.profile === undefined ? { pan: 'DBYPS6736R', tan: 'CALK12345E' } : options.profile,
 		} as never,
+		null,
+		{ get: async () => ({ taxableINR: 28_000, totalINR: 33_040 }) as never },
+		null,
+		// Null: a set-up of the tests with no business accounts to read.
+		options.setOffs === null ? undefined : { setOffsOf: async () => (options.setOffs ?? []) as never },
+		dayChecks(),
 	);
 	return { service, store, templates, ledger, log };
 }
@@ -203,7 +262,145 @@ describe('the TDS sections of a day (B2)', () => {
 	});
 });
 
+describe('what a payee was paid this year (audit A-69)', () => {
+	/** Bills of ₹28,000 plus ₹5,040 GST, one paid each month from June. */
+	const paid = (months: readonly string[], tdsINR = 0) =>
+		months.map((month) => voucher(`2026-${month}-10`, 33_040 - tdsINR, tdsINR, 'paid', 'eb_1'));
+	const ask = (options: Parameters<typeof build>[0]) =>
+		build({ deductions: [], ...options }).service.quote({
+			key: 'contractor_payment',
+			baseINR: 28_000,
+			supplierId: 'sup_landlord',
+			day: '2026-11-20',
+		});
+
+	it('counts bills before GST, on every supplier record under one PAN, and says what earlier payments carried no TDS', async () => {
+		// Three bills are ₹84,000 before GST (₹99,120 with it): the fourth crosses ₹1,00,000, not the third.
+		const two = await ask({ paid: { sup_landlord: paid(['06', '07']) } });
+		expect([two.applies, two.paidThisYearINR, two.earlierUntaxed]).toEqual([false, 56_000, undefined]);
+		const crossing = {
+			applies: true,
+			crossed: 'year',
+			paidThisYearINR: 84_000,
+			taxedINR: 28_000,
+			amountINR: 280,
+			earlierUntaxed: { amountINR: 84_000, wholeINR: 112_000, wholeTdsINR: 1_120 },
+		};
+		expect(await ask({ paid: { sup_landlord: paid(['06', '07', '08']) } })).toMatchObject(crossing);
+		// The same payee under two records: the limit is the person's.
+		const split = { sup_landlord: paid(['06']), sup_twin: paid(['07', '08']) };
+		expect((await ask({ paid: split })).applies).toBe(false);
+		expect(await ask({ paid: split, samePan: ['sup_landlord', 'sup_twin'] })).toMatchObject(crossing);
+	});
+
+	it('counts what a set-off paid of their bills on its own day, while it stands', async () => {
+		const setOff = (id: string, on: string, over: Record<string, unknown> = {}) => ({
+			id,
+			kind: 'setOff',
+			setOff: { on, bills: [{ kind: 'expenseBill', id: 'eb_1', amountINR: 33_040 }] },
+			...over,
+		});
+		const undone = { id: 'led_back', kind: 'reversal', reversalOf: 'led_undone' };
+		const quote = await ask({
+			paid: { sup_landlord: paid(['06']) },
+			setOffs: [
+				setOff('led_1', '2026-11-02'),
+				// Last income-tax year, after the payment's day, or undone since: none counts.
+				setOff('led_2', '2026-03-30'),
+				setOff('led_3', '2026-11-21'),
+				setOff('led_undone', '2026-11-03'),
+				undone,
+				// Recorded before a set-off settled bills: it says nothing of what it paid.
+				{ id: 'led_old', kind: 'setOff' },
+			],
+		});
+		expect([quote.paidThisYearINR, quote.paidThisMonthINR]).toEqual([56_000, 28_000]);
+		const without = await ask({ paid: { sup_landlord: paid(['06']) }, setOffs: null });
+		expect([without.paidThisYearINR, without.paidThisMonthINR]).toEqual([28_000, 0]);
+	});
+
+	it('leaves out what already carried TDS under the section, and what a reversed deduction no longer covers', async () => {
+		const section = { key: 'contractor_payment', code: '194C', name: 'Contractor, individual or HUF' };
+		const taxed = (over: Partial<TdsDeduction>) => deduction('tds_9', '2026-08-10', { ...section, ...over });
+		const months = { sup_landlord: paid(['06', '07', '08']) };
+		const untaxed = async (deductions: TdsDeduction[]) =>
+			(await ask({ paid: months, deductions })).earlierUntaxed?.amountINR;
+		expect(await untaxed([taxed({ baseINR: 28_000 })])).toBe(56_000);
+		// Caught up on the whole year: nothing is left to say.
+		expect(await untaxed([taxed({ baseINR: 84_000 })])).toBeUndefined();
+		expect(await untaxed([taxed({ baseINR: 28_000, reversed: true })])).toBe(84_000);
+		expect(await untaxed([taxed({ baseINR: 28_000, code: '194J', name: 'Fees' })])).toBe(84_000);
+	});
+});
+
 describe('whether a payment takes TDS (B2)', () => {
+	it('says what TDS was worked on already with a paper’s payments that stand, never with another paper’s', async () => {
+		const paidOn = (id: string, bill: string, tdsINR: number, status = 'paid') => ({
+			...voucher('2026-11-05', 20_000, tdsINR, status, bill),
+			id,
+		});
+		const { service, store } = build({
+			paid: {
+				sup_landlord: [
+					paidOn('pv_1', 'eb_1', 800),
+					paidOn('pv_2', 'eb_1', 0),
+					paidOn('pv_3', 'eb_1', 800, 'cancelled'),
+					paidOn('pv_4', 'eb_2', 800),
+				],
+			},
+			deductions: [],
+		});
+		store.forSource.mockImplementation((async (_type: string, id: string) =>
+			deduction(`tds_${id}`, '2026-11-05', { baseINR: id === 'pv_1' ? 40_000 : 9_000 })) as never);
+		const ask = { key: 'professional_fees', baseINR: 60_000, supplierId: 'sup_landlord', day: '2026-11-28' };
+		expect((await service.quote({ ...ask, paperId: 'eb_1' })).workedOnPaperINR).toBe(40_000);
+		expect(await service.quote(ask)).not.toHaveProperty('workedOnPaperINR');
+		expect(await service.quote({ ...ask, paperId: 'eb_3' })).not.toHaveProperty('workedOnPaperINR');
+	});
+
+	it('shares a set-off’s TDS over the bills it settled, beside a bill’s own payments, and drops an undone one’s', async () => {
+		// Each bill here is ₹33,040 for ₹28,000 before GST.
+		const settled = (documentId: string, tdsINR: number, bills: [string, number][]) => ({
+			id: `row_${documentId}`,
+			kind: 'setOff',
+			documentId,
+			setOff: {
+				on: '2026-11-02',
+				tdsINR,
+				bills: bills.map(([id, amountINR]) => ({ kind: 'expenseBill', id, amountINR })),
+			},
+		});
+		const { service, store } = build({
+			paid: { sup_landlord: [{ ...voucher('2026-11-01', 5_000, 100, 'paid', 'eb_1'), id: 'pv_1' }] },
+			setOffs: [
+				settled('so_1', 700, [
+					['eb_1', 16_520],
+					['eb_2', 24_780],
+				]),
+				settled('so_undone', 560, [['eb_1', 33_040]]),
+				{ id: 'row_back', kind: 'reversal', reversalOf: 'row_so_undone' },
+				// With no TDS, or with one no longer on record: nothing was worked on.
+				settled('so_plain', 0, [['eb_3', 33_040]]),
+				settled('so_lost', 560, [['eb_3', 33_040]]),
+			],
+			deductions: [],
+		});
+		store.forSource.mockImplementation((async (type: string, id: string) =>
+			id === 'so_lost'
+				? null
+				: deduction(`tds_${id}`, '2026-11-02', {
+						baseINR: type === 'businessSetOff' ? 35_000 : 5_000,
+					})) as never);
+		// 35,000 over 14,000 and 21,000 before GST; eb_1 had 5,000 more on its own payment.
+		expect([...(await service.workedOn('sup_landlord'))]).toEqual([
+			['eb_1', 19_000],
+			['eb_2', 21_000],
+		]);
+		// With no business accounts to read, the payments alone count.
+		const alone = build({ setOffs: null, deductions: [] }).service;
+		expect([...(await alone.workedOn('sup_other'))]).toEqual([]);
+	});
+
 	it('counts this year’s and this month’s paid vouchers, TDS included, and crosses the month’s limit', async () => {
 		const quote = await build().service.quote({
 			key: 'rent_building',
@@ -268,16 +465,30 @@ describe('whether a payment takes TDS (B2)', () => {
 				],
 			});
 			expect([quote.applies, quote.amountINR]).toEqual([true, 6_000]);
+			// Someone who pays without seeing the books is told why and for which year, never the turnover.
+			expect(quoteWithoutTurnover(quote)).toEqual({
+				...quote,
+				duty: {
+					required: false,
+					basis: 'turnover_not_above',
+					financialYear: '2025-26',
+					turnover: null,
+					limits: [],
+				},
+			});
 			// Deducting by choice is still allowed.
 			expect(
 				(await service.prepare({ key: 'rent_tested', baseINR: 60_000 }, 'sup_landlord', '2026-11-20'))
 					.amountINR,
 			).toBe(6_000);
-			// The year not confirmed: no turnover to name; no profile: no year either.
+			// The year not confirmed: no turnover to name. Settings › Company never saved: the year is named all the same.
 			const noYear = build({ duty: { rent_tested: under }, limits, profile: { ...profile, yearTurnovers: [] } });
 			expect((await noYear.service.quote(query)).duty?.turnover).toBeNull();
 			const noProfile = build({ duty: { rent_tested: under }, limits, profile: null });
-			expect((await noProfile.service.quote(query)).duty).toMatchObject({ financialYear: null, turnover: null });
+			expect((await noProfile.service.quote(query)).duty).toMatchObject({
+				financialYear: '2025-26',
+				turnover: null,
+			});
 		} finally {
 			ENTRIES.pop();
 		}
@@ -338,7 +549,7 @@ describe('whether a payment takes TDS (B2)', () => {
 		const { service } = build();
 		const ca = await service.work({ key: 'professional_fees', baseINR: 60_000 }, 'sup_ca', '2026-11-20');
 		expect([ca.partyPan, ca.quote.ratePercent, ca.amountINR]).toEqual(['AAAFG1234A', 10, 6_000]);
-		expect(ca.paid).toEqual({ year: 0, month: 0 });
+		expect(ca.paid).toEqual({ year: 0, month: 0, taxed: 0 });
 		const painter = await service.work({ key: 'contractor_payment', baseINR: 40_000 }, 'sup_painter', '2026-11-20');
 		expect([painter.partyPan, painter.quote.noPan, painter.quote.ratePercent, painter.amountINR]).toEqual([
 			'',
@@ -356,6 +567,8 @@ describe('whether a payment takes TDS (B2)', () => {
 		expect(await refused('old_rent', 'sup_landlord')).toBe('tds_section_unknown');
 		expect(await refused('partner_payments', 'sup_landlord')).toBe('tds_section_unknown');
 		expect(await refused('rent_building', 'sup_gone')).toBe('tds_supplier_unknown');
+		// The sections are for payees in India: a supplier abroad is under none of them, in whatever currency it bills.
+		expect(await refused('rent_building', 'sup_austin')).toBe('tds_supplier_abroad');
 	});
 });
 
@@ -385,6 +598,22 @@ describe('a payment’s deduction kept and dropped (B2)', () => {
 		});
 		expect(kept.id).toMatch(/^tds_[0-9a-f-]{36}$/);
 		expect(store.insertDeduction).toHaveBeenCalledWith(kept, { session: 'tx' });
+	});
+
+	it('keeps what the rate was applied to when it is not the payment: the rent of a year deducted once', async () => {
+		const { service } = build();
+		const kept = async (baseINR: number, key: string, day: string) =>
+			(await service.prepare({ key, baseINR }, 'sup_landlord', day)).keep(
+				{ type: 'supplierPayment', id: 'pay_y', number: 'PE/26-27/000010' },
+				null,
+				{ session: 'tx' } as never,
+			);
+		expect(await kept(51_000, 'rent_by_individual', '2027-03-20')).toMatchObject({
+			baseINR: 51_000,
+			taxedINR: 175_000,
+			amountINR: 3_500,
+		});
+		expect(await kept(25_000, 'rent_building', '2026-11-20')).not.toHaveProperty('taxedINR');
 	});
 
 	it('refuses TDS on a payment under the limits, at preparing or keeping', async () => {
@@ -443,7 +672,7 @@ describe('TDS payable and its challans (B3)', () => {
 	it('lists each month and section with what was deducted, when it is due and the challans that paid it', async () => {
 		const { service, store } = build();
 		const rows = await service.payable();
-		expect(store.deductions).toHaveBeenCalledWith('2000-01-01', '9999-12-31');
+		expect(store.deductions).toHaveBeenCalledWith('1900-01-01', '9999-12-31');
 		expect(rows.map((r) => [r.month, r.code, r.deductedINR, r.dueOn, r.paidINR])).toEqual([
 			['2026-11', '194-I', 2_000, '2026-12-07', 0],
 			['2026-10', '194J', 5_000, '2026-11-07', 5_000],
@@ -453,13 +682,43 @@ describe('TDS payable and its challans (B3)', () => {
 	it('reads each month’s due day from the TDS due-date rule in force for it, and says so when none are installed', async () => {
 		const { service, templates } = build();
 		await service.payable();
-		// Every installed entry, read once; each month takes the entry in force for it.
-		expect(templates.ruleSetEntries.mock.calls).toEqual([['RS-TDS-DUE']]);
+		// Every installed entry, read once; each month takes the entry in force for it (salary's section from RS-TDS).
+		expect(templates.ruleSetEntries.mock.calls).toEqual([
+			['RS-TDS'],
+			['RS-TDS-CHALLANS'],
+			['RS-TDS'],
+			['RS-TDS-DUE'],
+		]);
 		expect(
 			await build({ dueRules: [] })
 				.service.payable()
 				.catch((e: unknown) => code(e)),
 		).toBe('tds_due_dates_not_installed');
+	});
+
+	it('gives property and rent paid by an individual thirty days from the month’s end, beside the 7th of the rest', async () => {
+		const { service, templates } = build({
+			deductions: [
+				deduction('contractor', '2026-11-28', { key: 'contractor_other_payment', code: '393', amountINR: 800 }),
+				deduction('shop', '2026-11-28', { key: 'immovable_property_purchase', code: '393', amountINR: 60_000 }),
+				deduction('flat', '2025-12-10', { key: 'rent_by_individual', code: '194-IB', amountINR: 6_600 }),
+				deduction('office', '2025-12-10', { key: 'rent_building', code: '194-I', amountINR: 6_000 }),
+			],
+		});
+		templates.ruleSetEntries.mockImplementation(
+			async (code: string) =>
+				({
+					[TDS_DUE_RULE_SET]: TDS_DUE_DATES_V2.entries,
+					'RS-TDS-CHALLANS': TDS_CHALLAN_LINES.entries,
+				})[code] ?? TDS_SECTIONS_V4.entries,
+		);
+		const rows = (await service.payable()).filter((r) => r.deductedINR > 0);
+		expect(rows.map((r) => [r.month, r.line?.code ?? r.code, r.deductedINR, r.dueOn])).toEqual([
+			['2026-11', '1024', 800, '2026-12-07'],
+			['2026-11', '3(i)', 60_000, '2026-12-30'],
+			['2025-12', '194-I', 6_000, '2026-01-07'],
+			['2025-12', '194-IB', 6_600, '2026-01-30'],
+		]);
 	});
 
 	it('lists a posted payroll run’s salary TDS as section 392 of its month (REQUEST-37)', async () => {
@@ -501,6 +760,7 @@ describe('TDS payable and its challans (B3)', () => {
 				],
 				source: { type: 'tdsChallan', id: challan.id, number: '0510308-05122026-00007' },
 				idempotencyKey: `tdsChallan:${challan.id}`,
+				mayPostWhenClosed: false,
 			},
 			{ session: 'tx' },
 			'adm_owner',
@@ -581,13 +841,16 @@ describe('TDS payable and its challans (B3)', () => {
 			deductions: [ib('tds_ib'), ib('tds_gone', { key: 'rent_building', reversed: true })],
 		});
 		expect((await byPan.service.challan(write, owner, new Date('2026-12-05T06:00:00.000Z'))).code).toBe('194-IB');
-		// One deduction of the challan's section under a TAN-based rule, or none at all: the TAN is needed.
-		for (const deductions of [[ib('tds_ib'), ib('tds_tan', { key: 'rent_building' })], []])
+		// One deduction of the challan's section under a TAN-based rule: the TAN is needed. With none, nothing is owed.
+		for (const [deductions, refusal] of [
+			[[ib('tds_ib'), ib('tds_tan', { key: 'rent_building' })], 'tds_tan_missing'],
+			[[], 'tds_challan_over_due'],
+		] as const)
 			expect(
-				await build({ profile: null, deductions })
+				await build({ profile: null, deductions: [...deductions] })
 					.service.challan(write, owner, new Date('2026-12-05T06:00:00.000Z'))
 					.catch((e: unknown) => code(e)),
-			).toBe('tds_tan_missing');
+			).toBe(refusal);
 	});
 
 	it('names the month of the first TDS under a TAN, salary TDS among it, never one paid by PAN (V-06)', async () => {
@@ -651,8 +914,9 @@ describe('TDS payable and its challans (B3)', () => {
 			paidFromLedgerId: 'led_hdfc',
 		};
 		const { service, store } = build({ deductions: month });
-		store.challans.mockResolvedValueOnce([
-			{ month: '2026-11', code: '194-I', cin: 'old', paidOn: '2026-12-01', amountINR: 1_700 },
+		// Read twice: for a challan already recorded under the CIN, and for what the month still owes.
+		store.challans.mockResolvedValue([
+			{ id: 'tdc_old', month: '2026-11', code: '194-I', cin: 'old', paidOn: '2026-12-01', amountINR: 1_700 },
 		]);
 		// ₹1,700 + ₹1,500 paid, ₹1,000 already tied (the reversed ₹700 frees its share): ₹2,200 covers B, not C.
 		const challan = await service.challan(write, owner);
@@ -691,7 +955,7 @@ describe('TDS payable and its challans (B3)', () => {
 });
 
 describe('the TDS routes (B2, B3)', () => {
-	it('hand each call on; reading needs accounts.index, a challan accounts.edit', () => {
+	it('hand each call on; reading needs accounts.index, a challan accounts.edit', async () => {
 		const tds = new Proxy(
 			{},
 			{
@@ -712,7 +976,7 @@ describe('the TDS routes (B2, B3)', () => {
 		};
 		expect([
 			c.choices({ day: '2026-11-20' }),
-			c.quote(quote),
+			await c.quote(quote, owner),
 			c.payable(),
 			c.challan(write, owner),
 			c.quarter({ quarter: '2026-Q3' }),
@@ -745,8 +1009,8 @@ describe('the TDS routes (B2, B3)', () => {
 		]);
 		const routes = ['choices', 'quote', 'payable', 'challan', 'quarter'] as const;
 		expect(routes.map((m) => new Reflector().get(PERMISSIONS_KEY, TdsController.prototype[m]))).toEqual([
-			['accounts.index'],
-			['accounts.index'],
+			[['accounts.index', 'purchase.payment']],
+			[['accounts.index', 'purchase.payment']],
 			['accounts.index'],
 			['accounts.edit'],
 			['accounts.index'],
@@ -860,7 +1124,11 @@ describe('TDS customers deducted from us (brief 26 revision 10, H7)', () => {
 	});
 
 	it('takes a quarter as the calendar’s three months, February’s end in a leap year too', () => {
-		expect(['2026-04-01', '2026-06-30', '2026-11-12', '2027-01-31', '2028-03-15'].map(quarterBounds)).toEqual([
+		expect(
+			['2026-04-01', '2026-06-30', '2026-11-12', '2027-01-31', '2028-03-15'].map((day) =>
+				quarterBounds(day, TDS_DUE_DATES.entries),
+			),
+		).toEqual([
 			['2026-04-01', '2026-06-30'],
 			['2026-04-01', '2026-06-30'],
 			['2026-10-01', '2026-12-31'],

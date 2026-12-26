@@ -10,10 +10,12 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
+import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
+import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 import { PayrollRunPage } from './payroll-run-page';
 
 import type { PayrollRun } from '@saha-textile/contracts';
@@ -59,6 +61,8 @@ interface Options {
 	permissions?: string[];
 	answers?: unknown[];
 	gateway?: Record<string, unknown>;
+	/** Words of the English file a case reads; none otherwise, so a key stands for itself. */
+	words?: Record<string, string>;
 }
 
 /** The run page with its pop-ups answered in turn: true, false, null, or 'dismissed'. */
@@ -81,7 +85,7 @@ async function opened(current: ReturnType<typeof run>, options: Options = {}) {
 		imports: [
 			PayrollRunPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: options.words ?? PAYROLL_REFUSALS },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -90,6 +94,7 @@ async function opened(current: ReturnType<typeof run>, options: Options = {}) {
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
 			{ provide: PayrollGateway, useValue: gateway },
+			dayLimits('2026-12-20').provider,
 			{ provide: LedgerGateway, useValue: { chart: vi.fn(() => of({ groups: [], ledgers: [] })) } },
 			{
 				provide: LocationsGateway,
@@ -100,7 +105,7 @@ async function opened(current: ReturnType<typeof run>, options: Options = {}) {
 				provide: AuthStore,
 				useValue: {
 					permissions: signal(
-						options.permissions ?? ['accounts.index', 'accounts.edit', 'accounts.lock', 'accounts.post'],
+						options.permissions ?? ['payroll.index', 'payroll.edit', 'payroll.approve', 'payroll.post'],
 					),
 				},
 			},
@@ -242,7 +247,7 @@ describe('Publish (PE1, PE3, PE4)', () => {
 		expect(el<HTMLButtonElement>(empty.fixture, '#run_publish')?.disabled).toBe(true);
 		const missing = await opened(run({ statesMissing: ['27'] }));
 		expect(el<HTMLButtonElement>(missing.fixture, '#run_publish')?.disabled).toBe(true);
-		const editor = await opened(run(), { permissions: ['accounts.index', 'accounts.edit'] });
+		const editor = await opened(run(), { permissions: ['payroll.index', 'payroll.edit'] });
 		expect(el(editor.fixture, '#run_publish')).toBeNull();
 		const approved = await opened(run({ status: 'approved' }));
 		expect(el(approved.fixture, '#run_publish')).toBeNull();
@@ -295,7 +300,7 @@ describe('Publish (PE1, PE3, PE4)', () => {
 			gateway: {
 				keepFigures: vi.fn(() =>
 					of([
-						{ employeeId: 'e1', ok: false, problem: 'revision_before_last' },
+						{ employeeId: 'e1', ok: false, problem: 'revision_not_after_last' },
 						{ employeeId: 'e9', ok: false, problem: null },
 						{ employeeId: 'e2', ok: true, problem: null },
 					]),
@@ -305,25 +310,48 @@ describe('Publish (PE1, PE3, PE4)', () => {
 		await yes.page.publish(asRun(editedRun()));
 		expect(yes.gateway.keepFigures).toHaveBeenCalledWith(yes.page.month(), ['e1']);
 		expect(yes.notifier.showError.mock.calls).toEqual([
-			['Asha Das: payroll_problem_revision_before_last'],
-			['e9: payroll_problem_failed'],
+			['Asha Das: A revision must start after the last one.'],
+			["e9: That didn't go through. Try again."],
 		]);
 		expect(yes.notifier.showSuccess).toHaveBeenCalledWith('pe_published');
 	});
 
 	it('names a refusal to approve or post, and frees the page', async () => {
 		const { page, notifier } = await opened(run(), {
-			gateway: { step: vi.fn(() => throwError(() => ({ error: { message: 'attendance_not_locked' } }))) },
+			gateway: { step: vi.fn(() => throwError(() => ({ error: { message: 'payroll_attendance_not_locked' } }))) },
 		});
 		await page.publish(asRun(run()));
-		expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_attendance_not_locked');
+		expect(notifier.showError).toHaveBeenCalledWith("Lock the month's attendance first.");
 		expect([notifier.showSuccess.mock.calls.length, page.busy()]).toEqual([0, false]);
 	});
 
-	it('offers Approve and Publish only to someone who may both lock and post, held while a payslip has a blocking check', async () => {
-		const lockOnly = await opened(run(), { permissions: ['accounts.index', 'accounts.lock'] });
-		expect([el(lockOnly.fixture, '#run_approve'), el(lockOnly.fixture, '#run_publish')]).toEqual([null, null]);
-		const postOnly = await opened(run(), { permissions: ['accounts.index', 'accounts.post'] });
+	it('names the person and the amounts when a run takes more of an advance than is due', async () => {
+		const refused = {
+			error: {
+				error: {
+					issues: [
+						{
+							code: 'payroll_advance_over',
+							message: 'payroll_advance_over',
+							params: { name: 'Asha Das', askedINR: 1200.5, dueINR: 1000 },
+						},
+					],
+				},
+			},
+		};
+		const { page, notifier } = await opened(run(), {
+			gateway: { step: vi.fn(() => throwError(() => refused)) },
+			words: { payroll_problem_payroll_advance_over: '{{name}}: {{askedINR}} asked, {{dueINR}} due' },
+		});
+		await page.publish(asRun(run()));
+		expect(notifier.showError).toHaveBeenCalledWith('Asha Das: ₹1,200.50 asked, ₹1,000 due');
+	});
+
+	it('offers Approve to who may approve, Publish to who may post as well, held while a payslip has a blocking check', async () => {
+		const approver = await opened(run(), { permissions: ['payroll.index', 'payroll.approve'] });
+		expect(el(approver.fixture, '#run_approve')).not.toBeNull();
+		expect(el(approver.fixture, '#run_publish')).toBeNull();
+		const postOnly = await opened(run(), { permissions: ['payroll.index', 'payroll.post'] });
 		expect([el(postOnly.fixture, '#run_approve'), el(postOnly.fixture, '#run_publish')]).toEqual([null, null]);
 		const checked = run({
 			rows: [

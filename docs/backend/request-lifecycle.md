@@ -3,7 +3,7 @@ title: Request lifecycle and boundary tracing
 description: How a request enters the API, crosses application and domain boundaries, reaches an adapter, and returns safely.
 status: implemented
 audience: [beginner, backend, frontend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 wide: true
 search_keywords: 'flight simulator photon checkout place idempotency transaction ghost stages trace'
 source_of_truth:
@@ -86,23 +86,24 @@ Five global guards run in this order, as registered in `apps/api/src/app.module.
 1. `CookieAudienceGuard` records which session's cookies the route reads: storefront `st_*` or admin `st_admin_*`, from `@Audience`. It never refuses a request.
 2. `RefreshReuseGuard` runs on routes marked `@RotatesSession()`. It detects a replayed refresh token and revokes the family, before CSRF can reject the request.
 3. `CsrfGuard` checks unsafe methods that carry a session cookie.
-4. `SessionGuard` authenticates by default. Routes opt out with `@Public()`.
+4. `SessionGuard` authenticates by default. Routes opt out with `@Public()`. A public route that binds what it reads or writes to the signed-in person carries `@BindsToPerson()` as well: with a refresh cookie and no usable access token it answers `session_expired`, so the browser rotates the session and asks again as that person.
 5. `LocationReachGuard` checks every admin route against the place marks on it (`apps/api/src/locations/place.decorator.ts`). A record under an id in the path is judged by its own locations, and a request that names a location by that location; a figure of the whole company opens only for people who have every location; a route that is not bound to a location says so with its reason. A record outside the person's locations gets the same not-found answer as one that does not exist, a record they may look at and not change gets 403 `location_out_of_scope`, and a write that names no location gets 400 `location_needed`. Administrators reach every location. `apps/api/test/place-marks.test.ts` fails when an admin route carries no mark.
 
 After the guards:
 
 - `ZodValidationPipe` parses the body and query where a contract is declared.
+- A request body is read up to the server's ordinary limit (Fastify's default, about 1 MB); a larger one is answered `413` before any guard runs. A route that reads a whole file as text names its own limit with `@RouteConfig({ bodyLimit: <bytes> })`, and `bodyLimitFromRouteConfig` (`apps/api/src/common/route-body-limit.ts`, an `onRoute` hook added in `bootstrap.ts`) copies it onto the route. The books import routes and the Export menu's route are the ones that do, and the edge has a location of its own for each address with the same limit ([Books import and export](../accounts/books-import-and-export.md#how-large-a-file-may-be), [Exports](../admin/exports.md#on-the-server)). Everywhere else the proxy's own, smaller limit applies first.
 - The controller calls a service, and the service calls ports.
 - Ownership checks return 404 on mismatch for orders, carts and sessions.
 - `HttpExceptionFilter` turns every failure into `ApiErrorResponse`.
 
-Session refusals carry a stable optional reason: `session_missing`, `session_expired`, `session_revoked`, `permissions_changed` or `account_inactive`. CSRF refusals carry `csrf_rejected`. Domain refusals travel in `issues[]` with a stable `code`.
+Session refusals carry a stable optional reason: `session_missing`, `session_expired`, `session_revoked`, `permissions_changed`, `account_inactive` or, behind the admin's idle lock, `session_locked`. CSRF refusals carry `csrf_rejected`. Domain refusals travel in `issues[]` with a stable `code`.
 
 Multi-record writes use transactions:
 
 - Signup finalisation commits the customer, password credential and provider identity together.
 - Contact confirmation commits proof consumption, the identifier change and the audit record together.
-- Placing an order at checkout commits the order's number, the hold on its pieces, the order and its gift card and wallet shares together.
+- Placing an order at checkout commits the order's number, the hold on its pieces, the order, its gift card and wallet shares and its coupon uses together.
 - A customer soft delete commits the status change, provider release and audit record together.
 
 ## Ideal request path
@@ -158,7 +159,7 @@ Use this worksheet to debug or document an endpoint.
 The shop's checkout is a signed-in storefront flow (`@Audience('storefront')`) in `apps/api/src/shop-checkout`:
 
 1. `POST /storefront/checkout/quote` prices the shopper's own cart from the live catalogue: lines, shipping with its reason, coupons, notes, and whether Pay is on. It saves nothing.
-2. `POST /storefront/checkout/place` is checked like any write: `SessionGuard` reads the httpOnly access cookie, `CsrfGuard` requires the session-bound token in the `x-csrf-token` header, and `CheckoutPlace` validates the body, which names no user id. The service repeats the pricing, with the total in whole rupees, then in one transaction takes the order's number, chooses where it ships from, holds the pieces for 15 minutes, saves the order from the same figures and takes the gift card and wallet shares. After the transaction it starts a payment attempt. A repeated `idempotencyKey` reuses the order, so a double press or a second Pay after an unfinished payment does not create another order. When gift card balance and the wallet pay the whole order, it is placed at once with no gateway handoff.
+2. `POST /storefront/checkout/place` is checked like any write: `SessionGuard` reads the httpOnly access cookie, `CsrfGuard` requires the session-bound token in the `x-csrf-token` header, and `CheckoutPlace` validates the body, which names no user id. The service repeats the pricing, with the total in whole rupees, then in one transaction takes the order's number, chooses where it ships from, holds the pieces for 15 minutes, saves the order from the same figures, takes the gift card and wallet shares and holds its coupon uses. After the transaction it starts a payment attempt. The body carries `seen`, the value the quote on screen was given for everything it was priced from: when the repeated pricing comes to another value, nothing is saved or charged and the answer is `checkout_amount_changed`. A repeated `idempotencyKey` reuses the order, and so does any other Pay for the same checkout (another tab, Back and Pay again, a second copy of the API): `seen` with the customer and the buyer's business details is the checkout's key, and a unique index allows one order per key until that order is cancelled, so a second Pay does not create another order. A checkout changed after Pay has another key and makes its own order; when the shopper's earlier unpaid order holds the pieces, the coupon or the balance it needs, the new order takes its place in the same transaction. When nothing is left to pay, because the gift card balance and the wallet paid it all or discounts took the whole price, the order is placed at once with no gateway handoff.
 3. The answer carries the handoff the browser follows: a redirect or a form post to the gateway.
 4. The gateway reaches the API through `POST /payments/ccavenue/return`, `POST /payments/ccavenue/notify` or `POST /payments/paypal/webhook`. These routes are public and carry no cookies. Each only names an attempt; the API asks the gateway how the payment ended, and the answer to the browser never says how far a forged post got.
 5. The return page calls `POST /storefront/checkout/attempts/:attemptId/confirm`, and `GET /storefront/checkout/attempts/:attemptId` reads the outcome. Both answer only for the signed-in shopper's own attempt.
@@ -182,7 +183,7 @@ Never send stack traces, database documents, provider payloads, secrets, tokens,
 ### Read
 
 - Scope the query by visibility and owner in the query itself.
-- Enforce pagination limits and deterministic sorting.
+- Enforce pagination limits, and give a list one order to its end: rows that share a moment, a day or a name stand by their `_id`, or a row can be on two pages and its neighbour on none. A list that only grows has an index that holds that whole order (`{ createdAt: -1, _id: -1 }`), so no page is sorted in memory. `test/every-paged-list.unit.test.ts` in the Mongo adapter checks both for every method that skips rows.
 - Select only response-safe fields.
 - Treat cache keys and `Vary` dimensions as part of correctness.
 - Keep non-public records out of public search and cache layers.

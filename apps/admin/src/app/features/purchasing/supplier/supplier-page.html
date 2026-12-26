@@ -66,6 +66,12 @@
 	</div>
 </section>
 
+<div class="container-fluid">
+	<app-pay-by-law
+		[supplierId]="data.supplier.id"
+		[owed]="data.owedINR > 0"
+	/>
+</div>
 <div class="row g-2">
 	<div class="col-xxl-9">
 		<app-page-wrapper
@@ -97,12 +103,22 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th style="width: 120px">{{ 'date' | transloco }}</th>
-							<th style="width: 170px">{{ 'document' | transloco }}</th>
-							<th>{{ 'details' | transloco }}</th>
-							<th class="text-end">{{ 'bill_amount' | transloco }}</th>
-							<th class="text-end">{{ 'paid_or_credited' | transloco }}</th>
-							<th class="text-end">{{ 'balance' | transloco }}</th>
+							<th
+								class="holds-date"
+								style="width: 120px"
+							>
+								{{ 'date' | transloco }}
+							</th>
+							<th
+								class="holds-text"
+								style="width: 170px"
+							>
+								{{ 'document' | transloco }}
+							</th>
+							<th class="holds-text">{{ 'details' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'bill_amount' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'paid_or_credited' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'balance' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -111,10 +127,17 @@
 							<td>{{ row.date | shortDate }}</td>
 							<td>
 								@if (link(row); as target) {
-								<a [routerLink]="target">{{ row.documentNumber }}</a>
-								} @else { {{ row.documentNumber }} }
+								<a
+									class="text-nowrap"
+									[routerLink]="target"
+								>
+									{{ row.documentNumber }}
+								</a>
+								} @else {
+								<span class="d-inline text-nowrap">{{ row.documentNumber }}</span>
+								}
 							</td>
-							<td>{{ row.details }}</td>
+							<td [innerHTML]="row.details | wholeNumbers"></td>
 							<td class="text-end text-nowrap">{{ row.billINR ? (row.billINR | rupees) : '' }}</td>
 							<td class="text-end text-nowrap">
 								{{ row.paidOrCreditedINR ? (row.paidOrCreditedINR | rupees) : '' }}
@@ -142,17 +165,32 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th style="width: 170px">{{ 'entry_no' | transloco }}</th>
-							<th>{{ 'their_bill_no' | transloco }}</th>
-							<th>{{ 'bill_date' | transloco }}</th>
-							<th class="text-end">{{ 'pieces' | transloco }}</th>
-							<th class="text-end">{{ 'bill_total' | transloco }}</th>
-							<th style="width: 140px">{{ 'stock' | transloco }}</th>
-							<th style="width: 120px">{{ 'payment' | transloco }}</th>
+							<th
+								class="holds-number"
+								style="width: 170px"
+							>
+								{{ 'entry_no' | transloco }}
+							</th>
+							<th class="holds-number">{{ 'their_bill_no' | transloco }}</th>
+							<th class="holds-date">{{ 'bill_date' | transloco }}</th>
+							<th class="holds-count text-end">{{ 'pieces' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'bill_total' | transloco }}</th>
+							<th
+								class="holds-pill"
+								style="width: 140px"
+							>
+								{{ 'stock' | transloco }}
+							</th>
+							<th
+								class="holds-pill"
+								style="width: 120px"
+							>
+								{{ 'payment' | transloco }}
+							</th>
 						</tr>
 					</thead>
 					<tbody>
-						@for (row of entries.data()?.items ?? []; track row.id) {
+						@for (row of entries.data() ?? []; track row.id) {
 						<tr>
 							<td>
 								<a [routerLink]="['/purchase-entries', row.id]">
@@ -195,10 +233,20 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th style="width: 120px">{{ 'date' | transloco }}</th>
-							<th style="width: 170px">{{ 'document' | transloco }}</th>
-							<th>{{ 'details' | transloco }}</th>
-							<th class="text-end">{{ 'amount' | transloco }}</th>
+							<th
+								class="holds-date"
+								style="width: 120px"
+							>
+								{{ 'date' | transloco }}
+							</th>
+							<th
+								class="holds-text"
+								style="width: 170px"
+							>
+								{{ 'document' | transloco }}
+							</th>
+							<th class="holds-text">{{ 'details' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'amount' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -206,12 +254,10 @@
 						<tr>
 							<td>{{ row.date | shortDate }}</td>
 							<td>
-								<a [routerLink]="['/purchase-entries', row.documentId]">{{ row.documentNumber }}</a>
+								<a [routerLink]="link(row)">{{ row.documentNumber }}</a>
 							</td>
-							<td>{{ row.details }}</td>
-							<td class="text-end text-nowrap">
-								{{ (row.kind === 'payment' ? row.paidOrCreditedINR : row.billINR) | rupees }}
-							</td>
+							<td [innerHTML]="row.details | wholeNumbers"></td>
+							<td class="text-end text-nowrap">{{ (row.paidOrCreditedINR || row.billINR) | rupees }}</td>
 						</tr>
 						} @empty {
 						<tr>
@@ -230,20 +276,34 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th style="width: 170px">{{ 'debit_note' | transloco }}</th>
-							<th style="width: 170px">{{ 'from_entry' | transloco }}</th>
-							<th>{{ 'pr_why' | transloco }}</th>
-							<th class="text-end">{{ 'value' | transloco }}</th>
-							<th style="width: 220px">{{ 'status' | transloco }}</th>
+							<th
+								class="holds-number"
+								style="width: 170px"
+							>
+								{{ 'debit_note' | transloco }}
+							</th>
+							<th
+								class="holds-number"
+								style="width: 170px"
+							>
+								{{ 'from_entry' | transloco }}
+							</th>
+							<th class="holds-text">{{ 'pr_why' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'value' | transloco }}</th>
+							<th
+								class="holds-pill"
+								style="width: 220px"
+							>
+								{{ 'status' | transloco }}
+							</th>
 						</tr>
 					</thead>
 					<tbody>
-						@for (row of returns.data()?.items ?? []; track row.id) {
+						@for (row of returns.data() ?? []; track row.id) {
 						<tr>
 							<td>
 								<a [routerLink]="['/purchase-returns', row.id]">
-									{{ row.number ?? ((row.kind === 'short_supply' ? 'pr_no_goods_to_send' :
-									'pr_number_on_sending') | transloco) }}
+									{{ row.number ?? (returnNumberWords(row) | transloco) }}
 								</a>
 							</td>
 							<td>{{ row.purchaseEntryNumber }}</td>
@@ -272,16 +332,33 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th style="width: 190px">{{ 'when' | transloco }}</th>
-							<th style="width: 140px">{{ 'who' | transloco }}</th>
-							<th>{{ 'what_happened' | transloco }}</th>
+							<th
+								class="holds-moment"
+								style="width: 190px"
+							>
+								{{ 'when' | transloco }}
+							</th>
+							<th
+								class="holds-person"
+								style="width: 140px"
+							>
+								{{ 'who' | transloco }}
+							</th>
+							<th class="holds-text">{{ 'what_happened' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
 						@for (row of activity.data() ?? []; track row.id) {
 						<tr>
-							<td>{{ row.at | shortDateTime }}</td>
-							<td>{{ row.actorName }}</td>
+							<td [innerHTML]="row.at | shortDateTime | wholeNumbers"></td>
+							<td>
+								<span
+									class="name-lines"
+									[title]="row.actorName"
+								>
+									{{ row.actorName }}
+								</span>
+							</td>
 							<td>{{ row.text }}</td>
 						</tr>
 						} @empty {
@@ -369,7 +446,16 @@
 							<label>{{ 'supplier_terms' | transloco }}:</label>
 							<h4>{{ terms() }}</h4>
 						</li>
-						@if (!data.supplier.active) {
+						@if (data.supplier.msme !== undefined && !data.supplier.abroad) {
+						<li>
+							<label>{{ 'supplier_msme' | transloco }}:</label>
+							<h4 id="supplier_msme_details">
+								@if (data.supplier.msme; as msme) { {{ msme.udyam }} · {{ 'msme_size_' + msme.size |
+								transloco }} · {{ 'msme_activity_' + msme.activity | transloco }} } @else { {{
+								'supplier_msme_none' | transloco }} }
+							</h4>
+						</li>
+						} @if (!data.supplier.active) {
 						<li>
 							<label>{{ 'status' | transloco }}:</label>
 							<h4>{{ 'supplier_inactive' | transloco }}</h4>
@@ -378,8 +464,15 @@
 					</ul>
 				</div>
 			</app-page-wrapper>
-			@if (data.supplier.rechargeStyle || (prepayments.data()?.advances?.length ?? 0) > 0) { @let pre =
-			prepayments.data();
+			<div class="container-fluid">
+				<app-party-openings-card
+					[businessId]="data.supplier.id"
+					[name]="data.supplier.legalName"
+					[side]="'payable'"
+				/>
+			</div>
+			@if (data.supplier.rechargeStyle || prepayments.data()?.advances?.length || prepayments.data()?.used?.length
+			|| prepayments.data()?.openingINR) { @let pre = prepayments.data();
 			<!-- Brief 26 revision 10, H3: money paid before their bills, on the details card's own markup. -->
 			<app-page-wrapper
 				[gridClass]="'col-sm-12'"
@@ -390,19 +483,64 @@
 						@if (data.supplier.rechargeStyle !== 'prepaid') {
 						<li>
 							<label>{{ 'supplier_advance_held' | transloco }}:</label>
-							<h4 id="supplier_advance_held">{{ (pre?.advanceHeldINR ?? 0) | rupees }}</h4>
+							<h4 id="supplier_advance_held">
+								{{ (pre?.advanceHeldINR ?? 0) | rupees }} @if (pre?.openingINR; as opened) {
+								<small class="d-block text-muted">
+									{{ 'supplier_advance_from_before' | transloco: { amount: (opened | rupees) } }}
+								</small>
+								}
+							</h4>
 						</li>
-						} @if (data.supplier.rechargeStyle === 'prepaid') {
+						@for (use of pre?.uses ?? []; track use.useId) {
+						<li>
+							<label>{{ use.date | shortDate }}:</label>
+							<h4>
+								{{ 'supplier_advance_used_on' | transloco: { amount: (use.amountINR | rupees), number:
+								use.number } }}
+								<button
+									*hasPermission="'accounts.edit'"
+									type="button"
+									class="btn btn-sm btn-outline"
+									[id]="'advance_use_undo_' + use.useId"
+									(click)="undoAdvanceUse(use)"
+								>
+									{{ 'undo_this' | transloco }}
+								</button>
+							</h4>
+						</li>
+						} } @if (data.supplier.rechargeStyle === 'prepaid') {
 						<li>
 							<label>{{ 'supplier_still_prepaid' | transloco }}:</label>
 							<h4 id="supplier_still_prepaid">{{ (pre?.prepaidINR ?? 0) | rupees }}</h4>
 						</li>
-						@for (use of (pre?.used ?? []).slice(-3); track use.id) {
+						} @for (use of usesShown(); track use.id) {
 						<li>
 							<label>{{ use.date | shortDate }}:</label>
-							<h4>{{ 'supplier_used' | transloco: { amount: (use.amountINR | rupees) } }} {{ use.note }}</h4>
+							<h4>
+								{{ 'supplier_used' | transloco: { amount: (use.amountINR | rupees) } }} {{ use.note }}
+								<!-- R5-10: a use typed by mistake is undone here, with its entry. -->
+								<button
+									*hasPermission="'accounts.edit'"
+									type="button"
+									class="btn btn-sm btn-outline"
+									[id]="'supplier_use_undo_' + use.id"
+									(click)="undoUse(use)"
+								>
+									{{ 'undo_this' | transloco }}
+								</button>
+							</h4>
 						</li>
-						} }
+						} @if ((pre?.used ?? []).length > usesShown().length) {
+						<li>
+							<a
+								href="javascript:void(0)"
+								id="supplier_uses_all"
+								(click)="everyUse.set(true)"
+							>
+								{{ 'view_all' | transloco }}
+							</a>
+						</li>
+						}
 					</ul>
 				</div>
 				<div
@@ -418,7 +556,16 @@
 					>
 						{{ 'supplier_pay_advance' | transloco }}
 					</button>
-					} @else {
+					@if ((pre?.advanceHeldINR ?? 0) > 0) {
+					<button
+						type="button"
+						class="btn btn-outline btn-sm"
+						id="supplier_use_advance"
+						(click)="useAdvance()"
+					>
+						{{ 'ahead_action_payable' | transloco }}
+					</button>
+					} } @else {
 					<button
 						type="button"
 						class="btn btn-theme btn-sm"

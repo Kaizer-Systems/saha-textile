@@ -66,6 +66,43 @@ describe('tax invoice print (accounts brief D1, AE5)', () => {
 		expect(data.parties?.shipTo?.lines).not.toContain('Tax ID GB123456789');
 	});
 
+	it('names the parcel’s own address under "Shipped to" when the invoice keeps another one than it is billed to', () => {
+		const lines = (over: Partial<TaxInvoice>) => {
+			const { parties } = taxInvoiceData(TaxInvoice.parse({ ...invoice, ...over }), seller, 'original', null);
+			return [parties?.billTo?.lines, parties?.shipTo?.lines];
+		};
+		const seller = { name: 'K.R. Marketing', lines: [] };
+		const billed = ['Rang Mahal', 'Linking Road, Mumbai', 'Maharashtra (27)', 'GSTIN 27AAKFR1234M1Z2'];
+		// The same address twice, and an invoice made before both were kept: as they always printed.
+		const asBefore = [billed, ['Rang Mahal', 'Linking Road, Mumbai', 'Maharashtra (27)']];
+		expect(lines({})).toEqual(asBefore);
+		const billedTo = {
+			name: 'Rang Mahal',
+			line1: 'Linking Road',
+			line2: null,
+			city: 'Mumbai',
+			postalCode: '400050',
+			stateCode: '27',
+		};
+		expect(lines({ billedTo })).toEqual(asBefore);
+		const shippedTo = {
+			name: 'Rang Mahal, Jaipur store',
+			line1: '7 Johari Bazaar',
+			line2: 'Shop 3',
+			city: 'Jaipur',
+			postalCode: '302003',
+			stateCode: '08',
+		};
+		expect(lines({ billedTo, shippedTo })).toEqual([
+			billed,
+			['Rang Mahal, Jaipur store', '7 Johari Bazaar, Shop 3, Jaipur, 302003', 'Rajasthan (08)'],
+		]);
+		expect(lines({ billedTo, shippedTo: { ...shippedTo, stateCode: null } })[1]).toEqual([
+			'Rang Mahal, Jaipur store',
+			'7 Johari Bazaar, Shop 3, Jaipur, 302003',
+		]);
+	});
+
 	it('carries the IRN and QR for the band when the invoice has one', () => {
 		const data = taxInvoiceData(invoice, { name: 'K.R. Marketing', lines: [] }, 'original', {
 			irn: 'a'.repeat(64),

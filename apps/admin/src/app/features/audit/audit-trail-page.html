@@ -92,11 +92,11 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'atr_when' | transloco }}</th>
-					<th>{{ 'atr_who' | transloco }}</th>
-					<th>{{ 'atr_module' | transloco }} · {{ 'atr_action' | transloco }}</th>
-					<th>{{ 'atr_record' | transloco }}</th>
-					<th>{{ 'atr_what' | transloco }}</th>
+					<th class="holds-moment">{{ 'atr_when' | transloco }}</th>
+					<th class="holds-person">{{ 'atr_who' | transloco }}</th>
+					<th class="holds-label">{{ 'atr_module' | transloco }} · {{ 'atr_action' | transloco }}</th>
+					<th class="holds-text">{{ 'atr_record' | transloco }}</th>
+					<th class="holds-text">{{ 'atr_what' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -105,11 +105,18 @@
 					[id]="'atr_row_' + e.id"
 					(click)="show(detail, e)"
 				>
-					<td class="text-nowrap">{{ when(e.createdAt) }}</td>
-					<td>{{ who(e) }}</td>
+					<td [innerHTML]="when(e.createdAt) | wholeNumbers"></td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="who(e)"
+						>
+							{{ who(e) }}
+						</span>
+					</td>
 					<td>{{ moduleName(e) }} · {{ actionName(e) }}</td>
-					<td>{{ record(e) || '—' }}</td>
-					<td>{{ changeLine(e) || '—' }}</td>
+					<td [innerHTML]="record(e) || '—' | wholeNumbers"></td>
+					<td [innerHTML]="changeLine(e) || '—' | wholeNumbers"></td>
 				</tr>
 				} @empty {
 				<tr>
@@ -171,9 +178,9 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'atr_field' | transloco }}</th>
-							<th>{{ 'atr_before' | transloco }}</th>
-							<th>{{ 'atr_after' | transloco }}</th>
+							<th class="holds-text">{{ 'atr_field' | transloco }}</th>
+							<th class="holds-text">{{ 'atr_before' | transloco }}</th>
+							<th class="holds-text">{{ 'atr_after' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>

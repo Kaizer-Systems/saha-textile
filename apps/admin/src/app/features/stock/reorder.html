@@ -38,15 +38,20 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th class="sm-width"></th>
-					<th style="width: 280px">{{ 'item' | transloco }}</th>
-					<th class="text-end">{{ 'free_to_sell' | transloco }}</th>
-					<th class="text-end">{{ 'sold_in_60_days' | transloco }}</th>
-					<th class="text-end">{{ 'days_left' | transloco }}</th>
-					<th>{{ 'last_supplier' | transloco }}</th>
-					<th class="text-end">{{ 'last_cost' | transloco }}</th>
+					<th class="sm-width holds-pick"></th>
 					<th
-						class="text-end"
+						class="holds-name"
+						style="width: 280px"
+					>
+						{{ 'item' | transloco }}
+					</th>
+					<th class="holds-count text-end">{{ 'free_to_sell' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'sold_in_60_days' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'days_left' | transloco }}</th>
+					<th class="holds-name">{{ 'last_supplier' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'last_cost' | transloco }}</th>
+					<th
+						class="holds-entry text-end"
 						style="width: 130px"
 					>
 						{{ 'suggest' | transloco }}
@@ -68,10 +73,16 @@
 					</td>
 					<td>
 						<a [routerLink]="['/stock', 'items', line.row.variantId]">
-							<h6 class="mb-0">{{ line.row.title }}</h6>
+							<h6
+								class="name-lines mb-0"
+								[title]="line.row.title"
+							>
+								{{ line.row.title }}
+							</h6>
 						</a>
 						<small class="text-muted">
-							{{ line.row.sku }}@if (line.row.optionsLabel) { · {{ line.row.optionsLabel }} }
+							<span class="d-inline text-nowrap">{{ line.row.sku }}</span>
+							@if (line.row.optionsLabel) { · {{ line.row.optionsLabel }} }
 						</small>
 					</td>
 					<td class="text-end text-nowrap">{{ line.row.freeToSell | stockQty: line.row.soldBy }}</td>
@@ -86,7 +97,14 @@
 						</span>
 						}
 					</td>
-					<td>{{ line.row.lastSupplierName ?? ('never_bought' | transloco) }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="line.row.lastSupplierName ?? ('never_bought' | transloco)"
+						>
+							{{ line.row.lastSupplierName ?? ('never_bought' | transloco) }}
+						</span>
+					</td>
 					<td class="text-end text-nowrap">
 						{{ line.row.lastCostINR === null ? '—' : (line.row.lastCostINR | rupees) }}
 					</td>

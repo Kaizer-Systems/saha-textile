@@ -1,4 +1,4 @@
-import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import {
 	ShopDetails,
 	type ShopDetailsImpact,
@@ -16,7 +16,7 @@ import { type ShopDetailsRepository, type SupplierRepository, purchaseTaxType } 
 
 import { SHOP_DETAILS_REPOSITORY, SUPPLIER_REPOSITORY } from '../infra/tokens';
 import { PurchaseOrderDocument } from './purchase-order-document';
-import { PurchasingSupport, refuse } from './purchasing-support';
+import { PurchasingSupport, gstinRefusal, notAllowed } from './purchasing-support';
 
 /** How each field reads in an audit sentence. */
 const FIELD_WORDS: Readonly<Record<keyof Omit<ShopDetails, 'updatedAt' | 'updatedBy'>, string>> = {
@@ -118,19 +118,10 @@ export class ShopDetailsService {
 				entityId: 'shop',
 				text: `${name} tried to change the shop details without Edit shop details.`,
 			});
-			throw new ForbiddenException({
-				message: 'shop_details_edit_only',
-				issues: [
-					{
-						path: ['shop_details_edit_only'],
-						message: 'Only people with Edit shop details can change these.',
-						code: 'shop_details_edit_only',
-					},
-				],
-			});
+			throw notAllowed('shop_details_edit_only', 'Only people with Edit shop details can change these.');
 		}
 		const problem = gstinProblem(body.gstin);
-		if (problem) throw this.gstinRefusal(problem);
+		if (problem) throw gstinRefusal(problem, 'gstin');
 
 		const before = await this.support.shopDetails();
 		const fromState = homeGstStateOf(before);
@@ -228,16 +219,5 @@ export class ShopDetailsService {
 			if (listed.items.length < PAGE) break;
 		}
 		return { toIntraState, toInterState };
-	}
-
-	private gstinRefusal(problem: NonNullable<ReturnType<typeof gstinProblem>>) {
-		return refuse(
-			problem.problem === 'check_digit' ? 'gstin_check_digit' : 'gstin_invalid',
-			problem.problem === 'check_digit'
-				? // A check-digit problem always names the expected character.
-					`The check digit is wrong: the last character should be ${problem.expected as string}.`
-				: 'That is not a GSTIN.',
-			'gstin',
-		);
 	}
 }

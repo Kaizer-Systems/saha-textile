@@ -167,10 +167,11 @@
 			<select
 				class="form-select"
 				id="petty_rate"
-				[ngModel]="rate()"
-				(ngModelChange)="rate.set(+$event)"
+				[ngModel]="rate() ?? ''"
+				(ngModelChange)="setRate($event)"
 			>
-				@for (r of rates; track r) {
+				<option value="">—</option>
+				@for (r of rates(); track r) {
 				<option [value]="r">{{ r }}%</option>
 				}
 			</select>
@@ -197,28 +198,90 @@
 			>
 				{{ 'cash_bill_date' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="petty_bill_date"
-				type="date"
-				[ngModel]="billDate()"
-				(ngModelChange)="billDate.set($event)"
+			<app-date-box
+				boxId="petty_bill_date"
+				field="petty.billDate"
+				[record]="box()?.id"
+				[required]="true"
+				[(value)]="billDate"
 			/>
 		</div>
-		}
+		<div class="col-12">
+			<label class="switch me-2 mb-0 align-middle">
+				<input
+					type="checkbox"
+					id="petty_shows_gstin"
+					[checked]="showsOurGstin()"
+					(change)="showsOurGstin.set($any($event.target).checked)"
+				/>
+				<span class="switch-state"></span>
+			</label>
+			<span>{{ 'cash_bill_shows_gstin' | transloco }}</span>
+			@if (!showsOurGstin()) {
+			<small
+				class="d-block text-muted"
+				id="petty_no_gstin"
+			>
+				{{ 'cash_bill_no_gstin_hint' | transloco }}
+			</small>
+			}
+		</div>
+		@if (showsOurGstin()) {
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="petty_credit"
+			>
+				{{ 'cash_input_tax' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="petty_credit"
+				[ngModel]="credit()"
+				(ngModelChange)="setCredit($event)"
+			>
+				<option value="claim">{{ 'cash_input_tax_claim' | transloco }}</option>
+				<option value="blocked">{{ 'cash_input_tax_blocked' | transloco }}</option>
+			</select>
+			@if (blocked(); as b) {
+			<small
+				class="d-block text-muted"
+				id="petty_blocked_why"
+			>
+				{{ 'cash_input_tax_usually_blocked' | transloco: { what: b.name, clause: b.clause } }}
+			</small>
+			}
+		</div>
+		@if (reasonNeeded()) {
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="petty_credit_reason"
+			>
+				{{ 'cash_input_tax_reason' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="petty_credit_reason"
+				maxlength="200"
+				[ngModel]="reason()"
+				(ngModelChange)="reason.set($event)"
+			/>
+		</div>
+		} } }
 		<div class="col-12">
 			@if (checks.data(); as c) {
 			<ul class="list-unstyled small mb-0">
 				<li class="d-flex align-items-start border-bottom gap-2 py-2">
 					<i
-						[class]="c.withinLimit ? 'ri-checkbox-circle-line text-success' : 'ri-close-circle-line text-danger'"
+						[class]="c.withinLimit ? 'ri-checkbox-circle-line text-success' : 'ri-error-warning-line text-warning'"
 					></i>
 					<div class="flex-grow-1">
 						<b>
 							{{ 'cash_check_limit' | transloco: { limit: c.limitPaise === null ? '—' : inr(c.limitPaise)
 							} }}
 						</b>
-						<span class="d-block text-muted">{{ 'cash_check_limit_body' | transloco }}</span>
+						<span class="d-block text-muted">{{ 'cash_check_limit_asks' | transloco }}</span>
 					</div>
 					<span class="text-nowrap">
 						{{ 'cash_check_today' | transloco: { amount: inr(c.paidTodayPaise + (paise() ?? 0)) } }}

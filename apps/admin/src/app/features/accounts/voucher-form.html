@@ -43,7 +43,7 @@
 				type="button"
 				class="btn btn-outline"
 				id="voucher_save_draft"
-				[disabled]="savingDraft() || posting()"
+				[disabled]="savingDraft() || posting() || !date()"
 				(click)="saveDraft()"
 			>
 				{{ 'accounts_save_draft' | transloco }}
@@ -87,53 +87,38 @@
 						<h5>{{ 'details' | transloco }}</h5>
 					</div>
 					<div class="row g-3">
-						<!-- B6-ED3: both days on the admin's date picker (app-period-picker, one day), redrawn when the day changes. -->
 						<div class="col-md-3">
-							<span class="form-label-title d-block">{{ 'date' | transloco }}</span>
-							@for (d of [date()]; track d) {
-							<app-period-picker
-								id="voucher_date"
-								[choices]="[]"
-								[start]="'custom'"
-								[single]="true"
-								[future]="true"
-								[range]="{ from: d, to: d }"
-								[display]="dayShown"
-								[anchorClass]="'form-control d-flex align-items-center justify-content-between gap-2 text-nowrap'"
-								(picked)="pickDate($event)"
+							<label
+								class="form-label-title"
+								for="voucher_date"
+							>
+								{{ 'date' | transloco }}
+							</label>
+							<app-date-box
+								boxId="voucher_date"
+								field="voucher.date"
+								[record]="editId()"
+								[required]="true"
+								[filled]="!editId() && !draftId()"
+								[saved]="editing.data()?.date"
+								[(value)]="date"
 							/>
-							}
 						</div>
 						<div class="col-md-3">
-							<span class="form-label-title d-block">{{ 'accounts_reverse_on' | transloco }}</span>
-							<div class="d-flex align-items-center gap-2">
-								@for (d of [reverseOn()]; track d) {
-								<app-period-picker
-									class="flex-grow-1"
-									id="voucher_reverse_on"
-									[choices]="[]"
-									[start]="'custom'"
-									[single]="true"
-									[future]="true"
-									[range]="d ? { from: d, to: d } : null"
-									[labelPrefix]="'vf_reverse_on_'"
-									[display]="dayShown"
-									[anchorClass]="'form-control d-flex align-items-center justify-content-between gap-2 text-nowrap'"
-									(picked)="pickReverseOn($event)"
-								/>
-								} @if (reverseOn()) {
-								<button
-									type="button"
-									class="btn btn-sm p-0"
-									id="voucher_reverse_on_clear"
-									[title]="'vf_reverse_on_clear' | transloco"
-									[attr.aria-label]="'vf_reverse_on_clear' | transloco"
-									(click)="reverseOn.set('')"
-								>
-									<i class="ri-close-line"></i>
-								</button>
-								}
-							</div>
+							<label
+								class="form-label-title"
+								for="voucher_reverse_on"
+							>
+								{{ 'accounts_reverse_on' | transloco }}
+							</label>
+							<app-date-box
+								boxId="voucher_reverse_on"
+								field="voucher.reverseOn"
+								[record]="editId()"
+								[follows]="ownDay()"
+								[saved]="editing.data()?.reverseOn"
+								[(value)]="reverseOn"
+							/>
 							<small class="help-text d-block">{{ 'accounts_reverse_on_help' | transloco }}</small>
 						</div>
 						<div class="col-md-3">

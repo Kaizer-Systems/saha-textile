@@ -40,14 +40,14 @@
 				>
 					<thead>
 						<tr>
-							<th>{{ 'cash_box' | transloco }}</th>
-							<th>{{ 'location' | transloco }}</th>
-							<th>{{ 'cash_kind' | transloco }}</th>
-							<th class="text-end">{{ 'cash_opening_float' | transloco }}</th>
-							<th>{{ 'cash_counted_by' | transloco }}</th>
-							<th>{{ 'cash_reviewed_by' | transloco }}</th>
+							<th class="holds-text">{{ 'cash_box' | transloco }}</th>
+							<th class="holds-name">{{ 'location' | transloco }}</th>
+							<th class="holds-label">{{ 'cash_kind' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'cash_opening_float' | transloco }}</th>
+							<th class="holds-person">{{ 'cash_counted_by' | transloco }}</th>
+							<th class="holds-person">{{ 'cash_reviewed_by' | transloco }}</th>
 							@if (canEdit()) {
-							<th></th>
+							<th class="holds-actions"></th>
 							}
 						</tr>
 					</thead>
@@ -55,7 +55,14 @@
 						@for (row of boxes(); track row.key) {
 						<tr [class.text-muted]="!row.active">
 							<td>{{ row.name }}</td>
-							<td>{{ placeName(row.locationId) }}</td>
+							<td>
+								<span
+									class="name-lines"
+									[title]="placeName(row.locationId)"
+								>
+									{{ placeName(row.locationId) }}
+								</span>
+							</td>
 							<td>{{ 'cash_kind_' + row.kind | transloco }}</td>
 							<td class="text-end">{{ inr(row.floatPaise) }}</td>
 							<td>{{ 'cash_who_' + row.countedBy | transloco }}</td>

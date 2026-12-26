@@ -2,6 +2,7 @@ import { type Model, Schema, model, models } from 'mongoose';
 
 import { COLLECTION_NAMES } from '../collection-names';
 import type { AggregateDoc } from './purchasing.model';
+import { IS_TEXT } from './is-text';
 
 /**
  * Salesman and commission (brief decided 23 Dec 2026). Each document is the contract's shape under its `_id`, parsed
@@ -17,10 +18,7 @@ const CommissionRuleSetSchema = new Schema<AggregateDoc>(
 	{ _id: { type: String, required: true } },
 	{ ...loose, collection: COLLECTION_NAMES.CommissionRuleSet },
 );
-CommissionRuleSetSchema.index(
-	{ premadeKey: 1 },
-	{ unique: true, partialFilterExpression: { premadeKey: { $type: 'string' } } },
-);
+CommissionRuleSetSchema.index({ premadeKey: 1 }, { unique: true, partialFilterExpression: { premadeKey: IS_TEXT } });
 
 /** A version made active; `_id` is `{ruleSetId}:{version}`, so one version number per set by nature. */
 const CommissionRuleSetVersionSchema = new Schema<AggregateDoc>(

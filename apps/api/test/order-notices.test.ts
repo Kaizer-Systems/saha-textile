@@ -152,6 +152,25 @@ describe('order messages: what the customer gets (orders brief, emails section)'
 		]);
 	});
 
+	it('gives a length of cloth in metres, beside its price for one metre', async () => {
+		// 2.3 m at ₹160 a metre read "23" beside ₹160 and ₹368.
+		const cloth = {
+			...order().lines[1],
+			soldBy: 'metre',
+			quantity: 23,
+			unitPricePaid: 160,
+			lineTotalPaid: 368,
+			lineId: 'c',
+		};
+		const lining = { ...cloth, lineId: 'c>x', parentLineId: 'c', role: 'piece', quantity: 20, lineTotalPaid: 0 };
+		const { svc, sent } = harness();
+		await svc.send({ ...order(), lines: [cloth, lining] } as never, ['order_confirmed']);
+		expect(sent[0]?.variables?.['items']).toMatchObject([
+			{ quantity: '2.3 m', price: '₹160', total: '₹368' },
+			{ quantity: '2 m', price: 'Included' },
+		]);
+	});
+
 	it('sends the SMS form: no hyphens in the number (K6), whole rupees, no lists', async () => {
 		const { svc, sent } = harness();
 		await svc.send(order(), ['order_confirmed']);
@@ -277,7 +296,7 @@ describe('order messages: what the customer gets (orders brief, emails section)'
 		expect(line({ paymentStatus: 'unpaid' })).toBe('₹23,050 due');
 	});
 
-	it('goes by email only abroad, and never lets a failed send escape', async () => {
+	it('goes by email and SMS abroad too (owner, 24 Dec 2026), and never lets a failed send escape', async () => {
 		const abroad = order({
 			addresses: {
 				billing: { ...address, mobile: { countryCallingCode: '44', number: '7946000000' } },
@@ -286,7 +305,10 @@ describe('order messages: what the customer gets (orders brief, emails section)'
 		});
 		const { svc, sent } = harness();
 		await svc.send(abroad, ['order_delivered']);
-		expect(sent.map((row) => row.channel)).toEqual(['email']);
+		expect(sent.map((row) => [row.channel, row.destination])).toEqual([
+			['email', expect.any(String)],
+			['sms', '+447946000000'],
+		]);
 		const broken = harness(true);
 		await expect(broken.svc.send(order(), ['order_delivered'])).resolves.toBeUndefined();
 	});

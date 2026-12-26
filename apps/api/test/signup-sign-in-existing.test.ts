@@ -65,6 +65,7 @@ function harness(options: { record?: ReturnType<typeof pending>; owner?: { id: s
 		{ findByPhone: async () => (owner ? { id: owner.id } : null) } as never,
 		auth.customerAuthRepository as never,
 		auth as never,
+		{} as never,
 	);
 	const controller = new StorefrontAuthController(
 		auth as never,
@@ -139,7 +140,7 @@ describe('signing in from a signup code', () => {
 	});
 
 	it('names an unproven field as such even when the service is asked directly', async () => {
-		const service = new SignupService(config, {} as never, {} as never, {} as never, {} as never);
+		const service = new SignupService(config, {} as never, {} as never, {} as never, {} as never, {} as never);
 
 		await expect(service.provenOwner(pending({ emailVerified: false }) as never, 'email')).rejects.toBeInstanceOf(
 			SignupError,

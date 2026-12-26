@@ -51,7 +51,7 @@
 		},
 		"N-13": {
 			"title": "Operations address limit counted in each copy",
-			"explained": "Fixed in ee1fb51b2: the operations address limit counted across copies."
+			"explained": "Fixed in ee1fb51b2: the operations address limit counted across copies. Amended on 25 Dec 2026 (owner): each server is counted on its own once its key has matched; everybody else by address."
 		},
 		"N-14": {
 			"title": "Insights refresh single-flight per copy; delete-then-insert rows",
@@ -226,16 +226,6 @@
 			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
 		},
 		{
-			"file": "apps/api/src/catalog/search-terms.service.ts",
-			"line": 74,
-			"rule": "service-state",
-			"symbol": "SearchTermsService.pending",
-			"text": "pending: Promise<void> = Promise.resolve();",
-			"fix": "F-SIGNAL",
-			"reason": "the latest background re-index of this copy, kept so the next save in the same copy can wait for it; the re-index itself reads MongoDB",
-			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
-		},
-		{
 			"file": "apps/api/src/disputes/dispute-check.ts",
 			"line": 23,
 			"rule": "service-state",
@@ -360,6 +350,16 @@
 			"fix": "F-LEASE",
 			"reason": "opens this copy’s own MongoDB connection: every copy needs one, and it changes no data",
 			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/infra/provider-sign-ins.ts",
+			"line": 28,
+			"rule": "service-state",
+			"symbol": "ProviderSignIns.last",
+			"text": "private readonly last = new Map<string, SignInOutcome>();",
+			"fix": "F-SIGNAL",
+			"reason": "how a provider answered this copy's own last sign-in, shown on this copy's own /health/ready; every copy signs in for itself, so another copy's answer would be wrong here; nothing decides by it",
+			"acceptedBy": "lead, 24 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/infra/structured-logger.ts",
@@ -1305,17 +1305,6 @@
 			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
-			"file": "packages/adapters-gst-edocs/src/sign-ins.ts",
-			"line": 11,
-			"rule": "service-state",
-			"symbol": "SignIns.local",
-			"text": "private readonly local = new Map<string, EDocSession>();",
-			"fix": "F-SHARED-SESSION",
-			"ncopy": "A-08",
-			"reason": "used only when no shared session store is given (scripts and tests); the API always passes the shared, leased one (A-08)",
-			"acceptedBy": "lead, 16 Dec 2026"
-		},
-		{
 			"file": "packages/adapters-image-sharp/src/extra-decoders.ts",
 			"line": 74,
 			"rule": "module-state",
@@ -1389,16 +1378,6 @@
 		},
 		{
 			"file": "packages/adapters-mail-gmail/src/gmail-mailbox.ts",
-			"line": 275,
-			"rule": "service-state",
-			"symbol": "GmailMailbox.tokens",
-			"text": "private readonly tokens = new Map<string, { token: string; expiresAt: number }>();",
-			"fix": "F-SIGNAL",
-			"reason": "short-lived access tokens from a stored refresh token; each copy may hold its own and Google accepts several",
-			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
-		},
-		{
-			"file": "packages/adapters-mail-gmail/src/gmail-mailbox.ts",
 			"line": 290,
 			"rule": "timer",
 			"symbol": "GmailMailbox.constructor",
@@ -1415,16 +1394,6 @@
 			"text": "const timer = setTimeout(() => controller.abort(), this.timeoutMs);",
 			"fix": "F-LEASE",
 			"reason": "abort timeout of one outbound request",
-			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
-		},
-		{
-			"file": "packages/adapters-payments/src/paypal/paypal-gateway.ts",
-			"line": 109,
-			"rule": "service-state",
-			"symbol": "PayPalPaymentGateway.#token",
-			"text": "#token: { value: string; expiresAt: number } | null = null;",
-			"fix": "F-SIGNAL",
-			"reason": "PayPal OAuth access token of this copy; PayPal accepts several at once",
 			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
@@ -1456,6 +1425,16 @@
 			"fix": "F-SIGNAL",
 			"reason": "this copy’s own Chromium, its render slots and its idle close; per copy by nature",
 			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",
+			"line": 133,
+			"rule": "timer",
+			"symbol": "ChromiumDocumentRenderer.inTime",
+			"text": "timer = setTimeout(() => refuse(new DocumentRenderError('document_too_slow')), this.config.timeoutMs);",
+			"fix": "F-LEASE",
+			"reason": "time limit of one print, cleared when it ends",
+			"acceptedBy": "lead, 26 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",
@@ -1556,16 +1535,6 @@
 			"symbol": "<module>",
 			"text": "await mkdir(out, { recursive: true });",
 			"fix": "P7",
-			"reason": "build-time tool (runs in the build, never in a running copy)",
-			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
-		},
-		{
-			"file": "packages/email-templates/src/build.mjs",
-			"line": 15,
-			"rule": "module-state",
-			"symbol": "problems",
-			"text": "const problems = [];",
-			"fix": "F-SIGNAL",
 			"reason": "build-time tool (runs in the build, never in a running copy)",
 			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},

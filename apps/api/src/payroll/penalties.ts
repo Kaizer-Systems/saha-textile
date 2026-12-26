@@ -6,8 +6,9 @@ import {
 	monthPenalties,
 	penaltiesTaken,
 	penaltySetFor,
+	personShift,
 	settlePenalties,
-	shiftOf,
+	shiftToWork,
 	shortMinutes,
 	type AttendanceDayRepository,
 	type LocationRepository,
@@ -31,11 +32,13 @@ export const yearStartOf = (month: string) => {
 export function penaltyDay(d: AttendanceDay, shift: Shift): PenaltyDay | null {
 	if (d.status !== 'present' && d.status !== 'half' && d.status !== 'incomplete' && d.status !== 'absent')
 		return null;
+	// On half a day of leave only the other half was theirs to work.
+	const hours = shiftToWork(d, shift);
 	return {
 		day: d.day,
 		lateMinutes: d.inAt ? d.lateMinutes : 0,
-		earlyMinutes: d.outAt ? earlyMinutes(d.outAt, shift) : 0,
-		shortMinutes: shortMinutes(d.inAt, d.outAt, shift),
+		earlyMinutes: d.outAt ? earlyMinutes(d.outAt, hours) : 0,
+		shortMinutes: shortMinutes(d.inAt, d.outAt, hours),
 		incomplete: d.status === 'incomplete',
 		absent: d.status === 'absent' && !d.leaveKey,
 	};
@@ -43,8 +46,9 @@ export function penaltyDay(d: AttendanceDay, shift: Shift): PenaltyDay | null {
 
 /**
  * Penalty leave worked out (brief 26 PN1-PN3; approved 2026-11-27): each person's set (their own, none, or their
- * State's default) over their working days from the financial year's start, against their own shift (else their
- * store's); the month's corrections applied; and what is taken, settled against the leave left.
+ * State's default) over their working days from the financial year's start, against the shift they work (their own
+ * times, else their location's named shift, else their store's); the month's corrections applied; and what is taken,
+ * settled against the leave left.
  */
 @Injectable()
 export class PenaltiesService {
@@ -61,7 +65,12 @@ export class PenaltiesService {
 		const stateCode = locations.find((l) => l.id === e.locationId)?.stateCode;
 		const state = states.find((s) => s.stateCode === stateCode);
 		return {
-			shift: e.shift ?? shiftOf(shifts, e.locationId),
+			// The clock the person's days are marked by (their own times, their location's named shift, the store's).
+			shift: personShift(
+				e,
+				locations.find((l) => l.id === e.locationId),
+				shifts,
+			),
 			set: penaltySetFor(state?.penaltySets, e.penaltySet),
 		};
 	}

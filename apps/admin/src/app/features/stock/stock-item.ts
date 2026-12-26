@@ -11,6 +11,7 @@ import { STOCK_KEYS, StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { Pagination } from '@shared/ui/pagination/pagination';
 
 import { AdjustPopup } from './adjust-popup';
@@ -59,6 +60,7 @@ export function documentLink(
 	selector: 'app-stock-item',
 	templateUrl: './stock-item.html',
 	imports: [
+		WholeNumbersPipe,
 		HasPermissionDirective,
 		PageWrapper,
 		Pagination,

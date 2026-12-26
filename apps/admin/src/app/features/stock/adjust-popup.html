@@ -54,7 +54,7 @@
 	</div>
 	}
 	<div
-		class="btn-group mb-4 w-100"
+		class="btn-group mb-4 w-100 flex-wrap"
 		role="group"
 	>
 		@for (choice of actions(); track choice) {
@@ -186,6 +186,13 @@
 			</select>
 		</div>
 	</div>
+	} @else if ((action() === 'release' || action() === 'remove') && holdsUnread()) {
+	<p
+		class="help-text mb-4"
+		id="adjust_holds_unread"
+	>
+		{{ 'adjust_holds_unread' | transloco }}
+	</p>
 	}
 	<div class="row align-items-start g-2 mb-4">
 		<label
@@ -260,7 +267,7 @@
 				role="alert"
 			>
 				<i class="ri-error-warning-line mt-1"></i>
-				<div>{{ plan.refusal }}</div>
+				<div>{{ whyNot(plan) }}</div>
 			</div>
 			} @else if (action() === 'remove' || action() === 'add') { @if (needsApproval()) {
 			<div

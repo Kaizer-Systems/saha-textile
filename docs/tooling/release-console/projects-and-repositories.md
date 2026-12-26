@@ -3,7 +3,7 @@ title: Projects and repositories
 description: How the console models a project, its repositories, environments and vendor slots; the Add a project wizard, the GitHub Connect terminal, Project settings › Repositories, and the repository file `.release-console.json`.
 status: implemented
 audience: [operator, backend, frontend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: release console project repository workspace environment vendor slot cloud edge secrets manager add a project wizard connect github cli gh sign in branch repository file release-console.json menus parts console.db
 source_of_truth:
     - apps/release-console/src/app/pages/add-project.ts
@@ -162,10 +162,10 @@ In this repository the file lists eight parts (the API, the worker, the storefro
 
 ## Where the data lives
 
-| What                                                                                         | Where                                                                                                                            |
-| -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Projects, key links, PIN and password hashes, lock state, audit trail, stats and run history | `console.db` (SQLite) in the console's data folder: the Docker volume `saha_textile_release_console_data`, or `CONSOLE_DATA_DIR` |
-| Key values                                                                                   | Infisical only, read by the console from its key file                                                                            |
+| What                                                                                                                     | Where                                                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| Accounts (names, pictures, PIN and password hashes, lock state), projects, key links, audit trail, stats and run history | `console.db` (SQLite) in the console's data folder: the Docker volume `saha_textile_release_console_data`, or `CONSOLE_DATA_DIR` |
+| Key values                                                                                                               | Infisical only, read by the console from its key file                                                                            |
 
 The database file is readable by its owner only.
 

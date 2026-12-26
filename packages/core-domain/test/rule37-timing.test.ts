@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import { unpaidLimitDay } from '../src/gst/gst-law';
-import { type Rule37Bill, rule37 } from '../src/gst/gstr3b-rules';
 import { GST_LAW } from '../src/templates/law-packs';
+
+import { rule37, type ClaimedBill } from './rule37-claimed-in-full';
 
 /** The day a bill's unpaid limit ends, by the RS-GST rule data (180 days today). */
 const day180 = (billDate: string) => unpaidLimitDay(billDate, GST_LAW.entries) as string;
@@ -18,7 +19,7 @@ const heads = (igst: number, cgst = 0, sgst = 0) => ({ igst, cgst, sgst });
 const NONE = { reversed: heads(0), reclaimed: heads(0), entries: [], reversals: [] };
 
 /** ₹11,800 with ₹1,800 IGST, dated 12 December 2025: its 180 days end on 10 June 2026, reversed in July. */
-const bill = (payments: Rule37Bill['payments'], over: Partial<Rule37Bill> = {}): Rule37Bill => {
+const bill = (payments: ClaimedBill['payments'], over: Partial<ClaimedBill> = {}): ClaimedBill => {
 	const billDate = over.billDate ?? '2025-12-12';
 	return {
 		entryId: 'pe_1',

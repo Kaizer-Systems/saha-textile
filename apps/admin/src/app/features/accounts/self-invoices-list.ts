@@ -3,13 +3,13 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
-import { istDay } from '@saha-textile/core-domain/purchasing';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { selfInvoiceDay } from '@saha-textile/core-domain/self-invoice';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { SELF_INVOICE_KEYS, SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
-import { dateWords } from '@core/i18n/date-language';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
@@ -35,7 +35,9 @@ export class SelfInvoicesListPage {
 	private readonly auth = inject(AuthStore);
 
 	readonly chips: readonly SelfInvoiceListFilter[] = ['all', 'drafts', 'due_soon', 'unpaid', 'paid'];
-	readonly today = istDay(new Date());
+	get today(): string {
+		return todayInIndia();
+	}
 	readonly filter = signal<SelfInvoiceListFilter>('all');
 	readonly search = signal('');
 	readonly range = signal(periodRange({ period: 'last_12_months' }));
@@ -86,12 +88,6 @@ export class SelfInvoicesListPage {
 	}
 
 	day(iso: string): string {
-		return dateWords(
-			new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', {
-				day: 'numeric',
-				month: 'short',
-				year: 'numeric',
-			}),
-		);
+		return shortDate(iso);
 	}
 }

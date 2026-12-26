@@ -3,7 +3,7 @@ title: Masters India provider
 description: The provider path for e-invoices and e-way bills through Masters India's plain-JSON API.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: Masters India GSP generateEinvoice cancelEinvoice ewayBillsGenerate updateVehicleNumber ewayBillCancel ewayBillValidityExtend access_token
 source_of_truth:
     - packages/adapters-gst-edocs/src/masters-india.ts
@@ -33,7 +33,7 @@ The account's token is shared by every API copy (one stored session per base add
 | By document   | GET `/getIrnDetailsByDocDetails` | `user_gstin, document_type, document_number, document_date`                                                                                                                                                                                                                          |
 | GSTIN details | GET `/gstinDetails`              | `user_gstin, gstin`                                                                                                                                                                                                                                                                  |
 
-Masters India's plain-JSON documentation lists e-way bill by IRN only as SOAP, so this path makes the e-way bill together with the e-invoice (`ewaybill_details`).
+Masters India's plain-JSON documentation lists e-way bill by IRN only as SOAP, so this path makes the e-way bill together with the e-invoice (`ewaybill_details`). The e-invoice an order sends carries no transport details, so it has no `ewaybill_details` and the order's e-way bill is made [by hand](./overview.md#five-paths-one-set-of-buttons).
 
 ## E-way bill
 

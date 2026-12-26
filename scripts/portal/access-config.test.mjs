@@ -55,16 +55,17 @@ test('names every way a file breaks the baseline', () => {
 		[(c) => (c.policies[0].include = { emailDomain: 'gmail.com' }), /whole e-mail domain/],
 		[(c) => (c.policies[2].include = { anyValidServiceToken: true }), /any service token/],
 		[(c) => delete c.policies[0].include, /Access group only/],
-		[(c) => (c.policies[0].require = {}), /enrolled device/],
-		[(c) => delete c.policies[0].require, /enrolled device/],
+		[(c) => (c.policies[0].require = {}), /must require a passkey/],
+		[(c) => delete c.policies[0].require, /must require a passkey/],
+		[(c) => (c.policies[0].require = { warp: true }), /must require a passkey/],
+		[(c) => (c.application.loginMethods = ['one-time-pin']), /loginMethods must hold passkeys/],
+		[(c) => c.application.loginMethods.push('one-time-pin'), /passkeys and nothing else/],
+		[(c) => delete c.application.loginMethods, /loginMethods must hold passkeys/],
 		[(c) => (c.policies[2].include.serviceToken = 'saha-textile-other'), /one of serviceTokens/],
 		[(c) => (c.policies[2].action = 'bypass'), /no bypass/],
 		[(c) => (c.policies[2] = null), /no bypass/],
 		[(c) => (c.policies = [c.policies[2]]), /one allow policy/],
-		// The emailed code stands in for an enrolled device only with a note saying when the policy goes.
-		[(c) => delete c.policies[1].temporary, /emailed code with a temporary note/],
-		[(c) => (c.policies[1].temporary = '  '), /emailed code with a temporary note/],
-		[(c) => (c.policies[1].require = { loginMethod: 'github' }), /enrolled device \(WARP\)/],
+		[(c) => (c.policies[1].require = { loginMethod: 'one-time-pin' }), /policies\[1\] must require a passkey/],
 		[(c) => (c.policies[1].include = { everyone: true }), /everyone/],
 		[(c) => delete c.policies, /one allow policy/],
 		[(c) => (c.releaseGate.otherHosts = ['docs.sahatextile.com']), /otherHosts/],
@@ -109,12 +110,12 @@ test("the owner's steps name every setting and every Infisical place, and nothin
 		'Infisical saha-textile-tools /tools/PORTAL_LINK_CHECK_CLIENT_ID',
 		'no path (the whole host), session 12h, hidden in the App Launcher, cookies HttpOnly, SameSite lax, binding cookie on',
 		'Infisical saha-textile-tools /tools/PORTAL_ACCESS_AUD',
-		'Allow; include the Access group saha-textile-developers; require WARP',
-		'; session 12h.',
+		'Identity providers: turn on Passkeys (Add an identity provider).',
+		'turn "Accept all available identity providers" off and choose Passkeys only.',
+		'Allow; include the Access group saha-textile-developers; require the login method Passkeys; session 12h.',
 		'Service Auth; include the service token saha-textile-portal-link-check.',
-		'Access groups: create "saha-textile-ca-questionnaire"',
-		'Allow; include the Access group saha-textile-ca-questionnaire; require the login method One-time PIN',
-		'no device check; session 12h. Temporary: ',
+		'Access groups: create "saha-textile-portal-readers"',
+		'Allow; include the Access group saha-textile-portal-readers; require the login method Passkeys; session 12h.',
 		'no Bypass, no Everyone rule',
 		'pnpm portal:gate',
 	]) {
@@ -126,13 +127,12 @@ test("the owner's steps name every setting and every Infisical place, and nothin
 	delete plain.application.cookies.sameSite;
 	delete plain.application.cookies.bindingCookie;
 	delete plain.policies[0].sessionDuration;
-	delete plain.policies[1].sessionDuration;
 	const bare = stepsOf(plain).join('\n');
 	assert.ok(bare.includes('(non-expiring)'));
 	assert.ok(bare.includes('cookies HttpOnly. Save'));
-	assert.ok(bare.includes('require WARP (an enrolled device: the Gateway selector or a WARP device-posture check).'));
+	assert.ok(bare.includes('require the login method Passkeys.'));
 	assert.ok(!bare.includes('Access groups'));
-	assert.ok(bare.includes('no device check. Temporary: '));
+	assert.ok(!/require WARP|enrolled device|One-time PIN/.test(steps));
 });
 
 test('prints numbered steps with the policies under the application', () => {
@@ -140,7 +140,7 @@ test('prints numbered steps with the policies under the application', () => {
 	main([], { print: (line) => printed.push(line) });
 	assert.match(printed[0], /for docs\.sahatextile\.com \(nothing is changed in Cloudflare\)/);
 	assert.match(printed[1], /^1\. Networks › Tunnels/);
-	assert.ok(printed.some((line) => line.startsWith('  Policy "Developers on an enrolled device"')));
+	assert.ok(printed.some((line) => line.startsWith('  Policy "Developers with a passkey"')));
 	assert.match(printed.at(-1), /^\d+\. Then run the release gate/);
 });
 

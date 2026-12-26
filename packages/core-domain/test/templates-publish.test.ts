@@ -28,7 +28,13 @@ const latestChart = (code: string) => {
 	const t = byCode(code);
 	return t.versions[t.versions.length - 1]?.content as ChartTemplateContent;
 };
-const draftOf = (template: AccountsTemplate, content: unknown, validFrom = '2026-12-01'): AccountsTemplate => ({
+const dayAfter = (day: string) => new Date(Date.parse(`${day}T00:00:00.000Z`) + 86_400_000).toISOString().slice(0, 10);
+/** A draft that starts, when no day is given, the day after the newest version does. */
+const draftOf = (
+	template: AccountsTemplate,
+	content: unknown,
+	validFrom = dayAfter(template.versions[template.versions.length - 1]?.validFrom.slice(0, 10) ?? '2026-12-01'),
+): AccountsTemplate => ({
 	...template,
 	draft: {
 		content: content as ChartTemplateContent,

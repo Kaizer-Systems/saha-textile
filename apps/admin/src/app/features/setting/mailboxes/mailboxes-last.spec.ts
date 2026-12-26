@@ -8,6 +8,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Subject, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { refusedStep, said } from '@core/accounts/refused-screen.testing';
 import { MailboxGateway } from '@core/mailboxes/mailbox.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -154,6 +155,22 @@ describe('MailboxesSettings: the last cases', () => {
 		gateway.saveAccess.mockReturnValueOnce(throwError(() => ({ status: 500 })) as never);
 		await page.saveAccess({ close: vi.fn() } as never);
 		expect(notifier.showError).toHaveBeenCalledWith('mailbox_access_not_saved');
+	});
+
+	it.each(['en', 'bn'] as const)('says why the people of a mailbox were not saved, in %s', async (lang) => {
+		const { page, gateway, notifier } = setup();
+		await page.openAccess(row('care') as never, {} as never);
+		vi.spyOn(TestBed.inject(TranslocoService), 'translate').mockImplementation(((
+			key: string,
+			params?: Record<string, unknown>,
+		) => said(lang, key, params)) as never);
+		gateway.saveAccess.mockReturnValueOnce(
+			throwError(() => ({ status: 400, ...refusedStep('unknown_admin_users', { count: 2 }) })) as never,
+		);
+		await page.saveAccess({ close: vi.fn() } as never);
+		expect(notifier.showError).toHaveBeenLastCalledWith(
+			said(lang, 'mbx_problem_unknown_admin_users', { count: 2 }),
+		);
 	});
 
 	it('withdraws access again, and says when Google still did not confirm', async () => {

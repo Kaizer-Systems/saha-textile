@@ -247,20 +247,20 @@ export class MongoShareLinkRepository implements ShareLinkRepository {
 		return docs.map(toLink);
 	}
 
-	async save(link: ShareLink): Promise<ShareLink> {
-		const parsed = ShareLink.parse(link);
-		await MediaShareLinkModel.updateOne(
-			{ _id: parsed.id },
-			{
-				$set: {
-					expiresAt: date(parsed.expiresAt),
-					stoppedAt: date(parsed.stoppedAt),
-					stoppedBecause: parsed.stoppedBecause,
-					who: parsed.who,
-				},
-			},
+	async stop(id: string, at: string): Promise<boolean> {
+		const result = await MediaShareLinkModel.updateOne(
+			{ _id: id, stoppedAt: null },
+			{ $set: { stoppedAt: new Date(at), stoppedBecause: 'stopped' } },
 		).exec();
-		return (await this.findById(parsed.id)) as ShareLink;
+		return result.modifiedCount === 1;
+	}
+
+	async setExpiry(id: string, expiresAt: string | null): Promise<boolean> {
+		const result = await MediaShareLinkModel.updateOne(
+			{ _id: id, stoppedAt: null },
+			{ $set: { expiresAt: date(expiresAt) } },
+		).exec();
+		return result.matchedCount === 1;
 	}
 
 	async countOpen(id: string, at: string): Promise<void> {

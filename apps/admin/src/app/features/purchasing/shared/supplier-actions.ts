@@ -2,10 +2,14 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { EXPENSE_BILL_KEYS, type ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
+import { BUSINESSES_KEY } from '@core/business/businesses.gateway';
+import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
+import { everyItem, ExportRefusal } from '@core/lists/every-row';
+import { EXPENSE_BILL_KEYS, owedOn, type ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { downloadCsv, shortDate } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
+import { MoneyAheadPopup, type AheadPaper } from '@features/business/money-ahead-popup';
 
 import { PaymentPopup, type PayableBill } from './payment-popup';
 
@@ -39,15 +43,26 @@ export function exportSupplierStatement(
 	);
 }
 
+/** Every purchase entry of a supplier with something left to pay, however many there are. */
+const unpaidEntries = (gateway: Pick<PurchasingGateway, 'entries'>, supplierId: string) =>
+	everyItem((page) => gateway.entries({ supplierId, filter: 'unpaid', pageSize: 100, page }));
+
+/** A refused read has been explained by the global notice; a list that kept changing under the reader has not. */
+function sayUnread(error: unknown, deps: { notifier: NotificationService; t: (key: string) => string }): void {
+	if (error instanceof ExportRefusal) deps.notifier.showError(deps.t('purchasing_action_failed'));
+}
+
 /**
  * Record payment (s03): the same popup as on a purchase entry, with the unpaid bills to pick from: purchase entries and
- * posted expense bills (brief 25 EB1), oldest due first.
+ * posted expense bills (brief 25 EB1), and the bills still unpaid when the books started, oldest due first.
  */
 export async function recordSupplierPayment(
 	supplierId: string,
 	deps: {
 		gateway: PurchasingGateway;
 		expenseBills: ExpenseBillsGateway;
+		/** The bills still unpaid when the books started; null for someone who may not pay them. */
+		openings: PartyOpeningsGateway | null;
 		modals: NgbModal;
 		notifier: NotificationService;
 		queryClient: QueryClient;
@@ -55,11 +70,12 @@ export async function recordSupplierPayment(
 	},
 ): Promise<void> {
 	try {
-		const [page, expenseBills] = await Promise.all([
-			firstValueFrom(deps.gateway.entries({ supplierId, filter: 'unpaid', pageSize: 100, page: 1 })),
+		const [unpaid, expenseBills, opened] = await Promise.all([
+			unpaidEntries(deps.gateway, supplierId),
 			firstValueFrom(deps.expenseBills.list({ status: 'posted', supplierId })),
+			deps.openings ? firstValueFrom(deps.openings.list(supplierId)).then(({ items }) => items) : [],
 		]);
-		const entries = page.items
+		const entries = unpaid
 			.filter((row) => row.status === 'posted' && row.leftINR > 0.005)
 			.map((row) => ({
 				dueOn: row.dueOn,
@@ -70,12 +86,13 @@ export async function recordSupplierPayment(
 					totalINR: row.totalINR,
 					paidINR: row.paidINR,
 					leftINR: row.leftINR,
-					// Brief 26 B2: the payee, for TDS.
+					// Brief 26 B2: the payee and the bill before GST, for TDS.
 					supplierId,
+					taxableINR: row.taxableINR,
 				},
 			}));
 		const expenses = expenseBills
-			.map((row) => ({ row, leftINR: Math.round((row.totalINR - row.paidINR) * 100) / 100 }))
+			.map((row) => ({ row, leftINR: owedOn(row) }))
 			.filter(({ row, leftINR }) => row.supplierId === supplierId && leftINR > 0.005)
 			.map(({ row, leftINR }) => ({
 				// Bills saved before due dates were kept fall back to the bill date, as the supplier page does.
@@ -92,7 +109,22 @@ export async function recordSupplierPayment(
 					taxableINR: row.taxableINR,
 				},
 			}));
-		const bills: PayableBill[] = [...entries, ...expenses]
+		const earlier = opened
+			.filter((row) => row.side === 'payable' && row.kind === 'bill' && row.status === 'standing')
+			.map((row) => ({
+				dueOn: row.dueOn ?? row.date,
+				bill: {
+					id: row.id,
+					number: row.number,
+					billNumber: row.number,
+					totalINR: row.amountINR,
+					paidINR: row.paidINR,
+					leftINR: Math.round((row.amountINR - row.paidINR) * 100) / 100,
+					opening: { businessId: supplierId, version: row.version },
+				},
+			}))
+			.filter(({ bill }) => bill.leftINR > 0);
+		const bills: PayableBill[] = [...entries, ...expenses, ...earlier]
 			// Oldest due first: that is the one to pay first.
 			.sort((a, b) => a.dueOn.localeCompare(b.dueOn))
 			.map(({ bill }) => bill);
@@ -112,8 +144,73 @@ export async function recordSupplierPayment(
 			void deps.queryClient.invalidateQueries({ queryKey: PURCHASING_KEYS.suppliers });
 			void deps.queryClient.invalidateQueries({ queryKey: PURCHASING_KEYS.entries });
 			void deps.queryClient.invalidateQueries({ queryKey: EXPENSE_BILL_KEYS.all });
+			void deps.queryClient.invalidateQueries({ queryKey: [...BUSINESSES_KEY] });
 		}
-	} catch {
-		// The list call failed; the global notice already said why.
+	} catch (error) {
+		sayUnread(error, deps);
+	}
+}
+
+/**
+ * "Set against a bill": what the supplier holds of ours, paid ahead, put on one of their purchase entries or opening
+ * bills, oldest due first (an expense bill's own page has its set-off). True once something was set.
+ */
+export async function setAgainstAdvance(
+	supplier: { id: string; name: string },
+	/** What is held, and the day money was first paid ahead (null: before the books started). */
+	ahead: { heldINR: number; from: string | null },
+	deps: {
+		gateway: PurchasingGateway;
+		openings: PartyOpeningsGateway;
+		modals: NgbModal;
+		notifier: NotificationService;
+		t: (key: string) => string;
+	},
+): Promise<boolean> {
+	try {
+		const [unpaid, opened] = await Promise.all([
+			unpaidEntries(deps.gateway, supplier.id),
+			firstValueFrom(deps.openings.list(supplier.id)),
+		]);
+		const entries = unpaid
+			.filter((row) => row.status === 'posted' && row.leftINR > 0.005)
+			.map((row) => ({
+				dueOn: row.dueOn,
+				paper: {
+					kind: 'purchaseEntry',
+					id: row.id,
+					number: row.number ?? '',
+					leftINR: row.leftINR,
+				} satisfies AheadPaper,
+			}));
+		const earlier = opened.items
+			.filter((row) => row.side === 'payable' && row.kind === 'bill' && row.status === 'standing')
+			.map((row) => ({
+				dueOn: row.dueOn ?? row.date,
+				paper: {
+					kind: 'openingBill',
+					id: row.id,
+					number: row.number,
+					leftINR: Math.round((row.amountINR - row.paidINR) * 100) / 100,
+				} satisfies AheadPaper,
+			}))
+			.filter(({ paper }) => paper.leftINR > 0);
+		const papers = [...entries, ...earlier]
+			.sort((a, b) => a.dueOn.localeCompare(b.dueOn))
+			.map(({ paper }) => paper);
+		if (!papers.length) {
+			deps.notifier.showSuccess(deps.t('ahead_no_bill'));
+			return false;
+		}
+		const popup = deps.modals.open(MoneyAheadPopup, {
+			centered: true,
+			windowClass: 'theme-modal',
+			ariaLabelledBy: 'money_ahead_title',
+		});
+		(popup.componentInstance as MoneyAheadPopup).start(supplier, 'payable', ahead.heldINR, papers, ahead.from);
+		return !!(await popup.result.catch(() => null));
+	} catch (error) {
+		sayUnread(error, deps);
+		return false;
 	}
 }

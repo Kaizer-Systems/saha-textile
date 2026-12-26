@@ -8,8 +8,9 @@ import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { CASH_KEYS, CashGateway, cashProblemKey } from '@core/cash/cash.gateway';
-import { apiProblem, escapeHtml } from '@core/purchasing/purchasing-format';
+import { cashProblem } from '@core/cash/cash-refusal';
+import { CASH_KEYS, CashGateway } from '@core/cash/cash.gateway';
+import { escapeHtml } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { accountsHint, accountsRange } from '@features/accounts/accounts-period';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -80,15 +81,15 @@ export class CashPettyListPage {
 		const page = this.list.data();
 		return {
 			columns: [
-				{ title: 'cash_number', dataField: 'number' },
-				{ title: 'date', dataField: 'date' },
-				{ title: 'cash_box', dataField: 'boxText' },
-				{ title: 'cash_expense_head', dataField: 'headText' },
-				{ title: 'cash_paid_to', dataField: 'paidToText' },
-				{ title: 'cash_what_for', dataField: 'whatForText' },
-				{ title: 'amount', dataField: 'amountText', align: 'end' },
-				{ title: 'cash_gst', dataField: 'gstText', align: 'end' },
-				{ title: 'cash_by', dataField: 'byText' },
+				{ title: 'cash_number', dataField: 'number', holds: 'number' },
+				{ title: 'date', dataField: 'date', holds: 'date' },
+				{ title: 'cash_box', dataField: 'boxText', holds: 'name' },
+				{ title: 'cash_expense_head', dataField: 'headText', holds: 'label' },
+				{ title: 'cash_paid_to', dataField: 'paidToText', holds: 'name' },
+				{ title: 'cash_what_for', dataField: 'whatForText', holds: 'text' },
+				{ title: 'amount', dataField: 'amountText', holds: 'money', align: 'end' },
+				{ title: 'cash_gst', dataField: 'gstText', holds: 'money', align: 'end' },
+				{ title: 'cash_by', dataField: 'byText', holds: 'person' },
 			],
 			data: (page?.items ?? []).map((row) => {
 				const gst = row.gst ? row.gst.cgstPaise + row.gst.sgstPaise + row.gst.igstPaise : null;
@@ -97,15 +98,27 @@ export class CashPettyListPage {
 					boxText: escapeHtml(row.boxName),
 					headText: escapeHtml(row.headName),
 					paidToText: escapeHtml(row.paidTo),
-					whatForText: escapeHtml(row.whatFor),
+					whatForText: [row.whatFor, this.overLimitText(row)].filter(Boolean).map(escapeHtml).join('<br>'),
 					amountText: rupees(row.amountPaise),
-					gstText: gst === null ? '—' : rupees(gst),
+					gstText:
+						gst === null
+							? '—'
+							: row.gst?.credit === 'blocked'
+								? this.transloco.translate('cash_gst_not_claimed', { amount: rupees(gst) })
+								: rupees(gst),
 					byText: escapeHtml(row.byName ?? '—'),
 				};
 			}),
 			total: page?.total ?? 0,
 		};
 	});
+
+	/** How an expense above the day's limit on cash to one person was answered; nothing for one within it. */
+	private overLimitText(row: PettyList['items'][number]): string {
+		if (!row.cashOverLimit) return '';
+		const answer = row.cashOverLimit.exception?.name ?? this.transloco.translate('cash_not_deductible');
+		return this.transloco.translate('cash_over_limit_kept', { answer });
+	}
 
 	setPeriod(choice: PeriodChoice): void {
 		this.range.set(accountsRange(choice));
@@ -152,7 +165,7 @@ export class CashPettyListPage {
 	}
 
 	private fail(error: unknown): void {
-		const problem = cashProblemKey(apiProblem(error, 'cash_failed'));
+		const problem = cashProblem(error, this.transloco);
 		this.notifier.showError(this.transloco.translate(problem.key, problem.params));
 	}
 }

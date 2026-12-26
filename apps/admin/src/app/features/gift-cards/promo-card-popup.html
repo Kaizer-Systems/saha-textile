@@ -110,20 +110,29 @@
 			<option [value]="c.id">{{ name(c) }}</option>
 			}
 		</select>
+		@if (unread()) {
+		<p
+			class="help-text mb-0"
+			id="gc_promo_unread"
+		>
+			{{ 'list_unread' | transloco }}
+		</p>
+		}
 	</div>
 	}
 	<div class="mb-3">
-		<span class="form-label-title d-block">{{ 'gc_promo_last_day' | transloco }}</span>
-		<app-period-picker
-			id="gc_promo_last_day"
-			[choices]="[]"
-			[start]="'custom'"
-			[single]="true"
-			[future]="true"
-			[range]="expiresOn() ? { from: expiresOn(), to: expiresOn() } : null"
-			[display]="dayShown"
-			[anchorClass]="'form-control d-flex align-items-center justify-content-between gap-2 text-nowrap'"
-			(picked)="expiresOn.set($event.from ?? '')"
+		<label
+			class="form-label-title d-block"
+			for="gc_promo_last_day"
+		>
+			{{ 'gc_promo_last_day' | transloco }}
+		</label>
+		<app-date-box
+			field="giftCard.expiresOn"
+			boxId="gc_promo_last_day"
+			[value]="expiresOn()"
+			[required]="true"
+			(valueChange)="expiresOn.set($event)"
 		/>
 		<p class="help-text mb-0">{{ 'gc_promo_help' | transloco }}</p>
 	</div>

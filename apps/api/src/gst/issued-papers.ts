@@ -10,9 +10,11 @@ import {
 import {
 	COMPANY_NUMBER_SCOPE,
 	DOCUMENTS_ISSUED_SET,
+	assetNumberCancelled,
 	creditNoteCancelledOutright,
 	istDay,
 	type CreditNoteRepository,
+	type FixedAssetRepository,
 	type IssuedPaper,
 	type NumberAllocatorPort,
 	type PaymentVoucherRepository,
@@ -26,6 +28,7 @@ import {
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import {
 	CREDIT_NOTE_REPOSITORY,
+	FIXED_ASSET_REPOSITORY,
 	NUMBER_ALLOCATOR,
 	PAYMENT_VOUCHER_REPOSITORY,
 	PURCHASE_RETURN_REPOSITORY,
@@ -76,6 +79,9 @@ export class IssuedPapers {
 		@Inject(TRANSFER_REPOSITORY) private readonly transfers: Pick<TransferRepository, 'get'>,
 		@Inject(PURCHASE_RETURN_REPOSITORY)
 		private readonly purchaseReturns: Pick<PurchaseReturnRepository, 'findById'>,
+		/** An asset's sale whose invoice the app numbers; a number staff typed is in no register (`AssetSales`). */
+		@Inject(FIXED_ASSET_REPOSITORY)
+		private readonly assets: Pick<FixedAssetRepository, 'get'> | null = null,
 	) {}
 
 	/**
@@ -83,7 +89,11 @@ export class IssuedPapers {
 	 * voucher, a debit note and a parcel's delivery challan have no cancelled state: once issued they stand, and what
 	 * undoes them is another paper with its own number.
 	 */
-	private async factsOf(holder: NonNullable<IssuedNumber['holder']>, known: PapersAlreadyRead): Promise<PaperFacts> {
+	private async factsOf(
+		holder: NonNullable<IssuedNumber['holder']>,
+		number: string,
+		known: PapersAlreadyRead,
+	): Promise<PaperFacts> {
 		const standing: PaperFacts = { cancelled: false };
 		switch (holder.kind) {
 			case 'taxInvoice': {
@@ -121,6 +131,10 @@ export class IssuedPapers {
 				return { cancelled: (await this.transfers.get(holder.id))?.status === 'cancelled' };
 			case 'purchaseReturn':
 				return { cancelled: (await this.purchaseReturns.findById(holder.id))?.status === 'cancelled' };
+			case 'fixedAsset': {
+				const asset = await this.assets?.get(holder.id);
+				return asset ? { cancelled: assetNumberCancelled(asset, number) } : standing;
+			}
 			default:
 				return standing;
 		}
@@ -151,7 +165,7 @@ export class IssuedPapers {
 		// One paper after another: a period's vouchers, challans and transfers are few, and invoices and credit notes
 		// are already read.
 		for (const line of lines) {
-			const facts = line.holder ? await this.factsOf(line.holder, known) : { cancelled: false };
+			const facts = line.holder ? await this.factsOf(line.holder, line.number, known) : { cancelled: false };
 			if (line.scope === COMPANY_NUMBER_SCOPE && (facts.gstRegistrationId ?? homeId) !== registration.id)
 				continue;
 			issued.push({

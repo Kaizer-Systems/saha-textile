@@ -333,6 +333,13 @@ describe('documents keep the entry they used, and a newer version lists what it 
 		expect(sameFigures(v1[0] as TaxRuleEntry, v2[1] as TaxRuleEntry)).toBe(false);
 	});
 
+	it('takes another way of splitting a TDS challan for another figure', () => {
+		const line = entry('rent_building', { code: '1009', challan: { companyPan: 'C' } });
+		expect(sameFigures(line, { ...line })).toBe(true);
+		expect(sameFigures(line, { ...line, challan: { companyPan: null } })).toBe(false);
+		expect(sameFigures(line, entry('rent_building', { code: '1009' }))).toBe(false);
+	});
+
 	it('lists documents on the changed side in open periods, counts locked ones, and leaves the rest', () => {
 		const impact = ruleImpact({
 			setCode: 'RS-TDS',

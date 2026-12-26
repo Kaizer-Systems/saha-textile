@@ -43,9 +43,9 @@ const storyRows: StorybookProductRow[] = [
 // The table input takes the base row type; the rows above keep the story row type.
 const tableConfig: ITableConfig = {
 	columns: [
-		{ title: 'Product', dataField: 'name', sortable: true },
-		{ title: 'SKU', dataField: 'sku', sortable: true },
-		{ title: 'Status', dataField: 'status' },
+		{ title: 'Product', dataField: 'name', holds: 'name', sortable: true },
+		{ title: 'SKU', dataField: 'sku', holds: 'number', sortable: true },
+		{ title: 'Status', dataField: 'status', holds: 'pill' },
 	],
 	rowActions: [
 		{ label: 'Edit', actionToPerform: 'edit', icon: 'ri-pencil-line' },

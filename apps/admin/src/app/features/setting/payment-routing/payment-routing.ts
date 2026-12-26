@@ -3,16 +3,17 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbNavModule } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
-import { istToday } from '@core/counter/counter.gateway';
 import { FxGateway, LAUNCH_SYMBOLS, PAYMENT_ROUTING_KEY, injectPaymentRoutingQuery } from '@core/fx/fx.gateway';
 import { staleSave, staleSaveText } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { injectLocationReach } from '@shared/util/location-reach';
 
 import type {
 	GatewayBank,
@@ -54,7 +55,13 @@ export class PaymentRouting {
 	private readonly banks = inject(BanksGateway);
 
 	readonly query = injectPaymentRoutingQuery();
-	readonly canEdit = computed(() => this.auth.permissions().includes('setting.edit'));
+	private readonly reach = injectLocationReach();
+	/** The API takes a change from someone who may edit settings and works at every location: it is the whole company's. */
+	readonly canEdit = computed(
+		() =>
+			this.auth.permissions().includes('setting.edit') &&
+			!this.reach.lookOnly(this.reach.everyOpen(), 'actEvery'),
+	);
 	readonly draft = signal<PaymentRoutingWrite | null>(null);
 	readonly saving = signal(false);
 	readonly gateways: PaymentGatewayId[] = ['paypal', 'ccavenue', 'razorpay'];
@@ -69,8 +76,8 @@ export class PaymentRouting {
 	readonly foreignCurrencies = LAUNCH_SYMBOLS.join(' · ');
 	/** Revision 8 (E1): the bank accounts a gateway may pay into, and the ways of paying it charges for. */
 	readonly accounts = injectQuery(() => ({
-		queryKey: BANK_KEYS.list,
-		queryFn: () => firstValueFrom(this.banks.list()),
+		queryKey: BANK_KEYS.choices,
+		queryFn: () => firstValueFrom(this.banks.choices()),
 	}));
 	/** The ways of paying a gateway charges for, in the contracts' order (types only: the browser can't load contracts). */
 	readonly ways: readonly GatewayWayOfPaying[] = ['card', 'upi', 'netBanking', 'wallet'];
@@ -125,7 +132,7 @@ export class PaymentRouting {
 	}
 
 	fromOf(id: PaymentGatewayId): string {
-		return this.bankFrom()[id] ?? istToday();
+		return this.bankFrom()[id] ?? todayInIndia();
 	}
 
 	setBank(id: PaymentGatewayId, bankAccountId: string) {
@@ -156,9 +163,11 @@ export class PaymentRouting {
 		}) as GatewayCharge;
 	}
 
-	setCharge(id: 'ccavenue' | 'razorpay', way: GatewayWayOfPaying, field: keyof GatewayCharge, value: number) {
+	/** A charge typed in. An emptied box is no charge; an emptied GST box is the law's rate again, never 0% (`chargeOf`). */
+	setCharge(id: 'ccavenue' | 'razorpay', way: GatewayWayOfPaying, field: keyof GatewayCharge, typed: number | null) {
 		const draft = this.draft();
 		if (!draft) return;
+		const value = field === 'gstPercent' ? typed : Number(typed);
 		const charges = { ...draft.expectedCharges[id], [way]: { ...draft.expectedCharges[id][way], [field]: value } };
 		this.patch({ expectedCharges: { ...draft.expectedCharges, [id]: charges } });
 	}

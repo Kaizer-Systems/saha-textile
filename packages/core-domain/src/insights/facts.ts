@@ -1,15 +1,13 @@
 import { type InsightConditionTree, conditionsPass } from './conditions';
-
-const daysBetween = (from: string, to: string) =>
-	Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+import { daysBetween } from '../days/days';
 
 /**
  * Facts for the chart builder's returns, stock, purchases and running-costs sources: one row per thing counted
- * (a cost layer on the shelf, a purchase line, a month of one expense ledger), carrying what it can be grouped
+ * (a cost layer on the shelf, a purchase line, a day of one expense ledger), carrying what it can be grouped
  * by and the figures it adds. Grouping and conditions are worked out here, so the database adapter only reads.
  */
 export interface InsightFact {
-	/** The day it counts on: when the stock arrived, the bill's day, the month an expense was booked (its first day). */
+	/** The day it counts on: when the stock arrived, the bill's day, the day an expense was booked. */
 	day: string | null;
 	/** Category ids from the top of the tree down to the product's. */
 	path: string[];

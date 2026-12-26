@@ -28,22 +28,27 @@
 		<table class="all-package theme-table no-footer fm-table table">
 			<thead>
 				<tr>
-					<th>{{ 'name' | transloco }}</th>
-					<th>{{ 'profile_shape' | transloco }}</th>
-					<th>{{ 'profile_sizes' | transloco }}</th>
-					<th>{{ 'profile_smallest' | transloco }}</th>
-					<th>{{ 'profile_fills' | transloco }}</th>
-					<th>{{ 'profile_max_upload' | transloco }}</th>
-					<th>{{ 'profile_images' | transloco }}</th>
-					<th>{{ 'status' | transloco }}</th>
-					<th>{{ 'actions' | transloco }}</th>
+					<th class="holds-name">{{ 'name' | transloco }}</th>
+					<th class="holds-label">{{ 'profile_shape' | transloco }}</th>
+					<th class="holds-text">{{ 'profile_sizes' | transloco }}</th>
+					<th class="holds-text">{{ 'profile_smallest' | transloco }}</th>
+					<th class="holds-text">{{ 'profile_fills' | transloco }}</th>
+					<th class="holds-label">{{ 'profile_max_upload' | transloco }}</th>
+					<th class="holds-label">{{ 'profile_images' | transloco }}</th>
+					<th class="holds-pill">{{ 'status' | transloco }}</th>
+					<th class="holds-actions">{{ 'actions' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (row of rows(); track row.profile.key) {
 				<tr [attr.data-profile]="row.profile.key">
 					<td class="text-nowrap">
-						<strong>{{ name(row) }}</strong>
+						<strong
+							class="name-lines"
+							[title]="name(row)"
+						>
+							{{ name(row) }}
+						</strong>
 						@if (row.profile.builtIn) {
 						<span class="fm-pchip ms-1">{{ 'profile_built_in' | transloco }}</span>
 						}

@@ -75,6 +75,40 @@ export const OrderSettings = z.object({
 	 * answer on the same refund voucher. No screen yet, like `paymentLinkDays`.
 	 */
 	refundReaskAfterMinutes: z.number().int().min(5).max(1440).default(60),
+	/**
+	 * Payment reminders for a tax invoice on credit, by email with the invoice attached. They follow the day the tax
+	 * invoice was first sent to the buyer ("Send tax invoice"); an invoice nobody has sent gets none.
+	 *
+	 * - `weeklyEveryDays`: one every this many days counted from the first send, for as long as that day falls before
+	 *   the earliest of the days below.
+	 * - `beforeDueDays`: one this many days before the due day, for each number listed (an empty list sends none).
+	 * - `onDueDay`: one on the due day.
+	 * - `overdueEveryDays`: past the due day, one every this many days until nothing is due.
+	 * - `sendFromHour`, `sendUntilHour`: the hours of the day, India time, between which the timed round sends them
+	 *   (from the first, up to and not including the second).
+	 *
+	 * An invoice never gets two messages on one day, so a reminder that falls on the day of the first send is left
+	 * out. The message itself is switched in Settings › Communications ("Payment reminder"). No screen yet, like
+	 * `paymentLinkDays`: changed through the order settings API. Every figure here is a starting value kept in the
+	 * settings, never in code.
+	 */
+	creditReminders: z
+		.object({
+			weeklyEveryDays: z.number().int().min(1).max(60).default(7),
+			beforeDueDays: z.array(z.number().int().min(1).max(60)).max(6).default([7, 3]),
+			onDueDay: z.boolean().default(true),
+			overdueEveryDays: z.number().int().min(1).max(60).default(2),
+			sendFromHour: z.number().int().min(0).max(23).default(9),
+			sendUntilHour: z.number().int().min(1).max(24).default(20),
+		})
+		.default({
+			weeklyEveryDays: 7,
+			beforeDueDays: [7, 3],
+			onDueDay: true,
+			overdueEveryDays: 2,
+			sendFromHour: 9,
+			sendUntilHour: 20,
+		}),
 	/** A refund with no answer from its gateway this many days after its voucher was made goes on the Worklist. */
 	refundWaitingWorklistAfterDays: z.number().int().min(1).max(60).default(3),
 	/** "Out for delivery" shows only when a connected courier reports it. */
@@ -84,6 +118,45 @@ export const OrderSettings = z.object({
 	updatedBy: z.string().nullable().default(null),
 });
 export type OrderSettings = z.infer<typeof OrderSettings>;
+
+/** One named order setting. */
+export type OrderSettingName = keyof OrderSettings;
+
+/** The saved order settings as they read: each setting that cannot be read is named, and holds its starting value. */
+export interface OrderSettingsRead {
+	settings: OrderSettings;
+	unreadable: OrderSettingName[];
+	/** What is wrong with them, in the shape's own words (never the saved value); empty when every one reads. */
+	reason: string;
+}
+
+const SETTING_NAMES = Object.keys(OrderSettings.shape) as OrderSettingName[];
+
+/**
+ * Reads a saved record setting by setting, so one that cannot be read leaves the others as the owner saved them. Nothing
+ * saved yet (null, undefined) is the starting values; a record that is not a set of settings leaves all of them unread.
+ */
+export function readOrderSettings(saved: unknown): OrderSettingsRead {
+	const whole = OrderSettings.safeParse(saved ?? {});
+	if (whole.success) return { settings: whole.data, unreadable: [], reason: '' };
+	const record = typeof saved === 'object' && !Array.isArray(saved) ? (saved as Record<string, unknown>) : null;
+	const settings = OrderSettings.parse({});
+	const unreadable: OrderSettingName[] = [];
+	for (const name of SETTING_NAMES) {
+		const one = record ? OrderSettings.shape[name].safeParse(record[name]) : null;
+		if (one?.success) Object.assign(settings, { [name]: one.data });
+		else unreadable.push(name);
+	}
+	const reason = whole.error.issues.map((issue) => `${issue.path.join('.')} ${issue.message}`.trim()).join('; ');
+	return { settings, unreadable, reason };
+}
+
+/**
+ * The order settings as `GET /admin/order-settings` answers them. `unreadable`: the names of saved settings that cannot
+ * be read, each shown here at its starting value and used nowhere until it is saved again.
+ */
+export const OrderSettingsView = OrderSettings.extend({ unreadable: z.array(z.string()) });
+export type OrderSettingsView = z.infer<typeof OrderSettingsView>;
 
 export const OrderSettingsWrite = OrderSettings.omit({ updatedAt: true, updatedBy: true });
 export type OrderSettingsWrite = z.infer<typeof OrderSettingsWrite>;

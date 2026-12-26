@@ -21,6 +21,9 @@ import type {
 	BusinessZoneWrite,
 	LedgerQuery,
 	LedgerStatement,
+	ReceiptBounced,
+	ReceiptUndone,
+	SetOffChoices,
 	SetOffSettingWrite,
 	SetOffReverseWrite,
 	SetOffWrite,
@@ -98,14 +101,33 @@ export class BusinessesGateway {
 		return this.http.post<Business>(this.api(`/${this.id(id)}/set-off-setting`), body, PAGE_EXPLAINS_ERRORS);
 	}
 
-	/** so04: a reversing entry with its own reason, in both accounts. */
 	/** A receipt (RC) or journal voucher (JV) of the account, on its document format. */
 	documentPdf(id: string, documentId: string): Observable<Blob> {
 		return this.http.get(this.api(`/${this.id(id)}/documents/${this.id(documentId)}/pdf`), {
 			responseType: 'blob',
+			...PAGE_EXPLAINS_ERRORS,
 		});
 	}
 
+	/** A-31 "Cheque bounced": a receipt on account whose money came and failed. */
+	receiptBounced(id: string, receiptId: string, body: ReceiptBounced): Observable<ReceiptUndone> {
+		return this.http.post<ReceiptUndone>(
+			this.api(`/${this.id(id)}/receipts/${this.id(receiptId)}/bounced`),
+			body,
+			PAGE_EXPLAINS_ERRORS,
+		);
+	}
+
+	/** A-31 "Receipt entered wrongly": a receipt on account that never happened. */
+	receiptEnteredWrongly(id: string, receiptId: string, reason: string): Observable<ReceiptUndone> {
+		return this.http.post<ReceiptUndone>(
+			this.api(`/${this.id(id)}/receipts/${this.id(receiptId)}/entered-wrongly`),
+			{ reason },
+			PAGE_EXPLAINS_ERRORS,
+		);
+	}
+
+	/** so04: undoes a set-off on a day with its reason: a reversing entry, both accounts and its papers as before. */
 	reverseSetOff(id: string, documentId: string, body: SetOffReverseWrite): Observable<unknown> {
 		return this.http.post(
 			this.api(`/${this.id(id)}/set-offs/${this.id(documentId)}/reverse`),
@@ -114,9 +136,24 @@ export class BusinessesGateway {
 		);
 	}
 
-	/** Where things stand: what they owe us and what we owe them (unpaid bills plus set-offs). */
-	balances(id: string): Observable<{ theyOweUsINR: number; weOweThemINR: number }> {
-		return this.http.get<{ theyOweUsINR: number; weOweThemINR: number }>(this.api(`/${this.id(id)}/balances`));
+	/** What they owe us, what we owe them (unpaid bills plus set-offs), and whether a set-off can be recorded (A-34). */
+	balances(id: string): Observable<{ theyOweUsINR: number; weOweThemINR: number; setOffOpen: boolean }> {
+		return this.http.get<{ theyOweUsINR: number; weOweThemINR: number; setOffOpen: boolean }>(
+			this.api(`/${this.id(id)}/balances`),
+		);
+	}
+
+	/** Whether the company's set-off switch is on: an agreement can be saved on a business only while it is. */
+	setOffSwitch(): Observable<{ on: boolean }> {
+		return this.http.get<{ on: boolean }>(this.api('/set-off-switch'));
+	}
+
+	/** What a set-off dated `on` could settle on both sides, the oldest first, and the most it can come to. */
+	setOffChoices(id: string, on: string): Observable<SetOffChoices> {
+		return this.http.get<SetOffChoices>(this.api(`/${this.id(id)}/set-off-choices`), {
+			params: { on },
+			...PAGE_EXPLAINS_ERRORS,
+		});
 	}
 
 	recordSetOff(id: string, body: SetOffWrite): Observable<unknown> {
@@ -163,6 +200,16 @@ export function injectZoneChoicesQuery(enabled: () => boolean = () => true) {
 		queryFn: () => firstValueFrom(gateway.zones()),
 		enabled: enabled(),
 		staleTime: 60_000,
+	}));
+}
+
+/** Whether the company's set-off switch is on (Settings › Features); read only by those who may settle. */
+export function injectSetOffSwitchQuery(enabled: () => boolean) {
+	const gateway = inject(BusinessesGateway);
+	return injectQuery(() => ({
+		queryKey: [...BUSINESSES_KEY, 'set-off-switch'],
+		queryFn: () => firstValueFrom(gateway.setOffSwitch()),
+		enabled: enabled(),
 	}));
 }
 

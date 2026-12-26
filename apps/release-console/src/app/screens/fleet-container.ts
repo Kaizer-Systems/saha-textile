@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
 import { Router } from '@angular/router';
 
+import { indiaClock } from '@saha-textile/release-console-contracts';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
 import { type ListedProcess, processesOfAgent } from './agent-figures';
@@ -686,7 +687,7 @@ export class FleetContainer {
 		void this.router.navigate(['/p', this.ctx.projectId(), 'r', this.ctx.repoId(), 'traces']);
 	}
 	protected clock(iso: string): string {
-		return new Date(iso).toTimeString().slice(0, 5);
+		return indiaClock(iso);
 	}
 	protected colour(tone: string): string {
 		// Only the kit's own tone letters reach here.

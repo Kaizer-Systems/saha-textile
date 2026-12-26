@@ -11,6 +11,7 @@ import type {
 	AdminSearchTermDetail,
 	AdminSearchTermListResponse,
 	GoLiveGap,
+	SearchTermSaveResult,
 	SearchTermStatus,
 	SearchTermWrite,
 	StorefrontSearchSettings,
@@ -56,8 +57,8 @@ export class SearchTermService {
 		return this.http.get<AdminSearchTermDetail>(this.base(`/${encodeURIComponent(id)}`));
 	}
 
-	save(id: string | null, body: SearchTermWrite): Observable<{ id: string }> {
-		return this.http.post<{ id: string }>(id ? this.base(`/${encodeURIComponent(id)}`) : this.base(), body);
+	save(id: string | null, body: SearchTermWrite): Observable<SearchTermSaveResult> {
+		return this.http.post<SearchTermSaveResult>(id ? this.base(`/${encodeURIComponent(id)}`) : this.base(), body);
 	}
 
 	setStatus(ids: readonly string[], status: SearchTermStatus): Observable<SearchTermStatusResult> {

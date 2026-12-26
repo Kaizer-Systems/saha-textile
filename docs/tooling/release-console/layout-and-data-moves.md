@@ -3,7 +3,7 @@ title: Layout and data moves
 description: Run › Layout in the Release Console; which server runs which parts, the guideline checks, accepted warnings, saving a layout, moving the database, Redis or search to another server, the 30-minute watch after a move, and the notice the shop admin shows while jobs are paused.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: release console layout servers plan firewall guideline checks accepted warning save layout plan only move a part mongo redis search move watch put back undo move remove old copy background jobs paused layout check
 source_of_truth:
     - apps/release-console/src/app/screens/layout-screen.ts
@@ -71,7 +71,7 @@ The plan runs every check. A **stop** refuses the layout. A **warning** lets it 
 
 ### Accepted warnings
 
-A warning is accepted with a reason, a tick and the device check. The file records it by its check and its exact words.
+A warning is accepted with a reason, a tick and the device check. The file records it by its check and its exact words, with today in India as its date, also in the lines the plan offers to paste.
 
 - Each server a warning was accepted for carries an amber chip on its card and the line "Accepted in writing on" the day, what the layout leaves as it is, the reason, and how it ends ("It ends on its own once a volume is attached.").
 - A warning counts only while the plan of the branch's layout still finds it. The chip goes once the layout meets the guideline, and a warning that comes back must be accepted again.
@@ -118,7 +118,7 @@ A server the layout names without a droplet is created from **Create this server
 
 ## Moving a data part
 
-The database, Redis and search move with **Move a part…**, which starts the Deploy workflow's `move` action at once or at Redis's quietest hour of the past week.
+The database, Redis and search move with **Move a part…**, which starts the Deploy workflow's `move` action at once or at Redis's quietest hour of the past week, named in India's time.
 
 - One move runs at a time, whatever its part. A Redis move waiting for its quiet hour does not start while another runs.
 - **Move a part…** greys a server that already runs the part on another version ("runs X, this branch Y").
@@ -127,16 +127,16 @@ The database, Redis and search move with **Move a part…**, which starts the De
 
 The workflow runs one step per stage of `scripts/deploy/move-part.sh --step`, so GitHub lists them live and the move card follows them stage by stage, with the shop's state from the agents.
 
-| Step                | What it does                                                                                                                                                                                |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Move · Check**    | Both servers answer, the target has room for 1.5 × the data, and both run the same version                                                                                                  |
-| **Move · Back up**  | The old server's nightly backup, run at once                                                                                                                                                |
-| **Move · Copy**     | MongoDB: a second member on the target server copies everything live. Redis: the target follows the old one. Search: nothing to copy; the index is built from the database after the switch |
-| **Move · Verify**   | MongoDB: the same documents and indexes on both. Redis: the same keys on both. Search: the target passes its own health check within `MOVE_READY_SECONDS` (600 by default)                  |
-| **Move · Switch**   | The part's name points at the target server and the apps reconnect. For Redis, jobs pause, the target takes over and jobs resume                                                            |
-| **Move · Watch**    | 30 minutes ([The 30-minute watch](#the-30-minute-watch))                                                                                                                                    |
-| **Move · Keep**     | The old copy is stopped and kept, with its data, for 7 days                                                                                                                                 |
-| **Move · Put back** | Runs only after a failed step or a cancel                                                                                                                                                   |
+| Step                | What it does                                                                                                                                                                                                                                                             |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Move · Check**    | Both servers answer, the target has room for 1.5 × the data, and both run the same version                                                                                                                                                                               |
+| **Move · Back up**  | The old server's nightly backup, run at once                                                                                                                                                                                                                             |
+| **Move · Copy**     | MongoDB: a second member on the target server copies everything live. Redis: the target follows the old one. Search: nothing to copy; the index is built from the database after the switch                                                                              |
+| **Move · Verify**   | MongoDB: the same documents and indexes on both. Redis: the target has caught up with the old one. Search: the target passes its own health check within `MOVE_READY_SECONDS` (600 by default)                                                                           |
+| **Move · Switch**   | The part's name points at the target server and the apps reconnect. For Redis, jobs and writes pause, the target takes over once both servers show the same last write, their keys are compared, and jobs resume. A server that does not answer never counts as agreeing |
+| **Move · Watch**    | 30 minutes ([The 30-minute watch](#the-30-minute-watch))                                                                                                                                                                                                                 |
+| **Move · Keep**     | The old copy is stopped and kept, with its data, for 7 days                                                                                                                                                                                                              |
+| **Move · Put back** | Runs only after a failed step or a cancel                                                                                                                                                                                                                                |
 
 The stages share the run's work folder: the check records the two servers in `move.state`, and each stage records how far the move has come.
 
@@ -163,7 +163,7 @@ How **Put back** works:
 
 - Before the switch it removes the target's copy, and the old copy goes on serving. A stage that fails before the switch removes what it started.
 - From the switch on, it first checks that the old server has taken the part over and that the part's name points there (the MongoDB primary, the Redis master, or search answering). Only then does it stop the target's copy. Otherwise that copy keeps running and the step fails, saying why and what to check over SSH.
-- A put back that was stopped resumes where it left off, so a Redis copy that has taken over is never made to follow again.
+- A put back that was stopped resumes where it left off, so a Redis copy that has taken over is never made to follow again. One that never took over is not followed: the old server is still the master and holds every write.
 - A copy that is not kept is stopped without the 7-day "kept" marker, and Keep clears an old marker on the target server, so **Undo move** can never start a copy from a stale one.
 - Once a move's Keep step has begun, nothing puts it back. If Keep is cut short, the Put back step finishes Keep instead, or names what is left to do over SSH. **Undo move** then starts the kept old copy.
 

@@ -2,27 +2,13 @@ import { readFileSync } from 'node:fs';
 
 import { type Locator, type Page, type Route, expect, test } from '@playwright/test';
 
+import { DEV, PIN, lastIdToPin, pinAsked, typeId, unlock } from './sign-in';
+
 /**
  * The console in a browser, against its own API with an empty data folder and no Mac helper
  * (see playwright.config.ts). Desktop and phone share that data, so each step works whether the
  * PIN or the project already exists.
  */
-const PIN = '135790';
-
-/** Opens the console: sets the PIN on the first run, otherwise types it. */
-async function unlock(page: Page): Promise<void> {
-	await page.goto('/');
-	const first = page.getByText('First time: choose a 6-digit console PIN.');
-	const again = page.getByText(/Enter your 6-digit console PIN/);
-	await expect(first.or(again)).toBeVisible();
-	if (await first.isVisible()) {
-		await page.keyboard.type(PIN);
-		await expect(page.getByText(/again/i).first()).toBeVisible();
-	}
-	await page.keyboard.type(PIN);
-	await expect(page.getByRole('heading', { name: 'All projects' })).toBeVisible();
-}
-
 /**
  * The phone app (narrower than 1,024 px: phones and tablets held upright, here Pixel 7) draws its own
  * navigation instead of the top bar and rail.
@@ -35,7 +21,7 @@ async function lockNow(page: Page): Promise<void> {
 		await page.getByRole('tablist', { name: 'App sections' }).getByRole('tab', { name: 'More' }).click();
 		await page.getByRole('link', { name: /Lock now/ }).click();
 	} else {
-		await page.getByRole('button', { name: /owner/ }).click();
+		await page.getByRole('button', { name: DEV.name }).click();
 		await page.getByRole('option', { name: /Lock now/ }).click();
 	}
 }
@@ -146,7 +132,7 @@ async function sampleGithub(page: Page): Promise<void> {
 			const headers = {
 				'access-control-allow-origin': origin,
 				'access-control-allow-credentials': 'true',
-				'access-control-allow-headers': 'content-type, x-console-session',
+				'access-control-allow-headers': 'content-type, x-console-session, x-console-idle',
 				'access-control-allow-methods': 'GET, POST, OPTIONS',
 			};
 			if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
@@ -164,18 +150,161 @@ test('the PIN is typed straight into the six boxes; a wrong one is refused; Lock
 	await page.goto('/console/audit');
 	await expect(page).toHaveURL(/\/console\/audit$/);
 	await lockNow(page);
-	await expect(page.getByText(/Enter your 6-digit console PIN/)).toBeVisible();
+	await lastIdToPin(page);
 	await page.keyboard.type('000000');
 	await expect(page.getByText(/Wrong PIN/i)).toBeVisible();
 	await page.keyboard.type(PIN);
 	await expect(page).toHaveURL(/\/console\/audit$/);
 	// A locked tab that asks for a page goes back to that page after the PIN too.
 	await lockNow(page);
-	await expect(page.getByText(/Enter your 6-digit console PIN/)).toBeVisible();
+	await expect(page.getByLabel('Email or login ID')).toBeVisible();
 	await page.goto('/console/projects');
-	await expect(page.getByText(/Enter your 6-digit console PIN/)).toBeVisible();
+	await lastIdToPin(page);
 	await page.keyboard.type(PIN);
 	await expect(page.getByRole('heading', { name: 'All projects' })).toBeVisible();
+});
+
+test('signing in asks whose console it is first: an unknown ID is refused in place, a known one turns into their PIN', async ({
+	page,
+}) => {
+	await unlock(page);
+	await lockNow(page);
+	const box = page.getByLabel('Email or login ID');
+	await typeId(page, 'nobody');
+	await expect(page.getByText('No account uses that email or login ID. Check it and try again.')).toBeVisible();
+	await expect(box).toHaveValue('nobody');
+	await typeId(page, '');
+	await expect(page.getByText('Type your email or login ID.')).toBeVisible();
+	await typeId(page, ` ${DEV.email.toUpperCase()} `);
+	await pinAsked(page);
+	await expect(page.getByRole('img', { name: `${DEV.name}'s picture` })).toBeVisible();
+	// Not you? goes back to an empty first step.
+	await page.getByRole('button', { name: 'Not you?' }).click();
+	await expect(box).toHaveValue('');
+	await typeId(page, DEV.login);
+	await pinAsked(page);
+	await page.keyboard.type(PIN);
+	await expect(page.getByLabel('Console PIN')).toHaveCount(0);
+});
+
+test('a session that ends in the middle of the work comes back at the person’s picture and PIN, not at their ID', async ({
+	page,
+}) => {
+	await unlock(page);
+	await page.goto('/console/devices');
+	await expect(page.getByRole('heading', { name: 'Devices and alerts' }).first()).toBeVisible();
+	// What 15 idle minutes do: the console's API no longer knows this session.
+	const ended = await page.evaluate(
+		async (port) => {
+			const session = sessionStorage.getItem('release-console-session') ?? '';
+			const res = await fetch(`http://127.0.0.1:${port}/api/lock/lock`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json', 'x-console-session': session },
+				body: '{}',
+			});
+			return res.status;
+		},
+		Number(new URL(page.url()).port) + 10,
+	);
+	expect(ended).toBeLessThan(300);
+	await page.reload();
+	await pinAsked(page);
+	await expect(page.getByRole('img', { name: `${DEV.name}'s picture` })).toBeVisible();
+	await expect(page.getByLabel('Email or login ID')).toHaveCount(0);
+	await page.keyboard.type(PIN);
+	await expect(page).toHaveURL(/\/console\/devices$/);
+});
+
+test('a second person: added with a code, chooses their PIN on their own device, is named in Audit, and is removed', async ({
+	page,
+	browser,
+}, info) => {
+	const login = `rohan-${info.project.name}`;
+	const name = `Rohan ${info.project.name}`;
+	await unlock(page);
+	await page.goto('/console/settings');
+	await page.getByRole('button', { name: 'Add an account…' }).click();
+	const add = page.getByRole('dialog', { name: 'Add an account' });
+	await add.getByLabel('Name').fill(name);
+	await add.getByLabel('Email').fill(`${login}@example.com`);
+	await add.getByLabel('Login ID').fill(login);
+	await add.getByRole('textbox', { name: 'PIN digit 1 of 6' }).click();
+	await page.keyboard.type(PIN);
+	await add.getByRole('button', { name: 'Make the code' }).click();
+	const code = page.getByRole('dialog', { name: `${name} can join` });
+	await expect(code.getByRole('img', { name: /QR code/ })).toBeVisible();
+	const words = /type ([A-Z2-9]{3}-[A-Z2-9]{3})/.exec((await code.textContent()) ?? '')?.[1] as string;
+	expect(words).toBeTruthy();
+	// On their own device, without its camera: the code typed on /join, and a PIN of their own.
+	const other = await browser.newContext({ baseURL: info.project.use.baseURL });
+	const join = await other.newPage();
+	await join.goto('/join');
+	await join.getByLabel('Code').fill(words.toLowerCase());
+	// The sign-in is drawn behind this dialog, out of reach.
+	await join.getByRole('dialog', { name: 'Join the console' }).getByRole('button', { name: 'Continue' }).click();
+	await expect(join.getByText('Choose your 6-digit PIN')).toBeVisible();
+	await expect(code.getByText('Rohan opened it')).toBeVisible();
+	await join.keyboard.type('246810');
+	await expect(join.getByText('The same 6 digits again')).toBeVisible();
+	await join.keyboard.type('246810');
+	// This Mac may offer its passkey: not now.
+	const later = join.getByRole('button', { name: 'Not now' });
+	const inside = join.getByRole('heading', { name: 'All projects' });
+	await expect(later.or(inside)).toBeVisible();
+	if (await later.isVisible()) await later.click();
+	await expect(inside).toBeVisible();
+	await expect(code.getByText('Rohan chose a PIN and is signed in.')).toBeVisible();
+	await page.screenshot({ path: info.outputPath('account-joined.png') });
+	await code.getByRole('button', { name: 'Done' }).click();
+	await page.goto('/console/audit');
+	await expect(page.getByRole('img', { name: `${name}'s picture` }).first()).toBeVisible();
+	await page.screenshot({ path: info.outputPath('audit-names.png') });
+	// Removed: their open session ends at once, and their ID opens nothing any more.
+	await page.goto('/console/settings');
+	if (isPhone(page)) {
+		await page.getByRole('button', { name: new RegExp(name) }).click();
+		await page.getByRole('dialog', { name }).getByRole('button', { name: 'Remove…' }).click();
+	} else await page.getByRole('button', { name: `Remove ${name}` }).click();
+	const remove = page.getByRole('dialog', { name: `Remove ${name}` });
+	await remove.getByRole('textbox', { name: 'PIN digit 1 of 6' }).click();
+	await page.keyboard.type(PIN);
+	await remove.getByRole('button', { name: /^Remove/ }).click();
+	await expect(remove).toBeHidden();
+	await join.goto('/console/audit');
+	await expect(join.getByLabel('Email or login ID')).toBeVisible();
+	await typeId(join, login);
+	await expect(join.getByText('No account uses that email or login ID. Check it and try again.')).toBeVisible();
+	await other.close();
+});
+
+test('Profile: a photo replaces the default picture everywhere, and the default comes back', async ({ page }, info) => {
+	await unlock(page);
+	await page.goto('/console/profile');
+	await expect(page.getByText('Your default picture')).toBeVisible();
+	// A wide photo drawn here: only its middle square is kept.
+	const photo = await page.evaluate(async () => {
+		const canvas = Object.assign(document.createElement('canvas'), { width: 900, height: 600 });
+		const draw = canvas.getContext('2d') as CanvasRenderingContext2D;
+		draw.fillStyle = '#b03060';
+		draw.fillRect(0, 0, 900, 600);
+		draw.fillStyle = '#2f7d4f';
+		draw.fillRect(150, 0, 600, 600);
+		return canvas.toDataURL('image/png').split(',')[1] as string;
+	});
+	const chosen = page.locator('input[type=file]');
+	await chosen.setInputFiles({ name: 'me.png', mimeType: 'image/png', buffer: Buffer.from(photo, 'base64') });
+	await expect(page.getByText('Photo saved.')).toBeVisible();
+	const pictures = page.locator('rc-picture img');
+	await expect(pictures.first()).toBeVisible();
+	expect(await pictures.first().evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight])).toEqual([
+		256, 256,
+	]);
+	await page.screenshot({ path: info.outputPath('profile-photo.png') });
+	await chosen.setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('not a photo') });
+	await expect(page.getByText('Choose a JPG, PNG or WebP photo.')).toBeVisible();
+	await page.getByRole('button', { name: 'Use the default picture' }).click();
+	await expect(page.getByText('Your default picture is back.')).toBeVisible();
+	await expect(pictures).toHaveCount(0);
 });
 
 test('the wizard adds a project with a GitHub repository and lands on its Connections', async ({ page }, info) => {
@@ -324,7 +453,7 @@ async function sampleServerDeploy(page: Page, environment: string): Promise<void
 			const headers = {
 				'access-control-allow-origin': origin,
 				'access-control-allow-credentials': 'true',
-				'access-control-allow-headers': 'content-type, x-console-session',
+				'access-control-allow-headers': 'content-type, x-console-session, x-console-idle',
 				'access-control-allow-methods': 'GET, POST, OPTIONS',
 			};
 			if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
@@ -379,7 +508,7 @@ test('On the console’s server, Live deploy’s start shows what changes, waits
 	const cors = (route: Route) => ({
 		'access-control-allow-origin': route.request().headers()['origin'] ?? '*',
 		'access-control-allow-credentials': 'true',
-		'access-control-allow-headers': 'content-type, x-console-session, x-console-confirm',
+		'access-control-allow-headers': 'content-type, x-console-session, x-console-idle, x-console-confirm',
 		'access-control-allow-methods': 'GET, POST, OPTIONS',
 	});
 	const previews: unknown[] = [];
@@ -609,7 +738,7 @@ test('Search engines shows the sitemap check and the shop’s missing pages (scr
 			const headers = {
 				'access-control-allow-origin': origin,
 				'access-control-allow-credentials': 'true',
-				'access-control-allow-headers': 'content-type, x-console-session',
+				'access-control-allow-headers': 'content-type, x-console-session, x-console-idle',
 				'access-control-allow-methods': 'GET, POST, OPTIONS',
 			};
 			if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
@@ -634,7 +763,7 @@ test('Client versions lists the builds still calling, newest first (screen 4)', 
 		const headers = {
 			'access-control-allow-origin': origin,
 			'access-control-allow-credentials': 'true',
-			'access-control-allow-headers': 'content-type, x-console-session',
+			'access-control-allow-headers': 'content-type, x-console-session, x-console-idle',
 			'access-control-allow-methods': 'GET, POST, OPTIONS',
 		};
 		if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
@@ -679,7 +808,7 @@ test('Job queues and Messages read the shop API’s operations address (screens 
 			const headers = {
 				'access-control-allow-origin': origin,
 				'access-control-allow-credentials': 'true',
-				'access-control-allow-headers': 'content-type, x-console-session',
+				'access-control-allow-headers': 'content-type, x-console-session, x-console-idle',
 				'access-control-allow-methods': 'GET, POST, OPTIONS',
 			};
 			if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
@@ -788,7 +917,7 @@ test('Create droplet is DigitalOcean’s page in its order: live plans and price
 		const headers = {
 			'access-control-allow-origin': origin,
 			'access-control-allow-credentials': 'true',
-			'access-control-allow-headers': 'content-type, x-console-session',
+			'access-control-allow-headers': 'content-type, x-console-session, x-console-idle',
 		};
 		if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
 		// Slow on purpose: the screen must say it is reading, never sit blank (owner, 21 Nov).
@@ -904,7 +1033,7 @@ test('Create droplet’s tools choice is the console’s own server: $6, its vol
 	const cors = (origin: string) => ({
 		'access-control-allow-origin': origin,
 		'access-control-allow-credentials': 'true',
-		'access-control-allow-headers': 'content-type, x-console-session',
+		'access-control-allow-headers': 'content-type, x-console-session, x-console-idle',
 	});
 	await page.route('**/cloud/*/catalog', (route) =>
 		route.request().method() === 'OPTIONS'
@@ -985,7 +1114,7 @@ test('Create asks for the typed name, the admin password and the PIN, then follo
 	const cors = (origin: string) => ({
 		'access-control-allow-origin': origin,
 		'access-control-allow-credentials': 'true',
-		'access-control-allow-headers': 'content-type, x-console-session',
+		'access-control-allow-headers': 'content-type, x-console-session, x-console-idle',
 		'access-control-allow-methods': 'GET, POST, OPTIONS',
 	});
 	await page.route('**/cloud/*/catalog', (route) =>
@@ -1108,7 +1237,7 @@ test('pages without the environment switch label each row with its environment',
 		const headers = {
 			'access-control-allow-origin': route.request().headers()['origin'] ?? '*',
 			'access-control-allow-credentials': 'true',
-			'access-control-allow-headers': 'content-type, x-console-session',
+			'access-control-allow-headers': 'content-type, x-console-session, x-console-idle',
 			'access-control-allow-methods': 'GET, POST, OPTIONS',
 		};
 		if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
@@ -1247,7 +1376,7 @@ test('a DigitalOcean product screen lists, opens its create form with the price,
 		const headers = {
 			'access-control-allow-origin': route.request().headers()['origin'] ?? '*',
 			'access-control-allow-credentials': 'true',
-			'access-control-allow-headers': 'content-type, x-console-session',
+			'access-control-allow-headers': 'content-type, x-console-session, x-console-idle',
 			'access-control-allow-methods': 'GET, POST, OPTIONS',
 		};
 		const url = route.request().url();
@@ -1290,7 +1419,7 @@ async function answerWith(page: Page, url: string, body: unknown): Promise<void>
 		const headers = {
 			'access-control-allow-origin': origin,
 			'access-control-allow-credentials': 'true',
-			'access-control-allow-headers': 'content-type, x-console-session',
+			'access-control-allow-headers': 'content-type, x-console-session, x-console-idle',
 			'access-control-allow-methods': 'GET, POST, PUT, OPTIONS',
 		};
 		if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
@@ -1982,7 +2111,7 @@ test('Pull requests: a row opens its page with the whole description, the conver
 		const headers = {
 			'access-control-allow-origin': origin,
 			'access-control-allow-credentials': 'true',
-			'access-control-allow-headers': 'content-type, x-console-session',
+			'access-control-allow-headers': 'content-type, x-console-session, x-console-idle',
 			'access-control-allow-methods': 'GET, POST, OPTIONS',
 		};
 		if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
@@ -2224,7 +2353,7 @@ test('Code: the repository’s home, a folder, a file with marked lines, Go to f
 		const headers = {
 			'access-control-allow-origin': origin,
 			'access-control-allow-credentials': 'true',
-			'access-control-allow-headers': 'content-type, x-console-session',
+			'access-control-allow-headers': 'content-type, x-console-session, x-console-idle',
 			'access-control-allow-methods': 'GET, POST, OPTIONS',
 		};
 		if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
@@ -2648,7 +2777,7 @@ test('Restart on a server: the device check starts the Deploy workflow’s resta
 		const headers = {
 			'access-control-allow-origin': request.headers()['origin'] ?? '*',
 			'access-control-allow-credentials': 'true',
-			'access-control-allow-headers': 'content-type, x-console-session',
+			'access-control-allow-headers': 'content-type, x-console-session, x-console-idle',
 			'access-control-allow-methods': 'GET, POST, OPTIONS',
 		};
 		if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
@@ -3138,7 +3267,7 @@ test('Run › Layout’s Create this server opens Create droplet set for that se
 	const cors = (origin: string) => ({
 		'access-control-allow-origin': origin,
 		'access-control-allow-credentials': 'true',
-		'access-control-allow-headers': 'content-type, x-console-session',
+		'access-control-allow-headers': 'content-type, x-console-session, x-console-idle',
 	});
 	await page.route('**/cloud/*/catalog', (route) =>
 		route.fulfill({
@@ -3472,7 +3601,8 @@ test('Devices and alerts: another device joins by its code with its own passkey,
 	});
 	await join.goto('/join');
 	await join.getByLabel('Code').fill(code.toLowerCase());
-	await join.getByRole('button', { name: 'Continue' }).click();
+	// The sign-in is drawn behind this dialog, out of reach.
+	await join.getByRole('dialog', { name: 'Join the console' }).getByRole('button', { name: 'Continue' }).click();
 	await expect(join.getByText(/asked to add this device/)).toBeVisible();
 	await expect(join.getByText(`${code} · the same as on the`)).toBeVisible();
 	await join.getByRole('button', { name: /^Make its passkey · / }).click();
@@ -3508,7 +3638,7 @@ async function sampleRead(page: Page, url: string | RegExp, body: unknown): Prom
 		const headers = {
 			'access-control-allow-origin': origin,
 			'access-control-allow-credentials': 'true',
-			'access-control-allow-headers': 'content-type, x-console-session',
+			'access-control-allow-headers': 'content-type, x-console-session, x-console-idle',
 			'access-control-allow-methods': 'GET, POST, OPTIONS',
 		};
 		if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
@@ -3521,7 +3651,7 @@ test('R2 (G-21, G-P3): a wrong PIN turns the six boxes red and shakes them, says
 }) => {
 	await unlock(page);
 	await lockNow(page);
-	await expect(page.getByText(/Enter your 6-digit console PIN/)).toBeVisible();
+	await lastIdToPin(page);
 	await page.keyboard.type('000000');
 	await expect(page.getByText('Wrong PIN. Try again.')).toBeVisible();
 	const first = page.locator('.pinbox i').first();
@@ -3999,7 +4129,7 @@ test('on the console’s server a cloud change shows what changes, waits 5 s, th
 	const cors = (origin: string | undefined) => ({
 		'access-control-allow-origin': origin ?? '*',
 		'access-control-allow-credentials': 'true',
-		'access-control-allow-headers': 'content-type, x-console-session, x-console-confirm',
+		'access-control-allow-headers': 'content-type, x-console-session, x-console-idle, x-console-confirm',
 		'access-control-allow-methods': 'GET, POST, OPTIONS',
 	});
 	await page.route('**/products/volumes/**', (route) => {

@@ -3,7 +3,7 @@ title: Payroll rules
 description: Dated versions of the payroll rules, with professional tax and the labour welfare fund kept per State and applied by each employee's work location.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: payroll rules version professional tax labour welfare fund state slab half-yearly yearly due day work location women slabs february exemption actual pay starting set income tax slabs regime rebate surcharge bonus wages code on wages leave types PF ESI rates ceiling feature switches
 source_of_truth:
     - packages/contracts/src/payroll.ts
@@ -17,8 +17,12 @@ source_of_truth:
 
 Settings › Payroll rules holds the rules as dated versions. A month uses the version in force on its last day, so a
 change in the law is a new version from the day it applies and never alters a month already approved. A new version
-can't start on or before a month whose payroll is approved, posted or paid. The built-in version stands only until
-the company's own first version starts; a month before every version uses the built-in rules as they stood on its
+can't start on or before a month whose payroll is approved, posted or paid; it may start as far ahead as the law is
+known. Its first day is picked in the calendar and judged again by the API (`payrollRules.from`, see
+[Date rules](../admin/date-rules.md)); a minimum-wage notice's day may be any day. A holiday lies between the version's
+first day and the end of next year (`payrollRules.holiday`), so in December the whole list of the next year can be
+entered; a holiday some version already has for the State keeps its day in the copy. The built-in version stands only
+until the company's own first version starts; a month before every version uses the built-in rules as they stood on its
 day (the same figures back to April 2025, with the bonus law of that day).
 
 The payroll area as a whole, from a day's attendance to the paid payslip and the filed return, is described under
@@ -26,8 +30,9 @@ The payroll area as a whole, from a day's attendance to the paid payslip and the
 
 Payroll is run for the whole company, so its routes are not tied to a location: reading asks `payroll.index`;
 employees, salary structures, the month's payroll sheet, preparing a run, payslip edits, pay revisions and increments
-ask `payroll.edit`; a run's steps, paying bonus, advances, overpayments and marking a statutory return filed or paid
-ask `payroll.post`, and the Approve step also `payroll.approve` (`payroll_approver_only`); saving a rules version
+ask `payroll.edit`; posting and paying a run, paying bonus, advances, overpayments and marking a statutory return filed
+or paid ask `payroll.post` (`payroll_payer_only` on a run's step); the Approve step of a run asks `payroll.approve` alone
+(`payroll_approver_only`); saving a rules version
 asks `accounts.lock`. Attendance follows the person's locations through
 [the place guard](../backend/security-and-identity.md): the grid, the calendars and the lock need a location the person
 works at, and a day, a leave request or a penalty is changed only for an employee of such a location.
@@ -72,7 +77,8 @@ Three parts of a version's income tax are optional, and a version without them u
   parents', each higher when someone in the group is 60 or over, and preventive check-ups within those, held to their
   own cap across both groups. An employee declares the family's premium and check-ups, the parents' premium and
   check-ups, whether the spouse or a parent is 60 or over (the employee's own age comes from the date of birth), and
-  an uninsured senior parent's medical bills; the parents' group has its own proof. A declaration without these
+  the medical bills of an uninsured senior: the employee or spouse in the family's group, a parent in the parents'.
+  The parents' group has its own proof. A declaration without these
   has only the family's figure (`s80dINR`).
 - **Rounding** (`rounding`): taxable income and the tax to the nearest ₹10 (`ten`, section 516, the default) or to
   the rupee.
@@ -87,8 +93,9 @@ counts as bonus wages (₹7,000 or the State's minimum wage, the higher, as ente
 person is covered (₹21,000 a month), the least bonus a year (₹100), and whether it is provided each month. Once the
 headcount reaches the bonus figure, each run keeps each covered person's bonus wages (basic and DA earned, at most the
 ceiling for the days paid) and, provided monthly, posts Bonus to Bonus payable. Payroll › Payroll runs shows the year:
-what was provided and what the Act asks; Pay bonus (`POST /admin/payroll/bonus/:year/pay`) pays it once from a bank,
-the provision coming off the payable and any difference to the year's bonus expense.
+what was provided, what the Act asks and what was paid; Pay bonus (`POST /admin/payroll/bonus/:year/pay`) pays what is
+left, all at once or in parts through the year, the provision coming off the payable and any difference to the year's
+bonus expense ([Statutory bonus](../payroll/statutory-returns-and-tax.md#statutory-bonus)).
 
 All four Labour Codes took effect on 21 Nov 2025, and the Code on Wages 2019 (Chapter IV) replaced the Payment of
 Bonus Act. A version's bonus therefore also names its law (`law`), what bonus wages are (`wageBasis`: `code`, the
@@ -128,7 +135,8 @@ the projected basis, no exemption.
 A State's set is refused on saving when one person could pay more in a year under it than RS-LIMITS'
 `professional_tax_year_cap` for the version's first day (₹2,500, Article 276(2) of the Constitution); with that rule
 not installed, saving is refused (`pt_year_cap_not_installed`) rather than a cap guessed. The editor shows the year's
-most as it is typed. "Add a State" can start from a starting set kept
+most as it is typed, beside the same rule's figure for that first day (`GET /admin/payroll/rules/pt-year-cap?on=…`);
+with no rule installed it shows no limit, and the save gives the reason. "Add a State" can start from a starting set kept
 as data in `packages/core-domain/src/payroll/pt-starting-sets.ts` (West Bengal, Maharashtra, Karnataka, and Tamil
 Nadu's half-yearly shape without slabs); once added, the set is the version's own and is edited like any other.
 
@@ -188,4 +196,4 @@ A rules version is data. The pages below describe what reads it.
 - There is no final-settlement (supplementary) run: a leaver's overpayment is received back or written off by hand,
   and is never netted against the leaver's dues.
 - The form number printed on Form 16 Part B under the Income-tax Rules 2026 is not confirmed with the CA.
-- No admin screen reads the statutory dues list, and the worklist has no statutory rows.
+- The statutory dues list is shown on Accounts › Reports › Statutory dues ([Reports](./reports-and-report-builder.md#statutory-dues)); the worklist has no statutory rows.

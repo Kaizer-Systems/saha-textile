@@ -26,15 +26,6 @@ vi.mock('@data-access/queries/category.queries', async () => {
 		},
 	};
 });
-vi.mock('@data-access/queries/tag.queries', async () => {
-	const { signal: make } = await import('@angular/core');
-	return {
-		injectTagsQuery: (params: () => unknown) => {
-			params();
-			return { data: make({ data: [{ id: 't1' }] }) };
-		},
-	};
-});
 
 const t = (key: string, params?: Record<string, unknown>) =>
 	params && Object.keys(params).length ? `${key}(${Object.values(params).join('|')})` : key;
@@ -175,14 +166,13 @@ describe('the bundle builder: opening (A05, A08)', () => {
 		await settle();
 		expect(page.draft()?.levels).toHaveLength(1);
 		expect(page.details()?.categoryIds).toEqual(['c1']);
-		expect(page.startTags()).toEqual(['t1']);
+		expect(page.details()?.tags).toEqual(['t1']);
 		expect(page.previewUrl()).toBe(`${runtimeConfig.siteUrl.replace(/\/$/, '')}/en/__preview/bundle?code=c%201`);
 		expect(page.method()?.id).toBe('bpm_fixed');
 		expect(page.anySale()).toBe(true);
 		expect(page.errors()).toHaveLength(1);
 		expect(page.photos()).toEqual([{ key: null }]);
 		expect(page.categories()).toEqual([]);
-		expect(page.tags()).toEqual([{ id: 't1' }]);
 		expect(page.ruleWords()).toEqual([]);
 		fixture.destroy();
 	});
@@ -373,15 +363,13 @@ describe('the bundle builder: details, sale window, checks and saving (A05, A07)
 		page.setCategories('c1');
 		page.setCategories(['c1']);
 		page.setCategories(['c2', 3]);
-		page.setTags(null);
-		page.setTags(['t1']);
-		page.setTags(['t2']);
+		page.setDetail('tags', ['t2']);
 		await settle();
 		expect(page.details()?.categoryIds).toEqual(['c2', '3']);
 		expect(page.details()?.tags).toEqual(['t2']);
 		page.details.set(null);
 		page.setCategories(['c9']);
-		page.setTags(['t9']);
+		page.setDetail('tags', ['t9']);
 		await settle();
 		expect(page.details()).toBeNull();
 	});
@@ -389,10 +377,11 @@ describe('the bundle builder: details, sale window, checks and saving (A05, A07)
 	it('keeps a sale window in India time, and drops it when both days are cleared', async () => {
 		const { page } = await ready();
 		page.setWindow('from', '2026-12-01');
-		expect(page.windowDay('from')).toBe('2026-11-30');
+		expect(page.windowDay('from')).toBe('2026-12-01');
 		expect(page.draft()?.saleWindow?.from).toBe('2026-11-30T18:30:00.000Z');
 		page.setWindow('to', '2026-12-10');
-		expect(page.draft()?.saleWindow?.to).toBe('2026-12-10T18:29:59.000Z');
+		expect(page.draft()?.saleWindow?.to).toBe('2026-12-10T18:29:00.000Z');
+		expect(page.windowDay('to')).toBe('2026-12-10');
 		page.setWindow('from', '');
 		expect(page.windowDay('from')).toBe('');
 		page.setWindow('to', '');
@@ -430,13 +419,18 @@ describe('the bundle builder: details, sale window, checks and saving (A05, A07)
 
 	it('saves the details and the set, says when it could not, and goes live or lists the gaps', async () => {
 		const { page, bundles, products, notifier } = await ready();
+		page.setDetail('tags', ['t2']);
 		await page.save();
-		expect(bundles.details).toHaveBeenCalled();
+		// Only the tags it put on and took off go with the save, never the list; the next save has none of them.
+		expect(bundles.details).toHaveBeenCalledTimes(1);
+		expect(bundles.details.mock.calls[0]?.[1]).toMatchObject({ tagChange: { putOn: ['t2'], takeOff: ['t1'] } });
+		expect(bundles.details.mock.calls[0]?.[1]).not.toHaveProperty('tags');
 		expect(bundles.build).toHaveBeenCalled();
 		expect(notifier.showSuccess).toHaveBeenCalledWith('bundle_saved');
 		expect(page.dirty()).toBe(false);
 		bundles.build.mockReturnValueOnce(throwError(() => new Error('down')));
 		await page.save();
+		expect(bundles.details.mock.calls[1]?.[1]).toMatchObject({ tagChange: { putOn: [], takeOff: [] } });
 		expect(notifier.showError).toHaveBeenCalledWith('bundle_not_saved');
 		await page.goLive();
 		expect(notifier.showSuccess).toHaveBeenCalledWith('bundle_live');
@@ -448,5 +442,20 @@ describe('the bundle builder: details, sale window, checks and saving (A05, A07)
 		page.details.set(null);
 		await page.save();
 		expect(bundles.details).toHaveBeenCalledTimes(4);
+	});
+});
+
+describe('the bundle builder: Go Live when the save before it was refused', () => {
+	it('says the set was not saved, and does not put the old one live', async () => {
+		const { page, bundles, products, notifier } = setup();
+		await settle();
+		page.setDetail('tags', ['t2']);
+		bundles.build.mockReturnValueOnce(throwError(() => new Error('refused')));
+		await page.goLive();
+		expect(notifier.showError.mock.calls).toEqual([['bundle_not_saved']]);
+		expect(products.goLive).not.toHaveBeenCalled();
+		expect(page.dirty()).toBe(true);
+		await page.goLive();
+		expect(products.goLive).toHaveBeenCalledWith('prd_1');
 	});
 });

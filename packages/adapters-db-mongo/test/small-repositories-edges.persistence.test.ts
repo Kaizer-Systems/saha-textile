@@ -115,14 +115,133 @@ describe.runIf(hasMongoEnv())('small repositories: the remaining reads and write
 			currency: 'INR',
 			createdAt: new Date('1990-01-15T00:00:00.000Z'),
 			lines: [
-				{ productId: `${P}silk`, sku: 'SILK', quantity: 2, unitPriceINR: 100 },
-				{ productId: `${P}other`, sku: 'OTHER', quantity: 1, unitPriceINR: 50 },
+				{ productId: `${P}silk`, sku: 'SILK', quantity: 2, unitPriceINR: 100, lineTotalINR: 200 },
+				{ productId: `${P}other`, sku: 'OTHER', quantity: 1, unitPriceINR: 50, lineTotalINR: 50 },
 			],
 		});
 		expect(
 			await orders.listPaidLinesBetween('1990-01-01T00:00:00.000Z', '1990-02-01T00:00:00.000Z', [`${P}silk`]),
-		).toEqual([{ orderId: `${P}order`, productId: `${P}silk`, sku: 'SILK', quantity: 2, unitPriceINR: 100 }]);
+		).toEqual([{ orderId: `${P}order`, productId: `${P}silk`, sku: 'SILK', quantity: 2, lineTotalINR: 200 }]);
 		expect(await orders.hasLinesFor(`${P}silk`)).toBe(true);
+	});
+
+	it('lists the paid lines that name a sale event, whenever they were ordered, with the set the sale lowered', async () => {
+		const sale = `${P}sale`;
+		const inSale = (regularUnitINR: number, saleUnitINR: number) => ({
+			pricing: { regularUnitINR, saleUnitINR, saleEventId: sale },
+		});
+		const line = (lineId: string, over: object) => ({
+			lineId,
+			productId: `${P}saree`,
+			title: { en: lineId },
+			sku: lineId.toUpperCase(),
+			quantity: 1,
+			lineTotalINR: 100,
+			...over,
+		});
+		const order = (id: string, status: string, lines: object[]) =>
+			insertRaw(OrderModel as never, {
+				_id: `${P}${id}`,
+				orderNumber: `${P}${id}`,
+				status,
+				currency: 'INR',
+				lines,
+			});
+		await order('sold', 'paid', [
+			line('alone', { quantity: 2, lineTotalINR: 3_200, ...inSale(2_000, 1_600) }),
+			line('cut', { soldBy: 'metre', quantity: 23, lineTotalINR: 368, ...inSale(200, 160) }),
+			line('regular', { pricing: { regularUnitINR: 100, saleUnitINR: null, saleEventId: null } }),
+			line('other', { pricing: { regularUnitINR: 100, saleUnitINR: 90, saleEventId: `${P}other-sale` } }),
+			line('set', {
+				role: 'bundle',
+				quantity: 3,
+				set: { heading: 'components', priceINR: 2_700, saleEventId: sale },
+			}),
+			line('piece', { parentLineId: 'set', quantity: 3, lineTotalINR: 4_628.58, ...inSale(1_714.29, 1_542.86) }),
+			// A set no sale lowered, held to its pieces: the piece's own sale is not the set's.
+			line('held', { role: 'bundle', set: { heading: 'components', priceINR: 3_100 } }),
+			line('own', { parentLineId: 'held', lineTotalINR: 1_771.43, ...inSale(1_885.71, 1_771.43) }),
+		]);
+		await order('unpaid', 'pending_payment', [line('alone', inSale(2_000, 1_600))]);
+		// A stock-out note left one of three out, and the whole of another line.
+		const leftOut = (quantity: number) => ({
+			leftOut: [{ quantity, reason: 'stained', noteNumber: 'SON/1', at: '2026-12-20T05:00:00.000Z', by: null }],
+		});
+		await order('short', 'delivered', [
+			line('two-of-three', { quantity: 3, lineTotalINR: 4_800.01, ...inSale(2_000, 1_600), ...leftOut(1) }),
+			line('none', { quantity: 2, lineTotalINR: 3_200, ...inSale(2_000, 1_600), ...leftOut(2) }),
+		]);
+
+		const listed = await new MongoOrderRepository().listPaidLinesInSale(sale);
+		listed.sort((a, b) => b.orderId.localeCompare(a.orderId));
+		expect(
+			listed.map(({ lineId, soldBy, quantity, sold, set }) => [
+				lineId,
+				soldBy,
+				quantity,
+				sold.quantity,
+				sold.totalINR,
+				set?.sku,
+			]),
+		).toEqual([
+			['alone', 'piece', 2, 2, 3_200, undefined],
+			['cut', 'metre', 23, 23, 368, undefined],
+			['piece', 'piece', 3, 3, 4_628.58, 'SET'],
+			['own', 'piece', 1, 1, 1_771.43, undefined],
+			// The order page's own split of ₹4,800.01: ₹1,600 left out, the rest goes.
+			['two-of-three', 'piece', 3, 2, 3_200.01, undefined],
+			['none', 'piece', 2, 0, 0, undefined],
+		]);
+		expect(listed[2]).toEqual({
+			orderId: `${P}sold`,
+			lineId: 'piece',
+			productId: `${P}saree`,
+			title: 'piece',
+			sku: 'PIECE',
+			soldBy: 'piece',
+			quantity: 3,
+			sold: { quantity: 3, totalINR: 4_628.58 },
+			regularUnitINR: 1_714.29,
+			saleUnitINR: 1_542.86,
+			set: { lineId: 'set', productId: `${P}saree`, title: 'set', sku: 'SET', quantity: 3 },
+		});
+	});
+
+	it('finds a sale event’s orders by their own index, never by reading every paid order', async () => {
+		const sale = `${P}indexed-sale`;
+		const paid = (n: number, saleEventId: string | null) =>
+			insertRaw(OrderModel as never, {
+				_id: `${P}indexed-${n}`,
+				orderNumber: `${P}indexed-${n}`,
+				status: 'paid',
+				currency: 'INR',
+				lines: [
+					{
+						lineId: 'l',
+						title: { en: 'Saree' },
+						quantity: 1,
+						lineTotalINR: 90,
+						pricing: { regularUnitINR: 100, saleUnitINR: 90, saleEventId },
+					},
+				],
+			});
+		for (let n = 0; n < 40; n += 1) await paid(n, n < 2 ? sale : null);
+		// The indexes the connection makes in the background are all there.
+		await OrderModel.init();
+		// The plan of the query the repository itself sends.
+		const find = vi.spyOn(OrderModel, 'find');
+		expect((await new MongoOrderRepository().listPaidLinesInSale(sale)).map((row) => row.orderId)).toHaveLength(2);
+		const [filter] = find.mock.calls[0] ?? [];
+		find.mockRestore();
+		const plan = await OrderModel.find(filter as never)
+			.explain('executionStats')
+			.exec();
+		const { queryPlanner, executionStats } = plan as unknown as {
+			queryPlanner: { winningPlan: object };
+			executionStats: { totalDocsExamined: number };
+		};
+		expect(JSON.stringify(queryPlanner.winningPlan)).toContain('"indexName":"lines.pricing.saleEventId_1"');
+		expect(executionStats.totalDocsExamined).toBe(2);
 	});
 
 	it('lists products by type, shop visibility and ids, by main category and with videos', async () => {

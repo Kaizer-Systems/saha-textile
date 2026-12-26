@@ -96,7 +96,14 @@ describe('devices', () => {
 			}).success,
 		).toBe(false);
 		expect(
-			signInHintSchema.parse({ passkey: false, name: null, proof: null, platform: null, lastSignIn: null }),
+			signInHintSchema.parse({
+				passkey: false,
+				name: null,
+				proof: null,
+				platform: null,
+				lastSignIn: null,
+				account: null,
+			}),
 		).toMatchObject({ passkey: false });
 	});
 

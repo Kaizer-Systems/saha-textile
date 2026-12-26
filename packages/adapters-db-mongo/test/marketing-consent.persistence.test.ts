@@ -1,4 +1,4 @@
-import { Coupon, type MarketingConsent, type MarketingConsentEvent } from '@saha-textile/contracts';
+import { Coupon, consentWording, type MarketingConsent, type MarketingConsentEvent } from '@saha-textile/contracts';
 import {
 	ConsentRecordTakenError,
 	RepeatedConsentRequestError,
@@ -164,10 +164,18 @@ describe.runIf(hasMongoEnv())('marketing consent (rs0)', () => {
 		const guest = emptyOfferRecord({ guestEmail: `${P}g@x.in` }, `${P}mc_g`, NOW);
 		const waiting = applyOfferChange(
 			guest,
-			{ channels: ['email'], action: 'waiting', source: 'newsletter_box', addresses: { email: `${P}g@x.in` } },
+			{
+				channels: ['email'],
+				action: 'waiting',
+				source: 'newsletter_box',
+				addresses: { email: `${P}g@x.in` },
+				wording: consentWording('newsletter_popup', 'bn'),
+			},
 			{ eventId: `${P}mce_g1`, now: NOW },
 		)!;
 		await consents.save(waiting.record, waiting.event, true);
+		// The popup's title and line come back as they were saved, one under the other.
+		expect((await consents.findEvent(`${P}mce_g1`))?.wording).toEqual(consentWording('newsletter_popup', 'bn'));
 		const stored = await consents.findByGuestEmail(`${P}g@x.in`);
 		expect(stored?.expireAt).toBe(waiting.record.expireAt);
 		expect(await consents.findByGuestEmail(`${P}nobody@x.in`)).toBeNull();
@@ -259,6 +267,7 @@ describe.runIf(hasMongoEnv())('account links that say why they did nothing (rs0)
 		consumedAt: null,
 		purpose: 'activation' as const,
 		channel: 'email' as const,
+		sentTo: null,
 		usableUntil: later(48),
 		...extra,
 	});

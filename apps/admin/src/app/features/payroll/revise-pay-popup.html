@@ -136,12 +136,14 @@
 					>
 						{{ 'rev_from' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						type="date"
-						id="rev_from"
-						[ngModel]="from()"
-						(ngModelChange)="from.set($event)"
+					<app-date-box
+						boxId="rev_from"
+						field="payChange.from"
+						[about]="employee()?.id"
+						[required]="true"
+						[value]="from()"
+						(valueChange)="from.set($event)"
+						#fromBox
 					/>
 				</div>
 				<div class="col-12">
@@ -172,10 +174,10 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'rev_col_head' | transloco }}</th>
-							<th class="text-end">{{ 'rev_col_now' | transloco }}</th>
-							<th class="text-end">{{ 'rev_col_new' | transloco }}</th>
-							<th class="text-end">{{ 'rev_col_change' | transloco }}</th>
+							<th class="holds-text">{{ 'rev_col_head' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'rev_col_now' | transloco }}</th>
+							<th class="holds-entry text-end">{{ 'rev_col_new' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'rev_col_change' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>

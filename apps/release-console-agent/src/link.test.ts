@@ -507,14 +507,16 @@ describe('the durable backlog on the link', () => {
 
 	it('posts the backlog first too, oldest first, and stops at the first one with no answer', async () => {
 		const backlog = new ListBacklog(kept(10, 2, 1000));
-		const { server, clock, link, item, pending } = await setUp({}, backlog);
+		const { server, clock, pace, link, item, pending } = await setUp({}, backlog);
 		server.refuseUpgrade = 401;
 		clock.advance(60 * 60_000);
 		server.postAnswer = { status: 502, body: '' };
+		pace.set(2000);
 		link.start();
 		await until(() => link.mode === 'post', 'POST');
 		link.push(item(20));
-		await until(() => server.seen.length === 1, 'the failed POST');
+		// The pace slows once the agent has read the answer; a frame pushed before that would not start a new round.
+		await until(() => pace.everyMs === SLOW_MS, 'the failed POST');
 		expect(server.seqs('post')).toEqual([10]);
 		expect(backlog.taken).toBe(0);
 		server.postAnswer = { status: 200, body: '{"everyMs":30000}' };

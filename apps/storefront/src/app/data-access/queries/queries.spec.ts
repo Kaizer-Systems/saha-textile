@@ -23,7 +23,6 @@ import { RefundService } from '@data-access/services/refund.service';
 import { ReviewService } from '@data-access/services/review.service';
 import { StateService } from '@data-access/services/state.service';
 import { StoreLocationService } from '@data-access/services/store-location.service';
-import { TagService } from '@data-access/services/tag.service';
 import { WalletService } from '@data-access/services/wallet.service';
 
 import { injectAttributesQuery } from './attribute.queries';
@@ -53,7 +52,6 @@ import { injectRefundsQuery } from './refund.queries';
 import { injectMyReviewQuery, injectReviewQuery } from './review.queries';
 import { injectStatesQuery } from './state.queries';
 import { injectStoreLocationsQuery } from './store-location.queries';
-import { injectTagsQuery } from './tag.queries';
 import { injectWalletTransactionsQuery } from './wallet.queries';
 
 interface Options {
@@ -105,7 +103,6 @@ beforeEach(() => {
 			{ provide: ReviewService, useValue: service('getReviews', 'mine') },
 			{ provide: StateService, useValue: service('getStates') },
 			{ provide: StoreLocationService, useValue: service('getStores') },
-			{ provide: TagService, useValue: service('getTags') },
 			{ provide: WalletService, useValue: service('view') },
 			{ provide: HttpClient, useValue: http },
 			{ provide: TranslocoService, useValue: { getActiveLang: () => 'bn' } },
@@ -134,7 +131,6 @@ describe('list queries', () => {
 		['refunds', () => injectRefundsQuery(params), ['refunds', { status: 1 }]],
 		['states', () => injectStatesQuery(), ['states']],
 		['store locations', () => injectStoreLocationsQuery(), ['store-locations', 'en']],
-		['tags', () => injectTagsQuery(params), ['tags', { status: 1 }]],
 		['wallet', () => injectWalletTransactionsQuery(params), ['wallet-transactions', { status: 1 }]],
 	])('%s has its key and fetches', async (_name, build, key) => {
 		const query = options(build);

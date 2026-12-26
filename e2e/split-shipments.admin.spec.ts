@@ -2,7 +2,8 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { COOKIE_POLICY_VERSION } from '../apps/storefront/src/app/core/consent/cookie-catalogue';
 import { AdminApi, ensureShopMakesTaxInvoices, giveHsnAndCost, UPI_METHOD } from './business-setup';
-import { ADMIN, ADMIN_STATE, API_URL, SHOP } from './support';
+import { ADMIN, ADMIN_STATE, API_URL, SHOP, openDropdown, signInWithCode, typeInPicker } from './support';
+import { tableFaults } from './table-columns';
 
 /**
  * Split shipments on the real screens (owner OD11, picture brief approved 28 Nov): an order of two pieces ships
@@ -26,15 +27,6 @@ async function shot(page: Page, name: string, fullPage = true): Promise<void> {
  */
 const BUYER = { name: 'Kavya Sharma', email: 'kavya.sharma.013@example.com' };
 
-async function typeInPicker(page: Page, text: string): Promise<void> {
-	const field = page.locator('.select2-search__field');
-	for (const key of text) {
-		await field.press(key);
-		await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0))));
-	}
-	await expect(field).toHaveValue(text);
-}
-
 const popup = (page: Page) => page.locator('.modal-content');
 
 /**
@@ -43,7 +35,7 @@ const popup = (page: Page) => page.locator('.modal-content');
  * pop-up; a step that can't be taken is greyed there and can't be picked.
  */
 async function pick(page: Page, steps: Locator, status: string): Promise<void> {
-	await steps.locator('.select2-selection').click();
+	await openDropdown(steps);
 	const step = page.locator('.select2-results__option', { hasText: new RegExp(`^\\s*${status}`) });
 	await expect(step).not.toHaveAttribute('aria-disabled', 'true');
 	await step.click();
@@ -221,12 +213,7 @@ test.describe('Split shipments (OD11)', () => {
 		const shopper = await shop.newPage();
 		await shopper.addInitScript(() => sessionStorage.setItem('st_newsletter_shown', '1'));
 		await shopper.goto(`${SHOP}/en/auth/login`);
-		await shopper.waitForLoadState('networkidle');
-		await shopper.locator('#email').fill(buyer.email);
-		await shopper.getByRole('button', { name: /one-time code/i }).click();
-		await shopper.locator('#login_btn').click();
-		await shopper.locator('input[formcontrolname="code"]').fill('123456');
-		await shopper.locator('#login_btn').click();
+		await signInWithCode(shopper, buyer.email);
 		await expect(shopper).not.toHaveURL(/auth\/login/);
 		await shopper.goto(`${SHOP}/en/account/order/details/${orderNumber}`);
 		await expect(shopper.locator('body')).toContainText('Parcel 1 of 2');
@@ -247,5 +234,13 @@ test.describe('Split shipments (OD11)', () => {
 		await expect(popup(page)).toHaveCount(0);
 		await expect(page.locator('body')).toContainText('2 of 2 delivered');
 		await shot(page, 'a8-order-page-delivered');
+
+		// The parcels' seven columns stand whole on a desktop, a tablet and a phone.
+		for (const width of [820, 390, 1440]) {
+			await page.setViewportSize({ width, height: 1000 });
+			await page.reload({ waitUntil: 'networkidle' });
+			await expect(page.locator('body')).toContainText('2 of 2 delivered');
+			expect(await tableFaults(page), `${width} px`).toEqual([]);
+		}
 	});
 });

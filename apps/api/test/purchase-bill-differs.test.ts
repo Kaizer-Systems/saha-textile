@@ -12,8 +12,12 @@ import { PurchaseEntryBuilder, warningKey } from '../src/purchasing/purchase-ent
 import { PurchaseItemsService } from '../src/purchasing/purchase-items.service';
 import { PurchaseOrdersService } from '../src/purchasing/purchase-orders.service';
 import { SupplierBills } from '../src/purchasing/supplier-bills';
+import { billsInMemory } from './api-books-bill-register';
 import { purchasePlaces } from './purchase-places-memory';
 import { hsnRateTemplates } from './hsn-rates-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 /**
  * Brief 26 B12: a supplier's bill line as billed (their own wording), the GST rate our product's HSN calls for at the
@@ -57,6 +61,11 @@ const SUPPLIER = {
 	kind: 'regular',
 	gstin: '19AAACB1234F1Z5',
 	stateCode: '19',
+	stateName: 'West Bengal',
+	// The posted entry keeps the supplier as it stood that day (C-04).
+	address: { line: '14 Weavers Lane', city: 'Bishnupur', pin: '722122' },
+	phone: null,
+	email: null,
 	paymentTermsDays: 30,
 };
 
@@ -158,6 +167,12 @@ function build(supplier: Record<string, unknown> = SUPPLIER) {
 		support as never,
 		{ purchaseEntryPosted: async () => null } as never,
 		bills,
+		null,
+		null,
+		hsnRateTemplates,
+		billsInMemory().register,
+		null,
+		{ findById: async () => supplier } as never,
 	);
 	return { builder, service, store, entries, itemCodes };
 }

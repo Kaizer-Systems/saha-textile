@@ -1,5 +1,7 @@
 import { createSocket } from 'node:dgram';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -20,6 +22,26 @@ afterEach(async () => {
 	vi.useRealTimers();
 	await rm(dir, { recursive: true, force: true });
 });
+
+/** A server's layout the scaler can read. */
+const LAYOUT = {
+	every: 45,
+	parts: {},
+	guards: {
+		serverCpuPct: 85,
+		cpuPressurePct: 40,
+		idleCores: 1,
+		spareMb: 300,
+		queueHold: 100,
+		queueAlert: 500,
+		queueAlertForMin: 5,
+	},
+	timing: { afterUpMin: 5, afterDownMin: 15 },
+	quiet: { from: '01:30', until: '06:30', zone: 'Asia/Kolkata', upOverP95Ms: 2000 },
+	noChange: { from: '02:00', until: '03:30' },
+	sale: { shopMin: 3, beforeMin: 30 },
+	alerts: { atMaxForMin: 10 },
+};
 
 describe('every', () => {
 	it('runs a round now and again after each one ends, keeps going after a failure, and stops', async () => {
@@ -94,27 +116,7 @@ describe('decisionEvery', () => {
 		expect(await decisionEvery(diskIo, rules)).toBe(30_000);
 		await writeFile(rules, JSON.stringify({ every: 7 }));
 		expect(await decisionEvery(diskIo, rules)).toBe(30_000);
-		await writeFile(
-			rules,
-			JSON.stringify({
-				every: 45,
-				parts: {},
-				guards: {
-					serverCpuPct: 85,
-					cpuPressurePct: 40,
-					idleCores: 1,
-					spareMb: 300,
-					queueHold: 100,
-					queueAlert: 500,
-					queueAlertForMin: 5,
-				},
-				timing: { afterUpMin: 5, afterDownMin: 15 },
-				quiet: { from: '01:30', until: '06:30', zone: 'Asia/Kolkata', upOverP95Ms: 2000 },
-				noChange: { from: '02:00', until: '03:30' },
-				sale: { shopMin: 3, beforeMin: 30 },
-				alerts: { atMaxForMin: 10 },
-			}),
-		);
+		await writeFile(rules, JSON.stringify(LAYOUT));
 		expect(await decisionEvery(diskIo, rules)).toBe(45_000);
 	});
 });
@@ -145,6 +147,36 @@ describe('start', () => {
 		expect(logs[0]).toMatch(/^Scaler started/);
 		await running.stop();
 		await expect(start(settings(port), () => undefined).then((again) => again.stop())).resolves.toBeUndefined();
+	});
+
+	/** The names the scaler gives itself at the operations address, with this host/self.json (none when null). */
+	const namesGiven = async (self: object | null): Promise<Set<unknown>> => {
+		const names: unknown[] = [];
+		const api = createServer((request, response) => {
+			names.push(request.headers['x-ops-server']);
+			response.writeHead(503).end();
+		});
+		await new Promise<void>((done) => api.listen(0, '127.0.0.1', done));
+		await writeFile(join(dir, 'host', 'layout.json'), JSON.stringify(LAYOUT));
+		if (self) await writeFile(join(dir, 'host', 'self.json'), JSON.stringify(self));
+		const running = await start(
+			{
+				...settings(20_000 + Math.floor(Math.random() * 20_000)),
+				OPS_TOKEN: 'o'.repeat(32),
+				OPS_URL: `http://127.0.0.1:${(api.address() as AddressInfo).port}`,
+			},
+			() => undefined,
+		);
+		await vi.waitFor(() => expect(names.length).toBeGreaterThan(0));
+		await running.stop();
+		await new Promise((done) => api.close(done));
+		return new Set(names);
+	};
+
+	it('calls the operations address under the name the host helper gave this server, and without one where it has none', async () => {
+		expect(await namesGiven(null)).toEqual(new Set([undefined]));
+		const self = { server: 'web-2', privateAddress: null, publicAddress: null, parts: [] };
+		expect(await namesGiven(self)).toEqual(new Set(['web-2']));
 	});
 
 	it('refuses a port it cannot take', async () => {

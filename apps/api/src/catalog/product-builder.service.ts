@@ -12,7 +12,10 @@ import {
 } from '@saha-textile/contracts';
 import {
 	bundleChecks,
+	firstMomentOf,
 	goLiveGaps,
+	indiaMoment,
+	istDay,
 	productGallery,
 	selectionHash,
 	type MediaAssetRepository,
@@ -23,6 +26,8 @@ import {
 } from '@saha-textile/core-domain';
 
 import { CatalogService } from './catalog.service';
+import { HsnRateCheck } from './hsn-rate-check.service';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import { LanguageStore } from '../languages/language-store';
 import type { BundleReader } from './bundles/bundle-reader';
 import {
@@ -62,6 +67,10 @@ export class ProductBuilderService {
 		@Inject(BUNDLE_PRICE_METHOD_REPOSITORY)
 		private readonly methods: BundlePriceMethodRepository | null = null,
 		@Optional() @Inject(BUNDLE_READER) private readonly reader: BundleReader | null = null,
+		/** Whether each variant's HSN gives a GST rate today. Not optional where the app wires it. */
+		@Inject(HsnRateCheck) private readonly hsnRates: Pick<HsnRateCheck, 'ratesToday'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'checkRange'> | null = null,
 	) {}
 
 	/** A new product starts disabled with one base row. The form finishes it. */
@@ -135,21 +144,31 @@ export class ProductBuilderService {
 		}
 		const gaps = [...(await this.gapsFor(product)), ...(await this.bundleGaps(product))];
 		if (gaps.length) return GoLiveResult.parse({ live: false, gaps });
-		if (product.status !== 'live') {
-			const now = new Date().toISOString();
-			const next: Product = {
-				...product,
-				status: 'live',
-				lifecycle: { ...product.lifecycle, liveAt: product.lifecycle.liveAt ?? now },
-			};
-			await this.products.save(next);
+		const goesLive = product.status !== 'live';
+		const next: Product = goesLive
+			? {
+					...product,
+					status: 'live',
+					lifecycle: {
+						...product.lifecycle,
+						liveAt: product.lifecycle.liveAt ?? new Date().toISOString(),
+					},
+				}
+			: product;
+		const bundle = product.type === 'bundle' ? await this.bundles?.findByProductId(product.id, 'admin') : null;
+		const setGoesLive = bundle && bundle.status !== 'live' ? bundle : null;
+		if (goesLive || setGoesLive) {
+			await this.catalog.inTransaction(async () => {
+				if (goesLive) await this.products.save(next);
+				// The set follows its product onto the shop.
+				if (setGoesLive) await this.bundles?.save({ ...setGoesLive, status: 'live' });
+				// The sets holding it can be made now, and a set's own stock, read before this, may have moved since.
+				await this.catalog.askForSets(product.id);
+			});
+		}
+		if (goesLive) {
 			await this.catalog.syncSearch(next);
 			await this.catalog.record(actorUserId, 'catalog.product.go-live', product.id, { sku: product.sku });
-		}
-		// The set follows its product onto the shop.
-		if (product.type === 'bundle' && this.bundles) {
-			const bundle = await this.bundles.findByProductId(product.id, 'admin');
-			if (bundle && bundle.status !== 'live') await this.bundles.save({ ...bundle, status: 'live' });
 		}
 		return GoLiveResult.parse({ live: true, gaps: [] });
 	}
@@ -168,6 +187,10 @@ export class ProductBuilderService {
 			faq: product.faqEnabled ? await this.catalog.productFaq(product.id) : [],
 			// Brief 26 B8: an empty product HSN follows its main category's.
 			categoryHsn: (await this.catalog.mainCategoryOf(product))?.hsnCode ?? null,
+			hsnRates: await this.hsnRates?.ratesToday(),
+			addonTemplateFound: product.addonTemplateCode
+				? await this.catalog.hasAddonTemplate(product.addonTemplateCode)
+				: undefined,
 		});
 		return gaps;
 	}
@@ -243,6 +266,7 @@ export class ProductBuilderService {
 			throw priceNotAllowed('pricing');
 		const next = ProductBundle.parse({
 			...body,
+			saleWindow: await this.saleWindow(body.saleWindow, existing?.saleWindow),
 			id: existing?.id ?? `bnd_${randomUUID()}`,
 			productId: product.id,
 			stock: null,
@@ -251,13 +275,39 @@ export class ProductBuilderService {
 		const stock = this.reader
 			? this.reader.stock(await this.reader.resolve(next), product.lowStockThreshold)
 			: null;
-		const saved = await bundles.save({ ...next, stock });
+		const saved = { ...next, stock };
+		await this.catalog.inTransaction(async () => {
+			await bundles.save(saved);
+			// Its pieces' stock was read before this save: the worker works it out once more after it.
+			await this.catalog.askForSets(product.id);
+		});
 		await this.catalog.record(actorUserId, 'catalog.bundle.save', product.id, {
 			levels: body.levels.length,
 			extras: body.extras.length,
 			method: body.pricing.methodId,
 		});
 		return saved;
+	}
+
+	/**
+	 * The days a set is sold on, whole ones in India: from the first moment of one to 11:59 pm of the other. Only a day
+	 * that changed is judged.
+	 */
+	private async saleWindow(
+		sent: ProductBundle['saleWindow'],
+		saved: ProductBundle['saleWindow'] | undefined,
+	): Promise<ProductBundle['saleWindow']> {
+		const daysOf = (window: typeof saved) => ({
+			from: window?.from ? istDay(window.from) : null,
+			to: window?.to ? istDay(window.to) : null,
+		});
+		const { from, to } = daysOf(sent);
+		await this.dates?.checkRange(
+			{ from: 'bundle.sellsFrom', to: 'bundle.sellsUntil' },
+			{ from, to },
+			{ person: null, saved: daysOf(saved), paths: { from: 'saleWindow.from', to: 'saleWindow.to' } },
+		);
+		return sent && { from: from && firstMomentOf(from), to: to && indiaMoment(to, '23:59') };
 	}
 
 	private requireBundles(): ProductBundleRepository {

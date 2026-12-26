@@ -21,14 +21,19 @@ import {
 	type StatementQuery,
 } from '@saha-textile/contracts';
 import {
+	addMonths,
 	capitalAccountColumns,
 	capitalAccountPlan,
 	cashFlowStatement,
+	dayAfter,
+	dayBefore,
 	financialYearOfDay,
 	istDay,
 	ratios,
 	reportRows,
 	statementView,
+	wholeYear,
+	yearBefore,
 	type CapitalEntry,
 	type CompanyRepository,
 	type ReportColumn,
@@ -38,7 +43,11 @@ import {
 	giftCardsStatementCheck,
 	contingentRows,
 	type GovCorrectionRepository,
+	payrollOutsideNote,
 	priorPeriodRows,
+	yearEndStockNote,
+	type StatementTextNote,
+	type YearCloseRecord,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
@@ -53,18 +62,8 @@ import {
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
+import { YearEndStockService } from '../ledger/year-end-stock';
 import { LocationsService } from '../locations/locations.service';
-import { wholeYear } from './statement-documents';
-
-const dayBefore = (day: string): string =>
-	new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-/** The same day a year before (29 February reads 28 February). */
-export const yearBefore = (day: string): string => {
-	const [y, m, d] = day.split('-').map(Number) as [number, number, number];
-	const back = new Date(Date.UTC(y - 1, m - 1, d));
-	if (back.getUTCMonth() !== m - 1) back.setUTCDate(0);
-	return back.toISOString().slice(0, 10);
-};
 
 /** Who signs for the business: the proprietor, the partners (an LLP's designated ones), or the directors. */
 function signers(profile: CompanyProfile | null, legalName: string): StatementPerson[] {
@@ -154,7 +153,39 @@ export class StatementsService {
 		@Optional()
 		@Inject(GOV_CORRECTION_REPOSITORY)
 		private readonly corrections: Pick<GovCorrectionRepository, 'forStatements'> | null = null,
+		/** A-27: how each warehouse's year-end stock stands while its year is open (a closed year keeps it). */
+		@Optional()
+		@Inject(YearEndStockService)
+		private readonly yearEndStock: Pick<YearEndStockService, 'evaluate'> | null = null,
 	) {}
+
+	/**
+	 * A-27: a balance sheet as at a year's last day notes the warehouses not physically counted and the far-off counts
+	 * accepted. A closed year reads what its close kept (`stockBasis`); an open one is worked out now, from the marks on
+	 * its record, and only when it has any (every stock count is read).
+	 */
+	private async stockNote(year: FinancialYearSpan, covered: readonly Location[]): Promise<StatementTextNote | null> {
+		const record = await this.years.get(year.label);
+		if (!record) return null;
+		const ids = new Set(covered.map((l) => l.id));
+		if (record.closedAt && record.stockBasis) return yearEndStockNote(record.stockBasis, ids);
+		const marked = Object.keys({ ...record.stockNotCounted, ...record.stockCountsAccepted }).length > 0;
+		const warehouses = covered.filter((l) => l.active && l.warehouse).map((l) => ({ id: l.id, name: l.name }));
+		if (!marked || !warehouses.length || !this.yearEndStock) return null;
+		const { stock } = await this.yearEndStock.evaluate(year, warehouses, record);
+		return yearEndStockNote(stock.locations, ids);
+	}
+
+	/** C-19: a profit and loss account notes its period's months whose payroll was paid outside the app. */
+	private async payrollNote(
+		period: { from: string; to: string },
+		yearOf: (day: string) => FinancialYearSpan,
+	): Promise<StatementTextNote> {
+		const marks: NonNullable<YearCloseRecord['payrollOutside']> = {};
+		for (let year = yearOf(period.from); year.from <= period.to; year = yearOf(dayAfter(year.to)))
+			Object.assign(marks, (await this.years.get(year.label))?.payrollOutside);
+		return payrollOutsideNote(marks, period);
+	}
 
 	/**
 	 * E9, E10: from the government corrections register, what each prior-period line's note lists by period, and a
@@ -324,7 +355,7 @@ export class StatementsService {
 		const own = sheet ? { from: start, to } : { from, to };
 		const before = sheet
 			? { from: yearOf(lastEnd).from, to: lastEnd }
-			: { from: yearBefore(from), to: yearBefore(to) };
+			: { from: addMonths(from, -12), to: yearBefore(to) };
 		const compared = (query.compare ?? 'yearBefore') === 'yearBefore' && layout.content.columns === 'thisAndLast';
 		// Nothing to compare with before the books: a balance sheet's opening balances sit on the day before they start.
 		const blank = Boolean(booksStartOn && before.to < (sheet ? dayBefore(booksStartOn) : booksStartOn));
@@ -348,11 +379,16 @@ export class StatementsService {
 			? ((await this.locations.list(principal)).find((l) => l.id === query.locationId) ?? null)
 			: null;
 		const company = await this.header(profile, location);
-		const firstNote = sheet ? 1 + (await this.profitNotes(chart, { closing, opening })) : 1;
-		const covered = new Set(only.length ? only : (await this.locations.list(principal)).map((l) => l.id));
+		// The profit and loss account's note on payroll, on its own page or counted before a balance sheet's notes.
+		const payroll = await this.payrollNote(own, yearOf);
+		const firstNote = sheet ? 1 + (await this.profitNotes(chart, { closing, opening }, payroll)) : 1;
+		const places = (await this.locations.list(principal)).filter((l) => !only.length || only.includes(l.id));
+		const covered = new Set(only.length ? only : places.map((l) => l.id));
 		const register = await this.registerNotes(layout.content, rows, own, covered);
+		const yearClose = !sheet ? payroll : to === year.to ? await this.stockNote(year, places) : null;
 		const view = statementView({
 			...register,
+			yearClose,
 			kind,
 			rows,
 			books: chart,
@@ -398,7 +434,11 @@ export class StatementsService {
 	}
 
 	/** How many notes the profit and loss account for the year to a balance sheet's day has (0 with no layout yet). */
-	private async profitNotes(chart: ChartOfAccounts, column: ReportColumn): Promise<number> {
+	private async profitNotes(
+		chart: ChartOfAccounts,
+		column: ReportColumn,
+		yearClose: StatementTextNote,
+	): Promise<number> {
 		const pl = (await this.templates.installedReports()).find((r) => isLayoutFor('profitLoss', r.code));
 		if (!pl) return 0;
 		const { rows } = reportRows(pl.content, chart, column, null);
@@ -411,6 +451,7 @@ export class StatementsService {
 			firstNote: 1,
 			span: 'year',
 			toCapital: false,
+			yearClose,
 		}).notes.length;
 	}
 

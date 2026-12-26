@@ -105,9 +105,21 @@ export const SavedAddressWrite = PostalAddressInput.extend({
 });
 export type SavedAddressWrite = z.infer<typeof SavedAddressWrite>;
 
+/**
+ * Some fields of a saved address (`PATCH`): each one sent replaces the saved value, the rest stay. The server lays
+ * them over the saved row and checks the whole result as `SavedAddressWrite`, so a patch can never leave a row the
+ * checks would refuse. No field has a default here: a field that is not sent is never written.
+ */
+export const SavedAddressPatch = PostalAddressInput.partial().extend({
+	label: SavedAddressWrite.shape.label.optional(),
+	isDefault: z.boolean().optional(),
+});
+export type SavedAddressPatch = z.infer<typeof SavedAddressPatch>;
+
 /** Why an address can't be saved as typed. The server checks these against the country data. */
 export const AddressProblem = z.enum([
 	'unknown_country',
+	'country_not_offered',
 	'state_required',
 	'state_not_in_country',
 	'postal_code_required',

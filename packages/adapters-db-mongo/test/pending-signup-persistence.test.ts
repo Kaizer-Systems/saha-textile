@@ -25,6 +25,12 @@ const pending = (overrides: Record<string, unknown> = {}) => ({
 	...overrides,
 });
 
+/** Both fields proved by their codes. */
+const proven = {
+	email: { value: 'a@example.test', verified: true, locked: false, sends: 1, lastSentAt: null },
+	phone: { value: '+919900000001', verified: true, locked: false, sends: 1, lastSentAt: null },
+};
+
 describe.runIf(runDb)('MongoPendingSignupRepository (rs0)', () => {
 	const repository = new MongoPendingSignupRepository();
 
@@ -50,8 +56,30 @@ describe.runIf(runDb)('MongoPendingSignupRepository (rs0)', () => {
 		expect(found?.email.verified).toBe(false);
 	});
 
+	/** What a second tab begins with: what the first has proved, and what was sent for it, stay as they are. */
+	it('opens the sign-up the browser has, taking only the name and the bag from the new one', async () => {
+		const sentAt = new Date().toISOString();
+		const email = { value: 'a@example.test', verified: true, locked: false, sends: 2, lastSentAt: sentAt };
+		const first = await repository.open(pending({ sessionKey: 'sess_open', email }));
+		expect(first).toMatchObject({ email, displayName: null, guestCartId: null });
+
+		const again = await repository.open(
+			pending({ sessionKey: 'sess_open', displayName: 'Rina', guestCartId: 'cart_1', expiresAt: minutes(16) }),
+		);
+		expect(again).toEqual({ ...first, displayName: 'Rina', guestCartId: 'cart_1' });
+		// Given nothing, both keep what they hold.
+		expect(await repository.open(pending({ sessionKey: 'sess_open' }))).toEqual(again);
+	});
+
+	it('begins a new sign-up when the one the browser has is past its time', async () => {
+		const old = await repository.start(pending({ ...proven, sessionKey: 'sess_late', expiresAt: minutes(-1) }));
+		const next = await repository.open(pending({ sessionKey: 'sess_late' }));
+		expect(next.id).not.toBe(old.id);
+		expect(next).toMatchObject({ email: { value: null, verified: false }, phone: { verified: false } });
+	});
+
 	/**
-	 * Starting over replaces the abandoned attempt rather than colliding with it. Someone who
+	 * Another sign-up replaces the open one rather than colliding with it. Someone who
 	 * walked away from a form should not be refused by their own ghost.
 	 */
 	it('replaces an abandoned attempt for the same session', async () => {
@@ -71,7 +99,7 @@ describe.runIf(runDb)('MongoPendingSignupRepository (rs0)', () => {
 	it('clears the verified flag in the same write that changes the value', async () => {
 		const created = await repository.start(pending());
 		await repository.setFieldValue(created.id, 'email', 'a@example.test');
-		const verified = await repository.markVerified(created.id, 'email', minutes(15));
+		const verified = await repository.markVerified(created.id, 'email', 'a@example.test', minutes(15));
 		expect(verified?.email.verified).toBe(true);
 
 		const edited = await repository.setFieldValue(created.id, 'email', 'b@example.test');
@@ -79,24 +107,80 @@ describe.runIf(runDb)('MongoPendingSignupRepository (rs0)', () => {
 		expect(edited?.email.verified).toBe(false);
 	});
 
+	it('keeps the proof when the value is set to what it already is', async () => {
+		const created = await repository.start(pending(proven));
+		expect(await repository.setFieldValue(created.id, 'email', 'a@example.test')).toBeNull();
+		expect((await repository.findBySessionKey(created.sessionKey))?.email).toMatchObject(proven.email);
+	});
+
+	/** The proof belongs to the value: a code for the first address says nothing about the second. */
+	it('marks nothing when the field holds another value than the one that was proved', async () => {
+		const created = await repository.start(pending());
+		await repository.setFieldValue(created.id, 'email', 'b@example.test');
+
+		expect(await repository.markVerified(created.id, 'email', 'a@example.test', minutes(15))).toBeNull();
+		expect((await repository.findBySessionKey(created.sessionKey))?.email.verified).toBe(false);
+	});
+
+	it('never overwrites an address a provider locked', async () => {
+		const created = await repository.start(
+			pending({ email: { value: 'g@example.test', verified: true, locked: true, sends: 0, lastSentAt: null } }),
+		);
+
+		expect(await repository.setFieldValue(created.id, 'email', 'b@example.test')).toBeNull();
+		expect((await repository.findBySessionKey(created.sessionKey))?.email).toMatchObject({
+			value: 'g@example.test',
+			verified: true,
+		});
+	});
+
 	it('counts sends per field and slides the expiry', async () => {
 		const created = await repository.start(pending());
 
-		await repository.recordSend(created.id, 'email', new Date().toISOString(), minutes(20));
-		const after = await repository.recordSend(created.id, 'email', new Date().toISOString(), minutes(25));
+		const value = created.email.value!;
+		const claim = (sendsBefore: number, expiresAt: string) =>
+			repository.claimSend(created.id, 'email', {
+				value,
+				sendsBefore,
+				sentAt: new Date().toISOString(),
+				expiresAt,
+			});
+
+		await claim(0, minutes(20));
+		// The same press again finds the send already counted.
+		expect(await claim(0, minutes(20))).toBeNull();
+		const after = await claim(1, minutes(25));
 
 		expect(after?.email.sends).toBe(2);
 		expect(after?.phone.sends).toBe(0);
 		expect(new Date(after!.expiresAt).getTime()).toBeGreaterThan(new Date(created.expiresAt).getTime());
 	});
 
-	it('attaches a provider identity server-side', async () => {
-		const created = await repository.start(pending({ origin: 'google' }));
+	it('gives a send back when nothing was sent, and only that one', async () => {
+		const created = await repository.start(pending());
+		const value = created.email.value!;
+		const sentAt = new Date().toISOString();
+		await repository.claimSend(created.id, 'email', { value, sendsBefore: 0, sentAt, expiresAt: minutes(20) });
 
-		const attached = await repository.attachProvider(created.id, 'google', 'g_sub_1', minutes(20));
+		// A later send of the same sign-up is not the one being given back.
+		await repository.returnSend(created.id, 'email', { value, sendsBefore: 1, lastSentBefore: sentAt });
+		expect((await repository.findBySessionKey(created.sessionKey))?.email.sends).toBe(1);
 
-		expect(attached?.provider).toBe('google');
-		expect(attached?.providerSubject).toBe('g_sub_1');
+		await repository.returnSend(created.id, 'email', { value, sendsBefore: 0, lastSentBefore: null });
+		expect((await repository.findBySessionKey(created.sessionKey))?.email).toMatchObject({
+			sends: 0,
+			lastSentAt: null,
+		});
+	});
+
+	it('keeps a provider identity server-side, and drops it when the browser starts over', async () => {
+		const social = await repository.start(
+			pending({ sessionKey: 'sess_social', origin: 'google', provider: 'google', providerSubject: 'g_sub_1' }),
+		);
+		expect(social).toMatchObject({ provider: 'google', providerSubject: 'g_sub_1' });
+
+		const again = await repository.start(pending({ sessionKey: 'sess_social' }));
+		expect(again).toMatchObject({ origin: 'password', provider: null, providerSubject: null });
 	});
 
 	/**
@@ -104,12 +188,26 @@ describe.runIf(runDb)('MongoPendingSignupRepository (rs0)', () => {
 	 * account — exactly one caller may win, and the loser is told the signup expired.
 	 */
 	it('lets exactly one of two concurrent consumers win', async () => {
-		const created = await repository.start(pending());
+		const created = await repository.start(pending(proven));
 
-		const [a, b] = await Promise.all([repository.consume(created.id), repository.consume(created.id)]);
+		const [a, b] = await Promise.all([
+			repository.consume(created.id, { email: 'a@example.test', phone: '+919900000001' }),
+			repository.consume(created.id, { email: 'a@example.test', phone: '+919900000001' }),
+		]);
 
 		expect([a, b].filter(Boolean)).toHaveLength(1);
 		expect(await repository.findBySessionKey(created.sessionKey)).toBeNull();
+	});
+
+	it('spends nothing while a named field is not proved, or holds another value', async () => {
+		const created = await repository.start(pending(proven));
+
+		expect(await repository.consume(created.id, { email: 'b@example.test' })).toBeNull();
+		await repository.setFieldValue(created.id, 'phone', '+919900000002');
+		expect(await repository.consume(created.id, { email: 'a@example.test', phone: '+919900000002' })).toBeNull();
+		expect(await repository.consume(created.id, { phone: '+919900000002' })).toBeNull();
+
+		expect((await repository.consume(created.id, { email: 'a@example.test' }))?.id).toBe(created.id);
 	});
 
 	/**
@@ -137,6 +235,6 @@ describe.runIf(runDb)('MongoPendingSignupRepository (rs0)', () => {
 
 	it('reports nothing for an unknown session rather than throwing', async () => {
 		expect(await repository.findBySessionKey('sess_never_existed')).toBeNull();
-		expect(await repository.consume('psu_never_existed')).toBeNull();
+		expect(await repository.consume('psu_never_existed', { email: 'a@example.test' })).toBeNull();
 	});
 });

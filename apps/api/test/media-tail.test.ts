@@ -31,10 +31,11 @@ function storage(usedGib: number, zips?: number) {
 				key === 'media_nightly_check' ? { checkedAt: '2026-11-24T00:00:00.000Z', problems: 0 } : null,
 			set: async () => undefined,
 		} as never,
-		{ findByKey: async () => ({ id: 'role_admin' }) } as never,
-		{ findActive: async (userId: string) => (userId === SUPER ? { userId } : null) } as never,
+		{} as never,
+		{} as never,
 		{ append: async (entry: unknown) => entry } as never,
 		zips === undefined ? undefined : { storedBytes: async () => zips },
+		{ isAdministrator: async (userId: string | null) => userId === SUPER },
 	);
 	return { service, reserved };
 }

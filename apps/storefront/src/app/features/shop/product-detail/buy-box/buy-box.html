@@ -71,11 +71,14 @@
 				aria-hidden="true"
 			></i>
 		</button>
-		<!-- Share: the theme's "Share it" list in a popover beside wishlist and compare. -->
+		@if (sharing()) {
+		<!-- Share: the theme's "Share it" list in a popover beside wishlist and compare. It keeps its place, unseen, until
+		the shop's switch has answered, so a page opened from another one never shows a button that then goes. -->
 		<button
 			type="button"
 			class="wishlist-button btn"
 			id="share_btn"
+			[class.invisible]="!shareSettings.data()"
 			[attr.aria-label]="'share_product' | transloco"
 			[ngbPopover]="shareList"
 			placement="bottom-end bottom top-end auto"
@@ -97,6 +100,7 @@
 				[variantSku]="summary()?.variation?.sku ?? null"
 			/>
 		</ng-template>
+		}
 	</div>
 </div>
 

@@ -18,12 +18,12 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'counter_how' | transloco }}</th>
+					<th class="holds-label">{{ 'counter_how' | transloco }}</th>
 					@if (fromMethods()) {
-					<th>{{ 'counter_which' | transloco }}</th>
+					<th class="holds-choice">{{ 'counter_which' | transloco }}</th>
 					}
-					<th class="text-end">{{ 'amount' | transloco }}</th>
-					<th>{{ 'counter_reference' | transloco }}</th>
+					<th class="holds-entry text-end">{{ 'amount' | transloco }}</th>
+					<th class="holds-number">{{ 'counter_reference' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>

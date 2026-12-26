@@ -4,6 +4,9 @@ import { PurchaseEntryBuilder, warningKey } from '../src/purchasing/purchase-ent
 import type { PurchaseLocations } from '../src/purchasing/purchase-locations';
 import { AGARTALA, MAIN, TRIPURA, purchasePlaces } from './purchase-places-memory';
 import { hsnRateTemplates } from './hsn-rates-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 const TODAY = '2026-11-24';
 
@@ -126,6 +129,21 @@ function build(parts: Parts = {}) {
 	return { builder, entries, bills };
 }
 
+describe('a bill the books could not hold on one entry (B-06)', () => {
+	it('is refused at Save, naming the most they hold', async () => {
+		const [line] = write().lines;
+		await expect(
+			build().builder.build(
+				write({ lines: [{ ...line, quantity: 1_000_000, unitPriceINR: 99_999_999 }] }) as never,
+				null,
+				null,
+			),
+		).rejects.toMatchObject({
+			response: { issues: [{ path: ['bill_too_large', 'lines'], params: { limitINR: expect.any(Number) } }] },
+		});
+	});
+});
+
 describe('purchase entry builder: Received at (brief §1, 7 Dec 2026)', () => {
 	const places = (over: Parameters<typeof purchasePlaces>[0] = {}) =>
 		purchasePlaces({ locations: [MAIN, AGARTALA], ...over });
@@ -139,7 +157,7 @@ describe('purchase entry builder: Received at (brief §1, 7 Dec 2026)', () => {
 		);
 		expect(entry.locationId).toBe('loc_aga');
 		await expect(build().builder.build(write({ locationId: null }) as never, null, null)).rejects.toMatchObject({
-			response: { issues: [{ code: 'location_required', path: ['location_required', 'locationId'] }] },
+			response: { issues: [{ code: 'received_at_required', path: ['received_at_required', 'locationId'] }] },
 		});
 		// An order made before §1 names no location either.
 		await expect(
@@ -148,7 +166,7 @@ describe('purchase entry builder: Received at (brief §1, 7 Dec 2026)', () => {
 				null,
 				null,
 			),
-		).rejects.toMatchObject({ response: { message: 'location_required' } });
+		).rejects.toMatchObject({ response: { message: 'received_at_required' } });
 	});
 
 	it('refuses a location that holds no stock, and one outside the person’s reach', async () => {
@@ -168,7 +186,7 @@ describe('purchase entry builder: Received at (brief §1, 7 Dec 2026)', () => {
 				null,
 				manager,
 			),
-		).rejects.toMatchObject({ response: { message: 'location_out_of_reach' } });
+		).rejects.toMatchObject({ response: { message: 'location_out_of_scope' } });
 	});
 
 	it('works the GST out on the receiving location’s own registration: Agartala is in Tripura', async () => {
@@ -353,7 +371,7 @@ describe('purchase entry builder: refusals', () => {
 			build({ facts })
 				.builder.build(write() as never, null, null)
 				.catch((error: { response: unknown }) => error.response);
-		expect(await refusal(new Map())).toMatchObject({ message: 'unknown_item' });
+		expect(await refusal(new Map())).toMatchObject({ message: 'line_item_gone' });
 		expect(await refusal(new Map([['v1', fact({ productType: 'bundle' })]]))).toMatchObject({
 			issues: [{ message: 'SAR-1 is a bundle: bundles have no stock of their own; enter their contents.' }],
 		});
@@ -375,14 +393,14 @@ describe('purchase entry builder: refusals', () => {
 				null,
 				null,
 			),
-		).rejects.toMatchObject({ response: { issues: [{ path: ['order_line_mismatch', 'pel_1'] }] } });
+		).rejects.toMatchObject({ response: { issues: [{ path: ['order_line_mismatch', '0'] }] } });
 		await expect(
 			build({ order: order({ lines: [orderLine({ variantId: 'v2' })] }) }).builder.build(
 				write({ purchaseOrderId: 'po_1', lines: [line('pol_1')] }) as never,
 				null,
 				null,
 			),
-		).rejects.toMatchObject({ response: { issues: [{ path: ['order_line_mismatch'] }] } });
+		).rejects.toMatchObject({ response: { issues: [{ path: ['order_line_mismatch', '0'] }] } });
 	});
 });
 

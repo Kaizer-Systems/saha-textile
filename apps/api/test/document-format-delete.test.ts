@@ -14,7 +14,9 @@ import { DocumentFormatsService } from '../src/documents/document-formats.servic
  */
 
 const status = (error: unknown) => (error as { status?: number }).status;
-const codeOf = (error: unknown) => (error as { response?: { code?: string } }).response?.code;
+/** The refusal's code as the browser is sent it: in the answer's one issue. */
+const codeOf = (error: unknown) =>
+	(error as { response?: { issues?: { code: string }[] } }).response?.issues?.map(({ code }) => code).join();
 
 const format = (id: string, doc: DocumentKind, active: boolean, over: Partial<DocumentFormat> = {}) =>
 	DocumentFormat.parse({ id, doc, name: id, blocks: ourBlocks(doc), active, ...over });

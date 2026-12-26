@@ -58,12 +58,48 @@ export const PettyExpenseModel = reuse('PettyExpense', PettyExpenseSchema);
 
 /** Staff expense claims: EC numbers unique. */
 const ExpenseClaimSchema = new Schema<AggregateDoc>(
-	{ _id: { type: String, required: true }, number: { type: String, required: true } },
+	{
+		_id: { type: String, required: true },
+		number: { type: String, required: true },
+		status: String,
+		payBack: String,
+		/** The cash box a claim was paid back from, and when: the cash its person got that day. */
+		payBoxId: String,
+		paidAt: String,
+		staffUserId: String,
+		/** The payroll run that took a claim paid back with a salary; missing until one does. */
+		payrollRunId: String,
+	},
 	{ ...loose, collection: COLLECTION_NAMES.ExpenseClaim },
 );
 ExpenseClaimSchema.index({ number: 1 }, { unique: true });
 ExpenseClaimSchema.index({ status: 1, spentOn: -1 });
+ExpenseClaimSchema.index({ status: 1, paidAt: 1 });
 export const ExpenseClaimModel = reuse('ExpenseClaim', ExpenseClaimSchema);
+
+/** One turn on a cash box, a payee's day or a buyer's day (`cashTurns`), as `MongoCashRepository.takeTurns` writes it. */
+export interface CashTurnDoc {
+	_id: string;
+	turns: number;
+	expiresAt: Date | null;
+}
+
+/**
+ * Machinery, not data: a rule that reads a total and then adds to it (cash in a box, cash paid to one person in a day,
+ * cash taken from one buyer in a day) first raises its row here in the same transaction, so two of them at once, in
+ * one copy or two, run one after the other. A row for one day removes itself some days later.
+ */
+const CashTurnSchema = new Schema<CashTurnDoc>(
+	{
+		_id: { type: String, required: true },
+		turns: { type: Number, required: true },
+		expiresAt: { type: Date, default: null },
+	},
+	{ versionKey: false, timestamps: false, collection: COLLECTION_NAMES.CashTurn },
+);
+CashTurnSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+export const CashTurnModel: Model<CashTurnDoc> =
+	(models.CashTurn as Model<CashTurnDoc>) ?? model<CashTurnDoc>('CashTurn', CashTurnSchema);
 
 /** Brief 26 B5: deposits and cash moves made by one person, waiting for a second. */
 const CashMoveRequestSchema = new Schema<AggregateDoc>(
@@ -77,7 +113,15 @@ export const CashMoveRequestModel = reuse('CashMoveRequest', CashMoveRequestSche
 
 /** Brief 26 B2: TDS deducted on payments; one per payment at most. */
 const TdsDeductionSchema = new Schema<AggregateDoc>(
-	{ _id: { type: String, required: true } },
+	{
+		_id: { type: String, required: true },
+		date: String,
+		code: String,
+		source: { type: Schema.Types.Mixed },
+		challanId: { type: String, default: null },
+		// The last run that matched the month and section's challans to it: written so that two at once take turns.
+		tieRun: String,
+	},
 	{ ...loose, collection: COLLECTION_NAMES.TdsDeduction },
 );
 TdsDeductionSchema.index({ 'source.type': 1, 'source.id': 1 }, { unique: true });
@@ -95,7 +139,7 @@ TdsReceivableSchema.index({ receiptId: 1 });
 export const TdsReceivableModel = reuse('TdsReceivable', TdsReceivableSchema);
 
 const TdsChallanSchema = new Schema<AggregateDoc>(
-	{ _id: { type: String, required: true } },
+	{ _id: { type: String, required: true }, month: String, code: String },
 	{ ...loose, collection: COLLECTION_NAMES.TdsChallan },
 );
 TdsChallanSchema.index({ month: -1, code: 1 });

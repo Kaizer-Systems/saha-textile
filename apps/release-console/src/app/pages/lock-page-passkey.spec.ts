@@ -9,6 +9,7 @@ import { ConsoleApi } from '../data/console-api';
 import { ConsoleSession } from '../data/session';
 import { Viewport } from '../kit/viewport';
 
+const ASHA = 'asha-asha-asha-asha';
 const ID = 'd'.repeat(22);
 const TICKET = {
 	ticket: 't'.repeat(20),
@@ -35,48 +36,48 @@ const HINT = {
 	name: 'Mac · Safari',
 	proof: 'Touch ID · passkey',
 	platform: 'mac',
-	lastSignIn: '2026-12-05T16:38:00.000Z',
+	lastSignIn: '2026-12-05T16:38:00.000Z' as string | null,
+	account: ASHA,
 };
+const VIEW = {
+	account: { id: ASHA, name: 'Asha Roy', photo: null },
+	pinSet: true,
+	passwordSet: false,
+	preferred: 'pin',
+	lockedUntil: null,
+	triesLeft: 5,
+};
+const SESSION = 's'.repeat(40);
 
-/** The page's members these tests use (protected on the component). */
-interface Page {
-	passkeyHere: () => boolean;
-	lastSignIn: () => string;
-	message: () => string;
-	busy: { set(v: boolean): void };
-	pinChosen: () => boolean;
-	hint: { data: () => unknown };
-	usePin(): void;
-	passkeySignIn(): Promise<void>;
-	submit(e?: Event): Promise<void>;
-	pin: { set(v: string): void };
+interface Made {
+	word?: string;
+	hint?: Partial<Record<keyof typeof HINT, unknown>>;
+	size?: 'phone' | 'tablet';
+	status?: object;
+	api?: Record<string, unknown>;
 }
 
-function make(
-	opts: { word?: string; hint?: object; phone?: boolean; template?: boolean; api?: Record<string, unknown> } = {},
-) {
-	localStorage.setItem(
-		'release-console-device',
-		JSON.stringify({ id: ID, passkey: true, word: opts.word ?? 'Touch ID' }),
-	);
-	const calls: Record<string, ReturnType<typeof vi.fn>> = {
+/** The sign-in as a listed device draws it. */
+function make({ word = 'Touch ID', hint = {}, size, status = {}, api: more = {} }: Made = {}) {
+	localStorage.setItem('release-console-device', JSON.stringify({ id: ID, passkey: true, word }));
+	const api = {
 		lockStatus: vi.fn(async () => ({
+			...VIEW,
 			unlocked: false,
-			pinSet: true,
-			passwordSet: false,
-			preferred: 'pin',
-			lockedUntil: null,
-			triesLeft: 5,
+			named: true,
+			account: null,
+			...status,
 		})),
-		deviceHint: vi.fn(async () => opts.hint ?? HINT),
+		deviceHint: vi.fn(async () => ({ ...HINT, ...hint })),
+		findAccount: vi.fn(async () => VIEW),
+		signInView: vi.fn(async () => VIEW),
 		signInOptions: vi.fn(async () => TICKET),
-		passkeySignIn: vi.fn(async () => ({ session: 's'.repeat(40), device: ID })),
-		unlock: vi.fn(async () => ({ session: 'p'.repeat(40) })),
+		passkeySignIn: vi.fn(async () => ({ session: SESSION, account: ASHA, named: true, device: ID })),
+		unlock: vi.fn(async () => ({ session: 'p'.repeat(40), account: ASHA, named: true })),
 		deviceSeen: vi.fn(async () => ({ ok: true })),
-		...opts.api,
+		...more,
 	};
-	const api = new Proxy(calls, { get: (t, k: string) => (t[k] ??= vi.fn(async () => ({}))) });
-	const router = { navigateByUrl: vi.fn(async () => true), navigate: vi.fn(async () => true), url: '/lock' };
+	const router = { navigateByUrl: vi.fn(async () => true), url: '/lock' };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
@@ -85,111 +86,167 @@ function make(
 			{ provide: Router, useValue: router },
 		],
 	});
-	if (!opts.template) TestBed.overrideComponent(LockPage, { set: { imports: [], template: '' } });
-	TestBed.inject(Viewport).phone.set(!!opts.phone);
+	TestBed.inject(Viewport).phone.set(!!size);
+	TestBed.inject(Viewport).tablet.set(size === 'tablet');
 	const fixture = TestBed.createComponent(LockPage);
-	fixture.detectChanges();
-	const c = fixture.componentInstance as unknown as Page;
+	const el = fixture.nativeElement as HTMLElement;
+	document.body.append(el);
+	const until = <T>(what: () => T) =>
+		vi.waitFor(async () => {
+			fixture.detectChanges();
+			await Promise.resolve();
+			const got = what();
+			expect(got).toBeTruthy();
+			return got as NonNullable<T>;
+		});
 	return {
-		c,
-		api: calls,
+		api,
 		router,
+		el,
 		fixture,
-		el: fixture.nativeElement as HTMLElement,
+		until,
+		main: () => el.querySelector<HTMLButtonElement>('button.btn.p'),
+		box: () => el.querySelector<HTMLInputElement>('input[aria-label="Email or login ID"]'),
+		pins: () => [...el.querySelectorAll<HTMLInputElement>('.pinbox input')],
+		text: () => (el.textContent as string).replace(/\s+/g, ' '),
+		alert: () => el.querySelector('[role="alert"]')?.textContent?.trim(),
 		session: TestBed.inject(ConsoleSession),
 	};
 }
-const ready = async (t: ReturnType<typeof make>) => {
-	await vi.waitFor(() => expect(t.c.passkeyHere()).toBe(true));
-	t.fixture.detectChanges();
-};
 
 beforeEach(() => {
 	localStorage.clear();
 	sessionStorage.clear();
 	Object.defineProperty(navigator, 'credentials', { value: { get: vi.fn(async () => SIGNED) }, configurable: true });
 });
-afterEach(() => localStorage.clear());
+afterEach(() => {
+	TestBed.resetTestingModule();
+	document.body.replaceChildren();
+	localStorage.clear();
+});
 
-describe('the lock screen with this device’s passkey (D4, round 1 d-lock and p-lock)', () => {
-	it('draws "Sign in with Touch ID" over "or your PIN" on a desktop, and names the device and its last sign-in', async () => {
-		const t = make({ template: true });
-		await ready(t);
-		const button = t.el.querySelector('button.btn.p') as HTMLButtonElement;
-		expect(button.textContent?.trim()).toBe('Sign in with Touch ID');
-		expect(t.el.querySelector('.lbl')?.textContent).toBe('or your PIN');
-		expect(t.el.querySelector('.pinbox')).not.toBeNull();
-		expect((t.el.querySelector('#pin-help') as HTMLElement).hidden).toBe(true);
-		expect(t.el.textContent).toContain('Mac · Safari · last sign-in');
-		button.click();
-		await vi.waitFor(() => expect(t.router.navigateByUrl).toHaveBeenCalledWith('/'));
-		expect(t.session.token()).toBe('s'.repeat(40));
+describe('the sign-in on a device with its own passkey', () => {
+	it('draws "Sign in with Touch ID" over the email or login ID, on a computer and a tablet', async () => {
+		for (const size of [undefined, 'tablet'] as const) {
+			const t = make({ size });
+			await t.until(t.box);
+			expect(t.main()?.textContent?.trim()).toBe('Sign in with Touch ID');
+			expect(t.el.querySelector('.lbl')?.textContent).toBe('or your email or login ID');
+			expect(t.el.querySelector('button[type="submit"]')?.className).toBe('btn');
+			await vi.waitFor(() => expect(document.activeElement).toBe(t.box()));
+			expect(t.text()).toContain('Mac · Safari · last sign-in');
+			t.main()?.click();
+			t.fixture.detectChanges();
+			expect(t.main()?.textContent?.trim()).toBe('Checking…');
+			await vi.waitFor(() => expect(t.router.navigateByUrl).toHaveBeenCalledWith('/'));
+			expect(t.session.token()).toBe(SESSION);
+			// The passkey says whose it is: nothing was typed.
+			expect(t.session.person()).toEqual({ id: ASHA, typed: '' });
+			expect(t.session.lastId()).toBe('');
+			sessionStorage.clear();
+		}
 	});
 
-	it('draws the Face ID tile, "Unlock with Face ID" and "Use the PIN instead" on the phone', async () => {
-		const t = make({ template: true, phone: true, word: 'Face ID' });
-		await ready(t);
-		expect(t.el.querySelector('button.btn.p')?.textContent?.trim()).toBe('Unlock with Face ID');
+	it('draws the Face ID tile on the phone, with the email or login ID instead', async () => {
+		const t = make({ size: 'phone', word: 'Face ID' });
+		await t.until(t.main);
+		expect(t.main()?.textContent?.trim()).toBe('Unlock with Face ID');
 		expect(t.el.querySelector('svg path')?.getAttribute('d')).toMatch(/^M6 18V10/);
-		expect(t.el.querySelector('.pinbox')).toBeNull();
+		expect(t.box()).toBeNull();
+		// Enter on that step has nothing to send.
+		(t.el.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit', { cancelable: true }));
+		expect(t.api.findAccount).not.toHaveBeenCalled();
 		(t.el.querySelector('.t.c') as HTMLElement).click();
-		t.fixture.detectChanges();
-		expect(t.el.querySelector('.pinbox')).not.toBeNull();
-		const touch = make({ template: true, phone: true });
-		await ready(touch);
+		await t.until(t.box);
+		expect(t.main()?.textContent?.trim()).toBe('Continue');
+		const touch = make({ size: 'phone' });
+		await touch.until(touch.main);
 		expect(touch.el.querySelector('svg path')?.getAttribute('d')).toMatch(/^M32 10/);
 		(touch.el.querySelector('.t.c') as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
-		touch.fixture.detectChanges();
-		expect(touch.c.pinChosen()).toBe(true);
+		await touch.until(touch.box);
 	});
 
-	it('says why the passkey did not sign in, on the phone too, and asks again', async () => {
+	it('opens a session that ended with the picture, the passkey first and the PIN under it', async () => {
+		sessionStorage.setItem('release-console-person', JSON.stringify({ id: ASHA, typed: 'asha' }));
+		const t = make();
+		await t.until(() => t.pins().length === 6);
+		expect(t.text()).toContain('Asha Roy');
+		expect(t.main()?.textContent?.trim()).toBe('Sign in with Touch ID');
+		expect(t.el.querySelector('.lbl')?.textContent).toBe('or your PIN');
+		expect((t.el.querySelector('#pin-help') as HTMLElement).hidden).toBe(true);
+		await vi.waitFor(() => expect(document.activeElement).toBe(t.pins()[0]));
+		// The phone keeps its keyboard down: Face ID is one tap away.
+		const phone = make({ size: 'phone', word: 'Face ID' });
+		await phone.until(() => phone.pins().length === 6);
+		await Promise.resolve();
+		expect(document.activeElement).toBe(document.body);
+		// Someone else's session on this device: only the PIN, as the passkey is not theirs.
+		const other = make({ hint: { account: 'rohan-rohan-rohan-rohan' } });
+		await other.until(() => other.pins().length === 6);
+		expect(other.main()).toBeNull();
+	});
+
+	it('says why the passkey did not sign in, reads the tries again and asks again', async () => {
 		const get = vi.fn(async () => Promise.reject(new DOMException('no', 'NotAllowedError')));
 		Object.defineProperty(navigator, 'credentials', { value: { get }, configurable: true });
-		const t = make({ template: true, phone: true, word: 'Face ID' });
-		await ready(t);
-		(t.el.querySelector('button.btn.p') as HTMLButtonElement).click();
-		await vi.waitFor(() => expect(t.c.message()).toMatch(/cancelled or timed out/));
-		t.fixture.detectChanges();
-		expect(t.el.querySelector('[role="alert"]')?.textContent).toMatch(/cancelled/);
-		expect(t.api['signInOptions']).toHaveBeenCalledTimes(2);
+		const t = make({ size: 'phone', word: 'Face ID', status: { named: false } });
+		await t.until(t.main);
+		t.main()?.click();
+		await t.until(() => /cancelled or timed out/.test(t.alert() ?? ''));
+		await vi.waitFor(() => expect(t.api.signInOptions).toHaveBeenCalledTimes(2));
 		expect(t.session.token()).toBeNull();
 	});
 
-	it('fetches a refused request again, waits while busy, and leaves the PIN as it was', async () => {
+	it('fetches a refused request again, and asks the passkey once however often its button is pressed', async () => {
 		const signInOptions = vi.fn().mockRejectedValueOnce(new Error('down')).mockResolvedValue(TICKET);
 		const t = make({ api: { signInOptions } });
-		await ready(t);
+		await t.until(t.main);
 		await vi.waitFor(() => expect(signInOptions).toHaveBeenCalledTimes(1));
-		t.c.busy.set(true);
-		await t.c.passkeySignIn();
-		expect(signInOptions).toHaveBeenCalledTimes(1);
-		t.c.busy.set(false);
-		await t.c.passkeySignIn();
-		expect(t.session.token()).toBe('s'.repeat(40));
-		t.c.usePin();
-		expect(t.c.pinChosen()).toBe(true);
+		await Promise.resolve();
+		const page = t.fixture.componentInstance as unknown as { passkeySignIn(): Promise<void> };
+		await Promise.all([page.passkeySignIn(), page.passkeySignIn()]);
+		expect(signInOptions).toHaveBeenCalledTimes(2);
+		expect(t.api.passkeySignIn).toHaveBeenCalledTimes(1);
+		expect(t.session.token()).toBe(SESSION);
 	});
 
-	it('tells the console which device signed in with the PIN', async () => {
-		const t = make({ hint: { ...HINT, passkey: false, lastSignIn: null } });
-		await vi.waitFor(() => expect(t.c.hint.data()).toBeTruthy());
-		expect(t.c.passkeyHere()).toBe(false);
-		expect(t.c.lastSignIn()).toBe('');
-		t.c.pin.set('482913');
-		await t.c.submit();
-		await vi.waitFor(() => expect(t.api['deviceSeen']).toHaveBeenCalledWith(ID, '482913'));
+	it('tells the console which device signed in with the PIN or the password', async () => {
+		for (const passwordSet of [false, true]) {
+			sessionStorage.setItem('release-console-person', JSON.stringify({ id: ASHA, typed: 'asha' }));
+			const view = { ...VIEW, passwordSet, preferred: passwordSet ? 'password' : 'pin' };
+			const t = make({
+				hint: { passkey: false, lastSignIn: null },
+				api: { signInView: vi.fn(async () => view) },
+			});
+			const box = () => t.el.querySelector<HTMLInputElement>('input[type="password"]');
+			const input = (await t.until(box)) as HTMLInputElement;
+			expect(t.text()).toContain('Mac · Safari');
+			expect(t.text()).not.toContain('last sign-in');
+			input.value = passwordSet ? 'correct horse battery' : '482913';
+			input.dispatchEvent(new Event('input'));
+			t.fixture.detectChanges();
+			if (passwordSet) t.main()?.click();
+			await vi.waitFor(() =>
+				expect(t.api.deviceSeen).toHaveBeenCalledWith(ID, passwordSet ? 'correct horse battery' : '482913'),
+			);
+			sessionStorage.clear();
+		}
+	});
+
+	it('draws nothing until the console has said what it knows of this device', async () => {
+		let answer!: (v: typeof HINT) => void;
+		const t = make({ api: { deviceHint: vi.fn(() => new Promise((done) => (answer = done))) } });
+		await vi.waitFor(() => expect(t.api.lockStatus).toHaveBeenCalledTimes(2));
+		await new Promise((done) => setTimeout(done, 0));
+		t.fixture.detectChanges();
+		expect(t.box()).toBeNull();
+		answer(HINT);
+		await t.until(t.main);
 	});
 
 	it('says "On this computer only" for a device it does not know', async () => {
-		localStorage.clear();
-		const t = make({
-			template: true,
-			hint: { passkey: false, name: null, proof: null, platform: null, lastSignIn: null },
-		});
-		localStorage.clear();
-		await vi.waitFor(() => expect(t.c.hint.data()).toBeTruthy());
-		t.fixture.detectChanges();
-		expect(t.el.textContent).toContain('On this computer only.');
+		const t = make({ hint: { passkey: false, name: null, proof: null, platform: null, lastSignIn: null } });
+		await t.until(t.box);
+		expect(t.text()).toContain('On this computer only.');
 	});
 });

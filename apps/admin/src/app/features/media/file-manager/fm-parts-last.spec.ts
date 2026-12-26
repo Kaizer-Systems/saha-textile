@@ -139,8 +139,10 @@ describe('media helpers: the last cases', () => {
 				(note) => note.kind,
 			),
 		).toEqual(['over', 'shape']);
-		expect(pastedName('weird', new Date(2026, 10, 15, 10, 32))).toBe('pasted-image-15-nov-2026-10-32.img');
-		expect(pastedName('image/webp', new Date(2026, 10, 15, 10, 32))).toBe('pasted-image-15-nov-2026-10-32.webp');
+		expect(pastedName('weird', new Date('2026-11-15T10:32:00+05:30'))).toBe('pasted-image-15-nov-2026-10-32.img');
+		expect(pastedName('image/webp', new Date('2026-11-15T10:32:00+05:30'))).toBe(
+			'pasted-image-15-nov-2026-10-32.webp',
+		);
 	});
 });
 

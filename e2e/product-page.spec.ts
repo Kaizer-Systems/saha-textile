@@ -75,3 +75,42 @@ test.describe('a set page', () => {
 		},
 	);
 });
+
+test.describe('You May Also Like', () => {
+	// Fewer than six picked in the admin are topped up to six, and six is how many a computer shows side by side, so the
+	// row fits there and scrolls on a phone. The server draws it without knowing the width (server-slides.directive.ts).
+	test('is one row of the server’s own cards, before and after it wakes', async ({ page, problems, isMobile }) => {
+		if (!isMobile) await page.setViewportSize({ width: 1440, height: 900 });
+		const shown = isMobile ? 2 : 6;
+		await page.goto('/en/product/bridal-ikkat-saree');
+		const row = page.locator('app-you-may-also-like .owl-carousel');
+		/** The slides in view: whose card each holds, on how many lines, and how many are the ones the server drew. */
+		const inView = (mark: boolean) =>
+			row.evaluate((carousel, marking) => {
+				const box = carousel.getBoundingClientRect();
+				const slides = [...carousel.querySelectorAll<HTMLElement & { fromServer?: string }>('.owl-item')]
+					.map((slide) => ({ slide, at: slide.getBoundingClientRect() }))
+					.filter(({ at }) => at.width > 1 && at.right > box.left + 1 && at.left < box.right - 1);
+				const cards = slides.map(({ slide }) => slide.querySelector('a')?.getAttribute('href') ?? '');
+				if (marking) slides.forEach(({ slide }, index) => (slide.fromServer = cards[index]));
+				return {
+					cards,
+					lines: new Set(slides.map(({ at }) => Math.round(at.top))).size,
+					kept: slides.filter(({ slide }, index) => slide.fromServer === cards[index]).length,
+					height: Math.round(box.height),
+				};
+			}, mark);
+
+		// Asleep below the first screen: the server's slides, laid out by the row's first-paint rules.
+		const asleep = await inView(true);
+		expect(asleep.lines).toBe(1);
+		expect(new Set(asleep.cards).size).toBe(shown);
+		expect(asleep.cards).toHaveLength(shown);
+
+		await row.scrollIntoViewIfNeeded();
+		await expect(row.locator('.owl-stage')).toHaveAttribute('style', /width: \d+(\.\d+)?px/);
+		// The same cards, each still in the slide the server drew it in, and nothing below the row has moved.
+		await expect.poll(() => inView(false)).toEqual({ ...asleep, kept: shown });
+		expect(problems.errors).toEqual([]);
+	});
+});

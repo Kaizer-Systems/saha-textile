@@ -1,11 +1,9 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { describe, expect, it } from 'vitest';
 
 import { AuthStore } from '@core/state/auth.store';
-import { SiteConfigStore } from '@core/state/site-config.store';
 
 import { ProductAction } from './product-action';
 import { ProductInformation } from '../product-information/product-information';
@@ -13,13 +11,7 @@ import { ProductInformation } from '../product-information/product-information';
 const render = (product: unknown) => {
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
-		providers: [
-			{ provide: AuthStore, useValue: { isAuthenticated: () => true } },
-			{
-				provide: SiteConfigStore,
-				useValue: { siteConfig: signal({ product: { shipping_and_return: 'Easy returns' } }) },
-			},
-		],
+		providers: [{ provide: AuthStore, useValue: { isAuthenticated: () => true } }],
 	});
 	TestBed.overrideComponent(ProductAction, { set: { imports: [], template: '' } });
 	const fixture = TestBed.createComponent(ProductAction);
@@ -34,7 +26,6 @@ describe('ProductAction and ProductInformation: fabric lengths', () => {
 		expect(action.lowStock()).toBe(false);
 		expect(action.lengthOf(45, 'm')).toBe('4.5 m');
 		expect(action.isLogin).toBe(true);
-		expect(action.policy).toBe('Easy returns');
 	});
 
 	it('writes tenths of a metre in the page’s unit', () => {

@@ -2,11 +2,14 @@ import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ConsolePage } from './console-page';
+import { ConsoleMoveCard } from '../console-move/move-card';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
+import { ConsoleSession } from '../data/session';
+import { Viewport } from '../kit/viewport';
 
 import type { KitBlock, KitButton } from '../kit/blocks';
 import type { Project } from '@saha-textile/release-console-contracts';
@@ -16,20 +19,13 @@ interface Page {
 	workspaces: () => string[];
 	heading: () => string;
 	headActions: () => KitButton[];
-	settingsActions: KitButton[];
 	blocks: () => KitBlock[];
 	counts: { data: () => unknown };
 	audit: { data: () => unknown };
 	lockNow(): void;
-	removePassword(pin: string): Promise<void>;
-	signInMessage: () => string;
-	pinMessage: () => string;
-	projectName(id: string | null): string;
+	nameOf(id: string | null): string;
 	cloudsOf(p: Project): string[];
 	edgesOf(p: Project): string[];
-	savePassword(e: Event): Promise<void>;
-	choose(method: 'pin' | 'password', pin: string): Promise<void>;
-	changePin(e: Event, current: string, next: string): Promise<void>;
 }
 
 const PROJECT = {
@@ -77,10 +73,6 @@ function make(projects: Project[] | null, page = 'settings', more: Record<string
 		attentionCounts: vi.fn(async () => ({})),
 		audit: vi.fn(async () => []),
 		lockNow: vi.fn(async () => undefined),
-		removePassword: vi.fn(async () => undefined),
-		setPassword: vi.fn(async () => undefined),
-		setPreferred: vi.fn(async () => undefined),
-		changePin: vi.fn(async () => undefined),
 		...more,
 	};
 	const router = { navigate: vi.fn(async () => true) };
@@ -102,75 +94,77 @@ function make(projects: Project[] | null, page = 'settings', more: Record<string
 	fixture.detectChanges();
 	return { c: fixture.componentInstance as unknown as Page, api, router };
 }
-/** A sign-in form with the boxes it is given. */
-function form(values: Record<string, string>): { event: Event; reset: ReturnType<typeof vi.fn> } {
-	const el = document.createElement('form');
-	for (const [name, value] of Object.entries(values))
-		el.appendChild(Object.assign(document.createElement('input'), { name, value }));
-	const reset = vi.fn();
-	el.reset = reset;
-	return { event: { preventDefault: vi.fn(), target: el } as unknown as Event, reset };
+/** The page with its real template, on a computer or a phone. */
+function draw(page: string, more: Record<string, unknown> = {}, phone = false) {
+	const api = {
+		lockStatus: vi.fn(async () => ({ account: null })),
+		accounts: vi.fn(async () => [
+			{
+				id: 'asha-asha-asha-asha',
+				name: 'Asha Roy',
+				photo: null,
+				email: 'asha@example.com',
+				login: 'asha',
+				signsInWith: ['PIN'],
+				lastSignIn: null,
+				current: true,
+			},
+		]),
+		consolePlace: vi.fn(async () => null),
+		moveStatus: vi.fn(async () => null),
+		attentionCounts: vi.fn(async () => []),
+		lockNow: vi.fn(async () => undefined),
+		...more,
+	};
+	TestBed.resetTestingModule();
+	TestBed.configureTestingModule({
+		providers: [
+			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
+			{ provide: ConsoleApi, useValue: api },
+			{ provide: Router, useValue: { navigate: vi.fn(async () => true) } },
+			{ provide: ConsoleContext, useValue: { projects: { data: () => ({ projects: [FULL] }) } } },
+		],
+	});
+	TestBed.overrideComponent(ConsoleMoveCard, { set: { imports: [], template: '' } });
+	TestBed.inject(ConsoleSession).set('token-1');
+	TestBed.inject(Viewport).phone.set(phone);
+	const fixture = TestBed.createComponent(ConsolePage);
+	fixture.componentRef.setInput('page', page);
+	const el = fixture.nativeElement as HTMLElement;
+	return {
+		api,
+		until: async (words: string) => {
+			await vi.waitFor(() => {
+				fixture.detectChanges();
+				expect(el.textContent?.replace(/\s+/g, ' ')).toContain(words);
+			});
+			return el;
+		},
+	};
 }
+
+afterEach(() => sessionStorage.clear());
 
 describe('the console page', () => {
 	it('names projects, their workspaces, clouds and edges, before and after the list is read', () => {
 		const none = make(null);
 		expect(none.c.workspaces()).toEqual([]);
-		expect(none.c.projectName('proj_1')).toBe('proj_1');
+		expect(none.c.nameOf('proj_1')).toBe('proj_1');
 		const { c } = make([PROJECT]);
 		expect(c.workspaces()).toEqual(['Own']);
-		expect(c.projectName('proj_1')).toBe('Saha Textile');
-		expect(c.projectName(null)).toBe('Console');
+		expect(c.nameOf('proj_1')).toBe('Saha Textile');
+		expect(c.nameOf(null)).toBe('Console');
 		expect(c.cloudsOf(PROJECT)).toEqual(['digitalocean']);
 		expect(c.edgesOf(PROJECT)).toEqual(['cloudflare']);
 	});
 
-	it('saves a password only when it is long enough and typed twice', async () => {
-		const { c, api } = make([PROJECT]);
-		await c.savePassword(form({ pin: '123456', password: 'short', again: 'short' }).event);
-		expect(c.signInMessage()).toBe('Use 12 or more characters.');
-		await c.savePassword(form({ pin: '123456', password: 'long enough here' }).event);
-		expect(c.signInMessage()).toBe('The two passwords differ.');
-		const good = form({ pin: '123456', password: 'long enough here', again: 'long enough here' });
-		await c.savePassword(good.event);
-		expect(api.setPassword).toHaveBeenCalledWith('123456', 'long enough here');
-		expect(c.signInMessage()).toBe('Password saved.');
-		expect(good.reset).toHaveBeenCalled();
-		await c.choose('pin', '123456');
-		expect(c.signInMessage()).toBe('The lock screen now opens with the PIN.');
-		await c.choose('password', '123456');
-		expect(c.signInMessage()).toBe('The lock screen now opens with the password.');
-	});
-
-	it('changes the PIN when both are six digits, and says when it is refused', async () => {
-		const { c, api } = make([PROJECT]);
-		await c.changePin(form({}).event, '123', '654321');
-		expect(c.pinMessage()).toBe('Both PINs are 6 digits.');
-		await c.changePin(form({}).event, '123456', '65');
-		expect(c.pinMessage()).toBe('Both PINs are 6 digits.');
-		const ok = form({});
-		await c.changePin(ok.event, '123456', '654321');
-		expect(api.changePin).toHaveBeenCalledWith('123456', '654321');
-		expect(c.pinMessage()).toBe('PIN changed.');
-		expect(ok.reset).toHaveBeenCalled();
-		api.changePin.mockRejectedValueOnce(new Error('Wrong PIN'));
-		await c.changePin(form({}).event, '123456', '654321');
-		expect(c.pinMessage()).toBe('Wrong PIN');
-	});
-
-	it('titles each page as the approved frames do, with Add a project and Change PIN by the title', () => {
+	it('titles each page as the approved frames do, with Add a project by the title', () => {
 		const projects = make([FULL], 'projects');
 		expect(projects.c.heading()).toBe('All projects');
 		projects.c.headActions()[0]?.run();
 		expect(projects.router.navigate).toHaveBeenCalledWith(['/console', 'add']);
 		expect(make([FULL], 'attention').c.heading()).toBe('Attention');
 		expect(make([FULL], 'attention').c.headActions()).toEqual([]);
-		expect(make([FULL], 'audit').c.heading()).toBe('Audit');
-		expect(make([FULL], 'audit').c.headActions()).toEqual([]);
-		// Change PIN by the title sends the form below it; without the form drawn it does nothing.
-		const settings = make([FULL]);
-		expect(settings.c.settingsActions.map((a) => a.t)).toEqual(['Change PIN']);
-		expect(() => settings.c.settingsActions[0]?.run()).not.toThrow();
 	});
 
 	it('draws a card per project, workspace by workspace, and the empty state before the first', () => {
@@ -235,40 +229,51 @@ describe('the console page', () => {
 		);
 	});
 
-	it('lists who did what across the console, newest first', async () => {
+	it('lists who did what across the console, each row with its project and its person', async () => {
 		const entries = [
-			{ at: '2026-12-01T10:00:00.000Z', projectId: 'shop', action: 'key-linked', detail: 'GitHub linked' },
-			{ at: '2026-12-01T09:00:00.000Z', projectId: null, action: 'unlock', detail: 'The console was unlocked' },
+			{
+				at: '2026-12-01T10:00:00.000Z',
+				projectId: 'shop',
+				action: 'key-linked',
+				detail: 'GitHub linked',
+				who: { id: 'asha-asha-asha-asha', name: 'Asha Roy', photo: null },
+			},
+			{
+				at: '2026-12-01T09:00:00.000Z',
+				projectId: null,
+				action: 'pin-set',
+				detail: 'The PIN was set',
+				who: null,
+			},
 		];
-		const { c } = make([FULL], 'audit', { audit: vi.fn(async () => entries) });
-		const table = () =>
-			(c.blocks()[0] as Extract<KitBlock, { k: 'card' }>).items?.[0] as {
-				rows: Array<{ cells: Array<{ t: string }> }>;
-				empty: string;
-			};
-		expect(table().empty).toBe('Reading the audit…');
-		await vi.waitFor(() => expect(c.audit.data()).toEqual(entries));
-		expect(table().rows.map((r) => r.cells.slice(1).map((x) => x.t))).toEqual([
-			['Shop', 'key-linked', 'GitHub linked'],
-			['Console', 'unlock', 'The console was unlocked'],
+		const { until } = draw('audit', { audit: vi.fn(async () => entries) });
+		const el = await until('Asha Roy');
+		expect(el.querySelector('h1')?.textContent).toContain('Audit');
+		const rows = [...el.querySelectorAll('tbody tr')].map((r) =>
+			[...r.querySelectorAll('td')].slice(1).map((c) => c.textContent?.trim()),
+		);
+		expect(rows).toEqual([
+			['Asha Roy', 'Shop', 'key-linked', 'GitHub linked'],
+			['before accounts', 'Console', 'pin-set', 'The PIN was set'],
 		]);
-		expect(table().empty).toBe('Nothing has happened yet.');
 	});
 
-	it('locks now, and removes the password with the PIN', async () => {
-		const { c, api } = make([FULL]);
-		c.lockNow();
-		expect(api.lockNow).toHaveBeenCalled();
-		await c.removePassword('123456');
-		expect(api.removePassword).toHaveBeenCalledWith('123456');
-		expect(c.signInMessage()).toBe('Password removed; the PIN stays the way in.');
+	it('has the accounts, the lock and the move on Console settings, on a computer and a phone', async () => {
+		for (const phone of [false, true]) {
+			const { api, until } = draw('settings', {}, phone);
+			const el = await until('Asha Roy');
+			expect(el.textContent).toContain('The console locks when this tab closes');
+			// The PIN and the password are each person's own now, on their Profile.
+			expect(el.textContent).not.toContain('Change PIN');
+			const lock = [...el.querySelectorAll('button')].filter((b) => b.textContent?.trim() === 'Lock now');
+			expect(lock).toHaveLength(1);
+			lock[0]?.click();
+			expect(api.lockNow).toHaveBeenCalledTimes(1);
+		}
 	});
 
-	it('says why a sign-in change was refused', async () => {
-		const { c } = make([FULL], 'settings', {
-			setPreferred: vi.fn(async () => Promise.reject(new Error('Wrong PIN'))),
-		});
-		await c.choose('pin', '000000');
-		expect(c.signInMessage()).toBe('Wrong PIN');
+	it('has each person’s Profile', async () => {
+		const el = await draw('profile').until('Reading your profile…');
+		expect(el.querySelector('h1')?.textContent).toContain('Profile');
 	});
 });

@@ -9,6 +9,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { TIMED_JOB_WORDS } from './timed-job-words';
+import { codedRefusal } from '../common/coded-refusal';
 import { ScheduledJobs, copyOf } from '../infra/cluster';
 import { maskPersonalData } from '../infra/log-masking';
 import { QUEUE_STATS } from '../infra/tokens';
@@ -112,7 +113,8 @@ function lastRun(
  * Every timed job for the Release Console's Schedules page (brief "Timed jobs", approved 22 Dec 2026): who ran it last,
  * when, for how long, what it said and when it is next due. The API's own jobs are the ones registered here; the
  * worker's are named by its schedule list. Reads only, and any API copy answers the same: it all comes from MongoDB
- * and the worker's queue.
+ * and the worker's queue, and the time the answer is judged at (`at`, running, late) is the database's, read with the
+ * leases, never the answering copy's own clock.
  */
 @Injectable()
 export class TimedJobsService {
@@ -175,10 +177,10 @@ export class TimedJobsService {
 		return new Map((await this.queues.schedules()).map(({ scheduler, nextAt }) => [scheduler, nextAt]));
 	}
 
-	async list(now = new Date()): Promise<OpsTimedJobs> {
+	async list(): Promise<OpsTimedJobs> {
 		const known = this.known();
-		const [states, due, failedLastDay, read] = await Promise.all([
-			this.history.states(known.map(({ job }) => job)),
+		const { at: now, states } = await this.history.states(known.map(({ job }) => job));
+		const [due, failedLastDay, read] = await Promise.all([
 			this.nextInQueue(),
 			this.history.failedSince(new Date(now.getTime() - DAY_MS)),
 			Promise.all(known.map(async (job) => ({ job, runs: await this.history.runs(job.job, 2) }))),
@@ -194,11 +196,17 @@ export class TimedJobsService {
 	}
 
 	/** One job and its kept runs; 404 for a name no process runs. */
-	async one(name: string, now = new Date()): Promise<OpsTimedJobRuns> {
+	async one(name: string): Promise<OpsTimedJobRuns> {
 		const known = this.known().find(({ job }) => job === name);
-		if (!known) throw new NotFoundException({ code: 'timed_job_not_found' });
-		const [[state], due, totals, wrong, latest] = await Promise.all([
-			this.history.states([name]),
+		if (!known)
+			throw new NotFoundException(
+				codedRefusal('timed_job_not_found', 'No server here runs a timed job of that name.'),
+			);
+		const {
+			at: now,
+			states: [state],
+		} = await this.history.states([name]);
+		const [due, totals, wrong, latest] = await Promise.all([
 			this.nextInQueue(),
 			this.history.totals(name),
 			this.history.runs(name, RUNS_SHOWN, true),

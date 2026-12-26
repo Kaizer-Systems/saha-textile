@@ -75,10 +75,15 @@ export default defineConfig(() => ({
 			'@core': appPath('./src/app/core'),
 		},
 	},
-	// Found late, these make Vite rebundle mid-load, and the page then mixes two copies of Angular
-	// (NG0203 from the loading bar). Listing them keeps the first bundle complete.
+	// The development server alone reads this; the build takes nothing from it.
 	optimizeDeps: {
-		include: ['@ngx-loading-bar/core', '@ngx-loading-bar/http-client', '@ngx-loading-bar/router'],
+		include: [
+			// Found late, these make Vite rebundle mid-load, and the page then mixes two copies of Angular
+			// (NG0203 from the loading bar). Listing them keeps the first bundle complete.
+			'@ngx-loading-bar/core',
+			'@ngx-loading-bar/http-client',
+			'@ngx-loading-bar/router',
+		],
 	},
 	// SPA / client-rendered via the standalone Angular Vite plugin (no Nitro/SSR).
 	// The admin is internal (behind login) — SSR adds no SEO/first-paint value and

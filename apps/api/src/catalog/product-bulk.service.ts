@@ -26,6 +26,7 @@ import {
 	PRODUCT_VARIANT_REPOSITORY,
 	SHOP_EVENT_REPOSITORY,
 } from '../infra/tokens';
+import { everyPage } from '../common/every-page';
 import { CatalogService } from './catalog.service';
 import { ProductBuilderService, slugFrom } from './product-builder.service';
 
@@ -102,7 +103,7 @@ export class ProductBulkService {
 
 	/**
 	 * Duplicate: each copy is a product that is not live yet, called "Copy of …" in every language,
-	 * with the same photos, prices, options, categories, questions and offered products. Its codes
+	 * with the same photos, prices, options, categories, tags, questions and offered products. Its codes
 	 * end in `-C1` (or the next free number), it has no stock and is in no sale.
 	 */
 	duplicate(body: ProductBulkWrite, actor: string | null): Promise<ProductBulkResult> {
@@ -169,14 +170,17 @@ export class ProductBulkService {
 	/** Products a draft, scheduled or running launch or sale names by itself. */
 	private async namedInEvents(): Promise<Set<string>> {
 		if (!this.events) return new Set();
-		const drafts = await this.events.list({ status: 'draft', page: 1, pageSize: 1_000 });
-		const open = [...(await this.events.listPublished()), ...drafts.items];
+		const { events } = this;
+		const drafts = await everyPage((page) => events.list({ status: 'draft', ...page }));
+		const open = [...(await events.listPublished()), ...drafts];
 		return new Set(
 			open.flatMap((event) => [
 				...event.launch.productIds,
 				...event.launch.heldProductIds,
 				...event.sale.products.map((line) => line.productId),
-				...event.sale.categories.flatMap((line) => line.exceptions.map((exception) => exception.productId)),
+				...[...event.sale.categories, ...event.sale.tags].flatMap((line) =>
+					line.exceptions.map((exception) => exception.productId),
+				),
 			]),
 		);
 	}
@@ -238,15 +242,24 @@ export class ProductBulkService {
 		});
 		await this.catalog.inTransaction(async () => {
 			await this.products.save(copy);
+			await this.catalog.changeTags(id, { putOn: product.tags, takeOff: [] });
 			for (const variant of variants) await this.variants.save(variant);
 		});
 		await this.catalog.copyExtras(product.id, id);
 		if (product.type === 'bundle' && this.bundles) {
 			const bundle = await this.bundles.findByProductId(product.id, 'admin');
 			if (bundle) {
-				await this.bundles.save(
-					ProductBundle.parse({ ...bundle, id: `bnd_${randomUUID()}`, productId: id, status: 'draft' }),
-				);
+				const twin = ProductBundle.parse({
+					...bundle,
+					id: `bnd_${randomUUID()}`,
+					productId: id,
+					status: 'draft',
+				});
+				await this.catalog.inTransaction(async () => {
+					await this.bundles?.save(twin);
+					// The first set's stock came with it, as it was when read.
+					await this.catalog.askForSets(id);
+				});
 			}
 		}
 		await this.catalog.record(actor, 'catalog.product.duplicate', id, { from: product.id, sku: copy.sku });

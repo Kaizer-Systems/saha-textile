@@ -1,6 +1,12 @@
 import { Body, Controller, Get, Header, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { GstCalendarQuery, GstReturnPrepare, GstReturnStep } from '@saha-textile/contracts';
+import {
+	GstCalendarQuery,
+	GstReturnFiledOutside,
+	GstReturnPrepare,
+	GstReturnStep,
+	GstReversalGroundsQuery,
+} from '@saha-textile/contracts';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
@@ -36,12 +42,35 @@ export class GstReturnsController {
 		return this.returns.prepare(body, principal);
 	}
 
+	/** Someone who may approve returns records a return filed outside the app; the service asks that permission too. */
+	@EveryPlaceOnly('act')
+	@Post('filed-outside')
+	@RequirePermissions('accounts.post')
+	@ApiOperation({
+		operationId: 'gstReturnFiledOutside',
+		summary: 'Record a return filed outside the app with the figures that were filed',
+	})
+	filedOutside(
+		@Body(new ZodValidationPipe(GstReturnFiledOutside)) body: GstReturnFiledOutside,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.returns.filedOutside(body, principal);
+	}
+
+	@Get('reversal-grounds')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.index')
+	@ApiOperation({ operationId: 'gstReversalGrounds', summary: 'The grounds input credit can be taken back on' })
+	reversalGrounds(@Query(new ZodValidationPipe(GstReversalGroundsQuery)) query: GstReversalGroundsQuery) {
+		return this.returns.reversalGrounds(query);
+	}
+
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
 	@ApiOperation({ operationId: 'gstReturn', summary: 'A prepared return with its tables and checks' })
 	get(@Param('id') id: string) {
-		return this.returns.get(id);
+		return this.returns.view(id);
 	}
 
 	@Get(':id/changes')

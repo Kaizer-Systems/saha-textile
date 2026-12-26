@@ -103,7 +103,7 @@ describe('a server environment’s live state', () => {
 		fetchStub.mockResolvedValueOnce(answer(404, null));
 		expect(await shop({})).toMatchObject({
 			state: 'none',
-			message: expect.stringContaining('OPS_TOKEN is not set'),
+			message: expect.stringContaining('neither OPS_CONSOLE_TOKEN nor OPS_TOKEN is set'),
 		});
 		fetchStub.mockResolvedValueOnce(answer(500, null));
 		expect(await shop({})).toMatchObject({ state: 'error', message: 'api-staging.example.com/ops answered 500.' });

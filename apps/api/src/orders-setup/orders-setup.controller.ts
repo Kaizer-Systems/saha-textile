@@ -35,8 +35,6 @@ import {
 	PriceZoneWrite,
 	SeriesFormatPreview,
 	SetOffSettingWrite,
-	SetOffReverseWrite,
-	SetOffWrite,
 	ZoneTryRequest,
 } from '@saha-textile/contracts';
 
@@ -468,47 +466,23 @@ export class AdminBusinessesController {
 		@Body(new ZodValidationPipe(SetOffSettingWrite)) body: SetOffSettingWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.businesses.setSetOff(id, body, actor(principal));
+		return this.businesses.setSetOff(id, body, actor(principal), principal);
 	}
 
-	@Post(':id/set-offs')
-	@RequirePermissions('business.settle')
-	@ApiOperation({ operationId: 'recordSetOff', summary: 'Record a set-off (JV number) in both accounts' })
-	setOff(
-		@Param('id') id: string,
-		@Body(new ZodValidationPipe(SetOffWrite)) body: SetOffWrite,
-		@Principal() principal?: AuthenticatedPrincipal,
-	) {
-		return this.businesses.recordSetOff(id, body, actor(principal));
-	}
-
-	@Post(':id/set-offs/:documentId/reverse')
-	@HttpCode(200)
-	@RequirePermissions('business.settle')
-	@ApiOperation({
-		operationId: 'reverseSetOff',
-		summary: 'Reverse a set-off with its own reason (a reversing journal entry in both accounts)',
-	})
-	reverseSetOff(
-		@Param('id') id: string,
-		@Param('documentId') documentId: string,
-		@Body(new ZodValidationPipe(SetOffReverseWrite)) body: SetOffReverseWrite,
-		@Principal() principal?: AuthenticatedPrincipal,
-	) {
-		return this.businesses.reverseSetOff(id, documentId, body.reason, actor(principal));
-	}
+	// Set-offs (so02–so04) live in the business-set-off module, which settles the bills and orders they pay.
 
 	@Get(':id/balances')
 	@RequirePermissions('business.index')
 	@ApiOperation({
 		operationId: 'getBusinessBalances',
-		summary: 'Where things stand: what they owe us and what we owe them (bills plus set-offs)',
+		summary: 'What they owe us, what we owe them on their bills, and whether set-off is switched on',
 	})
 	async balances(@Param('id') id: string) {
 		const business = await this.businesses.get(id);
 		return {
 			theyOweUsINR: business.roles.customer ? await this.businesses.receivableINR(id) : 0,
 			weOweThemINR: business.roles.supplier ? await this.businesses.payableINR(id) : 0,
+			setOffOpen: await this.businesses.setOffOpen(),
 		};
 	}
 }

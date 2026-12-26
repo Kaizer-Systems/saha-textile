@@ -1,25 +1,30 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChildren } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
+import { booksRefusalKey, refusalCode, type RefusalWords } from '@core/accounts/books-refusal';
+import { dateSaid } from '@core/date-rules/date-refusal';
 import { LocationsGateway, worksAtRows } from '@core/locations/locations.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
+import { apiIssueParams } from '@core/purchasing/purchasing-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import type { BankAccountKind, BankAccountWrite } from '@saha-textile/contracts';
+import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
 const BANK_CODES = new Set([
 	'bank_account_exists',
 	'bank_account_changed',
+	'bank_account_not_found',
 	'bank_opening_needs_date',
 	'bank_opening_is_posted',
 	'books_need_a_location',
@@ -33,22 +38,45 @@ const BANK_CODES = new Set([
 	'bank_line_nothing_to_reject',
 	'bank_line_not_matched',
 	'bank_line_not_found',
+	'bank_line_accepted',
 	'bank_link_entry_taken',
 	'bank_link_entry_not_on_account',
+	'bank_link_amount_differs',
+	'bank_link_one_way',
+	'bank_topup_money_out_only',
+	'statement_totals_differ',
+	'match_rule_needs_gateway',
 	'bank_transfer_same_account',
+	'bank_transfer_already_booked',
 	'bank_account_off',
 	'location_unknown',
 	// Refunds brief D1: draft entries on Reconcile.
 	'bank_line_draft_needs_confirm',
 	'bank_line_no_draft',
 	'bank_draft_bank_amount_differs',
+	'bank_draft_already_posted',
+	'gst_rate_not_in_force',
 	'location_out_of_scope',
 ]);
 
+/** The refusals whose words are kept under another name. */
+const BANK_WORDS: Readonly<Record<string, string>> = { bank_account_in_use: 'bank_problem_in_use' };
+
 /** A refusal in the bank screens' words; anything else is the general failure. */
 export function bankProblemKey(code: string): string {
-	return BANK_CODES.has(code) ? `bank_problem_${code}` : 'bank_problem_failed';
+	return BANK_WORDS[code] ?? (BANK_CODES.has(code) ? `bank_problem_${code}` : 'bank_problem_failed');
 }
+
+/** A refusal on a bank screen: its own words, else the books' (a locked month, cash not there), else the general ones. */
+export function bankRefusal(code: string, values: Readonly<Record<string, string | number>> = {}): RefusalWords {
+	const key = bankProblemKey(String(code.split(':')[0]));
+	return (key === 'bank_problem_failed' ? booksRefusalKey(code, values) : null) ?? { key, params: {} };
+}
+
+/** A failed bank call in words: a day that may not be used says which days work; else as `bankRefusal`. */
+export const bankProblem = (error: unknown, transloco: Pick<TranslocoService, 'translate'>): RefusalWords =>
+	dateSaid(error, (key, params) => transloco.translate(key, params)) ??
+	bankRefusal(refusalCode(error), apiIssueParams(error));
 
 /** Brief 26 B8: `bank_account_in_use:<reason>,…`, the reasons an account can't be switched off, each a word key. */
 export function bankInUseKeys(code: string): string[] {
@@ -97,7 +125,15 @@ const blank = (): BankAccountWrite => ({
  */
 @Component({
 	selector: 'app-bank-form',
-	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, AdvancedDropdown, TitleCaseDirective],
+	imports: [
+		DateBox,
+		NumberDirective,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		AdvancedDropdown,
+		TitleCaseDirective,
+	],
 	templateUrl: './bank-form.html',
 })
 export class BankFormPage {
@@ -105,6 +141,7 @@ export class BankFormPage {
 	private readonly locationsGateway = inject(LocationsGateway);
 	private readonly route = inject(ActivatedRoute);
 	private readonly router = inject(Router);
+	private readonly transloco = inject(TranslocoService);
 	private readonly queries = inject(QueryClient);
 
 	readonly kinds = BANK_KINDS;
@@ -123,9 +160,14 @@ export class BankFormPage {
 	readonly version = signal(0);
 	readonly upiText = signal('');
 	readonly busy = signal(false);
-	readonly problem = signal<string | null>(null);
+	readonly problem = signal<RefusalWords | null>(null);
 	readonly credit = computed(() => ['cash_credit', 'overdraft', 'credit_card'].includes(this.form().kind));
 	readonly deposit = computed(() => this.form().kind === 'fixed_deposit');
+	private readonly dayBoxes = viewChildren(DateBox);
+	/** The day it matures as saved: it stays, whatever the limits say now. */
+	readonly maturesSaved = signal<string | null>(null);
+	/** A loan is due, and a deposit matures, on or after the day it was opened. */
+	readonly opened = computed((): DateThing[] => [{ event: 'account_opened', on: this.form().openingOn }]);
 	readonly ready = computed(() => {
 		const f = this.form();
 		return (
@@ -135,6 +177,7 @@ export class BankFormPage {
 			/^[0-9A-Z]{6,20}$/.test(f.number) &&
 			f.shortName.trim().length >= 2 &&
 			(!f.openingINR || !!f.openingOn) &&
+			!this.dayBoxes().some((box) => box.invalid()) &&
 			!this.busy()
 		);
 	});
@@ -166,6 +209,7 @@ export class BankFormPage {
 			upiIds: a.upiIds,
 			active: a.active,
 		});
+		this.maturesSaved.set(a.maturesOn);
 		this.version.set(a.version);
 		this.upiText.set(a.upiIds.join(', '));
 	}
@@ -209,9 +253,8 @@ export class BankFormPage {
 			await this.queries.invalidateQueries({ queryKey: BANK_KEYS.all });
 			await this.router.navigate(['/accounts/banks', saved.id]);
 		} catch (error) {
-			const code = apiProblem(error, '');
-			this.inUse.set(bankInUseKeys(code));
-			this.problem.set(this.inUse().length ? 'bank_problem_in_use' : bankProblemKey(code));
+			this.inUse.set(bankInUseKeys(refusalCode(error)));
+			this.problem.set(bankProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

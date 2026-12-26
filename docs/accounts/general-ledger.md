@@ -3,7 +3,7 @@ title: General ledger
 description: The chart of accounts, vouchers and their lines, how documents post, month locks per part of the books, and document locks.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: general ledger chart of accounts voucher journal receipt payment contra reversal period lock month close document lock idempotency paise where money lands bank account gateway clearing
 source_of_truth:
     - packages/contracts/src/ledger.ts
@@ -43,9 +43,15 @@ Ledgers with `handPosting: false` are control ledgers: only documents post to th
 | Opening  | the system                     | opening balances             |
 | Document | a document's posting           | may use control ledgers      |
 
-Every voucher is numbered from the journal series (`JV/26-27/000001`) when it is posted. **Reverse** posts the opposite entry on a chosen date with a reason, and only a super admin (the Administrator role) may do it. A journal may carry a reversal date; it then undoes itself on that day.
+Every voucher is numbered from the journal series (`JV/26-27/000001`) when it is posted. **Reverse** posts the opposite entry on a chosen date with a reason, and only a super admin (the Administrator role) may do it. A voucher typed by hand may carry a reversal date (**Reverse on**), as an accrual undone in the next month does.
 
-**An entry a document posted** changes only through its document, when that document has its own way to undo or correct it. The allow-list is `DOCUMENT_SOURCES` in `packages/core-domain/src/ledger/voucher-versions.ts`: payment vouchers (cancel), supplier payments (reverse), stock adjustments other than a count's own rows (reverse), self-invoices (cancel), purchase entries (void), gift card sales (undo), expense bills (cancel), year close and profit appropriation (posted again), a books import (undo), credit notes and the input tax they reverse (cancel or a debit note), tax invoices (a credit note), refund vouchers (tried again or paid by hand), stock transfers (cancelled in transit), credit note refunds (reversed) and purchase returns (cancelled while sent with nothing settled; a supplier's refund on a debit note, keyed `purchaseReturn:<id>:refund:<settlement>`, has no undo and stays editable). For these the voucher page hides Edit and Reverse and shows "Change this through its document." with a link to the document's own page (`documentLink` in `voucher-view.ts`), and the API refuses both with `voucher_posted_by_document` (`LedgerService.reverseEntry`, `LedgerService.edit`). Every other source has no undo of its own (a bank line, a bank transfer, a cash move or bank deposit, a depreciation run, a petty refill, the GST set-off and others), so its entry stays editable and reversible on its own voucher page; an edited document posting keeps its kind. Documents that undo their own entries (year close posting again, an import undone) call `LedgerService.reverse` directly. A document that turns its own entry round in its own transaction under its own permission (a transfer cancelled in transit, a purchase return cancelled, a credit note's refund reversed) calls `LedgerService.reverseForDocument`: the opposite lines on the undo's day keep the original's source, the original is marked reversed with the reason in its History, and the same key returns the first reversal. `LedgerService.dayOpenFor(day, sourceType, gstRegistrationId)` answers the undo pop-ups' "Books for `<day>`" check as `post` would judge it.
+**A planned reversal posts by itself.** The hourly timed job `voucher-reversals` (`apps/api/src/ledger/voucher-reversals.ts`), one API copy at a time under its lease, posts the opposite entry of every voucher whose day has come (`LedgerService.runDueReversals`):
+
+- Each voucher is undone in its own transaction, with the key `auto-reverse:<voucher id>` and the voucher marked reversed beside it, so a second run posts nothing. An edited voucher is undone at its latest version only.
+- It is dated the day planned. When that day's month is locked, or a filed return shuts it, it goes to the first open day (`plannedReversalDay` in `packages/core-domain/src/ledger/planned-reversal.ts`), with the planned day in its words and in `ownDate`. It is one entry: input tax a filed return holds back takes the whole reversal to the month that claims it.
+- One the books refuse (no month up to today's takes it, a ledger or location switched off, cash the box does not hold) stays due, is tried again every hour and never holds up the rest. The run's row on **Timed jobs** names it with the refusal's code, and once its day has gone by it is a `reversal_waiting` row on the [worklist](../admin/worklist.md).
+
+**An entry a document posted** changes only through its document, when that document has its own way to undo or correct it. The allow-list is `DOCUMENT_SOURCES` in `packages/core-domain/src/ledger/voucher-versions.ts`: payment vouchers (cancel), supplier payments (reverse), stock adjustments other than a count's own rows (reverse), self-invoices (cancel), purchase entries (void), gift card sales (undo), expense bills (cancel), year close and profit appropriation (posted again), a books import (undo), an opening balance of a customer or a supplier and an advance set against a bill (each its own undo, [Opening balances](../admin/businesses-and-zones.md#opening-balances)), an imported payout (undo), a month's depreciation (Undo this month), a staff advance (undo, on the person's page of Payroll › Advances and loans) and the entries of the asset register (the undo on the asset's page), credit notes and the input tax they reverse (cancel or a debit note), tax invoices (a credit note), refund vouchers (tried again or paid by hand), stock transfers (cancelled in transit), credit note refunds (reversed) and purchase returns (cancelled while sent with nothing settled; a supplier's refund on a debit note, keyed `purchaseReturn:<id>:refund:<settlement>`, has no undo and stays editable). For these the voucher page hides Edit and Reverse and shows "Change this through its document." with a link to the document's own page (`documentLink` in `voucher-view.ts`), and the API refuses both with `voucher_posted_by_document` (`LedgerService.reverseEntry`, `LedgerService.edit`). Every other source has no undo of its own (a bank line, a bank transfer, a cash move or bank deposit, a petty refill, the GST set-off and others), so its entry stays editable and reversible on its own voucher page; an edited document posting keeps its kind. One exception: the entry of a cash shortage recovered from a staff member, while the advance it made is there ([Cash](./cash.md#settling-a-difference), `voucher_is_staff_advance`). Documents that undo their own entries (year close posting again, an import undone) call `LedgerService.reverse` directly. A document that turns its own entry round in its own transaction under its own permission (a transfer cancelled in transit, a purchase return cancelled, a credit note's refund reversed) calls `LedgerService.reverseForDocument`: the opposite lines on the undo's day keep the original's source, the original is marked reversed with the reason in its History, and the same key returns the first reversal. `LedgerService.dayOpenFor(day, sourceType, gstRegistrationId)` answers the undo pop-ups' "Books for `<day>`" check as `post` would judge it.
 
 **Edit makes the next version.** **Edit** on a voucher's page opens the same form (`vouchers/:id/edit`) filled with its lines, asks for a reason, and **Save as version _n_** (`PUT /admin/accounts/vouchers/:id`, `VoucherEdit`) saves the next version under the same number. In one database transaction the version read is reversed on its own day by a voucher of the same number, the new version is posted, and the earlier version is marked replaced (`replaceVersion`): it names its successor (`supersededById`) and its reversal (`reversedById`), and both carry `replaced: true`, as do their line rows. Balances keep every line, and the earlier version and its reversal cancel out on the same day, so every report reads the latest version; the voucher lists (`listVouchers`, Accounts › Vouchers tabs) and ledger statements leave replaced rows out, so the screen shows one entry. Version _n_ carries `version`, `firstVersionId` (version 1's id, from which `versionsOf` reads them all) and `editReason`. A reversal date on the voucher follows the latest version, since only a voucher that has not been reversed is due. The rules (`editRefusal`, `versionDiffs`, `bankMatchKept` in `voucher-versions.ts`):
 
@@ -72,13 +78,97 @@ Every voucher is numbered from the journal series (`JV/26-27/000001`) when it is
 
 The same `idempotencyKey` returns the first voucher instead of posting twice. The voucher form makes one key per form; documents use their own reference.
 
-**The books start.** No voucher is dated before the company's books start (`before_books_start`), except the opening
-balances (an opening entry or an import), which sit on its eve. A posting reads the day as Settings › Company keeps
+**The books start.** No voucher is dated before the company's books start (`before_books_start`), except two kinds on its
+eve: the opening balances (an opening entry or an import), and the reversal of an entry older than the books. A posting reads the day as Settings › Company keeps
 it; with none saved, the day proposed from the books is set at once, for a person holding `company.edit` to confirm
 (`CompanyService.booksStartFor`), so a posting is never refused for want of it. A voucher refused for its date, or
 for any other reason, takes no number: the journal number is taken only once the voucher passes its checks, and a
 document's own number is taken inside the same transaction, which a refused voucher undoes. A voucher typed by hand
 whose lines cancel out on every ledger at every location is refused (`moves_nothing`).
+
+### The days a person gives the books
+
+Every route that takes a day for money, a voucher or a supplier's paper asks the common date rules before anything is
+written (`checkDay`; the days are `BOOKS_DATE_FIELDS`, their limits `packages/core-domain/src/date-rules/fields.ts`). A
+script, or a page whose HTML was changed by hand, therefore gets the same answer as the screen. **None of these days is
+after today in India.** A refusal names the day sent, why it can't be used, and the days that can.
+
+| The day                                                                                                                 | From                                                                                                   | Up to                                     |
+| ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
+| A voucher typed by hand, and its edit                                                                                   | The books' start, and an open month (checked by the ledger)                                            | Today                                     |
+| Its reversal                                                                                                            | The voucher's own day                                                                                  | Today                                     |
+| A supplier paid: a purchase entry, an expense bill, a self-invoice, an opening bill or an advance                       | The books' start; an expense bill's, from the bill's own day; a self-invoice's, from the day of supply | Today                                     |
+| Goods received on a purchase entry, or a supply a self-invoice is for                                                   | The books' start                                                                                       | Today                                     |
+| The supplier's credit note on an expense bill or on goods sent back                                                     | The bill's own day                                                                                     | Today                                     |
+| A return to the supplier settled                                                                                        | The day the goods went back                                                                            | Today                                     |
+| An advance put on a bill                                                                                                | The day the bill is owed from, and the day money was first paid ahead                                  | Today                                     |
+| A recharge used                                                                                                         | The first bill for one                                                                                 | Today                                     |
+| A set-off with a business; the signing of its one-off agreement                                                         | The books' start; any day                                                                              | Today; the set-off's own day              |
+| A cheque that came back                                                                                                 | The day it was received                                                                                | Today                                     |
+| An opening bill or balance of a customer or a supplier                                                                  | Any day; a supplier's bill as far back as records are kept                                             | The day before the books start            |
+| A supplier's paper: a purchase or expense bill when it is posted, a provider's fee invoice, a bill paid from petty cash | As far back as records are kept; the ledger checks its entry against the books' start                  | Today                                     |
+| A transfer between two banks                                                                                            | The books' start                                                                                       | Today                                     |
+| A payout of a gateway, a card machine or a courier                                                                      | The books' start, and the day the money it pays was taken, where that is known                         | Today                                     |
+| The card sales a payout is for, a line of a bank statement                                                              | Any day                                                                                                | Today                                     |
+| A bank account's opening balance                                                                                        | The eve of the books' start (checked by the ledger)                                                    | Today                                     |
+| Cash found to have been banked, for a closed cash sheet                                                                 | The day of the sheet                                                                                   | Today                                     |
+| A staff member's own spending                                                                                           | As many days back as the date rules allow a claim                                                      | Today                                     |
+| TDS and GST paid                                                                                                        | The first day of the tax's month                                                                       | Today                                     |
+| The day equipment was first used                                                                                        | Any day                                                                                                | Today                                     |
+| An asset sold, scrapped or moved out; the credit note for its sale                                                      | The day it was put to use; the day it was sold                                                         | Today                                     |
+| A GST return marked filed                                                                                               | The day after its period; a PMT-06, the first day of its month                                         | Today                                     |
+| A year signed off                                                                                                       | The day after its last day                                                                             | Today                                     |
+| A government correction's order, appeal, payment and decision                                                           | The day after its period; the order; the order, and the decision for what that left; the appeal        | Today                                     |
+| Balances looked at: a trial balance, the bank reconciliation, the asset register against the books                      | The day before the books start, or the oldest entry that still stands                                  | Today                                     |
+| A month's depreciation, or the month of a provider's fee invoice                                                        | The month the books start                                                                              | The month whose last day it is            |
+| The month a GSTR-2B or a government correction is for                                                                   | Any month                                                                                              | The last month that is over               |
+| The last GST return filed elsewhere                                                                                     | Any month                                                                                              | The month before the first one filed here |
+| The month a self-invoice is for                                                                                         | The month the books start                                                                              | The month of its supply                   |
+
+Plans are the exception, since they are for a day still to come:
+
+| The plan                                         | From                  | Up to                                                            |
+| ------------------------------------------------ | --------------------- | ---------------------------------------------------------------- |
+| The day a voucher turns itself round             | The day after its own | The planning horizon of the [date rules](../admin/date-rules.md) |
+| The day goods are wanted by, on a purchase order | Today                 | The planning horizon                                             |
+| A recurring entry's start, and its end           | Today; its start      | The planning horizon                                             |
+| The first month's depreciation policy            | Today                 | No last day                                                      |
+
+- A draft of a bill keeps any day; posting it asks the rules.
+- Somebody without `accounts.post` can date a supplier's payment, a supplier's bill or a bank transfer back only as many
+  days as the date rules allow staff (`date_past_role_limit`); the refusal names who may enter an older day.
+- A day entered later than it happened is kept with the step in the edit log: the day, and how many days late it was.
+- **An entry already dated after today**, saved before these checks, is reversed on its own day and on no other, on its own
+  page or by its document's undo, so its money goes back on the day it was booked.
+
+| Code                                                                 | When                                                                                                                  |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `date_after_today`; `paid_in_future` for a payment to a supplier     | the day is after today                                                                                                |
+| `date_before_books`; `opening_paid_before_books` for an opening bill | the day is before the books start                                                                                     |
+| `voucher_problem:reverse_on_before_date`                             | a reversal, or the day a voucher turns itself round, comes before the voucher                                         |
+| `date_before_event`                                                  | the day is before what it follows; some days keep an older code of their own, such as `expense_bill_paid_before_bill` |
+| `date_after_event`                                                   | the day is after what it may not pass                                                                                 |
+| `date_beyond_horizon`                                                | a plan lies further ahead than the planning horizon                                                                   |
+| `date_past_role_limit`, `date_past_claim_limit`                      | the day is further back than staff, or a claim, may go                                                                |
+| `date_not_ended`, `depreciation_before_books`                        | depreciation of a month still running, or before the books                                                            |
+
+### Entries dated before the books start
+
+Setting the books' first day can leave entries dated before it. The opening balances hold what came before, so each one
+that still stands may count twice. **Accounts › Vouchers › Before the books** lists them, newest first, whatever posted
+them (`GET /admin/accounts/vouchers/before-books`, `accounts.index`, for people who work at every location). The opening
+balances themselves are left out. The list only reads; the tab is there while an entry is in it.
+
+Each is reversed on its own page by the Administrator, with a reason:
+
+- The reversal may be dated on the books' eve, the day before they start. Only the reversal of an entry that is itself
+  older than the books may be (`beforeBooksStart` in `packages/core-domain/src/ledger/ledger-rules.ts`), so no year of
+  these books changes.
+- Once the first year is closed, or its first month or the eve is shut, the eve is refused (`books_eve_shut`). The refusal
+  names the first open day that takes the reversal as a prior-period entry.
+- An entry a document posted is reversed there only when its register follows in the same transaction: a month's
+  depreciation and an asset's purchase (`registerFollowsReversal`; [Fixed assets](./fixed-assets.md#entries-older-than-the-books)).
+  Any other document's entry is undone through the document, at any date.
 
 **A year-end adjustment.** A count's differences booked to the closing year post dated its last day and
 may go into a month locked or closed for ordinary entries (`PostingRequest.yearEndAdjustment`, given only for a
@@ -88,6 +178,10 @@ in the first open GST month.
 **Save draft** keeps a half-filled voucher with no number (`voucherDrafts`); it shows as Draft in its kind's tab of Accounts › Vouchers ([Accounts menu, lists and Overview](./accounts-lists.md)) and opens again from there, and posting it removes the draft in the same transaction. Files from the Media Library attach to a voucher (`attachments`, by asset id and name); the voucher page links to each one.
 
 **Rent and recurring entries** make their drafts from the hourly timed job `recurring-entries` (`apps/api/src/assets/recurring.service.ts`), which one API copy runs at a time under a lease. Each due entry gets one draft per day, however many API copies run the job. The draft and the entry's move to its next day are saved in one transaction. The entry's save checks the version it read (`recurring_entry_changed`). The draft carries the key `recurring:<entryId>:<day>` in `voucherDrafts.key`, which has a unique index over the drafts that have one (`duplicate_draft_key`). When two runs meet, the one that loses saves nothing and logs that the day was already handled. A run that stops between the two writes leaves neither. Drafts written by hand have no key, and a draft keeps its key through later edits.
+
+- **Which day comes next.** A change to an entry picks its next day again from the later of today and its start, and never a day up to the last one a draft was made for. An entry found on a day whose draft is there already goes on to its next day.
+- **Several days due at once.** When the job has not run for a while, each round makes the draft of the oldest day still due, dated that day, so every day gets its own draft, one round after another.
+- **Days missed.** An entry changed while days are due moves past them. Those days are kept on the entry (`missedOn`) and listed at the top of the page: **Make its draft** makes that day's draft with the entry as it stands, and **Not needed** lets the day go (`POST /admin/accounts/assets/recurring/:id/missed`). A paused entry misses no day.
 
 ## How documents post
 
@@ -123,16 +217,16 @@ Posting rules never name a ledger. They post to a role, and the company's books 
 
 ## Where money lands
 
-A payment on an order or a purchase entry records how the money moved (gateway, UPI, bank transfer, cash), not which bank account. The **Where money lands** card on Accounts › Ledgers sets the ledger for each way of paying, once (`ledgerSettings`, document `moneyLanding`):
+A payment on an order records how the money moved (gateway, UPI, bank transfer, cash). The **Where money lands** card on Accounts › Ledgers sets the ledger for each way of paying, once (`ledgerSettings`, document `moneyLanding`). A payment to a supplier, and a refund from one, names its own bank and uses this card only when it names none:
 
-| Field               | Used for                                          | Offers       | When empty                   |
-| ------------------- | ------------------------------------------------- | ------------ | ---------------------------- |
-| `receivedByGateway` | money received through the payment gateway        | any ledger   | the `gateway_clearing` role  |
-| `receivedByUpi`     | money received by UPI                             | any ledger   | the `upi_card_clearing` role |
-| `receivedByBank`    | money received by bank transfer or cheque         | bank ledgers | refused: no bank account set |
-| `cashOnDelivery`    | cash on delivery, held by the courier             | any ledger   | the `cod_receivable` role    |
-| `paidByBank`        | supplier payments by bank transfer, UPI or cheque | bank ledgers | refused: no bank account set |
-| `paidInCash`        | supplier payments in cash                         | cash ledgers | the `cash` role              |
+| Field               | Used for                                                            | Offers       | When empty                   |
+| ------------------- | ------------------------------------------------------------------- | ------------ | ---------------------------- |
+| `receivedByGateway` | money received through the payment gateway                          | any ledger   | the `gateway_clearing` role  |
+| `receivedByUpi`     | money received by UPI                                               | any ledger   | the `upi_card_clearing` role |
+| `receivedByBank`    | money received by bank transfer or cheque                           | bank ledgers | refused: no bank account set |
+| `cashOnDelivery`    | cash on delivery, held by the courier                               | any ledger   | the `cod_receivable` role    |
+| `paidByBank`        | supplier payments by bank transfer, UPI or cheque that name no bank | bank ledgers | refused: no bank account set |
+| `paidInCash`        | supplier payments in cash                                           | cash ledgers | the `cash` role              |
 
 Saving checks that each chosen ledger is active and of the right kind (`money_landing_wrong_ledger:<field>`), and refuses a save over someone else's newer one (`money_landing_changed`).
 
@@ -140,7 +234,8 @@ The posting rules that read it live in `packages/core-domain/src/ledger/money-po
 
 - `receiptLanding(method, landing)`: the debit side of a received payment. On account and set off move no money and post nothing.
 - `receiptPosting(amount, landed, invoiced)`: the landing ledger against Customer advance, or against Customers once the order has a tax invoice.
-- `supplierPaymentFrom(mode, landing)`: the credit side of a supplier payment.
+- `bankMoved(chart, named)`: the bank a supplier's money leaves from or arrives in. It is the one named, when that is an active bank or overdraft ledger, else the only one the books have. A ledger that is no bank is refused with `payment_needs_a_bank_ledger`; with several banks and none named, the payment is refused with `payment_choose_bank_ledger`. Purchase entries, expense bills, self-invoices, supplier advances and a supplier's refund on a return all ask it.
+- `supplierPaymentFrom(mode, landing)`: the credit side of a supplier payment that names no ledger.
 - `purchaseEntryPosting(totals)`: Stock in hand and input CGST, SGST or IGST against Suppliers, with Rounding off on whichever side the bill's rounding falls. `purchaseReturnPosting` is its opposite, and `reversed(rows)` turns any posting into its reversal.
 
 A bank receipt or payment with no bank account set is refused with `money_lands_not_set:received_by_bank` or `money_lands_not_set:paid_by_bank`.
@@ -177,13 +272,25 @@ A payment on an order is posted by Record payment and Mark received on the order
 Tax deducted at source has its own page, [TDS](./tds.md). In the ledger it shows as two ledgers:
 
 - **TDS payable** (role `tds_payable`) is credited when a payment to a supplier, a self-invoice's payment or a payroll run deducts tax, and debited when a challan pays it. Accounts › TDS payable lists it by month and section with its due day.
-- **TDS receivable** (role `tds_receivable`, made at first use under Loans and advances) is debited when a business customer deducts tax from what it pays. The receipt settles the customer's orders by the money and the tax together.
+- **TDS receivable** (role `tds_receivable`, made at first use under Loans and advances) is debited when a business customer deducts tax from what it pays. The receipt, or the set-off, settles the customer's orders by the money and the tax together.
 
 The sections, rates, limits and due days are dated rule data ([Tax rule sets](./tax-rule-sets.md)), read by the day of the payment. What the TDS screens leave out is listed under [Limitations](./tds.md#limitations) on that page.
 
 ## Documents saved before the books took them
 
 Accounts › Periods and locks shows the super admin a **Saved before the books took them** card: how many receipts, purchase entries, supplier payments, debit notes, refunds on debit notes and business receipts have no voucher yet. **Post them** posts each on its own date, in its own transaction, under the same key the inline posting uses, so a second press posts nothing new. A document the books can't take (a locked month, no bank account set, a missing ledger) is skipped and listed with why; no month is unlocked. Voided purchase entries and reversed payments net to nothing and are left out. A payment refunded later still counts: its money came in, and its refund voucher posts the way back.
+
+The card also counts **Payments taken back, still on Customer advances**: a payment taken back after its order's invoice, whose debt sits on Customer advances with nothing owed on Customers. **Post them** owes each again on Customers ([A payment taken back after the invoice](./tax-invoices.md#a-payment-taken-back-after-the-invoice)), after the documents, because a receipt not posted yet may be what the advance is short of.
+
+A business's receipt that was taken back before the books took it is not posted, and not counted with the business receipts. **Receipt entered wrongly** leaves nothing to post. **Cheque bounced** leaves these, which the card counts as **Entries of bounced cheques**:
+
+| Entry                                                                          | Debit          | Credit                    | Dated                                          |
+| ------------------------------------------------------------------------------ | -------------- | ------------------------- | ---------------------------------------------- |
+| The TDS the customer deducted, which stands                                    | TDS receivable | Customers                 | The receipt's own day                          |
+| The bank's charge passed on                                                    | Customers      | The ledger picked         | The return day, or the first open day accepted |
+| The money, only of a cheque received before the books start and returned since | Customers      | The bank it had landed in | The return day                                 |
+
+Each carries the key the bounce itself uses (`businessReceipt:<id>:bounced:tds`, `:bounced:charge` and `:bounced`), so whichever of the two books it, it is booked once. Each posting of a business's receipt takes the turn of that customer's account first, as the bounce does, and reads the receipt again there. A payment on an order is posted in the payment's own turn (`claimForPayout`), a write on the record its undo voids, so it is never posted while it is taken back. A charge recorded without the ledger picked for it is listed as not posted, with why; no ledger is guessed.
 
 Anyone else holding `accounts.lock` sees that only the super admin can do this (the API refuses with `catch_up_super_admin_only`).
 
@@ -196,6 +303,44 @@ Each month is open, closed for staff or locked, separately for each part of the 
 - [the checks before a lock](./periods-and-locks.md#the-checks-before-a-lock) and [who may reopen a month](./periods-and-locks.md#reopening-a-month).
 
 Every posting meets the same three checks: a locked month refuses it (`period_locked`), a month closed for staff refuses anyone without `accounts.lock` (`period_closed_for_staff`), and a filed return refuses a voucher that carries its GST lines (`gst_filed`).
+
+### How a document's entry is undone
+
+An entry a document posted is never edited or reversed on its own voucher page (`voucher_posted_by_document`), apart from [one older than the books](#entries-dated-before-the-books-start) whose register follows. The one table `VOUCHER_SOURCES` (`packages/core-domain/src/ledger/voucher-sources.ts`) says, for each such source, which way its entry is undone (`way`), and the voucher page shows the sentence for the last two:
+
+| Way             | Meaning                                                               | Sources                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| --------------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `undo`          | The document's own undo turns the entry round                         | Credit note, credit-note refund, gift card sale, purchase entry, purchase return, supplier payment, expense bill and its credit note, fee invoice, self-invoice, payment voucher, stock adjustment, transfer, payroll run, a payment of the year's bonus, statutory payment, a month's depreciation, an asset's purchase and its disposal, GST set-off, challan, composition tax and ISD distribution, TDS challan, year close, books import, imported payout, order payment and business receipt (Cheque bounced, Receipt entered wrongly), a set-off between a business's two accounts |
+| `next_document` | Never undone; the next document of its kind corrects it               | Tax invoice, debit note, a credit note's cancel entry, refund voucher, salaries paid                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `owed`          | Its undo is not built; the entry is locked on the voucher page anyway | A stock count's input tax, lapsed credit                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+
+Every undo runs through `LedgerService.reverseByKey`: a reversal linked to the entry, the entry marked reversed, keyed `<key>:undo` so a second run posts nothing. It is dated today unless a day is sent (`DocumentUndo`: `{ reason, on? }`), and takes a reason of at least 3 characters. One check answers what stops any of them (`LedgerService.undoHold`):
+
+| Code                     | Meaning                                                                                             |
+| ------------------------ | --------------------------------------------------------------------------------------------------- |
+| `undo_in_future`         | The undo is dated after today, other than the entry's own day when that is later                    |
+| `undo_bank_matched`      | An accepted bank statement line is matched to the entry: unmatch the line first                     |
+| `undo_cash_sheet_closed` | The entry moved a cash box on a day whose cash sheet is closed                                      |
+| `undo_gst_filed`         | The entry carries GST lines of a month whose return is filed. The next document corrects it instead |
+
+A document posted again after its undo carries a run number in its keys (`postingRun` on a GST return's draft, `matchRun` on a fee invoice, `postRun` on a payroll run), so it is a new entry that still posts once. The undos of 24 December 2026:
+
+| Document                 | Route                                                     | Also refused                                                                                                                |
+| ------------------------ | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| TDS challan              | `POST /admin/accounts/tds/challans/:id/undo`              |                                                                                                                             |
+| A GST return's postings  | `POST /admin/accounts/gst/returns/:id/postings/undo`      | Once the return is marked filed (`gst_postings_filed`); a PMT-06 deposit the quarter's GSTR-3B set off (`gst_deposit_used`) |
+| A supplier's credit note | `POST /admin/expense-bills/:id/credit-notes/:noteId/undo` |                                                                                                                             |
+| A set-off on the advance | `POST /admin/expense-bills/:id/set-offs/:entryId/undo`    |                                                                                                                             |
+| A recharge's use         | `POST /admin/suppliers/:id/prepaid-use/:useId/undo`       |                                                                                                                             |
+| A fee invoice's match    | `POST /admin/accounts/fee-invoices/:id/unmatch`           | While the expense bill it made is posted (`fee_invoice_bill_stands`)                                                        |
+| A statutory payment      | `POST /admin/payroll/statutory/:kind/:period/paid/undo`   |                                                                                                                             |
+| A posted payroll run     | `POST /admin/payroll/runs/:month/posting/undo`            | Once paid (`payroll_undo_paid`); a later run, a statutory return of the month, or a challan for its salary TDS stands on it |
+| A month's depreciation   | `POST /admin/accounts/assets/depreciation/:month/undo`    | While a later month is posted, or an asset it charged was sold since ([Fixed assets](./fixed-assets.md#undo-this-month))    |
+| An asset's purchase      | `POST /admin/accounts/assets/:id/purchase/undo`           | While depreciation or a disposal stands on it ([Fixed assets](./fixed-assets.md#undo-its-purchase))                         |
+
+### Who is waiting on a posting
+
+Every caller of `LedgerService.post` says what it is. A person's document passes the signed-in person's right to post into a month closed for staff (`mayPostWhenClosed`, read from the session). A posting nobody is waiting on passes `late: 'automatic'`: a gateway's refund answer, a PayPal refund, a payment dispute, commission, a settlement import, a month's payroll and a bonus run, a depreciation run. When its month is shut it moves to the first open day by itself, with its true day in the narration. Sales documents are dated the day they are issued and are never late. A service that is handed a person's id only, not the session (a credit note's courier claim and refund undo, transfers, government corrections), posts as before: refused in a shut month with the day to offer.
 
 ### A late document
 
@@ -221,7 +366,7 @@ Every change to the books (vouchers posted or reversed, ledgers, groups and mont
 
 | Method and path                                                                        | Purpose                          |
 | -------------------------------------------------------------------------------------- | -------------------------------- |
-| `GET /admin/accounts/chart`                                                            | groups and ledgers               |
+| `GET /admin/accounts/chart` (see below)                                                | groups and ledgers               |
 | `POST /admin/accounts/chart/groups`, `POST …/chart/ledgers`, `PUT …/chart/ledgers/:id` | change the chart                 |
 | `GET /admin/accounts/balances?on=`                                                     | each ledger's balance on a day   |
 | `GET /admin/accounts/ledgers/:id/statement?from=&to=&locationIds=`                     | a ledger's statement             |
@@ -236,6 +381,7 @@ Every change to the books (vouchers posted or reversed, ledgers, groups and mont
 How these routes follow a person's locations ([the place guard](../backend/security-and-identity.md)):
 
 - The chart, its changes and the periods grid are the whole company's and hold no figure; they open with their permission alone.
+- The chart is read whole with `accounts.index`. It opens for `payroll.index`, `purchase.payment` and `refund.action` too, because payroll's pay forms, an expense bill's Pay pop-up and the pop-ups that give a buyer's money back list the accounts money is paid from. Those people are answered with that part alone (`payingChart`): the groups playing cash in hand, bank accounts and bank overdraft, with their active ledgers. Every other group and ledger is left out.
 - Balances and a ledger's statement count only the locations the person may see.
 - A voucher, its history and its tax rate open when the person may see one of its lines' locations. An edit or a reversal needs the person to work at every location the voucher has a line at; a new voucher's lines must be at locations they work at (`403 location_out_of_scope`).
 - The voucher list, the drafts, locking and reopening months, marking a GST return filed, the lock checks, setting up the books, **Post them** and its count, and the TDS payable, challan, 26Q and receivable routes are the whole company's and need every location.

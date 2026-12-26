@@ -23,7 +23,11 @@ import { StockOutReason } from './stock-out-notes';
  * read as `awaiting_payment`, `placed` and `cancelled` and are never rewritten.
  */
 
-/** Open → Awaiting payment → Placed → Processing → Packed → Shipped → (Out for delivery) → Delivered; or Cancelled. */
+/**
+ * Open → Awaiting payment → Placed → Processing → Packed → Shipped → (Out for delivery) → Delivered; or Cancelled.
+ * `not_delivered`: every piece left in a parcel and no parcel reached the buyer (each came back or was lost). It is
+ * never chosen: the order's parcels make it, as they make Delivered (`orderStatusFromParcels`).
+ */
 export const OrderStatus = z.enum([
 	'open',
 	'awaiting_payment',
@@ -33,6 +37,7 @@ export const OrderStatus = z.enum([
 	'shipped',
 	'out_for_delivery',
 	'delivered',
+	'not_delivered',
 	'cancelled',
 ]);
 export type OrderStatus = z.infer<typeof OrderStatus>;
@@ -50,7 +55,10 @@ export const StoredOrderStatus = z.preprocess(
 	OrderStatus,
 );
 
-/** Orders the shop was actually paid for (or placed on trust: cash on delivery, on account). */
+/**
+ * Orders the shop was actually paid for (or placed on trust: cash on delivery, on account). An order whose parcels all
+ * came back or were lost was bought all the same: its money goes back on its credit notes, not by leaving this list.
+ */
 export const PURCHASED_ORDER_STATUSES = [
 	'placed',
 	'processing',
@@ -58,6 +66,7 @@ export const PURCHASED_ORDER_STATUSES = [
 	'shipped',
 	'out_for_delivery',
 	'delivered',
+	'not_delivered',
 ] as const satisfies readonly OrderStatus[];
 
 /** The same set as stored values, older rows included: for database filters only. */
@@ -173,6 +182,12 @@ export const OrderLine = z.object({
 	title: I18nString,
 	sku: z.string().min(1),
 	quantity: z.number().int().positive(),
+	/**
+	 * Cloth sold by the metre: `quantity` is in tenths of a metre and the unit prices are for one metre. Absent on
+	 * pieces, and on lines sold before orders carried it. Copied value, kept as sold on purpose: what a product is sold
+	 * by can't change once an order has it (P11).
+	 */
+	soldBy: z.literal('metre').optional(),
 	attributes: z.record(z.string(), z.string()).default({}),
 	addons: z.array(OrderLineAddon).default([]),
 	/** Primary picture reference at the time of sale. */
@@ -189,6 +204,11 @@ export const OrderLine = z.object({
 	tax: OrderLineTax.optional(),
 	categoryIds: z.array(Id).default([]),
 	mainCategoryId: Id.nullable().optional(),
+	/**
+	 * Whether the buyer could return it when it was sold, by the product's own answer or its main category's (core
+	 * `productReturnable`). Copied value, kept as sold on purpose. Lines sold before orders carried it have none, and
+	 * read as returnable.
+	 */
 	returnable: z.boolean().optional(),
 	/** Made to order or stitched: can't be cancelled once the line is Processing (OD12). */
 	madeToOrder: z.boolean().optional(),
@@ -224,6 +244,8 @@ export const OrderLine = z.object({
 			heading: z.enum(['components', 'choose']),
 			priceINR: PriceINR,
 			separatelyINR: PriceINR.nullable(),
+			/** The sale event that set `priceINR`; left out when none did. */
+			saleEventId: Id.optional(),
 		})
 		.nullable()
 		.default(null),
@@ -283,6 +305,12 @@ export const OrderBuyer = z.object({
 	name: z.string().min(1),
 	email: z.string().nullable().default(null),
 	mobile: PhoneNumber.nullable().default(null),
+	/**
+	 * A phone that can't be read as a number, as it was typed; `mobile` is then null. Only on a counter bill of before
+	 * the till checked its phone, or of a business whose own record holds such a phone. Staff see it as it stands; no
+	 * message goes to it.
+	 */
+	mobileAsTyped: z.string().optional(),
 	gstin: z.string().nullable().default(null),
 	/** A shop order placed as a business (OD7): the name the invoice bills; null for a person. */
 	businessName: z.string().nullable().default(null),
@@ -374,6 +402,8 @@ export const OrderHistoryEntry = z.object({
 		'moneyLeft',
 		/** A counter bill's salesman was changed (from → to names), with the reason (Salesman and commission brief). */
 		'salesman',
+		/** Date rules: the day to ship on or after was set, changed (from → to days) or cleared (no `to`). */
+		'shipOnOrAfter',
 	]),
 	from: z.string().nullable().default(null),
 	to: z.string().nullable().default(null),
@@ -410,6 +440,11 @@ export const OrderBalance = z.object({
 	usedElsewhereINR: PriceINR.optional(),
 	onItsWayINR: PriceINR.optional(),
 	heldINR: PriceINR.optional(),
+	/**
+	 * Of `onItsWayINR`, what the order's credit notes may give back now. Kept only while a credit note waits for its
+	 * refund, 0 included: at 0 the notes only lowered what the buyer owes, so none of them reads "refund due".
+	 */
+	notesDueINR: PriceINR.optional(),
 	/**
 	 * The whole-rupee rule (owner, 19 Dec 2026; Order to Invoice brief, pictures 25 to 28): the paise the rule added
 	 * (+) or took off (−) to bring what the order comes to now to a whole rupee: the Summary's "Round off" row. Left
@@ -467,6 +502,26 @@ export const OrderSalesman = z.object({
 });
 export type OrderSalesman = z.infer<typeof OrderSalesman>;
 
+/**
+ * An exchange made on a counter bill, kept on that bill under the key its page sent, so a repeat of the same press is
+ * answered with it. Copied values, kept as issued on purpose: the figures and numbers the first press answered with.
+ */
+export const OrderCounterExchange = z.object({
+	key: z.string().min(1),
+	at: IsoDateTime,
+	by: z.string().nullable(),
+	/** What came back, as the page sent it (line, how many, where it went). */
+	back: z.array(z.object({ lineId: z.string().min(1), quantity: z.number().int().positive(), goes: z.string() })),
+	creditNoteId: Id,
+	creditNoteNumber: z.string(),
+	backINR: z.number(),
+	outINR: z.number(),
+	differenceINR: z.number(),
+	/** The new bill's order; null for a plain return. */
+	saleOrderId: Id.nullable(),
+});
+export type OrderCounterExchange = z.infer<typeof OrderCounterExchange>;
+
 export const Order = z.object({
 	id: Id,
 	orderNumber: z.string().min(1),
@@ -493,6 +548,8 @@ export const Order = z.object({
 	createdBy: z.string().nullable().default(null),
 	/** A counter bill's salesman (kept as issued on purpose; see `OrderSalesman`). */
 	salesman: OrderSalesman.nullable().optional(),
+	/** The exchanges made on a counter bill, oldest first (see `OrderCounterExchange`); none on any other order. */
+	counterExchanges: z.array(OrderCounterExchange).optional(),
 	buyer: OrderBuyer.optional(),
 	addresses: OrderAddresses.optional(),
 	currencyRecord: OrderCurrencyRecord.optional(),
@@ -603,8 +660,46 @@ export const Order = z.object({
 		.object({ orderId: Id, orderNumber: z.string().min(1).max(40) })
 		.nullable()
 		.optional(),
+	/**
+	 * Audit A-46: the payment disputes and chargebacks that hold the order. While one is open here nothing of the order is
+	 * checked on its stock-out note, invoiced, packed or sent; once one is lost the order waits until it is paid again.
+	 * Staff let one go with a reason. Copied value: written in the same transaction as every step of its dispute, over the
+	 * order's revision, so no copy of the API ships past it. Staff only: the buyer is never told of a dispute.
+	 */
+	disputeHolds: z
+		.array(
+			z.object({
+				disputeId: Id,
+				caseId: z.string().min(1).max(64),
+				state: z.enum(['open', 'lost']),
+				since: IsoDateTime,
+			}),
+		)
+		.optional(),
 	/** Raised on every change; a save with an older revision is refused. */
 	revision: z.number().int().nonnegative().default(0),
+	/**
+	 * Date rules (Part 9): the day of an order keyed after it was taken, as staff chose it at the last step. `createdAt`
+	 * is then that day's first moment in India, so everything that follows the order's day follows this one; its time is
+	 * not known, so none is shown or counted. The moment it was keyed stays in its history and the audit log. Left out:
+	 * the order was keyed as it was taken. Set once, never changed.
+	 */
+	orderedOn: z
+		.string()
+		.regex(/^\d{4}-\d{2}-\d{2}$/)
+		.refine(isCalendarDate, 'must be a calendar date')
+		.optional(),
+	/**
+	 * Date rules (Part 9, QD): the customer asked to have the pieces no sooner than this day in India. A plan: checking,
+	 * packing or shipping before it warns and refuses nothing. Null or left out: any day. Who set it, and when, is in the
+	 * history. Not `holdUntil`, the checkout's own hold of the stock.
+	 */
+	shipOnOrAfter: z
+		.string()
+		.regex(/^\d{4}-\d{2}-\d{2}$/)
+		.refine(isCalendarDate, 'must be a calendar date')
+		.nullable()
+		.optional(),
 	createdAt: IsoDateTime.optional(),
 	updatedAt: IsoDateTime.optional(),
 });

@@ -22,6 +22,11 @@ const ROOT = resolve(__dirname, '../../..');
 
 const ALLOWED: ReadonlyArray<{ file: string; fn: string; reason: string }> = [
 	{
+		file: 'apps/api/src/assets/asset-undo.service.ts',
+		fn: 'followed',
+		reason: 'Neither read joins the session: GeneralLedgerRepository.getVoucher and CompanyRepository.getProfile read without one (checked 26 Dec 2026).',
+	},
+	{
 		file: 'apps/api/src/cash/cash.service.ts',
 		fn: 'expectedNow',
 		reason: 'Only repo.unsettled(box, context) joins the session; bookOf reads the books through GeneralLedgerRepository.balanceBefore, which takes no session (checked 12 Dec 2026).',
@@ -32,9 +37,9 @@ const ALLOWED: ReadonlyArray<{ file: string; fn: string; reason: string }> = [
 		reason: 'Only suppliers.findById joins the session; locations.list reads without one (MongoLocationRepository.list, checked 12 Dec 2026).',
 	},
 	{
-		file: 'apps/api/src/invoicing/invoices.service.ts',
-		fn: 'issue',
-		reason: 'Only invoices.listForOrder joins the session; locations.list and shop.get read without one (checked 12 Dec 2026).',
+		file: 'apps/api/src/expense-bills/expense-bills.ts',
+		fn: 'prepaidStaysCovered',
+		reason: 'Only suppliers.findById joins the session; bills.list reads without one (MongoExpenseBillRepository.list, checked 26 Dec 2026).',
 	},
 	{
 		file: 'apps/api/src/ledger/ledger.service.ts',

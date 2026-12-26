@@ -11,6 +11,7 @@ import type {
 	CounterExchange,
 	CounterExchangeWrite,
 	CounterPaymentWrite,
+	CounterSale,
 	Order,
 } from '@saha-textile/contracts';
 import {
@@ -22,22 +23,18 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { metaOf } from '../admin-orders/admin-orders.service';
 import { ADMIN_ORDER_REPOSITORY, TAX_INVOICE_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { codedRefusal } from '../common/coded-refusal';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LocationsService } from '../locations/locations.service';
 import { ReturnsService } from '../returns/returns.service';
+import { isSameExchange, phoneOf } from './counter-repeat';
 import { CounterSalesService, buyerAddressNeeded } from './counter-sales.service';
 
 /** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
 const round2 = (value: number): number => roundMoney(value);
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
-
-/** A buyer's mobile as typed at the counter, or as a number with its country code. */
-export function phoneOf(mobile: string | { countryCallingCode: string; number: string } | null | undefined): string {
-	if (!mobile) return '';
-	return typeof mobile === 'string' ? mobile : `+${mobile.countryCallingCode} ${mobile.number}`;
-}
 
 /**
  * The buyer of the first bill carries over; the address only when the first bill needed one (rule 46, by the limit in
@@ -47,7 +44,7 @@ function buyerOf(order: Order, addressLimit: number | null) {
 	const buyer = order.buyer;
 	const typed = buyerAddressNeeded(buyer?.gstin, order.totalINR, addressLimit);
 	return {
-		phone: phoneOf(buyer?.mobile),
+		phone: phoneOf(buyer),
 		name: buyer?.name && buyer.name !== 'Counter sale' ? buyer.name : '',
 		address: typed ? (order.addresses?.billing?.line1 ?? '') : '',
 		gstin: buyer?.gstin ?? '',
@@ -67,7 +64,7 @@ export class CounterExchangeService {
 		private readonly sales: CounterSalesService,
 		private readonly reach: LocationsService,
 		@Inject(ADMIN_ORDER_REPOSITORY)
-		private readonly orders: Pick<AdminOrderRepository, 'findById' | 'findByNumber'>,
+		private readonly orders: Pick<AdminOrderRepository, 'findById' | 'findByNumber' | 'update'>,
 		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
 		@Inject(TAX_INVOICE_REPOSITORY) private readonly invoices: Pick<TaxInvoiceRepository, 'list'>,
 	) {}
@@ -122,6 +119,28 @@ export class CounterExchangeService {
 		};
 	}
 
+	/**
+	 * The exchange this bill already holds under the key, as its first press answered; null when there is none. Read
+	 * inside the exchange's transaction too, which writes it on the bill over the bill's revision: of two presses at the
+	 * same moment one is made, and the other is run again by the database and finds it here.
+	 */
+	private async madeBefore(order: Order | null, write: CounterExchangeWrite): Promise<CounterExchange | null> {
+		const made = order?.counterExchanges?.find((one) => one.key === write.requestKey);
+		if (!order || !made) return null;
+		if (!isSameExchange(write, made))
+			throw new ConflictException(
+				accountsRefusal('counter_exchange_already_made', { number: made.creditNoteNumber }),
+			);
+		return {
+			creditNoteId: made.creditNoteId,
+			creditNoteNumber: made.creditNoteNumber,
+			backINR: made.backINR,
+			outINR: made.outINR,
+			differenceINR: made.differenceINR,
+			sale: made.saleOrderId ? await this.sales.saleOf(made.saleOrderId) : null,
+		};
+	}
+
 	async exchange(
 		orderId: string,
 		write: CounterExchangeWrite,
@@ -132,7 +151,9 @@ export class CounterExchangeService {
 		const locationId = order.shipsFromLocationId as string;
 		const actorId = principal?.userId ?? null;
 		const addressLimit = await this.firstBillAddressLimit(order, now);
-		return this.tx.withTransaction(async () => {
+		return this.tx.withTransaction(async (context) => {
+			const before = await this.madeBefore(await this.orders.findById(orderId), write);
+			if (before) return before;
 			const till = await this.sales.openTill(locationId);
 			const entry = await this.returns.start(
 				orderId,
@@ -183,14 +204,7 @@ export class CounterExchangeService {
 						{ permission: 'refund.action' },
 					),
 				);
-			// The credit note is paid back in cash from the till; the new sale takes that cash first.
-			await this.returns.refund(
-				note.id,
-				{ how: 'by_hand', method: 'cash', ledgerId: till, reference: `CASH ${note.number}` },
-				actorId,
-				now,
-			);
-			let sale = null;
+			let sale: CounterSale | null = null;
 			if (write.out.length) {
 				// The new bill's salesman: the one picked, else the old bill's. A bill with neither is refused here as the
 				// sale itself would refuse it (the cashier picks who is serving); one who no longer works at this shop
@@ -216,20 +230,49 @@ export class CounterExchangeService {
 						print: 'roll80',
 						expectedTotalINR: write.expectedOutINR,
 						salesmanEmployeeId,
+						requestKey: write.requestKey,
 					},
 					principal,
 					now,
 					note.id,
+					fromCredit,
+					order.buyer ?? null,
 				);
 			}
-			return {
+			// The credit note is paid back in cash from the till, after the new sale has put its cash in: the credit note's
+			// money goes round the till, so the till only has to hold what is really handed back.
+			await this.returns.refund(
+				note.id,
+				{ how: 'by_hand', method: 'cash', ledgerId: till, reference: `CASH ${note.number}` },
+				actorId,
+				now,
+			);
+			const done = {
 				creditNoteId: note.id,
 				creditNoteNumber: note.number as string,
 				backINR,
 				outINR,
 				differenceINR,
-				sale,
 			};
+			// Read again: the credit note moved the bill's own money in this transaction.
+			const bill = (await this.orders.findById(orderId)) as Order;
+			const kept: Order = {
+				...bill,
+				counterExchanges: [
+					...(bill.counterExchanges ?? []),
+					{
+						...done,
+						key: write.requestKey,
+						at: now.toISOString(),
+						by: actorId,
+						back: write.back,
+						saleOrderId: sale?.orderId ?? null,
+					},
+				],
+				updatedAt: now.toISOString(),
+			};
+			await this.orders.update(kept, bill.revision, context, metaOf(kept));
+			return { ...done, sale };
 		});
 	}
 }

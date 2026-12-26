@@ -8418,3 +8418,9 @@ body {
 		}
 	}
 }
+
+// A pop-up's own close mark (the browser framework's dark picture of a cross, where the button holds no icon) turns light.
+body.dark-only .modal-content .btn-close:empty,
+body.dark-only .offcanvas .btn-close:empty {
+	filter: invert(1) grayscale(100%) brightness(200%);
+}

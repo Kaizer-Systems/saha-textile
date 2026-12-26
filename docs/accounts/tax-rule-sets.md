@@ -1,10 +1,10 @@
 ---
 title: Tax rule sets
-description: 'Legal values kept as dated rule data: what a rule set and an entry are, the rule sets that ship, how an entry is looked up by a document''s own date, how a law change becomes a data change, and the guard that keeps law values out of code.'
+description: "Legal values kept as dated rule data: what a rule set and an entry are, the rule sets that ship, how an entry is looked up by a document's own date, how a law change becomes a data change, and the guard that keeps law values out of code."
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
-search_keywords: tax rule set rule data law values dated entries from to source CA review RS-RCM RS-TDS RS-LIMITS RS-TDS-DUE RS-DUE RS-GST RS-HSN-RATES RS-STOCK RS-CARO RS-YEARS RS-LABOUR RS-DOC-FIELDS RS-GSTR1-DOCS entry in force testedOn time of supply invoice date scope kind deductor State overlap rule entry reference impact law change check law-values allowlist
+last_verified: '2026-12-26'
+search_keywords: tax rule set rule data law values dated entries from to source CA review RS-RCM RS-TDS RS-LIMITS RS-TDS-CHALLANS RS-TDS-DUE RS-DUE RS-GST RS-HSN-RATES RS-STOCK RS-CARO RS-PARTNERS RS-YEARS RS-LABOUR RS-DOC-FIELDS RS-GSTR1-DOCS RS-GST-RETURNS RS-CASH-EXCEPTIONS RS-MSME entry in force testedOn time of supply invoice date scope kind deductor State overlap rule entry reference impact law change check law-values allowlist
 source_of_truth:
     - packages/contracts/src/accounts-templates.ts
     - packages/core-domain/src/templates/rule-lookup.ts
@@ -13,6 +13,8 @@ source_of_truth:
     - packages/core-domain/src/templates/starter.ts
     - packages/core-domain/src/templates/starter-packs.ts
     - packages/core-domain/src/templates/law-packs.ts
+    - packages/core-domain/src/templates/cash-exceptions.ts
+    - packages/core-domain/src/templates/small-supplier-rules.ts
     - packages/core-domain/src/templates/tds-duty.ts
     - packages/core-domain/src/ledger/tds-due-rules.ts
     - packages/core-domain/src/gst/gst-law.ts
@@ -20,6 +22,7 @@ source_of_truth:
     - apps/api/src/accounts-templates/accounts-templates.service.ts
     - apps/api/src/accounts-templates/rule-use-registry.ts
     - apps/api/src/accounts-templates/template-installs-release.ts
+    - apps/api/src/ledger/tds-rule-uses.ts
     - scripts/check-law-values.mjs
     - scripts/law-values-allowlist.json
 ---
@@ -54,43 +57,44 @@ The company uses one installed version of each rule set (`templateInstalls`). Th
 
 ### What a rule set lists
 
-| `list`           | Holds                                                           | Rule sets                                                                 |
-| ---------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `reverseCharge`  | Services taxed under reverse charge, with rate and expense role | `RS-RCM`                                                                  |
-| `tds`            | TDS and TCS entries with their terms                            | `RS-TDS`                                                                  |
-| `limits`         | Money limits                                                    | `RS-LIMITS`                                                               |
-| `dueDates`       | Due-day rules                                                   | `RS-DUE`, `RS-TDS-DUE`                                                    |
-| `lawValues`      | Time limits, day counts, percentages, code lists and windows    | `RS-GST`, `RS-STOCK`, `RS-CARO`, `RS-YEARS`, `RS-LABOUR`, `RS-GSTR1-DOCS` |
-| `documentFields` | The lines a document prints                                     | `RS-DOC-FIELDS`                                                           |
-| `hsnRates`       | The GST rate of an HSN or SAC prefix, by price band             | `RS-HSN-RATES`                                                            |
+| `list`           | Holds                                                           | Rule sets                                                                                                                                                                        |
+| ---------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `reverseCharge`  | Services taxed under reverse charge, with rate and expense role | `RS-RCM`                                                                                                                                                                         |
+| `tds`            | TDS and TCS entries with their terms                            | `RS-TDS`                                                                                                                                                                         |
+| `limits`         | Money limits                                                    | `RS-LIMITS`                                                                                                                                                                      |
+| `dueDates`       | Due-day rules                                                   | `RS-DUE`, `RS-TDS-DUE`                                                                                                                                                           |
+| `lawValues`      | Time limits, day counts, percentages, code lists and windows    | `RS-GST`, `RS-STOCK`, `RS-CARO`, `RS-PARTNERS`, `RS-YEARS`, `RS-LABOUR`, `RS-GSTR1-DOCS`, `RS-GST-RETURNS`, `RS-CASH-EXCEPTIONS`, `RS-ITC-BLOCKED`, `RS-TDS-CHALLANS`, `RS-MSME` |
+| `documentFields` | The lines a document prints                                     | `RS-DOC-FIELDS`                                                                                                                                                                  |
+| `hsnRates`       | The GST rate of an HSN or SAC prefix, by price band             | `RS-HSN-RATES`                                                                                                                                                                   |
 
 ### An entry's fields
 
 `TaxRuleEntry` in `packages/contracts/src/accounts-templates.ts`:
 
-| Field                  | Meaning                                                                                                                   |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `key`                  | What the entry is about. Readers ask for a key.                                                                           |
-| `name`                 | The words a person reads.                                                                                                 |
-| `code`                 | An HSN or SAC, a section number, a document type, or the turnover a limit measures (`business`, `profession`).            |
-| `ratePercent`          | A rate, 0 when the entry has none.                                                                                        |
-| `from`, `to`           | The first and last day the entry is law. `to` is null while it still is.                                                  |
-| `source`               | The act, rule or notification it comes from.                                                                              |
-| `caReview`             | `pending` until the CA confirms the entry, then `reviewed`.                                                               |
-| `kinds`                | The kinds of business it applies to; null means every kind the set applies to.                                            |
-| `states`               | The GST State codes a State-wise value is for; none means every State.                                                    |
-| `limitINR`, `limitPer` | A money limit and what it counts: a `payment`, a `month`, a `year`, or a single amount when empty.                        |
-| `expenseRole`          | The ledger role an expense posts to (reverse charge).                                                                     |
-| `due`                  | A due-day rule: the return, the scheme, the day, how many months after the period, States, months, a one-off period.      |
-| `days`                 | A value counted in days.                                                                                                  |
-| `count`                | A value counted in months, years, working days, kilometres a day, or days before a year starts.                           |
-| `month`                | A calendar month the law names (the month a year starts in).                                                              |
-| `tableRow`             | The numbered row of a return's table.                                                                                     |
-| `window`               | A window around the financial year's end.                                                                                 |
-| `tds`                  | TDS terms: effect, deductor classes, deductor test, on excess, no-PAN rate, form, whether a TAN is needed, when deducted. |
-| `field`                | A document line and whether it is always printed (`locked`) or on by default (`ticked`).                                  |
-| `hsnRate`              | A price band: above `aboveINR`, up to and including `upToINR`.                                                            |
-| `testedOn`             | The day the law tests the entry on. See [The day an entry is tested on](#the-day-an-entry-is-tested-on).                  |
+| Field                      | Meaning                                                                                                                                                                                                                                                                                                  |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `key`                      | What the entry is about. Readers ask for a key.                                                                                                                                                                                                                                                          |
+| `name`                     | The words a person reads.                                                                                                                                                                                                                                                                                |
+| `code`                     | An HSN or SAC, a section number, a document type, or the turnover a limit measures (`business`, `profession`).                                                                                                                                                                                           |
+| `ratePercent`              | A rate, 0 when the entry has none.                                                                                                                                                                                                                                                                       |
+| `from`, `to`               | The first and last day the entry is law. `to` is null while it still is.                                                                                                                                                                                                                                 |
+| `source`                   | The act, rule or notification it comes from.                                                                                                                                                                                                                                                             |
+| `caReview`                 | `pending` until the CA confirms the entry, then `reviewed`.                                                                                                                                                                                                                                              |
+| `kinds`                    | The kinds of business it applies to; null means every kind the set applies to.                                                                                                                                                                                                                           |
+| `states`                   | The GST State codes a State-wise value is for; none means every State.                                                                                                                                                                                                                                   |
+| `limitINR`, `limitPer`     | A money limit and what it counts: a `payment`, a `month`, a `year`, or a single amount when empty.                                                                                                                                                                                                       |
+| `reverseCharge`            | Whose supplies a reverse-charge entry is for, which buyers it leaves out, and the paper a registered supplier's supply takes.                                                                                                                                                                            |
+| `expenseRole`, `alsoRoles` | The ledger role an expense posts to (reverse charge), and the roles of the other ledgers such a service is booked to.                                                                                                                                                                                    |
+| `due`                      | A due-day rule: the return, the scheme, the day, how many months after the period, States, months, a one-off period.                                                                                                                                                                                     |
+| `days`                     | A value counted in days.                                                                                                                                                                                                                                                                                 |
+| `count`                    | A value counted in months, years, working days, kilometres a day, or days before a year starts.                                                                                                                                                                                                          |
+| `month`                    | A calendar month the law names (the month a year starts in).                                                                                                                                                                                                                                             |
+| `tableRow`                 | The numbered row of a return's table.                                                                                                                                                                                                                                                                    |
+| `window`                   | A window around the financial year's end.                                                                                                                                                                                                                                                                |
+| `tds`                      | TDS terms: effect, deductor classes, deductor test, on excess, no-PAN rate, form, whether a TAN is needed, when deducted. The effect is `deduct` (a section of a payment), `collect`, `higher_rate`, `salary` (the section salary TDS goes under) or `interest` (interest on TDS deducted or paid late). |
+| `field`                    | A document line and whether it is always printed (`locked`) or on by default (`ticked`).                                                                                                                                                                                                                 |
+| `hsnRate`                  | A price band: above `aboveINR`, up to and including `upToINR`.                                                                                                                                                                                                                                           |
+| `testedOn`                 | The day the law tests the entry on. See [The day an entry is tested on](#the-day-an-entry-is-tested-on).                                                                                                                                                                                                 |
 
 ## Looking up a rule
 
@@ -158,61 +162,71 @@ A calendar that spans many periods (`RS-DUE`, `RS-TDS-DUE`) reads every entry on
 
 In the core, the pure readers take entries and a day and know no figure of their own:
 
-| Reader                                             | File               | Reads                                                    |
-| -------------------------------------------------- | ------------------ | -------------------------------------------------------- |
-| `entriesInForce`, `entryInForce`, `entryTestedOn`  | `rule-lookup.ts`   | Any set                                                  |
-| `yearEndLimitDay`, `daysAfter`, `countWindowFrom`  | `law-values.ts`    | A limit counted from a year's end, a day count, a window |
-| `hsnRateOn`                                        | `law-values.ts`    | The rate for an HSN code and a unit price on a day       |
-| `caroApplies`                                      | `law-values.ts`    | Whether CARO applies to a company's year                 |
-| `documentFieldsOn`                                 | `law-values.ts`    | The lines a family of documents prints                   |
-| `incomeTaxYearOf`, `gstYearOf`, `lawYearOf`        | `law-values.ts`    | The year a law counts a day in                           |
-| `tdsDuty`, `tdsSectionsFor`, `tdsEntriesOf`        | `tds-duty.ts`      | TDS duties and sections                                  |
-| `tdsDueOn`, `tdsReturnPeriod`, `tdsReturnPeriods`  | `tds-due-rules.ts` | TDS due days and return periods                          |
-| `itcClaimDeadline`, `billClaimEndsOn` and the rest | `gst/gst-law.ts`   | GST's law values, read with the GST year                 |
+| Reader                                                                   | File               | Reads                                                                   |
+| ------------------------------------------------------------------------ | ------------------ | ----------------------------------------------------------------------- |
+| `entriesInForce`, `entryInForce`, `entryTestedOn`                        | `rule-lookup.ts`   | Any set                                                                 |
+| `yearEndLimitDay`, `daysAfter`, `countWindowFrom`                        | `law-values.ts`    | A limit counted from a year's end, a day count, a window                |
+| `hsnRateOn`                                                              | `law-values.ts`    | The rate for an HSN code and a unit price on a day                      |
+| `caroApplies`                                                            | `law-values.ts`    | Whether CARO applies to a company's year                                |
+| `documentFieldsOn`                                                       | `law-values.ts`    | The lines a family of documents prints                                  |
+| `incomeTaxYearOf`, `gstYearOf`, `lawYearOf`                              | `law-values.ts`    | The year a law counts a day in                                          |
+| `tdsDuty`, `tdsSectionsFor`, `tdsEntriesOf`                              | `tds-duty.ts`      | TDS duties and sections                                                 |
+| `salaryTdsCode`, `financialYearStart`                                    | `ledger/tds.ts`    | The section of a month's salary TDS; the first day of income tax's year |
+| `dueDayOf`                                                               | `due-day.ts`       | The day a due-date rule gives for a period                              |
+| `tdsDueOn`, `tdsReturnPeriod`, `tdsReturnPeriods`, `tdsReturnPeriodDays` | `tds-due-rules.ts` | TDS due days and return periods                                         |
+| `itcClaimDeadline`, `billClaimEndsOn` and the rest                       | `gst/gst-law.ts`   | GST's law values, read with the GST year                                |
 
-A reader that finds no entry returns null. The caller then refuses in words (for example `gst_rate_not_in_force`, `tds_due_dates_not_installed`) and never falls back to a figure of its own.
+A reader that finds no entry returns null. The caller then refuses in words (for example `gst_rate_not_in_force`, `tds_due_dates_not_installed`, `tds_salary_section_not_installed`, `income_tax_year_not_installed`) and never falls back to a figure of its own.
 
 ## The rule sets that ship
 
 The library ships these rule sets as starter templates (`starterTemplates` in `packages/core-domain/src/templates/starter.ts`). Every entry is marked for CA review. A company may publish its own versions on top.
 
-| Code            | Name                    | Applies to                             | Read by                                                                              |
-| --------------- | ----------------------- | -------------------------------------- | ------------------------------------------------------------------------------------ |
-| `RS-RCM`        | Reverse-charge list     | every kind, entry by entry             | Self-invoices, expense bills                                                         |
-| `RS-TDS`        | TDS sections            | every kind                             | TDS on payments, the year close's sharing                                            |
-| `RS-LIMITS`     | Limits                  | every kind                             | Petty cash, counter sales, TDS duties, GST registration checks, e-invoices, payroll  |
-| `RS-TDS-DUE`    | TDS and TAN due dates   | every kind                             | TDS payable, the 26Q working, payroll's returns, Form 16, statutory dues             |
-| `RS-DUE`        | GST return due dates    | every kind                             | The GST returns calendar, Accounts › Overview                                        |
-| `RS-GST`        | GST law values          | every kind                             | GST returns, purchase bills, credit notes, e-way bills, self-invoices, counter sales |
-| `RS-HSN-RATES`  | GST rates by HSN        | every kind                             | Tax invoices, branch transfers, stock losses, purchase bills, payment and bank fees  |
-| `RS-STOCK`      | Stock count defaults    | every kind                             | The year-end stock count                                                             |
-| `RS-CARO`       | CARO limits             | private limited and one person company | The stock verification report                                                        |
-| `RS-YEARS`      | Law years and dates     | every kind                             | GST's financial year, document numbering, the company's books year                   |
-| `RS-LABOUR`     | Labour law values       | every kind                             | Kept as data; see Limitations                                                        |
-| `RS-DOC-FIELDS` | Document lines          | every kind                             | Document formats and prints                                                          |
-| `RS-GSTR1-DOCS` | GSTR-1 documents issued | every kind                             | GSTR-1's table of documents issued                                                   |
+| Code                 | Name                                   | Applies to                             | Read by                                                                                           |
+| -------------------- | -------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `RS-RCM`             | Reverse-charge list                    | every kind, entry by entry             | Self-invoices, expense bills                                                                      |
+| `RS-TDS`             | TDS sections                           | every kind                             | TDS on payments, TDS payable's salary row, the year close's sharing                               |
+| `RS-LIMITS`          | Limits                                 | every kind                             | Cash paid and received, counter sales, TDS duties, GST registration checks, e-invoices, payroll   |
+| `RS-CASH-EXCEPTIONS` | Cash above the limit: exceptions       | every kind                             | Payments in cash to a supplier or a petty payee                                                   |
+| `RS-TDS-CHALLANS`    | TDS challans: section codes and payees | every kind                             | TDS payable, recording a challan, the 26Q working, statutory dues                                 |
+| `RS-TDS-DUE`         | TDS and TAN due dates                  | every kind                             | TDS payable, the 26Q working, payroll's returns, Form 16, statutory dues                          |
+| `RS-DUE`             | GST return due dates                   | every kind                             | The GST returns calendar, Accounts › Overview                                                     |
+| `RS-GST`             | GST law values                         | every kind                             | GST returns, purchase bills, credit notes, e-way bills, self-invoices, counter sales              |
+| `RS-HSN-RATES`       | GST rates by HSN                       | every kind                             | Tax invoices, branch transfers, stock losses, purchase bills, payment and bank fees               |
+| `RS-STOCK`           | Stock count defaults                   | every kind                             | The year-end stock count                                                                          |
+| `RS-CARO`            | CARO limits                            | private limited and one person company | The stock verification report                                                                     |
+| `RS-PARTNERS`        | Partners’ interest and remuneration    | partnership and LLP                    | Year close’s sharing, Settings › Company                                                          |
+| `RS-MSME`            | Paying small suppliers in time         | every kind                             | Suppliers' bills, the worklist, Unpaid to small suppliers                                         |
+| `RS-YEARS`           | Law years and dates                    | every kind                             | GST's financial year, document numbering, the company's books year, TDS's year and quarters       |
+| `RS-LABOUR`          | Labour law values                      | every kind                             | Kept as data; see Limitations                                                                     |
+| `RS-DOC-FIELDS`      | Document lines                         | every kind                             | Document formats and prints                                                                       |
+| `RS-GSTR1-DOCS`      | GSTR-1 documents issued                | every kind                             | GSTR-1's table of documents issued                                                                |
+| `RS-GST-RETURNS`     | GST return rules                       | every kind                             | GSTR-3B's tables 4(B) and 4(D), the input credit check, the return a self-invoice's tax counts in |
+| `RS-ITC-BLOCKED`     | Input tax credit usually blocked       | every kind                             | Petty cash GST bills                                                                              |
 
 The sections below list each set's keys. Rates, limits and dates are in the entries themselves: open the set on Settings › Accounts templates to read the entry in force on a day.
 
 ### RS-RCM: reverse-charge list
 
-One entry per service a self-invoice can be raised for: its SAC, rate, the expense role it posts to and the kinds it applies to. Keys: `shop_rent`, `goods_transport`, `advocate_fees`, `security_services`, `sponsorship`, `director_services`. Publishing checks that each expense role has a ledger in the chart of every kind the entry applies to. See [Self-invoices](./self-invoices.md#the-reverse-charge-list).
+One entry per service a self-invoice can be raised for: its SAC, rate, the expense role it posts to, the kinds it applies to, and in `reverseCharge` whose supplies it is for (`supplier`: `unregistered` or `any`), which buyers it leaves out (`exceptBuyers`) and which paper a supply from a supplier with a GSTIN takes (`registeredPaper`: `self_invoice` or `supplier_bill`). Keys: `shop_rent`, `house_rent`, `goods_transport`, `advocate_fees`, `security_services`, `sponsorship`, `director_services`, and `import_of_services` for a bill from a supplier outside India, which holds no code, rate or role: the bill's own lines give them, and no form offers it. Publishing checks that each expense role has a ledger in the chart of every kind the entry applies to. See [Self-invoices](./self-invoices.md#the-reverse-charge-list).
 
 ### RS-TDS: TDS sections
 
 One entry per section, period, limit and deductor class, each with its TDS terms. A section with a limit per payment and a limit per year is two keys; a section that firms and companies always deduct under and an individual only above a turnover is two entries per period.
 
-| Keys                                                                                                               | Hold                                                          |
-| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
-| `contractor_individual_payment`, `contractor_individual_year`, `contractor_other_payment`, `contractor_other_year` | Payments to contractors, by payee and by limit                |
-| `professional_fees`, `technical_fees`                                                                              | Fees                                                          |
-| `rent_building`, `rent_plant`                                                                                      | Rent                                                          |
-| `commission`, `interest_other`                                                                                     | Commission or brokerage, interest                             |
-| `partner_payments`                                                                                                 | A firm's payments to its partners                             |
-| `purchase_of_goods`                                                                                                | Purchases of goods above a yearly amount, taxed on the excess |
-| `contract_fees_commission_by_individual`, `rent_by_individual`, `immovable_property_purchase`                      | Sections paid by the deductor's PAN, with no TAN              |
-| `no_pan_rate`, `non_filer_rate`, `non_filer_collection_rate`                                                       | Higher rates (`effect: higher_rate`)                          |
-| `sale_of_goods_collection`                                                                                         | Tax collected on a sale (`effect: collect`)                   |
+| Keys                                                                                                               | Hold                                                                                                                                                      |
+| ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `contractor_individual_payment`, `contractor_individual_year`, `contractor_other_payment`, `contractor_other_year` | Payments to contractors, by payee and by limit                                                                                                            |
+| `professional_fees`, `technical_fees`                                                                              | Fees                                                                                                                                                      |
+| `rent_building`, `rent_plant`                                                                                      | Rent                                                                                                                                                      |
+| `commission`, `interest_other`                                                                                     | Commission or brokerage, interest                                                                                                                         |
+| `partner_payments`                                                                                                 | A firm's payments to its partners                                                                                                                         |
+| `purchase_of_goods`                                                                                                | Purchases of goods above a yearly amount, taxed on the excess                                                                                             |
+| `contract_fees_commission_by_individual`, `rent_by_individual`, `immovable_property_purchase`                      | Sections paid by the deductor's PAN, with no TAN                                                                                                          |
+| `no_pan_rate`, `non_filer_rate`, `non_filer_collection_rate`                                                       | Higher rates (`effect: higher_rate`)                                                                                                                      |
+| `sale_of_goods_collection`                                                                                         | Tax collected on a sale (`effect: collect`)                                                                                                               |
+| `salary`                                                                                                           | The section salary TDS is deducted under, by the salary's month (`effect: salary`, Form 24Q). The tax itself is worked out by payroll's own rule versions |
+| `interest_late_payment`, `interest_late_deduction`                                                                 | The interest, a month or part of a month, on TDS paid late and on TDS deducted late (`effect: interest`)                                                  |
 
 Each section has its entries under the earlier Income-tax Act up to that Act's last day and an entry under the later Act from the next day, with the same key and a different `code`. How payments read them is in [TDS](./tds.md).
 
@@ -231,9 +245,39 @@ Each section has its entries under the earlier Income-tax Act up to that Act's l
 
 The registration limits are also kept beside the registration checks (`packages/core-domain/src/company/registration-limits.ts`): `registrationLimitsFrom` adds the starter entries of any key an older installed version lacks.
 
+### RS-CASH-EXCEPTIONS: cash the law still allows
+
+The payments in cash above `cash_payment_one_person` that income tax still counts as an expense: the clauses of rule 6DD of the 1962 Rules, and of rule 26 of the 2026 Rules after them, that a bill paid in cash can meet. Each entry's name is what staff choose from when they pay ([Cash paid to one person](./cash.md#cash-paid-to-one-person)).
+
+| Key                  | The payment                                                               |
+| -------------------- | ------------------------------------------------------------------------- |
+| `cottage_producer`   | Goods from a cottage-industry maker who uses no power, such as a weaver   |
+| `no_bank_in_village` | In a place no bank serves, to someone who lives or works there            |
+| `goods_transporter`  | To a goods transporter, within a higher limit of its own (`limitINR`)     |
+| `farm_produce`       | Farm, forest, dairy, poultry or fish produce, from the person who grew it |
+| `government`         | To the Government, where its own rules ask for cash                       |
+| `bank_or_lic`        | To a bank, a co-operative or credit society, or LIC                       |
+| `through_agent`      | To an agent who has to pay in cash for the business                       |
+
+An entry is tested on the day the cash moved.
+
+### RS-TDS-CHALLANS: section codes and payees
+
+One entry for each `RS-TDS` section from 1 April 2026, under the same `key`. `code` is the section code a challan and the TDS return quote, `name` is the line in words, and `challan.companyPan` is the fourth letter of a company's PAN where company payees need a challan of their own, or null where the line has one challan for everyone. The codes are those of note 15 to [Form 140](https://traces.tdscpc.gov.in/preloginwebserverfiles/files/Traces/Content/English/Forms/Docs/form-no-140.pdf); the sections paid by an individual's PAN carry the line of [Form 141](https://traces.tdscpc.gov.in/preloginwebserverfiles/files/Traces/Content/English/Forms/Docs/form-no-141.pdf) they are declared on. A section with no entry in force on a day has no line. [TDS](./tds.md#a-row-for-each-line-and-class-of-payee) says how the rows are made.
+
 ### RS-TDS-DUE: TDS and TAN due dates
 
-Due-day rules with `due.returnType` of `TDS-PAYMENT` (a month's TDS paid by challan), `TDS-RETURN` (a return period's return; its `months` are the calendar months a period closes on) or `TAN-APPLY` (the last day to apply for a TAN after the first deduction, counted from the month's end with `fromPeriodEnd`). Each rule is entered once per Act, so the keys end in the Act's year.
+Due-day rules with `due.returnType` of `TDS-PAYMENT` (a month's TDS paid by challan), `TDS-RETURN` (a return period's return; its `months` are the calendar months a period closes on) or `TAN-APPLY` (the last day to apply for a TAN after the first deduction). Each rule is entered once per Act, so the keys end in the Act's year.
+
+`dueDayOf` (`due-day.ts`) turns a rule and a period's last month into a day, for these rules, `RS-DUE` and the limits counted from a year's end:
+
+| The rule has    | The day                                                                                    | Example                                                            |
+| --------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| `daysAfter`     | That many days from the period's last day; `day` and `monthsAfter` are not read            | 30 days for a TAN from 1 April 2026: December gives 30 January     |
+| `fromPeriodEnd` | The period's own last day, `monthsAfter` months later                                      | One month for a TAN up to 31 March 2026: December gives 31 January |
+| neither         | `day` of the month `monthsAfter` months later, or that month's last day when it is shorter | The 7th of the next month for a month's TDS                        |
+
+`due.sections` lists the `RS-TDS` keys a day of its own is for. `tds_payment_form_141_2025` names property and the two sections an individual pays under without a TAN, with 30 days for every month; `tds_payment_property_1961`, `tds_payment_rent_by_individual_1961` and `tds_payment_contract_by_individual_1961` say the same for the months before. A rule without `sections` is for every section no rule in force names.
 
 ### RS-DUE: GST return due dates
 
@@ -244,7 +288,7 @@ One rule per return and scheme: `gstr1_monthly`, `gstr1_qrmp`, `gstr3b_monthly`,
 | Keys                                                                                                                         | Hold                                                                |
 | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | `itc_claim_deadline`, `credit_note_deadline`                                                                                 | Time limits counted from the end of the document's GST year (`due`) |
-| `itc_unpaid_days`, `self_invoice_days`, `einvoice_report_days`                                                               | Day counts                                                          |
+| `itc_unpaid_days`, `self_invoice_days`, `einvoice_report_days`, and from version 2 `ewaybill_generate_days`                  | Day counts                                                          |
 | `non_gst_goods`                                                                                                              | The headings outside GST, one entry per heading (`code`)            |
 | `gst_rate`                                                                                                                   | The GST rates a bill may carry, one entry per rate                  |
 | `b2cl_invoice_limit`, `iff_month_limit`, `b2c_buyer_address_limit`, `ewaybill_value_limit`                                   | Value limits                                                        |
@@ -259,20 +303,59 @@ One rule per return and scheme: `gstr1_monthly`, `gstr1_qrmp`, `gstr3b_monthly`,
 
 ### RS-STOCK, RS-CARO, RS-YEARS, RS-LABOUR
 
-| Set         | Keys                                                                                                                                                                                                                     |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `RS-STOCK`  | `count_window` (the year-end count's window), `count_roll_days` (how far a full count may be worked back or forward). A company's own setting overrides both.                                                            |
-| `RS-CARO`   | `caro_not_applicable`, `caro_private_paid_up_reserves`, `caro_private_borrowings`, `caro_private_revenue`, `small_company_paid_up`, `small_company_turnover`, `caro_inventory_discrepancy`, `caro_working_capital_limit` |
-| `RS-YEARS`  | `income_tax_year_start`, `gst_financial_year_start`, `company_books_year_start` (each a `month`), `code_on_wages_in_force`                                                                                               |
-| `RS-LABOUR` | `wage_payment_days`, `leaver_dues_working_days`, `bonus_payment_months`, `youngest_working_age`, `adolescent_age_upto`                                                                                                   |
+| Set         | Keys                                                                                                                                                                                                                                                                               |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RS-STOCK`  | `count_window` (the year-end count's window), `count_roll_days` (how far a full count may be worked back or forward). A company's own setting overrides both.                                                                                                                      |
+| `RS-CARO`   | `caro_not_applicable`, `caro_private_paid_up_reserves`, `caro_private_borrowings`, `caro_private_revenue`, `small_company_paid_up`, `small_company_turnover`, `caro_inventory_discrepancy`, `caro_working_capital_limit`                                                           |
+| `RS-YEARS`  | `income_tax_year_start`, `gst_financial_year_start`, `company_books_year_start` (each a `month`), `code_on_wages_in_force`, and from version 2 `year_reopen_request_days` (the days a request to reopen a closed year waits before it lapses: the company's own rule, not a law's) |
+| `RS-LABOUR` | `wage_payment_days`, `leaver_dues_working_days`, `bonus_payment_months`, `youngest_working_age`, `adolescent_age_upto`                                                                                                                                                             |
 
 Payroll's slabs and rates are not in `RS-LABOUR`. They live in payroll's own dated rule versions ([Payroll rules](./payroll-rules.md)).
+
+### RS-MSME: paying small suppliers
+
+| Keys                                | Hold                                                                                                                                                  |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `small_supplier_days_none_agreed`   | The `days` to pay in when nothing is agreed in writing, counted from the day the goods or service were taken. The last of them is the last day to pay |
+| `small_supplier_days_most`          | The most `days` an agreement in writing can give                                                                                                      |
+| `small_supplier_size`               | A size the time limit covers (`code`), one entry each                                                                                                 |
+| `small_supplier_activity_out`       | An activity it does not cover (`code`), whatever the size                                                                                             |
+| `small_supplier_deducted_when_paid` | The income-tax section (`code`) by which what is unpaid past its last day is deducted only in the year it is paid, read on the books year's last day  |
+
+The first four are looked up by the day the count starts. How the day is counted and where it shows is in [Paying small suppliers in time](../admin/purchases-and-stock.md#paying-small-suppliers-in-time).
+
+### RS-PARTNERS: what a firm may deduct for its partners
+
+| Keys                         | Hold                                                                    |
+| ---------------------------- | ----------------------------------------------------------------------- |
+| `partner_interest_cap`       | The most interest on a partner's capital, % a year simple               |
+| `partner_remuneration_least` | The remuneration allowed at least, in a loss too                        |
+| `partner_remuneration_first` | The share of book profit up to an amount, with that amount as the limit |
+| `partner_remuneration_rest`  | The share of book profit above that amount                              |
+
+The remuneration allowed is the higher of the least amount and the first share, plus the share of the rest. Each scale has its own dates, from the year 2009-10, and each Act its own entries. `partnerPayOn` reads the four on the year's last day and answers nothing when one is missing. The set is for partnerships and LLPs. See [Year close](./year-close.md).
 
 ### RS-DOC-FIELDS and RS-GSTR1-DOCS
 
 `RS-DOC-FIELDS` says which seller lines a GST document prints: `seller_legal_name`, `seller_address`, `seller_state` and `seller_gstin` are `locked` (the format builder cannot untick them) and `seller_pan` is `ticked` (on in the starter format).
 
 `RS-GSTR1-DOCS` has one key, `gstr1_documents_issued`, with an entry per numbered paper: `code` is the paper's document type and `tableRow` the row of GSTR-1's documents-issued table it is listed in. A paper with no entry is not listed.
+
+### RS-GST-RETURNS: GST return rules
+
+What the returns read of the form and of the portal, each entry by the return's own period ([GST returns](./gst-returns.md)):
+
+| Key                   | What it holds                                                                                                     | Read by                    |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `itc_reversal_row`    | One entry per ground credit is taken back on (`code`), with its row of GSTR-3B table 4(B) (`tableRow`)            | the return period          |
+| `ims_give_back`       | From when the portal lets a recipient say how much credit a supplier's note takes back                            | the return period          |
+| `ims_pending_periods` | For how many of the GSTIN's return periods a supplier's credit note may stay pending (`count`, `return_periods`)  | the return period          |
+| `ims_unclaimed_note`  | What a credit note on a bill never claimed starts as (`code`: `reject`, `pending`, or `accept` with nothing back) | the return period          |
+| `rcm_tax_period`      | The day that puts a self-invoice's tax in a return (`code`: `self_invoice` or `earliest`)                         | the self-invoice's own day |
+
+### RS-ITC-BLOCKED: heads whose credit is usually blocked
+
+One key, `itc_usually_blocked`, with an entry per expense head the law usually allows no input tax credit on: `code` is the head (`refreshments`, `customer_hospitality`), `name` what the clause covers, and `source` the clause. An entry is read by the bill's own date. The mark is a starting point, not a refusal: the credit can still be claimed with a reason ([Cash](./cash.md#petty-expenses-and-refills)).
 
 ## Worked example: a rate that changes on a date
 
@@ -296,6 +379,8 @@ Nothing was deployed on the day the rate changed.
 ## Versions, publishing and installing
 
 A rule set is edited on its own page, Settings › Accounts templates › the set's code (`/setting/accounts-templates/rules/:code`): the entries as a table, the selected entry's fields, **Compare with vN**, **Save draft** and **Publish vN**. Publishing needs `accounts_template.edit`.
+
+Each row of the table is one entry. A key with several dates has a row for each, and the fields below the table belong to the row that was pressed: a change stays in that entry, and the others with its key keep theirs. An entry of the newest version keeps its key and cannot be deleted; one added to the draft can.
 
 Publishing runs `ruleSetProblems` and lists every problem:
 
@@ -322,6 +407,12 @@ A published version does nothing until it is installed. A release installs a new
 - the months locked in the books.
 
 An area reports its documents by registering a `RuleUseSource` and keeping a `RuleEntryRef` on each document: the set's code, the version, the entry's position in that version, and its key, code and first day (`ruleRef`).
+
+| Rule set | Reported by                                                                                                                                                 | Documents                                                                                                                                                                                                                                   |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RS-TDS` | `tdsRuleUseSource` (`apps/api/src/ledger/tds-rule-uses.ts`), registered by the TDS service in the API and by `releaseRuleUseSources()` for the release step | Every TDS deduction that stands, with the entry it kept (`rule`). A deduction that kept none is read against the installed version's entry for its key, code and day in the company's deductor class; one a challan has paid counts as kept |
+
+A source names the sets it reports in full (`sets`). A release installs a newer version that changes days already past only for a set a source names, so a set is named only when every area that records a figure from it reports through a source.
 
 ## How a law change becomes a data change
 
@@ -352,12 +443,12 @@ Differences between kinds of business go through `kindEffects` or an entry's `ki
 
 `scripts/check-law-values.mjs` fails `pnpm lint` when shipping source gains a literal that looks like a law value:
 
-| Finding | Flags                                                                                                         |
-| ------- | ------------------------------------------------------------------------------------------------------------- |
-| `state` | A GST State code as a string literal on a line about a State                                                  |
-| `date`  | An ISO date as a string literal                                                                               |
-| `rate`  | A `*_RATE` or `*_RATES` constant, arithmetic with a tax rate on a line about tax or money, or a cap on a rate |
-| `limit` | A constant named like a limit (`*_LIMIT*`, `*_ABOVE*`, `*_FROM_INR`) given a number of four digits or more    |
+| Finding | Flags                                                                                                                                                                                                                                                          |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `state` | A GST State code as a string literal on a line about a State                                                                                                                                                                                                   |
+| `date`  | An ISO date as a string literal                                                                                                                                                                                                                                |
+| `rate`  | A `*_RATE` or `*_RATES` constant, a `*_PERCENT` or `*_PCT` constant given a number, arithmetic with a tax rate on a line about tax or money, a share taken of an amount (`profit * 0.9`), or a cap on a rate                                                   |
+| `limit` | A constant named like a limit (`*_LIMIT*`, `*_ABOVE*`, `*_CAP*`, `*_FROM_INR`) given a number of four digits or more, or an amount written with its digits grouped (`600_000`) that a line about money compares with, takes the higher or lower of, or returns |
 
 It reads git-tracked files under `apps/<app>/src` and `packages/<package>/src` with TypeScript's scanner, so comments and regular expressions are never taken for code. Out of scope: tests, the rule data itself (`RULE_DATA`: `packages/core-domain/src/templates/`, the registration limits, payroll's professional tax starting sets), sample and seed data, and the tools that handle no tax law (`NOT_LAW`).
 
@@ -373,7 +464,8 @@ A line that only looks like a law value (an id, a rule set's entry key, a sample
 
 ## Limitations
 
-- No area registers a `RuleUseSource` (`releaseRuleUseSources()` returns none), and no document keeps a `RuleEntryRef`. An impact therefore lists no documents, and a release leaves a newer law version that changes days already past waiting for a person, with the cause `unlisted`. A self-invoice keeps the rule it was made with as the template's code and version.
+- Only `RS-TDS` has a `RuleUseSource`: TDS deductions keep a `RuleEntryRef` and report it. No other document does. For every other set an impact lists no documents, and a release leaves a newer law version that changes days already past waiting for a person, with the cause `unlisted`. A self-invoice keeps the rule it was made with as the template's code and version.
+- `RS-TDS`'s interest entries are read by no screen or posting: the interest a challan paid is typed from the challan.
 - Every starter entry is `pending` CA review.
 - `RS-LABOUR`'s values, `RS-TDS`'s non-filer and collection entries and `RS-CARO`'s working-capital limit are kept as data; no screen or posting reads them.
 - The allowlist holds values still written in code. Each entry there names why.

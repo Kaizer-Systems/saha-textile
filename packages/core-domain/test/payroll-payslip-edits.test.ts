@@ -106,9 +106,11 @@ describe('a payslip from its lines (PE2)', () => {
 
 describe('the checks before publishing (PE-D2)', () => {
 	const check = (e: PayslipEdits, shortfall = 0) =>
-		payslipChecks({ edited: base(e), byRules: base(), edits: e, ptFor, minimumWageShortfallPaise: shortfall }).map(
-			(c) => [c.code, c.blocking, c.line ?? null],
-		);
+		payslipChecks({ edited: base(e), edits: e, ptFor, minimumWageShortfallPaise: shortfall }).map((c) => [
+			c.code,
+			c.blocking,
+			c.line ?? null,
+		]);
 
 	it('passes the rules’ payslip with nothing to say', () => {
 		expect(check(NO_EDITS)).toEqual([]);
@@ -205,13 +207,22 @@ describe('an edited payslip keeps the lines the run worked out beside the heads 
 			extraDayPaise: r(580),
 			lwfEmployeePaise: r(3),
 		};
-		expect(keptLinesOf(row, r(10_700))).toEqual({ ...kept, pfWagesPaise: r(10_700) });
+		expect(keptLinesOf(row, r(10_700))).toEqual({ ...kept, claimsPaise: 0, pfWagesPaise: r(10_700) });
 		expect(keptLinesOf({}, undefined)).toEqual(NO_KEPT_LINES);
 		expect(base()).toEqual(base(NO_EDITS, { kept: NO_KEPT_LINES }));
 	});
 
-	it('takes a person out of ESI only when the month’s own pay passes the limit', () => {
-		expect(base(edits({ heads: { special: r(9_000) } }), { kept }).esiEmployeePaise).toBe(0);
+	it('keeps a person in or out of ESI as the run judged them, whatever is typed on one payslip', () => {
+		const raised = edits({ heads: { special: r(9_000) } });
+		const lowered = edits({ heads: { special: r(100) } });
+		// A full month's salary of ₹17,400 is covered; one of ₹30,000 is not, however little the month paid.
+		const covered = { ...kept, monthSalaryPaise: r(17_400) };
+		const above = { ...kept, monthSalaryPaise: r(30_000) };
+		expect(base(raised, { kept: covered }).esiEmployeePaise).toBeGreaterThan(0);
+		expect(base(lowered, { kept: above }).esiEmployeePaise).toBe(0);
+		expect(base(NO_EDITS, { kept: above }).esiEmployerPaise).toBe(0);
+		// A payslip kept without that salary is judged on its own pay.
+		expect(base(raised, { kept }).esiEmployeePaise).toBe(0);
 		expect(base(NO_EDITS, { kept, esiOn: false }).esiEmployeePaise).toBe(0);
 	});
 
@@ -223,7 +234,6 @@ describe('an edited payslip keeps the lines the run worked out beside the heads 
 		const checks = (k: typeof kept) =>
 			payslipChecks({
 				edited: base(heavy, { kept: k }),
-				byRules: base(NO_EDITS, { kept: k }),
 				edits: heavy,
 				ptFor,
 				minimumWageShortfallPaise: 0,

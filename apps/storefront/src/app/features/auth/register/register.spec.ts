@@ -1,3 +1,6 @@
+import { locks } from 'node:worker_threads';
+
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
@@ -11,6 +14,11 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { Register } from './register';
+
+import type { CountryListResponse } from '@saha-textile/contracts';
+
+const lists = signal<CountryListResponse>({ version: '', countries: [], notOffered: [] });
+vi.mock('@core/geo/geo.gateway', () => ({ injectCountryList: () => lists }));
 
 /**
  * What the screen does with the record the SERVER is holding.
@@ -319,6 +327,44 @@ describe('leaving abandons the signup; finishing does not', () => {
 	});
 });
 
+describe('a sign-up open in two tabs of one browser', () => {
+	/** The browser's own locks, one manager for both pages: each page counts as a tab. */
+	const twoTabs = async () => {
+		vi.stubGlobal('navigator', { locks });
+		const first = harness(GOOGLE_PENDING);
+		await settle();
+		const second = harness(GOOGLE_PENDING);
+		await settle();
+		vi.unstubAllGlobals();
+		return { first, second };
+	};
+
+	it('goes on in the other tab when one is left, and ends with the last', async () => {
+		const { first, second } = await twoTabs();
+
+		first.component.leaveSignup();
+		await settle();
+		expect([first.discard.mock.calls.length, first.revoked]).toEqual([0, []]);
+
+		second.component.leaveSignup();
+		await vi.waitFor(() => expect(second.discard).toHaveBeenCalledTimes(1));
+		expect(second.revoked).toEqual(['someone@example.com']);
+	});
+
+	it('ends when it is left after the other tab signed in with it', async () => {
+		const { first, second } = await twoTabs();
+		first.component.existingAccountField.set('email');
+		await first.component.signInToExisting();
+		first.component.leaveSignup();
+		await settle();
+
+		second.component.leaveSignup();
+
+		await vi.waitFor(() => expect(second.discard).toHaveBeenCalledTimes(1));
+		expect(first.discard).not.toHaveBeenCalled();
+	});
+});
+
 describe('what the screen says, and when it offers the provider buttons', () => {
 	/**
 	 * Arming a provider button mints a state and initialises Google's SDK. Doing that before the
@@ -408,6 +454,8 @@ describe('a refusal at the last step is explained on the form', () => {
 
 		expect(h.component.refusal()).toBe('signup_expired');
 		expect(h.component.existingAccount()).toBe(false);
+		// Nothing is open any more, so the next Verify begins a new sign-up.
+		expect(h.component.signup()).toBeNull();
 	});
 });
 

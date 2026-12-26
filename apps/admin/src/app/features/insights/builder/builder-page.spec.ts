@@ -8,6 +8,7 @@ import { BehaviorSubject, type Observable, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { REPORT_KEYS, ReportsGateway } from '@core/accounts/reports.gateway';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
 import { BUILDER_SOURCES, SOURCE_MEASURES } from '@core/insights/insights-constants';
 import { DEFAULT_DATES_KEY } from '@core/insights/insights-state';
@@ -618,14 +619,16 @@ describe('chart builder', () => {
 	});
 
 	it('B3: says why a report was not saved', async () => {
-		const { page, notifier, navigate } = setup({
+		const { page, notifier, navigate, transloco } = setup({
 			preview: true,
 			accounts: true,
 			createReport: () => throwError(() => ({ error: { issues: [{ message: 'report_source_not_allowed' }] } })),
 		});
 		await vi.waitFor(() => expect(page.report()).not.toBeNull());
+		const said = shippedWords('en', /^report_problem_/);
+		transloco.translate.mockImplementation((key: string) => said[key] ?? key);
 		await page.saveAsReport();
-		expect(notifier.showError).toHaveBeenCalledWith('report_problem_report_source_not_allowed');
+		expect(notifier.showError).toHaveBeenCalledWith(said['report_problem_report_source_not_allowed']);
 		expect(navigate).not.toHaveBeenCalled();
 		expect(page.saving()).toBe(false);
 	});

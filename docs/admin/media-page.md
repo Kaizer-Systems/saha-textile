@@ -4,7 +4,7 @@ wide: true
 description: The admin Media page as a file manager — views kept in the address, picking items, the right-click and ⋮ menus, Move to, Rename, Trash with the in-use block, Undo, dragging onto folders, keyboard keys, uploading with the duplicate and storage checks, the upload tray, sharing, storage details, Preview and Download.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - packages/contracts/src/media-library.ts
     - packages/core-domain/src/media/library.ts
@@ -19,6 +19,7 @@ source_of_truth:
     - apps/api/src/media/admin-media-sharing.controller.ts
     - apps/admin/src/app/core/media-library
     - apps/admin/src/app/data-access/queries/media-library.queries.ts
+    - apps/admin/src/app/shared/directives/near-end.directive.ts
     - apps/admin/src/app/features/media/file-manager
     - apps/admin/public/assets/scss/pages/_file-manager.scss
     - apps/admin/src/app/features/media/file-manager/fm-details.ts
@@ -48,9 +49,11 @@ Settings › Languages opens the Photos line of a language's to-dos here as `?mi
 
 Search finds a file when every word is in its name, its web file name, its alt text or caption in any added language, or the name of the folder it sits in or any folder above it, so `banarasi` lists the files in Product photos › Banarasi and its sub-folders. Up to eight words are read. The picker searches the same way.
 
+A view shows its first 200 files and loads the next 200 as its end comes within a screen of what is seen, in the list, in thumbnails, on a phone and in the picker (`NearEndDirective`). The number in the heading over the files is always the number the whole view holds, loaded or not. After each part the page asks for the last file before it once more: when somebody added, removed or renamed a file meanwhile and another one stands in that place, the view is read again from its start, so no file is left out and none appears twice (`browseParts`). A change made on the page itself reads every loaded part again and keeps the place in the list.
+
 ## Picking items
 
-A click on a folder card, a row or a thumbnail picks it. ⌘/Ctrl+click adds or removes one; Shift+click picks everything between the last click and this one, folders included. The row checkboxes and the thumbnail tick add or remove one; the table head's box picks every file shown.
+A click on a folder card, a row or a thumbnail picks it. ⌘/Ctrl+click adds or removes one; Shift+click picks everything between the last click and this one, folders included. The row checkboxes and the thumbnail tick add or remove one; the table head's box picks every file loaded so far, and the bulk bar says how many that is.
 
 While anything is picked, the bulk bar above the folders says what ("2 folders and 3 files selected") and offers Download .zip, Move to, Add a version (when photos are among the picks), Move to Trash and Clear. Picks stay through other folders, categories and Recent, and through a search, a sort or a switch between grid and list, so files from several places can be moved or trashed together. Switching to or from Trash, Esc and Clear empty them. Clean up keeps its ticks across its tabs and the Email pictures filter in the same way.
 
@@ -83,6 +86,7 @@ Move to Trash comes from the menu, the bulk bar or the Delete key.
 - An image the website uses cannot go to Trash (a product draft's photos count as used). Whenever a folder or a used image is picked, the page asks `POST /trash/check` first. If anything is used, a popup lists each image with where it is used and offers to move the others; a folder holding a used image stays with everything in it. When nothing else could go, the popup only closes.
 - Otherwise a folder, or the Delete key, asks first ("Move this folder to Trash?", with its files and size). Files picked from a menu or the bulk bar go at once, and Undo brings them back.
 - Items stay in Trash for 30 days. Trash lists folders and files with where they were and the days left, and each row restores or deletes for good. Restoring a file whose folder is also in Trash asks whether to restore the folder too or use My files.
+- **Empty Trash** counts and deletes everything the view holds, also what isn't loaded yet; with a search in Trash, everything the search finds. When the list can't be read to its end, nothing is deleted.
 
 ## Bulk changes
 
@@ -119,7 +123,7 @@ The Upload button at the top left offers Upload files, Upload a folder and New f
     - **Notes and refusals.** Notes in yellow (a different shape, smaller than the profile asks) need a confirmation before upload; refusals in red (too small for a refusing profile, over a profile's limit, a photo the browser cannot read, over 100 MB) keep that photo out. Photos over 100 MB are also listed in a popup before anything uploads.
     - **HEIC and HEIF** photos (iPhone, many Android phones) are turned into full-size JPEGs in the browser first, one at a time, at quality 100, which is never lowered, with the photo's own colour profile put back, so wide-colour reds and pinks keep their colour (`heicToJpeg`, shared rules in `core-domain/media-files`). The row says so, and the duplicate check uses the file as picked. The shop's review photos use the same conversion, stepping the quality down to 95 and 90 only when needed to fit their 25 MB.
     - **Other pictures.** A picture of any other type (an `image/…` file the worker does not read, such as a GIMP `.xcf`) is listed with its tick box off and a note that its type is not handled; the API refuses such an upload with `photo_type_waits`. Camera RAW files are not photos here; they upload as files.
-    - **Pasting.** A picture pasted with ⌘/Ctrl+V anywhere on the page except a text box opens the same popup, with the picture named `pasted-image-<day>-<month>-<year>-<hh>-<mm>`.
+    - **Pasting.** A picture pasted with ⌘/Ctrl+V anywhere on the page except a text box opens the same popup, with the picture named `pasted-image-<day>-<month>-<year>-<hh>-<mm>`, by the time in India.
     - **Tray stages.** A photo shows two stages in the tray: **Uploading**, then **Making versions** (a striped bar) until the image worker answers.
 2. **The duplicate check.** The browser counts each file's SHA-256 (files up to 256 MB, on HTTPS), and `POST /duplicates` answers, per file, a file with exactly the same bytes anywhere in Media and a different file with the same name in the target folder. Each match asks once: **Upload anyway** keeps both, the new one named “(1)”, and **Use the existing one** leaves the file out. “Same answer for the other N” answers the rest of that kind. Closing the question stops the whole upload. Files going into folders the upload makes have no neighbours, so only the same-bytes question applies to them.
 3. **The storage check.** One `POST /storage/check` covers the batch. Within the plan the upload goes and holds its bytes; past the plan a super admin is asked, with a box to also let other admins use on-demand storage; another admin is refused unless allowed, and is asked when allowed. The approval is given back when the batch's last file settles.
@@ -159,7 +163,7 @@ Built-in image profiles accept every type. Release step `0004-media-photo-types`
 
 - A plain file is **Private** (admins see it in Media; anyone else needs a link) or **Public** (a permanent CDN address with Copy, for linking from the website). Making it private again stops the address within a minute; copies people already downloaded stay with them.
 - A photo shows the address the website already uses, with its width, and shares its full-size original by link.
-- A link opens for anyone with it or for signed-in admins only, stops in 1 hour, 1 day, 7 days or 30 days, at the end of a chosen day, or never, and may ask for a password (anyone links only). Its full address, `<shop>/s/<code>`, is shown once with Copy: only the code's hash is stored, so the list names links by their last characters. Live links can get a new end or be stopped for good; links stop when their file goes to Trash. Making a link, changing its end and stopping it need `attachment.share` (Make share links); someone without it still sees the file's links, with a line saying what is needed.
+- A link opens for anyone with it or for signed-in admins only (behind the lock screen nobody is signed in, so it opens after the unlock), stops in 1 hour, 1 day, 7 days or 30 days, at the end of a picked day (from today up to the planning horizon), or never, and may ask for a password (anyone links only). Its full address, `<shop>/s/<code>`, is shown once with Copy: only the code's hash is stored, so the list names links by their last characters. Live links can get a new end or be stopped for good; a stop holds even when a colleague changes the link's date at the same moment. Links stop when their file goes to Trash. Making a link, changing its end and stopping it need `attachment.share` (Make share links); someone without it still sees the file's links, with a line saying what is needed.
 
 ## Storage details
 
@@ -255,9 +259,9 @@ The API takes a picture for a place when it holds a ready version of that place'
 
 ## Email pictures
 
-Order emails do not carry their pictures: they carry addresses, and the mail app fetches each picture when the email is opened, often again on every opening. So the picture an order email shows is kept for good. It is written under its own prefix (`email/…`, a 150 and 300 px JPEG made while the photo is a product's main photo), and nothing removes it: not Replace, a focal point, a change of web file name, bringing versions up to date, nor deleting the photo for good. When a photo is deleted for good, or replaced or renamed so that its email picture is made again, the email picture it had is recorded (`emailPictures`, with the photo's name, when, who, and the order emails that showed it once those are sent).
+Order emails do not carry their pictures: they carry addresses, and the mail app fetches each picture when the email is opened, often again on every opening. So the picture an order email shows is kept for good. It is written in the email pictures' own folder (`media/email/…`, a 150 and 300 px JPEG made while the photo is a product's main photo), and nothing removes it: not Replace, a focal point, a change of web file name, bringing versions up to date, nor deleting the photo for good. When a photo is deleted for good, or replaced or renamed so that its email picture is made again, the email picture it had is recorded (`emailPictures`, with the photo's name, when, who, and the order emails that showed it once those are sent).
 
-**Clean up › Email pictures** (`FmCleanUp`), in the Media sidebar, lists those records: a note that they are kept for good and that nothing here is deleted automatically, a filter by when a picture was last sent in an email (any time, never, more than a year, more than 2 years), and a table with the photo's name, when and by whom it was deleted or replaced, and the order emails that show it ("Not sent yet" until an order email shows it). Rows can be chosen one by one or all at once; **Delete email pictures** opens the warning that order emails already sent will lose these pictures, with the emails that show them, when they were sent and what it frees, and the red button stays off until the box is ticked. Only recorded pictures can be deleted, never one a photo still has; the deletion goes into Activity. Routes: `GET /email-pictures`, `POST /email-pictures/delete`.
+**Clean up › Email pictures** (`FmCleanUp`), in the Media sidebar, lists those records: a note that they are kept for good and that nothing here is deleted automatically, a filter by when a picture was last sent in an email (any time, never, more than a year, more than 2 years), and a table with the photo's name, when and by whom it was deleted or replaced, and the order emails that show it ("Not sent yet" until an order email shows it). Rows can be chosen one by one or all at once; **Delete email pictures** opens the warning that order emails already sent will lose these pictures, with the emails that show them, when they were sent and what it frees, and the red button stays off until the box is ticked. Only recorded pictures can be deleted, never one a photo still has; the deletion goes into Activity. A recorded picture whose address begins `email/` lies in the bucket folder that holds the email logos, where the app never deletes: it stays listed, and choosing it for deletion leaves it and its file as they are. Routes: `GET /email-pictures`, `POST /email-pictures/delete`.
 
 ## Clean up
 
@@ -295,6 +299,7 @@ Below 576 px wide (the same width the Media styles switch at) the screens change
 | Menu and the Move to cascade                                | `features/media/file-manager/fm-menu.ts`                                                     |
 | List and thumbnails                                         | `features/media/file-manager/fm-file-list.ts`                                                |
 | Left side, folder tree, storage box                         | `features/media/file-manager/fm-sidebar.ts`                                                  |
+| Loading a long view part by part                            | `core/media-library/browse-parts.ts`, `shared/directives/near-end.directive.ts`              |
 | Undo toast                                                  | `features/media/file-manager/fm-undo-toast.ts`                                               |
 | Share popup                                                 | `features/media/file-manager/fm-share.ts`                                                    |
 | Storage details                                             | `features/media/file-manager/fm-storage-details.ts`                                          |
@@ -310,6 +315,5 @@ A second Media screen (the `Media` component, which uses the Add Media popup) is
 
 ## Limitations
 
-- At 1440 px wide the list is slightly wider than its box, so the last column scrolls into view.
 - A page that stores no version for a photo draws the first ready version for each kind of size, and that version counts as in use (see [Reprocess](#reprocess-adding-versions)). A version that is the only source of a kind of size therefore can't be removed while the photo is used anywhere.
 - Replace works for photos only (from the menu, or through the duplicate check); it is not offered for other files.

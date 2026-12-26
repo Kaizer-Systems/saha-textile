@@ -1,18 +1,13 @@
-import type { TaxRuleEntry } from '@saha-textile/contracts';
+import type { GstLapsedBillKind, TaxRuleEntry } from '@saha-textile/contracts';
 
 import { firstOpenGstMonth } from '../ledger/year-end-stock';
 
 import { financialYear } from './gst-calendar';
 import { billClaimEndsOn, claimPeriodOf, type ReturnScheme } from './gst-law';
-import {
-	billMatchKey,
-	claimedBillKeys,
-	type BooksBill,
-	type Gstr2bLine,
-	type ImsAction,
-	type TaxHeads,
-} from './gstr2b-rules';
+import { anyHead, eachHead } from './credit-moves';
+import { billMatchKey, type BooksBill, type CreditByReturn, type TaxHeads } from './gstr2b-rules';
 import type { GstPostingRow } from './gstr3b-rules';
+import { dayAfter } from '../days/days';
 
 /**
  * Audit 2 C-07 (s.16(4)): credit on a bill can be claimed only in a GSTR-3B filed by the day its claim ends (RS-GST's
@@ -24,7 +19,7 @@ import type { GstPostingRow } from './gstr3b-rules';
 
 /** A posted bill with credit in the books, as the lapse check reads it (paise). */
 export interface LapseBill extends BooksBill {
-	kind: 'purchase' | 'expense';
+	kind: GstLapsedBillKind;
 	/** Where its input tax was booked: the location it was received at or billed to. */
 	locationId: string;
 }
@@ -37,13 +32,19 @@ export interface LapsedBill {
 	gstYear: string;
 	/** The last day its credit could be claimed. */
 	endsOn: string;
-	/** The day after: when the credit was lost. */
+	/**
+	 * When the credit was lost: the day after, or for goods that came later still, the day they came, since the books hold
+	 * no credit on them before.
+	 */
 	lapsedOn: string;
 	reason: LapseReason;
 	/** The return period whose GSTR-3B claimed it, and the day that return was filed; null when never claimed. */
 	claimedIn: string | null;
 	claimFiledOn: string | null;
 }
+
+/** The key a bill's write-off is posted under: one journal per bill, turned round with the bill when it is cancelled. */
+export const lapsedCreditKey = (kind: LapseBill['kind'], billId: string): string => `gstLapsedCredit:${kind}:${billId}`;
 
 /** The role and the ledger lost credit is written off to, made in the books the first time it is needed. */
 export const LAPSED_CREDIT_LEDGER = {
@@ -52,29 +53,27 @@ export const LAPSED_CREDIT_LEDGER = {
 	groupKey: 'indirect_expenses',
 } as const;
 
-const dayAfter = (day: string): string => {
-	const at = new Date(`${day}T00:00:00Z`);
-	at.setUTCDate(at.getUTCDate() + 1);
-	return at.toISOString().slice(0, 10);
-};
+const later = (a: string, b: string): string => (a > b ? a : b);
 
 /**
- * The first 2B month whose accepted line claimed each bill (keys as bills are matched: supplier, number and GST year),
- * from a GSTIN's imported 2Bs (core `claimedBillKeys`, one month at a time, earliest first).
+ * The return each bill's credit was claimed in (keys as bills are matched: supplier, number and GST year), from what the
+ * GSTIN's approved GSTR-3Bs say they claimed: the first one of each document whose credit still stands. A claim given
+ * back since (its bill was cancelled) is no claim, so a bill entered in its place is looked at by itself.
  */
-export function claimMonths(
-	imports: readonly {
-		month: string;
-		lines: readonly Gstr2bLine[];
-		decisions: Readonly<Record<string, ImsAction>>;
-	}[],
-	bills: readonly BooksBill[],
-	law: readonly TaxRuleEntry[],
-): Map<string, string> {
-	const out = new Map<string, string>();
-	for (const doc of [...imports].sort((a, b) => a.month.localeCompare(b.month)))
-		for (const key of claimedBillKeys([doc], bills, law)) if (!out.has(key)) out.set(key, doc.month);
-	return out;
+export function claimMonths(returns: readonly CreditByReturn[], law: readonly TaxRuleEntry[]): Map<string, string> {
+	const standing = new Map<string, { month: string; tax: TaxHeads }>();
+	const inOrder = returns
+		.map((one) => ({ credit: one.credit, month: [...one.months].sort().at(-1) as string }))
+		.sort((a, b) => a.month.localeCompare(b.month));
+	for (const { credit, month } of inOrder)
+		for (const row of credit.filter(({ why }) => why === 'claimed' || why === 'changed')) {
+			const key = billMatchKey(row.supplierGstin, row.number, row.date, law);
+			const before = standing.get(key);
+			const tax = eachHead((head) => (before?.tax[head] ?? 0) + row.tax[head]);
+			if (anyHead(tax)) standing.set(key, { month: before?.month ?? month, tax });
+			else standing.delete(key);
+		}
+	return new Map([...standing].map(([key, { month }]) => [key, month]));
 }
 
 /**
@@ -84,7 +83,7 @@ export function claimMonths(
  */
 export function lapsedCredit(input: {
 	bills: readonly LapseBill[];
-	/** Bill key → the 2B month its credit was accepted in (`claimMonths`). */
+	/** Bill key → the return its credit was claimed in (`claimMonths`). */
 	claims: ReadonlyMap<string, string>;
 	/** A GSTIN's filed GSTR-3Bs: return period → the day filed. */
 	filed3b: ReadonlyMap<string, string>;
@@ -108,7 +107,7 @@ export function lapsedCredit(input: {
 			// A limit is only known with the GST year's start (RS-YEARS), so the bill's year is there too.
 			gstYear: (financialYear(bill.billDate.slice(0, 7), input.law) as { label: string }).label,
 			endsOn,
-			lapsedOn: dayAfter(endsOn),
+			lapsedOn: later(dayAfter(endsOn), bill.creditFrom),
 			reason: claimFiledOn ? 'claimed_late' : 'not_claimed',
 			claimedIn: claimFiledOn ? claimedIn : null,
 			claimFiledOn,

@@ -2,7 +2,9 @@ import { BadRequestException } from '@nestjs/common';
 import { IncrementPlanWrite, IncrementRowsInput } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
+import { accountsRefusal } from '../src/ledger/accounts-refusal';
 import { IncrementsController, IncrementsService } from '../src/payroll/increments';
+import { dateRulesOver, refusedDay } from './date-rules-memory';
 
 /** Brief 26 SR3: plans saved by name, a cycle's rows worked out, and Accept keeping each row's refusal on it. */
 const at = '2026-11-26T06:00:00.000Z';
@@ -27,12 +29,13 @@ function build() {
 			checks: id === 'emp_amit' ? checks : [],
 		})),
 		accept: vi.fn(async (id: string) => {
-			if (id === 'emp_rina') throw new BadRequestException({ message: 'revision_decrease_needs_agreement' });
+			if (id === 'emp_rina') throw new BadRequestException(accountsRefusal('revision_decrease_needs_agreement'));
 			if (id === 'emp_down') throw new Error('disk full');
 			return {};
 		}),
 	};
-	return { service: new IncrementsService(plans as never, revisions as never), plans, revisions };
+	const service = new IncrementsService(plans as never, revisions as never, dateRulesOver());
+	return { service, plans, revisions };
 }
 const rows = (ids: string[]) =>
 	IncrementRowsInput.parse({
@@ -105,11 +108,27 @@ describe('a cycle (SR3)', () => {
 
 	it('accepts each row, keeping a refusal or a failure on its row and going on', async () => {
 		const { service } = build();
-		expect(await service.accept(rows(['emp_priya', 'emp_rina', 'emp_down']), undefined)).toEqual([
+		expect(await service.accept(rows(['emp_priya', 'emp_rina', 'emp_down']), undefined, new Date(at))).toEqual([
 			{ employeeId: 'emp_priya', ok: true, problem: null },
 			{ employeeId: 'emp_rina', ok: false, problem: 'revision_decrease_needs_agreement' },
 			{ employeeId: 'emp_down', ok: false, problem: 'failed' },
 		]);
+	});
+
+	it('refuses a day no cycle can start on before any row is saved, whoever sends it', async () => {
+		const { service, revisions } = build();
+		const from = (day: string) =>
+			refusedDay(service.accept({ ...rows(['emp_priya']), from: day }, undefined, new Date(at)));
+		// 26 November 2026: plans go a year ahead.
+		expect(await from('2027-11-26')).toBe('taken');
+		expect(revisions.accept).toHaveBeenCalledTimes(1);
+		expect(await from('2027-11-27')).toMatchObject({
+			code: 'date_beyond_horizon',
+			path: 'from',
+			field: 'payChange.from',
+			last: '2027-11-26',
+		});
+		expect(revisions.accept).toHaveBeenCalledTimes(1);
 	});
 
 	it('hands each route to the service', () => {

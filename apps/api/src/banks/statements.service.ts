@@ -21,6 +21,8 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import { BANK_REPOSITORY, BANK_STATEMENT_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 
@@ -37,6 +39,8 @@ export class StatementsService {
 		@Inject(BANK_STATEMENT_REPOSITORY) private readonly repo: BankStatementRepository,
 		@Inject(BANK_REPOSITORY) private readonly banks: Pick<BankRepository, 'get'>,
 		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
+		/** The date rules: a bank lists nothing dated after today. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	layouts(): Promise<BankLayout[]> {
@@ -80,6 +84,8 @@ export class StatementsService {
 		await this.account(id);
 		const totals = statementTotals(write.openingPaise, write.lines, write.closingPaise);
 		if (!totals.matches) throw refuse(`statement_totals_differ:${totals.computedPaise}`);
+		const lastDate = write.lines.reduce((last, l) => (l.date > last ? l.date : last), '');
+		await checkDay(this.dates, 'bankStatement.lineDate', lastDate, principal, { now, path: 'lines' });
 		// B-08: a repeat within the file is its own line (numbered key); only lines held from an earlier import are skipped.
 		const keys = lineKeys(write.lines);
 		const held = await this.repo.keysIn(id, keys);
@@ -101,7 +107,6 @@ export class StatementsService {
 				createdAt: at,
 			});
 		}
-		const lastDate = write.lines.reduce((last, l) => (l.date > last ? l.date : last), '');
 		return this.tx.withTransaction(async (context) => {
 			if (fresh.length) await this.repo.insertLines(fresh, context);
 			const entry = {

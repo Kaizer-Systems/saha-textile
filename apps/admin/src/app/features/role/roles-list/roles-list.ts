@@ -3,9 +3,9 @@ import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { PERMISSION_CODES } from '@saha-textile/contracts';
+import { PERMISSION_CODES } from '@saha-textile/contracts/values';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
-import { firstValueFrom, forkJoin, map, of } from 'rxjs';
+import { firstValueFrom, forkJoin, map } from 'rxjs';
 
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
 import { AdminUsersGateway, type RoleWithPermissions } from '@core/admin-users/admin-users.gateway';
@@ -66,15 +66,13 @@ export class RolesList {
 			queryKey: ['admin-users', 'per-role', ids],
 			queryFn: () =>
 				firstValueFrom(
-					ids.length
-						? forkJoin(
-								ids.map((roleId) =>
-									this.users
-										.people({ roleId, page: 1, pageSize: 1 })
-										.pipe(map((page) => [roleId, page.meta.total] as const)),
-								),
-							).pipe(map((pairs) => Object.fromEntries(pairs) as Record<string, number>))
-						: of({} as Record<string, number>),
+					forkJoin(
+						ids.map((roleId) =>
+							this.users
+								.people({ roleId, page: 1, pageSize: 1 })
+								.pipe(map((page) => [roleId, page.meta.total] as const)),
+						),
+					).pipe(map((pairs) => Object.fromEntries(pairs) as Record<string, number>)),
 				),
 			enabled: this.canSeePeople() && ids.length > 0,
 		};
@@ -90,7 +88,7 @@ export class RolesList {
 					role.label.toLowerCase().includes(words) ||
 					(role.description ?? '').toLowerCase().includes(words),
 			)
-			.map((role) => ({ role, people: counts ? (counts[role.id] ?? 0) : null }));
+			.map((role) => ({ role, people: counts?.[role.id] ?? null }));
 	});
 
 	/** Why a role cannot be deleted from here, as the hover says; null when it can. */

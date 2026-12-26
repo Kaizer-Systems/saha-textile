@@ -1,9 +1,14 @@
-import { NotFoundException } from '@nestjs/common';
 import { PageSection, type SavedBlock } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PageBlocksService } from '../src/page-builder/page-blocks.service';
 import { memoryLayouts } from './page-builder-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+/** The refusal the admin words by its code. */
+const refused = (code: string, status = 404) => ({ status, response: { issues: [{ code }] } });
+
+refusalsInWords('pb_refused_', 'pb_go_live_');
 
 const T0 = '2026-11-24T10:00:00.000Z';
 const letter = PageSection.parse({ id: 'news', type: 'newsletter', title: { en: 'Join', bn: 'যোগ দিন' } });
@@ -87,13 +92,17 @@ describe('saved page blocks: the remaining cases', () => {
 		const { service } = await setup();
 		expect((await service.update('adm_1', 'blk_used', request, new Date(T0))).linkedUses).toBe(1);
 		expect((await service.update('adm_1', 'blk_free', request, new Date(T0))).linkedUses).toBe(0);
-		await expect(service.update('adm_1', 'blk_none', request)).rejects.toBeInstanceOf(NotFoundException);
+		await expect(service.update('adm_1', 'blk_none', request)).rejects.toMatchObject(
+			refused('saved_block_not_found'),
+		);
 	});
 
 	it('deletes a block nobody links, and refuses one that does not exist or is linked', async () => {
 		const { service, blocks } = await setup();
-		await expect(service.remove('adm_1', 'blk_none')).rejects.toBeInstanceOf(NotFoundException);
-		await expect(service.remove('adm_1', 'blk_used')).rejects.toMatchObject({ response: { code: 'block_in_use' } });
+		await expect(service.remove('adm_1', 'blk_none')).rejects.toMatchObject(refused('saved_block_not_found'));
+		await expect(service.remove('adm_1', 'blk_used')).rejects.toMatchObject({
+			response: { issues: [{ code: 'block_in_use', params: { linkedUses: 1 } }] },
+		});
 		await service.remove('adm_1', 'blk_free');
 		expect(blocks.has('blk_free')).toBe(false);
 	});

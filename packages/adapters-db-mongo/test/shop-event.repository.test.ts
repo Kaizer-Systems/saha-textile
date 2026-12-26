@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectMongo, disconnectMongo } from '../src/connection';
 import { ShopEventModel } from '../src/models/index';
 import { MongoShopEventRepository } from '../src/repositories/index';
+import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { hasMongoEnv, insertRaw, runPrefix } from './mongo-test-env';
 
 const P = runPrefix('evt');
@@ -32,7 +33,7 @@ describe.skipIf(!hasMongoEnv())('shop event repository (integration, rs0)', () =
 	});
 
 	it('saves and reads an event with its pictures and side', async () => {
-		const saved = await repo.save(
+		const saved = await repo.create(
 			event('a', {
 				popupAssetIds: ['m1', 'm2'],
 				imageVersions: { m1: 'phone_banner_4x5.as_is' },
@@ -59,7 +60,9 @@ describe.skipIf(!hasMongoEnv())('shop event repository (integration, rs0)', () =
 		});
 		const old = await repo.findById(`${P}old`);
 		expect(old).toMatchObject({ popupAssetIds: ['m_old'], popupImageSide: 'right', title: {}, launch: {} });
-		await repo.save(old as ShopEvent);
+		expect(await repo.transition(`${P}old`, 'draft', { popupAssetIds: old?.popupAssetIds }, 0)).toMatchObject({
+			revision: 1,
+		});
 		const raw = await ShopEventModel.findById(`${P}old`).lean().exec();
 		expect(raw?.popupAssetIds).toEqual(['m_old']);
 		expect(raw && 'popupAssetId' in raw).toBe(false);
@@ -68,8 +71,8 @@ describe.skipIf(!hasMongoEnv())('shop event repository (integration, rs0)', () =
 	});
 
 	it('lists by type, state and words, sorted as asked', async () => {
-		await repo.save(event('b', { name: `${P} Beta`, startsAt: '2027-10-01T00:00:00.000Z', status: 'scheduled' }));
-		await repo.save(event('c', { name: `${P} Gamma`, type: 'launch', endsAt: null, status: 'live' }));
+		await repo.create(event('b', { name: `${P} Beta`, startsAt: '2027-10-01T00:00:00.000Z', status: 'scheduled' }));
+		await repo.create(event('c', { name: `${P} Gamma`, type: 'launch', endsAt: null, status: 'live' }));
 		const mine = { search: P, page: 1, pageSize: 50 };
 		expect((await repo.list({ ...mine, type: 'launch' })).items.map((row) => row.id)).toContain(`${P}c`);
 		expect((await repo.list({ ...mine, status: 'scheduled' })).items.map((row) => row.id)).toEqual([`${P}b`]);
@@ -92,12 +95,40 @@ describe.skipIf(!hasMongoEnv())('shop event repository (integration, rs0)', () =
 			publishedAt: '2027-09-01T00:00:00.000Z',
 		});
 		expect(moved).toMatchObject({ status: 'scheduled', publishedAt: '2027-09-01T00:00:00.000Z' });
-		await repo.remove(`${P}a`);
+		// Published since the form was opened: no longer a draft to delete.
+		expect(await repo.remove(`${P}a`)).toBe(false);
+		await repo.transition(`${P}a`, 'scheduled', { status: 'draft' });
+		expect(await repo.remove(`${P}a`)).toBe(true);
 		expect(await repo.findById(`${P}a`)).toBeNull();
 	});
 
+	it('takes one of two changes made from the same copy, and counts every change (R1-09)', async () => {
+		await repo.create(event('r'));
+		const saves = await raceAtOnce(4, (index) => repo.transition(`${P}r`, 'draft', { name: `${P} ${index}` }, 0));
+		expect(saves.filter((one) => one.ok && one.value).length).toBe(1);
+		expect((await repo.findById(`${P}r`))?.revision).toBe(1);
+		expect(await repo.transition(`${P}r`, ['draft', 'live'], { status: 'live' }, 0)).toBeNull();
+		expect(await repo.transition(`${P}r`, ['draft', 'live'], { status: 'live' }, 1)).toMatchObject({ revision: 2 });
+	});
+
+	it('notes the message and the launch report alone and once, on an event cancelled meanwhile (R1-09)', async () => {
+		await repo.create(event('n', { type: 'launch', endsAt: null, status: 'live' }));
+		await repo.transition(`${P}n`, 'live', { status: 'cancelled', cancelledAt: '2027-09-21T00:00:00.000Z' });
+		const report = { liveProductIds: ['p1'], liveCategoryIds: [], skippedProductIds: [], failed: [] };
+		await repo.markMessageSent(`${P}n`, '2027-09-21T01:00:00.000Z');
+		await repo.markMessageSent(`${P}n`, '2027-09-22T01:00:00.000Z');
+		await repo.noteLaunch(`${P}n`, report);
+		await repo.noteLaunch(`${P}n`, { ...report, liveProductIds: [] });
+		expect(await repo.findById(`${P}n`)).toMatchObject({
+			status: 'cancelled',
+			messageSentAt: '2027-09-21T01:00:00.000Z',
+			launchReport: { liveProductIds: ['p1'] },
+			revision: 1,
+		});
+	});
+
 	it('finds an event by its preview link until the link expires', async () => {
-		await repo.save(event('p'));
+		await repo.create(event('p'));
 		await repo.setPreview(`${P}p`, `${P}hash`, '2027-01-01T00:30:00.000Z');
 		expect((await repo.findByPreview(`${P}hash`, '2027-01-01T00:00:00.000Z'))?.id).toBe(`${P}p`);
 		expect(await repo.findByPreview(`${P}hash`, '2027-01-01T01:00:00.000Z')).toBeNull();

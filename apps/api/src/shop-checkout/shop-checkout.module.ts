@@ -2,8 +2,10 @@ import { Module } from '@nestjs/common';
 
 import { AddressesModule } from '../addresses/addresses.module';
 import { LedgerModule } from '../ledger/ledger.module';
+import { RefundVouchersService } from '../returns/refund-vouchers.service';
 import { ReturnsModule } from '../returns/returns.module';
 import { AdminOrdersModule } from '../admin-orders/admin-orders.module';
+import { LATE_REFUNDS } from '../admin-orders/payment-requests.service';
 import { AuthModule } from '../auth/auth.module';
 import { CartLinesModule } from '../cart/cart-lines.module';
 import { CurrencyModule } from '../currency/currency.module';
@@ -40,6 +42,13 @@ import { ShopPaymentsService } from './shop-payments.service';
 		GiftCardsModule,
 	],
 	controllers: [ShopCheckoutController, PaymentCallbacksController, PayPageWalletController],
-	providers: [ShopCheckoutService, ShopPaymentsService, ShopPaymentSweep, PayPageWalletService],
+	providers: [
+		ShopCheckoutService,
+		ShopPaymentsService,
+		ShopPaymentSweep,
+		PayPageWalletService,
+		// A payment link's late money goes back through the same refund vouchers as the checkout's.
+		{ provide: LATE_REFUNDS, useExisting: RefundVouchersService },
+	],
 })
 export class ShopCheckoutModule {}

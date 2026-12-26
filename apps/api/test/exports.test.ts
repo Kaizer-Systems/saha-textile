@@ -3,6 +3,7 @@ import ExcelJS from 'exceljs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ExportsService, exportCsv, exportHtml, exportXlsx, shownCell } from '../src/exports/exports.service';
+import { exportPages } from './export-pages';
 
 /** Export any list or report as CSV, Excel or PDF (brief 25 EX1, EX2). */
 
@@ -74,8 +75,7 @@ describe('exports', () => {
 		const renderer = { renderPdf: vi.fn(async () => new Uint8Array([1])) };
 		const audit = { append: vi.fn(async () => undefined) };
 		const service = new ExportsService(
-			{ seller: async () => ({ name: 'K.R. Marketing', lines: [] }) } as never,
-			renderer as never,
+			exportPages(renderer) as never,
 			audit as never,
 			{ findById: async () => ({ displayName: 'Mou Ghosh' }) } as never,
 		);

@@ -587,7 +587,7 @@ describe('Run › Live deploy (this computer)', () => {
 		expect(read(c, 'titleTone')).toBe('c');
 		expect(read(c, 'releaseLines')).toEqual(['0%', 'Local pipeline (only checks)', 'RUNNING']);
 		const log = cards(c, 'systemsBlocks')[0]?.items?.[1] as { text: string };
-		expect(log.text.split('\n')).toEqual(['10:00:01 checks started', '10:00:02 Lint', 'halfway']);
+		expect(log.text.split('\n')).toEqual(['15:30:01 checks started', '15:30:02 Lint', 'halfway']);
 		expect(read<JobLine[]>(c, 'output').map((l) => l.seq)).toEqual([1, 2]);
 		(c['raw'] as WritableSignal<boolean>).set(true);
 		expect(read<JobLine[]>(c, 'output')).toHaveLength(3);
@@ -612,7 +612,8 @@ describe('Run › Live deploy (this computer)', () => {
 			expect.objectContaining({ text: 'passed in 61s', level: 'ok' }),
 			expect.objectContaining({ text: 'failed · lint', level: 'err' }),
 		]);
-		expect(read(passed.c, 'releaseTone')).toBe('g');
+		// The run's colour comes with the list of runs, a read of its own that can answer after the run's events.
+		await vi.waitFor(() => expect(read(passed.c, 'releaseTone')).toBe('g'));
 		expect(read(passed.c, 'titleTone')).toBe('g');
 		const failed = make(DeployScreen, {
 			jobs: [{ id: 'j3', status: 'failed' }],

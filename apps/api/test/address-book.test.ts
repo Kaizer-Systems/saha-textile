@@ -1,6 +1,6 @@
 import type { Address, Customer, GeoCountry, PinLookup } from '@saha-textile/contracts';
 import { SavedAddressWrite } from '@saha-textile/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { AddressBookService } from '../src/addresses/address-book.service';
 
@@ -55,6 +55,7 @@ function service(pins: Record<string, PinLookup> | null = null) {
 		mobileLengths: async (code: string) => (code === '91' ? [10] : code === '44' ? [10] : null),
 	};
 	const customers = {
+		findById: async () => ({ ...customer(), addresses: rows }),
 		addAddress: async (_id: string, address: Address) => {
 			rows.push(address);
 			return customer();
@@ -66,7 +67,8 @@ function service(pins: Record<string, PinLookup> | null = null) {
 			return customer();
 		},
 	};
-	return { book: new AddressBookService(geo as never, customers as never), rows };
+	const refuseAddress = vi.fn(async () => undefined);
+	return { book: new AddressBookService(geo as never, customers as never, { refuseAddress }), rows, refuseAddress };
 }
 
 const kolkata = SavedAddressWrite.parse({

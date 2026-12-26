@@ -83,7 +83,7 @@
 				type="button"
 				class="btn btn-outline"
 				id="tr_save"
-				[disabled]="busy()"
+				[disabled]="busy() || datesRefused()"
 				(click)="pack(t, false)"
 			>
 				{{ 'save' | transloco }}
@@ -204,21 +204,21 @@
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th>{{ 'counter_item' | transloco }}</th>
-									<th>{{ 'tr_needed' | transloco }}</th>
+									<th class="holds-name">{{ 'counter_item' | transloco }}</th>
+									<th class="holds-count">{{ 'tr_needed' | transloco }}</th>
 									@if (t.may.pack) {
-									<th>{{ 'tr_packed' | transloco }}</th>
+									<th class="holds-entry">{{ 'tr_packed' | transloco }}</th>
 									} @if (!t.may.pack && t.may.receive) {
-									<th>{{ 'tr_arrived' | transloco }}</th>
-									<th>{{ 'tr_damaged' | transloco }}</th>
-									<th>{{ 'tr_line_note' | transloco }}</th>
+									<th class="holds-entry">{{ 'tr_arrived' | transloco }}</th>
+									<th class="holds-entry">{{ 'tr_damaged' | transloco }}</th>
+									<th class="holds-choice">{{ 'tr_line_note' | transloco }}</th>
 									} @if (!t.may.pack && !t.may.receive && t.undo) {
-									<th>{{ 'tr_sent' | transloco }}</th>
-									<th>{{ 'tr_back_at' | transloco: { place: t.fromName } }}</th>
-									<th class="text-end">{{ 'tr_cost' | transloco }}</th>
+									<th class="holds-count">{{ 'tr_sent' | transloco }}</th>
+									<th class="holds-count">{{ 'tr_back_at' | transloco: { place: t.fromName } }}</th>
+									<th class="holds-money text-end">{{ 'tr_cost' | transloco }}</th>
 									} @if (!t.may.pack && !t.may.receive && !t.undo) {
-									<th>{{ 'tr_received' | transloco }}</th>
-									<th class="text-end">{{ 'tr_cost' | transloco }}</th>
+									<th class="holds-count">{{ 'tr_received' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'tr_cost' | transloco }}</th>
 									}
 								</tr>
 							</thead>
@@ -226,8 +226,13 @@
 								@for (line of t.lines; track line.lineId) {
 								<tr>
 									<td>
-										{{ line.title }}
-										<small class="d-block text-muted">{{ line.sku }}</small>
+										<span
+											class="name-lines"
+											[title]="line.title"
+										>
+											{{ line.title }}
+										</span>
+										<small class="d-block text-muted text-nowrap">{{ line.sku }}</small>
 									</td>
 									<td>{{ text(line.quantity, line.soldBy) }}</td>
 									@if (t.may.pack) {
@@ -410,12 +415,13 @@
 							>
 								{{ 'tr_eway_made' | transloco }}
 							</label>
-							<input
-								class="form-control"
-								id="tr_eway_made"
-								type="datetime-local"
-								[ngModel]="madeOf(t)"
-								(ngModelChange)="madeEdit.set($event)"
+							<app-date-box
+								boxId="tr_eway_made"
+								field="transfer.ewayBillMadeAt"
+								[record]="t.id"
+								[saved]="saved(t.ewayBillMadeAt)"
+								[value]="madeOf(t)"
+								(valueChange)="madeEdit.set($event)"
 							/>
 						</div>
 						<div class="col-md-6">
@@ -425,12 +431,14 @@
 							>
 								{{ 'tr_eway_valid' | transloco }}
 							</label>
-							<input
-								class="form-control"
-								id="tr_eway_valid"
-								type="datetime-local"
-								[ngModel]="validOf(t)"
-								(ngModelChange)="validEdit.set($event)"
+							<app-date-box
+								boxId="tr_eway_valid"
+								field="transfer.ewayBillValidUntil"
+								[record]="t.id"
+								[saved]="saved(t.ewayBillValidUntil)"
+								[start]="madeOf(t)"
+								[value]="validOf(t)"
+								(valueChange)="validEdit.set($event)"
 							/>
 						</div>
 						<div class="col-12">
@@ -552,6 +560,73 @@
 								</span>
 								<span>{{ rupees(lost.cgstINR + lost.sgstINR) }}</span>
 							</div>
+						</li>
+						} @if (t.carrierClaim; as claim) {
+						<!-- The claim on the carrier: what was claimed, each step on it with its entry, and what is still open. -->
+						<li
+							class="py-1"
+							id="tr_claim"
+						>
+							<div class="d-flex justify-content-between gap-2">
+								<b>{{ 'tr_claim' | transloco }}</b>
+								<b>{{ rupees(claim.amountINR) }}</b>
+							</div>
+							@for (entry of t.claimEntries; track entry.id) {
+							<div class="d-flex justify-content-between align-items-start gap-2 py-1">
+								<span>
+									{{ 'tr_claim_entry_' + entry.kind | transloco: { day: date(entry.on), note:
+									entry.note } }}
+									<a [routerLink]="['/accounts/vouchers', entry.voucherId]">
+										{{ entry.voucherNumber }}
+									</a>
+									@if (entry.undone; as undone) {
+									<span class="d-block text-muted">
+										{{ 'tr_claim_undone' | transloco: { day: date(undone.on), reason: undone.reason,
+										entry: undone.voucherNumber ?? '—' } }}
+									</span>
+									}
+								</span>
+								<span class="text-end text-nowrap">
+									<span [class.text-decoration-line-through]="!!entry.undone">
+										{{ rupees(entry.amountINR) }}
+									</span>
+									@if (t.may.claim && !entry.undone) {
+									<button
+										type="button"
+										class="btn btn-sm btn-outline d-block ms-auto mt-1"
+										[id]="'tr_claim_undo_' + entry.id"
+										(click)="undoClaim(t, entry)"
+									>
+										{{ 'undo_this' | transloco }}
+									</button>
+									}
+								</span>
+							</div>
+							}
+							<div class="d-flex justify-content-between gap-2">
+								<span>{{ 'tr_claim_open' | transloco }}</span>
+								<b>{{ rupees(claim.openINR) }}</b>
+							</div>
+							@if (t.may.claim && claim.openINR) {
+							<div class="d-flex mt-2 flex-wrap gap-2">
+								<button
+									type="button"
+									class="btn btn-theme btn-sm"
+									id="tr_claim_paid"
+									(click)="openClaimPaid(t)"
+								>
+									{{ 'tr_claim_paid' | transloco }}
+								</button>
+								<button
+									type="button"
+									class="btn btn-outline btn-sm"
+									id="tr_claim_write_off"
+									(click)="writeOffClaim(t, claim.openINR)"
+								>
+									{{ 'tr_claim_write_off' | transloco }}
+								</button>
+							</div>
+							}
 						</li>
 						}
 						<li class="py-1">
@@ -745,12 +820,12 @@
 				>
 					{{ 'tr_eway_made' | transloco }}
 				</label>
-				<input
-					class="form-control"
-					id="tr_ewb_entry_made"
-					type="datetime-local"
-					[ngModel]="entry().made"
-					(ngModelChange)="setEntry('made', $event)"
+				<app-date-box
+					boxId="tr_ewb_entry_made"
+					field="transfer.ewayBillMadeAt"
+					[record]="entryFor()?.id"
+					[value]="entry().made"
+					(valueChange)="setEntry('made', $event)"
 				/>
 			</div>
 			<div class="col-md-6">
@@ -760,12 +835,13 @@
 				>
 					{{ 'tr_eway_valid' | transloco }}
 				</label>
-				<input
-					class="form-control"
-					id="tr_ewb_entry_valid"
-					type="datetime-local"
-					[ngModel]="entry().valid"
-					(ngModelChange)="setEntry('valid', $event)"
+				<app-date-box
+					boxId="tr_ewb_entry_valid"
+					field="transfer.ewayBillValidUntil"
+					[record]="entryFor()?.id"
+					[start]="entry().made"
+					[value]="entry().valid"
+					(valueChange)="setEntry('valid', $event)"
 				/>
 			</div>
 			<div class="col-12">

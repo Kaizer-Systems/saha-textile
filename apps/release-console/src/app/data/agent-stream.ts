@@ -1,10 +1,11 @@
 import { DOCUMENT, Injectable, effect, inject, signal } from '@angular/core';
 
-import { type AgentsView, agentsViewSchema } from '@saha-textile/release-console-contracts';
+import { type AgentsView, IDLE_HEADER, agentsViewSchema } from '@saha-textile/release-console-contracts';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 
 import { CONSOLE_API, ConsoleApi } from './console-api';
 import { ConsoleLink, backoff, consoleSilent } from './console-link';
+import { Presence } from './presence';
 import { ConsoleSession } from './session';
 
 /** Polling while an environment's stream is not connected (the owner's direction 3, 6 Dec: push, 2 s fallback). */
@@ -66,6 +67,7 @@ export class AgentStream {
 	private readonly queries = inject(QueryClient);
 	private readonly session = inject(ConsoleSession);
 	private readonly document = inject(DOCUMENT);
+	private readonly presence = inject(Presence);
 	/** The console's live state (round-7 brief part D): every byte of the stream is the console answering. */
 	private readonly link = inject(ConsoleLink);
 	readonly #lines = new Map<string, Line>();
@@ -170,7 +172,11 @@ export class AgentStream {
 		const token = this.session.token();
 		if (!token) throw new StreamAnswered('locked');
 		const res = await fetch(`${CONSOLE_API}/api/agents/stream?environment=${encodeURIComponent(environment)}`, {
-			headers: { 'x-console-session': token, accept: 'text/event-stream' },
+			headers: {
+				'x-console-session': token,
+				[IDLE_HEADER]: String(this.presence.idle()),
+				accept: 'text/event-stream',
+			},
 			signal: abort.signal,
 		});
 		if (!res.ok || !res.body) {

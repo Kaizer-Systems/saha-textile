@@ -9,6 +9,9 @@ import {
 	type SearchOutboxKey,
 	type SearchOutboxRepository,
 	type SearchOutboxStats,
+	type StockMovedEntry,
+	type StockMovedQueue,
+	type TransactionContext,
 } from '@saha-textile/core-domain';
 
 import { SearchCheckModel, SearchOutboxModel, type SearchOutboxDoc } from '../models/search-outbox.model';
@@ -28,8 +31,42 @@ const toEntry = (row: SearchOutboxDoc): SearchOutboxEntry => ({
 const waitingFor = (copy: string) => ({ doneAt: null, copiesDone: { $ne: copy } });
 
 /** The search change queue in Mongo. A request inside a save's transaction joins it. */
-export class MongoSearchOutboxRepository implements SearchOutboxRepository {
+export class MongoSearchOutboxRepository implements SearchOutboxRepository, StockMovedQueue {
 	async request(productIds: readonly string[], at: Date): Promise<void> {
+		await this.write(productIds, at, {});
+	}
+
+	/** The same request, with a mark no other move shares, so ending one move never ends another. */
+	async requestStockMoved(productIds: readonly string[], at: Date, context?: TransactionContext): Promise<void> {
+		await this.write(productIds, at, { stockMovedMark: randomUUID() }, context);
+	}
+
+	async stockMoved(limit: number, afterProductId?: string): Promise<StockMovedEntry[]> {
+		const rows = await SearchOutboxModel.find({
+			stockMovedMark: { $type: 'string' },
+			...(afterProductId === undefined ? {} : { _id: { $gt: afterProductId } }),
+		})
+			.sort({ _id: 1 })
+			.limit(limit)
+			.lean<Array<{ _id: string; stockMovedMark: string }>>()
+			.exec();
+		return rows.map((row) => ({ productId: row._id, mark: row.stockMovedMark }));
+	}
+
+	async endStockMoved({ productId, mark }: StockMovedEntry): Promise<void> {
+		await SearchOutboxModel.updateOne(
+			{ _id: productId, stockMovedMark: mark },
+			{ $set: { stockMovedMark: null } },
+		).exec();
+	}
+
+	/** One row per product: a newer request replaces an older one. */
+	private async write(
+		productIds: readonly string[],
+		at: Date,
+		more: { stockMovedMark?: string },
+		context?: TransactionContext,
+	): Promise<void> {
 		if (!productIds.length) return;
 		await SearchOutboxModel.bulkWrite(
 			productIds.map((id) => ({
@@ -43,12 +80,13 @@ export class MongoSearchOutboxRepository implements SearchOutboxRepository {
 							lastError: null,
 							doneAt: null,
 							copiesDone: [],
+							...more,
 						},
 					},
 					upsert: true,
 				},
 			})),
-			{ session: sessionFrom() },
+			{ session: sessionFrom(context) },
 		);
 	}
 

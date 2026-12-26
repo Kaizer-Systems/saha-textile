@@ -1,15 +1,16 @@
-import { highlightedLines } from '../coverage-view';
-
-import type {
-	CheckCounts,
-	DiffLine,
-	PullCheck,
-	PullCommit,
-	PullEvent,
-	PullFile,
-	PullPage,
-	ReviewState,
+import {
+	indiaWords,
+	type CheckCounts,
+	type DiffLine,
+	type PullCheck,
+	type PullCommit,
+	type PullEvent,
+	type PullFile,
+	type PullPage,
+	type ReviewState,
 } from '@saha-textile/release-console-contracts';
+
+import { highlightedLines } from '../coverage-view';
 
 /** A colour word the console's pills, dots and text already have. */
 export type Tone = 'ok' | 'amber' | 'red' | 'cy' | 'muted';
@@ -49,13 +50,7 @@ export interface MergeStatus {
 	offerAuto: boolean;
 }
 
-const day = (iso: string) =>
-	new Date(iso).toLocaleDateString('en-GB', {
-		day: 'numeric',
-		month: 'short',
-		year: 'numeric',
-		timeZone: 'Asia/Kolkata',
-	});
+const day = (iso: string) => indiaWords(iso, { day: 'numeric', month: 'short', year: 'numeric' });
 
 export function mergeStatus(p: PullPage): MergeStatus {
 	if (p.state === 'merged')

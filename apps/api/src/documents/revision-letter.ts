@@ -1,5 +1,5 @@
 import type { Employee, SalaryVersion } from '@saha-textile/contracts';
-import { SALARY_HEADS } from '@saha-textile/core-domain';
+import { istDay, SALARY_HEADS } from '@saha-textile/core-domain';
 
 import type { DocumentData } from './document-data';
 
@@ -29,7 +29,7 @@ const money = (inr: number) =>
 	`₹${inr.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const signed = (inr: number) => `${inr > 0 ? '+' : inr < 0 ? '−' : ''}${money(Math.abs(inr))}`;
 const day = (iso: string) =>
-	new Date(`${iso.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-IN', {
+	new Date(`${istDay(iso)}T00:00:00Z`).toLocaleDateString('en-IN', {
 		day: 'numeric',
 		month: 'short',
 		year: 'numeric',

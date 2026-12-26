@@ -87,6 +87,12 @@ export const PasswordResetToken = z.object({
 	/** The channel an activation link was sent by, so the one used proves only its own address. */
 	channel: ActivationLinkChannel.nullable().default(null),
 	/**
+	 * The address the link was sent to. The link proves that address and no other, so it works only while the account
+	 * still holds it. Copied value, kept as issued on purpose. Null: a row written without it, which only its own
+	 * end (a use, a newer link, a changed address) stops.
+	 */
+	sentTo: z.string().nullable().default(null),
+	/**
 	 * The link works until then; the row stays until `expiresAt` so a late tap can be told "expired" rather than "not
 	 * valid". Null: usable until `expiresAt` (every row written before 23 Dec 2026).
 	 */

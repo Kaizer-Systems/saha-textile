@@ -9,11 +9,13 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
+import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { currentMonth } from './attendance-page';
+import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 import {
 	PAYROLL_STEPS,
 	PayrollRunPage,
@@ -33,7 +35,7 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 	}
 };
 const refusal = (code: string) => ({ error: { message: code } });
-const ALL = ['accounts.index', 'accounts.edit', 'accounts.lock', 'accounts.post'];
+const ALL = ['payroll.index', 'payroll.edit', 'payroll.approve', 'payroll.post'];
 
 const row = (employeeId: string, over: Record<string, unknown> = {}) => ({
 	employeeId,
@@ -125,7 +127,7 @@ function mount(
 		imports: [
 			PayrollRunPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: PAYROLL_REFUSALS },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -134,6 +136,7 @@ function mount(
 			provideTanStackQuery(queries),
 			provideRouter([]),
 			{ provide: PayrollGateway, useValue: calls },
+			dayLimits('2026-12-20').provider,
 			{ provide: LedgerGateway, useValue: { chart: vi.fn(() => of(CHART)) } },
 			{
 				provide: LocationsGateway,
@@ -213,7 +216,9 @@ describe('the payroll run page (S5)', () => {
 		expect(calls.run).toHaveBeenCalledWith(currentMonth());
 		expect(stepIcons(fixture)[0]).toContain('ri-time-line');
 		expect(el(fixture, 'a[href="/payroll/attendance"]')).not.toBeNull();
-		expect(fixture.nativeElement.textContent).toContain('payroll_run_none');
+		// Under the table, which scrolls sideways on a phone.
+		expect(el(fixture, 'tbody tr')).toBeNull();
+		expect(el(fixture, '.table-responsive + p')?.textContent).toContain('payroll_run_none');
 		expect(fixture.nativeElement.textContent).not.toContain('payroll_total');
 		expect(el(fixture, '#run_approve')).toBeNull();
 		expect(page.totals().net).toBe(0);
@@ -245,10 +250,10 @@ describe('the payroll run page (S5)', () => {
 		expect(page.day('2026-12-01T05:30:00.000Z')).toBeTruthy();
 	});
 
-	it('cannot approve a draft with no one on it, nor without accounts.lock', async () => {
+	it('cannot approve a draft with no one on it, nor without payroll.approve', async () => {
 		const empty = await payroll({ run: vi.fn(() => of(run('draft', { rows: [] }))) });
 		expect((el(empty.fixture, '#run_approve') as HTMLButtonElement).disabled).toBe(true);
-		const accountant = await payroll({}, { permissions: ['accounts.index', 'accounts.edit', 'accounts.post'] });
+		const accountant = await payroll({}, { permissions: ['payroll.index', 'payroll.edit', 'payroll.post'] });
 		expect(el(accountant.fixture, '#run_approve')).toBeNull();
 	});
 
@@ -274,9 +279,18 @@ describe('the payroll run page (S5)', () => {
 		const pay = el(fixture, '#run_pay') as HTMLButtonElement;
 		expect(pay.disabled).toBe(true);
 		enter(el(fixture, '#run_bank'), 'hdfc');
-		page.pickPaidOn('run', { period: 'custom', from: '2026-12-01', to: '2026-12-01' });
 		await settle(fixture);
-		expect(pay.disabled).toBe(false);
+		// The day starts on today by the API's clock, and a day after it keeps the button shut.
+		expect([page.paidOn(), pay.disabled]).toEqual(['2026-12-20', false]);
+		page.paidOn.set('2026-12-21');
+		await settle(fixture);
+		expect(pay.disabled).toBe(true);
+		page.paidOn.set('2026-12-01');
+		await settle(fixture);
+		expect([(el(fixture, '#run_paid_on') as HTMLInputElement).value, pay.disabled]).toEqual([
+			'Tue, 1 Dec 2026',
+			false,
+		]);
 		pay.click();
 		await settle(fixture);
 		expect(calls.step).toHaveBeenCalledWith(currentMonth(), {
@@ -326,9 +340,9 @@ describe('the payroll run page (S5)', () => {
 			.mockReturnValueOnce(throwError(() => new Error('down')));
 		const { page, notifier } = await payroll({ prepare });
 		await page.prepare();
-		expect(notifier.showError).toHaveBeenLastCalledWith('payroll_problem_payroll_attendance_not_locked');
+		expect(notifier.showError).toHaveBeenLastCalledWith("Lock the month's attendance first.");
 		await page.prepare();
-		expect(notifier.showError).toHaveBeenLastCalledWith('payroll_problem_failed');
+		expect(notifier.showError).toHaveBeenLastCalledWith("That didn't go through. Try again.");
 		expect(page.busy()).toBe(false);
 		const fresh = mount();
 		expect(fresh.page.banks()).toEqual([]);
@@ -350,8 +364,6 @@ describe('the run’s month and days in the admin’s words (payfix)', () => {
 		expect(page.monthChoices()[0]).toBe(currentMonth());
 		expect(page.monthName('2026-11')).toBe('November 2026');
 		expect(page.dayText('2026-12-01')).toBe('1 Dec 2026');
-		page.pickPaidOn('run', { period: 'custom', from: '2026-12-03', to: '2026-12-03' });
-		expect(page.paidOn()).toBe('2026-12-03');
 		const steps = [...(el(fixture, '#run_steps')?.querySelectorAll(':scope > div') ?? [])] as HTMLElement[];
 		expect(steps.map((s) => s.classList.contains('border-success'))).toEqual([true, true, false, false]);
 		expect(el(fixture, '#run_steps')?.querySelectorAll('.ri-arrow-right-s-line')).toHaveLength(3);

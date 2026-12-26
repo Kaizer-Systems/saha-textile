@@ -48,6 +48,9 @@ export const GST_STATES: ReadonlyArray<{ code: string; name: string; retired?: t
 	{ code: '97', name: 'Other Territory' },
 ];
 
+/** GST's one code for every place outside India ("Other Countries"); never offered among the States. */
+export const OUTSIDE_INDIA_STATE = '96';
+
 const KNOWN_STATE_CODES = new Set(GST_STATES.map((state) => state.code));
 
 export const GstStateCode = z
@@ -122,6 +125,11 @@ export const Pan = z
 	.trim()
 	.transform((value) => value.toUpperCase())
 	.pipe(z.string().regex(/^[A-Z]{5}\d{4}[A-Z]$/, { message: 'pan_shape' }));
+/** Udyam registration number of a micro, small or medium enterprise, e.g. UDYAM-WB-10-0000000. */
+export const UdyamNumber = z
+	.string()
+	.trim()
+	.regex(/^UDYAM-[A-Z]{2}-\d{2}-\d{7}$/, { message: 'udyam_shape' });
 
 /** An HSN or SAC code: 4, 6 or 8 digits (the popup's manual entry and every HSN field). */
 export const HsnCode = z.string().regex(/^(\d{4}|\d{6}|\d{8})$/, { message: 'hsn_digits' });

@@ -3,7 +3,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
 import { Agent, type AgentIo } from './agent.js';
-import { backupOf, stampTime } from './backup.js';
+import { backupOf, bootOf, stampTime } from './backup.js';
 import { signer } from './sign.js';
 
 const { privateKey } = generateKeyPairSync('ed25519');
@@ -53,6 +53,12 @@ describe('the nightly backup’s state (first-boot part backup)', () => {
 		});
 	});
 
+	it('reads a failed start the same way, and nothing from a file with no real stamp', () => {
+		expect(bootOf(null)).toBeNull();
+		expect(bootOf('garbled line')).toBeNull();
+		expect(bootOf('2026-12-07T21-30-00Z')).toEqual({ failedAt: '2026-12-07T21:30:00Z', reason: null });
+	});
+
 	it('takes the edges of real moments', () => {
 		expect(stampTime('2028-02-29T00-00-00Z')).toBe('2028-02-29T00:00:00Z');
 		expect(stampTime('2026-12-31T23-59-59Z')).toBe('2026-12-31T23:59:59Z');
@@ -63,6 +69,7 @@ describe('the nightly backup’s state (first-boot part backup)', () => {
 		const files: Record<string, string> = {
 			'/host/status/last-backup': '2026-12-06T21-04-00Z\n',
 			'/host/status/last-backup-failed': '2026-12-07T21-05-03Z FAILED: Spaces refused the upload\n',
+			'/host/status/last-boot-failed': '2026-12-07T21-30-00Z These parts did not come back: shop.\n',
 		};
 		const io: AgentIo = {
 			readFile: async (path) => {
@@ -81,6 +88,12 @@ describe('the nightly backup’s state (first-boot part backup)', () => {
 			failedAt: '2026-12-07T21:05:03Z',
 			reason: 'FAILED: Spaces refused the upload',
 		});
+		expect((await mounted.frame()).boot).toEqual({
+			failedAt: '2026-12-07T21:30:00Z',
+			reason: 'These parts did not come back: shop.',
+		});
+		delete files['/host/status/last-boot-failed'];
+		expect((await mounted.frame()).boot).toBeUndefined();
 		delete files['/host/status/last-backup'];
 		delete files['/host/status/last-backup-failed'];
 		expect((await mounted.frame()).backup).toBeUndefined();

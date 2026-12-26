@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { AdminOrdersModule } from '../admin-orders/admin-orders.module';
 import { CommissionModule } from '../commission/commission.module';
+import { DateRulesModule } from '../date-rules/date-rules.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { LedgerModule } from '../ledger/ledger.module';
 import { OrdersSetupModule } from '../orders-setup/orders-setup.module';
@@ -30,6 +31,8 @@ import { ReturnsService } from './returns.service';
 		GiftCardsModule,
 		// The s.34(2) credit-note limit is read from RS-GST.
 		AccountsTemplatesModule,
+		// Part 9: the days of a refund made in PayPal and of the courier's money.
+		DateRulesModule,
 	],
 	controllers: [
 		ReturnsController,

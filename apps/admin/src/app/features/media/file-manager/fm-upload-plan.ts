@@ -22,6 +22,8 @@ import {
 	sniffPhotoKind,
 } from '@saha-textile/core-domain/photo-header';
 
+import { utcToIstInput } from '@core/i18n/ist-time';
+
 import type { MediaFill, MediaProfile } from '@saha-textile/contracts';
 
 /** A photo over this (100 MB since 2 Dec 2026) is listed and left out (B04); other files have no limit from us. */
@@ -319,12 +321,18 @@ export const isRefusal = (note: FmPhotoNote): boolean => note.kind === 'too_smal
 export const versionsOf = (row: Pick<FmUploadRow, 'picks'>): { profileKey: string; fill: MediaFill }[] =>
 	row.picks.flatMap((pick) => pick.fills.map((fill) => ({ profileKey: pick.profileKey, fill })));
 
-/** A name for a pasted picture (B17): `pasted-image-15-nov-2026-10-32.png`. */
+/** A name for a pasted picture (B17): `pasted-image-15-nov-2026-10-32.png`, in India time. */
 export function pastedName(type: string, at = new Date()): string {
 	const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-	const two = (value: number) => String(value).padStart(2, '0');
 	const extension = type === 'image/png' ? 'png' : type === 'image/jpeg' ? 'jpg' : (type.split('/')[1] ?? 'img');
-	return `pasted-image-${at.getDate()}-${months[at.getMonth()]}-${at.getFullYear()}-${two(at.getHours())}-${two(at.getMinutes())}.${extension}`;
+	const [year, month, day, hour, minute] = utcToIstInput(at.toISOString()).split(/[-T:]/) as [
+		string,
+		string,
+		string,
+		string,
+		string,
+	];
+	return `pasted-image-${Number(day)}-${months[Number(month) - 1]}-${year}-${hour}-${minute}.${extension}`;
 }
 
 /** A photo's own shape as people say it (“3:4”, “2:1”), or as a decimal when it is no common one. */

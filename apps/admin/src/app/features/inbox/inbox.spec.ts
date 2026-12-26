@@ -11,6 +11,7 @@ import { toHTML } from 'ngx-editor';
 import { BehaviorSubject, Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { refusedStep, said } from '@core/accounts/refused-screen.testing';
 import { MailboxGateway } from '@core/mailboxes/mailbox.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -66,6 +67,7 @@ vi.mock('@core/mailboxes/mailbox.gateway', async (original) => {
 				data: () => result().data,
 				isPending: () => Boolean(result().pending),
 				isError: () => Boolean(result().error),
+				error: () => result().error ?? null,
 				refetch: state.summaryRefetch,
 			};
 		},
@@ -128,6 +130,15 @@ const conversation = (...ids: string[]) => ({
 let fixture: ComponentFixture<Inbox>;
 let params: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
 let query: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
+
+/** A refusal as the API answers it: its status, its code and values. */
+const refused = (status: number, code: string, params: Record<string, string | number> = {}) =>
+	throwError(() => new HttpErrorResponse({ status, error: refusedStep(code, params).error }));
+/** From here on the page speaks the admin's own words, not their keys: a code finds its words only among those. */
+const speak = (lang: 'en' | 'bn' = 'en') =>
+	vi
+		.spyOn(TestBed.inject(TranslocoService), 'translate')
+		.mockImplementation(((key: string, params?: Record<string, unknown>) => said(lang, key, params)) as never);
 
 const setup = (url: Params = { mailbox: 'care', folder: 'inbox' }, queryParams: Params = {}) => {
 	state.queries = [];
@@ -788,7 +799,7 @@ describe('Inbox drafts', () => {
 		page.editDraft('cc', 'x');
 		expect(page.ccProblems()).toEqual(['x']);
 		await page.send();
-		expect(page.sendProblem()).toBe('inbox_check_addresses');
+		expect(page.sendProblem()).toEqual({ key: 'inbox_check_addresses', params: {} });
 		expect(gateway.send).not.toHaveBeenCalled();
 		page.pickFiles({ target: { files: [new File(['a'], 'a.txt')] } } as unknown as Event);
 		expect(page.files()).toHaveLength(1);
@@ -855,17 +866,18 @@ describe('Inbox drafts', () => {
 	it('keeps the text and says why a send failed', async () => {
 		const { page, gateway, client } = replying();
 		page.editDraft('body', 'Hello');
-		gateway.send.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 400 })));
+		speak();
+		gateway.send.mockReturnValueOnce(refused(400, 'from_not_allowed'));
 		await page.send();
-		expect(page.sendProblem()).toBe('inbox_from_rejected');
+		expect(page.sendProblem()).toEqual({ key: 'inbox_from_rejected', params: {} });
 		expect(client.invalidateQueries).toHaveBeenCalled();
 		expect(page.draft()?.body).toBe('Hello');
 		gateway.send.mockReturnValueOnce(throwError(() => new Error('offline')));
 		await page.send();
-		expect(page.sendProblem()).toBe('inbox_not_sent');
+		expect(page.sendProblem()?.key).toBe('inbox_not_sent');
 		gateway.send.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 413 })));
 		await page.send();
-		expect(page.sendProblem()).toBe('inbox_files_too_big');
+		expect(page.sendProblem()?.key).toBe('inbox_files_too_big');
 	});
 
 	it('sends a new message without reading a conversation first', async () => {
@@ -1004,9 +1016,10 @@ describe('Inbox Gmail drafts and Undo Send (C2, C4)', () => {
 		expect(router.navigate).toHaveBeenLastCalledWith(['/inbox', 'care', 'drafts'], {
 			queryParams: { draft: 'open', d: 'd1' },
 		});
-		gateway.cancelSend.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 409 })));
+		speak();
+		gateway.cancelSend.mockReturnValueOnce(refused(409, 'already_sent'));
 		await page.undoSend('mbx-care', { outboxId: 'o2', draftId: 'd1', sendAt: '' });
-		expect(notifier.showError).toHaveBeenCalledWith('inbox_undo_too_late');
+		expect(notifier.showError).toHaveBeenCalledWith(said('en', 'inbox_undo_too_late'));
 	});
 
 	it('says once whether the message went, after the wait', async () => {
@@ -1047,9 +1060,10 @@ describe('Inbox Gmail drafts and Undo Send (C2, C4)', () => {
 	it('says when a draft was sent or deleted elsewhere', async () => {
 		const tools = setup({ mailbox: 'care', folder: 'drafts' }, {});
 		tools.summary([box('care')]);
-		tools.gateway.draft.mockReturnValueOnce(throwError(() => notFound));
+		speak();
+		tools.gateway.draft.mockReturnValueOnce(refused(404, 'draft_gone'));
 		tools.go({ mailbox: 'care', folder: 'drafts' }, { draft: 'open', d: 'gone' });
-		await vi.waitFor(() => expect(tools.notifier.showError).toHaveBeenCalledWith('inbox_draft_gone'));
+		await vi.waitFor(() => expect(tools.notifier.showError).toHaveBeenCalledWith(said('en', 'inbox_draft_gone')));
 		expect(tools.page.draft()).toBeNull();
 	});
 
@@ -1165,13 +1179,14 @@ describe('Inbox saved replies (C3)', () => {
 		page.openReplyEditor(null);
 		page.editReply('title', 'A');
 		page.editReply('body', 'B');
-		gateway.createSavedReply.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 409 })));
+		speak();
+		gateway.createSavedReply.mockReturnValueOnce(refused(409, 'too_many_saved_replies', { limit: 100 }));
 		await page.saveReply();
-		expect(page.replyProblem()).toBe('inbox_reply_too_many');
+		expect(page.replyProblem()).toEqual({ key: 'inbox_reply_too_many', params: { limit: '100' } });
 		expect(page.replyEdit()?.title).toBe('A');
 		gateway.createSavedReply.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 500 })));
 		await page.saveReply();
-		expect(page.replyProblem()).toBe('inbox_reply_failed');
+		expect(page.replyProblem()?.key).toBe('inbox_reply_failed');
 		gateway.deleteSavedReply.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 500 })));
 		page.replyToDelete.set(reply('r1') as never);
 		await page.deleteReply(reply('r1') as never);

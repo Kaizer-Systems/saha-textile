@@ -10,11 +10,14 @@ import {
 import {
 	type OpeningStockRecord,
 	type VoucherType,
+	OUTSIDE_INDIA_STATE,
 	VOUCHER_TITLES,
 	formatQuantity,
+	gstPlaceName,
 	istDay,
 	moneyMovedDay,
 	paperDay,
+	placeOfSupplyCode,
 	rupeesInWords,
 } from '@saha-textile/core-domain';
 
@@ -51,13 +54,12 @@ export type ReceiptPayment = Pick<
 	'receiptNumber' | 'receivedOn' | 'recordedAt' | 'amountINR' | 'method' | 'reference' | 'gateway'
 >;
 
-/** Goods are supplied where delivery ends: the delivery State with its GST code, or outside India (96). */
-export function placeOfSupply(address: OrderAddress | null | undefined): string {
+/** Goods are supplied where delivery ends: the delivery State with its GST code, or outside the company's country. */
+export function placeOfSupply(address: OrderAddress | null | undefined, homeCountry: string): string {
 	if (!address) return '';
-	const country = address.countryCode ?? address.country;
-	if (country !== 'IN' && country !== 'India') return 'Outside India (96)';
-	const code = address.gstStateCode;
+	const code = placeOfSupplyCode(address, homeCountry);
 	if (!code) return address.state ?? '';
+	if (code === OUTSIDE_INDIA_STATE) return gstPlaceName(code);
 	return `${gstStateName(code) ?? address.state ?? ''} (${code})`;
 }
 
@@ -109,6 +111,8 @@ export function orderReceiptData(
 	order: Order,
 	payment: ReceiptPayment,
 	seller: DocumentData['seller'],
+	/** The company's own country (`DocumentFormatsService.homeCountry`): a delivery outside it is a supply abroad. */
+	homeCountry: string,
 	issued: IssuedReceipt | null = null,
 ): DocumentData {
 	const number = payment.receiptNumber ?? '';
@@ -130,7 +134,7 @@ export function orderReceiptData(
 			receiptNo: number,
 			date: head.dateLine,
 			orderNo: order.orderNumber,
-			placeOfSupply: placeOfSupply(order.addresses?.delivery),
+			placeOfSupply: placeOfSupply(order.addresses?.delivery, homeCountry),
 			amount: money(payment.amountINR),
 			method: PAYMENT_METHOD_WORDS[payment.method] ?? payment.method,
 			reference: payment.reference ?? payment.gateway?.reference ?? '',
@@ -198,14 +202,18 @@ const SIDE_ACCOUNT: Readonly<Record<LedgerEntry['side'], string>> = {
 	payable: 'Payable to',
 };
 
+const numbersOf = (papers: readonly { number: string }[] = []): string[] => papers.map(({ number }) => number);
+
 /**
  * A journal voucher (JV series): one set-off or its reversal, both of its entries. A negative entry lowers the
- * account it sits in: a receivable is credited, a payable debited.
+ * account it sits in: a receivable is credited, a payable debited. `setOff`: what it settled, for one entered in the
+ * books: the TDS deducted with it, by us or by them, has a line of its own, and the narration names its papers.
  */
 export function journalData(
 	business: Business,
 	entries: readonly LedgerEntry[],
 	seller: DocumentData['seller'],
+	setOff?: LedgerEntry['setOff'],
 ): DocumentData {
 	const first = entries[0];
 	const number = first?.documentNumber ?? '';
@@ -220,6 +228,23 @@ export function journalData(
 			cells: { account, debit: debit ? amount : '', credit: debit ? '' : amount },
 		};
 	});
+	const reversed = first?.kind === 'reversal';
+	// The TDS we deducted is credited and theirs debited; a reversal turns both round.
+	const taxes = [
+		{ account: 'TDS payable', amountINR: setOff?.tdsINR ?? 0, debit: reversed },
+		{ account: 'TDS receivable', amountINR: setOff?.tdsDeducted?.amountINR ?? 0, debit: !reversed },
+	];
+	for (const { account, amountINR, debit } of taxes) {
+		if (!amountINR) continue;
+		const amount = money(amountINR);
+		rows.push({
+			kind: 'line',
+			depth: 0,
+			cells: { account, debit: debit ? amount : '', credit: debit ? '' : amount },
+		});
+	}
+	const theirs = [...(setOff?.orders ?? []).map((order) => order.orderNumber), ...numbersOf(setOff?.openings)];
+	const papers = setOff ? `${numbersOf(setOff.bills).join(', ')} against ${theirs.join(', ')}` : '';
 	return {
 		doc: 'journal',
 		title: 'Journal voucher',
@@ -229,9 +254,7 @@ export function journalData(
 		values: {
 			voucherNo: number,
 			date: first ? longDate(dayOf(first.at)) : '',
-			narration: [first?.kind === 'reversal' ? 'Set-off reversed' : 'Set-off', first?.note]
-				.filter(Boolean)
-				.join(': '),
+			narration: [reversed ? 'Set-off reversed' : 'Set-off', papers, first?.note].filter(Boolean).join(': '),
 		},
 		parties: {},
 		rows,

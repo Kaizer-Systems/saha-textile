@@ -1,8 +1,11 @@
 import { ConflictException } from '@nestjs/common';
 import { Order } from '@saha-textile/contracts';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { OrderStock } from '../src/admin-orders/order-stock';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 const line = (over: Record<string, unknown>) => ({
 	productId: 'p1',
@@ -32,7 +35,6 @@ function helper(options: {
 	stocks?: Record<string, unknown>;
 	consume?: () => Promise<Array<{ quantity: number; unitCostINR: number }>>;
 	move?: () => Promise<void>;
-	bundleStock?: { refreshContaining: (ids: string[]) => Promise<void> } | null;
 	routing?: boolean;
 	baseRows?: Array<{ id: string; isBaseVariant: boolean }>;
 }) {
@@ -47,7 +49,6 @@ function helper(options: {
 			listForProduct: async () => options.baseRows ?? [{ id: 'v_base', isBaseVariant: true }],
 		} as never,
 		{ consumeFifo: options.consume ?? (async () => []) } as never,
-		(options.bundleStock ?? null) as never,
 		options.routing ? ({ get: async () => ({ assign: 'auto' }) } as never) : null,
 		options.routing ? ({ list: async () => [] } as never) : null,
 	);
@@ -109,21 +110,8 @@ describe('order stock: the remaining cases', () => {
 		expect(await helper({ stocks }).unavailableLines(order(lines))).toEqual(['a', 'b', 'SKU-NO-ID', 'e', 'f']);
 	});
 
-	it('refreshes the sets holding moved pieces after the order settles, and lets an unexpected stock failure through', async () => {
-		vi.useFakeTimers();
-		const refreshContaining = vi.fn(async () => undefined);
+	it('lets an unexpected stock failure through', async () => {
 		const moved = order([line({ lineId: 'a', held: true })]);
-		await helper({ bundleStock: { refreshContaining } }).reserve(
-			moved,
-			moved.lines,
-			null,
-			{} as never,
-			'2026-11-20',
-		);
-		vi.advanceTimersByTime(1600);
-		expect(refreshContaining).toHaveBeenCalledWith(['p1']);
-		await helper({ bundleStock: { refreshContaining } }).reserve(moved, [], null, {} as never, '2026-11-20');
-		vi.useRealTimers();
 		const broken = helper({ move: async () => Promise.reject(new Error('database down')) });
 		await expect(broken.reserve(moved, moved.lines, null, {} as never, '2026-11-20')).rejects.toThrow(
 			'database down',

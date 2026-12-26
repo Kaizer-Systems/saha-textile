@@ -43,7 +43,10 @@
 				<div class="cookie-group-head">
 					<div>
 						<h4>{{ row.title | transloco }}</h4>
-						<p>{{ row.line.key | transloco: row.line.params }}</p>
+						<p>
+							{{ row.line.key | transloco: row.line.params }}{{ row.how ? ', ' + (row.how | transloco) :
+							'' }}
+						</p>
 					</div>
 					<label class="cookie-switch form-check form-switch m-0">
 						<input
@@ -70,7 +73,7 @@
 		<h4>{{ notification?.data.message }}</h4>
 		<h5>
 			<i class="ri-time-line"></i>
-			{{ notification?.created_at | date: 'dd MMM yyyy hh:mm:a' }}
+			{{ notification?.created_at | date: 'dd MMM yyyy hh:mm:a' : '+0530' }}
 		</h5>
 	</li>
 	}

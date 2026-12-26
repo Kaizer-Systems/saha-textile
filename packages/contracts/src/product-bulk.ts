@@ -35,6 +35,16 @@ export const ProductBulkDiscontinueWrite = ProductBulkWrite.extend({
 });
 export type ProductBulkDiscontinueWrite = z.infer<typeof ProductBulkDiscontinueWrite>;
 
+/** Tags for many products at once: some to put on all of them, some to take off. */
+export const ProductBulkTagsWrite = ProductBulkWrite.extend({
+	putOn: z.array(Id).default([]),
+	takeOff: z.array(Id).default([]),
+}).refine((body) => !body.putOn.some((id) => body.takeOff.includes(id)), {
+	path: ['takeOff'],
+	message: 'A tag is put on or taken off, not both',
+});
+export type ProductBulkTagsWrite = z.infer<typeof ProductBulkTagsWrite>;
+
 /** Why a product was skipped or refused. */
 export const ProductBulkReason = z.enum([
 	/** Go Live: already live. */
@@ -53,6 +63,8 @@ export const ProductBulkReason = z.enum([
 	'has_orders',
 	/** Delete: a launch or a sale that has not ended names the product. */
 	'in_event',
+	/** Tags: it has every tag put on already, and none of those taken off. */
+	'tags_same',
 	/** Discontinue: the replacement is one of the products being discontinued. */
 	'replacement_in_batch',
 	'not_found',
@@ -79,6 +91,10 @@ export const ProductBulkResult = z.object({
 	rows: z.array(ProductBulkRow),
 });
 export type ProductBulkResult = z.infer<typeof ProductBulkResult>;
+
+/** Tags for many products: what happened to each, and the tags they have between them before the change. */
+export const ProductBulkTagsResult = ProductBulkResult.extend({ tagsOnThem: z.array(Id) });
+export type ProductBulkTagsResult = z.infer<typeof ProductBulkTagsResult>;
 
 // ── Put on sale ──────────────────────────────────────────────────────────────────
 

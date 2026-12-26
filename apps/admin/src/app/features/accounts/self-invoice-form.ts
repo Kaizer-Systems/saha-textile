@@ -1,37 +1,43 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, viewChildren } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { gstStateName } from '@saha-textile/core-domain/company';
-import { istDay } from '@saha-textile/core-domain/purchasing';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { selfInvoiceTax } from '@saha-textile/core-domain/self-invoice';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
-import { SELF_INVOICE_KEYS, SelfInvoicesGateway, selfInvoiceProblemKey } from '@core/accounts/self-invoices.gateway';
-import { dateWords } from '@core/i18n/date-language';
-import { apiProblem } from '@core/purchasing/purchasing-format';
+import { SELF_INVOICE_KEYS, SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
+import { SELF_INVOICE, purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { apiIssueParams, apiIssues, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { monthLabel } from '@features/payroll/payroll-format';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
+import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
-import { injectLocationReach, placeRefusalKey } from '@shared/util/location-reach';
+import { DateBox } from '@shared/ui/date-box/date-box';
+import { injectLocationReach } from '@shared/util/location-reach';
 
 import { rupees } from './ledger-helpers';
 
 import type { SelfInvoice, SelfInvoiceWrite } from '@saha-textile/contracts';
+import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
 const daysFrom = (from: string, to: string) =>
 	Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 
 /**
- * D2 "Record a reverse-charge supply", as drawn: the 30-day banner (Rule 47A), only suppliers without a GSTIN, "What"
- * from the reverse-charge list for the day received, the tax we pay worked out as typed, and what Issue changes.
+ * D2 "Record a reverse-charge supply", as drawn: the 30-day banner (Rule 47A), suppliers without a GSTIN and, for the
+ * services we pay the GST on whoever supplies them (NB-09), those with one; "What" from the reverse-charge list for the
+ * day received, the tax we pay worked out as typed, and what Issue changes.
  *
  * "Received at" (Users and Roles round 3; audit A-02): the location that received the service, one the person works
  * at. Its GST registration is the one the self-invoice is made under, so the place of supply and the tax shown follow
@@ -40,18 +46,21 @@ const daysFrom = (from: string, to: string) =>
  */
 @Component({
 	selector: 'app-self-invoice-form',
-	imports: [ActsAtDirective, NumberDirective, PageWrapper, Select2, TranslocoModule, FormsModule],
+	imports: [ActsAtDirective, DateBox, NumberDirective, PageWrapper, Select2, TranslocoModule, FormsModule],
 	templateUrl: './self-invoice-form.html',
 })
 export class SelfInvoiceFormPage {
 	private readonly gateway = inject(SelfInvoicesGateway);
 	private readonly router = inject(Router);
 	private readonly notifier = inject(NotificationService);
+	private readonly modals = inject(NgbModal);
 	private readonly transloco = inject(TranslocoService);
 	private readonly auth = inject(AuthStore);
 
 	readonly id = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('id') ?? '')), { initialValue: '' });
-	readonly today = istDay(new Date());
+	get today(): string {
+		return todayInIndia();
+	}
 	readonly reach = injectLocationReach();
 	/** What staff picked, or a draft's own location; null until then, when the form starts where the person is. */
 	private readonly pickedLocation = signal<string | null>(null);
@@ -66,11 +75,16 @@ export class SelfInvoiceFormPage {
 	});
 	readonly supplierId = signal('');
 	readonly ruleKey = signal('');
-	readonly forMonth = signal(this.today.slice(0, 7));
-	readonly receivedOn = signal(this.today);
+	readonly forMonth = signal('');
+	readonly receivedOn = signal('');
 	readonly taxable = signal('');
 	readonly busy = signal(false);
-	private readonly version = signal<number | null>(null);
+	readonly version = signal<number | null>(null);
+	private readonly dayBoxes = viewChildren(DateBox);
+	/** A draft's own days, which stay whatever the limits say now. */
+	readonly savedDays = signal<Pick<SelfInvoice, 'forMonth' | 'receivedOn'> | null>(null);
+	/** It is for a month up to the one the supply was received in. */
+	readonly supplied = computed((): DateThing[] => [{ event: 'supplied', on: this.receivedOn() }]);
 	readonly inr = (value: number) => rupees(Math.round(value * 100));
 
 	readonly draft = injectQuery(() => ({
@@ -101,10 +115,17 @@ export class SelfInvoiceFormPage {
 		this.receivedOn.set(draft.receivedOn);
 		this.taxable.set(String(draft.taxableINR));
 		this.version.set(draft.version);
+		this.savedDays.set(draft);
 	}
 
-	readonly choice = computed(() => this.options.data()?.choices.find((c) => c.key === this.ruleKey()) ?? null);
 	readonly supplier = computed(() => this.options.data()?.suppliers.find((s) => s.id === this.supplierId()) ?? null);
+	/** NB-09: what a supplier registered for GST can supply here: the services we pay the GST on whoever supplies them. */
+	readonly choices = computed(() =>
+		(this.options.data()?.choices ?? []).filter(
+			(c) => !this.supplier()?.registered || (c.supplier === 'any' && c.registeredPaper !== 'supplier_bill'),
+		),
+	);
+	readonly choice = computed(() => this.choices().find((c) => c.key === this.ruleKey()) ?? null);
 	readonly placeOfSupply = computed(() => this.options.data()?.placeOfSupply ?? '');
 	readonly placeName = computed(() => {
 		const code = this.placeOfSupply();
@@ -134,21 +155,22 @@ export class SelfInvoiceFormPage {
 			!!this.choice() &&
 			(this.taxableValue() ?? 0) > 0 &&
 			!!this.forMonth() &&
-			this.receivedOn() <= this.today,
+			!!this.receivedOn() &&
+			!this.dayBoxes().some((box) => box.invalid()),
 	);
+
+	/** A service the supplier chosen can't supply here is picked again. */
+	chooseSupplier(id: string): void {
+		this.supplierId.set(id);
+		if (!this.choice()) this.ruleKey.set('');
+	}
 
 	pickLocation(event: Select2UpdateEvent): void {
 		this.pickedLocation.set(typeof event.value === 'string' && event.value ? event.value : null);
 	}
 
 	day(iso: string): string {
-		return dateWords(
-			new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', {
-				day: 'numeric',
-				month: 'short',
-				year: 'numeric',
-			}),
-		);
+		return shortDate(iso);
 	}
 
 	private write(): SelfInvoiceWrite {
@@ -177,18 +199,44 @@ export class SelfInvoiceFormPage {
 		try {
 			await work();
 		} catch (error) {
-			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
-			const known = selfInvoiceProblemKey(message);
-			const place = placeRefusalKey(error);
-			this.notifier.showError(
-				place
-					? this.transloco.translate(place)
-					: known
-						? this.transloco.translate(known.key, known.params)
-						: message,
-			);
+			this.notifier.showError(this.problem(error));
 		} finally {
 			this.busy.set(false);
+		}
+	}
+
+	/** A refusal in words. */
+	private problem(error: unknown): string {
+		return purchaseRefusal(error, this.transloco, SELF_INVOICE);
+	}
+
+	/**
+	 * Issues the draft. When another self-invoice of the same supplier, rule and month is already issued, the pop-up
+	 * names it and asks why this is a supply of its own; the reason goes with the issue. Null when it was closed: the
+	 * draft stays saved, not issued.
+	 */
+	private async issueOrSayWhy(saved: SelfInvoice): Promise<SelfInvoice | null> {
+		try {
+			return await firstValueFrom(this.gateway.issue(saved.id, saved.version));
+		} catch (error) {
+			if (apiIssues(error)[0]?.code !== 'self_invoice_same_month') throw error;
+			return (await askReason(this.modals, {
+				title: 'si_same_title',
+				body: 'si_same_body',
+				params: {
+					number: apiIssueParams(error)['number'],
+					supplier: saved.supplierName,
+					what: saved.rule.name,
+					month: monthLabel(saved.forMonth, this.transloco.getActiveLang()),
+				},
+				label: 'reason',
+				help: 'si_same_help',
+				confirm: 'si_same_confirm',
+				act: (reason) =>
+					firstValueFrom(this.gateway.issue(saved.id, saved.version, reason)).catch((again: unknown) => {
+						throw { error: { message: this.problem(again) } };
+					}),
+			})) as SelfInvoice | null;
 		}
 	}
 
@@ -203,7 +251,11 @@ export class SelfInvoiceFormPage {
 	issue(): Promise<void> {
 		return this.run(async () => {
 			const saved = await this.persist();
-			const issued = await firstValueFrom(this.gateway.issue(saved.id, saved.version));
+			const issued = await this.issueOrSayWhy(saved);
+			if (!issued) {
+				if (!this.id()) await this.router.navigate(['/accounts/self-invoices', saved.id, 'edit']);
+				return;
+			}
 			this.notifier.showSuccess(this.transloco.translate('si_issued', { number: issued.number }));
 			await this.router.navigate(['/accounts/self-invoices', issued.id]);
 		});

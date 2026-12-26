@@ -26,7 +26,11 @@ const row = (over: Partial<StockListRow> = {}): StockListRow => ({
 	status: 'in_stock',
 	valueAtCostINR: 7650,
 	lastReceivedOn: '2026-11-06',
+	lastReceivedDays: 48,
 	oldestPieceDays: 246,
+	beingChecked: 0,
+	soldToShip: 0,
+	heldBy: [],
 	...over,
 });
 
@@ -36,8 +40,10 @@ describe('all stock (i01)', () => {
 		expect(out.onHand).toBe('unit_metres:{"value":"42.5"}');
 		expect(out.free).toContain('40.0');
 		expect(out.item).toContain('Mulmul &lt;Fabric&gt;');
-		expect(out.category).toBe('Fabric &amp; more');
-		expect(out.oldest).toContain('text-danger');
+		expect(out.item).toContain('ST-FAB-0007 · Fabric &amp; more');
+		expect(out.lastReceived).toContain('received_n_days_ago:{"count":48}');
+		expect(out.lastReceived).toContain('text-danger');
+		expect(out.lastReceived).toContain('stock_oldest_piece_days:{"count":246}');
 	});
 
 	it('leaves cost out when the API sent none (P8)', () => {

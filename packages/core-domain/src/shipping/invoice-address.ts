@@ -1,5 +1,7 @@
 import type { AbroadOrderPolicy } from '@saha-textile/contracts';
 
+import { gstStateCodeOf } from '../company/gst-identity';
+
 /**
  * Which address the GST invoice is made out to, by the named "orders sent abroad" path
  * (owner, 2026-11-19). Saha Textile runs `exportOffIndianInvoice`; nothing here is specific to
@@ -15,6 +17,8 @@ export interface InvoiceAddressLike {
 	postalCode: string;
 	/** ISO 3166-1 alpha-2. The "Address in India" step has no country field; it is the home country. */
 	country: string;
+	/** The State's GST code as the address check gave it; read from the State's name when it wasn't kept. */
+	gstStateCode?: string | null;
 }
 
 export type InvoiceAddressSource = 'billing' | 'delivery' | 'givenAtCheckout' | 'addedByStaff';
@@ -22,6 +26,8 @@ export type InvoiceAddressSource = 'billing' | 'delivery' | 'givenAtCheckout' | 
 export interface InvoiceAddressInput {
 	policy: AbroadOrderPolicy;
 	homeCountry: string;
+	/** The buyer's GST number, when they gave one: a registered buyer has a rule of its own (CA B1.4, still open). */
+	buyerGstin: string | null;
 	billing: InvoiceAddressLike;
 	delivery: InvoiceAddressLike;
 	/** The optional "Address in India" from checkout, as typed (may be partial). */
@@ -68,11 +74,31 @@ const asHome = (address: Partial<InvoiceAddressLike>, homeCountry: string): Invo
 	country: homeCountry,
 });
 
+const stateOf = (address: InvoiceAddressLike): string | null => address.gstStateCode ?? gstStateCodeOf(address.state);
+const oneName = (name: string): string => name.trim().replace(/\s+/g, ' ');
+
+/**
+ * IGST Act s.10(1)(ca) as CBIC Circular 209/3/2024-GST reads it (CA B1.1, verified by the developer, 26 Dec 2026): a
+ * buyer without a GST number whose goods go to another State than their billing address is taxed where the goods go, and
+ * the supplier may record the delivery address as the buyer's. So the invoice is made out to it, and its State is the
+ * place of supply.
+ *
+ * Two cases keep the billing address until the CA answers them: a buyer with a GST number (B1.4), and a parcel to
+ * somebody else, which may be a gift (B1.3, s.10(1)(b)). An order says nothing about gifts, so another name on the
+ * delivery address is how one is told.
+ */
+function taxedWhereDelivered({ buyerGstin, billing, delivery }: InvoiceAddressInput): boolean {
+	if (buyerGstin || !same(oneName(billing.fullName), oneName(delivery.fullName))) return false;
+	const deliveryState = stateOf(delivery);
+	return deliveryState !== null && deliveryState !== stateOf(billing);
+}
+
 export function decideInvoiceAddress(input: InvoiceAddressInput): InvoiceAddressDecision {
 	const { policy, homeCountry, billing, delivery } = input;
 	const deliveryHome = same(delivery.country, homeCountry);
 
 	if (policy === 'standardExport') return { status: 'notAllowed', reason: 'standardExportNotBuilt' };
+	if (deliveryHome && taxedWhereDelivered(input)) return { status: 'ready', source: 'delivery', address: delivery };
 	if (policy === 'indiaOnly') {
 		return deliveryHome
 			? { status: 'ready', source: 'billing', address: billing }

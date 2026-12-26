@@ -1,5 +1,6 @@
 import { IAttachment } from './attachment.interface';
 import { ICountry } from './country.interface';
+import { ICustomerAddress } from './customer.interface';
 import { IPaymentDetails } from './payment-details.interface';
 import { IPoint } from './point.interface';
 import { IRole } from './role.interface';
@@ -53,4 +54,10 @@ export interface IUserAddress {
 	phone: number;
 	country_id: number;
 	is_default: boolean;
+	/**
+	 * The address as the server answered it, part by part: what Edit fills its form from. The fields above are for
+	 * drawing only (the street is two lines in one, the phone a number). Both are read from the same answer, and every
+	 * write's answer replaces both.
+	 */
+	saved?: ICustomerAddress;
 }

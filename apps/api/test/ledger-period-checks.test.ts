@@ -12,17 +12,18 @@ const asset = (id: string, over: Record<string, unknown> = {}) => ({
 	accumulatedPaise: 700_000,
 	costINR: 120_000,
 	residualINR: 0,
+	run: 'monthly',
 	...over,
 });
 const run = (month: string, status: string) => ({ month, status });
 
-function build(options: { assets?: unknown[] | null; runs?: unknown[] | null } = {}) {
+function build(options: { assets?: unknown[] | null; runs?: unknown[] | null; yearStarts?: number } = {}) {
 	const unused = {} as never;
 	return new LedgerService(
 		{ listDrafts: async () => [], dueReversals: async () => [] } as never,
 		unused,
 		unused,
-		unused,
+		{ getProfile: async () => ({ financialYearStartMonth: options.yearStarts ?? 4 }) } as never,
 		unused,
 		unused,
 		unused,
@@ -81,6 +82,13 @@ describe('a month lock’s checks for assets and payroll', () => {
 			state: 'ok',
 			count: 0,
 		});
+	});
+
+	it('waits on an asset depreciated once a year only in the last month of the company’s own year', async () => {
+		const yearly = { assets: [asset('a_yearly', { run: 'yearly', depreciatedThrough: '2026-03' })] };
+		const state = async (month: string, yearStarts?: number) =>
+			(await check(build({ ...yearly, yearStarts }), month, 'depreciation'))?.count;
+		expect([await state('2026-11'), await state('2027-03'), await state('2026-12', 1)]).toEqual([0, 1, 1]);
 	});
 
 	it('waits on payroll from its first month: a month with no run, or one not posted, needs doing', async () => {

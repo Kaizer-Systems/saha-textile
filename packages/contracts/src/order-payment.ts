@@ -55,6 +55,59 @@ export type ManualPaymentMethod = z.infer<typeof ManualPaymentMethod>;
 export const PaymentRecordState = z.enum(['received', 'pending', 'failed', 'refunded', 'partRefunded', 'void']);
 export type PaymentRecordState = z.infer<typeof PaymentRecordState>;
 
+/** A-31: the two ways a recorded receipt is taken back. */
+export const RECEIPT_UNDO_WAYS = ['bounced', 'entered_wrongly'] as const;
+export const ReceiptUndoWay = z.enum(RECEIPT_UNDO_WAYS);
+export type ReceiptUndoWay = z.infer<typeof ReceiptUndoWay>;
+
+/** A-31: the mark a payment keeps once it was bounced or found entered wrongly. */
+export const PaymentVoided = z.object({
+	why: ReceiptUndoWay,
+	/** The day it stopped counting: the bank's return day, or the day the wrong entry was taken back. */
+	on: IsoDate,
+	reason: z.string(),
+	at: IsoDateTime,
+	by: Id.nullable(),
+	/** The entry that turned the payment's own round; null when the payment never reached the books. */
+	voucherId: Id.nullable(),
+});
+export type PaymentVoided = z.infer<typeof PaymentVoided>;
+
+/**
+ * A-31 "Cheque bounced": the money came in and failed. `returnedOn` is the bank's return day (never after today,
+ * never before the receipt). When that month is shut the refusal offers the first open day, sent back as `bookOn`.
+ * `charge`: the bank's charge passed on to the customer, only when the person adds it: the amount they type and the
+ * ledger they pick; nothing about it is fixed in code.
+ */
+export const ReceiptBounced = z.object({
+	returnedOn: IsoDate,
+	reason: z.string().trim().min(3).max(300),
+	bookOn: IsoDate.nullable().default(null),
+	charge: z
+		.object({ amountINR: EnteredINR.positive().max(1_000_000), ledgerId: Id })
+		.nullable()
+		.default(null),
+});
+export type ReceiptBounced = z.infer<typeof ReceiptBounced>;
+
+/** A-31 "Receipt entered wrongly": the receipt never happened; all of it is taken back, dated `on` (left out: today). */
+export const ReceiptEnteredWrongly = z.object({
+	reason: z.string().trim().min(3).max(300),
+	on: IsoDate.optional(),
+});
+export type ReceiptEnteredWrongly = z.infer<typeof ReceiptEnteredWrongly>;
+
+/** A-31: what either action answers: how it now stands and the orders whose money was worked out again. */
+export const ReceiptUndone = z.object({
+	way: ReceiptUndoWay,
+	on: IsoDate,
+	/** The day its entry in the books is dated (the first open day when `on`'s month was shut). */
+	bookedOn: IsoDate,
+	voucherId: Id.nullable(),
+	orderIds: z.array(Id),
+});
+export type ReceiptUndone = z.infer<typeof ReceiptUndone>;
+
 /** PayPal's own figures for one captured payment (seller_receivable_breakdown). */
 export const PayPalReceivable = z.object({
 	grossAmount: z.number().nonnegative(),
@@ -78,11 +131,21 @@ export type PayPalReceivable = z.infer<typeof PayPalReceivable>;
 /**
  * Brief 26 revision 8 (R8-D2): what a gateway payment should bring into a payout, worked out when it succeeded: the
  * gateway's own record (PayPal) or the agreed charge for its way of paying, with GST on the charge, in paise.
+ *
+ * `netPaise` = the payment's rupees − `chargesPaise` − `gstPaise` + `exchangePaise`, always (core `expectedSettlement`).
  */
 export const PaymentExpected = z.object({
+	/** The gateway's fee. For PayPal its own fee figure, in rupees at the rate PayPal credited the payment at. */
 	chargesPaise: z.number().int().nonnegative(),
 	gstPaise: z.number().int().nonnegative(),
 	netPaise: z.number().int(),
+	/**
+	 * A gateway that converts the money itself (PayPal): what its exchange rate brought above (+, a gain) or below (−, a
+	 * loss) the payment's rupee value, apart from its fee. 0 for a rupee gateway. Absent on a record made before the
+	 * fee and the exchange result were kept apart; release step 0075 works those out again from the capture figures the
+	 * payment keeps.
+	 */
+	exchangePaise: z.number().int().optional(),
 	source: z.enum(['gateway', 'agreed']),
 });
 export type PaymentExpected = z.infer<typeof PaymentExpected>;
@@ -199,6 +262,12 @@ export const OrderPayment = z.object({
 	placeName: z.string().max(120).nullable().optional(),
 	/** Money from abroad: the bank's figures for a transfer from a buyer abroad. Absent on every other payment. */
 	abroad: ForeignRemittance.nullable().optional(),
+	/**
+	 * A-31 (owner, 23 Dec 2026): why a received payment no longer counts. `bounced`: the money came and failed (a
+	 * cheque returned), on `on`, the bank's return day. `entered_wrongly`: the receipt never happened. Set once, by a
+	 * guarded write that also puts the payment to `void`; the order money rule then stops counting it. Kept as issued.
+	 */
+	voided: PaymentVoided.optional(),
 	/** A gift card payment: the lots it drew from, soonest expiry first. Absent on every other payment. */
 	giftCardDraws: z.array(GiftCardDraw).optional(),
 	/**
@@ -229,6 +298,12 @@ export const ManualPaymentWrite = z.object({
 	collectedBy: z.string().trim().max(120).nullable().default(null),
 	/** Brief 26 B9: more than the balance is taken only as an advance (kept for later on the order). */
 	advance: z.boolean().optional(),
+	/**
+	 * A-21, A-22: the first open day the person accepted ("Book it on <day>?") when the day the money was received
+	 * lies in a month shut for receipts. The receipt keeps its own day; only its entry in the books takes this one.
+	 * Left out, a receipt in a shut month is refused with the day to offer.
+	 */
+	bookOn: IsoDate.nullable().optional(),
 	/** Revision 9 (F4): the method row and the instrument picked; absent on screens not yet showing the list. */
 	methodId: Id.nullable().optional(),
 	instrumentId: Id.nullable().optional(),
@@ -246,6 +321,12 @@ export type ManualPaymentWrite = z.infer<typeof ManualPaymentWrite>;
 export const MarkPaymentReceivedWrite = z.object({
 	reference: z.string().trim().min(1).max(120),
 	receivedOn: IsoDate,
+	/**
+	 * A-21, A-22: the first open day the person accepted ("Book it on <day>?") when the day the money was received
+	 * lies in a month shut for receipts. The receipt keeps its own day; only its entry in the books takes this one.
+	 * Left out, a receipt in a shut month is refused with the day to offer.
+	 */
+	bookOn: IsoDate.nullable().optional(),
 	revision: z.number().int().nonnegative(),
 });
 export type MarkPaymentReceivedWrite = z.infer<typeof MarkPaymentReceivedWrite>;
@@ -320,7 +401,11 @@ export type PaymentAttempt = z.infer<typeof PaymentAttempt>;
 /* Payment requests                                                                               */
 /* ---------------------------------------------------------------------------------------------- */
 
-export const PaymentRequestStatus = z.enum(['active', 'paid', 'expired', 'cancelled', 'replaced', 'failed']);
+/**
+ * `making`: saved here and asked of the gateway, whose answer is not kept yet; it becomes `active`, or ends as `failed`
+ * (the gateway refused it, or holds none) or `cancelled` (the order no longer owes it).
+ */
+export const PaymentRequestStatus = z.enum(['making', 'active', 'paid', 'expired', 'cancelled', 'replaced', 'failed']);
 export type PaymentRequestStatus = z.infer<typeof PaymentRequestStatus>;
 
 export const PaymentRequestAttempt = z.object({
@@ -358,9 +443,13 @@ export const PaymentRequest = z.object({
 	/** The gateway's own request id and link (payit.cc/…, paypal.com/invoice/…). */
 	gatewayRequestId: z.string().nullable(),
 	gatewayUrl: z.string().nullable(),
-	/** Hash of the opaque token in our forwarding link; the token itself is shown once to staff. */
+	/** Hash of the opaque token in our forwarding link. The token is never stored: the server works it out from `id`. */
 	tokenHash: z.string(),
-	/** Our forwarding link (sahatextile.com/pay/<token>), for copy and for our own messages. */
+	/**
+	 * Our forwarding link (sahatextile.com/pay/<token>), for copy and for our own messages. Never stored: the server
+	 * works it out for an answer to the request's own staff or buyer, and it is blank in the stored record and when
+	 * the link can no longer be built (it is then given a new token the first time the request is sent again).
+	 */
 	ourUrl: z.string().nullable().default(null),
 	sentTo: z.object({ email: z.string().nullable(), mobile: z.string().nullable() }),
 	expiresAt: IsoDateTime,
@@ -368,7 +457,17 @@ export const PaymentRequest = z.object({
 	attempts: z.array(PaymentRequestAttempt).default([]),
 	sends: z.array(PaymentRequestSend).default([]),
 	replacedBy: Id.nullable().default(null),
+	/**
+	 * The link this request is the rest of, when the buyer's wallet pays part of one on the pay page. Written with the
+	 * first save and never changed: only that wallet payment, in its own transaction, may put it in the link's place.
+	 */
+	restOf: Id.optional(),
 	lastCheckedAt: IsoDateTime.nullable().default(null),
+	/**
+	 * When the round asks the gateway about this request next, once it is no longer active here or is still being made:
+	 * the gateway's own link may have to be stopped, or may still be paid. Null when there is nothing left to ask.
+	 */
+	askAgainAt: IsoDateTime.nullable().default(null),
 	/** A £/$ link that ran out unpaid: the gateway's own request was cancelled too, with no email to the buyer. */
 	gatewayCancelled: z.boolean().optional(),
 	createdBy: z.string(),
@@ -376,11 +475,12 @@ export const PaymentRequest = z.object({
 });
 export type PaymentRequest = z.infer<typeof PaymentRequest>;
 
-/** Request online payment: never more than is due (oo07). */
+/**
+ * Request online payment: never more than is due (oo07). It is always in the order's own currency, at the rate the
+ * order keeps (owner, 25 Dec 2026), so no currency is asked for: the order's picks the gateway.
+ */
 export const PaymentRequestWrite = z.object({
 	amountINR: EnteredINR.positive(),
-	/** The currency picks the gateway: ₹ → the INR gateway, any other → PayPal. */
-	currency: z.string().length(3),
 	/** Rupee requests only; a £ or $ request lasts the store's `foreignLinkHours`, whatever is sent here. */
 	validDays: z.number().int().min(1).max(30).optional(),
 	revision: z.number().int().nonnegative(),
@@ -389,7 +489,6 @@ export type PaymentRequestWrite = z.infer<typeof PaymentRequestWrite>;
 
 /** Ask the server what a request would be before it is sent (oo07, pl05). */
 export const PaymentRequestPreviewQuery = z.object({
-	currency: z.string().length(3).default('INR'),
 	/** Defaults to the amount due now. */
 	amountINR: z.coerce.number().positive().optional(),
 });
@@ -404,36 +503,36 @@ export const PaymentRequestPreviewProblem = z.enum([
 	'whole_rupees',
 	'gateway_not_configured',
 	'no_contact',
-	'currency_unknown',
+	/**
+	 * The gateway can deliver its own request to nobody here (owner, 24 Dec 2026: a safeguard only where the gateway
+	 * truly needs it): PayPal sends its invoice by email only; CCAvenue sends by email, or by SMS to an Indian mobile only.
+	 */
+	'needs_email',
+	'needs_email_or_indian_mobile',
+	/** Another request for the order is still being made at its gateway; it is settled within minutes. */
+	'being_made',
 ]);
 export type PaymentRequestPreviewProblem = z.infer<typeof PaymentRequestPreviewProblem>;
 
-/** The request as it would go out now: gateway, today's rate with the markup, and who the gateway sends it to. */
+/** The request as it would go out now: gateway, the order's own rate and mark-up, and who the gateway sends it to. */
 export const PaymentRequestPreview = z.object({
 	dueINR: z.number().nonnegative(),
 	amountINR: z.number().nonnegative(),
+	/** The order's own currency. It picks the gateway: ₹ → the INR gateway, any other → PayPal. */
 	currency: z.string().length(3),
 	gateway: PaymentGateway,
-	/** In the request's currency at today's rate (with the PayPal markup for a foreign currency). */
+	/** In the order's currency at the rate and mark-up the order keeps, never the rate of the day. */
 	amount: z.number().nonnegative(),
-	rateFromINR: z.number().positive().nullable(),
+	rateFromINR: z.number().positive(),
 	markupPercent: z.number().nonnegative(),
 	sendTo: z.object({ email: z.string().nullable(), mobile: z.string().nullable() }),
-	/** Our own SMS goes only to Indian mobile numbers (pr01). */
+	/** Whether our own SMS can go to the billing mobile: any country (owner, 24 Dec 2026, replacing pr01's India only). */
 	smsReachable: z.boolean(),
+	/** Whether the gateway itself texts its request to the mobile too (CCAvenue: an Indian mobile only; PayPal: never). */
+	gatewaySms: z.boolean().default(false),
 	validDays: z.number().int().min(1).max(30),
 	/** £ and $ requests: the hours their one price holds (shown, not asked). */
 	foreignLinkHours: z.number().int().min(1).max(72).default(24),
-	/** The currencies a request can be in: ₹ through the INR gateway, the rest through PayPal. */
-	currencies: z.array(
-		z.object({
-			code: z.string().length(3),
-			symbol: z.string(),
-			gateway: PaymentGateway,
-			/** False while that gateway isn't set up on this server. */
-			ready: z.boolean(),
-		}),
-	),
 	problem: PaymentRequestPreviewProblem.nullable(),
 });
 export type PaymentRequestPreview = z.infer<typeof PaymentRequestPreview>;
@@ -451,7 +550,11 @@ export type PaymentRequestCheck = z.infer<typeof PaymentRequestCheck>;
 export const PaymentRequestMessagePreview = z.object({
 	channel: z.enum(['sms', 'email']),
 	to: z.string().nullable(),
-	/** Why the button is off (an SMS only goes to Indian mobile numbers; no address on file). */
+	/**
+	 * Why the button is off: no address on file (a number that cannot take an SMS counts as none), or the channel switched
+	 * off. `not_indian_mobile` is no longer given since our SMS goes to any country (owner, 24 Dec 2026); it waits on the
+	 * end-of-project clean-up list.
+	 */
 	unavailable: z.enum(['not_indian_mobile', 'no_mobile', 'no_email', 'sms_off', 'email_off']).nullable(),
 	text: z.string(),
 });
@@ -467,7 +570,15 @@ export const PayPageView = z.discriminatedUnion('state', [
 		orderNumber: z.string(),
 		currency: z.string().length(3),
 		amount: z.number().positive(),
-		items: z.array(z.object({ title: z.string(), quantity: z.number().int(), imageUrl: z.string().nullable() })),
+		items: z.array(
+			z.object({
+				title: z.string(),
+				quantity: z.number().int(),
+				/** Cloth: `quantity` is in tenths of a metre. */
+				soldBy: z.literal('metre').optional(),
+				imageUrl: z.string().nullable(),
+			}),
+		),
 		deliveryCity: z.string().nullable(),
 		deliveryCountry: z.string().nullable(),
 		expiresAt: IsoDateTime,
@@ -504,9 +615,29 @@ export const ProofOfDelivery = z.object({
 });
 export type ProofOfDelivery = z.infer<typeof ProofOfDelivery>;
 
-/** A parcel's own status (OD11): the order keeps one status as a whole beside it. */
-export const ShipmentStatus = z.enum(['shipped', 'out_for_delivery', 'delivered']);
+/**
+ * A parcel's own status (OD11): the order keeps one status as a whole beside it. A parcel ends `delivered` (with the
+ * buyer), `returned` (it came back to us undelivered) or `lost` (the courier lost it, or damaged it on the way); the
+ * order's status is worked out from its parcels (`orderStatusFromParcels`).
+ */
+export const ShipmentStatus = z.enum(['shipped', 'out_for_delivery', 'delivered', 'returned', 'lost']);
 export type ShipmentStatus = z.infer<typeof ShipmentStatus>;
+
+/**
+ * A parcel set back to "on the way" after it was marked delivered, come back or lost by mistake (a courier's wrong
+ * scan, a wrong press). Kept on the parcel for good: what it was marked as, by whom, why, and the delivery day and
+ * proof it carried.
+ */
+export const ParcelCorrection = z.object({
+	at: IsoDateTime,
+	by: z.string().nullable(),
+	from: ShipmentStatus,
+	reason: z.string(),
+	deliveredOn: IsoDate.nullable().default(null),
+	endedOn: IsoDate.nullable().default(null),
+	pod: ProofOfDelivery.nullable().default(null),
+});
+export type ParcelCorrection = z.infer<typeof ParcelCorrection>;
 
 /** OD11: how many of one line's pieces a parcel holds. */
 export const ParcelPiece = z.object({ lineId: Id, quantity: z.number().int().positive() });
@@ -610,6 +741,10 @@ export const Shipment = z.object({
 	events: z.array(z.object({ at: IsoDateTime, status: z.string(), note: z.string().nullable() })).default([]),
 	/** Null on parcels saved before OD11: they read Delivered once they have a delivery day, Shipped before. */
 	status: ShipmentStatus.nullable().default(null),
+	/** The day (India) a parcel was marked come back or lost; null on every other parcel. */
+	endedOn: IsoDate.nullable().default(null),
+	/** Each time the parcel was set back to "on the way", oldest first; empty on a parcel never corrected. */
+	corrections: z.array(ParcelCorrection).default([]),
 	/** OD11: the extra delivery charge staff added when splitting the order into this parcel (₹0 when none). */
 	extraDeliveryINR: z.number().nonnegative().default(0),
 	/**

@@ -23,7 +23,7 @@
 						<div class="status-{{refund.status}}"><span>{{ refund.status | titleCase }}</span></div>
 					</td>
 					<td>{{ refund?.reason }}</td>
-					<td>{{ refund?.created_at | date: 'dd MMM yyyy' }}</td>
+					<td>{{ refund?.created_at | date: 'dd MMM yyyy' : '+0530' }}</td>
 				</tr>
 				}
 			</tbody>

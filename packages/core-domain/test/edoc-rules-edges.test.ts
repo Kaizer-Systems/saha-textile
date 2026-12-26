@@ -18,6 +18,7 @@ import {
 	type EDocParty,
 	type EDocSale,
 } from '../src/edocs/edoc-rules';
+import { GST_LAW_V2 } from '../src/templates/law-packs';
 
 const seller: EDocParty = {
 	gstin: '19DBYPS6736R1ZZ',
@@ -97,6 +98,9 @@ describe('government dates and windows', () => {
 		expect(fromGovDateTime('22/11/2026 12:05 PM')).toBe('2026-11-22T06:35:00.000Z');
 		expect(fromGovDateTime('22/11/2026 16:05')).toBe('2026-11-22T10:35:00.000Z');
 		expect(fromGovDateTime('next Tuesday')).toBeNull();
+		// A day or an hour that doesn't exist is no moment: it never rolls over to the next day or month.
+		for (const text of ['31/02/2026 04:31:00 PM', '2026-13-01 10:00:00', '22/11/2026 25:00', '11/22/2026 10:00'])
+			expect(fromGovDateTime(text)).toBeNull();
 	});
 
 	it('gives over-dimension cargo a day per 20 km, and opens cancelling for 24 hours', () => {
@@ -240,8 +244,40 @@ describe('what the IRP and the e-way bill system would refuse', () => {
 		);
 	});
 
+	it('names the address that lacks a PIN or a State, for either document, but not for an export', () => {
+		const eway = { thresholdINR: 1, todayIst: '2026-11-23', eInvoiceEnabled: false, viaIrn: false, law: [] };
+		const problems = (over: Partial<EDocSale>) => {
+			const found = eInvoiceProblems(sale(over), today);
+			expect(eWayBillProblems(sale(over), road, eway)).toEqual(found);
+			return found;
+		};
+		for (const pin of ['', '40005', '4000500', '040005', 'NW12HP'])
+			expect(problems({ buyer: { ...buyer, pin } })).toEqual(['billed_address_pin']);
+		// A State that isn't known is said once, not also as a GSTIN of another State.
+		expect(problems({ buyer: { ...buyer, stateCode: '' } })).toEqual(['billed_address_state']);
+		expect(problems({ buyer: { ...buyer, pin: '100000' } })).toEqual([]);
+		// The delivery address, when it is another one, is named by its own name.
+		expect(problems({ shipTo: { ...buyer, pin: '4000', stateCode: '' } })).toEqual([
+			'delivery_address_pin',
+			'delivery_address_state',
+		]);
+		expect(problems({ buyer: { ...buyer, pin: '' }, shipTo: { ...buyer, stateCode: '' } })).toEqual([
+			'billed_address_pin',
+			'delivery_address_state',
+		]);
+		expect(problems({ shipTo: { ...buyer, gstin: null } })).toEqual([]);
+		const abroad = { ...buyer, gstin: null, pin: '', stateCode: '' };
+		expect(problems({ supplyType: 'EXPWOP', buyer: abroad })).toEqual([]);
+	});
+
 	it('lists every e-way bill problem once', () => {
-		const ctx = { thresholdINR: 50000, todayIst: '2026-11-23', eInvoiceEnabled: true, viaIrn: false };
+		const ctx = {
+			thresholdINR: 50000,
+			todayIst: '2026-11-23',
+			eInvoiceEnabled: true,
+			viaIrn: false,
+			law: GST_LAW_V2.entries,
+		};
 		expect(
 			eWayBillProblems(
 				sale({
@@ -280,6 +316,38 @@ describe('what the IRP and the e-way bill system would refuse', () => {
 		).toEqual(['ewb_use_einvoice_path']);
 	});
 
+	it.each([
+		// Counted by hand on a calendar, the day after the document's being the first.
+		['2025-01-01', '2025-06-30', '2025-07-01'],
+		['2026-09-30', '2027-03-29', '2027-03-30'],
+		['2027-10-01', '2028-03-29', '2028-03-30'],
+		['2027-12-31', '2028-06-28', '2028-06-29'],
+	])('makes an e-way bill for a document of %s until its 180th day, %s, and not on %s', (date, last, after) => {
+		const check = (todayIst: string, law = GST_LAW_V2.entries) =>
+			eWayBillProblems(sale({ date }), road, {
+				thresholdINR: 1,
+				todayIst,
+				eInvoiceEnabled: false,
+				viaIrn: false,
+				law,
+			});
+		expect(check(last)).toEqual([]);
+		expect(check(after)).toEqual(['ewb_too_late']);
+		expect(check(after, [])).toEqual([]);
+	});
+
+	it('reads the days by the document’s own day: a document from before the rule is not refused for its age', () => {
+		const context = {
+			thresholdINR: 1,
+			todayIst: '2026-11-23',
+			eInvoiceEnabled: false,
+			viaIrn: false,
+			law: GST_LAW_V2.entries,
+		};
+		expect(eWayBillProblems(sale({ date: '2024-12-31' }), road, context)).toEqual([]);
+		expect(eWayBillProblems(sale({ date: '2025-01-01' }), road, context)).toEqual(['ewb_too_late']);
+	});
+
 	it('knows when each document is needed at all', () => {
 		expect(eWayBillNeeded(sale({ lines: [line({ isService: true })] }), 1)).toBe(false);
 		expect(eWayBillNeeded(sale(), 100000)).toBe(false);
@@ -305,6 +373,7 @@ describe('signed QR codes and the portal’s e-invoice file', () => {
 			DocTyp: 'INV',
 			DocDt: '22/11/2026',
 			TotInvVal: 52500,
+			IrnDt: '2026-11-22 16:00:00',
 			...data,
 		});
 
@@ -322,7 +391,7 @@ describe('signed QR codes and the portal’s e-invoice file', () => {
 			{
 				data: {
 					irn: IRN,
-					SignedQRCode: qr({ IrnDt: '2026-11-22 16:00:00' }),
+					SignedQRCode: qr({}),
 					ackNo: '9',
 					EwbNo: '341',
 					EwbDt: '2026-11-22 17:00:00',
@@ -339,10 +408,26 @@ describe('signed QR codes and the portal’s e-invoice file', () => {
 				ewb: { number: '341', validUntil: null },
 			},
 		});
-		const bare = readSignedEInvoiceFile(JSON.stringify({ Irn: IRN, SignedQRCode: 'not.a-jws.x' }), sale());
+		const bare = readSignedEInvoiceFile(
+			JSON.stringify({ Irn: IRN, SignedQRCode: 'not.a-jws.x', AckDt: '2026-11-22 00:10:00' }),
+			sale(),
+		);
 		expect(bare).toMatchObject({
 			ok: true,
-			value: { ackNo: '', ackDate: new Date(0).toISOString(), ewb: null, signedInvoice: null },
+			value: { ackNo: '', ackDate: '2026-11-21T18:40:00.000Z', ewb: null, signedInvoice: null },
+		});
+	});
+
+	it('refuses a file with no time of acknowledgement, or one that is no real day, instead of guessing one', () => {
+		const at = (fields: Record<string, unknown>) =>
+			readSignedEInvoiceFile(JSON.stringify({ Irn: IRN, SignedQRCode: 'not.a-jws.x', ...fields }), sale());
+		expect(at({})).toEqual({ ok: false, problem: 'no_ack_date' });
+		expect(at({ AckDt: 'yesterday' })).toEqual({ ok: false, problem: 'no_ack_date' });
+		expect(at({ AckDt: '2027-02-29 10:00:00' })).toEqual({ ok: false, problem: 'no_ack_date' });
+		expect(at({ SignedQRCode: qr({ IrnDt: '' }) })).toEqual({ ok: false, problem: 'no_ack_date' });
+		expect(at({ AckDt: 'yesterday', SignedQRCode: qr({}) })).toMatchObject({
+			ok: true,
+			value: { ackDate: '2026-11-22T10:30:00.000Z' },
 		});
 	});
 

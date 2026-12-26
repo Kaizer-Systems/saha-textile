@@ -1,4 +1,4 @@
-import type { NotificationMessageUpsertRequest } from '@saha-textile/contracts';
+import type { NotificationMessageUpsertRequest, NotificationPlanPeriod } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
 
 export interface NotificationProviderStatus {
@@ -18,8 +18,13 @@ export interface NotificationChannelSettings {
 	planLimit: number | null;
 	usedThisPeriod: number;
 	warnThresholdPct: number;
+	/** On: reaching the limit turns the channel off until a person turns it on. */
 	autoDisableAtLimit: boolean;
+	planPeriod: NotificationPlanPeriod;
+	/** When the count starts again. */
 	periodResetAt: string | null;
+	/** When the limit turned it off; null once a person turned it on. */
+	stoppedAtLimitAt: string | null;
 	updatedAt?: string;
 }
 
@@ -30,6 +35,7 @@ export interface NotificationChannelToggleInput {
 	planLimit?: number | null;
 	warnThresholdPct?: number;
 	autoDisableAtLimit?: boolean;
+	planPeriod?: NotificationPlanPeriod;
 }
 
 export interface NotificationTemplate {

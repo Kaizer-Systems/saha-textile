@@ -160,7 +160,7 @@ describe('PayPal payments (Orders v2)', () => {
 			gatewayReference: 'PPORDER1',
 		});
 		expect(captureOrder).not.toHaveBeenCalled();
-		expect(report?.state).toBe('pending');
+		expect(report).toMatchObject({ state: 'pending', onlyOpened: true });
 	});
 
 	it('refunds with our reference as PayPal’s request id', async () => {
@@ -513,6 +513,20 @@ describe('PayPal payment requests (Invoicing v2)', () => {
 		).rejects.toThrow('email');
 	});
 
+	it('says its invoice needs an email address, and that a mobile of any country makes no difference', () => {
+		const abroad = { countryCallingCode: '44', number: '7700900123' };
+		expect(gateway({}).requestReach({ email: 'a@b.test', mobile: abroad })).toEqual({
+			email: true,
+			sms: false,
+			needs: 'email',
+		});
+		expect(gateway({}).requestReach({ email: null, mobile: abroad })).toEqual({
+			email: false,
+			sms: false,
+			needs: 'email',
+		});
+	});
+
 	it.each([{}, { detail: {} }, { detail: { metadata: {} } }])(
 		'requires the payer link in the sent invoice %j',
 		async (invoice) => {
@@ -552,6 +566,11 @@ describe('PayPal payment requests (Invoicing v2)', () => {
 								method: 'PAYPAL',
 							},
 							{ payment_id: 'PAY2' },
+							{
+								payment_id: 'PAY3',
+								payment_date: '2026-03-31',
+								payment_date_time: '2026-03-31T20:30:00Z',
+							},
 							{ amount: { value: '99.99' } },
 						],
 					},
@@ -565,8 +584,17 @@ describe('PayPal payment requests (Invoicing v2)', () => {
 		await expect(invoices.fetchPaymentRequestStatus('INV/1')).resolves.toMatchObject({
 			state: 'partlyPaid',
 			payments: [
-				{ gatewayReference: 'PAY1', amountMinor: 3444, currency: 'GBP', at: '2026-11-20', method: 'PAYPAL' },
-				{ gatewayReference: 'PAY2', amountMinor: 0, currency: '', at: '', method: null },
+				// PayPal gives the day alone: a full time on that day, as our records take it.
+				{
+					gatewayReference: 'PAY1',
+					amountMinor: 3444,
+					currency: 'GBP',
+					at: '2026-11-20T06:30:00.000Z',
+					method: 'PAYPAL',
+				},
+				{ gatewayReference: 'PAY2', amountMinor: 0, currency: '', at: expect.any(String), method: null },
+				// Two in the morning of 1 April in India, though PayPal's day beside it is still March's.
+				{ gatewayReference: 'PAY3', at: '2026-03-31T20:30:00.000Z' },
 			],
 		});
 		await expect(invoices.cancelPaymentRequest('INV/1')).resolves.toBeUndefined();
@@ -587,7 +615,7 @@ describe('PayPal payment requests (Invoicing v2)', () => {
 	});
 
 	it.each([
-		[401, 'rejected'],
+		[403, 'rejected'],
 		[503, 'unavailable'],
 	])('classifies an invoice REST response with HTTP %s', async (status, failure) => {
 		const fetch = vi
@@ -595,6 +623,30 @@ describe('PayPal payment requests (Invoicing v2)', () => {
 			.mockResolvedValueOnce(Response.json({ access_token: 'test' }))
 			.mockResolvedValueOnce(new Response(null, { status }));
 		await expect(gateway({}, {}, fetch).fetchPaymentRequestStatus('INV1')).rejects.toMatchObject({ failure });
+	});
+
+	it('signs in again once when PayPal no longer takes the token, and never uses that token again', async () => {
+		const signIns: string[] = [];
+		const used: string[] = [];
+		let answer = (token: string): Response =>
+			token === 'first' ? new Response(null, { status: 401 }) : Response.json({ status: 'SENT' });
+		const fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+			if (String(url).endsWith('/v1/oauth2/token')) {
+				signIns.push(['first', 'second', 'third'][signIns.length] as string);
+				return Response.json({ access_token: signIns.at(-1), expires_in: 3600 });
+			}
+			const token = String((init?.headers as Record<string, string>)['authorization']).slice('Bearer '.length);
+			used.push(token);
+			return answer(token);
+		});
+		const invoices = gateway({}, {}, fetch as typeof globalThis.fetch);
+		await expect(invoices.fetchPaymentRequestStatus('INV1')).resolves.toMatchObject({ state: 'open' });
+		await expect(invoices.fetchPaymentRequestStatus('INV1')).resolves.toMatchObject({ state: 'open' });
+		expect(used).toEqual(['first', 'second', 'second']);
+		// Refused with a fresh token too: the call fails, and asks PayPal no third time.
+		answer = () => new Response(null, { status: 401 });
+		await expect(invoices.fetchPaymentRequestStatus('INV1')).rejects.toMatchObject({ failure: 'rejected' });
+		expect(used).toEqual(['first', 'second', 'second', 'second', 'third']);
 	});
 
 	it('distinguishes a failed invoice request from an unreadable response', async () => {
@@ -692,8 +744,23 @@ describe('CCAvenue quick invoice (HDFC API § 13, § 15)', () => {
 		const status = await quickInvoiceStatus({ call } as never, '9876543');
 		expect(status).toMatchObject({
 			state: 'paid',
-			payments: [{ gatewayReference: '313012345678', amountMinor: 2770000 }],
+			// CCAvenue's time is India's, written without a zone.
+			payments: [{ gatewayReference: '313012345678', amountMinor: 2770000, at: '2026-11-20T04:30:00.000Z' }],
 		});
+	});
+
+	it('says where its quick invoice reaches a contact: email, SMS to an Indian mobile only, or neither', () => {
+		const gateway = testGateway(answering(apiSuccess({})).fetch);
+		const indian = { countryCallingCode: '91', number: '9830012345' };
+		const abroad = { countryCallingCode: '44', number: '7700900123' };
+		expect(gateway.requestReach({ email: 'a@b.test', mobile: indian })).toEqual({
+			email: true,
+			sms: true,
+			needs: 'emailOrIndianMobile',
+		});
+		expect(gateway.requestReach({ email: 'a@b.test', mobile: abroad })).toMatchObject({ email: true, sms: false });
+		expect(gateway.requestReach({ email: null, mobile: abroad })).toMatchObject({ email: false, sms: false });
+		expect(gateway.requestReach({ email: null, mobile: null })).toMatchObject({ email: false, sms: false });
 	});
 
 	it('sends only by email when the number is foreign, and encodes the merchant command', async () => {
@@ -795,8 +862,14 @@ describe('CCAvenue quick invoice (HDFC API § 13, § 15)', () => {
 			gatewayRequestId: '9876543',
 			state: 'paid',
 			payments: [
-				{ gatewayReference: '1', amountMinor: 4995, currency: 'INR', at: '', method: 'OPTCRDC' },
-				{ gatewayReference: '2', amountMinor: 12000, currency: 'INR', at: '', method: null },
+				{
+					gatewayReference: '1',
+					amountMinor: 4995,
+					currency: 'INR',
+					at: expect.any(String),
+					method: 'OPTCRDC',
+				},
+				{ gatewayReference: '2', amountMinor: 12000, currency: 'INR', at: expect.any(String), method: null },
 			],
 			auditRecord: { invoice_id: '9876543', records: '4' },
 		});

@@ -708,6 +708,13 @@ describe.skipIf(!hasMongoEnv())('governance, content and media repositories (int
 			expect(live.map((row) => row.id)).toEqual([`${P}b1`, `${P}b2`]);
 		});
 
+		it('shows a banner that ends at 11:59 pm through that minute, and not from midnight in India', async () => {
+			await repo.save(block('night', { ownerId: `${P}night`, endsAt: '2027-03-31T18:29:00.000Z' }));
+			const shown = (now: string) => repo.listLive({ ownerType: 'category', ownerId: `${P}night`, now });
+			expect(await shown('2027-03-31T18:29:59.999Z')).toHaveLength(1);
+			expect(await shown('2027-03-31T18:30:00.000Z')).toHaveLength(0);
+		});
+
 		it('fills the gaps in a sparse row, keeps a complete one, and deletes', async () => {
 			await insertRaw(ContentBlockModel, { _id: `${P}sparse`, key: `${P}sparse`, images: { desktop: 'd' } });
 			expect(await repo.findByKey(`${P}sparse`)).toMatchObject({

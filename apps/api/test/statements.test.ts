@@ -5,6 +5,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { StatementsController } from '../src/reports/statements.controller';
 import { isLayoutFor, StatementsService } from '../src/reports/statements.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('report_problem_', 'import_problem_');
 
 /** The financial statements (accounts brief U2, U3): as at a day, last year beside it, and profit by location. */
 

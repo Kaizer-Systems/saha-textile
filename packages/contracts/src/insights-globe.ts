@@ -89,6 +89,8 @@ export const InsightGlobeOrder = z.object({
 	id: Id,
 	orderNumber: z.string(),
 	createdAt: IsoDateTime,
+	/** The day of an order keyed later (`Order.orderedOn`): shown without a time. */
+	orderedOn: z.string().optional(),
 	buyerName: z.string(),
 	totalINR: z.number(),
 	status: StoredOrderStatus,

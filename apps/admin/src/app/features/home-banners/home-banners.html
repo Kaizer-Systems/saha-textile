@@ -15,6 +15,7 @@
 					[id]="'hero_layout_' + option"
 					[value]="option"
 					[checked]="layout() === option"
+					[disabled]="!mayEdit()"
 					(change)="chooseLayout(option)"
 				/>
 				<label [for]="'hero_layout_' + option">

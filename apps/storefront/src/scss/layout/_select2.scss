@@ -182,6 +182,11 @@
 					background: #efefe7 !important;
 				}
 			}
+
+			// Above the fields under it: Bootstrap puts their floating labels at z-index 2, so they showed through.
+			.select2-container-dropdown .select2-dropdown {
+				z-index: 3;
+			}
 		}
 	}
 

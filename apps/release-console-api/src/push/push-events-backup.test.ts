@@ -12,9 +12,9 @@ import { ConsoleStore } from '../store/console-store.js';
 import type { LayoutsService } from '../layouts/layouts.service.js';
 import type { ProjectsService } from '../projects/projects.service.js';
 import type { PushService } from './push.service.js';
-import type { AgentBackup, AgentFrame, PushMessage } from '@saha-textile/release-console-contracts';
+import type { AgentBackup, AgentBoot, AgentFrame, PushMessage } from '@saha-textile/release-console-contracts';
 
-/** "Backup failed" for a server's nightly backup (first-boot part backup), from its agent's frame. */
+/** "Backup failed" for a server's nightly backup, and parts not back after a restart, from its agent's frame. */
 
 const NOW = Date.parse('2026-12-08T02:00:00.000Z');
 const HOUR = 3_600_000;
@@ -32,7 +32,7 @@ const PROJECT = {
 		},
 	],
 };
-const frame = (environment: string, server: string, backup?: AgentBackup): AgentFrame =>
+const frame = (environment: string, server: string, backup?: AgentBackup, boot?: AgentBoot): AgentFrame =>
 	({
 		v: 1,
 		environment,
@@ -42,6 +42,7 @@ const frame = (environment: string, server: string, backup?: AgentBackup): Agent
 		containers: [],
 		links: [],
 		...(backup ? { backup } : {}),
+		...(boot ? { boot } : {}),
 	}) as never;
 
 function events(frames: AgentFrame[] | null) {
@@ -66,6 +67,31 @@ function events(frames: AgentFrame[] | null) {
 afterEach(() => {
 	vi.restoreAllMocks();
 	delete process.env['CONSOLE_DATA_DIR'];
+});
+
+describe('parts that did not come back after a server started, from the agents', () => {
+	it('pushes each failure once, critical, and an old one never', async () => {
+		const reason = 'After a restart of this server these parts did not come back: shop.';
+		const { e, sent, devices } = events([
+			frame('production', 'web-1', undefined, { failedAt: iso(NOW - HOUR), reason }),
+			frame('staging', 'web-2', undefined, { failedAt: iso(NOW - HOUR), reason: null }),
+			frame('production', 'web-3', undefined, { failedAt: iso(NOW - 25 * HOUR), reason }),
+		]);
+		await e.tick(NOW);
+		await e.tick(NOW + 60_000);
+		const body = 'A part did not come back after a server restarted.';
+		expect(sent.map((m) => [m.title, m.body, m.url, m.level])).toEqual([
+			['Production · critical', body, '/p/saha-textile/r/shop/fleet', 'critical'],
+			['Staging · critical', body, '/', 'critical'],
+		]);
+		e['db']().prepare('UPDATE push_events SET sent = 0').run();
+		devices.setShowNames(true);
+		await e.flush(NOW);
+		expect(sent.slice(2).map((m) => m.body)).toEqual([
+			`web-1: ${reason}`,
+			'web-2: a part did not come back after a restart.',
+		]);
+	});
 });
 
 describe('a failed nightly backup, from the agents', () => {

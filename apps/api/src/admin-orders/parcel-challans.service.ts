@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { ParcelChallan, type Order, type Shipment, type TaxInvoice } from '@saha-textile/contracts';
 import {
-	gstStateName,
+	gstPlaceName,
 	istDay,
 	parcelChallanPlan,
 	piecesOf,
@@ -13,10 +13,6 @@ import {
 
 import { TAX_INVOICE_REPOSITORY } from '../infra/tokens';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
-
-/** "West Bengal (19)", as the tax invoice names a State; "Outside India (96)" abroad. */
-const stateLine = (code: string): string =>
-	code === '96' ? 'Outside India (96)' : `${gstStateName(code) ?? code} (${code})`;
 
 /**
  * Delivery challans for parcels (Order to Invoice brief, pictures 17 and 23, approved 2026-12-22). When a parcel leaves
@@ -109,8 +105,11 @@ export class ParcelChallansService {
 	/** The consignee: the buyer's delivery address, or the invoice's buyer for an order with none. */
 	private sentTo(order: Order, invoice: TaxInvoice): string[] {
 		const to = order.addresses?.delivery;
-		if (!to) return [invoice.buyer.name, invoice.buyer.address, stateLine(invoice.buyer.stateCode)].filter(Boolean);
-		const place = to.gstStateCode ? stateLine(to.gstStateCode) : [to.state, to.country].filter(Boolean).join(', ');
+		if (!to)
+			return [invoice.buyer.name, invoice.buyer.address, gstPlaceName(invoice.buyer.stateCode)].filter(Boolean);
+		const place = to.gstStateCode
+			? gstPlaceName(to.gstStateCode)
+			: [to.state, to.country].filter(Boolean).join(', ');
 		return [to.fullName, [to.line1, to.line2, to.city, to.postalCode].filter(Boolean).join(', '), place];
 	}
 }

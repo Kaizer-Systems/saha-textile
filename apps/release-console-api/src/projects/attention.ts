@@ -1,3 +1,5 @@
+import { india } from '../products/kit.js';
+
 import type { AttentionItem, Project, WorkflowRun } from '@saha-textile/release-console-contracts';
 
 const PERMANENT_BRANCHES = ['main', 'staging', 'dev'];
@@ -12,7 +14,7 @@ export function keyAttention(project: Project): AttentionItem[] {
 				repositoryId: null,
 				kind: k.state === 'expiring' ? 'key-expiring' : k.state === 'expired' ? 'key-expired' : 'key-failed',
 				title: `${k.label} ${k.state === 'expiring' ? 'expires soon' : k.state === 'expired' ? 'has expired' : 'failed its check'}`,
-				detail: k.expiresAt ? `Ends ${k.expiresAt.slice(0, 10)}. ${k.note}`.trim() : k.note,
+				detail: k.expiresAt ? `Ends ${india(k.expiresAt).slice(0, 10)}. ${k.note}`.trim() : k.note,
 			});
 	}
 	const has = (ids: string[], prefix: string) =>

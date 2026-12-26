@@ -85,6 +85,17 @@ describe('projects: keys', () => {
 				target: '',
 			}),
 		).rejects.toThrow('Name the Infisical variable');
+		await expect(
+			projects.linkKey('acme', {
+				id: 'gh-old',
+				kind: 'github-token',
+				label: 'GitHub',
+				envNames: ['MY_GITHUB_TOKEN'],
+				expiresAt: new Date(Date.now() - 1000).toISOString(),
+				note: '',
+				target: '',
+			}),
+		).rejects.toThrow('ends before now');
 		const own = await projects.linkKey('acme', {
 			id: 'gh-own',
 			kind: 'github-token',

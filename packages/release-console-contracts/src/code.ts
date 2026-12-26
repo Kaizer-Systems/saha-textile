@@ -5,6 +5,8 @@
  */
 import { z } from 'zod';
 
+import { pickedRefused } from './when-picked.js';
+import { indiaDay } from './india-time.js';
 import { branchNameSchema, vendorAnswer } from './projects.js';
 import { pullFilesSchema } from './pulls.js';
 
@@ -177,24 +179,27 @@ export const codeHistorySchema = z.object({
 });
 export type CodeHistory = z.infer<typeof codeHistorySchema>;
 export const codeHistoryAnswerSchema = vendorAnswer(codeHistorySchema);
-export const codeHistoryQuerySchema = z.object({
-	ref: codeRefSchema,
-	path: codePathSchema,
-	author: z
-		.string()
-		.max(100)
-		.regex(/^[A-Za-z0-9-]*$/)
-		.default(''),
-	since: z
-		.string()
-		.regex(/^(\d{4}-\d\d-\d\d)?$/)
-		.default(''),
-	until: z
-		.string()
-		.regex(/^(\d{4}-\d\d-\d\d)?$/)
-		.default(''),
-	after: z.string().max(200).default(''),
-});
+/** A day in India, or nothing. */
+const dayOrNone = z.string().max(10).default('');
+export const codeHistoryQuerySchema = z
+	.object({
+		ref: codeRefSchema,
+		path: codePathSchema,
+		author: z
+			.string()
+			.max(100)
+			.regex(/^[A-Za-z0-9-]*$/)
+			.default(''),
+		since: dayOrNone,
+		until: dayOrNone,
+		after: z.string().max(200).default(''),
+	})
+	.superRefine((q, check) => {
+		// The calendar offers no day after today in India; asked again here by this computer's clock at the moment.
+		const days = [q.since, q.until].filter(Boolean);
+		const refused = pickedRefused(days, { first: null, last: indiaDay(Date.now()) });
+		if (refused) check.addIssue({ code: 'custom', message: refused });
+	});
 export type CodeHistoryQuery = z.infer<typeof codeHistoryQuerySchema>;
 
 /* ===== C8: branches ===== */

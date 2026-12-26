@@ -6,7 +6,7 @@
 	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
 		<div>
 			<h5 class="mb-1">
-				{{ v.number ?? ('si_supply_title' | transloco) }}
+				{{ v.number ?? v.supplierBillNumber ?? ('si_supply_title' | transloco) }}
 				<div
 					class="d-inline-block ms-2"
 					[class.status-pending]="v.status === 'draft'"
@@ -22,6 +22,7 @@
 			</small>
 		</div>
 		<div class="d-flex flex-wrap gap-2">
+			@if (!v.supplierBillNumber) {
 			<button
 				type="button"
 				class="btn btn-outline"
@@ -32,7 +33,7 @@
 				<i class="ri-printer-line"></i>
 				{{ 'inv_print' | transloco }}
 			</button>
-			@if (canCancel()) {
+			} @if (canCancel()) {
 			<button
 				type="button"
 				class="btn btn-outline text-danger"
@@ -90,6 +91,13 @@
 						<div class="col-md-3 col-6">
 							<span class="text-muted d-block">{{ 'si_what' | transloco }}</span>
 							<b>{{ v.rule.name }} · SAC {{ v.rule.code }}</b>
+							<!-- R5-32: a bill from abroad with services at several rates: each with its own rate and tax. -->
+							@if ((v.rateLines?.length ?? 0) > 1) { @for (line of v.rateLines; track $index) {
+							<span class="text-muted d-block">
+								{{ 'si_rate_line' | transloco: { code: line.code || '—', rate: line.ratePercent,
+								taxable: inr(line.taxableINR), tax: inr(line.taxINR) } }}
+							</span>
+							} }
 						</div>
 						<div class="col-md-3 col-6">
 							<span class="text-muted d-block">{{ 'si_received_on' | transloco }}</span>
@@ -99,7 +107,12 @@
 							<span class="text-muted d-block">{{ 'si_rule_from' | transloco }}</span>
 							<b>{{ v.rule.templateCode }} v{{ v.rule.templateVersion }}</b>
 						</div>
-						@if (v.cancelReason) {
+						@if (v.taxOn && v.date && v.taxOn.slice(0, 7) !== v.date.slice(0, 7)) {
+						<div class="col-md-3 col-6">
+							<span class="text-muted d-block">{{ 'si_tax_in_return' | transloco }}</span>
+							<b>{{ monthWords(v.taxOn.slice(0, 7)) }}</b>
+						</div>
+						} @if (v.cancelReason) {
 						<div class="col-12">
 							<span class="text-muted d-block">{{ 'si_cancelled_because' | transloco }}</span>
 							<b>{{ v.cancelReason }}</b>
@@ -113,16 +126,16 @@
 					<div class="title-header">
 						<h5>{{ 'si_payment_vouchers' | transloco }}</h5>
 					</div>
-					<!-- B9-HIST: columns sized to what they hold (table-fit), so a voucher number stays on one line. -->
+					<!-- B9-HIST: columns sized to what they hold (`holds-…`), so a voucher number stays on one line. -->
 					<div class="table-responsive datatable-wrapper border-table">
-						<table class="all-package theme-table no-footer table-fit table">
+						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th>{{ 'pv_number' | transloco }}</th>
-									<th>{{ 'date' | transloco }}</th>
-									<th>{{ 'payment_how' | transloco }}</th>
-									<th>{{ 'payment_reference' | transloco }}</th>
-									<th class="text-end">{{ 'doc_amount' | transloco }}</th>
+									<th class="holds-number">{{ 'pv_number' | transloco }}</th>
+									<th class="holds-date">{{ 'date' | transloco }}</th>
+									<th class="holds-label">{{ 'payment_how' | transloco }}</th>
+									<th class="holds-number">{{ 'payment_reference' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'doc_amount' | transloco }}</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -136,7 +149,22 @@
 									<td>{{ p.reference ?? '—' }}</td>
 									<td class="text-end text-nowrap">{{ inr(p.amountINR) }}</td>
 								</tr>
-								} @empty {
+								}
+								<!-- A set-off between the business's two accounts: undone on the business's page. -->
+								@for (s of invoice.data()?.businessSetOffs ?? []; track s.setOffId) {
+								<tr [class.text-muted]="!!s.undone">
+									<td class="text-nowrap">
+										<a [routerLink]="['/businesses', invoice.data()?.supplierId]">{{ s.number }}</a>
+									</td>
+									<td class="text-nowrap">{{ day(s.date) }}</td>
+									<td>{{ 'biz_entry_setOff' | transloco }}</td>
+									<td>
+										{{ s.undone ? ('payment_reversed_on' | transloco: { reason: s.undone.reason }) :
+										'—' }}
+									</td>
+									<td class="text-end text-nowrap">{{ inr(s.amountINR) }}</td>
+								</tr>
+								} @if (!vouchers.data()?.length && !invoice.data()?.businessSetOffs?.length) {
 								<tr>
 									<td
 										colspan="5"
@@ -186,7 +214,7 @@
 							<i class="ri-checkbox-circle-line text-success"></i>
 							<div>
 								<b>{{ 'ret_number' | transloco }}</b>
-								<span class="d-block">{{ v.number ?? '—' }}</span>
+								<span class="d-block">{{ v.number ?? v.supplierBillNumber ?? '—' }}</span>
 							</div>
 						</li>
 						<li class="d-flex border-bottom gap-2 py-2">
@@ -258,7 +286,7 @@
 							inputmode="decimal"
 							autocomplete="off"
 							[ngModel]="amount()"
-							(ngModelChange)="amount.set($event)"
+							(ngModelChange)="setAmount($event)"
 						/>
 					</div>
 				</div>
@@ -269,14 +297,14 @@
 					>
 						{{ 'paid_on' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="si_pay_paid_on"
-						type="date"
-						[min]="v.date ?? ''"
-						[max]="today"
-						[ngModel]="paidOn()"
-						(ngModelChange)="paidOn.set($event)"
+					<app-date-box
+						boxId="si_pay_paid_on"
+						field="selfInvoicePayment.paidOn"
+						[record]="v.id"
+						[required]="true"
+						[filled]="true"
+						[(value)]="paidOn"
+						#payDay
 					/>
 				</div>
 				<div class="col-md-4">
@@ -313,7 +341,7 @@
 						(ngModelChange)="reference.set($event)"
 					/>
 				</div>
-				@if (choosesBank()) {
+				@if (choosesFrom()) {
 				<div class="col-md-6">
 					<label
 						class="form-label-title"
@@ -328,7 +356,7 @@
 						(ngModelChange)="paidFrom.set($event)"
 					>
 						<option value="">—</option>
-						@for (l of banks(); track l.id) {
+						@for (l of payFrom(); track l.id) {
 						<option [value]="l.id">{{ l.name }}</option>
 						}
 					</select>
@@ -340,7 +368,10 @@
 				[supplierId]="v.supplierId"
 				[day]="paidOn()"
 				[base]="owed()"
+				[paperId]="v.id"
+				[paperINR]="v.taxableINR"
 				(picked)="pickTds($event)"
+				(asking)="tdsWait.set($event)"
 			/>
 			<p class="text-muted small mt-3 mb-1">{{ 'accounts_what_changes' | transloco }}</p>
 			<ul class="list-unstyled small mb-0">
@@ -388,8 +419,8 @@
 				type="button"
 				class="btn btn-theme"
 				id="si_pay_confirm"
-				[disabled]="!canConfirm()"
-				(click)="pay(v)"
+				[disabled]="!canConfirm() || payDay.invalid()"
+				(click)="payDay.invalid() || pay(v)"
 			>
 				{{ 'si_pay_confirm' | transloco }}
 			</button>

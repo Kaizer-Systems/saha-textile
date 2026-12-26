@@ -35,6 +35,16 @@ describe('OrderService: the shopper’s own orders', () => {
 			withCredentials: true,
 		});
 	});
+
+	it('reads one of an order’s tax invoices as a file, with the session cookie', async () => {
+		const file = new Blob(['%PDF']);
+		http.get.mockReturnValue(of(file));
+		await expect(firstValueFrom(TestBed.inject(OrderService).invoiceFile('ST 1/2', 'inv/1'))).resolves.toBe(file);
+		expect(http.get).toHaveBeenLastCalledWith(
+			`${runtimeConfig.apiUrl}/orders/mine/ST%201%2F2/invoices/inv%2F1/pdf`,
+			{ withCredentials: true, responseType: 'blob' },
+		);
+	});
 });
 
 describe('ProductService.trendingFor', () => {

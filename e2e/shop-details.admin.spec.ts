@@ -147,7 +147,7 @@ test.describe('Settings › Shop details (x04–x04d)', () => {
 
 		await page.locator('#shop_phone').fill('+91 33 4000 1111');
 		await save(page).click();
-		await expect(page.locator('#shop_details_error')).toContainText('Reload to see it');
+		await expect(page.locator('#shop_details_error')).toContainText('Reload the page to see it');
 		await page.reload();
 		await expect(page.locator('#shop_city')).toHaveValue('Howrah');
 	});

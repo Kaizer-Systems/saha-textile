@@ -1,14 +1,19 @@
 import { expect, test } from '@playwright/test';
 
+import { todayInIndia } from '../packages/core-domain/src/days/days';
+
 import {
 	AdminApi as Api,
 	ensurePounds,
 	ensureSahaTextileShipping,
-	ensureShopDetails,
+	ensureShopMakesTaxInvoices,
+	giveHsn,
 	gstinFor,
 	type Json,
+	tenPercentZone,
 } from './business-setup';
 import { withDatabase } from './database';
+import { packFromNotes } from './order-steps';
 import { ADMIN } from './support';
 
 /**
@@ -25,13 +30,20 @@ import { ADMIN } from './support';
 
 const run = Date.now().toString(36);
 const word = (text: string) => text.replace(/\d/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'x');
-const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+const today = todayInIndia();
 const PRODUCT = 'prd_1001'; // Handwoven Katan Banarasi Saree: ₹4,680 against an MRP of ₹5,200, so "discounted".
 
 const codeOf = (body: unknown): string =>
 	((body as { error?: { issues?: Array<{ code?: string }> } })?.error?.issues?.[0]?.code ??
 		(body as { issues?: Array<{ code?: string }> })?.issues?.[0]?.code ??
 		'') as string;
+
+/** A refusal whole: its status, its code and the code's own values. A crash has no code, so it is never taken for one. */
+const refusalOf = ({ status, body }: { status: number; body: unknown }) => {
+	const issue = (body as { error?: { issues?: Array<{ code?: string; params?: Record<string, unknown> }> } })?.error
+		?.issues?.[0];
+	return { status, code: issue?.code, params: issue?.params };
+};
 
 /** Kolkata, the default address for shop customers and the Indian invoice address. */
 const kolkata = (name: string, mobile: string) => ({
@@ -119,23 +131,11 @@ async function detail(api: Api, id: string): Promise<OrderDetail> {
 	return api.ok<OrderDetail>('GET', `/admin/orders/${id}`);
 }
 
-/** Every order is packed against its Pack list (owner, 23 Nov 2026): tick each piece before Packed. */
-async function tickPackList(api: Api, id: string): Promise<void> {
-	let current = await detail(api, id);
-	const lines = (current.order as unknown as { lines: { lineId?: string; role?: string }[] }).lines;
-	const ticked = new Set((current.order as unknown as { packTicks?: string[] }).packTicks ?? []);
-	for (const line of lines) {
-		if (!line.lineId || line.role === 'bundle' || ticked.has(line.lineId)) continue;
-		current = await api.ok<OrderDetail>('PUT', `/admin/orders/${id}/pack-ticks`, {
-			lineId: line.lineId,
-			ticked: true,
-			revision: current.order.revision,
-		});
-	}
-}
-
 async function move(api: Api, id: string, to: string, extra: Record<string, unknown> = {}): Promise<OrderDetail> {
-	if (to === 'packed') await tickPackList(api, id);
+	if (to === 'packed') {
+		await packFromNotes(api, id);
+		return detail(api, id);
+	}
 	const current = await detail(api, id);
 	return api.ok<OrderDetail>('POST', `/admin/orders/${id}/status`, {
 		to,
@@ -212,20 +212,23 @@ test.describe('The whole business, end to end', () => {
 		// Shared with the shop checkout rules spec: whichever runs first sets them up.
 		await ensurePounds();
 		await ensureSahaTextileShipping(api, run);
-		// Purchases wait for the shop's GSTIN (MC-05): a warehouse first, then Shop details, when they are missing.
-		await ensureShopDetails(api, gstinFor('19', 'AAPFS'));
+		// Purchases wait for the shop's GSTIN (MC-05): a warehouse first, then Shop details, when they are missing. An
+		// order is packed by its tax invoice: the shop's GST registration, Tax invoices on, and an HSN code on the saree
+		// (the demo catalogue has none). Its cost stays the one its purchase below records.
+		await ensureShopMakesTaxInvoices(api);
+		await giveHsn([PRODUCT]);
 	});
 
 	test('buying: a purchase order, goods received and checked, posted with its cost, paid, and a damaged piece returned', async ({
 		page,
 	}) => {
 		variant = await variantOf(PRODUCT);
-		stockBefore = await withDatabase(async (db) =>
-			Number(
-				(await db.collection('productVariants').findOne({ _id: variant.id as never }))?.['stock']?.quantity ??
-					0,
-			),
-		);
+		const stockNow = () =>
+			withDatabase(async (db) => {
+				const row = await db.collection('productVariants').findOne({ _id: variant.id as never });
+				return Number(row?.['stock']?.quantity ?? 0);
+			});
+		stockBefore = await stockNow();
 		const supplier = await api.ok('POST', '/admin/suppliers', {
 			legalName: `Banaras Weavers ${word(run)} Pvt Ltd`,
 			shortName: 'Banaras Weavers',
@@ -314,13 +317,7 @@ test.describe('The whole business, end to end', () => {
 			`/admin/stock/items/${variant.id}`,
 		);
 		expect(JSON.stringify(item)).toContain('3000');
-		const stockAfter = await withDatabase(async (db) =>
-			Number(
-				(await db.collection('productVariants').findOne({ _id: variant.id as never }))?.['stock']?.quantity ??
-					0,
-			),
-		);
-		expect(stockAfter - stockBefore).toBe(29);
+		expect((await stockNow()) - stockBefore).toBe(29);
 
 		// The supplier is paid part of the bill, then the damaged piece goes back for a credit note.
 		await api.ok('POST', `/admin/purchases/entries/${entry.id}/payments`, {
@@ -330,28 +327,40 @@ test.describe('The whole business, end to end', () => {
 			reference: 'NEFT-E2E-1',
 			proofAssetId: null,
 		});
-		const returnable = await api.ok<Json>('GET', `/admin/purchase-returns/for-entry/${entry.id}`);
-		const back = await api.ok('POST', '/admin/purchase-returns', {
+		// The goods check made the damaged piece's return itself. One typed by hand would take a good piece out of stock, so it
+		// is refused, by name, until the person says they have seen the check's own.
+		const [back, ...others] = await api.ok<Array<Json>>('GET', `/admin/purchase-returns/for-entry/${entry.id}`);
+		expect(others).toHaveLength(0);
+		expect(back).toMatchObject({
+			origin: 'goods_check',
+			status: 'draft',
+			kind: 'return_goods',
+			lines: [{ entryLineId: line, quantity: 1 }],
+		});
+		const byHand = await api.try('POST', '/admin/purchase-returns', {
 			purchaseEntryId: entry.id,
 			kind: 'return_goods',
 			reason: 'damaged_on_arrival',
 			noteToSupplier: 'Pulled thread along the border',
 			photoAssetIds: [],
 			lines: [{ entryLineId: line, quantity: 1 }],
-			holdId: ((returnable as { holds?: Array<{ id: string }> }).holds ?? [])[0]?.id ?? null,
+			holdId: null,
 		});
-		await api.ok('POST', `/admin/purchase-returns/${back.id}/send`, {
+		expect(codeOf(byHand.body)).toBe('goods_check_return_open');
+		await api.ok('POST', `/admin/purchase-returns/${back?.id}/send`, {
 			courier: 'DTDC',
 			docket: 'R123',
 			requestKey: key('return'),
 		});
-		await api.ok('POST', `/admin/purchase-returns/${back.id}/settle`, {
+		await api.ok('POST', `/admin/purchase-returns/${back?.id}/settle`, {
 			how: 'credit_note',
 			reference: 'CN-BW-1',
 			date: today,
 			amountINR: 3150,
 			attachmentAssetId: null,
 		});
+		// The damaged piece never joined stock, so sending it back takes none of the 29 good ones.
+		expect((await stockNow()) - stockBefore).toBe(29);
 		// The supplier is owed the bill less the payment and the credit note: ₹94,500 − ₹10,000 − ₹3,150.
 		const summary = await api.ok<Json>('GET', `/admin/suppliers/${supplier.id}/summary`);
 		expect(JSON.stringify(summary)).toContain('81350');
@@ -541,7 +550,7 @@ test.describe('The whole business, end to end', () => {
 			const id = 'order' in raw ? raw.order.id : raw.id;
 			const preview = await api.ok<{ problem?: string | null; problems?: string[] }>(
 				'GET',
-				`/admin/orders/${id}/requests/preview?amountINR=1000&currency=INR`,
+				`/admin/orders/${id}/requests/preview?amountINR=1000`,
 			);
 			expect(JSON.stringify(preview)).toMatch(/gateway|not_set|notSet|noGateway/i);
 		} else {
@@ -752,28 +761,7 @@ test.describe('The whole business, end to end', () => {
 	test('businesses: zone prices, orders on account within credit, the limit, standing, receipts and the e-document gate', async ({
 		page,
 	}) => {
-		const zone = await api.ok<{ id: string; revision: number }>('POST', '/admin/zones', {
-			code: `WHOLESALE-${word(run).toUpperCase()}`.slice(0, 24),
-			name: `Wholesale ${run}`,
-			description: '',
-			rules: [
-				{
-					id: 'r1',
-					name: '10% off everything',
-					enabled: true,
-					scope: { tier: 'allProducts' },
-					when: null,
-					price: { kind: 'percentOffBase', base: 'regularSelling', percent: 10 },
-					rounding: 'none',
-					floorINR: null,
-					ceilingINR: null,
-					minQuantityPerLine: null,
-					validFrom: null,
-					validUntil: null,
-				},
-			],
-		});
-		await api.ok('POST', `/admin/zones/${zone.id}/status`, { status: 'live', revision: zone.revision });
+		const zone = await tenPercentZone(api, `WHOLESALE-${word(run).toUpperCase()}`.slice(0, 24), `Wholesale ${run}`);
 		const business = await api.ok<{ id: string }>('POST', '/admin/businesses', {
 			legalName: `Bose Boutique ${word(run)} LLP`,
 			tradeName: 'Bose Boutique',
@@ -816,7 +804,10 @@ test.describe('The whole business, end to end', () => {
 		}>('GET', `/admin/orders/cards?businessId=${business.id}&q=Katan&currency=INR`);
 		const card = cards.items.find((row) => row.productId === PRODUCT);
 		expect(card?.zonePrice?.kind).toBe('priced');
-		const quote = await api.ok<{ lines: Array<{ unitPriceINR: number }>; totals: { totalINR: number } }>(
+		const quote = await api.ok<{
+			lines: Array<{ sku: string; unitPriceINR: number }>;
+			totals: { totalINR: number };
+		}>(
 			'POST',
 			'/admin/orders/checkout/quote',
 			orderBody(buyer, { method: 'onAccount', creditOverrideReason: null }, { delivery }),
@@ -840,8 +831,7 @@ test.describe('The whole business, end to end', () => {
 		// Over the ₹20,000 limit: refused, then allowed once with a reason by someone with the override.
 		const big = orderBody(buyer, { method: 'onAccount', creditOverrideReason: null }, { delivery }, 12);
 		const refused = await api.try('POST', '/admin/orders', big);
-		expect(refused.status).toBeGreaterThanOrEqual(400);
-		expect(JSON.stringify(refused.body)).toMatch(/overLimit|method_off/);
+		expect(refusalOf(refused)).toEqual({ status: 409, code: 'method_off', params: { reason: 'overLimit' } });
 		const allowed = await place(api, {
 			...big,
 			payment: { method: 'onAccount', creditOverrideReason: 'Owner agreed on the phone' },
@@ -898,7 +888,7 @@ test.describe('The whole business, end to end', () => {
 			'/admin/orders',
 			orderBody(buyer, { method: 'onAccount', creditOverrideReason: null }, { delivery }),
 		);
-		expect(held.status).toBeGreaterThanOrEqual(400);
+		expect(refusalOf(held)).toEqual({ status: 409, code: 'method_off', params: { reason: 'creditOnHold' } });
 		const paidUpi = await api.try('POST', '/admin/orders/checkout/quote', orderBody(buyer, upi(1), { delivery }));
 		expect(paidUpi.status).toBeLessThan(300);
 		await api.ok('POST', `/admin/businesses/${business.id}/standing`, {
@@ -906,7 +896,7 @@ test.describe('The whole business, end to end', () => {
 			reason: 'Account closed',
 		});
 		const blocked = await api.try('POST', '/admin/orders', orderBody(buyer, upi(5_000), { delivery }));
-		expect(blocked.status).toBeGreaterThanOrEqual(400);
+		expect(refusalOf(blocked)).toEqual({ status: 409, code: 'business_blocked' });
 		await api.ok('POST', `/admin/businesses/${business.id}/standing`, { standing: 'active', reason: 'Settled up' });
 
 		// A zone that doesn't price this saree: greyed card, and the order can't be placed.
@@ -939,7 +929,11 @@ test.describe('The whole business, end to end', () => {
 		);
 		expect(greyed.items.find((row) => row.productId === PRODUCT)?.zonePrice?.kind).toBe('noPrice');
 		const unpriced = await api.try('POST', '/admin/orders', orderBody(buyer, upi(5_000), { delivery }));
-		expect(unpriced.status).toBeGreaterThanOrEqual(400);
+		expect(refusalOf(unpriced)).toEqual({
+			status: 409,
+			code: 'cart_problems',
+			params: { skus: quote.lines[0]?.sku },
+		});
 
 		// The business page shows both orders on its account and the receipt.
 		await page.goto(`${ADMIN}/businesses/${business.id}`);

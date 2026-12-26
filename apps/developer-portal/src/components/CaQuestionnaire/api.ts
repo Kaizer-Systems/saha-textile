@@ -1,9 +1,10 @@
 /**
- * Talks to the answers program (apps/portal-answers) under /live/: same origin behind Cloudflare Access, so the Access
- * cookie goes with every request and no token is handled here. Every write carries `x-portal-answers: 1`, which a page
+ * Talks to the portal's own program (apps/portal-service) under /live/: same origin, so the portal's session goes with
+ * every request and no token is handled here. When that session has ended, the page turns to the sign-in. Every write carries `x-portal-answers: 1`, which a page
  * on another site cannot send without the program's own permission.
  */
-import type { Answer, Draft, Role, Status } from './logic';
+import { openSignIn } from '../PortalSession/lockDeveloperPortal';
+import type { Answer, Box, Draft, Role, Status } from './logic';
 
 export interface State {
 	seq: number;
@@ -12,15 +13,20 @@ export interface State {
 	comments: Record<string, { total: number; open: number }>;
 	here: Role[];
 	rewritten: string[];
+	/** The follow-up boxes, in page order. */
+	boxes: Box[];
 }
 export interface Me {
 	role: Role;
 	label: string;
+	/** The login ID; empty on the dev server, which has no sign-in. */
+	who: string;
 }
 export interface HistoryEntry {
 	rev: number;
 	action: 'save' | 'undo' | 'import' | 'import-cleared' | 'rewritten';
 	by: Role;
+	who: string;
 	at: string;
 	ticked: string[];
 	note: string;
@@ -34,8 +40,9 @@ export interface Comment {
 	replyTo: number | null;
 	text: string;
 	by: Role;
+	who: string;
 	at: string;
-	resolved: { by: Role; at: string } | null;
+	resolved: { by: Role; who: string; at: string } | null;
 }
 export type LiveEvent =
 	| { type: 'answer'; seq: number; answer: Answer }
@@ -65,7 +72,8 @@ export function client(base: string) {
 			const refused = body as { error?: string; current?: Answer };
 			throw new Refused(refused.error === 'reworded' ? 'reworded' : 'conflict', refused.current ?? null);
 		}
-		if (!response.ok) throw new Error(`answers program: ${response.status}`);
+		if (response.status === 401 && base.startsWith('/')) openSignIn();
+		if (!response.ok) throw new Error(`portal service: ${response.status}`);
 		return body as T;
 	};
 	const post = <T>(path: string, payload: unknown) =>

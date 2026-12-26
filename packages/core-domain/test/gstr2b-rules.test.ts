@@ -7,6 +7,7 @@ import {
 	claimFrom2b,
 	countResults,
 	defaultAction,
+	noteKey,
 	settledInvoiceKeys,
 	parseGstr2b,
 	reconcile2b,
@@ -107,7 +108,7 @@ const portalFile = () => ({
 					],
 				},
 			],
-			cdnra: [{ ctin: RANG, nt: [{ ntnum: 'A3' }] }],
+			isd: [{ ctin: RANG, inv: [{ docnum: 'ISD/3' }] }],
 			impg: [{ boenum: '1001' }, { boenum: '1002' }],
 			impgsez: [{ ctin: KANCHI, boe: [{ boenum: '1' }, { boenum: '2' }, { boenum: '3' }] }],
 			ecom: [],
@@ -176,9 +177,9 @@ describe('reading the 2B file', () => {
 		]);
 	});
 
-	it('counts the sections it does not match: amended notes, ISD and imports, each document once', () => {
+	it('counts the sections it does not match: ISD and imports, each document once', () => {
 		expect(read.notRead).toEqual([
-			{ section: 'cdnra', count: 1 },
+			{ section: 'isd', count: 1 },
 			{ section: 'impg', count: 2 },
 			{ section: 'impgsez', count: 3 },
 		]);
@@ -274,6 +275,7 @@ const bill = (entryId: string, billNumber: string, money: Partial<BooksBill> = {
 	supplierName: 'Rang Textiles Pvt Ltd',
 	billNumber,
 	billDate: '2026-11-05',
+	creditFrom: '2026-11-05',
 	taxable: 1_000_000,
 	igst: 180_000,
 	cgst: 0,
@@ -493,5 +495,43 @@ describe('bills an earlier 2B settled (audit 2 C-15)', () => {
 			`${RANG}|invoice|G2|2026-27`,
 			`${RANG}|invoice|G1|2026-27`,
 		]);
+	});
+});
+
+describe('rows that say no effect of their own', () => {
+	const heads = (igst: number, half: number) => ({ taxable: 10_000, igst, cgst: half, sgst: half });
+	const row = (over: Partial<Gstr2bRow>): Gstr2bRow =>
+		({
+			key: 'k',
+			kind: 'invoice',
+			result: 'different',
+			action: 'accept',
+			reverseCharge: false,
+			itcAvailable: true,
+			twoB: heads(0, 250),
+			books: heads(0, 200),
+			...over,
+		}) as Gstr2bRow;
+
+	it('claim the lower of 2B and our bill, a credit note off, a debit note more, and nothing without a bill', () => {
+		expect(claimFrom2b([row({})])).toEqual({ igst: 0, cgst: 200, sgst: 200 });
+		const note = row({ result: 'note', kind: 'credit', twoB: heads(90, 0), books: null });
+		expect(claimFrom2b([note])).toEqual({ igst: -90, cgst: 0, sgst: 0 });
+		expect(claimFrom2b([{ ...note, kind: 'debit' }]).igst).toBe(90);
+		expect(claimFrom2b([row({ result: 'only_2b', books: null })])).toEqual({ igst: 0, cgst: 0, sgst: 0 });
+	});
+
+	it('claim nothing on reverse charge, not available, not accepted, or with nothing in 2B', () => {
+		const none = [{ reverseCharge: true }, { itcAvailable: false }, { action: 'pending' as const }, { twoB: null }];
+		expect(claimFrom2b(none.map(row))).toEqual({ igst: 0, cgst: 0, sgst: 0 });
+	});
+});
+
+describe('a supplier’s note by its number and year', () => {
+	it('has no year before GST', () => {
+		expect(noteKey('19aakfr1234m1z5', 'CN/1', '2016-05-01', LAW_YEARS.entries)).toBe('19AAKFR1234M1Z5|note|CN1|');
+		expect(noteKey('19AAKFR1234M1Z5', 'cn-1', '2026-05-01', LAW_YEARS.entries)).toBe(
+			'19AAKFR1234M1Z5|note|CN1|2026-27',
+		);
 	});
 });

@@ -8,6 +8,7 @@ import {
 	type SupplierGstinCheck,
 	type SupplierListQuery,
 	type SupplierListResponse,
+	type SupplierMsme,
 	type SupplierSummary,
 	type SupplierWrite,
 	gstStateName,
@@ -15,9 +16,10 @@ import {
 	panFromGstin,
 } from '@saha-textile/contracts';
 import {
-	billLeft,
 	type ExpenseBillRepository,
 	type CompanyRepository,
+	type LedgerRepository,
+	type PartyOpeningRepository,
 	type PaymentVoucherRepository,
 	type PurchaseEntryRepository,
 	type PurchaseReturnRepository,
@@ -26,17 +28,22 @@ import {
 	type SupplierItemCodeRepository,
 	type SupplierPaymentRepository,
 	type SupplierRepository,
+	GstinTakenError,
 	daysBetween,
-	entryOutstanding,
 	financialYearOfDay,
+	istDay,
 	purchaseTaxType,
+	supplierSide,
 	supplierStatement,
 } from '@saha-textile/core-domain';
 
 import { yearStartMonthOf } from '../common/company-year';
+import { CountryOffer } from '../countries/country-offer';
 import {
 	COMPANY_REPOSITORY,
 	EXPENSE_BILL_REPOSITORY,
+	LEDGER_REPOSITORY,
+	PARTY_OPENING_REPOSITORY,
 	PAYMENT_VOUCHER_REPOSITORY,
 	PURCHASE_ENTRY_REPOSITORY,
 	PURCHASE_RETURN_REPOSITORY,
@@ -45,7 +52,8 @@ import {
 	SUPPLIER_PAYMENT_REPOSITORY,
 	SUPPLIER_REPOSITORY,
 } from '../infra/tokens';
-import { PurchasingSupport, missing, refuse } from './purchasing-support';
+import { PurchasingSupport, gstinTakenRefusal, missing, refuse } from './purchasing-support';
+import { SupplierDues } from './supplier-dues';
 
 /**
  * Suppliers (s01–s03). A supplier's GSTIN sets the tax on every bill from them: the shop's own State (its GSTIN's)
@@ -62,6 +70,13 @@ export function placeName(stateCode: string, abroad: SupplierAbroad | null, unkn
 	return `Outside India · ${country}`;
 }
 
+/** A supplier's Udyam registration for its activity: what decides how many days there are to pay it. */
+function registrationWords(msme: SupplierMsme | null | undefined): string {
+	if (!msme) return msme === null ? 'none' : 'not asked';
+	const agreed = msme.agreedDays === null ? 'no days agreed in writing' : `${msme.agreedDays} days agreed in writing`;
+	return `${msme.udyam} (${msme.size} ${msme.activity}, ${agreed})`;
+}
+
 @Injectable()
 export class SuppliersService {
 	constructor(
@@ -74,25 +89,19 @@ export class SuppliersService {
 		@Inject(SELF_INVOICE_REPOSITORY) private readonly selfInvoices: Pick<SelfInvoiceRepository, 'forSupplier'>,
 		@Inject(PAYMENT_VOUCHER_REPOSITORY) private readonly vouchers: Pick<PaymentVoucherRepository, 'forSupplier'>,
 		@Inject(EXPENSE_BILL_REPOSITORY) private readonly expenseBills: Pick<ExpenseBillRepository, 'list'>,
+		@Inject(SupplierDues) private readonly dues: Pick<SupplierDues, 'of' | 'open'>,
+		@Inject(LEDGER_REPOSITORY) private readonly accounts: Pick<LedgerRepository, 'list'>,
+		@Inject(PARTY_OPENING_REPOSITORY) private readonly openings: Pick<PartyOpeningRepository, 'forBusiness'>,
 		/** The month the company's books year starts in (Settings › Company); without it, that setting's default. */
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getProfile'> | null = null,
+		/** Settings › Countries we don't offer: a supplier in one listed later keeps it. */
+		@Optional() @Inject(CountryOffer) private readonly countries: CountryOffer | null = null,
 	) {}
 
-	/** What each supplier is owed across their posted, unpaid bills: purchase entries and expense bills (brief 25 EB). */
-	private async owedBySupplier(): Promise<Map<string, number>> {
-		const owed = new Map<string, number>();
-		const add = (supplierId: string, left: number) =>
-			owed.set(supplierId, roundMoney((owed.get(supplierId) ?? 0) + left));
-		for (const entry of await this.entries.openPayables()) add(entry.supplierId, entryOutstanding(entry));
-		for (const bill of await this.expenseBills.list({ status: 'posted' }))
-			if (billLeft(bill) > 0.005) add(bill.supplierId, billLeft(bill));
-		return owed;
-	}
-
 	async list(query: SupplierListQuery): Promise<SupplierListResponse> {
-		const owed = await this.owedBySupplier();
+		const { bySupplier: owed } = await this.dues.open();
 		const [page, counts] = await Promise.all([this.suppliers.list(query, owed), this.suppliers.countActive()]);
 		const items = await Promise.all(
 			page.items.map(async (supplier) => {
@@ -131,58 +140,37 @@ export class SuppliersService {
 	/** The supplier page (s03): tiles and the statement, with self-invoices for their reverse-charge supplies. */
 	async summary(id: string): Promise<SupplierSummary> {
 		const supplier = await this.get(id);
-		const [entries, payments, returns, allSelfInvoices, vouchers, expenseBills] = await Promise.all([
-			this.entries.forSupplier(id),
-			this.payments.forSupplier(id),
-			this.returns.forSupplier(id),
-			this.selfInvoices.forSupplier(id),
-			this.vouchers.forSupplier(id),
-			this.expenseBills.list({ supplierId: id }),
-		]);
-		// A posted expense bill is owed until its payment vouchers settle it (brief 25 EB), and counts in the tiles as a
-		// bill: its due day is the one saved with it (the bill date for bills saved before due days).
-		const openExpense = expenseBills
-			.filter((bill) => bill.status === 'posted' && billLeft(bill) > 0.005)
-			.map((bill) => ({
-				billDate: bill.billDate,
-				dueOn: bill.dueOn ?? bill.billDate,
-				left: billLeft(bill),
-			}));
-		const expenseBillsOwed = openExpense.reduce((sum, bill) => sum + bill.left, 0);
+		const [entries, payments, returns, allSelfInvoices, vouchers, expenseBills, owed, account, openings] =
+			await Promise.all([
+				this.entries.forSupplier(id),
+				this.payments.forSupplier(id),
+				this.returns.forSupplier(id),
+				this.selfInvoices.forSupplier(id),
+				this.vouchers.forSupplier(id),
+				this.expenseBills.list({ supplierId: id }),
+				this.dues.of(id),
+				this.accounts.list(id, 'payable', { page: 1, pageSize: Number.MAX_SAFE_INTEGER }),
+				this.openings.forBusiness(id),
+			]);
 		// Revision 10, H2: a bill from abroad's self-invoice is a tax document only; the bill is what the supplier is owed.
 		const selfInvoices = allSelfInvoices.filter((invoice) => !invoice.expenseBillId);
-		// An issued self-invoice is owed to the supplier until its payment vouchers settle it.
-		const selfInvoicesOwed = selfInvoices
-			.filter((invoice) => invoice.status === 'issued')
-			.reduce((sum, invoice) => sum + Math.max(0, invoice.taxableINR - invoice.paidINR), 0);
 		const today = this.support.today();
 		// "This year" is the company's books year, by its own setting (Settings › Company); no month is written here.
 		const yearStart = financialYearOfDay(today, yearStartMonthOf((await this.company?.getProfile()) ?? null)).from;
 		const posted = entries.filter((entry) => entry.status === 'posted');
-		const open = [
-			...posted
-				.filter((entry) => entryOutstanding(entry) > 0.005)
-				.map((entry) => ({ billDate: entry.billDate, dueOn: entry.dueOn })),
-			...openExpense,
-		];
+		const open = owed.papers.filter((paper) => paper.leftINR > 0);
 		const oldest = open.reduce<string | null>(
 			(first, bill) => (!first || bill.billDate < first ? bill.billDate : first),
 			null,
 		);
 		// B7-ED5: a cancelled return is no return.
 		const sentThisYear = returns.filter(
-			(doc) => doc.status !== 'cancelled' && doc.sentAt && doc.sentAt.slice(0, 10) >= yearStart,
+			(doc) => doc.status !== 'cancelled' && doc.sentAt && istDay(doc.sentAt) >= yearStart,
 		);
 		const thisYear = posted.filter((entry) => entry.billDate >= yearStart);
 		return {
 			supplier,
-			owedINR:
-				Math.round(
-					(posted.reduce((sum, entry) => sum + entryOutstanding(entry), 0) +
-						selfInvoicesOwed +
-						expenseBillsOwed) *
-						100,
-				) / 100,
+			owedINR: owed.owedINR,
 			owedBills: open.length,
 			nextDueOn: open.reduce<string | null>(
 				(next, bill) => (!next || bill.dueOn < next ? bill.dueOn : next),
@@ -200,6 +188,8 @@ export class SuppliersService {
 				selfInvoices,
 				selfInvoicePayments: vouchers,
 				expenseBills,
+				accountRows: account.rows,
+				openings,
 			}),
 		};
 	}
@@ -249,25 +239,39 @@ export class SuppliersService {
 	private async refuseDuplicateGstin(body: SupplierWrite, excludeId: string | null): Promise<void> {
 		if (!body.gstin) return;
 		const same = await this.suppliers.findByGstin(body.gstin);
-		if (same && same.id !== excludeId) {
-			throw refuse('gstin_taken', `${same.legalName} already has GSTIN ${body.gstin}.`, same.id);
+		if (same && same.id !== excludeId) throw gstinTakenRefusal(body.gstin, same);
+	}
+
+	/**
+	 * The save, with the store's own answer for a GSTIN another party took between the check above and the write (two
+	 * people, or two API copies): the same refusal, never a server error.
+	 */
+	private async saved(supplier: Supplier): Promise<void> {
+		try {
+			await this.suppliers.save(supplier);
+		} catch (error) {
+			if (!(error instanceof GstinTakenError) || !supplier.gstin) throw error;
+			throw gstinTakenRefusal(supplier.gstin, await this.suppliers.findByGstin(supplier.gstin));
 		}
 	}
 
 	private build(id: string, body: SupplierWrite, previous: Supplier | null, homeState: string): Supplier {
 		const now = new Date().toISOString();
-		// A registered supplier's State and PAN always come from the GSTIN (locked on the form).
-		const stateCode = body.gstin ? body.gstin.slice(0, 2) : body.stateCode;
+		// One rule for the supplier side, shared with the Businesses form (core `supplierSide`): a registered
+		// supplier's State and PAN come from the GSTIN (locked on the form), the tax type from the kind and the States.
+		const side = supplierSide(body, homeState);
 		const abroad = body.abroad ?? null;
+		// Left out, the answer they gave stays; a supplier abroad has no Udyam registration to be asked about.
+		const msme = abroad ? null : body.msme === undefined ? previous?.msme : body.msme;
 		return {
 			id,
 			legalName: body.legalName,
 			shortName: body.shortName,
-			kind: body.kind,
-			gstin: body.kind === 'unregistered' ? null : body.gstin,
-			pan: body.gstin ? panFromGstin(body.gstin) : body.pan,
-			stateCode,
-			stateName: placeName(stateCode, abroad),
+			kind: side.kind,
+			gstin: side.gstin,
+			pan: side.pan,
+			stateCode: side.stateCode,
+			stateName: placeName(side.stateCode, abroad),
 			address: body.address,
 			abroad,
 			// Revision 10, H3: how their recharges are billed; the uses of a prepaid recharge stay with the supplier.
@@ -277,12 +281,13 @@ export class SuppliersService {
 			contactName: body.contactName,
 			phone: body.phone,
 			email: body.email,
-			paymentTermsDays: body.paymentTermsDays,
-			usesItemCodes: body.usesItemCodes,
+			paymentTermsDays: side.paymentTermsDays,
+			usesItemCodes: side.usesItemCodes,
 			deliversParcels: body.deliversParcels ?? previous?.deliversParcels ?? false,
+			...(msme === undefined ? {} : { msme }),
 			notes: body.notes,
 			active: body.active,
-			taxType: purchaseTaxType(body.kind, stateCode, homeState),
+			taxType: side.taxType,
 			createdAt: previous?.createdAt ?? now,
 			updatedAt: now,
 		};
@@ -290,8 +295,9 @@ export class SuppliersService {
 
 	async create(body: SupplierWrite, actor: string | null): Promise<Supplier> {
 		await this.refuseDuplicateGstin(body, null);
+		await this.countries?.refuseCountry(body.abroad?.countryCode, 'abroad.countryCode');
 		const supplier = this.build(`sup_${randomUUID()}`, body, null, await this.support.requireHomeState());
-		await this.suppliers.save(supplier);
+		await this.saved(supplier);
 		await this.support.record({
 			actor,
 			action: 'purchase.supplier.create',
@@ -305,12 +311,20 @@ export class SuppliersService {
 	async update(id: string, body: SupplierWrite, actor: string | null): Promise<Supplier> {
 		const previous = await this.get(id);
 		await this.refuseDuplicateGstin(body, id);
+		await this.countries?.refuseCountry(
+			body.abroad?.countryCode,
+			'abroad.countryCode',
+			previous.abroad?.countryCode,
+		);
 		const next = this.build(id, body, previous, await this.support.requireHomeState());
 		// Bills already posted keep the tax they were entered with; only new bills change.
-		await this.suppliers.save(next);
+		await this.saved(next);
 		const changed = (['legalName', 'kind', 'gstin', 'stateCode', 'paymentTermsDays', 'active'] as const)
 			.filter((key) => previous[key] !== next[key])
 			.map((key) => `${key} ${String(previous[key])} → ${String(next[key])}`);
+		// It moves the last day the law gives to pay each of their bills.
+		if (next.msme !== undefined && registrationWords(previous.msme) !== registrationWords(next.msme))
+			changed.push(`Udyam registration ${registrationWords(previous.msme)} → ${registrationWords(next.msme)}`);
 		await this.support.record({
 			actor,
 			action: 'purchase.supplier.update',
@@ -328,6 +342,8 @@ export class SuppliersService {
 			throw refuse(
 				'supplier_has_documents',
 				`${supplier.legalName} has purchase entries or orders, so it stays for the books. Mark it inactive instead.`,
+				null,
+				{ supplier: supplier.legalName },
 			);
 		}
 		await this.suppliers.softDelete(id, actor, new Date().toISOString());

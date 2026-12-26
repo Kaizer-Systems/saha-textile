@@ -6,6 +6,7 @@ import {
 	computePurchaseEntry,
 	type EntryMathInput,
 	type EntryMathLineInput,
+	unitPriceBeforeGst,
 } from '../src/purchasing/purchase-entry-math';
 import {
 	computeReturnTotals,
@@ -52,6 +53,30 @@ describe('purchase entry math: the remaining cases', () => {
 		expect(result.lines[0]).toMatchObject({ unitCostINR: 0, unitCostPerStockUnitINR: 0, unitPriceExGstINR: 0 });
 		expect(result.lines[1]).toMatchObject({ freightShareINR: 100, unitCostINR: 550, unitPriceExGstINR: 500 });
 		expect(result.totals.costIntoStockINR).toBe(1100);
+	});
+
+	// What the next purchase reads as the last price: before GST however the bill printed it, a metre or a piece, to the
+	// paisa.
+	it.each<[string, Partial<EntryMathLineInput>, Partial<EntryMathInput>, number]>([
+		['before GST, by the piece', { quantity: 10, unitPriceINR: 500 }, {}, 500],
+		['with GST in it', { quantity: 10, unitPriceINR: 525 }, { pricesIncludeGst: true }, 500],
+		['with GST in it, not even', { quantity: 3, unitPriceINR: 100 }, { pricesIncludeGst: true }, 95.24],
+		['by the metre: 12.5 m at ₹80', { soldBy: 'metre', quantity: 125, unitPriceINR: 80 }, {}, 80],
+		[
+			'by the metre, with GST in it',
+			{ soldBy: 'metre', quantity: 125, unitPriceINR: 84 },
+			{ pricesIncludeGst: true },
+			80,
+		],
+		['no GST on the bill', { quantity: 4, unitPriceINR: 210.5 }, { taxType: 'none' }, 210.5],
+		['no claim of the GST: still the price before it', { unitPriceINR: 100 }, { itcClaimable: false }, 100],
+		['freight never raises it', { unitPriceINR: 100 }, { freightINR: 50 }, 100],
+		['free on the bill', { freeOnBill: true, unitPriceINR: 500 }, {}, 0],
+	])('keeps the price before GST of a line: %s', (_case, line, bill, expected) => {
+		const [math] = computePurchaseEntry(entryInput([entryLine(line)], bill)).lines;
+		expect(math?.unitPriceExGstINR).toBe(expected);
+		const typed = entryLine(line);
+		expect(unitPriceBeforeGst({ ...typed, taxableINR: math?.taxableINR as number })).toBe(expected);
 	});
 
 	it('warns about a disabled product and a line not on the purchase order', () => {
@@ -173,7 +198,12 @@ describe('purchase returns: totals and settlement', () => {
 });
 
 describe('purchase entry rules: the remaining cases', () => {
-	it('names the step the same person did before', () => {
+	it('names the step the same person did before, by its own code', () => {
+		expect(
+			(['check', 'post', 'payment'] as const).map(
+				(step) => samePersonProblem({ required: true, actorId: 'u1', previousActorId: 'u1', step })?.code,
+			),
+		).toEqual(['same_person_check', 'same_person_post', 'same_person_payment']);
 		const problem = (step: 'check' | 'post' | 'payment') =>
 			samePersonProblem({ required: true, actorId: 'u1', previousActorId: 'u1', step })?.detail;
 		expect(problem('check')).toMatch(/who made the draft must/);
@@ -187,7 +217,15 @@ describe('purchase entry rules: the remaining cases', () => {
 	});
 
 	it('blocks a void for written-off stock, a sent return or a payment, in that order', () => {
-		const layer = { sku: 'SKU-1', received: 5, remaining: 5, sold: 0, returned: 0, documents: [] };
+		const layer = {
+			sku: 'SKU-1',
+			soldBy: 'piece' as const,
+			received: 5,
+			remaining: 5,
+			sold: 0,
+			returned: 0,
+			documents: [],
+		};
 		const blockers = (over: Partial<Parameters<typeof voidBlockers>[0]>) =>
 			voidBlockers({
 				status: 'posted',

@@ -19,9 +19,9 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'mi_col_piece' | transloco }}</th>
-					<th class="text-end">{{ 'ord_col_qty' | transloco }}</th>
-					<th class="text-end">{{ 'mi_col_amount' | transloco }}</th>
+					<th class="holds-name">{{ 'mi_col_piece' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'ord_col_qty' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'mi_col_amount' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -37,11 +37,17 @@
 								class="object-fit-cover rounded"
 							/>
 							<div>
-								<h6 class="mb-0">{{ row.title }}</h6>
+								<h6
+									class="name-lines mb-0"
+									[title]="row.title"
+								>
+									{{ row.title }}
+								</h6>
 								<small class="text-muted">
-									{{ row.sku }} @if (row.check === 'cant_go' && row.reason) { · {{ (row.outcome ===
-									'swap' ? 'mi_swapped' : 'mi_why') | transloco: { why: ('mi_why_' + row.reason |
-									transloco) } }} }
+									<span class="d-inline text-nowrap">{{ row.sku }}</span>
+									@if (row.check === 'cant_go' && row.reason) { · {{ (row.outcome === 'swap' ?
+									'mi_swapped' : 'mi_why') | transloco: { why: ('mi_why_' + row.reason | transloco) }
+									}} }
 								</small>
 							</div>
 						</div>

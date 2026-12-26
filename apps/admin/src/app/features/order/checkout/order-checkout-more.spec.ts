@@ -8,6 +8,7 @@ import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
+import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { OrderDraftStore } from '@core/orders/order-draft.store';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -144,6 +145,8 @@ function render(options: { buyer?: unknown; empty?: boolean; lang?: string } = {
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
+			// The API's day in India, for a payment whose card asks none.
+			{ provide: DateRulesGateway, useValue: { bounds: () => of({ today: '2026-12-18' }) } },
 			{ provide: OrdersGateway, useValue: gateway },
 			{ provide: PaymentMethodsGateway, useValue: { choices: () => of({ methods: [] }) } },
 			{ provide: Router, useValue: router },
@@ -165,6 +168,8 @@ function render(options: { buyer?: unknown; empty?: boolean; lang?: string } = {
 		draft.add({ productId: 'p1', variationId: null, quantity: 1, soldBy: 'piece' });
 	}
 	const fixture = TestBed.createComponent(OrderCheckout);
+	// What the date box of a UPI's or a card's payment holds.
+	fixture.componentInstance.receivedOn.set('2026-12-18');
 	fixture.detectChanges();
 	return {
 		page: fixture.componentInstance,
@@ -521,6 +526,59 @@ describe('admin checkout: placing (ck01–ck08, cp06)', () => {
 		expect(page.couponCodes()).toEqual(['DIWALI', 'STACK']);
 		page.removeCoupon('DIWALI');
 		expect(page.couponCodes()).toEqual(['STACK']);
+	});
+
+	it('offers a payment of a shut month the first open day: the same order again with that day, or nothing on a no', async () => {
+		addresses.set([home]);
+		quote.set(priced());
+		const shut = () =>
+			throwError(() => ({
+				error: {
+					error: {
+						issues: [
+							{ code: 'voucher_problem:period_locked', message: '', params: { bookOn: '2026-12-01' } },
+						],
+					},
+				},
+			}));
+		const paying = () => {
+			const made = render();
+			const { page } = made;
+			page.method.set('bankTransfer');
+			page.amount.set('7400');
+			page.reference.set('UTR1');
+			page.receivedOn.set('2026-11-28');
+			made.gateway.create.mockReturnValueOnce(shut() as never);
+			return made;
+		};
+		const sent = ({ gateway }: ReturnType<typeof render>) =>
+			gateway.create.mock.calls.map(([body]: unknown[]) => {
+				const { idempotencyKey, payment } = body as {
+					idempotencyKey: string;
+					payment: { payment: { bookOn: string | null; receivedOn: string } };
+				};
+				return [idempotencyKey, payment.payment.receivedOn, payment.payment.bookOn];
+			});
+
+		const yes = paying();
+		yes.answer(true);
+		await yes.page.place();
+		// One key, and the payment keeps its own day.
+		expect(sent(yes)).toEqual([
+			[yes.page.key, '2026-11-28', null],
+			[yes.page.key, '2026-11-28', '2026-12-01'],
+		]);
+		expect(yes.router.navigate).toHaveBeenCalledWith(['/order/details', 'ord_9']);
+
+		const no = paying();
+		await no.page.place();
+		expect(sent(no)).toEqual([[no.page.key, '2026-11-28', null]]);
+		expect(no.page.error()).toBe('book_on_declined_period_locked');
+		// Everything typed stays, and the button works again.
+		expect([no.page.amount(), no.page.reference(), no.page.receivedOn()]).toEqual(['7400', 'UTR1', '2026-11-28']);
+		expect(no.draft.lines()).toHaveLength(1);
+		expect(no.page.canPlace()).toBe(true);
+		expect(no.router.navigate).not.toHaveBeenCalled();
 	});
 
 	it('places without a request when nothing is due, says when the request failed, and shows a refusal', async () => {

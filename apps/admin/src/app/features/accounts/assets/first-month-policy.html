@@ -1,0 +1,74 @@
+@if (company.data()) {
+<div class="card mt-4">
+	<div class="card-body theme-form theme-form-2">
+		<div class="title-header">
+			<h5>{{ 'assets_first_month' | transloco }}</h5>
+		</div>
+		<p
+			class="mb-2"
+			id="first_month_now"
+		>
+			{{ 'assets_first_month_now' | transloco: { basis: 'assets_first_month_' + now() | transloco } }}
+		</p>
+		@if (choices().length) {
+		<ul class="small mb-3">
+			@for (choice of choices(); track choice.from) {
+			<li>
+				{{ 'assets_first_month_row' | transloco: { date: day(choice.from), basis: 'assets_first_month_' +
+				choice.basis | transloco } }}
+			</li>
+			}
+		</ul>
+		}
+		<div
+			*hasPermission="'company.edit'"
+			class="row g-3 align-items-end mb-2"
+		>
+			<div class="col-md-5">
+				<label
+					class="form-label-title"
+					for="first_month_basis"
+				>
+					{{ 'assets_first_month_charge' | transloco }}
+				</label>
+				<select2
+					class="custom-select d-block"
+					id="first_month_basis"
+					[data]="options()"
+					[value]="basis()"
+					noResultMessage="{{ 'no_data_found' | transloco }}"
+					(update)="pick($event)"
+				/>
+			</div>
+			<div class="col-md-4">
+				<label
+					class="form-label-title"
+					for="first_month_from"
+				>
+					{{ 'assets_first_month_from' | transloco }}
+				</label>
+				<app-date-box
+					boxId="first_month_from"
+					field="assetFirstMonth.from"
+					[required]="true"
+					[filled]="true"
+					[(value)]="from"
+					#fromDay
+				/>
+			</div>
+			<div class="col-md-3">
+				<button
+					type="button"
+					class="btn btn-outline"
+					id="first_month_save"
+					[disabled]="busy() || !from() || fromDay.invalid()"
+					(click)="fromDay.invalid() || save()"
+				>
+					{{ 'save' | transloco }}
+				</button>
+			</div>
+		</div>
+		<small class="text-muted">{{ 'assets_first_month_help' | transloco }}</small>
+	</div>
+</div>
+}

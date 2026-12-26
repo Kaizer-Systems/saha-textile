@@ -5,7 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { firstValueFrom, type Observable } from 'rxjs';
 import { describe, expect, it } from 'vitest';
 
-import { SELF_INVOICE_KEYS, SelfInvoicesGateway, selfInvoiceProblemKey } from './self-invoices.gateway';
+import { SELF_INVOICE_KEYS, SelfInvoicesGateway } from './self-invoices.gateway';
 
 describe('self-invoices gateway (D2–D4)', () => {
 	it('calls each route with its method', async () => {
@@ -50,7 +50,9 @@ describe('self-invoices gateway (D2–D4)', () => {
 		expect(SELF_INVOICE_KEYS.one('s1')).toEqual(['self-invoices', 's1']);
 		expect(SELF_INVOICE_KEYS.log('s1')).toEqual(['self-invoices', 's1', 'log']);
 		expect(SELF_INVOICE_KEYS.vouchers('s1')).toEqual(['self-invoices', 's1', 'payment-vouchers']);
-		expect(SELF_INVOICE_KEYS.form('2026-11-01')).toEqual(['self-invoices', 'form', '2026-11-01']);
+		// Kept apart by the day and by the location the service was received at: its State decides the tax.
+		expect(SELF_INVOICE_KEYS.form('2026-11-01')).toEqual(['self-invoices', 'form', '2026-11-01', '']);
+		expect(SELF_INVOICE_KEYS.form('2026-11-01', 'loc_1')).toEqual(['self-invoices', 'form', '2026-11-01', 'loc_1']);
 		expect(SELF_INVOICE_KEYS.voucher('p1')).toEqual(['payment-vouchers', 'p1']);
 		expect(SELF_INVOICE_KEYS.voucherLog('p1')).toEqual(['payment-vouchers', 'p1', 'log']);
 		expect(SELF_INVOICE_KEYS.entryVouchers('e1')).toEqual(['payment-vouchers', 'purchase-entry', 'e1']);
@@ -58,16 +60,15 @@ describe('self-invoices gateway (D2–D4)', () => {
 		expect(SELF_INVOICE_KEYS.voucherList({ page: 2 } as never)).toEqual(['payment-vouchers', 'list', { page: 2 }]);
 	});
 
-	it('turns refusal codes into word keys', () => {
-		expect(selfInvoiceProblemKey('overpayment')).toEqual({ key: 'si_problem_overpayment', params: {} });
-		expect(selfInvoiceProblemKey('self_invoice_changed')).toEqual({
-			key: 'si_problem_self_invoice_changed',
-			params: {},
-		});
-		expect(selfInvoiceProblemKey('voucher_problem:role_not_mapped:legal_fees')).toEqual({
-			key: 'si_problem_role_not_mapped',
-			params: { role: 'legal_fees' },
-		});
-		expect(selfInvoiceProblemKey('Network down')).toBeNull();
+	it('asks for the form of the location it is made at, and sends why a second one of the month is issued', () => {
+		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		const gateway = TestBed.inject(SelfInvoicesGateway);
+		const http = TestBed.inject(HttpTestingController);
+		gateway.form('2026-11-01', 'loc_1').subscribe();
+		const form = http.expectOne((r) => r.url.endsWith('/admin/accounts/self-invoices/form')).request;
+		expect(form.params.get('locationId')).toBe('loc_1');
+		gateway.issue('s1', 2, 'A second shop').subscribe();
+		const issue = http.expectOne((r) => r.url.endsWith('/admin/accounts/self-invoices/s1/issue')).request;
+		expect(issue.body).toEqual({ version: 2, sameMonthReason: 'A second shop' });
 	});
 });

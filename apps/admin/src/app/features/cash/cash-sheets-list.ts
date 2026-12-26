@@ -8,7 +8,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { CASH_KEYS, CashGateway } from '@core/cash/cash.gateway';
-import { escapeHtml } from '@core/purchasing/purchasing-format';
+import { escapeHtml, shortDate } from '@core/purchasing/purchasing-format';
 import { accountsHint, accountsRange } from '@features/accounts/accounts-period';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -91,20 +91,20 @@ export class CashSheetsListPage {
 		const page = this.list.data();
 		return {
 			columns: [
-				{ title: 'date', dataField: 'dateText' },
-				{ title: 'cash_box', dataField: 'boxText' },
-				{ title: 'cash_opening', dataField: 'openingText', align: 'end' },
-				{ title: 'cash_in', dataField: 'inText', align: 'end' },
-				{ title: 'cash_out', dataField: 'outText', align: 'end' },
-				{ title: 'cash_counted', dataField: 'countedText', align: 'end' },
-				{ title: 'cash_difference', dataField: 'differenceText', align: 'end' },
-				{ title: 'status', dataField: 'statusHtml' },
+				{ title: 'date', dataField: 'dateText', holds: 'date' },
+				{ title: 'cash_box', dataField: 'boxText', holds: 'name' },
+				{ title: 'cash_opening', dataField: 'openingText', holds: 'money', align: 'end' },
+				{ title: 'cash_in', dataField: 'inText', holds: 'money', align: 'end' },
+				{ title: 'cash_out', dataField: 'outText', holds: 'money', align: 'end' },
+				{ title: 'cash_counted', dataField: 'countedText', holds: 'money', align: 'end' },
+				{ title: 'cash_difference', dataField: 'differenceText', holds: 'money', align: 'end' },
+				{ title: 'status', dataField: 'statusHtml', holds: 'pill' },
 			],
 			rowActions: [{ label: 'al_view', actionToPerform: 'view', icon: 'ri-eye-line', permission: 'cash.index' }],
 			data: (page?.items ?? []).map((row) => ({
 				...row,
 				row,
-				dateText: row.date,
+				dateText: shortDate(row.date),
 				boxText: escapeHtml(`${row.boxName} · ${row.locationName}`),
 				openingText: money(row.openingPaise),
 				inText: money(row.inPaise),

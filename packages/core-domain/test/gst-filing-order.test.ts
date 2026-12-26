@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { earlierUnfiledPeriod } from '../src/ledger/gst-filing-order';
+import { earlierUnfiledPeriod, markFiledProblem } from '../src/ledger/gst-filing-order';
 
 /** Audit 2 C-18: a GST return's periods are marked filed in order, from the month the books start. */
 
@@ -64,5 +64,34 @@ describe('marking GST returns filed in period order (C-18)', () => {
 		expect(earlierUnfiledPeriod({ ...base, month: '2027-01', filings: [] })).toBe('2026-12');
 		const late = (month: string) => (month >= '2027-02' ? monthly() : null);
 		expect(earlierUnfiledPeriod({ ...base, termsOn: late, month: '2027-01', filings: [] })).toBeNull();
+	});
+});
+
+describe('why a period can’t be marked filed; the day it is marked with is a date rule’s', () => {
+	const ask = (over: Partial<Parameters<typeof markFiledProblem>[0]> = {}) =>
+		markFiledProblem({
+			returnType: 'GSTR-3B',
+			month: '2026-11',
+			today: '2026-12-01',
+			booksStartMonth: '2026-11',
+			termsOn: monthly,
+			filings: [],
+			...over,
+		});
+
+	it('from the day after the period’s last, in order', () => {
+		expect(ask()).toBeNull();
+		expect(ask({ today: '2026-11-30' })).toBe('gst_period_not_over:2026-11');
+		expect(ask({ booksStartMonth: '2026-10' })).toBe('gst_earlier_period_unfiled:2026-10');
+	});
+
+	it('only a return this GSTIN files, a quarterly one under its quarter’s last month', () => {
+		const composition = () => ({ kind: 'composition' as const, scheme: 'monthly' as const });
+		expect(ask({ termsOn: composition })).toBe('gst_return_not_for_this_gstin');
+		const qrmp = () => ({ kind: 'regular' as const, scheme: 'qrmp' as const });
+		expect(ask({ termsOn: qrmp })).toBe('gst_filing_quarter_month:2026-12');
+		// A year's return is on no month's list, and a month the GSTIN has no terms for is read month by month.
+		expect(ask({ returnType: 'GSTR-9', month: '2026-03' })).toBeNull();
+		expect(ask({ termsOn: () => null })).toBeNull();
 	});
 });

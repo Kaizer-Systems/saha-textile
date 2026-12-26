@@ -2,8 +2,10 @@ import type { CommissionEntry, CommissionEntryStatus } from '@saha-textile/contr
 
 import { financialYearOf } from '../payroll/income-tax';
 import { roundMoney } from '../pricing/money';
-import { lastDayOf, payrollMonthOf } from './pay';
+import { istDay } from '../purchasing/fiscal-year';
+import { payrollMonthOf } from './pay';
 import { takeBackLeftINR } from './run';
+import { monthEnd } from '../days/days';
 
 /**
  * Payroll › Sales commission and the statements (pictures d1, d2; My commission, S12): where each entry stands for a
@@ -68,7 +70,7 @@ export function commissionFigures(
 		const { standing } = commissionStanding(entry, month, approvedMonths);
 		if (entry.kind === 'earned') {
 			if (inYear(entry.saleDate)) figures.earnedThisYearINR += entry.earnedINR;
-			for (const cut of entry.cuts) if (inYear(cut.at.slice(0, 10))) figures.takenBackINR += cut.amountINR;
+			for (const cut of entry.cuts) if (inYear(istDay(cut.at))) figures.takenBackINR += cut.amountINR;
 			if (entry.status !== 'open') continue;
 			if (standing === 'onHold') figures.onHoldINR += entry.amountINR;
 			else if (standing === 'due') figures.dueINR += entry.amountINR;
@@ -78,7 +80,7 @@ export function commissionFigures(
 		// A minus line dropped since (its credit note was cancelled) took nothing back.
 		if (entry.status === 'cancelled') continue;
 		if (inYear(entry.payDate)) figures.takenBackINR += -entry.amountINR;
-		if (entry.status === 'open' && entry.payDate <= lastDayOf(month)) figures.dueINR -= takeBackLeftINR(entry);
+		if (entry.status === 'open' && entry.payDate <= monthEnd(month)) figures.dueINR -= takeBackLeftINR(entry);
 	}
 	return {
 		earnedThisYearINR: roundMoney(figures.earnedThisYearINR),

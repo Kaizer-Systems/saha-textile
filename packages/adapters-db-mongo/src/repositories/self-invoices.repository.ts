@@ -98,11 +98,24 @@ export class MongoSelfInvoiceRepository implements SelfInvoiceRepository {
 		return docs.map(selfInvoiceOf);
 	}
 
+	async openPayables(): Promise<SelfInvoice[]> {
+		const docs = await SelfInvoiceModel.find({
+			status: 'issued',
+			expenseBillId: null,
+			$expr: { $ne: ['$paidINR', '$taxableINR'] },
+		})
+			.sort({ date: 1, number: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map(selfInvoiceOf);
+	}
+
 	async issuedForGstin(gstRegistrationId: string, from: string, to: string): Promise<SelfInvoice[]> {
 		const docs = await SelfInvoiceModel.find({
 			gstRegistrationId,
 			status: 'issued',
-			date: { $gte: from, $lte: to },
+			// One issued before the tax day was kept counts on its own day.
+			$or: [{ taxOn: { $gte: from, $lte: to } }, { taxOn: null, date: { $gte: from, $lte: to } }],
 		})
 			.setOptions({ strictQuery: false })
 			.sort({ date: 1, number: 1 })
@@ -134,7 +147,7 @@ export class MongoSelfInvoiceRepository implements SelfInvoiceRepository {
 		const { docs, total, counts } = await listed(SelfInvoiceModel, base, chips, query.filter, {
 			page: query.page,
 			pageSize: query.pageSize,
-			sort: { receivedOn: -1, createdAt: -1 },
+			sort: { receivedOn: -1, createdAt: -1, _id: -1 },
 		});
 		return { items: docs.map(selfInvoiceOf), total, counts };
 	}
@@ -183,14 +196,14 @@ export class MongoPaymentVoucherRepository implements PaymentVoucherRepository {
 		}
 		const chips: Record<PaymentVoucherListFilter, Record<string, unknown>> = {
 			all: {},
-			reverse_charge: { 'against.kind': 'selfInvoice' },
-			supplier_bills: { 'against.kind': { $in: ['purchaseEntry', 'expenseBill'] } },
+			reverse_charge: { reverseChargeTaxINR: { $ne: null } },
+			supplier_bills: { 'against.kind': { $in: ['purchaseEntry', 'expenseBill', 'openingBill'] } },
 			cancelled: { status: 'cancelled' },
 		};
 		const { docs, total, counts } = await listed(PaymentVoucherModel, base, chips, query.filter, {
 			page: query.page,
 			pageSize: query.pageSize,
-			sort: { date: -1, number: -1 },
+			sort: { date: -1, number: -1, _id: -1 },
 		});
 		return { items: docs.map(paymentVoucherOf), total, counts };
 	}

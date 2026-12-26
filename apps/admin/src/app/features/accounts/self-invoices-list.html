@@ -66,26 +66,35 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'pv_number' | transloco }}</th>
-					<th>{{ 'date' | transloco }}</th>
-					<th>{{ 'si_supplier' | transloco }}</th>
-					<th>{{ 'si_what' | transloco }}</th>
-					<th>SAC</th>
-					<th>{{ 'si_received_on' | transloco }}</th>
-					<th class="text-end">{{ 'si_taxable' | transloco }}</th>
-					<th class="text-end">{{ 'si_rcm_tax' | transloco }}</th>
-					<th>{{ 'si_clock' | transloco }}</th>
-					<th>{{ 'si_paid' | transloco }}</th>
-					<th>{{ 'status' | transloco }}</th>
-					<th></th>
+					<th class="holds-number">{{ 'pv_number' | transloco }}</th>
+					<th class="holds-date">{{ 'date' | transloco }}</th>
+					<th class="holds-name">{{ 'si_supplier' | transloco }}</th>
+					<th class="holds-text">{{ 'si_what' | transloco }}</th>
+					<th class="holds-number">SAC</th>
+					<th class="holds-date">{{ 'si_received_on' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'si_taxable' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'si_rcm_tax' | transloco }}</th>
+					<th class="holds-pill">{{ 'si_clock' | transloco }}</th>
+					<th class="holds-money">{{ 'si_paid' | transloco }}</th>
+					<th class="holds-pill">{{ 'status' | transloco }}</th>
+					<th class="holds-actions"></th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (v of list.data()?.items ?? []; track v.id) { @let c = clock(v);
 				<tr>
-					<td class="text-nowrap">{{ v.number ?? ('si_status_draft' | transloco) }}</td>
+					<td class="text-nowrap">
+						{{ v.number ?? v.supplierBillNumber ?? ('si_status_draft' | transloco) }}
+					</td>
 					<td class="text-nowrap">{{ v.date ? day(v.date) : '—' }}</td>
-					<td>{{ v.supplierName }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="v.supplierName"
+						>
+							{{ v.supplierName }}
+						</span>
+					</td>
 					<td>{{ v.rule.name }}</td>
 					<td>{{ v.rule.code }}</td>
 					<td class="text-nowrap">{{ day(v.receivedOn) }}</td>

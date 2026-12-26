@@ -1,0 +1,94 @@
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'accounts_vouchers'"
+>
+	<!-- The voucher lists' own tabs (accounts-list-page), with this one chosen. -->
+	<ul class="nav nav-tabs mb-3">
+		@for (t of voucherTabs; track t) {
+		<li class="nav-item">
+			<a
+				class="nav-link"
+				[routerLink]="['/accounts/vouchers', t]"
+			>
+				{{ 'al_tab_' + t | transloco }}
+			</a>
+		</li>
+		} @if (canPost()) {
+		<li class="nav-item">
+			<a
+				class="nav-link"
+				routerLink="/accounts/vouchers/drafts"
+			>
+				{{ 'accounts_tab_drafts' | transloco }}
+			</a>
+		</li>
+		}
+		<li
+			app-before-books-tab
+			[active]="true"
+		></li>
+	</ul>
+	@if (list.data(); as l) { @if (l.booksStartOn && l.total) {
+	<p
+		class="small mb-2"
+		id="before_books_sub"
+	>
+		{{ 'accounts_before_books_sub' | transloco: { day: l.booksStartOn | shortDate } }}
+	</p>
+	}
+	<div class="table-responsive datatable-wrapper border-table">
+		<table class="all-package theme-table no-footer table">
+			<thead>
+				<tr>
+					<th class="holds-date">{{ 'date' | transloco }}</th>
+					<th class="holds-number">{{ 'accounts_voucher' | transloco }}</th>
+					<th class="holds-label">{{ 'accounts_kind' | transloco }}</th>
+					<th class="holds-text">{{ 'accounts_narration' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'accounts_amount' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (v of l.items; track v.id) {
+				<tr>
+					<td class="text-nowrap">{{ v.date | shortDate }}</td>
+					<td class="text-nowrap">
+						<a [routerLink]="['/accounts/vouchers', v.id]">{{ v.number }}</a>
+					</td>
+					<td>{{ 'accounts_kind_' + v.kind | transloco }}</td>
+					<td [innerHTML]="v.narration || '—' | wholeNumbers"></td>
+					<td class="text-end text-nowrap">{{ rupees(v.totalPaise) }}</td>
+				</tr>
+				} @empty {
+				<tr>
+					<td
+						colspan="5"
+						class="text-muted py-4 text-center"
+					>
+						{{ 'accounts_before_books_none' | transloco }}
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	} @if (pages() > 1) {
+	<nav class="custom-pagination">
+		<ul class="pagination justify-content-center">
+			@for (p of [].constructor(pages()); track $index) {
+			<li
+				class="page-item"
+				[class.active]="page() === $index + 1"
+			>
+				<a
+					class="page-link"
+					href="javascript:void(0)"
+					(click)="page.set($index + 1)"
+				>
+					{{ $index + 1 }}
+				</a>
+			</li>
+			}
+		</ul>
+	</nav>
+	}
+</app-page-wrapper>

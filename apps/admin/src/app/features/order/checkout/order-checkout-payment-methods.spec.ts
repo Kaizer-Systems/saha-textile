@@ -3,8 +3,10 @@ import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
+import { of } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { OrderDraftStore } from '@core/orders/order-draft.store';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -122,6 +124,8 @@ async function render(listed: PaymentMethodChoice[] | null = LISTED, lang = 'en'
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
+			// The API's day in India, for a payment whose card asks none.
+			{ provide: DateRulesGateway, useValue: { bounds: () => of({ today: '2026-12-18' }) } },
 			{ provide: OrdersGateway, useValue: { create: vi.fn() } },
 			{
 				provide: Router,
@@ -137,6 +141,8 @@ async function render(listed: PaymentMethodChoice[] | null = LISTED, lang = 'en'
 	draft.setBuyer({ kind: 'person', customer: { id: 'cus_1', name: 'Kavita Iyer' } as never });
 	draft.add({ productId: 'p1', variationId: null, quantity: 1, soldBy: 'piece' });
 	const fixture = TestBed.createComponent(OrderCheckout);
+	// What the date box of a UPI's or a card's payment holds.
+	fixture.componentInstance.receivedOn.set('2026-12-18');
 	fixture.detectChanges();
 	await fixture.whenStable();
 	fixture.componentInstance.payMethods.set(listed);

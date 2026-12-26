@@ -27,8 +27,10 @@ import {
 	STATUTORY_FILING_REPOSITORY,
 } from '../infra/tokens';
 import { CashModule } from '../cash/cash.module';
+import { CatalogModule } from '../catalog/catalog.module';
 import { CommissionModule } from '../commission/commission.module';
 import { MoneyHeldModule } from '../admin-orders/money-held.module';
+import { DateRulesModule } from '../date-rules/date-rules.module';
 import { DisputesModule } from '../disputes/disputes.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { TransfersModule } from '../transfers/transfers.module';
@@ -49,6 +51,7 @@ import { PayrollSetupController } from './payroll-setup.controller';
 import { PayrollController } from './payroll.controller';
 import { PayrollService } from './payroll.service';
 import { IncrementsController, IncrementsService } from './increments';
+import { OpeningPayController, OpeningPayService } from './opening-pay';
 import { PayrollDraftsService } from './payroll-drafts';
 import { PayslipEditsController, PayslipEditsService } from './payslip-edits';
 import { SetupChecksService } from './setup-checks';
@@ -63,6 +66,7 @@ import { PenaltiesService } from './penalties';
 import { Form16Controller, Form16Service } from './form16';
 import { SalaryRevisionsController, SalaryRevisionsService } from './salary-revisions';
 import { SalaryTemplatesService } from './salary-templates.service';
+import { EmployeeLoginsController, EmployeeLoginsService } from './employee-logins';
 import { employeeStoreFor } from './employee-store';
 
 /** Employees' store, sealing personal numbers with PAYROLL_PII_KEY when it is set (D29); also provided to the ledger. */
@@ -87,9 +91,15 @@ export { employeeStoreFor };
 		AccountsTemplatesModule,
 		// Order to Invoice round 4: the worklist's Orders rows (money held, orders waiting for a manager).
 		MoneyHeldModule,
+		// The worklist's live products whose HSN gives no GST rate.
+		CatalogModule,
+		// The date rules: the day money left, for every payment here.
+		DateRulesModule,
 	],
 	controllers: [
 		PayrollController,
+		EmployeeLoginsController,
+		OpeningPayController,
 		PayrollSetupController,
 		AttendanceDaysController,
 		AttendanceCalendarsController,
@@ -104,6 +114,7 @@ export { employeeStoreFor };
 	],
 	providers: [
 		PayrollService,
+		OpeningPayService,
 		PayrollRulesService,
 		SalaryTemplatesService,
 		PayrollReturnsService,
@@ -116,6 +127,7 @@ export { employeeStoreFor };
 		PenaltiesService,
 		IncrementsService,
 		PayslipEditsService,
+		EmployeeLoginsService,
 		PayrollDraftsService,
 		WorklistService,
 		SetupChecksService,

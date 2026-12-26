@@ -38,10 +38,7 @@
 				<p class="help-text mt-1 mb-0">{{ 'counter_business_help' | transloco }}</p>
 				}
 			</div>
-			<div
-				[class.col-xl-5]="!counter()"
-				[class.col-xl-4]="counter()"
-			>
+			<div class="col-xl-4">
 				<label class="form-label-title d-block mb-2">
 					{{ (kind() === 'person' ? 'ord_customer' : 'ord_business_chip') | transloco }} @if (kind() ===
 					'person') {
@@ -91,10 +88,7 @@
 				</p>
 				} }
 			</div>
-			<div
-				[class.col-xl-3]="!counter()"
-				[class.col-xl-4]="counter()"
-			>
+			<div class="col-xl-4">
 				<label
 					class="form-label-title d-block mb-2"
 					for="order_currency"

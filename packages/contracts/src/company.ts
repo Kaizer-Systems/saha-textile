@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
-import { Gstin, GstStateCode, Pan } from './gst';
+import { Gstin, GstStateCode, Pan, UdyamNumber } from './gst';
 import { IsoDate } from './purchasing';
 
 /**
@@ -22,11 +22,6 @@ export const Din = z
 	.string()
 	.trim()
 	.regex(/^\d{8}$/, { message: 'din_shape' });
-/** Udyam registration number, e.g. UDYAM-WB-10-0000000. */
-export const UdyamNumber = z
-	.string()
-	.trim()
-	.regex(/^UDYAM-[A-Z]{2}-\d{2}-\d{7}$/, { message: 'udyam_shape' });
 /** Company Identification Number (21 characters). */
 export const Cin = z
 	.string()
@@ -159,6 +154,28 @@ export const TurnoverStatus = z.object({
 });
 export type TurnoverStatus = z.infer<typeof TurnoverStatus>;
 
+/**
+ * What an asset's first month of use is charged for depreciation, an accounting policy of the company: the whole month,
+ * or its days from the day it was put to use.
+ */
+export const AssetFirstMonthBasis = z.enum(['full_month', 'by_days']);
+export type AssetFirstMonthBasis = z.infer<typeof AssetFirstMonthBasis>;
+
+/** The policy for the assets put to use from a day on, until the next choice's day. */
+export const AssetFirstMonthChoice = z.object({
+	from: IsoDate,
+	basis: AssetFirstMonthBasis,
+	by: Id.nullable(),
+	at: IsoDateTime,
+});
+export type AssetFirstMonthChoice = z.infer<typeof AssetFirstMonthChoice>;
+
+/** A choice for today on, never for a day already past: months already charged keep the policy they were charged by. */
+export const AssetFirstMonthWrite = AssetFirstMonthChoice.pick({ from: true, basis: true }).extend({
+	expectedUpdatedAt: z.string().nullable(),
+});
+export type AssetFirstMonthWrite = z.infer<typeof AssetFirstMonthWrite>;
+
 export const CompanyProfile = z.object({
 	kind: BusinessKind.default('private_limited'),
 	legalName: z.string().trim().max(200).default(''),
@@ -181,6 +198,11 @@ export const CompanyProfile = z.object({
 	booksStartConfirmedBy: Id.nullable().optional(),
 	/** MC-01: each year's confirmed turnover for the whole PAN, newest first; absent until the first is confirmed. */
 	yearTurnovers: z.array(YearTurnover).max(100).optional(),
+	/**
+	 * How an asset's first month of use is depreciated, by the day it was put to use, oldest choice first; absent until
+	 * one is made, and before the first of them the whole month is charged.
+	 */
+	assetFirstMonth: z.array(AssetFirstMonthChoice).max(50).optional(),
 	homeCurrency: z.literal('INR').default('INR'),
 	proprietor: Proprietor.nullable().default(null),
 	otherBusinesses: z.array(OtherBusiness).max(50).default([]),
@@ -212,6 +234,7 @@ export const CompanyProfileWrite = CompanyProfile.omit({
 	booksStartConfirmedAt: true,
 	booksStartConfirmedBy: true,
 	yearTurnovers: true,
+	assetFirstMonth: true,
 });
 export type CompanyProfileWrite = z.infer<typeof CompanyProfileWrite>;
 
@@ -230,6 +253,8 @@ export const BooksStartState = z.object({
 	/** The earliest posted document other than the opening balances: the day can never move after it. */
 	earliestEntryOn: IsoDate.nullable(),
 	openingBalancesOn: IsoDate.nullable(),
+	/** The day the books themselves give, while the day set is not confirmed by anyone; absent otherwise. */
+	fromBooks: IsoDate.optional(),
 });
 export type BooksStartState = z.infer<typeof BooksStartState>;
 
@@ -299,6 +324,35 @@ export const GstLut = z.object({
 });
 export type GstLut = z.infer<typeof GstLut>;
 
+/**
+ * Audit V-01: where the electronic credit ledger of a GSTIN stood when its returns moved into this app, so its first
+ * GSTR-3B here starts from the portal's own figure and the last month filed elsewhere is never counted twice. Typed from
+ * the portal by a person and kept as typed on purpose (nothing here follows the portal later); it stands until the first
+ * GSTR-3B that used it is approved.
+ */
+const CreditHeads = z.object({
+	igst: z.number().int().nonnegative(),
+	cgst: z.number().int().nonnegative(),
+	sgst: z.number().int().nonnegative(),
+});
+export const GstOpeningCredit = z.object({
+	/** `last_return`: GSTR-3Bs were filed elsewhere up to `lastPeriod`; `none`: no GSTR-3B was filed before. */
+	basis: z.enum(['last_return', 'none']),
+	/** The last return period filed elsewhere, `YYYY-MM` (a quarter's last month for a quarterly return). */
+	lastPeriod: z
+		.string()
+		.regex(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'month_shape' })
+		.nullable(),
+	/** The credit ledger's balance after that return, by head, in paise. */
+	credit: CreditHeads,
+	/** Credit taken back in table 4(B)(2) of earlier returns and not claimed again yet, by head, in paise. */
+	toReclaim: CreditHeads,
+	by: Id.nullable(),
+	byName: z.string(),
+	at: IsoDateTime,
+});
+export type GstOpeningCredit = z.infer<typeof GstOpeningCredit>;
+
 export const GstRegistration = z.object({
 	id: Id,
 	gstin: Gstin,
@@ -310,6 +364,8 @@ export const GstRegistration = z.object({
 	active: z.boolean().default(true),
 	/** Decision 7: the LUT for exports, kept while export is on; absent on registrations that never had one. */
 	lut: GstLut.nullable().optional(),
+	/** Audit V-01: the credit its first GSTR-3B here starts from; absent until someone records it. */
+	openingCredit: GstOpeningCredit.optional(),
 	createdAt: IsoDateTime,
 	updatedAt: IsoDateTime,
 });
@@ -344,13 +400,23 @@ export const FeatureKey = z.enum([
 	'lwf',
 	'tds',
 	'budgets',
-	/** Tax invoices issued when goods leave (accounts brief D1, D3); off until the CA confirms the rates. */
+	/** Tax invoices: every goods order is packed, and every counter sale made, through one. On in a new database. */
 	'tax_invoices',
 	// Wallet brief W24: a PayPal refund may be set off against unpaid invoices (off until the CA answers A2.9).
 	'paypal_set_off',
+	/**
+	 * What a business owes us set off against what we owe it, under a written agreement with it. Off until a company that
+	 * uses it turns it on; turned off again, set-offs already recorded stay, and can be read and undone.
+	 */
+	'business_set_off',
 ]);
 export type FeatureKey = z.infer<typeof FeatureKey>;
 export const FEATURE_KEYS = FeatureKey.options;
+/**
+ * The switches a new database starts with on (every other switch starts off). A new shop's first release step writes
+ * them; a database already in use is never changed by this list.
+ */
+export const FEATURES_ON_AT_START: readonly FeatureKey[] = ['tax_invoices'];
 
 export const FeatureSwitches = z.object({
 	on: z.partialRecord(FeatureKey, z.boolean()).default({}),

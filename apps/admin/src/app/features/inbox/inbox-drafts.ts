@@ -1,3 +1,5 @@
+import { istDay } from '@saha-textile/core-domain/purchasing';
+
 import { DRAFT_STORE_PREFIX } from '@core/mailboxes/mailbox.gateway';
 
 import type {
@@ -265,13 +267,13 @@ export function isRunnable(filename: string): boolean {
 }
 
 /**
- * How a date reads in the list (review U7): today "23:45", this year "9 Nov", older "9 Nov 2025".
+ * How a date reads in the list (review U7), by the day in India: today "23:45", this year "9 Nov", older "9 Nov 2025".
  * The answer is a DatePipe format.
  */
 export function listDateFormat(iso: string, now: Date = new Date()): string {
-	const date = new Date(iso);
-	if (date.toDateString() === now.toDateString()) return 'HH:mm';
-	return date.getFullYear() === now.getFullYear() ? 'd MMM' : 'd MMM y';
+	const [day, today] = [istDay(iso), istDay(now)];
+	if (day === today) return 'HH:mm';
+	return day.slice(0, 4) === today.slice(0, 4) ? 'd MMM' : 'd MMM y';
 }
 
 /** Whole minutes between a date and now, never below 0. */

@@ -45,6 +45,19 @@ export interface LocationTransferLine {
 	createdAt: string;
 }
 
+/** An item short at one location: more pieces kept for orders or held there than it has (audit A-13). */
+export interface LocationShortfall {
+	variantId: string;
+	locationId: string;
+	title: string;
+	sku: string;
+	/** How many short: pieces, or tenths of a metre for a length (`soldBy`). */
+	short: number;
+	soldBy: 'piece' | 'metre';
+	/** When its stock there last moved. */
+	since: string;
+}
+
 export interface LocationUsePort {
 	usage(locationId: string, today: string): Promise<LocationUse>;
 	/**
@@ -66,4 +79,9 @@ export interface LocationUsePort {
 	openOrders(locationId: string, limit: number): Promise<LocationOrderLine[]>;
 	/** K3: transfers to or from here, open ones first, then newest. */
 	transfers(locationId: string, limit: number): Promise<LocationTransferLine[]>;
+	/**
+	 * Tracked items below nought at these locations (null: at any), the longest first, at most `limit`: each is a piece
+	 * promised to more orders than can be sent from there, so someone has to count, move stock or send from elsewhere.
+	 */
+	belowZero(locationIds: readonly string[] | null, limit: number): Promise<LocationShortfall[]>;
 }

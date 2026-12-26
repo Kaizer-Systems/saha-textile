@@ -6,7 +6,7 @@ import { firstValueFrom, Observable } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 import { dateWords } from '@core/i18n/date-language';
-import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 
 import type {
 	AdminProductList,
@@ -138,12 +138,17 @@ export class ShippingGateway {
 	}
 }
 
-export function injectShippingOverviewQuery() {
+/**
+ * `enabled` is for a page outside Shipping that only shows what the read gives (the product form's inherited
+ * charges): it reads only for someone who holds See shipping, which the route asks. Shipping's own pages leave it out.
+ */
+export function injectShippingOverviewQuery(enabled: () => boolean = () => true) {
 	const gateway = inject(ShippingGateway);
 	return injectQuery(() => ({
 		queryKey: [...SHIPPING_KEY, 'overview'],
 		queryFn: () => firstValueFrom(gateway.overview()),
 		staleTime: SHIPPING_STALE_MS,
+		enabled: enabled(),
 	}));
 }
 
@@ -156,12 +161,13 @@ export function injectShippingRuleSetsQuery() {
 	}));
 }
 
-export function injectShippingExceptionsQuery() {
+export function injectShippingExceptionsQuery(enabled: () => boolean = () => true) {
 	const gateway = inject(ShippingGateway);
 	return injectQuery(() => ({
 		queryKey: [...SHIPPING_KEY, 'exceptions'],
 		queryFn: () => firstValueFrom(gateway.exceptions()),
 		staleTime: SHIPPING_STALE_MS,
+		enabled: enabled(),
 	}));
 }
 

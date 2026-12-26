@@ -1,4 +1,5 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import {
 	chmodSync,
 	existsSync,
@@ -66,6 +67,30 @@ const container = (id: string, service: string | null, number: string, extra: Re
 	State: { StartedAt: '2026-12-16T05:00:00Z', Health: { Status: 'healthy' } },
 	...extra,
 });
+
+/** Another change on the server: a process that holds its lock as the scripts take it (bin/lib.sh), until killed. */
+async function holdServer(serverRoot: string): Promise<{ kill(): Promise<void> }> {
+	const child = spawn(
+		'bash',
+		[
+			'-c',
+			'source "$1" && hold_server 0 && echo held && exec cat >/dev/null',
+			'hold',
+			join(dirname(SCRIPT), 'lib.sh'),
+		],
+		{
+			env: { ...process.env, SAHA_TEXTILE_ROOT: serverRoot },
+			stdio: ['pipe', 'pipe', 'inherit'],
+		},
+	);
+	await once(child.stdout, 'data');
+	return {
+		async kill() {
+			child.kill('SIGKILL');
+			await once(child, 'exit');
+		},
+	};
+}
 
 /** One pass of the helper; its Python and stand-ins take seconds on a busy machine, so each describe allows a minute. */
 const run = () =>
@@ -148,17 +173,21 @@ describe('scaler-host.sh: the copies', { timeout: 60_000 }, () => {
 		});
 	});
 
-	it('says the server is busy while its lock is held or a release is being deployed', () => {
-		mkdirSync(join(root, 'change.lock'));
-		writeFileSync(join(root, 'change.lock', 'pid'), String(process.pid));
+	it('says the server is busy while its lock is held, a release is being deployed or a restore has not finished', async () => {
+		const holder = await holdServer(root);
 		run();
 		expect(copies().busy).toBe(true);
-		writeFileSync(join(root, 'change.lock', 'pid'), '999999');
+		// Killed, the run that held it leaves its number in the file and nothing that has to be cleared.
+		await holder.kill();
+		expect(readFileSync(join(root, 'change.flock'), 'utf8')).not.toBe('');
 		run();
 		expect(copies().busy).toBe(false);
-		writeFileSync(join(root, 'deploying'), '20261216-120000-0123abcd\n');
-		run();
-		expect(copies().busy).toBe(true);
+		for (const mark of ['deploying', 'restoring']) {
+			writeFileSync(join(root, mark), '20261216-120000-0123abcd\n');
+			run();
+			expect(copies().busy).toBe(true);
+			rmSync(join(root, mark));
+		}
 	});
 
 	it('writes an empty list when Docker has nothing', () => {

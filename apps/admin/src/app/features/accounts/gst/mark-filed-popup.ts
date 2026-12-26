@@ -1,19 +1,23 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { dayAfter, monthEnd } from '@saha-textile/core-domain/days';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { GST_KEYS } from '@core/accounts/gst-returns.gateway';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
+import { askUndo } from '@features/accounts/document-undo';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
-import { gstProblem } from './gst-returns-page';
+import { gstProblemWords } from './gst-returns-page';
 
-import type { GstDraftType, VoucherAttachment } from '@saha-textile/contracts';
+import type { GstDraftType, GstReturnType, VoucherAttachment } from '@saha-textile/contracts';
+import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
 export interface MarkFiledStart {
 	gstRegistrationId: string;
@@ -23,7 +27,27 @@ export interface MarkFiledStart {
 	monthName: string;
 }
 
-const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+/**
+ * An Administrator takes back a filing marked by mistake: asked for its reason in the shared undo pop-up, whose refusals
+ * keep their own words (a later period filed is taken back first). True when it went through; the pages read again.
+ */
+export async function askTakeBackFiling(
+	tools: { modals: NgbModal; transloco: TranslocoService; ledger: LedgerGateway; queries: QueryClient },
+	filing: Pick<MarkFiledStart, 'gstRegistrationId' | 'gstin' | 'month' | 'monthName'> & { returnType: GstReturnType },
+): Promise<boolean> {
+	const { gstRegistrationId, returnType, month, gstin, monthName } = filing;
+	const done = await askUndo(tools.modals, tools.transloco, {
+		title: 'gst_filing_take_back_title',
+		body: 'gst_filing_take_back_body',
+		params: { type: returnType, month: monthName, gstin },
+		help: 'gst_filing_take_back_help',
+		act: (reason) => firstValueFrom(tools.ledger.takeBackFiling({ gstRegistrationId, returnType, month, reason })),
+	});
+	if (!done) return false;
+	await tools.queries.invalidateQueries({ queryKey: LEDGER_KEYS.periods });
+	await tools.queries.invalidateQueries({ queryKey: GST_KEYS.all });
+	return true;
+}
 
 /**
  * G8 Mark filed and lock, as a pop-up any return page opens: the ARN and day from the portal and its acknowledgement;
@@ -32,7 +56,7 @@ const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString()
  */
 @Component({
 	selector: 'app-mark-filed-popup',
-	imports: [TranslocoModule, FormsModule],
+	imports: [DateBox, TranslocoModule, FormsModule],
 	templateUrl: './mark-filed-popup.html',
 })
 export class MarkFiledPopup {
@@ -45,7 +69,12 @@ export class MarkFiledPopup {
 
 	readonly about = signal<MarkFiledStart | null>(null);
 	readonly arn = signal('');
-	readonly filedOn = signal(today());
+	readonly filedOn = signal('');
+	/** The return is filed from the day after its month on. */
+	readonly periodOver = computed((): DateThing[] => {
+		const month = this.about()?.month;
+		return [{ event: 'period_over', on: month ? dayAfter(monthEnd(month)) : null }];
+	});
 	readonly acknowledgement = signal<VoucherAttachment | null>(null);
 	readonly busy = signal(false);
 
@@ -92,10 +121,11 @@ export class MarkFiledPopup {
 			);
 			await this.queries.invalidateQueries({ queryKey: LEDGER_KEYS.periods });
 			await this.queries.invalidateQueries({ queryKey: GST_KEYS.all });
-			this.notifier.showSuccess(this.transloco.translate('accounts_gst_filed_saved'));
+			// Closed with its answer first: a success message dismisses every open pop-up.
 			this.modal.close(true);
+			this.notifier.showSuccess(this.transloco.translate('accounts_gst_filed_saved'));
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(gstProblem(error)));
+			this.notifier.showError(gstProblemWords(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

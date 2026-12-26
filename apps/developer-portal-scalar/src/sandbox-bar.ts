@@ -41,6 +41,9 @@ const DEMO_EMAILS: Record<string, Role> = {
 	'customer@sandbox.saha-textile.test': 'customer',
 };
 
+/** When a message was sent, in India's time wherever the reader is, as the admin and the console show it. */
+const SENT_AT = { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'Asia/Kolkata' } as const;
+
 const KIND_LABELS: Record<string, string> = {
 	sms: 'SMS',
 	email: 'Email',
@@ -243,7 +246,7 @@ export function mountSandboxBar(options: {
 			what.textContent = `${KIND_LABELS[entry.kind] ?? entry.kind} · ${entry.subject}`;
 			const who = document.createElement('span');
 			who.className = 'sbx-row__who';
-			who.textContent = `${entry.to} · ${new Date(entry.createdAt).toLocaleString()}`;
+			who.textContent = `${entry.to} · ${new Date(entry.createdAt).toLocaleString('en-GB', SENT_AT)}`;
 			const said = document.createElement('span');
 			said.className = 'sbx-row__said';
 			said.textContent = Object.entries(entry.details)

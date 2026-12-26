@@ -1,10 +1,10 @@
 import { DOCUMENT } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -12,11 +12,9 @@ import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { drCr } from './banks-list';
-
-/** Today in India. */
-const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /**
  * Bank reconciliation statement (accounts brief BA9): from the balance in the books, item by item, to the balance on the
@@ -24,7 +22,7 @@ const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString()
  */
 @Component({
 	selector: 'app-brs-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule],
+	imports: [DateBox, PageWrapper, TranslocoModule],
 	templateUrl: './brs-page.html',
 })
 export class BrsPage {
@@ -33,7 +31,7 @@ export class BrsPage {
 	private readonly document = inject(DOCUMENT);
 
 	readonly id = toSignal(this.route.paramMap.pipe(map((p) => p.get('id') ?? '')), { initialValue: '' });
-	readonly asAt = signal(today());
+	readonly asAt = signal(todayInIndia());
 
 	readonly account = injectQuery(() => ({
 		queryKey: BANK_KEYS.one(this.id()),

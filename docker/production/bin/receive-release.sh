@@ -50,35 +50,60 @@ die() {
 
 [[ "$(id -u)" == 0 ]] || die 'Run through sudo: the release folder is root-only.'
 
-# One change at a time on this server (review R1 #6): receiving or deploying a release, a wave, an undo, a retire, a
-# move step, a rollback, a restart, a scale and a traffic change each hold this lock while they run, after the
-# environment's change lock (environment_lock, below), which keeps one change at a time across all its servers. A change waits for it up to 10
-# minutes; a restart and a scale never wait. A lock whose process has gone is taken over. A layout release received here stays marked as
-# being deployed (`deploying`) until its last wave puts it live or it is undone, so no restart runs between its waves.
-LOCK="$ROOT/change.lock"
+# Receiving or deploying a release, a wave, an undo, a retire, a move step, a rollback, a restart, a scale and a traffic
+# change each hold this server's lock while they run (below), after the environment's change lock (environment_lock),
+# which keeps one change at a time across all its servers. A change waits for it up to 10 minutes; a restart, a scale
+# and a traffic change never wait. The server's own start and reboot, and a restore, hold it too (bin/boot.sh,
+# bin/reboot-check.sh, bin/restore.sh). A layout release received here stays marked as being deployed (`deploying`)
+# until its last wave puts it live or it is undone, so no restart runs between its waves.
+CHANGE_LOCK="$ROOT/change.flock"
+# ---- This server's change lock -------------------------------------------------------------------------------
+# The same lines in bin/lib.sh and bin/receive-release.sh, which runs from outside a release (a test keeps them in step).
+# One change at a time on this server. The lock is the system's own (flock) on the file CHANGE_LOCK, held through file
+# descriptor 9, so it ends with the run that holds it, however that run ends: a kill, a power cut or a reboot leaves
+# nothing to clear. A script the run started holds it too, so nothing else changes the server until that has ended. The
+# file holds the run's process number while it is held, for a person who looks; the number decides nothing.
+# hold_server <seconds>: waits that long for another change to end; answers 1 when it still holds the lock.
+hold_server() {
+	exec 9>>"$CHANGE_LOCK"
+	# Always a second of tries: the scaler's host helper holds the file for a moment when it looks (bin/scaler-host.sh).
+	python3 -c '
+import fcntl, sys, time
+end = time.monotonic() + max(float(sys.argv[1]), 1)
+while True:
+    try:
+        fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        break
+    except BlockingIOError:
+        if time.monotonic() >= end:
+            sys.exit(1)
+        time.sleep(0.1)
+' "$1" || {
+		exec 9>&-
+		return 1
+	}
+	printf '%s\n' "$$" >"$CHANGE_LOCK"
+}
+free_server() {
+	: >"$CHANGE_LOCK"
+	exec 9>&-
+}
+# ---- end of the change lock ----------------------------------------------------------------------------------
+
 DEPLOYING="$ROOT/deploying"
 HELD=0
 SIGNED_IN=0
 # Whatever happened: signed out of GHCR, this server's lock given back, then the environment's.
 on_exit() {
 	if [[ "$SIGNED_IN" == 1 ]]; then docker logout ghcr.io >/dev/null 2>&1 || true; fi
-	if [[ "$HELD" == 1 ]]; then rm -rf "$LOCK"; fi
+	if [[ "$HELD" == 1 ]]; then free_server; fi
 	if declare -F env_lock_release >/dev/null; then env_lock_release; fi
 }
 trap on_exit EXIT
 hold() {
-	local wait="$1" waited=0 holder
-	until mkdir "$LOCK" 2>/dev/null; do
-		holder="$(cat "$LOCK/pid" 2>/dev/null || true)"
-		if [[ -n "$holder" ]] && ! kill -0 "$holder" 2>/dev/null; then
-			rm -rf "$LOCK"
-			continue
-		fi
-		((waited < wait)) || return 1
-		sleep 2
-		waited=$((waited + 2))
-	done
-	printf '%s\n' "$$" >"$LOCK/pid"
+	# While a restore runs here, and after one that stopped half-way, nothing else changes this server (bin/restore.sh).
+	[[ ! -f "$ROOT/restoring" ]] || die 'A restore has not finished on this server: finish it first (bin/restore.sh).'
+	hold_server "$1" || return 1
 	HELD=1
 }
 change() { hold 600 || die 'Another change is running on this server: try again once it has finished.'; }

@@ -2,7 +2,7 @@ import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
-import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 
 import type {
 	CounterBill,
@@ -29,11 +29,6 @@ export const COUNTER_KEYS = {
 	salesmen: (locationId: string | null, q: string) => ['counter', 'salesmen', locationId, q] as const,
 	commission: (locationId: string | null) => ['counter', 'commission', locationId] as const,
 };
-
-/** Today in India, as the counter's day. */
-export function istToday(now = new Date()): string {
-	return new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
-}
 
 /** Counter mode (accounts brief P1, P2): where a person sells, scans, the priced items, the sale and its print. */
 @Injectable({ providedIn: 'root' })
@@ -95,36 +90,4 @@ export class CounterGateway {
 			responseType: 'blob',
 		});
 	}
-}
-
-/** Refusals the counter words itself; the rest are the cash screens' own. */
-const COUNTER_CODES = new Set([
-	'counter_price_changed',
-	'counter_exchange_refund_in_cash',
-	'counter_payments_dont_add_up',
-	'counter_address_needed',
-	'counter_code_unknown',
-	'counter_sale_not_found',
-	'counter_salesman_needed',
-	'counter_salesman_not_here',
-	'counter_exchange_money_back_not_allowed',
-	'cash_receipt_over_limit',
-	'cash_handed_short',
-	'location_unknown',
-	'tax_invoices_off',
-]);
-const CASH_WORDED = new Set(['location_out_of_scope', 'cash_sheet_not_open']);
-
-/** The words for a counter refusal: a line that can't be sold names its SKU, a missing ledger its role. */
-export function counterProblemKey(message: string): { key: string; params: Record<string, string> } {
-	if (COUNTER_CODES.has(message)) return { key: `counter_problem_${message}`, params: {} };
-	if (CASH_WORDED.has(message)) return { key: `cash_problem_${message}`, params: {} };
-	const [code, what = '', sku = ''] = message.split(':');
-	if (code === 'counter_line_problem') return { key: `counter_problem_line_${what}`, params: { sku } };
-	// A return refused (an exchange's "coming back" half) says so in the returns screens' own words.
-	if (code.startsWith('return_')) return { key: `ret_problem_${code}`, params: { sku: what } };
-	if (code === 'invoice_problem') return { key: `counter_problem_invoice_${what}`, params: { sku } };
-	if (code === 'voucher_problem' && what === 'role_not_mapped')
-		return { key: 'cash_problem_role', params: { role: sku } };
-	return { key: 'cash_failed', params: { code: message } };
 }

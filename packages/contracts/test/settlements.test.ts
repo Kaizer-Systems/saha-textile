@@ -102,6 +102,7 @@ describe('payout files', () => {
 			fileName: '',
 			rows: [{ ...row, chargesPaise: 0, gstPaise: 0, salesDate: null, keptBackPaise: 0 }],
 			locationId: null,
+			acceptedPayouts: [],
 		});
 		expect(SettlementImportWrite.parse({ ...file, fileName: ' cod-nov.csv ' }).fileName).toBe('cod-nov.csv');
 		accepted(SettlementImportWrite.safeParse({ ...file, rows: Array.from({ length: 5000 }, () => row) }).success);
@@ -250,7 +251,7 @@ describe('saved payouts', () => {
 			...payout
 		} = saved;
 		const preview = SettlementPreview.parse({ payouts: [{ ...payout, already: true, id: 'ignored' }] });
-		expect(preview.payouts[0]).toEqual({ ...payout, already: true });
+		expect(preview.payouts[0]).toEqual({ ...payout, already: true, accept: null });
 		expect(SettlementPreview.parse({ payouts: [] }).payouts).toEqual([]);
 		refused(SettlementPreview.safeParse({ payouts: [payout] }).success);
 		refused(SettlementPreview.safeParse({ payouts: [{ ...payout, already: true, matched: undefined }] }).success);
@@ -302,6 +303,7 @@ describe('the settlements list', () => {
 			reference: null,
 			receivedOn: '2026-11-10',
 			amountINR: 1_499.5,
+			paidINR: 0,
 		};
 		const list = {
 			items: [saved],

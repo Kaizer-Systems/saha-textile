@@ -21,16 +21,22 @@ import type { TransactionContext } from './transaction-manager.port';
 export interface EmployeeRepository {
 	list(): Promise<Employee[]>;
 	get(id: string): Promise<Employee | null>;
+	/** Refused with `employee_login_taken` when the login is already linked to another employee. */
 	insert(employee: Employee): Promise<void>;
-	/** Refused with `employee_changed` when someone saved since `expectedVersion`; stored one higher. */
+	/**
+	 * Refused with `employee_changed` when someone saved since `expectedVersion`, and with `employee_login_taken`
+	 * when the login is already linked to another employee; stored one higher.
+	 */
 	save(employee: Employee, expectedVersion: number, context?: TransactionContext): Promise<Employee>;
 }
 
 /** A month's attendance (S8). */
 export interface AttendanceRepository {
 	get(month: string): Promise<Attendance | null>;
+	/** Every month whose attendance is locked, oldest first. */
+	lockedMonths(): Promise<string[]>;
 	/** A first save (null) or over the version read; refused with `attendance_changed`. */
-	save(attendance: Attendance, expectedVersion: number | null): Promise<Attendance>;
+	save(attendance: Attendance, expectedVersion: number | null, context?: TransactionContext): Promise<Attendance>;
 }
 
 /** Brief 26 AT: attendance day by day; a day is saved over the version read, refused with `attendance_day_changed`. */
@@ -71,6 +77,8 @@ export interface CalendarDayRepository {
 /** Payroll runs (S5), one per month. */
 export interface PayrollRunRepository {
 	list(): Promise<PayrollRun[]>;
+	/** The months that have a run, at any status. */
+	months(): Promise<string[]>;
 	get(month: string): Promise<PayrollRun | null>;
 	/** A first save (null) or over the version read; refused with `payroll_run_changed`. */
 	save(run: PayrollRun, expectedVersion: number | null, context?: TransactionContext): Promise<PayrollRun>;
@@ -128,6 +136,8 @@ export interface StatutoryPaymentRecord {
 	voucherId: string;
 	paidBy: string | null;
 	paidAt: string;
+	/** NB-01: the mark of a payment recorded wrongly and undone; such a payment pays nothing. */
+	undone?: import('@saha-textile/contracts').DocumentUndone;
 }
 
 export interface StatutoryFilingRepository {
@@ -138,10 +148,28 @@ export interface StatutoryFilingRepository {
 	payments(): Promise<StatutoryPaymentRecord[]>;
 	/** Refused with `statutory_already_paid` when that return (and State) is already paid. */
 	insertPayment(payment: StatutoryPaymentRecord, context?: TransactionContext): Promise<void>;
+	/**
+	 * NB-01: a payment undone. It leaves the payments that count (so its challan reference can be recorded again) and
+	 * is kept beside them with its mark; the filing that payment itself made (same reference, same moment) is taken
+	 * back with it. Only while the payment stands: false when there is none or someone undid it first.
+	 */
+	undoPayment(
+		payment: Pick<StatutoryPaymentRecord, 'kind' | 'period' | 'stateCode' | 'reference' | 'paidAt'>,
+		undone: NonNullable<StatutoryPaymentRecord['undone']>,
+		context?: TransactionContext,
+	): Promise<boolean>;
 }
 
 /** S9: advances given to employees. */
 export interface PayrollAdvanceRepository {
 	list(employeeId?: string): Promise<PayrollAdvance[]>;
+	/** The advance that rests on an entry in the books; null when none does. */
+	onVoucher(voucherId: string): Promise<PayrollAdvance | null>;
 	insert(advance: PayrollAdvance, context?: TransactionContext): Promise<void>;
+	/** Marks an advance undone, only while nobody has undone it: false when it is missing or was undone first. */
+	markUndone(
+		id: string,
+		undone: NonNullable<PayrollAdvance['undone']>,
+		context?: TransactionContext,
+	): Promise<boolean>;
 }

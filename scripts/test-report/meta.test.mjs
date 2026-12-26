@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { realpathSync } from 'node:fs';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { coverageMeta, gitAnswer } from './meta.mjs';
 
@@ -96,7 +98,9 @@ describe('the coverage run description', () => {
 			gitAnswer('/r', ['rev-parse', 'HEAD'], () => ({ status: 128, stdout: '' })),
 			'',
 		);
-		assert.match(gitAnswer(process.cwd(), ['rev-parse', '--show-toplevel']), /saha-textile/);
+		// Git itself, asked where this copy stands: whatever its folder is called.
+		const here = realpathSync(fileURLToPath(new URL('../..', import.meta.url)));
+		assert.equal(gitAnswer(here, ['rev-parse', '--show-toplevel']), here);
 	});
 
 	it('uses the time of the call when none is given', () => {

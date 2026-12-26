@@ -8,6 +8,8 @@ import type {
 	PettyExpense,
 } from '@saha-textile/contracts';
 
+import type { CashDays, CashReceived } from '../cash/cash-limits';
+import type { CashPaid } from '../cash/cash-paid-limit';
 import type { TransactionContext } from './transaction-manager.port';
 
 /** O11 and the claims list: one page and the count behind every chip, over the same period and search. */
@@ -28,6 +30,38 @@ export interface CashMatch {
  * claims. Sheets and claims are saved by version; a sheet's lines are written once, in the voucher's transaction.
  */
 export interface CashRepository {
+	/**
+	 * Takes these turns inside the transaction (`ledger:<id>`, `payee:<day>:<name>`, `buyer:<day>:<key>`): a write to
+	 * one small row each, so of two transactions wanting the same turn the second starts again on what the first saved,
+	 * in this copy or another. A rule that reads a total and then adds to it takes its turn first. `day`: the turn is
+	 * only for that day, and its row removes itself some days later; null keeps it.
+	 */
+	takeTurns(turns: readonly string[], day: string | null, context: TransactionContext): Promise<void>;
+	/**
+	 * A ledger's balance before a day, and its cash in less cash out on each later day, this transaction's included:
+	 * `booked` by the day the books took each entry, `own` by the day its document has, which is earlier for a document
+	 * whose month was shut (`JournalVoucher.ownDate`).
+	 */
+	ledgerDays(
+		ledgerId: string,
+		from: string,
+		context?: TransactionContext,
+	): Promise<{ booked: CashDays; own: CashDays }>;
+	/**
+	 * Cash taken from buyers on a day at every place: at a counter, by our own staff on delivery, on a business's
+	 * account, or paid back after a lost card dispute. A payment or a receipt taken back as entered wrongly was never received, so it is not among them.
+	 */
+	cashReceivedOn(day: string, context?: TransactionContext): Promise<CashReceived[]>;
+	/** Cash taken for these orders on any day: each order's share of a business's cash receipt, and cash paid back too. */
+	cashReceivedFor(orderIds: readonly string[], context?: TransactionContext): Promise<CashReceived[]>;
+
+	/**
+	 * Every payment in cash to a supplier or a petty payee between two days, both counted, each once: a payment of a
+	 * supplier's bill, a payment voucher of its own (an expense bill, a self-invoice, an advance) and a petty expense.
+	 * One reversed or cancelled is not among them.
+	 */
+	cashPaid(from: string, to: string, context?: TransactionContext): Promise<CashPaid[]>;
+
 	settings(): Promise<CashSettings | null>;
 	saveSettings(settings: CashSettings, context?: TransactionContext): Promise<void>;
 
@@ -72,7 +106,14 @@ export interface CashRepository {
 	/** Refused with `duplicate_petty_expense` for a number used twice. */
 	insertPetty(expense: PettyExpense, context?: TransactionContext): Promise<void>;
 	/** Cash paid to one payee (matched loosely by name) on a day, across every box. */
-	pettyPaidOn(date: string, paidTo: string): Promise<number>;
+	pettyPaidOn(date: string, paidTo: string, context?: TransactionContext): Promise<number>;
+	/** The number of a petty expense that paid this payee this same amount on the day (the latest), or null. */
+	pettySameOn(
+		date: string,
+		paidTo: string,
+		amountPaise: number,
+		context?: TransactionContext,
+	): Promise<string | null>;
 	/** A box's petty expenses not yet put back by a refill. */
 	pettySinceRefill(boxId: string, context?: TransactionContext): Promise<PettyExpense[]>;
 	markRefilled(ids: readonly string[], refillId: string, context?: TransactionContext): Promise<void>;
@@ -99,6 +140,6 @@ export interface CashRepository {
 		page: number;
 		pageSize: number;
 	}): Promise<CashPage<ExpenseClaim, 'all' | ExpenseClaimStatus>>;
-	/** Approved claims to be paid with a month's salary (payroll picks them up). */
-	claimsForPayroll(month: string): Promise<ExpenseClaim[]>;
+	/** Approved claims to be paid back with a salary that no payroll run has taken yet, the oldest spend first. */
+	claimsForPayroll(): Promise<ExpenseClaim[]>;
 }

@@ -11,6 +11,7 @@ import type {
 } from '@saha-textile/contracts';
 import {
 	gratuityProvision,
+	istDay,
 	monthPay,
 	SALARY_HEADS,
 	structureFromCtc,
@@ -56,14 +57,16 @@ export class SalaryTemplatesService {
 
 	/**
 	 * Brief 26 SR1: what a template gives from a yearly CTC: a month's CTC split with the employer's PF, ESI and
-	 * gratuity inside it, by this month's rules, for someone on PF and ESI.
+	 * gratuity inside it, by this month's rules, for someone on PF and ESI unless `person` says they are not (the
+	 * employee form's own ticks), and never for a scheme switched off in Settings › Features.
 	 */
 	async previewCtc(
 		components: readonly StructureComponentWrite[],
 		ctcYearINR: number,
 		now = new Date(),
+		person: { pfOn: boolean; esiOn: boolean } = { pfOn: true, esiOn: true },
 	): Promise<StructurePreview> {
-		const month = new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 7);
+		const month = istDay(now).slice(0, 7);
 		const { pay: rules, schemes } = await this.rules.forMonth(month);
 		const off = await switchedOffSchemes(this.company);
 		const split = structureFromCtc(inPaise(components), Math.round(paise(ctcYearINR) / 12), (s) => {
@@ -71,8 +74,8 @@ export class SalaryTemplatesService {
 				structure: s,
 				daysInMonth: 30,
 				paidDays: 30,
-				pfOn: !off.has('pf'),
-				esiOn: !off.has('esi'),
+				pfOn: person.pfOn && !off.has('pf'),
+				esiOn: person.esiOn && !off.has('esi'),
 				advanceDuePaise: 0,
 				tdsPaise: 0,
 				rules,

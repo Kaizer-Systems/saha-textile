@@ -13,7 +13,7 @@ import type {
 	JobRunRecord,
 	JobRunRepository,
 	TimedJobHistoryPort,
-	TimedJobState,
+	TimedJobStates,
 	TimedJobTotals,
 } from '@saha-textile/core-domain';
 
@@ -218,11 +218,16 @@ export class MongoJobRunRepository implements JobRunRepository {
 
 /** The timed jobs' states and kept runs, for the operations address (`GET /ops/timed-jobs`). Reads only. */
 export class MongoTimedJobHistoryRepository implements TimedJobHistoryPort {
-	async states(jobs: readonly string[]): Promise<TimedJobState[]> {
-		const rows = await JobLeaseModel.find({ _id: { $in: [...jobs] } })
-			.lean<JobLeaseDoc[]>()
-			.exec();
-		return rows.map((row) => {
+	/**
+	 * The leases and the database's clock in one read: `$facet` answers with exactly one document even when no lease
+	 * matches, so `$$NOW` is always there, taken at the moment the leases were read.
+	 */
+	async states(jobs: readonly string[]): Promise<TimedJobStates> {
+		const [read] = (await JobLeaseModel.aggregate([
+			{ $facet: { rows: [{ $match: { _id: { $in: [...jobs] } } }] } },
+			{ $project: { rows: 1, at: '$$NOW' } },
+		]).exec()) as [{ rows: JobLeaseDoc[]; at: Date }];
+		const states = read.rows.map((row) => {
 			const held = !!row.token;
 			return {
 				job: row._id,
@@ -233,6 +238,7 @@ export class MongoTimedJobHistoryRepository implements TimedJobHistoryPort {
 				nextRunAt: row.nextRunAt ?? null,
 			};
 		});
+		return { at: read.at, states };
 	}
 
 	async runs(job: string, limit: number, wrongOnly = false): Promise<JobRun[]> {

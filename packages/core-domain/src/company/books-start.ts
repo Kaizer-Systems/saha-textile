@@ -1,10 +1,12 @@
 import type { CompanyProfile, YearTurnover } from '@saha-textile/contracts';
+import { dayAfter } from '../days/days';
+import { booksStartDays } from './company-days';
 
 /**
  * DT-03 (owner-approved 12 Dec 2026, corrected on the second pass): the books start day is never empty. It is required
  * at company set-up; an existing company with none gets the day proposed from its books set at once (the day after the
  * opening balances, or else the first day of the month of the earliest entry) and the owner confirms or changes it once.
- * Nothing is ever refused because it is missing. Once set, it never moves after the earliest posted document (other than
+ * No posting is ever refused because it is missing. Once set, it never moves after the earliest posted document (other than
  * the opening balances, dated the day before it), and only a super admin moves it earlier.
  */
 
@@ -13,8 +15,6 @@ export const BOOKS_START_NEEDED = 'books_start_needed';
 
 export type BooksStartRefusal = 'books_start_after_first_entry' | 'books_start_earlier_super_admin';
 
-const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-
 /** The first day of the financial year a day falls in, for a year starting in `yearStartMonth` (4: April). */
 export function yearStartOf(day: string, yearStartMonth = 4): string {
 	const [year, month] = day.split('-').map(Number) as [number, number];
@@ -22,8 +22,11 @@ export function yearStartOf(day: string, yearStartMonth = 4): string {
 	return `${start}-${String(yearStartMonth).padStart(2, '0')}-01`;
 }
 
-/** MC-01: the financial year before the one a day falls in (the year a TDS duty's turnover test reads), as `2025-26`. */
-export function precedingFinancialYear(day: string, yearStartMonth = 4): string {
+/**
+ * MC-01: the financial year before the one a day falls in (the year a TDS duty's turnover test reads), as `2025-26`,
+ * for a year starting in `yearStartMonth`: the company's own setting, which the caller passes; none is assumed here.
+ */
+export function precedingFinancialYear(day: string, yearStartMonth: number): string {
 	const start = Number(yearStartOf(day, yearStartMonth).slice(0, 4)) - 1;
 	return yearStartMonth === 1 ? String(start) : `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
 }
@@ -43,10 +46,45 @@ export function withTurnover(profile: Pick<CompanyProfile, 'yearTurnovers'>, rec
 
 /** What the books say about where they start: the earliest posted document and the opening balances' day. */
 export interface BooksFacts {
-	/** The earliest posted document other than the opening balances. */
+	/**
+	 * The earliest day the books hold besides their opening balances. A bank account's own opening balance counts on
+	 * the day after its day: it is what the account held when that day closed.
+	 */
 	earliestEntryOn: string | null;
 	/** The opening balances' day (the day before the books start). */
 	openingBalancesOn: string | null;
+}
+
+/** One kind and source of posted vouchers, with the first and the last day they stand on. */
+export interface PostedDays {
+	kind: string;
+	sourceType: string | null;
+	first: string;
+	last: string;
+}
+
+/**
+ * Whether vouchers of a kind and source are the books' opening balances: those brought in from another program (an
+ * import posts them as a journal), or an opening entry (a change of business kind). A bank account's own opening
+ * balance is an opening entry too, but only of that account, entered whenever the account is added, so it says
+ * nothing about the day the books start.
+ */
+export function isBooksOpening(kind: string, sourceType: string | null): boolean {
+	return sourceType === 'import' || (kind === 'opening' && sourceType !== 'bankAccount');
+}
+
+/** The books' own facts, from the days its posted vouchers stand on (those undone on their own day left out). */
+export function booksFactsOf(posted: readonly PostedDays[]): BooksFacts {
+	const facts: BooksFacts = { earliestEntryOn: null, openingBalancesOn: null };
+	for (const row of posted) {
+		if (isBooksOpening(row.kind, row.sourceType)) {
+			if (!facts.openingBalancesOn || row.last > facts.openingBalancesOn) facts.openingBalancesOn = row.last;
+			continue;
+		}
+		const day = row.kind === 'opening' ? dayAfter(row.first) : row.first;
+		if (!facts.earliestEntryOn || day < facts.earliestEntryOn) facts.earliestEntryOn = day;
+	}
+	return facts;
 }
 
 /**
@@ -60,7 +98,7 @@ export function proposeBooksStart(facts: BooksFacts): {
 	basis: 'opening_balances' | 'earliest_entry' | 'none';
 } {
 	if (facts.openingBalancesOn) {
-		const after = nextDay(facts.openingBalancesOn);
+		const after = dayAfter(facts.openingBalancesOn);
 		if (!facts.earliestEntryOn || facts.earliestEntryOn >= after)
 			return { proposed: after, basis: 'opening_balances' };
 	}
@@ -77,18 +115,16 @@ export function booksStartForPosting(booksStartOn: string | null, facts: BooksFa
 }
 
 /**
- * DT-03: why a books start day may not be set or moved, or null: never after the earliest posted document, and moving
- * an existing day earlier is the super admin's step. Setting the first day, or the same day again, is anyone's with
- * company.edit.
+ * DT-03: why a books start day may not be set or moved, or null: never after the earliest posted document, nor later
+ * than the day after the opening balances (they would be left before the books), and moving an existing day earlier is
+ * the super admin's step. Setting the first day, or the same day again, is anyone's with company.edit.
  */
-export function booksStartMoveProblem(input: {
-	current: string | null;
-	next: string;
-	earliestEntryOn: string | null;
-	superAdmin: boolean;
-}): BooksStartRefusal | null {
-	if (input.earliestEntryOn && input.next > input.earliestEntryOn) return 'books_start_after_first_entry';
-	if (input.current && input.next < input.current && !input.superAdmin) return 'books_start_earlier_super_admin';
+export function booksStartMoveProblem(
+	input: { current: string | null; next: string; superAdmin: boolean } & BooksFacts,
+): BooksStartRefusal | null {
+	const { follows, precedes } = booksStartDays(input);
+	if (precedes.some(({ on }) => on && input.next > on)) return 'books_start_after_first_entry';
+	if (follows.some(({ on }) => on && input.next < on)) return 'books_start_earlier_super_admin';
 	return null;
 }
 

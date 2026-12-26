@@ -3,7 +3,7 @@ title: GitHub workflows
 description: Reference of every GitHub Actions workflow in the repository, with what starts it, the form it shows, where it waits for approval and what it runs.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: github actions workflows ci deploy publish images rotation scale traffic deploy tools geo refresh speed gate nightly two copies workflow_dispatch inputs environment approval concurrency schedule cron
 source_of_truth:
     - .github/workflows/ci.yml
@@ -17,7 +17,9 @@ source_of_truth:
     - .github/workflows/speed-nightly.yml
     - .github/workflows/speed-release.yml
     - .github/workflows/two-copies-nightly.yml
+    - .github/actions/test-area/action.yml
     - scripts/pipeline/stages.mjs
+    - scripts/test-report/areas.mjs
 ---
 
 # GitHub workflows
@@ -52,16 +54,19 @@ The repository has eleven workflows in `.github/workflows/`. This page is the lo
 
 Runs on every pull request into `main`, `dev` or `staging` and every push to `main` or `dev`. Publish images calls it too.
 
-| Job                                   | Runs                                                                 |
-| ------------------------------------- | -------------------------------------------------------------------- |
-| Lint & Typecheck                      | `pnpm lint:shop`, `pnpm test:scripts`, `pnpm typecheck:shop`         |
-| Tests at 100% coverage                | `pnpm coverage`, on a MongoDB the job starts                         |
-| Production builds                     | `pnpm build:product-apps`                                            |
-| Browser tests on production builds    | `pnpm e2e:stack`                                                     |
-| Business flows with two of every part | `pnpm e2e:stack -- --two-copies`, then the two-search-copies test    |
-| Speed gate                            | `pnpm e2e:stack -- --speed`, in parallel parts. Pull requests only   |
-| Release Console                       | `pnpm check:console`, only when the console or shared set-up changed |
-| Layouts                               | `scripts/deploy/layout-check.mjs plans`, then `links`                |
+| Job                                                                | Runs                                                                                                        |
+| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| Lint & Typecheck                                                   | `pnpm lint:shop`, `pnpm test:scripts`, `pnpm typecheck:shop`                                                |
+| What changed                                                       | `scripts/test-report/changed-areas.mjs`: which test areas the change touches                                |
+| Shop, Admin, API, Database, Release Console and Shared rules tests | `pnpm coverage -- --area=<area> --tests`, then the 100% floor. An area whose code did not change is skipped |
+| Tests at 100% coverage                                             | `scripts/test-report/join-areas.mjs`: answers for the six areas and keeps their reports                     |
+| Production builds                                                  | `pnpm build:product-apps`                                                                                   |
+| Developer portal                                                   | `scripts/portal/build-site.mjs`, on the whole git history                                                   |
+| Browser tests on production builds                                 | `pnpm e2e:stack`, then `e2e/stack/dev-servers.mjs`                                                          |
+| Business flows with two of every part                              | `pnpm e2e:stack -- --two-copies`, then the two-search-copies test                                           |
+| Speed gate                                                         | `pnpm e2e:stack -- --speed`, in parallel parts. Pull requests only                                          |
+| Release Console                                                    | `pnpm check:console`, only when the console or shared set-up changed                                        |
+| Layouts                                                            | `scripts/deploy/layout-check.mjs plans`, then `links`                                                       |
 
 The speed gate fails a pull request only while the repository variable `SPEED_GATE_ENFORCE` is `true`; otherwise it reports. `scripts/pipeline/stages.mjs` lists the same commands for `pnpm pipeline:local`, and a script test fails when that list and this workflow differ.
 
@@ -112,7 +117,7 @@ Runs in the `tools` environment. Queue: one for the whole workflow.
 | `action` | `start`, `stop`     | `start` runs this commit's image on the tools server, building it when the registry has none. `stop` stops it; its data stays on its volume |
 | `part`   | `console`, `portal` | The Release Console, or the developer portal with its release gate                                                                          |
 
-With `part: portal` the job also ships the live questionnaire's answers program and then runs `pnpm portal:gate`. A failed check stops the portal.
+With `part: portal` the job also ships the portal's own program (its sign-in and the live questionnaire's answers) and then runs `pnpm portal:gate`. A failed check stops the portal.
 
 ## Scale, Traffic and Rotation
 

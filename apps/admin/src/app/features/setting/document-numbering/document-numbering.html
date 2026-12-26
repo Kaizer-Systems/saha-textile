@@ -70,14 +70,14 @@
 				>
 					<thead>
 						<tr>
-							<th class="text-start">{{ 'dn_col_paper' | transloco }}</th>
-							<th>{{ 'dn_col_counted_by' | transloco }}</th>
-							<th>{{ 'dn_col_year' | transloco }}</th>
-							<th>{{ 'dn_col_example' | transloco }}</th>
-							<th>{{ 'dn_col_last' | transloco }}</th>
-							<th>{{ 'dn_col_next' | transloco }}</th>
+							<th class="holds-text text-start">{{ 'dn_col_paper' | transloco }}</th>
+							<th class="holds-person">{{ 'dn_col_counted_by' | transloco }}</th>
+							<th class="holds-label">{{ 'dn_col_year' | transloco }}</th>
+							<th class="holds-number">{{ 'dn_col_example' | transloco }}</th>
+							<th class="holds-number">{{ 'dn_col_last' | transloco }}</th>
+							<th class="holds-number">{{ 'dn_col_next' | transloco }}</th>
 							@if (canEdit()) {
-							<th></th>
+							<th class="holds-actions"></th>
 							}
 						</tr>
 					</thead>

@@ -1,15 +1,17 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChildren } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
-import { istDay } from '@saha-textile/core-domain/purchasing';
+import { dayAfter, monthEnd, monthPlus } from '@saha-textile/core-domain/days';
 import { firstValueFrom } from 'rxjs';
 
+import { yearStartMonth } from '@core/accounts/company-year';
 import { GovCorrectionsGateway, govCorrectionProblemKey } from '@core/accounts/gov-corrections.gateway';
 import { LocationsGateway, worksAtRows, type LocationRow } from '@core/locations/locations.gateway';
 import { apiProblem } from '@core/purchasing/purchasing-format';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { toPaise } from '../ledger-helpers';
 import { FORMS_BY_TAX, ORDER_FORMS } from './gov-correction-words';
@@ -23,9 +25,11 @@ import type {
 	GovCorrectionTax,
 	GovCorrectionWrite,
 } from '@saha-textile/contracts';
+import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
 type Status = NonNullable<GovCorrectionWrite['status']>;
 const rupeesOf = (paise: number) => (paise ? String(paise / 100) : '');
+const two = (month: number) => String(month).padStart(2, '0');
 
 /**
  * Add a correction, or change one (E7): the tax and the form or order, who found it, the period it belongs to and the
@@ -34,7 +38,7 @@ const rupeesOf = (paise: number) => (paise ? String(paise / 100) : '');
  */
 @Component({
 	selector: 'app-gov-correction-form',
-	imports: [NumberDirective, TranslocoModule, FormsModule],
+	imports: [DateBox, NumberDirective, TranslocoModule, FormsModule],
 	templateUrl: './gov-correction-form.html',
 })
 export class GovCorrectionFormPopup {
@@ -52,7 +56,7 @@ export class GovCorrectionFormPopup {
 		'Income-tax return',
 	];
 	readonly statuses: readonly Status[] = ['open', 'correction_filed', 'under_appeal', 'closed'];
-	readonly today = istDay(new Date());
+	private readonly dayBoxes = viewChildren(DateBox);
 
 	readonly editing = signal<GovCorrection | null>(null);
 	readonly locations = signal<LocationRow[]>([]);
@@ -90,13 +94,30 @@ export class GovCorrectionFormPopup {
 	readonly demandPaise = computed(
 		() => toPaise(this.taxAmount()) + toPaise(this.interest()) + toPaise(this.lateFee()) + toPaise(this.penalty()),
 	);
-	readonly canSave = computed(() => {
+	/** The month as saved, which stays whatever the limits say now. */
+	readonly savedMonth = computed(() => {
+		const period = this.editing()?.period;
+		return period?.kind === 'month' ? period.month : null;
+	});
+	/** An order comes after the period it is about, the year's boundaries by the company's own year. */
+	readonly periodOver = computed((): DateThing[] => {
 		const period = this.period();
-		const periodOk =
-			period.kind === 'month' ? /^\d{4}-\d{2}$/.test(period.month) : /^\d{4}(-\d{2})?$/.test(period.year);
+		if (!this.periodOk()) return [{ event: 'period_over', on: null }];
+		const first = period.kind === 'month' ? period.month : `${period.year.slice(0, 4)}-${two(yearStartMonth())}`;
+		const months = period.kind === 'year' ? 12 : period.kind === 'quarter' ? 3 * period.quarter : 1;
+		return [{ event: 'period_over', on: dayAfter(monthEnd(monthPlus(first, months - 1))) }];
+	});
+	/** An appeal comes after the order it is against. */
+	readonly ordered = computed((): DateThing[] => [{ event: 'assessed', on: this.orderDate() || null }]);
+	private readonly periodOk = computed(() => {
+		const period = this.period();
+		return period.kind === 'month' ? /^\d{4}-\d{2}$/.test(period.month) : /^\d{4}(-\d{2})?$/.test(period.year);
+	});
+	readonly canSave = computed(() => {
 		return (
 			!this.busy() &&
-			periodOk &&
+			this.periodOk() &&
+			!this.dayBoxes().some((box) => box.invalid()) &&
 			!!this.whatWasWrong().trim() &&
 			this.demandPaise() > 0 &&
 			!!this.locationId() &&

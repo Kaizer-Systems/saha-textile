@@ -45,6 +45,11 @@ export const MatchRule = MatchRuleWrite.extend({
 	/** Rules are tried in this order; the app's own rules come first and can be turned off, not removed. */
 	order: z.number().int().nonnegative(),
 	builtIn: z.boolean(),
+	/**
+	 * As the page shows a bank-charge rule, never stored: the rate RS-HSN-RATES gives a bank's charges today, which a
+	 * rule with no `gstPercent` of its own takes on each line's day. Null when no entry is in force.
+	 */
+	lawGstPercent: z.number().nonnegative().nullable().optional(),
 	updatedAt: IsoDateTime,
 });
 export type MatchRule = z.infer<typeof MatchRule>;

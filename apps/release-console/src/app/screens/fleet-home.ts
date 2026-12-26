@@ -2,6 +2,13 @@ import { ChangeDetectionStrategy, Component, computed, inject, output, signal } 
 import { DomSanitizer } from '@angular/platform-browser';
 import { Router } from '@angular/router';
 
+import {
+	indiaClock,
+	type AgentSeen,
+	type Alert,
+	type DockerSnapshot,
+	type Series,
+} from '@saha-textile/release-console-contracts';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
 import { AgentLink } from './agent-link';
@@ -50,8 +57,6 @@ import { type Beat, KitBeats } from '../kit/beats';
 import { type HexGroup, KitHex } from '../kit/hex';
 import { KIT_COLOURS, KitRing } from '../kit/ring';
 import { Viewport } from '../kit/viewport';
-
-import type { AgentSeen, Alert, DockerSnapshot, Series } from '@saha-textile/release-console-contracts';
 
 const EVERY_MS = 5000;
 const CONTAINER_RULES = new Set<Alert['rule']>([
@@ -881,7 +886,7 @@ export class FleetHome {
 	 * (SILENT). Nothing of it to draw or open until a frame arrives.
 	 */
 	private waitingView(a: AgentSeen): ServerCardView {
-		const since = a.lastAt ? new Date(a.lastAt).toTimeString().slice(0, 8) : null;
+		const since = a.lastAt ? indiaClock(a.lastAt, true) : null;
 		const words = a.silent
 			? `Silent since ${since}.`
 			: `Linked: waiting for its ${since ? 'next' : 'first'} frame.`;
@@ -1013,9 +1018,9 @@ export class FleetHome {
 	protected dotStyle(tone: string): string | null {
 		return tone === 'v' || tone === 'c' ? `background:var(--${tone});box-shadow:0 0 10px var(--${tone})` : null;
 	}
-	/** An event's local time, hours and minutes. */
+	/** An event's time in India, hours and minutes. */
 	protected clock(iso: string): string {
-		return new Date(iso).toTimeString().slice(0, 5);
+		return indiaClock(iso);
 	}
 	protected colour(tone: string): string {
 		// Only the kit's own tone letters reach here.

@@ -35,6 +35,7 @@ const WORDS = {
 	locations_kind_pickup: 'Courier pickup',
 	locations_kind_stores_page: "On the shop's Stores page",
 	location_page_stock_value: 'Stock at cost',
+	location_tab_stock: 'Stock',
 	item: 'Item',
 	on_hand: 'On hand',
 	held: 'Held',
@@ -115,7 +116,10 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 	fixture.detectChanges();
 };
 
-function setup(stockHere = vi.fn((_id: string, query: { page: number }) => of(stockPage(query.page)))) {
+function setup(
+	stockHere = vi.fn((_id: string, query: { page: number }) => of(stockPage(query.page))),
+	permissions = ['location.edit', 'stock.cost'],
+) {
 	TestBed.resetTestingModule();
 	const notifier = { showError: vi.fn(), showSuccess: vi.fn() };
 	TestBed.configureTestingModule({
@@ -137,7 +141,7 @@ function setup(stockHere = vi.fn((_id: string, query: { page: number }) => of(st
 				provide: CompanyGateway,
 				useValue: { registrations: () => of([{ id: 'reg_wb', gstin: '19ABCDE1234F1Z5' }]) },
 			},
-			{ provide: AuthStore, useValue: { permissions: signal(['location.edit']) } },
+			{ provide: AuthStore, useValue: { permissions: signal(permissions) } },
 			{ provide: NotificationService, useValue: notifier },
 		],
 	});
@@ -232,6 +236,8 @@ describe('the locations list (K1)', () => {
 		expect(page.place(bar!)).toBe('Barasat, West Bengal 700124');
 		expect(page.place(agt!)).toBe('Agartala, Tripura');
 		expect(page.place({ ...agt!, city: '' })).toBe('Tripura');
+		// A code no State has is shown as it was saved.
+		expect(page.stateName('00')).toBe('00');
 		expect([page.money(bar!.stockValuePaise), page.money(ho!.stockValuePaise), page.money(undefined)]).toEqual([
 			'₹38,40,000.00',
 			'—',
@@ -244,8 +250,12 @@ describe('the locations list (K1)', () => {
 		]);
 		const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
 		expect(text).toContain('locations_default_online');
-		// A printer only for an active warehouse; the eye for every row.
 		const root = fixture.nativeElement as HTMLElement;
+		// Each row's state is one of the admin's status pills, whose space inside comes from the class that stands first.
+		expect([...root.querySelectorAll('tbody [class*="status-"]')].map((pill) => pill.className)).toEqual(
+			page.rows().map((l) => (l.active ? 'status-success' : 'status-pending')),
+		);
+		// A printer only for an active warehouse; the eye for every row.
 		expect(root.querySelectorAll('[id^="location_view_"]')).toHaveLength(4);
 		expect([...root.querySelectorAll('[id^="location_print_"]')].map((a) => a.id)).toEqual([
 			'location_print_loc_bar',
@@ -287,8 +297,38 @@ describe('the locations list (K1)', () => {
 		expect([opened.length, page.printing()]).toEqual([1, null]);
 	});
 
+	it('leaves the cost out of the list and the print for someone who may not see it', async () => {
+		const { fixture, page, http } = setup(undefined, ['location.edit']);
+		await settle(fixture);
+		const root = fixture.nativeElement as HTMLElement;
+		expect(root.textContent).not.toContain('38,40,000');
+		const done = page.printStock(page.rows()[0]!);
+		const call = await vi.waitFor(() => http.expectOne((r) => r.url.endsWith('/admin/exports')));
+		expect(call.request.body.title).toBe('Stock · Barasat warehouse');
+		expect(call.request.body.rows[0]).toEqual({ c0: 'Saree 0', c1: 'SKU-1-0', c2: 4, c3: 1, c4: 3 });
+		call.flush(new Blob(['%PDF']));
+		await done;
+		page.search.set('nowhere');
+		await settle(fixture);
+		expect(root.querySelector('tbody td[colspan="7"]')).not.toBeNull();
+	});
+
+	it('leaves the Value of a line empty where the server sends no cost', async () => {
+		const lookedAt = vi.fn(() => {
+			const { items } = stockPage(2);
+			return of({ items: [{ ...items[0]!, valuePaise: undefined as never }], total: 1 });
+		});
+		const { fixture, page, http } = setup(lookedAt);
+		await settle(fixture);
+		const done = page.printStock(page.rows()[0]!);
+		const call = await vi.waitFor(() => http.expectOne((r) => r.url.endsWith('/admin/exports')));
+		expect(call.request.body.rows[0].c5).toBeNull();
+		call.flush(new Blob(['%PDF']));
+		await done;
+	});
+
 	it('stops at an empty page, and says in words when the export fails', async () => {
-		const empty = vi.fn(() => of({ items: [], total: 9 }));
+		const empty = vi.fn(() => of({ items: [], total: 0 }));
 		const { fixture, page, http, notifier } = setup(empty);
 		await settle(fixture);
 		const done = page.printStock(page.rows()[1]!);
@@ -298,10 +338,23 @@ describe('the locations list (K1)', () => {
 		await done;
 		expect(notifier.showError).toHaveBeenCalledWith('The export didn’t go through.');
 		expect(empty).toHaveBeenCalledTimes(1);
+		// Fewer items came than the location says it holds: nothing is printed.
+		const short = setup(vi.fn(() => of({ items: [], total: 9 })));
+		await settle(short.fixture);
+		await short.page.printStock(short.page.rows()[1]!);
+		short.http.expectNone((r) => r.url.endsWith('/admin/exports'));
+		expect(short.notifier.showError).toHaveBeenCalledWith('The export didn’t go through.');
 		const broken = setup(vi.fn(() => throwError(() => new Error('down'))));
 		await settle(broken.fixture);
 		await broken.page.printStock(broken.page.rows()[0]!);
 		expect(broken.notifier.showError).toHaveBeenCalledWith('The export didn’t go through.');
+		// A field check's sentence, or a code with no words, never shows as a word key.
+		const checked = setup(
+			vi.fn(() => throwError(() => ({ error: { issues: [{ code: 'rows', message: 'Too big' }] } }))),
+		);
+		await settle(checked.fixture);
+		await checked.page.printStock(checked.page.rows()[0]!);
+		expect(checked.notifier.showError).toHaveBeenCalledWith('The export didn’t go through.');
 		expect(broken.page.printing()).toBeNull();
 	});
 });

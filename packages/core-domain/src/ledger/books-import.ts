@@ -238,6 +238,19 @@ export function importCheck(imported: readonly ImportedLedger[], matches: readon
 	return { debitPaise, creditPaise, balanced: debitPaise === creditPaise, toChoose };
 }
 
+/**
+ * What an import brings in, as one text: the day the books start, the location, and every ledger that has a balance
+ * with it, in name order. Two imports with the same text would bring the same balances in twice, so one stands at a
+ * time (the API keeps a hash of this as the import's `balancesKey`).
+ */
+export function importBalancesText(imported: readonly ImportedLedger[], startOn: string, locationId: string): string {
+	const rows = imported
+		.filter((ledger) => ledger.openingPaise)
+		.map((ledger) => `${ledger.name.trim().toLowerCase()}=${ledger.openingPaise}`)
+		.sort();
+	return [startOn, locationId, ...rows].join('\n');
+}
+
 /** W3 Bring in: one line per ledger with a balance (parties keep their name in the line's narration). */
 export function openingLines(
 	imported: readonly ImportedLedger[],

@@ -34,6 +34,7 @@ import {
 	type DocumentNumberingRepository,
 	type DocumentRenderRequest,
 	type DocumentRendererPort,
+	type ShippingRuleRepository,
 	type ShopDetailsRepository,
 	blankBlocks,
 	checkFormatBlocks,
@@ -66,12 +67,17 @@ import {
 	DOCUMENT_SIGNATURE_REPOSITORY,
 	LOCATION_REPOSITORY,
 	NUMBER_ALLOCATOR,
+	SHIPPING_RULE_REPOSITORY,
 	SHOP_DETAILS_REPOSITORY,
 } from '../infra/tokens';
+import { homeCountryOf } from '../shipping/home-country';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
+import { codedRefusal } from '../common/coded-refusal';
 import { yearStartMonthOf } from '../common/company-year';
+import { accountsRefusal } from '../ledger/accounts-refusal';
 import { PurchaseOrderDocument } from '../purchasing/purchase-order-document';
 import type { DocumentData } from './document-data';
+import { DOCUMENT_FONT_FACES } from './document-fonts';
 import type { IssuedReceipt } from './record-prints';
 import { documentHtml, documentHtmlPages, eInvoiceBand, type PrintFormat, type RenderBrand } from './document-html';
 import { buildIssuer, issuerSeller } from './document-issuers';
@@ -107,11 +113,6 @@ export interface DocumentRef {
 	issuedAt?: string | null;
 	companyWide?: boolean;
 }
-
-/** Fonts the PDF embeds (the preview uses the system's sans). */
-const FONT_FACES = `@font-face{font-family:'Public Sans';src:url('fonts/public-sans-normal-100-900-latin.woff2') format('woff2');font-weight:100 900}
-@font-face{font-family:'Public Sans';src:url('fonts/public-sans-normal-100-900-latin-ext.woff2') format('woff2');font-weight:100 900}
-@font-face{font-family:'Noto Sans Bengali';src:url('fonts/noto-sans-bengali-normal-400-600-bengali.woff2') format('woff2');font-weight:400 600}`;
 
 /** One page of a file: a document's data on the format it prints with. */
 type PrintPage = { format: PrintFormat; data: DocumentData };
@@ -164,7 +165,15 @@ export class DocumentFormatsService {
 		@Optional()
 		@Inject(NUMBER_ALLOCATOR)
 		private readonly register: Pick<NumberAllocatorPort, 'findIssued'> | null = null,
+		/** The company's own country, which a receipt's place of supply is judged against. Not optional where the app wires it. */
+		@Inject(SHIPPING_RULE_REPOSITORY)
+		private readonly shippingRules: Pick<ShippingRuleRepository, 'getSettings'> | null = null,
 	) {}
+
+	/** The company's own country (Settings › Shipping): goods delivered outside it are supplied abroad. */
+	homeCountry(): Promise<string> {
+		return homeCountryOf(this.shippingRules);
+	}
 
 	/**
 	 * The paper a receipt's number was issued on (a GST receipt voucher or a money receipt) and the India day it was
@@ -263,7 +272,7 @@ export class DocumentFormatsService {
 	/** §9: the statements' printer (reports module), for a statement format's preview. */
 	private statementPrinter(): StatementPrinter {
 		const printer = this.modules?.get<StatementPrinter>(STATEMENT_PRINTER, { strict: false }) ?? null;
-		if (!printer) throw new ServiceUnavailableException({ code: 'documents_unavailable' });
+		if (!printer) throw new ServiceUnavailableException(accountsRefusal('documents_unavailable'));
 		return printer;
 	}
 
@@ -326,7 +335,7 @@ export class DocumentFormatsService {
 		if (found) return this.fresh(found, await this.lineRules());
 		await this.ensureFormats(doc);
 		const made = await this.formats.findActive(doc, output);
-		if (!made) throw new ServiceUnavailableException({ code: 'document_format_missing' });
+		if (!made) throw new ServiceUnavailableException(accountsRefusal('document_format_missing'));
 		return this.fresh(made, await this.lineRules());
 	}
 
@@ -359,7 +368,7 @@ export class DocumentFormatsService {
 
 	async one(id: string): Promise<DocumentFormat> {
 		const format = await this.formats.findById(id);
-		if (!format) throw new NotFoundException({ code: 'document_format_not_found' });
+		if (!format) throw new NotFoundException(accountsRefusal('document_format_not_found'));
 		return this.fresh(format, await this.lineRules());
 	}
 
@@ -370,7 +379,7 @@ export class DocumentFormatsService {
 	async create(body: DocumentFormatCreate, by: string): Promise<DocumentFormat> {
 		const output = body.output ?? 'pdf';
 		if (!(DOCUMENT_SPECS[body.doc].outputs ?? ['pdf']).includes(output))
-			throw new BadRequestException({ code: 'document_format_output_unknown' });
+			throw new BadRequestException(accountsRefusal('document_format_output_unknown'));
 		const rules = await this.lineRules();
 		const blocks =
 			body.from === 'blank' ? blankBlocks(body.doc, output, rules) : ourBlocks(body.doc, output, rules);
@@ -431,30 +440,30 @@ export class DocumentFormatsService {
 			},
 			body.version,
 		);
-		if (!saved) throw new ConflictException({ code: 'document_format_changed' });
+		if (!saved) throw new ConflictException(accountsRefusal('document_format_changed'));
 		return saved;
 	}
 
 	/** Switching a format on (F02): the document's other format goes off in the same transaction. */
 	async switchOn(id: string, by: string): Promise<DocumentFormatSwitchResult> {
 		const result = await this.formats.switchOn(id, by);
-		if (!result) throw new NotFoundException({ code: 'document_format_not_found' });
+		if (!result) throw new NotFoundException(accountsRefusal('document_format_not_found'));
 		return { active: result.on, switchedOff: result.off };
 	}
 
 	/** Switching the active format off is refused (F03), saying what to do instead. */
 	async switchOff(id: string): Promise<never> {
 		const format = await this.one(id);
-		if (!format.active) throw new BadRequestException({ code: 'document_format_already_off' });
+		if (!format.active) throw new BadRequestException(accountsRefusal('document_format_already_off'));
 		const all = await this.formats.list();
-		throw new ConflictException({ code: `document_format_${switchOffRefusal(all, id)}` });
+		throw new ConflictException(accountsRefusal(`document_format_${switchOffRefusal(all, id)}`));
 	}
 
 	/** Brief 26 N12: delete a format that isn't in use, when the document keeps another. */
 	async remove(id: string): Promise<{ done: true }> {
 		await this.one(id);
 		const refusal = deleteRefusal(await this.formats.list(), id);
-		if (refusal) throw new ConflictException({ code: `document_format_delete_${refusal}` });
+		if (refusal) throw new ConflictException(accountsRefusal(`document_format_delete_${refusal}`));
 		await this.formats.remove(id);
 		return { done: true };
 	}
@@ -558,7 +567,7 @@ export class DocumentFormatsService {
 	}
 
 	private async pdfPages(pages: readonly [PrintPage, ...PrintPage[]]): Promise<Uint8Array> {
-		if (!this.renderer) throw new ServiceUnavailableException({ code: 'documents_unavailable' });
+		if (!this.renderer) throw new ServiceUnavailableException(accountsRefusal('documents_unavailable'));
 		const [lead, ...others] = pages;
 		const { data } = lead;
 		// Owner lock (12 Dec 2026): the seller lines the law locks on the document's own date print, whatever the format
@@ -578,7 +587,7 @@ export class DocumentFormatsService {
 		const brand = {
 			logoSrc: logo.asset ? 'logo' : null,
 			themeColor: logo.themeColor,
-			fontFaces: FONT_FACES,
+			fontFaces: DOCUMENT_FONT_FACES,
 			signatureSrc: await this.signatureOf(
 				format.blocks,
 				data.issuedAt,
@@ -618,17 +627,19 @@ export class DocumentFormatsService {
 		footerHtml: string;
 		/** A gift card's printable card is A5 (brief "Gift cards", 7 Dec 2026); everything else A4. */
 		size?: 'A4' | 'A5';
+		/** Millimetres; a long table takes narrower ones than a letter. */
+		marginMm?: { top: number; right: number; bottom: number; left: number };
 	}): Promise<Uint8Array> {
-		if (!this.renderer) throw new ServiceUnavailableException({ code: 'documents_unavailable' });
+		if (!this.renderer) throw new ServiceUnavailableException(accountsRefusal('documents_unavailable'));
 		return this.renderer.renderPdf({
-			html: page.html(FONT_FACES),
+			html: page.html(DOCUMENT_FONT_FACES),
 			assets: await this.paperwork.loadStatic(),
 			title: page.title,
 			author: page.author,
 			page: {
 				size: page.size ?? 'A4',
 				landscape: page.landscape,
-				marginMm: { top: 16, right: 16, bottom: 18, left: 16 },
+				marginMm: page.marginMm ?? { top: 16, right: 16, bottom: 18, left: 16 },
 			},
 			footerHtml: page.footerHtml,
 		});
@@ -665,6 +676,13 @@ export class DocumentFormatsService {
 		output: DocumentOutput = 'pdf',
 	): Promise<void> {
 		const problems = checkFormatBlocks(doc, blocks, output, await this.lineRules());
-		if (problems.length) throw new BadRequestException({ code: 'document_format_invalid', problems });
+		if (!problems.length) return;
+		// Every problem in one answer, each with its field, so the builder lists them all.
+		throw new BadRequestException({
+			message: 'document_format_invalid',
+			issues: problems.flatMap(
+				({ code, field }) => codedRefusal(code, code, 'blocks', field ? { field } : undefined).issues,
+			),
+		});
 	}
 }

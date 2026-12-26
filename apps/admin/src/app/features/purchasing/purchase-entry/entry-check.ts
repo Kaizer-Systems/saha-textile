@@ -8,7 +8,8 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { RupeesPipe, StockQuantityPipe, apiIssues, apiProblem, apiStatus } from '@core/purchasing/purchasing-format';
+import { issueRefusal, purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { RupeesPipe, StockQuantityPipe, apiIssues, apiStatus } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -72,7 +73,7 @@ export class EntryCheck {
 			this.entry.set(entry);
 			this.lines.set(countFrom(entry));
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		}
 	}
 
@@ -171,9 +172,9 @@ export class EntryCheck {
 			return checked;
 		} catch (error) {
 			const errors: Record<string, string> = {};
-			for (const issue of apiIssues(error)) errors[issue.target ?? '_'] = issue.message;
+			for (const issue of apiIssues(error)) errors[issue.target ?? '_'] = issueRefusal(issue, this.transloco);
 			this.lineErrors.set(errors);
-			const message = apiProblem(error, this.transloco.translate('purchasing_action_failed'));
+			const message = purchaseRefusal(error, this.transloco);
 			if (apiStatus(error) === 409) this.notifier.showError(message);
 			else if (!Object.keys(errors).some((key) => key !== '_')) this.notifier.showError(message);
 			return null;
@@ -226,7 +227,7 @@ export class EntryCheck {
 			);
 			void this.router.navigate(['/purchase-entries', posted.id]);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

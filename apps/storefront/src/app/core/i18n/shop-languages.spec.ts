@@ -131,6 +131,25 @@ describe('the shop’s language list (from the API)', () => {
 		expect(supportedLocales()).toEqual(['en', 'bn']);
 	});
 
+	it('asks again after a minute however often a page hands its list over', async () => {
+		// A development server draws its pages with the same copy of the list as its middleware (24 Dec 2026).
+		resetSupportedLocales();
+		const fetched = answer({ default: 'en', active: ['en', 'bn'] });
+		await refreshSupportedLocales('https://api.test', 1_000_000);
+		vi.useFakeTimers();
+		try {
+			vi.setSystemTime(Date.now() + 45_000);
+			setSupportedLocales(['en', 'bn']);
+			await refreshSupportedLocales('https://api.test');
+			expect(fetched).toHaveBeenCalledTimes(1);
+			vi.setSystemTime(Date.now() + 20_000);
+			await refreshSupportedLocales('https://api.test');
+			expect(fetched).toHaveBeenCalledTimes(2);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('ignores a list that is not one', () => {
 		setSupportedLocales(['en', 'bn']);
 		setSupportedLocales('en');

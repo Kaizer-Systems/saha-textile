@@ -85,7 +85,8 @@ export type PasswordLoginRequest = z.infer<typeof PasswordLoginRequest>;
 export const EmailOtpRequest = z.object({
 	identifier: CustomerIdentifier.optional(),
 	email: z.email().optional(),
-	purpose: z.enum(['login', 'register']),
+	/** Sign-in codes only: a sign-up's codes belong to the sign-up in flight and are sent by its own route. */
+	purpose: z.literal('login'),
 });
 export type EmailOtpRequest = z.infer<typeof EmailOtpRequest>;
 
@@ -136,8 +137,9 @@ export type SetPasswordRequest = z.infer<typeof SetPasswordRequest>;
 
 /**
  * Why an account link (activation, "verify your email") did nothing, told apart only for the shop's toast ("This link
- * has already been used." / "This link has expired." / "This link isn't valid."): none of them says whose account it
- * is. A link staff ended by sending a newer one reads as expired; an account staff have blocked reads as not valid.
+ * has already been used." / "This link has expired." / "This link no longer works. Please ask for a new one."): none of
+ * them says whose account it is. A link staff ended by sending a newer one reads as expired; an unknown one, one sent to
+ * an email or mobile the account no longer has and one of a blocked account read as no longer working.
  */
 export const AccountLinkErrorCode = z.enum(['link_used', 'link_expired', 'link_invalid']);
 export type AccountLinkErrorCode = z.infer<typeof AccountLinkErrorCode>;

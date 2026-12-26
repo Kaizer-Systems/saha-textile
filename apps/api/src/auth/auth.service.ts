@@ -1,22 +1,28 @@
-import { randomInt, randomUUID } from 'node:crypto';
+import { createHmac, randomInt, randomUUID } from 'node:crypto';
 
-import { Inject, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional, UnauthorizedException } from '@nestjs/common';
 import type {
 	AdminUser,
 	AdminUserAuthState,
 	Customer,
 	CustomerAuthState,
+	OtpChannel,
 	OtpPurpose,
 	SessionAudience,
+	SignInRefusal,
 } from '@saha-textile/contracts';
 import {
 	AUTH_RATE_LIMIT_POLICY,
 	type AuthRateLimitAction,
 	type RateLimitDecision,
+	type RateLimitRule,
+	type RateLimitScope,
+	codeDestinationKey,
 	decideRateLimit,
 	rateLimitClientScope,
 } from '@saha-textile/core-domain';
 import type {
+	AuditLogRepository,
 	AdminUserAuthRepository,
 	AdminUserRepository,
 	AuthPort,
@@ -25,14 +31,21 @@ import type {
 	CustomerRepository,
 	EmailVerificationTokenRepository,
 	NotificationPort,
+	NotificationReadiness,
+	NotificationResult,
 	OtpChallengeRepository,
 	PasswordResetTokenRepository,
+	PendingAccountMessage,
+	PendingAccountMessageKind,
+	PendingAccountMessageRepository,
 } from '@saha-textile/core-domain';
 
+import { purposeKeys, seal, unseal } from '../common/sealing';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { accountLink, type AccountPage } from './account-links';
 import { TokenHasher } from './token-hasher';
 import {
+	AUDIT_LOG_REPOSITORY,
 	ADMIN_USER_AUTH_REPOSITORY,
 	ADMIN_USER_REPOSITORY,
 	AUTH_PORT,
@@ -43,15 +56,27 @@ import {
 	NOTIFICATION_PORT,
 	OTP_CHALLENGE_REPOSITORY,
 	PASSWORD_RESET_TOKEN_REPOSITORY,
+	PENDING_ACCOUNT_MESSAGE_REPOSITORY,
 } from '../infra/tokens';
 import { domainRefusal } from './domain-refusal';
 import { assertPasswordAcceptable } from './password-policy';
+import { triesSpent } from './rate-limit-response';
 
 /**
  * How long an account link's row is kept after it stops working (consent brief, 23 Dec 2026): long enough for a late tap
- * to be told "This link has expired." rather than "This link isn't valid."
+ * to be told "This link has expired." rather than "This link no longer works."
  */
 export const LINK_ROW_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** How long a reset link works. */
+const RESET_LINK_MS = 30 * 60 * 1000;
+
+/**
+ * How long one API copy holds a code or a reset link it is sending, before the timed job may take it over. Longer than
+ * MSG91 is waited for (15 seconds); a copy that is slower still sends nothing twice, because the message goes out under
+ * its own send key.
+ */
+export const ACCOUNT_MESSAGE_HOLD_MS = 30_000;
 
 /** Owner lock: five failed PIN attempts lock PIN use for fifteen minutes. */
 export const PIN_MAX_ATTEMPTS = 5;
@@ -71,6 +96,33 @@ export interface RateLimitScopes {
 	ip: string;
 }
 
+/** What one code is counted against before it is sent (`AuthService.reserveCodeSend`). */
+export interface CodeSendRequest {
+	/** The address or number the code goes to, as typed: it is counted under one name however it is written. */
+	destination: string;
+	ip: string;
+	/** The signed-in account that asks, which then has a budget of its own as well. */
+	accountId?: string;
+	/** Set for a code sent by a sign-up: those also count towards the shop's own ceiling. */
+	signUpChannel?: OtpChannel;
+}
+
+export interface CodeSendReservation {
+	decision: RateLimitDecision;
+	/** Gives every count back, once. Only when nothing was sent. */
+	giveBack: () => Promise<void>;
+}
+
+/**
+ * What became of a code. `sent`: the provider took it. `refused`: the provider was asked and refused it, or gave no
+ * answer, so it may have cost something and may even arrive. `notTried`: it never left (switched off, no template), so
+ * nothing was spent.
+ */
+export type CodeSendOutcome = 'sent' | 'refused' | 'notTried';
+
+/** The channel a code to a typed address or number goes by: what the person typed, never another one on the account. */
+export const codeChannelOf = (identifier: string): OtpChannel => (identifier.includes('@') ? 'email' : 'sms');
+
 @Injectable()
 export class AuthService {
 	private readonly logger = new Logger(AuthService.name);
@@ -86,7 +138,12 @@ export class AuthService {
 		@Inject(PASSWORD_RESET_TOKEN_REPOSITORY) private readonly resets: PasswordResetTokenRepository,
 		@Inject(EMAIL_VERIFICATION_TOKEN_REPOSITORY) private readonly verifications: EmailVerificationTokenRepository,
 		@Inject(AUTH_RATE_LIMIT_REPOSITORY) private readonly rateLimits: AuthRateLimitRepository,
-		@Inject(NOTIFICATION_PORT) private readonly notifications: NotificationPort,
+		@Inject(NOTIFICATION_PORT)
+		private readonly notifications: NotificationPort & Partial<NotificationReadiness>,
+		@Inject(PENDING_ACCOUNT_MESSAGE_REPOSITORY)
+		private readonly pendingMessages: PendingAccountMessageRepository,
+		/** Refused proofs of a signed-in shopper (optional for setups that keep no audit log). */
+		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
 	) {}
 
 	/** Emails match case-insensitively; storing the normalized form keeps lookups exact. */
@@ -183,15 +240,90 @@ export class AuthService {
 	 * majority must not spend it.
 	 */
 	async reserveRateLimitAttempt(action: AuthRateLimitAction, identifier: string): Promise<boolean> {
+		return (await this.takeAttempt(action, identifier)) !== null;
+	}
+
+	/** Which attempt of the window this one is, or null when the budget is spent. */
+	private async takeAttempt(action: AuthRateLimitAction, identifier: string): Promise<number | null> {
 		const rule = AUTH_RATE_LIMIT_POLICY[action].identifier;
-		if (!rule) return true;
+		if (!rule) return 0;
 		const taken = await this.rateLimits.take(
 			this.rateLimitKey('identifier', action, identifier),
 			rule.max,
 			rule.windowSeconds,
 			new Date().toISOString(),
 		);
-		return taken.allowed;
+		return taken.allowed ? taken.count : null;
+	}
+
+	/**
+	 * Whether this refusal is the first of its kind in the window for a person or a network, so the audit log gets one
+	 * row for a run of tries past a limit and not one for each. One atomic step, so it holds on any number of copies.
+	 */
+	firstRefusalOf(what: string): Promise<boolean> {
+		return this.reserveRateLimitAttempt('refusal_record', what);
+	}
+
+	/**
+	 * Gives back the one attempt `reserveRateLimitAttempt` took, in one atomic step, when the check it was reserved for
+	 * passed. For a secret many people share (a share link's password), where `clearRateLimitIdentifier` would be
+	 * wrong: one person opening the link with the right password would wipe every wrong guess counted against it.
+	 */
+	async returnRateLimitAttempt(action: AuthRateLimitAction, identifier: string): Promise<void> {
+		if (!AUTH_RATE_LIMIT_POLICY[action].identifier) return;
+		await this.rateLimits.giveBack(this.rateLimitKey('identifier', action, identifier), new Date().toISOString());
+	}
+
+	/**
+	 * Takes everything one code costs BEFORE it is sent: one of the address's budget, one of the asking account's,
+	 * one of the caller's and, for a sign-up, one of the shop's. Each is one atomic step on the shared counter store,
+	 * so presses sent together, on any number of API copies, get the limit between them.
+	 *
+	 * A code refused by one of them was not sent, so what the others took is given back: a caller over their own limit
+	 * never uses up the budget of the address they typed.
+	 */
+	async reserveCodeSend(input: CodeSendRequest): Promise<CodeSendReservation> {
+		const { identifier, ip } = AUTH_RATE_LIMIT_POLICY.otp_request;
+		const { shop } = AUTH_RATE_LIMIT_POLICY.signup_code;
+		const now = new Date().toISOString();
+		const wanted: { scope: RateLimitScope; rule: RateLimitRule | undefined; key: string }[] = [
+			{
+				scope: 'identifier',
+				rule: identifier,
+				key: this.rateLimitKey('identifier', 'otp_request', codeDestinationKey(input.destination)),
+			},
+		];
+		if (input.accountId)
+			wanted.push({
+				scope: 'identifier',
+				rule: identifier,
+				key: this.rateLimitKey('identifier', 'otp_request', input.accountId),
+			});
+		wanted.push({ scope: 'ip', rule: ip, key: this.rateLimitKey('ip', 'otp_request', input.ip) });
+		if (input.signUpChannel)
+			wanted.push({
+				scope: 'shop',
+				rule: shop,
+				key: this.rateLimitKey('shop', 'signup_code', input.signUpChannel),
+			});
+
+		const taken: string[] = [];
+		const giveBack = async (): Promise<void> => {
+			for (const key of taken.splice(0)) await this.rateLimits.giveBack(key, now);
+		};
+		for (const { scope, rule, key } of wanted) {
+			if (!rule) continue;
+			if (!(await this.rateLimits.take(key, rule.max, rule.windowSeconds, now)).allowed) {
+				await giveBack();
+				if (scope === 'shop')
+					this.logger.warn(
+						`Sign-up codes by ${input.signUpChannel} are refused: the shop's limit of ${rule.max} in ${rule.windowSeconds / 60} minutes is reached`,
+					);
+				return { decision: { allowed: false, scope, retryAfterSeconds: rule.windowSeconds }, giveBack };
+			}
+			taken.push(key);
+		}
+		return { decision: { allowed: true }, giveBack };
 	}
 
 	/** Records a refused credential attempt against both scopes. */
@@ -232,7 +364,7 @@ export class AuthService {
 	 * sign in. The address is first reduced to its rate-limit scope, which collapses an IPv6
 	 * address to the /64 its subscriber owns.
 	 */
-	private rateLimitKey(scope: 'identifier' | 'ip', action: AuthRateLimitAction, value: string): string {
+	private rateLimitKey(scope: RateLimitScope, action: AuthRateLimitAction, value: string): string {
 		return `${scope}:${action}:${this.hash(scope === 'ip' ? rateLimitClientScope(value) : value)}`;
 	}
 
@@ -254,18 +386,31 @@ export class AuthService {
 	 *
 	 * Owner lock: WE generate, store and verify the code — no provider OTP widget. The
 	 * code is CSPRNG, persisted only as an HMAC, and never logged or returned in a body.
+	 *
+	 * Answers what became of the message (`CodeSendOutcome`), so nobody is told a code was sent when it was not.
 	 */
 	async issueOtp(input: {
 		identifier: string;
 		purpose: OtpPurpose;
-		channel: 'email' | 'sms' | 'whatsapp';
+		channel: OtpChannel;
 		userId?: string | null;
-	}): Promise<void> {
+	}): Promise<CodeSendOutcome> {
 		// The fixed code exists only in local development, and config refuses to boot with it
 		// anywhere a real provider could deliver it.
 		const code = this.config.otp.localFixedCode ?? String(randomInt(0, 1_000_000)).padStart(6, '0');
-		const nowMs = Date.now();
+		await this.keepCode(input, code, new Date());
+		const { status, providerAsked } = await this.sendCode(input, code);
+		if (status !== 'failed' && !status.startsWith('suppressed_')) return 'sent';
+		return providerAsked ? 'refused' : 'notTried';
+	}
 
+	/** Makes `code` the one open code of an address and purpose, asked for at `askedAt`. Only its keyed hash is kept. */
+	private async keepCode(
+		input: { identifier: string; purpose: OtpPurpose; channel: OtpChannel; userId?: string | null },
+		code: string,
+		askedAt: Date,
+	): Promise<void> {
+		const nowMs = Date.now();
 		await this.otps.upsertActive({
 			id: `otp_${randomUUID()}`,
 			identifier: this.hash(input.identifier),
@@ -279,24 +424,66 @@ export class AuthService {
 			lastSentAt: new Date(nowMs).toISOString(),
 			ipHash: null,
 			userAgentHash: null,
-			createdAt: new Date(nowMs).toISOString(),
+			createdAt: askedAt.toISOString(),
 			expiresAt: new Date(nowMs + this.config.otp.ttlSeconds * 1000).toISOString(),
 			consumedAt: null,
 			blockedAt: null,
 		});
+	}
 
-		await this.notifications.send({
+	private sendCode(
+		input: { identifier: string; purpose: OtpPurpose; channel: OtpChannel },
+		code: string,
+		idempotencyKey?: string,
+	): Promise<NotificationResult> {
+		return this.notifications.send({
 			channel: input.channel,
 			category: 'transactional',
 			templateKey: `otp_${input.purpose}`,
 			destination: input.identifier,
 			variables: { code },
+			...(idempotencyKey ? { idempotencyKey } : {}),
 		});
 	}
 
 	/**
+	 * Whether a security message can go at all: its channel and the message are on, and its template has an id. Asked by
+	 * a page that is about to promise a code or a link, before anything is looked up, so the answer is the same for an
+	 * address with an account and one without.
+	 */
+	async canSend(templateKey: string, channel: OtpChannel): Promise<boolean> {
+		const kind = { channel, category: 'transactional', templateKey } as const;
+		return (await this.notifications.canGo?.(kind)) ?? true;
+	}
+
+	/**
+	 * Tries a code that somebody typed. The try is reserved against the address or number before the code is looked at,
+	 * in one atomic step: tries sent together get the limit between them across every code sent to it and every screen
+	 * that takes one, on any number of API copies. A right code gives the budget back; a spent budget answers as a
+	 * wrong code does, and the code is not tried. A wrong one also counts against the caller, whose own limit the route
+	 * looks at first (`checkRateLimit`).
+	 */
+	async tryOtp(input: {
+		identifier: string;
+		purpose: OtpPurpose;
+		code: string;
+		ip: string;
+	}): Promise<{ userId: string | null } | null> {
+		const counted = codeDestinationKey(input.identifier);
+		const reserved = await this.reserveRateLimitAttempt('otp_verify', counted);
+		const result = reserved ? await this.verifyOtp(input) : null;
+		if (!result) {
+			await this.recordRateLimitFailure('otp_verify', { ip: input.ip });
+			return null;
+		}
+		await this.clearRateLimitIdentifier('otp_verify', counted);
+		return result;
+	}
+
+	/**
 	 * Verifies an OTP: single active challenge, attempt-capped, atomically consumed.
-	 * Returns null on ANY failure so the caller can answer generically.
+	 * Returns null on ANY failure so the caller can answer generically. It limits tries per code only; every route goes
+	 * through `tryOtp`, which limits them per address.
 	 */
 	async verifyOtp(input: {
 		identifier: string;
@@ -310,19 +497,32 @@ export class AuthService {
 		if (attempts > challenge.maxAttempts) return null;
 		if (!this.hashMatches(input.code, challenge.codeHash)) return null;
 
-		const consumed = await this.otps.consume(challenge.id, new Date().toISOString());
+		// Spent as the code that was just checked: a newer one sent meanwhile is another code.
+		const consumed = await this.otps.consume(challenge.id, challenge.codeHash, new Date().toISOString());
 		if (!consumed) return null;
 
 		return { userId: challenge.userId };
 	}
 
 	/**
-	 * Starts a password reset from an email OR phone, after the request has been answered (audit N-1).
+	 * Asks for a sign-in code, sent after the request has been answered.
 	 *
-	 * The request itself does the same work whether or not the account exists: it takes from the limiter, hands the
-	 * rest over and answers. Looking the account up, writing the token and sending the email all happen afterwards, so
-	 * neither the answer nor how long it took says anything about the address. Before, a request for an unknown
-	 * address answered at once and one for a known address waited for the token and the email.
+	 * The request does the same work for every address: it takes from the limiter, writes the ask down and answers.
+	 * Whether an account answers to the address is looked up afterwards, with the code's making and its sending, so
+	 * neither the answer nor how long it took says whether the address has an account. The code goes only to an account
+	 * that may sign in.
+	 *
+	 * The code follows what the person typed: an email gets an email, a number gets an SMS. Sending an email code to
+	 * somebody who typed a phone number would tell them an address exists on the account.
+	 */
+	queueSignInCode(identifier: string): Promise<void> {
+		return this.queue('signin_code', identifier);
+	}
+
+	/**
+	 * Asks for a password reset from an email OR phone, started after the request has been answered (audit N-1; see
+	 * `queueSignInCode` for why). Looking the account up, writing the token and sending the email all happen
+	 * afterwards.
 	 *
 	 * The identifier only LOOKS THE ACCOUNT UP. Delivery always goes to the address recorded on
 	 * that account, never to whatever was typed, so a reset can never be steered somewhere the
@@ -330,79 +530,174 @@ export class AuthService {
 	 * verified address, but the guard stays: a row without one has no recovery channel, and
 	 * inventing one is not something an unauthenticated request may do.
 	 */
-	queuePasswordReset(identifier: string, audience: SessionAudience): void {
-		this.afterAnswering('password reset', async () => {
-			const user = await this.customerAuth.findAuthStateByIdentifier(identifier.trim());
-			if (!user || user.status !== 'active') return;
-			if (!user.email) return;
-			await this.issueResetToken(user.id, this.normalizeEmail(user.email), audience);
-		});
+	queuePasswordReset(identifier: string): Promise<void> {
+		return this.queue('password_reset', identifier);
 	}
 
 	/**
-	 * Starts admin recovery from an email, a staff ID or an older username, mirroring admin login, after the request
-	 * has been answered (see `queuePasswordReset`: an admin sign-in name is the more valuable thing to learn).
+	 * Asks for admin recovery from an email, a staff ID or an older username, mirroring admin login, started after the
+	 * request has been answered (see `queueSignInCode`: an admin sign-in name is the more valuable thing to learn).
 	 *
 	 * Deliberately NOT an OTP challenge: the owner lock marks admin OTP login
 	 * `DO NOT BUILD AS LOGIN`, so recovery issues a single-use, short-lived, hash-only
 	 * token delivered by email and nothing else. A customer-only address finds nothing because the lookup
 	 * is population-scoped to `adminUsers` (D1).
 	 */
-	queueAdminPasswordReset(identifier: string): void {
-		this.afterAnswering('admin password reset', async () => {
-			const user = await this.adminAuth.findAuthStateByIdentifier(identifier.trim().toLowerCase());
-			if (!user || user.status !== 'active') return;
-			// The token travels by email. An admin without a recorded address has no recovery
-			// channel, and inventing one is not something an unauthenticated request may do.
-			if (!user.email) return;
-			await this.issueResetToken(user.id, this.normalizeEmail(user.email), 'admin');
-		});
+	queueAdminPasswordReset(identifier: string): Promise<void> {
+		return this.queue('admin_password_reset', identifier);
+	}
+
+	/** The keys of the messages still to send: one seals the address, the other makes the code or link. */
+	private messageKeys(use: 'address sealing' | 'codes and links'): readonly Buffer[] {
+		return purposeKeys(this.config, 'saha-textile-account-message', use);
 	}
 
 	/**
-	 * Runs work once the current request has been answered. The work is the caller's whole reason for the request, so
-	 * a failure is logged with what it was; the person simply asks again, as they would if the email went astray.
-	 * Nothing is kept between requests: the work holds only what it was handed.
+	 * Writes down that a message was asked for, the same write for every address, and sends it once the request has been
+	 * answered. The row is what makes it safe to answer first: a copy that stops now leaves it for another
+	 * (`sendPendingMessages`). An ask that cannot be written down fails the request, for every address alike.
 	 */
-	private afterAnswering(what: string, work: () => Promise<void>): void {
-		setImmediate(() => {
-			work().catch((error: unknown) =>
-				this.logger.error(
-					`A ${what} could not be started`,
-					error instanceof Error ? error.stack : String(error),
-				),
+	private async queue(kind: PendingAccountMessageKind, identifier: string): Promise<void> {
+		const lifeMs = kind === 'signin_code' ? this.config.otp.ttlSeconds * 1000 : RESET_LINK_MS;
+		const message = await this.pendingMessages.add(
+			{
+				id: `pam_${randomUUID()}`,
+				kind,
+				sealedIdentifier: seal(this.messageKeys('address sealing'), identifier),
+			},
+			{ sendWithinMs: lifeMs / 2, holdMs: ACCOUNT_MESSAGE_HOLD_MS },
+		);
+		setImmediate(() => void this.sendPending(message));
+	}
+
+	/**
+	 * Sends the codes and reset links that a stopped copy left, oldest first; answers how many it finished. Each is held
+	 * by one copy at a time and goes out under its own send key, so any number of copies may run this at once.
+	 */
+	async sendPendingMessages(stopped: () => boolean = () => false): Promise<number> {
+		let finished = 0;
+		while (!stopped()) {
+			const message = await this.pendingMessages.claimNext(ACCOUNT_MESSAGE_HOLD_MS);
+			if (!message) break;
+			if (await this.sendPending(message)) finished += 1;
+		}
+		return finished;
+	}
+
+	/**
+	 * Sends one message and takes it off the list, whatever the provider said: somebody whose code did not come asks
+	 * again. It stays on the list, and is tried again until its `sendBy`, only when this copy could not finish (the
+	 * database did not answer), or while another copy is sending it.
+	 */
+	private async sendPending(message: PendingAccountMessage): Promise<boolean> {
+		try {
+			const identifier = unseal(this.messageKeys('address sealing'), message.sealedIdentifier);
+			const result = identifier === null ? null : await this.sendAsked(message, identifier);
+			if (result?.status === 'queued') return false;
+			if (result?.status === 'failed') this.logger.warn(`A message (${message.kind}) could not be sent`);
+			await this.pendingMessages.remove(message.id);
+			return true;
+		} catch (error) {
+			this.logger.error(
+				`A message (${message.kind}) could not be finished; it is tried again`,
+				error instanceof Error ? error.stack : String(error),
 			);
+			return false;
+		}
+	}
+
+	/** Looks the account up, then sends; null when there is nothing to send. */
+	private async sendAsked(message: PendingAccountMessage, identifier: string): Promise<NotificationResult | null> {
+		if (message.kind === 'signin_code') {
+			const user = await this.customerAuth.findAuthStateByIdentifier(identifier.trim());
+			return user?.status === 'active' ? this.sendSignInCode(message, identifier, user.id) : null;
+		}
+		const admin = message.kind === 'admin_password_reset';
+		const user = admin
+			? await this.adminAuth.findAuthStateByIdentifier(identifier.trim().toLowerCase())
+			: await this.customerAuth.findAuthStateByIdentifier(identifier.trim());
+		// The link travels by email. An account without a recorded address has no recovery channel, and inventing one is
+		// not something an unauthenticated request may do.
+		if (user?.status !== 'active' || !user.email) return null;
+		const audience = admin ? 'admin' : 'storefront';
+		return this.issueResetToken(user.id, this.normalizeEmail(user.email), audience, {
+			token: this.messageSecret(message.id),
+			sendKey: message.id,
 		});
 	}
 
-	/** Creates the hash-only reset token and dispatches it. The plaintext never persists. */
-	private async issueResetToken(userId: string, destination: string, audience: SessionAudience): Promise<void> {
-		const token = `${randomUUID()}${randomUUID()}`.replace(/-/g, '');
-		const nowMs = Date.now();
+	private async sendSignInCode(
+		message: PendingAccountMessage,
+		identifier: string,
+		userId: string,
+	): Promise<NotificationResult | null> {
+		const digits = BigInt(`0x${this.messageSecret(message.id).slice(0, 16)}`) % 1_000_000n;
+		const code = this.config.otp.localFixedCode ?? String(digits).padStart(6, '0');
+		const input = { identifier, purpose: 'login', channel: codeChannelOf(identifier), userId } as const;
+		const open = await this.findByHash(identifier, (hash) => this.otps.findActive(hash, 'login'));
+		if (message.preparedAt) {
+			// A copy got as far as sending: the code still counts unless it was used, or a newer one replaced it.
+			if (!open || !this.hashMatches(code, open.codeHash)) return null;
+		} else {
+			// Somebody who asked again since has that newer code already.
+			if (open && open.createdAt > message.askedAt) return null;
+			await this.keepCode(input, code, new Date(message.askedAt));
+			await this.pendingMessages.markPrepared(message.id);
+		}
+		return this.sendCode(input, code, message.id);
+	}
 
-		await this.resets.create({
-			id: `prt_${randomUUID()}`,
-			userId,
-			tokenHash: this.hash(token),
-			audience,
-			ipHash: null,
-			userAgentHash: null,
-			createdAt: new Date(nowMs).toISOString(),
-			expiresAt: new Date(nowMs + 30 * 60 * 1000).toISOString(),
-			consumedAt: null,
-			purpose: 'password_reset',
-			channel: null,
-			usableUntil: null,
-		});
+	/**
+	 * What a message carries, made from its id with a key only the server holds: the same whenever and wherever it is
+	 * made, so a copy that takes a message over sends the very code or link the first one wrote down, and neither is
+	 * stored anywhere.
+	 */
+	private messageSecret(messageId: string): string {
+		return createHmac('sha256', this.messageKeys('codes and links')[0] as Buffer)
+			.update(messageId)
+			.digest('hex');
+	}
+
+	/**
+	 * Keeps a reset link's hash and sends the link, once under its send key. A copy that takes the message over finds the
+	 * hash there already: it sends the same link, or nothing when the link was used meanwhile.
+	 */
+	private async issueResetToken(
+		userId: string,
+		destination: string,
+		audience: SessionAudience,
+		{ token, sendKey }: { token: string; sendKey: string },
+	): Promise<NotificationResult | null> {
+		const kept = await this.findByHash(token, (hash) => this.resets.findByHash(hash));
+		if (kept?.consumedAt) return null;
+		if (!kept) {
+			const nowMs = Date.now();
+			await this.resets.create({
+				id: `prt_${randomUUID()}`,
+				userId,
+				tokenHash: this.hash(token),
+				audience,
+				ipHash: null,
+				userAgentHash: null,
+				createdAt: new Date(nowMs).toISOString(),
+				expiresAt: new Date(nowMs + RESET_LINK_MS).toISOString(),
+				consumedAt: null,
+				purpose: 'password_reset',
+				channel: null,
+				sentTo: destination,
+				usableUntil: null,
+			});
+		}
 
 		// The staff's reset page is the admin's; a customer's is the shop's. `token` alone is for the MSG91 version that
 		// built the link itself, until the one with `reset_url` is approved.
-		await this.notifications.send({
+		return this.notifications.send({
 			channel: 'email',
 			category: 'transactional',
 			templateKey: 'password_reset',
 			destination,
 			variables: { reset_url: this.accountLink(audience, '/auth/update-password', token), token },
+			idempotencyKey: sendKey,
 		});
 	}
 
@@ -419,7 +714,7 @@ export class AuthService {
 	async completePasswordReset(
 		token: string,
 		newPassword: string,
-		expectedAudience?: SessionAudience,
+		expectedAudience: SessionAudience,
 	): Promise<{ userId: string } | null> {
 		/**
 		 * Strength BEFORE the token is consumed.
@@ -441,7 +736,15 @@ export class AuthService {
 		// token is consumed either way — it is single-use by construction, and returning it
 		// to the pool after an audience mismatch would let it be retried against the right
 		// surface.
-		if (expectedAudience && consumed.audience !== expectedAudience) return null;
+		if (consumed.audience !== expectedAudience) return null;
+
+		// The link proves the mailbox it was sent to. Once the account's email is another one, whoever reads the
+		// old mailbox may not set its password.
+		if (consumed.sentTo) {
+			const accounts = consumed.audience === 'admin' ? this.adminAuth : this.customerAuth;
+			const holder = await accounts.findAuthStateById(consumed.userId);
+			if (!holder?.email || this.normalizeEmail(holder.email) !== consumed.sentTo) return null;
+		}
 
 		const passwordHash = await this.auth.hashPassword(newPassword);
 		if (consumed.audience === 'admin') {
@@ -456,16 +759,17 @@ export class AuthService {
 	 * Completes admin-minted customer activation (CRM).
 	 *
 	 * Reuses `passwordResetTokens` (same hash/TTL/consume path as password reset), then
-	 * promotes `pending` → `active` and marks email verified when an address is present.
+	 * promotes `pending` → `active` and marks email verified when an address is present. An account the shop
+	 * switched off, locked or deleted is refused: a link is no way round that.
 	 */
 	async activateCustomer(token: string, newPassword: string): Promise<{ userId: string } | null> {
 		const result = await this.completePasswordReset(token, newPassword, 'storefront');
 		if (!result) return null;
 
 		const state = await this.customerAuth.findAuthStateById(result.userId);
-		if (!state || state.status === 'deleted') return null;
+		if (!state || (state.status !== 'pending' && state.status !== 'active')) return null;
 
-		if (state.status === 'pending' || state.status === 'disabled') {
+		if (state.status === 'pending') {
 			await this.customerAuth.setStatus(result.userId, 'active');
 		}
 		if (state.email) {
@@ -510,16 +814,31 @@ export class AuthService {
 		});
 	}
 
-	async completeEmailVerification(token: string): Promise<boolean> {
+	/**
+	 * Spends a "verify your email" link. `used` when it was already spent, `not_held` when the account's email is no
+	 * longer the address the link was sent to: the link proves that address only, so the account is left as it is.
+	 */
+	async completeEmailVerification(token: string): Promise<'verified' | 'used' | 'not_held'> {
 		const consumed = await this.findByHash(token, (hash) =>
 			this.verifications.consume(hash, new Date().toISOString()),
 		);
-		if (!consumed) return false;
+		if (!consumed) return 'used';
 		// Storefront-only: tokens are issued at customer registration. Fail closed if a row
 		// ever points at an operator id — email verification has no audience field.
-		if (consumed.userId.startsWith('adm_')) return false;
-		await this.customerAuth.markEmailVerified(consumed.userId, consumed.emailNormalized);
-		return true;
+		if (consumed.userId.startsWith('adm_')) return 'not_held';
+		const marked = await this.customerAuth.markEmailVerified(consumed.userId, consumed.emailNormalized);
+		return marked ? 'verified' : 'not_held';
+	}
+
+	/**
+	 * Ends everything already sent for this customer's account: unused reset and "verify your email" links, and open
+	 * codes. Called in the transaction that moves the account to another email or mobile, so nothing in the old
+	 * mailbox or on the old number still opens or changes the account.
+	 */
+	async endLinksAndCodes(customerId: string, at: string): Promise<void> {
+		await this.resets.revokeAllForUser(customerId, at);
+		await this.verifications.revokeAllForUser(customerId, at);
+		await this.otps.revokeOpenFor({ userId: customerId, identifiers: [] }, at);
 	}
 
 	/**
@@ -540,6 +859,12 @@ export class AuthService {
 	 * there is no such account, no PIN, a lock, or the caller says the PIN may not be used here (`mayUsePin` false).
 	 * So how long the answer takes says nothing about whether a sign-in name exists or its PIN is locked.
 	 *
+	 * ## A browser the person has signed in on is counted apart
+	 *
+	 * With `device` (the browser's id for this person, see `known-device.ts`) the attempt is reserved from that
+	 * browser's own five, with a fifteen-minute lock of its own, never from the shared count, and a lock made by a
+	 * stranger's guesses does not hold there. A correct PIN clears that browser's count only.
+	 *
 	 * `revalidation_required` is only ever returned for a CORRECT PIN: a password reset suspended PIN use, and the
 	 * person who proves they know the PIN may be told why it did not sign them in. `locked` is returned when PIN use
 	 * is locked (the PIN is then not checked at all) or when this wrong guess is the one that locked it.
@@ -548,6 +873,7 @@ export class AuthService {
 		user: AdminUserAuthState | null,
 		pin: string,
 		mayUsePin = true,
+		device: string | null = null,
 	): Promise<'ok' | 'locked' | 'revalidation_required' | 'invalid'> {
 		const spendTheSameTime = async () => {
 			await this.auth.verifyPassword(pin, DUMMY_ARGON2_HASH).catch(() => false);
@@ -557,18 +883,21 @@ export class AuthService {
 			return 'invalid';
 		}
 		const now = Date.now();
-		const attempts = await this.adminAuth.reservePinAttempt({
-			adminUserId: user.id,
-			maxAttempts: PIN_MAX_ATTEMPTS,
-			lockUntil: new Date(now + PIN_LOCK_MINUTES * 60 * 1000).toISOString(),
-			now: new Date(now).toISOString(),
-		});
+		const attempts = device
+			? await this.takeDevicePinTry(user.id, device)
+			: await this.adminAuth.reservePinAttempt({
+					adminUserId: user.id,
+					maxAttempts: PIN_MAX_ATTEMPTS,
+					lockUntil: new Date(now + PIN_LOCK_MINUTES * 60 * 1000).toISOString(),
+					now: new Date(now).toISOString(),
+				});
 		if (attempts === null) {
 			await spendTheSameTime();
 			return 'locked';
 		}
 		if (await this.auth.verifyPassword(pin, user.pinHash)) {
-			await this.adminAuth.clearPinLock(user.id);
+			if (device) await this.clearDevicePinTries(user.id, device);
+			else await this.adminAuth.clearPinLock(user.id);
 			return user.pinRevalidationRequiredAt ? 'revalidation_required' : 'ok';
 		}
 		if (attempts >= PIN_MAX_ATTEMPTS) {
@@ -576,6 +905,27 @@ export class AuthService {
 			return 'locked';
 		}
 		return 'invalid';
+	}
+
+	/**
+	 * Which of the browser's own five this PIN try is, or null while PIN use is locked there. The fifth starts the
+	 * lock before the PIN is checked, so the fifteen minutes run from that try however long ago the first one was.
+	 */
+	private async takeDevicePinTry(adminUserId: string, device: string): Promise<number | null> {
+		const counted = `${adminUserId}:${device}`;
+		const lock = this.rateLimitKey('identifier', 'admin_known_device_pin_lock', counted);
+		if ((await this.rateLimits.peek(lock, new Date().toISOString())) > 0) return null;
+		const attempt = await this.takeAttempt('admin_known_device_pin', counted);
+		if (attempt !== null && attempt >= PIN_MAX_ATTEMPTS)
+			await this.reserveRateLimitAttempt('admin_known_device_pin_lock', counted);
+		return attempt;
+	}
+
+	/** Ends a browser's own PIN count and lock: a right PIN, a new PIN or the right password was given there. */
+	async clearDevicePinTries(adminUserId: string, device: string): Promise<void> {
+		const counted = `${adminUserId}:${device}`;
+		await this.clearRateLimitIdentifier('admin_known_device_pin', counted);
+		await this.clearRateLimitIdentifier('admin_known_device_pin_lock', counted);
 	}
 
 	findAuthUserByEmail(email: string): Promise<CustomerAuthState | null> {
@@ -629,21 +979,58 @@ export class AuthService {
 	async assertStepUp(customerId: string, proof: { password?: string; otpCode?: string }): Promise<void> {
 		const state = await this.customerAuth.findAuthStateById(customerId);
 		const stepUpFailed = domainRefusal('step_up_required', 'Confirm it is you');
+		const usesPassword = !!state?.passwordHash;
+		// Nothing was offered to check, so nothing is counted: this is how a screen learns what to ask for.
+		if (!(usesPassword ? proof.password : proof.otpCode)) throw stepUpFailed;
 
-		if (state?.passwordHash) {
-			if (!proof.password) throw stepUpFailed;
-			if (!(await this.verifyPassword(state, proof.password))) throw stepUpFailed;
-			return;
+		// One of the account's tries, taken before anything is looked at: a session left open is no way to guess the
+		// password or a code, however many guesses are sent together. Only somebody signed in here can use the count up,
+		// so a stranger never keeps the shopper from their own settings, and a spent one is said in words.
+		if (!(await this.reserveRateLimitAttempt('step_up', customerId))) {
+			if (await this.firstRefusalOf(`step-up:${customerId}`))
+				await this.recordStepUpRefusal(customerId, 'too_many_attempts');
+			throw triesSpent();
 		}
+		const proved = await (usesPassword
+			? this.verifyPassword(state, proof.password as string)
+			: this.stepUpCodeFits(customerId, proof.otpCode as string));
+		if (!proved) {
+			await this.recordStepUpRefusal(customerId, usesPassword ? 'wrong_password' : 'wrong_code');
+			throw stepUpFailed;
+		}
+		await this.clearRateLimitIdentifier('step_up', customerId);
+	}
 
-		if (!proof.otpCode) throw stepUpFailed;
+	/** Whether a code sent for THIS account fits: an address that moved here may still have one of its last holder. */
+	private async stepUpCodeFits(customerId: string, code: string): Promise<boolean> {
 		const customer = await this.publicCustomer(customerId);
-		for (const destination of [customer.email, customer.phone]) {
-			if (!destination) continue;
-			const verified = await this.verifyOtp({ identifier: destination, purpose: 'step_up', code: proof.otpCode });
-			if (verified) return;
+		for (const identifier of [customer.email, customer.phone]) {
+			if (!identifier) continue;
+			const verified = await this.verifyOtp({ identifier, purpose: 'step_up', code });
+			if (verified?.userId === customerId) return true;
 		}
-		throw stepUpFailed;
+		return false;
+	}
+
+	/** Somebody signed in to a shopper's account could not prove it is theirs: kept with the account's other security events. */
+	private async recordStepUpRefusal(customerId: string, reason: SignInRefusal): Promise<void> {
+		await this.audit?.append({
+			id: `aud_${randomUUID()}`,
+			actorUserId: customerId,
+			targetUserId: customerId,
+			audience: 'storefront',
+			action: 'customer.step_up.refused',
+			entityType: 'customer',
+			entityId: customerId,
+			severity: 'warn',
+			retentionTier: 'financial_security',
+			diffs: [],
+			metadata: { reason },
+			requestId: null,
+			ipHash: null,
+			userAgentHash: null,
+			createdAt: new Date().toISOString(),
+		});
 	}
 
 	/** Loads the public operator projection for an admin response body. */

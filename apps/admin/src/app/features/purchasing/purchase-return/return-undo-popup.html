@@ -19,8 +19,8 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th class="text-start">{{ 'cn_check' | transloco }}</th>
-					<th>{{ 'cn_result' | transloco }}</th>
+					<th class="holds-text text-start">{{ 'cn_check' | transloco }}</th>
+					<th class="holds-pill">{{ 'cn_result' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -215,7 +215,7 @@
 		<li class="d-flex border-bottom gap-2 py-2">
 			<i class="ri-file-text-line"></i>
 			<div>
-				<b>{{ 'debit_note' | transloco }}</b>
+				<b>{{ (d.paper === 'debitNote' ? 'debit_note' : 'purchase_return_note') | transloco }}</b>
 				<span class="d-block">
 					@if (!d.challanNumber) { {{ 'pr_undo_dn_only' | transloco: { number: d.number } }} } @else { {{
 					(how() === 'came_back' ? 'pr_undo_dn_came_back' : 'pr_undo_dn_cancelled') | transloco: { number:

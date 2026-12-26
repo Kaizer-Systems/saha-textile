@@ -2,10 +2,11 @@ import { AsyncPipe } from '@angular/common';
 import { Component, inject, viewChild } from '@angular/core';
 import { toObservable } from '@angular/core/rxjs-interop';
 
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { Observable } from 'rxjs';
 
+import { injectCountryList } from '@core/geo/geo.gateway';
 import { AccountStore } from '@core/state/account.store';
 import { IAccountUser } from '@data-access/interfaces/account.interface';
 import { IUserAddress } from '@data-access/interfaces/user.interface';
@@ -14,6 +15,7 @@ import { Button } from '@shared/ui/button/button';
 import { AddressModal } from '@shared/ui/modal/address-modal/address-modal';
 import { DeleteModal } from '@shared/ui/modal/delete-modal/delete-modal';
 import { NoData } from '@shared/ui/no-data/no-data';
+import { savedAddressLine } from '@shared/util/saved-address';
 
 import { ShopAddressPopup } from './shop-address-popup';
 
@@ -32,6 +34,12 @@ export class Adresses {
 	readonly DeleteModal = viewChild<DeleteModal>('deleteModal');
 
 	private readonly modals = inject(NgbModal);
+	private readonly transloco = inject(TranslocoService);
+	private readonly countries = injectCountryList();
+
+	addressLine(address: IUserAddress): string {
+		return savedAddressLine(address, this.transloco.getActiveLang(), this.countries());
+	}
 
 	/** shop15, shop16: add or edit with the country rules (the checked address-book routes). */
 	openAddress(row: IUserAddress | null): void {

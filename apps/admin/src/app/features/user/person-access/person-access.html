@@ -53,9 +53,11 @@
 						>
 							<thead>
 								<tr>
-									<th>{{ 'ur_module' | transloco }}</th>
-									<th class="text-start">{{ 'ur_access_what' | transloco: { name: first() } }}</th>
-									<th>{{ 'ur_access_from' | transloco }}</th>
+									<th class="holds-label">{{ 'ur_module' | transloco }}</th>
+									<th class="holds-text text-start">
+										{{ 'ur_access_what' | transloco: { name: first() } }}
+									</th>
+									<th class="holds-pill">{{ 'ur_access_from' | transloco }}</th>
 								</tr>
 							</thead>
 							<tbody>

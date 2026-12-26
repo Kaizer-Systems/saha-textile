@@ -18,13 +18,16 @@
  *                                      suite: every 20–40 s one API, worker or storefront copy is killed outright and
  *                                      started again 3 s later; the suite gets two retries, and afterwards no photo
  *                                      may be left waiting (scripts/test-support/plug-puller.mjs)
+ *   pnpm e2e:stack -- --slow-pages=4   every page's CPU slowed four times through the DevTools protocol
+ *                                      (e2e/stack/slow-pages.mjs), as a CI runner's shared cores slow it: for a case
+ *                                      that fails only there. With any other flag, and with spec paths
  *
  * Everything lands in `saha_textile_e2e` (or the database `E2E_DATABASE` names, which must end in
  * `_e2e`) and the `products_e2e` search index (or the one `E2E_SEARCH_INDEX` names, which must end the same
  * way), never in the working database. The test
  * administrator is created fresh on every run and its generated password passes to Playwright
- * through the environment. `--serve` prints it, because the only reason to serve is to sign in
- * by hand; it dies with that throwaway database.
+ * through the environment. `--serve` and `--keep` print it, because the only reason to leave a stack up is to
+ * sign in to it; it dies with that throwaway database.
  *
  * Where the stack listens is a setting too, so a whole run in any mode can stand beside servers already running on
  * this computer. Each part is `https://localhost:<port>`; unset, a run uses the ports of the local servers, as CI does:
@@ -36,6 +39,10 @@
  *   E2E_API_COPY_PORTS           --two-copies: each API copy's own port               4101,4102
  *   E2E_STOREFRONT_COPY_PORTS    --two-copies: each storefront copy's own port        4211,4212
  *   E2E_GATEWAY_SIMULATOR_PORT   the gateway round's simulator                        4736
+ *
+ * What the stack's parts print is thrown away, unless `E2E_STACK_LOGS` names a folder: then each part (the API or each
+ * of its copies, each worker, the storefront, the fronts, the admin) writes what it prints to a file of its own there,
+ * `<part>.log`, for reading what a server said when a browser test failed.
  *
  * The built apps follow them without a rebuild: the API's own port and CORS list, the shop server's injected public
  * settings and the `/config.json` the TLS proxy answers (as the edge does on a server), the built admin's
@@ -49,6 +56,14 @@
  *   E2E_GATEWAY_SIMULATOR_PORT=4746 E2E_DATABASE=saha_textile_own_e2e E2E_SEARCH_INDEX=products_own_e2e \
  *   pnpm e2e:stack -- --two-copies
  *
+ * A whole run (no spec, project or Playwright flag named) starts Playwright once for each step of the order that
+ * `dependencies` gives the projects in playwright.config.ts: the shop and the sign-in, then the admin, then the specs
+ * that must not run beside it. The order is all those projects need of each other, while Playwright by itself also
+ * leaves out every project behind a red one, and with it what those would have said. Here each step runs whatever the
+ * one before it said, and one red step makes the run red. Only without a signed-in administrator do the admin's steps
+ * not run. Each step keeps its traces and pictures in a folder of its own under `node_modules/.cache/playwright` (or
+ * `E2E_OUTPUT`).
+ *
  * The specs that pay at a gateway (GATEWAY_SPECS) run once more at the end, in the gateway round: the API restarts on
  * CCAvenue's and PayPal's test settings with the gateway simulator's test-only redirect (packages/gateway-simulator),
  * whose stand-in Gmail also gives the Contact Us race its mailbox, so
@@ -57,13 +72,14 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { testDatabaseUri } from '../../scripts/secrets/test-login.mjs';
 import { pullPlugs } from '../../scripts/test-support/plug-puller.mjs';
+import { takenPorts } from '../../scripts/test-support/taken-ports.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const DATABASE = process.env.E2E_DATABASE ?? 'saha_textile_e2e';
@@ -71,6 +87,8 @@ if (!DATABASE.endsWith('_e2e')) throw new Error(`E2E_DATABASE must end in _e2e: 
 const SEARCH_INDEX = process.env.E2E_SEARCH_INDEX || 'products_e2e';
 if (!SEARCH_INDEX.endsWith('_e2e')) throw new Error(`E2E_SEARCH_INDEX must end in _e2e: ${SEARCH_INDEX}`);
 const ADMIN_EMAIL = 'e2e-admin@example.test';
+/** A folder for what each part of the stack prints, or nothing: its output is then thrown away. */
+const STACK_LOGS = process.env.E2E_STACK_LOGS ? resolve(process.env.E2E_STACK_LOGS) : null;
 
 /** The local servers' own addresses, which a run uses unless its settings name others (and which CI uses). */
 const LOCAL_SHOP_ORIGIN = 'https://localhost:4200';
@@ -101,7 +119,7 @@ const API_ORIGIN = originFrom('E2E_API_URL', 'https://localhost:4000');
 const SHOP_ORIGIN = originFrom('E2E_BASE_URL', LOCAL_SHOP_ORIGIN);
 const ADMIN_ORIGIN = originFrom('E2E_ADMIN_URL', LOCAL_ADMIN_ORIGIN);
 const [STOREFRONT_PORT] = portsFrom('E2E_STOREFRONT_PORT', '4210', 1);
-const GATEWAY_SPECS = ['e2e/gift-cards.admin.spec.ts'];
+const GATEWAY_SPECS = ['e2e/gift-cards.admin.spec.ts', 'e2e/pay-at-gateway.admin.spec.ts'];
 /** The gateway simulator for the gateway round (4734, its default, is often taken by a local audit stack). */
 const GATEWAY_SIMULATOR = `http://127.0.0.1:${portsFrom('E2E_GATEWAY_SIMULATOR_PORT', '4736', 1)[0]}`;
 
@@ -112,8 +130,14 @@ const speed = args.includes('--speed');
 const twoCopies = args.includes('--two-copies');
 const pullThePlug = args.includes('--pull-the-plug');
 if (pullThePlug && !twoCopies) throw new Error('--pull-the-plug needs --two-copies: a part with one copy just stops.');
+/** `--slow-pages=<rate>`: how many times slower every page's CPU runs (e2e/stack/slow-pages.mjs); null without it. */
+const SLOW_PAGES = /^--slow-pages=(.*)$/;
+const slowPagesFlag = args.find((arg) => SLOW_PAGES.test(arg));
+const slowPages = slowPagesFlag ? SLOW_PAGES.exec(slowPagesFlag)[1] : null;
+if (slowPages !== null && !(Number(slowPages) > 1))
+	throw new Error(`--slow-pages needs a rate above 1, as in --slow-pages=4: ${slowPagesFlag}`);
 const OWN_FLAGS = new Set(['--keep', '--serve', '--speed', '--two-copies', '--pull-the-plug']);
-const playwrightArgs = args.filter((arg) => !OWN_FLAGS.has(arg));
+const playwrightArgs = args.filter((arg) => !OWN_FLAGS.has(arg) && !SLOW_PAGES.test(arg));
 /** With --two-copies: each API copy's own HTTPS port behind the API's, each storefront copy's behind STOREFRONT_PORT. */
 const API_COPY_PORTS = portsFrom('E2E_API_COPY_PORTS', '4101,4102', 2);
 const STOREFRONT_COPY_PORTS = portsFrom('E2E_STOREFRONT_COPY_PORTS', '4211,4212', 2);
@@ -129,6 +153,9 @@ const listening = [
 ];
 if (new Set(listening).size !== listening.length)
 	throw new Error(`Two parts of the stack were given the same port: ${listening.join(', ')}`);
+// Another run's server on the other of localhost's two addresses would not stop this one from starting: its pages would.
+const taken = await takenPorts(listening);
+if (taken.length > 0) throw new Error(`Something already answers on this run's ports: ${taken.join(', ')}`);
 
 const envFile = resolve(ROOT, 'apps/api/.env');
 if (existsSync(envFile)) process.loadEnvFile(envFile);
@@ -209,8 +236,16 @@ function run(label, command, commandArgs, options = {}) {
 	return result.stdout ?? '';
 }
 
+/** Where a part's output goes: nowhere, or its own file in the folder `E2E_STACK_LOGS` names (added to across starts). */
+function outputOf(label) {
+	if (!STACK_LOGS) return 'ignore';
+	mkdirSync(STACK_LOGS, { recursive: true });
+	const file = openSync(resolve(STACK_LOGS, `${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.log`), 'a');
+	return ['ignore', file, file];
+}
+
 function start(label, command, commandArgs, options = {}) {
-	const child = spawn(command, commandArgs, { cwd: ROOT, env, stdio: 'ignore', ...options });
+	const child = spawn(command, commandArgs, { cwd: ROOT, env, stdio: outputOf(label), ...options });
 	child.on('exit', (code) => {
 		if (code && !child.killed) fail(`${label} stopped with code ${code}.`);
 	});
@@ -269,7 +304,7 @@ run('Build the apps', 'pnpm', ['build:product-apps'], { env: { ...env, NODE_ENV:
 await resetDatabase();
 run('Seed reference data', 'pnpm', ['--filter', '@saha-textile/adapters-db-mongo', 'seed']);
 run('Seed the demo catalogue', 'pnpm', ['--filter', '@saha-textile/adapters-db-mongo', 'seed:demo-catalogue']);
-// Home's blog section and the blog pages need live posts; covers are made once, as this stack runs no image worker.
+// Home's blog section and the blog pages need live posts; their covers are made here, so no page waits for the worker.
 run('Seed the blog posts', 'pnpm', ['--filter', '@saha-textile/api', 'seed:e2e-blog']);
 const adminPassword = createTestAdmin();
 run('Fill the search index', 'pnpm', ['--filter', '@saha-textile/api', 'search:rebuild']);
@@ -359,6 +394,9 @@ if (twoCopies) {
 	);
 	start('Storefront copies front', 'node', ['e2e/stack/copies-proxy.mjs', STOREFRONT_PORT, ...STOREFRONT_COPY_PORTS]);
 } else {
+	// One worker, as a server has: what the API only writes down (a search word's products to index again, a letter to
+	// send, a photo's sizes to make) is done by it.
+	start('Worker', 'node', ['dist/worker.js'], { cwd: resolve(ROOT, 'apps/api') });
 	start('Storefront', 'node', ['dist/analog/server/index.mjs'], {
 		cwd: resolve(ROOT, 'apps/storefront'),
 		env: { ...env, ...storefrontEnv, PORT: STOREFRONT_PORT },
@@ -397,13 +435,22 @@ const playwrightEnv = {
 	E2E_ADMIN_URL: ADMIN_ORIGIN,
 	E2E_DATABASE: DATABASE,
 	...(twoCopies ? { E2E_API_COPIES: API_COPIES.join(',') } : {}),
+	// Playwright's own processes only: the stack's servers run at their own speed.
+	...(slowPages
+		? {
+				E2E_SLOW_PAGES: slowPages,
+				NODE_OPTIONS: `${env.NODE_OPTIONS} --import ${pathToFileURL(resolve(ROOT, 'e2e/stack/slow-pages.mjs')).href}`,
+			}
+		: {}),
 };
 
-if (serveOnly) {
-	process.stdout.write(`Stack is up on ${DATABASE}. Press Ctrl+C to stop.\n`);
+/** The stack stays up for a person, or for specs run against it one at a time; how to sign in is printed with it. */
+async function leaveRunning(line) {
+	process.stdout.write(`${line} Press Ctrl+C to stop.\n`);
 	process.stdout.write(`E2E_ADMIN_EMAIL=${ADMIN_EMAIL}\nE2E_ADMIN_PASSWORD=${adminPassword}\n`);
 	await new Promise(() => {});
 }
+if (serveOnly) await leaveRunning(`Stack is up on ${DATABASE}.`);
 
 if (speed) {
 	const gate = spawnSync(
@@ -431,12 +478,69 @@ const drill = pullThePlug
 			log: (line) => process.stdout.write(`> Drill: ${line}\n`),
 		})
 	: null;
-// Under the drill a request can be cut when its copy is killed, as on a server; the retry finds another copy.
-const testsStatus = await runToEnd(
-	'pnpm',
-	['exec', 'playwright', 'test', ...(pullThePlug ? ['--retries=2'] : []), ...playwrightArgs],
-	{ env: playwrightEnv },
-);
+/** Where Playwright keeps what a red case leaves; `part` is the folder of one step, so a later step clears only its own. */
+const tracesOf = (part) =>
+	resolve(ROOT, process.env.E2E_OUTPUT ?? 'node_modules/.cache/playwright', ...(part ? [part] : []));
+
+/** One Playwright run of the browser suite. */
+const playwrightRun = (runArgs, part) =>
+	runToEnd(
+		'pnpm',
+		// Under the drill a request can be cut when its copy is killed, as on a server; the retry finds another copy.
+		['exec', 'playwright', 'test', ...(pullThePlug ? ['--retries=2'] : []), ...runArgs],
+		{ env: { ...playwrightEnv, E2E_OUTPUT: tracesOf(part) } },
+	);
+
+/** The projects in the order their `dependencies` give: a step holds every project whose earlier ones all came before. */
+function stepsOf(projects) {
+	const steps = [];
+	const placed = new Set();
+	let left = projects;
+	while (left.length) {
+		const step = left.filter((project) => (project.dependencies ?? []).every((name) => placed.has(name)));
+		if (!step.length)
+			throw new Error(`These projects wait for each other: ${left.map(({ name }) => name).join(', ')}`);
+		steps.push(step.map(({ name }) => name));
+		for (const { name } of step) placed.add(name);
+		left = left.filter((project) => !step.includes(project));
+	}
+	return steps;
+}
+
+/** The whole browser suite, step by step (the comment at the top says why); its exit status. */
+async function wholeSuite() {
+	// The settings list the races' project only when the copies are named.
+	if (twoCopies) process.env.E2E_API_COPIES = playwrightEnv.E2E_API_COPIES;
+	const { default: settings } = await import('../../playwright.config.ts');
+	/** The administrator's session, written by `admin.setup.ts` in the first step (`ADMIN_STATE` in e2e/support.ts). */
+	const adminState = resolve(ROOT, 'node_modules/.cache/playwright/admin-state.json');
+	rmSync(adminState, { force: true });
+	const steps = stepsOf(settings.projects);
+	const red = [];
+	let status = 0;
+	for (const [index, names] of steps.entries()) {
+		const said = names.join(', ');
+		if (index && !existsSync(adminState)) {
+			process.stdout.write(
+				`> Browser suite: the test administrator is not signed in, so this did not run: ${said}\n`,
+			);
+			continue;
+		}
+		process.stdout.write(`> Browser suite, step ${index + 1} of ${steps.length}: ${said}\n`);
+		const stepStatus = await playwrightRun(
+			['--no-deps', ...names.map((name) => `--project=${name}`)],
+			index ? names.join('-') : '',
+		);
+		if (stepStatus) red.push(said);
+		status ||= stepStatus;
+	}
+	process.stdout.write(
+		red.length ? `> Browser suite: red in ${red.join(' · ')}\n` : `> Browser suite: every step passed\n`,
+	);
+	return status;
+}
+
+const testsStatus = await (playwrightArgs.length ? playwrightRun(playwrightArgs, '') : wholeSuite());
 drill?.stop();
 if (drill) process.stdout.write(`> Drill: ${drill.pulled.length} plugs pulled during the browser suite\n`);
 
@@ -473,11 +577,20 @@ async function apisOnTheSimulator() {
 /** The gateway round: the gateway specs, with the API on the simulator and the simulator's address. */
 async function gatewayRound() {
 	await apisOnTheSimulator();
-	const round = spawnSync('pnpm', ['exec', 'playwright', 'test', ...GATEWAY_SPECS, '--project=admin'], {
-		cwd: ROOT,
-		env: { ...playwrightEnv, E2E_GATEWAY_SIMULATOR_URL: GATEWAY_SIMULATOR },
-		stdio: 'inherit',
-	});
+	// One worker: each spec makes sure of the books, the bank and the gateway first, and two at once would make them twice.
+	const round = spawnSync(
+		'pnpm',
+		['exec', 'playwright', 'test', ...GATEWAY_SPECS, '--project=admin', '--workers=1'],
+		{
+			cwd: ROOT,
+			env: {
+				...playwrightEnv,
+				E2E_GATEWAY_SIMULATOR_URL: GATEWAY_SIMULATOR,
+				E2E_OUTPUT: tracesOf('gateway-round'),
+			},
+			stdio: 'inherit',
+		},
+	);
 	return round.status ?? 1;
 }
 
@@ -494,7 +607,7 @@ async function twoCopiesRound() {
 	await apisOnTheSimulator();
 	const races = spawnSync('pnpm', ['exec', 'playwright', 'test', '--project=races'], {
 		cwd: ROOT,
-		env: { ...playwrightEnv, E2E_GATEWAY_SIMULATOR_URL: GATEWAY_SIMULATOR },
+		env: { ...playwrightEnv, E2E_GATEWAY_SIMULATOR_URL: GATEWAY_SIMULATOR, E2E_OUTPUT: tracesOf('races') },
 		stdio: 'inherit',
 	});
 	const duplicates = spawnSync(
@@ -506,9 +619,6 @@ async function twoCopiesRound() {
 }
 const twoCopiesStatus = twoCopies ? await twoCopiesRound() : 0;
 
-if (keep) {
-	process.stdout.write('Stack left running. Press Ctrl+C to stop.\n');
-	await new Promise(() => {});
-}
+if (keep) await leaveRunning('Stack left running.');
 stopAll();
 process.exit(testsStatus || gatewayStatus || twoCopiesStatus);

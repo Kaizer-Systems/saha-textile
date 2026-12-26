@@ -1,4 +1,4 @@
-import { Component, TemplateRef, inject, output, viewChild } from '@angular/core';
+import { Component, TemplateRef, computed, inject, output, viewChild } from '@angular/core';
 import {
 	AbstractControl,
 	FormBuilder,
@@ -11,14 +11,16 @@ import {
 
 import { TranslocoModule } from '@jsverse/transloco';
 import { ModalDismissReasons, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { phoneCodesFor } from '@saha-textile/core-domain/countries';
 import { injectMutation, injectQueryClient } from '@tanstack/angular-query-experimental';
 import { Select2 } from 'ng-select2-component';
 import { lastValueFrom } from 'rxjs';
 
 import { AdminCustomersGateway, type NotificationChannel } from '@core/admin-customers/admin-customers.gateway';
-import * as data from '@shared/data/country-code';
+import { injectCountryList } from '@core/geo/geo.gateway';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { phoneCodeOptions } from '@shared/util/phone-code-options';
 
 function atLeastOneChannel(group: AbstractControl): ValidationErrors | null {
 	const email = group.get('channelEmail')?.value;
@@ -56,7 +58,9 @@ export class AddCustomerModal {
 	public form: FormGroup;
 	public closeResult: string;
 	public modalOpen: boolean = false;
-	public codes = data.countryCodes;
+	private readonly countries = injectCountryList();
+	/** The phone codes of the countries we offer (Settings, Countries we don't offer). */
+	public readonly codes = computed(() => phoneCodeOptions(phoneCodesFor(this.countries(), ['91'])));
 
 	readonly AddCustomerModal = viewChild<TemplateRef<string>>('addCustomerModal');
 
@@ -132,13 +136,7 @@ export class AddCustomerModal {
 	private composePhone(countryCode: string, phone: string): string | undefined {
 		const digits = phone.trim();
 		if (!digits) return undefined;
-		let dial = `+${countryCode}`;
-		for (const item of this.codes) {
-			if (String(item.value) !== String(countryCode)) continue;
-			dial = (item.data as { code: string }).code.replace(/\s/g, '');
-			break;
-		}
-		return `${dial}${digits}`;
+		return `+${countryCode}${digits}`;
 	}
 
 	private selectedChannels(): NotificationChannel[] {

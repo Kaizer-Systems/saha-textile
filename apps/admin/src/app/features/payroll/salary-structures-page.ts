@@ -6,11 +6,12 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+
+import { payrollRefusal } from './payroll-format';
 
 import type { SalaryHead, SalaryTemplate, StructureComponentWrite } from '@saha-textile/contracts';
 
@@ -118,7 +119,7 @@ export class SalaryStructuresPage {
 			this.notifier.showSuccess(this.transloco.translate('payroll_structure_saved'));
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.structures });
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

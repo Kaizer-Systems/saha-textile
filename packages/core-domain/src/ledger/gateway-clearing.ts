@@ -30,11 +30,20 @@ export function gatewayReady(keysSet: boolean, banks: readonly GatewayBank[]): b
 	return keysSet && banks.length > 0;
 }
 
-/** What a gateway payment should bring into a payout (R8-D2), in paise. */
+/**
+ * What a gateway payment should bring into a payout (R8-D2), in paise. Always:
+ * `netPaise` = the payment's rupees − `chargesPaise` − `gstPaise` + `exchangePaise`.
+ */
 export interface ExpectedSettlement {
+	/** The gateway's fee: its own figure (PayPal) or the agreed charge. Never an exchange result. */
 	chargesPaise: number;
 	gstPaise: number;
 	netPaise: number;
+	/**
+	 * A gateway that converts the money itself (PayPal): what its rate brought above (+) or below (−) the payment's
+	 * rupee value, apart from its fee. 0 for a gateway that takes rupees.
+	 */
+	exchangePaise: number;
 	/** `gateway`: from the gateway's own record of the payment (PayPal); `agreed`: from the charges typed in. */
 	source: 'gateway' | 'agreed';
 }
@@ -42,14 +51,39 @@ export interface ExpectedSettlement {
 const paise = (inr: number) => Math.round(inr * 100);
 
 /**
+ * PayPal's own figures for one captured payment, as far as this rule reads them: its fee and the net it converted,
+ * both in the currency it took, and the rupees it credits for that net.
+ */
+type PayPalFigures = NonNullable<OrderPayment['paypal']>;
+
+/**
+ * PayPal's fee in rupees, in paise: its own fee figure at the rate PayPal itself credited the payment at (the rupees it
+ * credits ÷ the net it converted). Null when its record lacks the fee or the net, or the net is nothing: the fee is
+ * then not known as a figure of its own.
+ */
+function paypalFeePaise(record: PayPalFigures, netPaise: number): number | null {
+	const { paypalFee, netAmount } = record;
+	if (paypalFee === null || netAmount === null || !(netAmount > 0)) return null;
+	return Math.round((netPaise * paypalFee) / netAmount);
+}
+
+/**
  * R8-D2: the gateway's own figures when its record gives them (PayPal's receivable in rupees), else the charges agreed
  * for the way of paying (card when it isn't known), with GST on the charge: the rate agreed for it when one is set, else
  * `feeGstRate`, the rate the law gives the fee's service on the payment's day (RS-HSN-RATES, SAC 997158; owner lock:
  * no rate in code), else none. Null for a payment that isn't a gateway's.
  *
- * PayPal's charges are what it keeps of the payment's rupees: paid less what it credits. When its conversion credits
- * more rupees than the order's value (the 6% markup of DEC-PAYPAL-FX, or a better rate on the day), it kept nothing:
- * the charges are ₹0 and the extra is an exchange gain, never a charge below zero (a record that can't be saved).
+ * PayPal takes the payment in the buyer's currency, keeps its fee, and credits the rest in rupees at its own rate. Two
+ * things then stand between the payment's rupee value (the order's rupees) and the rupees credited, and each is kept
+ * as its own figure, never one mixed number:
+ *
+ * - the fee: PayPal's own fee figure, in rupees at PayPal's rate. A cost, never below nothing;
+ * - the exchange result: what PayPal's rate made of the buyer's money above or below the order's rupees
+ *   (credited + fee − the payment's rupees). A gain when above, a loss when below.
+ *
+ * So the figures always add up, whichever way the rate went, and nothing here can refuse a payment's record: a credit
+ * above the order's rupees is a gain, not a charge below zero. When PayPal's record carries no fee figure the two
+ * cannot be told apart: a shortfall is then all read as its charges and a credit above the order's rupees as a gain.
  */
 export function expectedSettlement(
 	payment: Pick<OrderPayment, 'amountINR' | 'gateway' | 'paypal'>,
@@ -59,14 +93,28 @@ export function expectedSettlement(
 ): ExpectedSettlement | null {
 	if (!payment.gateway) return null;
 	const gross = paise(payment.amountINR);
-	const received = payment.paypal?.receivableINR;
-	if (payment.gateway.id === 'paypal' && received !== null && received !== undefined) {
+	const record = payment.paypal;
+	const received = record?.receivableINR;
+	if (payment.gateway.id === 'paypal' && record && received !== null && received !== undefined) {
 		const net = paise(received);
-		return { chargesPaise: Math.max(0, gross - net), gstPaise: 0, netPaise: net, source: 'gateway' };
+		const charges = paypalFeePaise(record, net) ?? Math.max(0, gross - net);
+		return {
+			chargesPaise: charges,
+			gstPaise: 0,
+			netPaise: net,
+			exchangePaise: net + charges - gross,
+			source: 'gateway',
+		};
 	}
 	const rate = agreed[payment.gateway.id]?.[way];
 	if (!rate) return null;
 	const charges = Math.round((gross * rate.percent) / 100) + paise(rate.flatINR);
 	const gst = Math.round((charges * (rate.gstPercent ?? feeGstRate ?? 0)) / 100);
-	return { chargesPaise: charges, gstPaise: gst, netPaise: gross - charges - gst, source: 'agreed' };
+	return {
+		chargesPaise: charges,
+		gstPaise: gst,
+		netPaise: gross - charges - gst,
+		exchangePaise: 0,
+		source: 'agreed',
+	};
 }

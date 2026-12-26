@@ -70,41 +70,49 @@ describe('AdminCustomersService', () => {
 	describe('orders', () => {
 		const query = (overrides: Record<string, unknown> = {}) => ({ page: 1, pageSize: 10, ...overrides }) as never;
 
-		it('searches by number, status and id', async () => {
-			h.orders.listByUser.mockResolvedValue({
-				items: [
-					order(),
-					order({ id: 'x2', orderNumber: 'B', status: 'shipped' }),
-					order({ id: 'FIND', orderNumber: 'C', status: 'new' }),
-				],
-				total: 3,
+		it('asks the database for the search and the days, and nothing more when none is given', async () => {
+			await h.service.listOrders('cus_1', query());
+			expect(h.orders.listByUser).toHaveBeenLastCalledWith('cus_1', { page: 1, pageSize: 10 });
+			const startDate = new Date('2026-10-31T18:30:00.000Z');
+			const endDate = new Date('2026-11-30T18:29:59.999Z');
+			await h.service.listOrders('cus_1', query({ page: 2, q: 'ord-', startDate, endDate }));
+			expect(h.orders.listByUser).toHaveBeenLastCalledWith('cus_1', {
+				page: 2,
+				pageSize: 10,
+				search: 'ord-',
+				from: '2026-10-31T18:30:00.000Z',
+				to: '2026-11-30T18:29:59.999Z',
 			});
-			expect((await h.service.listOrders('cus_1', query({ q: 'ord-' }))).items).toHaveLength(1);
-			expect((await h.service.listOrders('cus_1', query({ q: 'SHIPPED' }))).items).toHaveLength(1);
-			expect((await h.service.listOrders('cus_1', query({ q: 'find' }))).items).toHaveLength(1);
 		});
 
-		it('filters by dates, dropping an undated order', async () => {
+		it('counts every order found, not the ones on the page', async () => {
+			// 41 orders, ten a page: the page says 41 and there is a next one, where it used to say 10 and stop.
 			h.orders.listByUser.mockResolvedValue({
-				items: [order(), order({ id: 'o2', createdAt: undefined })],
-				total: 2,
+				items: Array.from({ length: 10 }, (_, n) => order({ id: `o${n}` })),
+				total: 41,
 			});
-			const inside = new Date('2026-10-01T00:00:00.000Z');
-			const after = new Date('2026-12-01T00:00:00.000Z');
-			expect((await h.service.listOrders('cus_1', query({ startDate: inside }))).items).toHaveLength(1);
-			expect((await h.service.listOrders('cus_1', query({ endDate: after }))).items).toHaveLength(1);
-			expect((await h.service.listOrders('cus_1', query({ startDate: after }))).items).toHaveLength(0);
-			expect((await h.service.listOrders('cus_1', query({ endDate: inside }))).items).toHaveLength(0);
+			const page = await h.service.listOrders('cus_1', query());
+			expect(page.items).toHaveLength(10);
+			expect(page.meta).toEqual({
+				page: 1,
+				pageSize: 10,
+				total: 41,
+				totalPages: 5,
+				hasNext: true,
+				hasPrev: false,
+			});
 		});
 
 		it('pages, and dates an undated order when no filter applies', async () => {
 			h.orders.listByUser.mockResolvedValue({
-				items: [order({ createdAt: undefined }), order({ id: 'o2' })],
+				items: [order({ createdAt: undefined }), order({ id: 'o2', orderedOn: '2026-11-01' })],
 				total: 2,
 			});
 			const page = await h.service.listOrders('cus_1', query({ page: 2, pageSize: 1 }));
 			expect(page.meta).toMatchObject({ total: 2, totalPages: 2, hasNext: false, hasPrev: true });
 			expect(page.items[0]?.createdAt).toEqual(expect.any(String));
+			// One keyed later says so, for its day is shown without a time.
+			expect(page.items.map((row) => row.orderedOn)).toEqual([undefined, '2026-11-01']);
 			expect((await h.service.listOrders('cus_1', query({ page: 1, pageSize: 1 }))).meta.hasNext).toBe(true);
 		});
 	});
@@ -187,25 +195,17 @@ describe('AdminCustomersService', () => {
 			expect(h.customers.update).toHaveBeenLastCalledWith('cus_1', {});
 			await h.service.update('cus_1', {
 				displayName: ' B ',
-				email: ' B@Example.test ',
-				phone: ' 1 ',
 				status: 'active',
 			} as never);
 			expect(h.customers.update).toHaveBeenLastCalledWith('cus_1', {
 				displayName: 'B',
-				email: 'b@example.test',
-				phone: '1',
 				status: 'active',
 			});
 		});
 
-		it('allows its own email and refuses another customer’s', async () => {
-			h.customers.findByEmail.mockResolvedValue(customer());
-			await expect(h.service.update('cus_1', { email: 'a@example.test' } as never)).resolves.toBeDefined();
-			h.customers.findByEmail.mockResolvedValue(customer({ id: 'cus_2' }));
-			await expect(h.service.update('cus_1', { email: 'a@example.test' } as never)).rejects.toBeInstanceOf(
-				ConflictException,
-			);
+		it('never writes a sign-in email or mobile, which are an audited step of their own', async () => {
+			await h.service.update('cus_1', { displayName: 'B', email: 'b@example.test', phone: '1' } as never);
+			expect(h.customers.update).toHaveBeenLastCalledWith('cus_1', { displayName: 'B' });
 		});
 
 		it('refuses when the row vanished', async () => {
@@ -262,6 +262,9 @@ describe('AdminNotificationsService', () => {
 		usedThisPeriod: 0,
 		warnThresholdPct: 80,
 		autoDisableAtLimit: false,
+		planPeriod: 'month',
+		periodResetAt: null,
+		stoppedAtLimitAt: null,
 		...overrides,
 	});
 	const harness = (
@@ -270,10 +273,8 @@ describe('AdminNotificationsService', () => {
 		const stored: unknown[] = [];
 		const settings = {
 			listSettings: vi.fn(async () => stored),
-			upsertSettings: vi.fn(async (entry: unknown) => {
-				stored.push(entry);
-				return entry;
-			}),
+			addMissingSettings: vi.fn(async (entry: unknown) => void stored.push(entry)),
+			saveChoices: vi.fn(async (_row: unknown, choices: object) => row(choices as Record<string, unknown>)),
 			findSettings: vi.fn(async () => row() as unknown),
 		};
 		const templates = {
@@ -324,7 +325,7 @@ describe('AdminNotificationsService', () => {
 		const { service, settings } = harness();
 		expect(await service.listChannels()).toHaveLength(6);
 		await service.listChannels();
-		expect(settings.upsertSettings).toHaveBeenCalledTimes(6);
+		expect(settings.addMissingSettings).toHaveBeenCalledTimes(6);
 	});
 
 	it('marks usage near the limit', async () => {
@@ -341,12 +342,11 @@ describe('AdminNotificationsService', () => {
 		expect(usage.slice(0, 3).map((entry) => entry.nearLimit)).toEqual([true, false, false]);
 	});
 
-	it('toggles, keeping what was not sent, and audits', async () => {
+	it('toggles, writing only what was sent, and audits', async () => {
 		const { service, settings, audit } = harness();
 		await service.toggle('a1', { channel: 'email', category: 'transactional' } as never, 'r1');
-		expect(settings.upsertSettings).toHaveBeenLastCalledWith(
-			expect.objectContaining({ enabled: true, planLimit: null, warnThresholdPct: 80 }),
-		);
+		const place = { channel: 'email', category: 'transactional' };
+		expect(settings.saveChoices).toHaveBeenLastCalledWith(place, {});
 		await service.toggle(
 			'a1',
 			{
@@ -359,9 +359,15 @@ describe('AdminNotificationsService', () => {
 			} as never,
 			null,
 		);
-		expect(settings.upsertSettings).toHaveBeenLastCalledWith(
-			expect.objectContaining({ enabled: false, planLimit: 5, warnThresholdPct: 50, autoDisableAtLimit: true }),
-		);
+		// The count is never among them: a send may be adding to it.
+		expect(settings.saveChoices).toHaveBeenLastCalledWith(place, {
+			enabled: false,
+			planLimit: 5,
+			warnThresholdPct: 50,
+			autoDisableAtLimit: true,
+			// A person's own choice of on or off, so the limit no longer holds the channel off.
+			stoppedAtLimitAt: null,
+		});
 		expect(audit.append).toHaveBeenCalledTimes(2);
 	});
 

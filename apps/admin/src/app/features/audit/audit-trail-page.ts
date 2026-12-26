@@ -3,13 +3,16 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { firstMomentAfter, firstMomentOf, indiaStampOf } from '@saha-textile/core-domain/days';
 import { injectQuery, keepPreviousData } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { everyRow } from '@core/lists/every-row';
 import { shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { AUDIT_KEYS, AuditGateway } from '@core/worklist/audit.gateway';
 import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
 
@@ -62,10 +65,14 @@ export function splitRecord(id: string): { of: string; date: string } {
 	return found ? { of: found[1] ?? '', date: found[2] } : { of: id, date: '' };
 }
 
-/** What changed, in one line: each field from → to, and the reason when one was given. */
-export function changeLine(e: AuditLogEntry): string {
+/**
+ * What changed, in one line: each field from → to, and the reason when one was given. A reason the API wrote is a code,
+ * which `words` turns into a sentence (null for any other text); one a person typed is quoted as typed.
+ */
+export function changeLine(e: AuditLogEntry, words: (code: string) => string | null = () => null): string {
 	const fields = e.diffs.map((d) => `${d.field}: ${shown(d.before)} → ${shown(d.after)}`);
-	const reason = typeof e.metadata['reason'] === 'string' ? [`"${e.metadata['reason'] as string}"`] : [];
+	const given = e.metadata['reason'];
+	const reason = typeof given === 'string' ? [words(given) ?? `"${given}"`] : [];
 	return [...fields, ...reason].join(' · ');
 }
 
@@ -76,7 +83,7 @@ export function changeLine(e: AuditLogEntry): string {
  */
 @Component({
 	selector: 'app-audit-trail-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, ExportMenu, PeriodPicker],
+	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, FormsModule, ExportMenu, PeriodPicker],
 	templateUrl: './audit-trail-page.html',
 })
 export class AuditTrailPage {
@@ -93,7 +100,7 @@ export class AuditTrailPage {
 	readonly page = signal(1);
 	readonly pageSize = 50;
 	readonly when = shortDateTime;
-	readonly changeLine = changeLine;
+	readonly changeLine = (e: AuditLogEntry) => changeLine(e, (code) => this.known(`atr_reason_${code}`));
 	readonly shown = shown;
 	readonly open = signal<AuditLogEntry | null>(null);
 
@@ -102,8 +109,8 @@ export class AuditTrailPage {
 		if (this.module()) q['module'] = this.module();
 		if (this.action().trim()) q['action'] = this.action().trim();
 		if (this.actor().trim()) q['actorUserId'] = this.actor().trim();
-		if (this.from()) q['from'] = new Date(`${this.from()}T00:00:00+05:30`).toISOString();
-		if (this.to()) q['to'] = new Date(`${this.to()}T23:59:59+05:30`).toISOString();
+		if (this.from()) q['from'] = firstMomentOf(this.from());
+		if (this.to()) q['to'] = firstMomentAfter(this.to());
 		return q;
 	});
 	readonly list = injectQuery(() => ({
@@ -159,10 +166,16 @@ export class AuditTrailPage {
 		return dot < 0 ? e.action : e.action.slice(0, dot);
 	};
 
+	/** The words kept under a key; null when there are none. */
+	private known(key: string): string | null {
+		return key in this.transloco.getTranslation(this.transloco.getActiveLang())
+			? this.transloco.translate(key)
+			: null;
+	}
+
 	/** A word kept for a code, else the code in plain words. */
 	private word(key: string, code: string): string {
-		const known = key in this.transloco.getTranslation(this.transloco.getActiveLang());
-		return known ? this.transloco.translate(key) : plain(code);
+		return this.known(key) ?? plain(code);
 	}
 
 	/** Payfix (REQUEST-24): the module in words ("Attendance and leave"). */
@@ -210,17 +223,16 @@ export class AuditTrailPage {
 		this.modals.open(template, { centered: true, size: 'lg' });
 	}
 
-	/**
-	 * Every record the filters match, read 200 at a time (the trail's own page limit), for the export: no cap, so an
-	 * export is never silently short; it stops when the total is read or a page comes back empty.
-	 */
-	private async everything(): Promise<AuditLogEntry[]> {
-		const out: AuditLogEntry[] = [];
-		for (let page = 1; ; page++) {
-			const found = await firstValueFrom(this.gateway.list({ ...this.query(), page, pageSize: 200 }));
-			out.push(...found.items);
-			if (!found.items.length || page * 200 >= found.total) return out;
-		}
+	/** Every record the filters match, read 200 at a time (the trail's own page limit), for the export. */
+	private everything(): Promise<AuditLogEntry[]> {
+		const query = { ...this.query(), pageSize: 200 };
+		return everyRow(
+			async (page) => {
+				const { items, total } = await firstValueFrom(this.gateway.list({ ...query, page }));
+				return { rows: items, total };
+			},
+			(entry) => entry.id,
+		);
 	}
 
 	/**
@@ -235,16 +247,25 @@ export class AuditTrailPage {
 			title: t('atr_title'),
 			filters: [
 				...(this.module() ? [{ label: t('atr_module'), value: t(`atr_module_${this.module()}`) }] : []),
-				...(this.from() || this.to() ? [{ label: t('atr_when'), value: `${this.from()} – ${this.to()}` }] : []),
+				...(this.from() || this.to()
+					? [{ label: t('atr_when'), period: { from: this.from(), to: this.to() } }]
+					: []),
 			],
-			header: [t('atr_when'), t('atr_who'), t('atr_module'), t('atr_action'), t('atr_record'), t('atr_what')],
+			header: [
+				t('when_india_time'),
+				t('atr_who'),
+				t('atr_module'),
+				t('atr_action'),
+				t('atr_record'),
+				t('atr_what'),
+			],
 			rows: all.map((e) => [
-				e.createdAt,
+				indiaStampOf(e.createdAt),
 				this.who(e),
 				this.moduleName(e),
 				this.actionName(e),
 				this.record(e),
-				changeLine(e),
+				this.changeLine(e),
 			]),
 		};
 	};

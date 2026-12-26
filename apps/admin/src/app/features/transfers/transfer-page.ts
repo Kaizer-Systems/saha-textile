@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal, type TemplateRef } from '@angular/core';
+import { Component, computed, inject, signal, type TemplateRef, viewChildren } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -9,20 +9,30 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { money } from '@core/orders/order-format';
-import { apiProblem, openPdf, shortDate } from '@core/purchasing/purchasing-format';
-import { TRANSFER_KEYS, TransfersGateway, transferProblemKey } from '@core/transfers/transfers.gateway';
+import { openPdf, shortDate } from '@core/purchasing/purchasing-format';
+import { TRANSFER_KEYS, TransfersGateway, transferProblem } from '@core/transfers/transfers.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
+import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { EWayBillActionsView, ewbWhen, istInstant, istLocal } from '@shared/ui/ewb-actions/ewb-actions';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
+import { ClaimPaidPopup } from './claim-paid-popup';
 import { TransferBackPopup } from './transfer-back-popup';
 import { ewayDatesProblem, quantityText, TRANSFER_PILL, TRANSFER_STEPS, transferStatusKey } from './transfer-format';
 import { TransferUndoPopup } from './transfer-undo-popup';
 
-import type { BranchInvoice, StockTransfer, TransferLine, TransferView } from '@saha-textile/contracts';
+import type {
+	BranchInvoice,
+	CarrierClaimEntry,
+	StockTransfer,
+	TransferLine,
+	TransferView,
+} from '@saha-textile/contracts';
+import type { Observable } from 'rxjs';
 
 interface Count {
 	arrived: number;
@@ -38,7 +48,7 @@ interface Count {
  */
 @Component({
 	selector: 'app-transfer-page',
-	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, EWayBillActionsView, RouterLink],
+	imports: [DateBox, NumberDirective, PageWrapper, TranslocoModule, FormsModule, EWayBillActionsView, RouterLink],
 	templateUrl: './transfer-page.html',
 })
 export class TransferPage {
@@ -80,10 +90,14 @@ export class TransferPage {
 	readonly photos = signal<FmPicked[]>([]);
 	readonly vehicleEdit = signal<string | null>(null);
 	readonly ewayEdit = signal<string | null>(null);
-	/** EW6B: the portal's two dates as typed (India time), and its PDF; undefined = as saved. */
+	/** EW6B: the portal's two dates as picked (India time), and its PDF; undefined = as saved. */
 	readonly madeEdit = signal<string | null>(null);
 	readonly validEdit = signal<string | null>(null);
 	readonly pdfEdit = signal<{ assetId: string; name: string | null } | null | undefined>(undefined);
+	/** The e-way bill's two dates, at packing or in the pop-up: one that can't be used keeps them from being sent. */
+	private readonly dates = viewChildren(DateBox);
+	readonly datesRefused = computed(() => this.dates().some((box) => box.invalid()));
+	readonly saved = istLocal;
 	readonly countEdits = signal<Record<string, Count>>({});
 	readonly short = signal<'carrier_claim' | 'transit_loss'>('carrier_claim');
 
@@ -140,7 +154,9 @@ export class TransferPage {
 		const number = this.ewayOf(t).trim();
 		const validUntil = istInstant(this.validOf(t));
 		// EW6B: a number, needed or typed anyway, is kept only with the portal's two dates (EB-D6).
-		const dates = ewayDatesProblem(number, istInstant(this.madeOf(t)), validUntil, Date.now());
+		const dates = this.datesRefused()
+			? 'dates_wrong'
+			: ewayDatesProblem(number, istInstant(this.madeOf(t)), validUntil, t.asOf);
 		const params = { from: this.rupees(t.ewayBillFromINR ?? 0), until: ewbWhen(validUntil) };
 		const eway =
 			dates === 'ended' || dates === 'dates_wrong'
@@ -220,7 +236,7 @@ export class TransferPage {
 			this.notifier.showSuccess(this.transloco.translate(done));
 			await this.queries.invalidateQueries({ queryKey: TRANSFER_KEYS.all });
 		} catch (error) {
-			this.problem.set(transferProblemKey(apiProblem(error, 'cash_failed')));
+			this.problem.set(transferProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
@@ -352,7 +368,9 @@ export class TransferPage {
 		const entry = this.entry();
 		const number = entry.number.trim();
 		const validUntil = istInstant(entry.valid);
-		const dates = ewayDatesProblem(number, istInstant(entry.made), validUntil, Date.now());
+		const dates = this.datesRefused()
+			? 'dates_wrong'
+			: ewayDatesProblem(number, istInstant(entry.made), validUntil, this.entryFor()?.asOf ?? '');
 		const key = dates === 'ended' || dates === 'dates_wrong' ? `tr_check_eway_${dates}` : 'tr_check_eway_entry';
 		return { key, ok: /^(\d{12}|\d{14})$/.test(number) && !dates, params: { until: ewbWhen(validUntil) } };
 	});
@@ -376,7 +394,7 @@ export class TransferPage {
 			this.notifier.showSuccess(this.transloco.translate('tr_ewb_entered'));
 			await this.queries.invalidateQueries({ queryKey: TRANSFER_KEYS.all });
 		} catch (error) {
-			const problem = transferProblemKey(apiProblem(error, 'cash_failed'));
+			const problem = transferProblem(error, this.transloco);
 			this.entryProblem.set({
 				...problem,
 				params: { ...problem.params, until: ewbWhen(istInstant(entry.valid)) },
@@ -453,6 +471,54 @@ export class TransferPage {
 		await this.queries.invalidateQueries({ queryKey: TRANSFER_KEYS.all });
 	}
 
+	/** "Carrier paid": part or all of the claim still open, into the bank or cash it landed in. */
+	async openClaimPaid(t: TransferView): Promise<void> {
+		const popup = this.modals.open(ClaimPaidPopup, { centered: true, windowClass: 'theme-modal' });
+		void (popup.componentInstance as ClaimPaidPopup).start(t);
+		await this.claimMoved(await popup.result.catch(() => null), 'tr_claim_done_paid');
+	}
+
+	/** "Write off the rest": what the carrier will not pay goes to Transit loss, today, with why. */
+	async writeOffClaim(t: TransferView, openINR: number): Promise<void> {
+		const done = await askReason(this.modals, {
+			title: 'tr_claim_write_off',
+			body: t.crossGstin ? 'tr_claim_write_off_body_branch' : 'tr_claim_write_off_body',
+			params: { open: this.rupees(openINR) },
+			label: 'cn_why_logged',
+			confirm: 'tr_claim_write_off',
+			confirmClass: 'btn-danger',
+			act: (reason) => this.inWords(this.gateway.claimWriteOff(t.id, { reason, version: t.version })),
+		});
+		await this.claimMoved(done, 'tr_claim_done_written_off');
+	}
+
+	/** Undoes one step on the claim: its entry is turned round today and its amount is open again. */
+	async undoClaim(t: TransferView, entry: CarrierClaimEntry): Promise<void> {
+		const done = await askReason(this.modals, {
+			title: `tr_claim_undo_${entry.kind}`,
+			body: 'tr_claim_undo_body',
+			params: { entry: entry.voucherNumber, amount: this.rupees(entry.amountINR) },
+			label: 'cn_why_logged',
+			confirm: 'undo_this',
+			act: (reason) => this.inWords(this.gateway.claimUndo(t.id, entry.id, { reason, version: t.version })),
+		});
+		await this.claimMoved(done, 'tr_claim_done_undone');
+	}
+
+	/** A refusal in the transfer screens' own words, as the reason pop-up shows it. */
+	private inWords(answer: Observable<StockTransfer>): Promise<StockTransfer> {
+		return firstValueFrom(answer).catch((error: unknown) => {
+			const problem = transferProblem(error, this.transloco);
+			throw { error: { message: this.transloco.translate(problem.key, problem.params) } };
+		});
+	}
+
+	private async claimMoved(done: unknown, words: string): Promise<void> {
+		if (!done) return;
+		this.notifier.showSuccess(this.transloco.translate(words));
+		await this.queries.invalidateQueries({ queryKey: TRANSFER_KEYS.all });
+	}
+
 	/** B7-ED5 Transfer back: a new transfer the other way, opened at its stock-out checklist as Send stock does. */
 	async openBack(t: TransferView): Promise<void> {
 		const popup = this.modals.open(TransferBackPopup, { centered: true, size: 'lg' });
@@ -481,7 +547,7 @@ export class TransferPage {
 		try {
 			openPdf(await firstValueFrom(this.gateway.print(t.id)));
 		} catch (error) {
-			this.problem.set(transferProblemKey(apiProblem(error, 'cash_failed')));
+			this.problem.set(transferProblem(error, this.transloco));
 		}
 	}
 }

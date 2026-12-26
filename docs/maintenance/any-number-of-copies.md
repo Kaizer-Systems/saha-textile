@@ -3,7 +3,7 @@ title: Any number of copies
 description: The guard rails that keep code right with any number of copies of each part, on one server or many.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - scripts/check-single-copy.mjs
     - scripts/single-copy-allowlist.json
@@ -48,29 +48,29 @@ Schedules**; a run whose copy was killed shows there as cut short, written by th
 The check parses the shipping TypeScript of `apps/api/src` (the worker included), `apps/storefront/src` and every
 `packages/*/src` with TypeScript's compiler, and lists each shape that goes wrong with more than one copy:
 
-| Rule             | What it catches                                                                                                                                                                                               | Fix                                 |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| `timer`          | `setInterval`, a BullMQ `upsertJobScheduler`, or a `setTimeout` not known to be 2 s or less                                                                                                                   | F-LEASE                             |
-| `hook`           | An `onApplicationBootstrap` or `onModuleInit` that does more than register a job, a start-up task or a listener                                                                                               | F-LEASE                             |
-| `module-state`   | A top-level `let`/`var`, or a top-level Map, Set, array or object changed later; also a shop page-server plugin's variables                                                                                   | F-SIGNAL                            |
-| `service-state`  | An API or adapter class changing a property after its constructor, unless typed `SignalledCache`, `ImmutableCache`, `SingleFlight` or `JobLease`                                                              | F-SIGNAL                            |
-| `disk`           | `writeFile`, `appendFile`, `createWriteStream`, `mkdir`, `mkdtemp` or `os.tmpdir()`                                                                                                                           | P7                                  |
-| `host`           | `localhost`, `127.0.0.1`, `::1`, `mongo:27017`, `redis:6379`, the ports 27017, 6379 and 7700, outside the config default files                                                                                | F-MONGO-SEEDS, F-REDIS, F-MEILI, P8 |
-| `rate-limit`     | `@fastify/rate-limit` registered without `redis` or `store`, or a Map whose values count requests per window                                                                                                  | F-LIMIT                             |
-| `unkeyed-effect` | A Gmail import, refund, cancel, ledger post, card insert, coupon use, draft, message send or model insert reached from a timer or job handler in the same file, with no key argument and outside a `claim…()` | F-CLAIM                             |
-| `startup-task`   | A start-up task registered without `safeTwice`, or with a value other than `keyed`, `versioned`, `lease` or `read`                                                                                            | F-LEASE                             |
+| Rule             | What it catches                                                                                                                                                                                                                                                                      | Fix                                 |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------- |
+| `timer`          | `setInterval`, a BullMQ `upsertJobScheduler`, a `setTimeout` not known to be 2 s or less, or a shorter one whose callback reaches a write in the same file (a call that is not a read on something the class was given, or a write on a store): it is lost when the copy stops first | F-LEASE                             |
+| `hook`           | An `onApplicationBootstrap` or `onModuleInit` that does more than register a job, a start-up task or a listener                                                                                                                                                                      | F-LEASE                             |
+| `module-state`   | A top-level `let`/`var`, or a top-level Map, Set, array or object changed later; also a shop page-server plugin's variables                                                                                                                                                          | F-SIGNAL                            |
+| `service-state`  | An API or adapter class changing a property after its constructor, unless typed `SignalledCache`, `ImmutableCache`, `SingleFlight` or `JobLease`                                                                                                                                     | F-SIGNAL                            |
+| `disk`           | `writeFile`, `appendFile`, `createWriteStream`, `mkdir`, `mkdtemp` or `os.tmpdir()`                                                                                                                                                                                                  | P7                                  |
+| `host`           | `localhost`, `127.0.0.1`, `::1`, `mongo:27017`, `redis:6379`, the ports 27017, 6379 and 7700, outside the config default files                                                                                                                                                       | F-MONGO-SEEDS, F-REDIS, F-MEILI, P8 |
+| `rate-limit`     | `@fastify/rate-limit` registered without `redis` or `store`, or a Map whose values count requests per window                                                                                                                                                                         | F-LIMIT                             |
+| `unkeyed-effect` | A Gmail import, refund, cancel, ledger post, card insert, coupon use, draft, message send or model insert reached from a timer or job handler in the same file, with no key argument and outside a `claim…()`                                                                        | F-CLAIM                             |
+| `startup-task`   | A start-up task registered without `safeTwice`, or with a value other than `keyed`, `versioned`, `lease` or `read`                                                                                                                                                                   | F-LEASE                             |
 
 The **Fix** column is the id the check prints with each finding:
 
-| Fix id                                | What to do                                                                                                                                                |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `F-LEASE`                             | Run the timer or handler as a timed job under a lease (`defineJob`), and start-up work as a start-up task that declares `safeTwice` (`defineStartupTask`) |
-| `F-SIGNAL`                            | Hold the state in a cache that hears about changes (`SignalledCache`) or one that never changes (`ImmutableCache`)                                        |
-| `F-CLAIM`                             | Claim the item, or carry a key, before the effect, so a second run does nothing                                                                           |
-| `F-LIMIT`                             | Count the requests in the shared store, not in the copy                                                                                                   |
-| `F-MONGO-SEEDS`, `F-REDIS`, `F-MEILI` | Reach MongoDB, Redis and Meilisearch through their configured connections, never a fixed address                                                          |
-| `P7`                                  | Keep nothing on a server's own disk                                                                                                                       |
-| `P8`                                  | Reach every part by its configured name                                                                                                                   |
+| Fix id                                | What to do                                                                                                                                                                                                                                       |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `F-LEASE`                             | Run the timer or handler as a timed job under a lease (`defineJob`), and start-up work as a start-up task that declares `safeTwice` (`defineStartupTask`). A write that follows another one goes in its transaction, or on a queue written there |
+| `F-SIGNAL`                            | Hold the state in a cache that hears about changes (`SignalledCache`) or one that never changes (`ImmutableCache`)                                                                                                                               |
+| `F-CLAIM`                             | Claim the item, or carry a key, before the effect, so a second run does nothing                                                                                                                                                                  |
+| `F-LIMIT`                             | Count the requests in the shared store, not in the copy                                                                                                                                                                                          |
+| `F-MONGO-SEEDS`, `F-REDIS`, `F-MEILI` | Reach MongoDB, Redis and Meilisearch through their configured connections, never a fixed address                                                                                                                                                 |
+| `P7`                                  | Keep nothing on a server's own disk                                                                                                                                                                                                              |
+| `P8`                                  | Reach every part by its configured name                                                                                                                                                                                                          |
 
 [Many copies of the API](../backend/many-copies.md) describes the helpers.
 
@@ -117,7 +117,9 @@ code adds its line there. Two tests check the list:
 
 - `test/once-per.unit.test.ts` finds each rule among the schemas' declared indexes and the guarded ones;
 - `test/once-per-indexes.persistence.test.ts` runs the release's index steps on an empty test database
-  (`RUN_DB_IT=1`) and finds each index built.
+  (`RUN_DB_IT=1`) and finds each index built;
+- `test/lookups-use-their-index.persistence.test.ts` checks that a lookup by such a key reads one row. The partial
+  filter of a new key is `IS_TEXT`, never `$type` ([why](../database/current-adapter-map.md#partial-indexes-and-the-lookups-they-answer)).
 
 A rule keyed by `_id`, such as a job lease per job name, is unique by nature and needs no line.
 
@@ -250,7 +252,9 @@ Redis runs a main and a standby (split-a, split-b) with three Sentinels, one per
 standby marks `redis-main` as waiting, and its drills that take a whole server away never pick Redis's server. After
 each drill the run checks the shop's pages and search through the other servers' edges (each edge only for the
 public parts it answers for) while it holds, every edge again after it is put right, and, for a server taken away,
-the watchers' votes in `serverWatches` (at least two see it unwell, then none). At the end,
+the watchers' votes in `serverWatches` (at least two see it unwell, at the latest a minute after the drill's hold, then
+none) and what each watcher decided, in its scaler's `state.json`: it would take that server out of the rotation, and
+no other one. At the end,
 `assert-no-duplicates.mjs --after-drill` reads the database through a door on the first server: nothing done twice,
 and every photo job finished within 10 minutes. The watchers cannot reach Cloudflare here, so the rotation call itself
 is left to the server scaler's own tests.

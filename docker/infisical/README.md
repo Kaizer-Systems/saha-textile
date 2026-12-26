@@ -138,8 +138,8 @@ After this, `/deployment` holds ten entries per project.
       Deploy tools (`scripts/release-console/tools-release.mjs`), `pnpm console:tunnel` and `pnpm console:env`, and the
       portal's scripts. `CONSOLE_ACCESS_AGENT_AUD` is saved by the console's Create when it makes the agents' Access
       application; `PORTAL_ACCESS_AUD` by `pnpm portal:access`. The console's `CONSOLE_INFISICAL_*` are optional.
-      `PORTAL_ANSWERS_PEOPLE` names who answers the live CA questionnaire (`email=role`, comma-separated: developer,
-      owner, ca); the portal's release needs it, and the answers program refuses any other signed-in email.
+      `PORTAL_LOGINS` is everyone who can sign in to the developer portal, with their PINs as hashes; only
+      `pnpm portal:logins` writes it, and the portal's release needs it. Treat it like a password.
     - The old copies in `saha-textile-local · dev` (`/release-console`, `/tools`) are no longer read; delete them once
       the console and Deploy tools have run from the new place.
 - **`/github-actions`, dev project only** (owner, 2026-11-20): the master copy of keys that only

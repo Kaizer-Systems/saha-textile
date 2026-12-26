@@ -6,12 +6,15 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { apiProblem, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
+import { refusalWords } from '@core/accounts/books-refusal';
+import { cashProblem } from '@core/cash/cash-refusal';
+import { rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { WORKLIST_KEYS, WorklistGateway } from '@core/worklist/worklist.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rangeWords, weekdayDate } from '@features/payroll/attendance-words';
 import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { WHOLE_PIECE, WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
 
 import type { WorklistRow } from '@saha-textile/contracts';
@@ -39,7 +42,7 @@ export const WORKLIST_AREAS = [
  */
 @Component({
 	selector: 'app-worklist-page',
-	imports: [PageWrapper, TranslocoModule, RouterLink, ExportMenu],
+	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, RouterLink, ExportMenu],
 	templateUrl: './worklist-page.html',
 })
 export class WorklistPage {
@@ -92,12 +95,12 @@ export class WorklistPage {
 		return r.askedByName ?? r.askedBy ?? this.transloco.translate('wl_system');
 	}
 
-	/** Round 4: a row's words in pieces, each order number (ST-2612-257560) one piece that never breaks. */
+	/** Round 4: a row's words in pieces, each order or document number (ST-2612-257560) one piece that never breaks. */
 	unbroken(text: string): { text: string; whole: boolean }[] {
 		return text
-			.split(/(ST-[\d-]+\d)/)
+			.split(new RegExp(`(${WHOLE_PIECE.source})`, 'u'))
 			.filter((part) => part !== '')
-			.map((part) => ({ text: part, whole: /^ST-[\d-]+\d$/.test(part) }));
+			.map((part) => ({ text: part, whole: WHOLE_PIECE.test(part) }));
 	}
 
 	/** What a row says, in the reader's words. */
@@ -135,8 +138,74 @@ export class WorklistPage {
 			);
 		if (r.kind === 'order_waiting')
 			return this.transloco.translate(`wl_what_order_waiting_${String(r.params['why'])}`, r.params);
-		// Brief 26 B7: a setup row names its own missing step.
-		if (r.kind === 'setup') return this.transloco.translate(`wl_setup_${String(r.params['check'])}`, r.params);
+		// A tax invoice on credit nobody has sent to its buyer, with the day its money is due.
+		if (r.kind === 'invoice_not_sent')
+			return this.transloco.translate('wl_what_invoice_not_sent', {
+				...r.params,
+				dueOn: shortDate(String(r.params['dueOn'])),
+			});
+		// A-13: how much an item is short at a location: pieces, or metres for a length (kept as tenths).
+		if (r.kind === 'stock_below_zero') {
+			const short = Number(r.params['short']);
+			return this.transloco.translate('wl_what_stock_below_zero', {
+				...r.params,
+				short:
+					r.params['soldBy'] === 'metre'
+						? this.transloco.translate('unit_metres', { value: (short / 10).toFixed(1) })
+						: short,
+			});
+		}
+		// V-10: a bank account below what it may hold, since which day and by how much; past its limit when it has one.
+		if (r.kind === 'bank_below_zero') {
+			const amount = (key: string) => rupees(Number(r.params[key]));
+			return this.transloco.translate(
+				r.params['limit'] ? 'wl_what_bank_below_limit' : 'wl_what_bank_below_zero',
+				{
+					...r.params,
+					day: shortDate(String(r.params['day'])),
+					short: amount('short'),
+					limit: amount('limit'),
+				},
+			);
+		}
+		// A small supplier's bill to pay by its last legal day, or how late it is.
+		if (r.kind === 'pay_by_law')
+			return this.transloco.translate(r.params['late'] ? 'wl_what_pay_by_law_late' : 'wl_what_pay_by_law', {
+				...r.params,
+				amount: rupees(Number(r.params['amount'])),
+				day: shortDate(String(r.params['day'])),
+			});
+		// IB-3: a voucher whose planned reversal the books have not taken, with the day it was due.
+		if (r.kind === 'reversal_waiting')
+			return this.transloco.translate(`wl_what_reversal_waiting_${String(r.params['why'])}`, {
+				...r.params,
+				day: shortDate(String(r.params['day'])),
+			});
+		// A-67: cash asked for from a box shows the person approving it what the box should hold.
+		if (this.isCashOut(r) && r.params['holds'] !== undefined) {
+			const amount = (key: string) => Number(r.params[key]).toLocaleString('en-IN');
+			return this.transloco.translate(`wl_what_${r.kind}_holds`, {
+				...r.params,
+				amount: amount('amount'),
+				holds: amount('holds'),
+			});
+		}
+		// The go-live check on messages names each one as Settings › Communications does.
+		if (r.kind === 'setup' && r.params['check'] === 'message_templates_missing')
+			return this.transloco.translate('wl_setup_message_templates_missing', {
+				count: r.params['count'],
+				channel: this.transloco.translate(String(r.params['channel'])),
+				messages: String(r.params['messages'])
+					.split(',')
+					.map((message) => this.transloco.translate(`comm_use_${message}`))
+					.join(', '),
+			});
+		// Brief 26 B7: a setup row names its own missing step (a day it names, in the reader's words).
+		if (r.kind === 'setup')
+			return this.transloco.translate(`wl_setup_${String(r.params['check'])}`, {
+				...r.params,
+				...(r.params['day'] ? { day: shortDate(String(r.params['day'])) } : {}),
+			});
 		// Brief 26 N2: a page layout names its page, and a release names the kind of document, in the reader's words.
 		if (r.kind === 'layout_review' || r.kind === 'layout_waiting')
 			return this.transloco.translate(`wl_what_${r.kind}`, {
@@ -161,6 +230,19 @@ export class WorklistPage {
 		return this.transloco.translate(`wl_what_${r.kind}`, params);
 	}
 
+	/** A bank deposit or a move out of a cash box. */
+	private isCashOut(r: WorklistRow): boolean {
+		return r.kind === 'cash_deposit' || r.kind === 'cash_move';
+	}
+
+	/** Why a ✓ or a ✕ was refused, in the words of the screen the row comes from. */
+	private refusal(r: WorklistRow, error: unknown): string {
+		const { key, params } = this.isCashOut(r)
+			? cashProblem(error, this.transloco)
+			: refusalWords(error, 'payroll_problem_', (word, values) => this.transloco.translate(word, values));
+		return this.transloco.translate(key, params);
+	}
+
 	/** ✓ approves at once. */
 	async approve(r: WorklistRow): Promise<void> {
 		this.busy.set(r.id);
@@ -169,7 +251,7 @@ export class WorklistPage {
 			this.notifier.showSuccess(this.transloco.translate('wl_approved'));
 			await this.queries.invalidateQueries({ queryKey: WORKLIST_KEYS.all });
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(this.refusal(r, error));
 		} finally {
 			this.busy.set('');
 		}
@@ -187,7 +269,10 @@ export class WorklistPage {
 			label: 'wl_reject_reason',
 			confirm: 'wl_reject',
 			confirmClass: 'btn-danger',
-			act: (reason: string) => firstValueFrom(this.gateway.reject(r.id, reason)),
+			act: (reason: string) =>
+				firstValueFrom(this.gateway.reject(r.id, reason)).catch((error: unknown) => {
+					throw { error: { message: this.refusal(r, error) } };
+				}),
 		});
 		if (done === null) return;
 		this.notifier.showSuccess(this.transloco.translate('wl_rejected'));

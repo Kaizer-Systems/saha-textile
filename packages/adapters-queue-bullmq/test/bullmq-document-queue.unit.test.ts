@@ -1,17 +1,19 @@
-import type { DocumentRenderRequest } from '@saha-textile/core-domain';
+import { DocumentRenderError, type DocumentRenderRequest } from '@saha-textile/core-domain';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { BullMqDocumentRenderer, DOCUMENT_QUEUE_NAME, startDocumentWorker } from '../src/bullmq-document-queue.js';
 
 const queue = vi.hoisted(() => {
 	const waitUntilFinished = vi.fn(async () => ({ pdf: 'AQID' }));
+	const remove = vi.fn(async (): Promise<void> => undefined);
 	return {
 		opened: vi.fn(),
 		eventsOpened: vi.fn(),
 		workerStarted: vi.fn(),
 		waitUntilReady: vi.fn(async () => undefined),
 		waitUntilFinished,
-		add: vi.fn(async () => ({ waitUntilFinished })),
+		add: vi.fn(async () => ({ waitUntilFinished, remove })),
+		remove,
 		close: vi.fn(async () => undefined),
 		eventsClose: vi.fn(async () => undefined),
 	};
@@ -84,11 +86,46 @@ describe('BullMqDocumentRenderer', () => {
 		expect(queue.eventsClose).toHaveBeenCalledTimes(1);
 	});
 
-	it('reports a worker timeout to the caller', async () => {
-		const timeout = new Error('render timed out');
-		queue.waitUntilFinished.mockRejectedValueOnce(timeout);
-		await expect(new BullMqDocumentRenderer(redis).renderPdf(request)).rejects.toBe(timeout);
+	it.each([
+		['document_too_large', 'document_too_large'],
+		['document_too_slow', 'document_too_slow'],
+		// The worker that drew it is gone: BullMQ's own words.
+		['job stalled more than allowable limit', 'document_too_large'],
+	])(
+		'gives a document the worker could not draw its name again (%s), and leaves the failed job for a day',
+		async (said, fault) => {
+			queue.waitUntilFinished.mockRejectedValueOnce(new Error(said));
+			const refused = new BullMqDocumentRenderer(redis).renderPdf(request);
+			await expect(refused).rejects.toBeInstanceOf(DocumentRenderError);
+			await expect(refused).rejects.toMatchObject({ fault });
+			expect(queue.remove).not.toHaveBeenCalled();
+		},
+	);
+
+	it('takes a document out of the queue when its time is up, whether or not a worker holds it by now', async () => {
+		const late = new Error(
+			'Job wait render-pdf timed out before finishing, no finish notification arrived after 45000ms (id=7)',
+		);
+		for (const removed of [
+			async () => undefined,
+			async () => Promise.reject(new Error('locked by another worker')),
+		]) {
+			queue.remove.mockClear().mockImplementationOnce(removed);
+			queue.waitUntilFinished.mockRejectedValueOnce(late);
+			await expect(new BullMqDocumentRenderer(redis).renderPdf(request)).rejects.toMatchObject({
+				name: 'DocumentRenderError',
+				fault: 'document_too_slow',
+			});
+			expect(queue.remove).toHaveBeenCalledTimes(1);
+		}
 		expect(queue.waitUntilFinished).toHaveBeenCalledWith(expect.anything(), 45_000);
+	});
+
+	it('hands any other failure on as it came', async () => {
+		for (const other of [new Error('logo could not be read'), 'stopped']) {
+			queue.waitUntilFinished.mockRejectedValueOnce(other);
+			await expect(new BullMqDocumentRenderer(redis).renderPdf(request)).rejects.toBe(other);
+		}
 	});
 });
 
@@ -98,7 +135,12 @@ it('decodes the queued asset bytes before rendering and encodes the resulting PD
 	expect(queue.workerStarted).toHaveBeenCalledExactlyOnceWith(
 		DOCUMENT_QUEUE_NAME,
 		expect.any(Function),
-		expect.objectContaining({ concurrency: 2, connection: { ...redis, maxRetriesPerRequest: null } }),
+		// A document that took its worker down is not given to the next one.
+		expect.objectContaining({
+			concurrency: 2,
+			maxStalledCount: 0,
+			connection: { ...redis, maxRetriesPerRequest: null },
+		}),
 	);
 	const process = queue.workerStarted.mock.calls[0]?.[1] as (job: { data: typeof serialized }) => Promise<unknown>;
 	await expect(process({ data: serialized })).resolves.toEqual({ pdf: 'AQID' });

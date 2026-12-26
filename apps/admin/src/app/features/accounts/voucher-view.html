@@ -23,7 +23,7 @@
 			} @if (v.reverseOn) {
 			<small class="text-muted d-block">{{ 'accounts_reverse_on' | transloco }} {{ v.reverseOn }}</small>
 			} @if (v.source && v.source.type !== 'bankLine') {
-			<small class="text-muted d-block">{{ v.source.number ?? v.source.type }}</small>
+			<small class="text-muted d-block">{{ v.source.number ?? sourceDocument()?.kind }}</small>
 			}
 		</div>
 		<div class="d-flex gap-2">
@@ -41,18 +41,26 @@
 			>
 				{{ 'accounts_edit_voucher' | transloco }}
 			</a>
+			} @if (canReverse() && (!v.postedByDocument || v.booksEve) && !v.reversedById && !v.reversalOfId) {
 			<button
 				type="button"
 				class="btn btn-outline"
 				id="voucher_reverse_open"
-				(click)="reversing.set(true)"
+				(click)="startReversal()"
 			>
 				{{ 'accounts_reverse' | transloco }}
 			</button>
 			}
 		</div>
 	</div>
-	@if (v.postedByDocument) {
+	@if (eve(); as e) {
+	<div
+		class="alert alert-warning"
+		id="voucher_older_than_books"
+	>
+		{{ 'accounts_older_than_books' | transloco: { eve: day(e) } }}
+	</div>
+	} @if (v.postedByDocument && !v.booksEve) {
 	<div
 		class="alert alert-light border"
 		id="voucher_through_document"
@@ -68,7 +76,28 @@
 		>
 			{{ 'accounts_open_document' | transloco: { document: doc.number ?? doc.kind } }}
 		</a>
-		} }
+		} } @if (v.undoWay === 'next_document' && v.source) {
+		<small
+			class="d-block mt-1"
+			id="voucher_never_undone"
+		>
+			{{ 'accounts_doc_next_' + v.source.type | transloco }}
+		</small>
+		} @else if (v.source && undoNamed.includes(v.source.type)) {
+		<small
+			class="d-block mt-1"
+			id="voucher_undo_named"
+		>
+			{{ 'accounts_doc_how_' + v.source.type | transloco }}
+		</small>
+		} @else if (v.undoWay === 'owed') {
+		<small
+			class="d-block mt-1"
+			id="voucher_undo_owed"
+		>
+			{{ 'accounts_doc_undo_owed' | transloco }}
+		</small>
+		}
 	</div>
 	} @if (v.latestId) {
 	<div
@@ -99,12 +128,13 @@
 					>
 						{{ 'date' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						type="date"
-						id="voucher_reverse_date"
-						[ngModel]="reverseDate()"
-						(ngModelChange)="reverseDate.set($event)"
+					<app-date-box
+						boxId="voucher_reverse_date"
+						field="voucherReversal.date"
+						[record]="id()"
+						[required]="true"
+						[filled]="true"
+						[(value)]="reverseDate"
 					/>
 				</div>
 				<div class="col-md-6">
@@ -134,7 +164,7 @@
 						type="button"
 						class="btn btn-theme"
 						id="voucher_reverse_confirm"
-						[disabled]="busy() || reason().trim().length < 5"
+						[disabled]="busy() || !reverseDate() || reverseBox()?.invalid() || reason().trim().length < 5"
 						(click)="reverse()"
 					>
 						{{ 'accounts_reverse' | transloco }}
@@ -148,23 +178,36 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'accounts_ledger' | transloco }}</th>
-					<th>{{ 'accounts_location' | transloco }}</th>
-					<th class="text-end">{{ 'accounts_debit' | transloco }}</th>
-					<th class="text-end">{{ 'accounts_credit' | transloco }}</th>
-					<th>{{ 'accounts_line_note' | transloco }}</th>
+					<th class="holds-name">{{ 'accounts_ledger' | transloco }}</th>
+					<th class="holds-name">{{ 'accounts_location' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'accounts_debit' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'accounts_credit' | transloco }}</th>
+					<th class="holds-text">{{ 'accounts_line_note' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (line of v.lines; track $index) {
 				<tr>
 					<td>
-						<a [routerLink]="['/accounts/ledgers', line.ledgerId]">{{ ledgerName(line.ledgerId) }}</a>
+						<a
+							class="name-lines"
+							[routerLink]="['/accounts/ledgers', line.ledgerId]"
+							[title]="ledgerName(line.ledgerId)"
+						>
+							{{ ledgerName(line.ledgerId) }}
+						</a>
 					</td>
-					<td>{{ locationName(line.locationId) }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="locationName(line.locationId)"
+						>
+							{{ locationName(line.locationId) }}
+						</span>
+					</td>
 					<td class="text-end text-nowrap">{{ line.debitPaise ? rupees(line.debitPaise) : '' }}</td>
 					<td class="text-end text-nowrap">{{ line.creditPaise ? rupees(line.creditPaise) : '' }}</td>
-					<td>{{ line.narration }}</td>
+					<td [innerHTML]="line.narration | wholeNumbers"></td>
 				</tr>
 				}
 				<tr>

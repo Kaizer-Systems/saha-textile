@@ -75,7 +75,7 @@ describe('the shop admin’s jobs-paused notice, from the console', () => {
 		expect(await shopJobsPaused(staging, keys(), 60, answer(404, {}) as never)).toEqual({
 			state: 'not-connected',
 			message:
-				'api-staging.example.com answered 404 to /ops/jobs-paused: OPS_TOKEN is not set there, or its API is older than the notice.',
+				'api-staging.example.com answered 404 to /ops/jobs-paused: neither OPS_CONSOLE_TOKEN nor OPS_TOKEN is set there, or its API is older than the notice.',
 		});
 		expect(await shopJobsPaused(staging, keys(), 60, answer(401, {}) as never)).toEqual({
 			state: 'error',

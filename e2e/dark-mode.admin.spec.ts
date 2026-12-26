@@ -1,7 +1,7 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Page, type Request } from '@playwright/test';
 
 import { firstScreen, lowContrast, type ContrastOptions } from './colour-checks';
-import { ADMIN, ADMIN_STATE, API_URL } from './support';
+import { ADMIN, ADMIN_STATE, API_URL, needsAdminBuild } from './support';
 
 /**
  * The admin's light and dark modes, the same guards as the shop's `dark-mode.spec.ts`:
@@ -25,6 +25,7 @@ const SCREENS = [
 	'/product',
 	'/product/create',
 	'/product/edit/prd_906',
+	'/product/bundle/prd_936',
 	'/category',
 	'/attribute',
 	'/measurement',
@@ -55,6 +56,8 @@ const SCREENS = [
 	'/setting/mailboxes',
 	'/setting/communications',
 	'/setting/languages',
+	'/setting/countries-not-offered',
+	'/setting/offer-sms-hours',
 	'/setting/image-profiles',
 	'/setting/image-profiles/edit/product_3x4',
 	'/setting/image-profiles/create',
@@ -80,6 +83,19 @@ const PHONE_SCREENS = [
 	'/auth/login',
 ];
 
+/** What each open page has asked for and not been answered yet: its data, and the code of the screen itself. */
+const unanswered = new WeakMap<Page, Set<Request>>();
+
+function countUnanswered(page: Page): void {
+	const asked = new Set<Request>();
+	unanswered.set(page, asked);
+	page.on('request', (request) => {
+		if (['fetch', 'xhr', 'script'].includes(request.resourceType())) asked.add(request);
+	});
+	page.on('requestfinished', (request) => asked.delete(request));
+	page.on('requestfailed', (request) => asked.delete(request));
+}
+
 const STILL =
 	'*,*::before,*::after{transition:none!important;animation:none!important;caret-color:transparent!important}';
 
@@ -100,7 +116,11 @@ async function open(
 		if (!localStorage.getItem('st_admin_theme')) localStorage.setItem('st_admin_theme', value);
 	}, mode);
 	const page = await context.newPage();
+	countUnanswered(page);
 	await page.goto(`${ADMIN}${path}`, { waitUntil: 'networkidle' });
+	// The network is quiet once before a slow start draws the screen, too: the header's bell comes with the screen, and
+	// both ask for their data as they are drawn.
+	if (options.signedIn !== false) await expect(page.locator('app-header app-notification')).toBeAttached();
 	await page.addStyleTag({ content: STILL });
 	await page.evaluate(() => document.fonts.ready);
 	const revenueChart =
@@ -116,6 +136,9 @@ async function open(
  * state a moment after the network is quiet, and the two modes must be compared in the same state.
  */
 async function settled(page: Page): Promise<void> {
+	// A late answer changes the page whatever its mode: the bell's line for the worklist, for one.
+	const waiting = () => unanswered.get(page)?.size ?? 0;
+	await expect.poll(waiting, 'reads the page still waits for').toBe(0);
 	// A chart draws a moment after its data lands; measuring before that compares a page with a chart to one without.
 	await page
 		.waitForFunction(
@@ -136,7 +159,7 @@ async function settled(page: Page): Promise<void> {
 	for (let tries = 0; tries < 20; tries++) {
 		await page.waitForTimeout(250);
 		const now = await shape();
-		if (now === before) return;
+		if (now === before && !waiting()) return;
 		before = now;
 	}
 }
@@ -176,6 +199,27 @@ function lightness(selector: string): number {
 	return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
 }
 
+/**
+ * The open page in the other mode, by the header's own switch: the same page, with the data it already holds. Two
+ * loads of a screen can read different live data (on CI the bell had its worklist line for the light load and not for
+ * the dark one a few seconds later, 24 Dec 2026), and then light and dark are not compared like with like.
+ */
+async function switchMode(page: Page, to: 'light' | 'dark'): Promise<void> {
+	// By its key, not by a click: the pointer stays where a page just opened has it, over nothing.
+	await page.locator('#mode_switch_btn').press('Enter');
+	if (to === 'dark') {
+		await expect(page.locator('body')).toHaveClass(/dark-only/);
+		// The dark stylesheet has arrived and the browser has read it whole.
+		await expect.poll(() => page.evaluate(darkRulesRead)).toBeGreaterThan(1000);
+	} else {
+		await expect(page.locator('body')).not.toHaveClass(/dark-only/);
+		await expect(page.locator('#theme-dark')).toHaveCount(0);
+	}
+	// The focus leaves the switch, as on a page just opened.
+	await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+	await settled(page);
+}
+
 test.describe('Admin dark mode', () => {
 	test('downloads the dark stylesheet only in dark mode, and remembers the switch', async ({ browser }) => {
 		const page = await open(browser, 'light', '/dashboard');
@@ -208,6 +252,7 @@ test.describe('Admin dark mode', () => {
 	});
 
 	test('the main stylesheet carries no dark rules', async ({ request }) => {
+		await needsAdminBuild(request, 'a development server sends its styles in scripts, with no stylesheet to read');
 		const html = await (await request.get(`${ADMIN}/`, { ignoreHTTPSErrors: true })).text();
 		const sheets = [...html.matchAll(/href="([^"]+\.css)"/g)].map((match) => match[1]!);
 		expect(sheets.length).toBeGreaterThan(0);
@@ -240,23 +285,25 @@ test.describe('Admin dark mode', () => {
 test.describe('Admin light and dark: layout and contrast on every screen', () => {
 	for (const path of [...SCREENS, '/auth/login']) {
 		test(`${path} has the same layout and readable text in light and dark mode`, async ({ browser }) => {
+			// A signed-in screen is opened once and switched in place, so both modes show the same data. The sign-in
+			// page has no switch and reads nothing that changes: it is opened once in each mode.
 			const signedIn = path !== '/auth/login';
 			const light = await open(browser, 'light', path, { signedIn });
-			const dark = await open(browser, 'dark', path, { signedIn });
-			const [before, after] = await Promise.all([
-				light.evaluate(firstScreen, UNSTABLE),
-				dark.evaluate(firstScreen, UNSTABLE),
-			]);
+			const before = await light.evaluate(firstScreen, UNSTABLE);
+			const dark = signedIn ? light : await open(browser, 'dark', path, { signedIn });
+			if (signedIn) await switchMode(dark, 'dark');
+			const after = await dark.evaluate(firstScreen, UNSTABLE);
 			expect(Object.keys(before).length).toBeGreaterThan(20);
 			const changed = Object.keys(before).filter((key) => key in after && before[key] !== after[key]);
 			expect(
 				changed.map((key) => `${key}: ${before[key]} → ${after[key]}`),
 				'layout',
 			).toEqual([]);
-			expect(await readable(light), 'light mode').toEqual([]);
 			expect(await readable(dark), 'dark mode').toEqual([]);
+			if (signedIn) await switchMode(light, 'light');
+			expect(await readable(light), 'light mode').toEqual([]);
 			await light.context().close();
-			await dark.context().close();
+			if (!signedIn) await dark.context().close();
 		});
 	}
 

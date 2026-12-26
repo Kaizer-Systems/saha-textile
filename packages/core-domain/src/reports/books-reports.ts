@@ -2,7 +2,9 @@
  * Customer and supplier outstanding with ageing (accounts brief U5) and the audit report's categories (U8). Pure.
  */
 import type {
+	BusinessSetOffShare,
 	ExpenseBill,
+	PartyOpening,
 	PaymentVoucher,
 	PurchaseEntry,
 	PurchaseReturn,
@@ -10,7 +12,11 @@ import type {
 	SupplierPayment,
 } from '@saha-textile/contracts';
 
+import { voucherSettledINR } from '../ledger/expense-bills';
+import { openingDueOn } from '../ledger/party-openings';
 import { istDay } from '../purchasing/fiscal-year';
+import { isOpeningBillOwed, type PayablePaper } from '../purchasing/supplier-account';
+import { daysBetween } from '../days/days';
 
 export interface AgeingBuckets {
 	notDue: number;
@@ -20,9 +26,6 @@ export interface AgeingBuckets {
 	over90: number;
 	total: number;
 }
-
-const daysBetween = (from: string, to: string) =>
-	Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 
 /** What a party owes, by how long past its due day each amount is on `asAt` (paise). */
 export function ageingBuckets(rows: readonly { dueOn: string; duePaise: number }[], asAt: string): AgeingBuckets {
@@ -55,13 +58,20 @@ export function ageingBuckets(rows: readonly { dueOn: string; duePaise: number }
 export function accountDues(
 	rows: readonly { dueOn: string; amountPaise: number }[],
 ): { dueOn: string; duePaise: number }[] {
+	return rowsStillDue(rows).map(({ row, duePaise }) => ({ dueOn: row.dueOn, duePaise }));
+}
+
+/** `accountDues` with the row each due came from. */
+export function rowsStillDue<T extends { dueOn: string; amountPaise: number }>(
+	rows: readonly T[],
+): { row: T; duePaise: number }[] {
 	let credit = rows.reduce((sum, row) => sum + Math.max(0, -row.amountPaise), 0);
-	const dues: { dueOn: string; duePaise: number }[] = [];
+	const dues: { row: T; duePaise: number }[] = [];
 	const debits = rows.filter((row) => row.amountPaise > 0).sort((a, b) => a.dueOn.localeCompare(b.dueOn));
 	for (const row of debits) {
 		const settled = Math.min(credit, row.amountPaise);
 		credit -= settled;
-		if (row.amountPaise > settled) dues.push({ dueOn: row.dueOn, duePaise: row.amountPaise - settled });
+		if (row.amountPaise > settled) dues.push({ row, duePaise: row.amountPaise - settled });
 	}
 	return dues;
 }
@@ -107,6 +117,14 @@ const standsAsAt = (span: BooksSpan, asAt: string): boolean =>
 const toPaise = (inr: number) => Math.round(inr * 100);
 const dayOf = (moment: string | null): string | null => (moment ? istDay(moment) : null);
 
+/** A paper's set-offs against what the same business owes us, each from its day until the day it was undone. */
+const setOffSpans = (rows: readonly BusinessSetOffShare[] | undefined): (BooksSpan & { amountPaise: number })[] =>
+	(rows ?? []).map((row) => ({
+		on: row.date,
+		undoneOn: row.undone?.on ?? null,
+		amountPaise: toPaise(row.amountINR),
+	}));
+
 /** What a supplier's books held on one document: the documents and settlements `supplierRowsAsAt` reads. */
 export interface SupplierBooks {
 	/** Purchase entries (posted or void; drafts are left out). */
@@ -115,10 +133,19 @@ export interface SupplierBooks {
 	returns: readonly PurchaseReturn[];
 	expenseBills: readonly ExpenseBill[];
 	selfInvoices: readonly SelfInvoice[];
-	/** The supplier's payment vouchers (those of expense bills and self-invoices are read here). */
+	/** The bills still unpaid when the books started. */
+	openings: readonly PartyOpening[];
+	/** The supplier's payment vouchers (those of expense bills, self-invoices and opening bills are read here). */
 	vouchers: readonly PaymentVoucher[];
 	/** The business account's payable rows up to the day (set-offs and their reversals). */
 	accountRows: readonly { at: string; amountINR: number }[];
+}
+
+/** One signed row of what a supplier was owed on a day, and the paper it is of; a row of the account has none. */
+export interface SupplierRowAsAt {
+	dueOn: string;
+	amountPaise: number;
+	paper?: Pick<PayablePaper, 'kind' | 'id' | 'number' | 'billNumber' | 'acceptedOn' | 'totalINR'>;
 }
 
 /**
@@ -132,27 +159,38 @@ export interface SupplierBooks {
  * - a self-invoice from its issue day until the day it was cancelled, its taxable value only (the reverse-charge tax
  *   is ours to pay), less its payment vouchers with TDS; one an expense bill from abroad made is that bill's own
  *   posting and is counted with the bill;
- * - the business account's set-offs and their reversals.
+ * - a bill still unpaid when the books started, from the day before they start, for what was unpaid then, less its
+ *   payment vouchers and set-offs;
+ * - the business account's set-offs recorded before set-offs settled bills, and their reversals (a later one is on
+ *   the bills it settled, from its day until the day it was undone).
  * Money paid before a bill (an advance) sits in Advances to suppliers until it is set against a bill, so it is not
  * taken off here. A bill paid beyond what it owed and an unallocated set-off settle the oldest dues first.
  */
-export function supplierRowsAsAt(books: SupplierBooks, asAt: string): { dueOn: string; amountPaise: number }[] {
-	const rows: { dueOn: string; amountPaise: number }[] = [];
+export function supplierRowsAsAt(books: SupplierBooks, asAt: string): SupplierRowAsAt[] {
+	const rows: SupplierRowAsAt[] = [];
 	const settled = (settlements: readonly (BooksSpan & { amountPaise: number })[]) =>
 		settlements.filter((s) => standsAsAt(s, asAt)).reduce((sum, s) => sum + s.amountPaise, 0);
-	const paidBy = (kind: 'expenseBill' | 'selfInvoice', id: string) =>
+	const paidBy = (kind: 'expenseBill' | 'selfInvoice' | 'openingBill', id: string) =>
 		books.vouchers
 			.filter((v) => v.against.kind === kind && v.against.id === id)
 			.map((v) => ({
 				on: v.date,
 				undoneOn: dayOf(v.cancelledAt),
-				amountPaise: toPaise(v.amountINR) + toPaise(v.exchangeINR ?? 0) + toPaise(v.tdsINR),
+				amountPaise: toPaise(voucherSettledINR(v)),
 			}));
 	for (const entry of books.entries) {
 		if (entry.status !== 'posted' && entry.status !== 'void') continue;
 		const undoneOn = entry.status === 'void' ? (dayOf(entry.voidedAt) ?? entry.goodsReceivedOn) : null;
 		if (!standsAsAt({ on: entry.goodsReceivedOn, undoneOn }, asAt)) continue;
 		rows.push({
+			paper: {
+				kind: 'purchaseEntry',
+				id: entry.id,
+				number: entry.number,
+				billNumber: entry.billNumber,
+				acceptedOn: entry.goodsReceivedOn,
+				totalINR: entry.totals.totalINR,
+			},
 			dueOn: entry.dueOn,
 			amountPaise: billOwedAsAt(
 				{ totalPaise: toPaise(entry.totals.totalINR) },
@@ -162,7 +200,14 @@ export function supplierRowsAsAt(books: SupplierBooks, asAt: string): { dueOn: s
 						paidOn: p.paidOn,
 						amountPaise: toPaise(p.amountINR) + toPaise(p.tdsINR),
 						reversedOn: dayOf(p.reversedAt),
-					})),
+					}))
+					.concat(
+						setOffSpans(entry.businessSetOffs).map(({ on, undoneOn, amountPaise }) => ({
+							paidOn: on,
+							amountPaise,
+							reversedOn: undoneOn,
+						})),
+					),
 				books.returns
 					// B7-ED5: a cancelled return stands only before the day it was cancelled.
 					.filter(
@@ -186,6 +231,14 @@ export function supplierRowsAsAt(books: SupplierBooks, asAt: string): { dueOn: s
 		if (!bill.number) continue;
 		if (!standsAsAt({ on: bill.billDate, undoneOn: dayOf(bill.cancelledAt) }, asAt)) continue;
 		rows.push({
+			paper: {
+				kind: 'expenseBill',
+				id: bill.id,
+				number: bill.number,
+				billNumber: bill.billNumber,
+				acceptedOn: bill.billDate,
+				totalINR: bill.totalINR,
+			},
 			dueOn: bill.dueOn ?? bill.billDate,
 			amountPaise:
 				toPaise(bill.totalINR) -
@@ -201,6 +254,7 @@ export function supplierRowsAsAt(books: SupplierBooks, asAt: string): { dueOn: s
 						undoneOn: null,
 						amountPaise: toPaise(o.amountINR),
 					})),
+					...setOffSpans(bill.businessSetOffs),
 				]),
 		});
 	}
@@ -208,8 +262,35 @@ export function supplierRowsAsAt(books: SupplierBooks, asAt: string): { dueOn: s
 		if (!invoice.number || !invoice.date || invoice.expenseBillId) continue;
 		if (!standsAsAt({ on: invoice.date, undoneOn: dayOf(invoice.cancelledAt) }, asAt)) continue;
 		rows.push({
+			paper: {
+				kind: 'selfInvoice',
+				id: invoice.id,
+				number: invoice.number,
+				billNumber: invoice.supplierBillNumber ?? '',
+				acceptedOn: invoice.date,
+				totalINR: invoice.taxableINR,
+			},
 			dueOn: invoice.date,
-			amountPaise: toPaise(invoice.taxableINR) - settled(paidBy('selfInvoice', invoice.id)),
+			amountPaise:
+				toPaise(invoice.taxableINR) -
+				settled([...paidBy('selfInvoice', invoice.id), ...setOffSpans(invoice.businessSetOffs)]),
+		});
+	}
+	for (const opening of books.openings) {
+		if (!isOpeningBillOwed(opening) || opening.bookedOn > asAt) continue;
+		rows.push({
+			paper: {
+				kind: 'openingBill',
+				id: opening.id,
+				number: opening.number,
+				billNumber: opening.number,
+				acceptedOn: opening.date,
+				totalINR: opening.amountINR,
+			},
+			dueOn: openingDueOn(opening),
+			amountPaise:
+				toPaise(opening.amountINR) -
+				settled([...paidBy('openingBill', opening.id), ...setOffSpans(opening.businessSetOffs)]),
 		});
 	}
 	for (const row of books.accountRows)
@@ -224,6 +305,8 @@ export const BOOKS_AUDIT_PREFIXES: readonly string[] = [
 	'accounts.',
 	'accounts_template.',
 	'bank.',
+	// A set-off between a business's two accounts, its undo and the agreement it is made under.
+	'business.setoff',
 	'cash.',
 	'counter.',
 	'creditNote.',
@@ -231,6 +314,10 @@ export const BOOKS_AUDIT_PREFIXES: readonly string[] = [
 	'document.lock.',
 	'edocs.',
 	'gst.',
+	// The days parcels left and came, where one was keyed later, lies before its invoice, or can't be right.
+	'order.courier_day_off',
+	'order.delivered_on',
+	'order.shipped_',
 	'paymentVoucher.',
 	'purchase.',
 	'refundVoucher.',
@@ -251,13 +338,32 @@ export interface AuditLike {
 	metadata: Readonly<Record<string, unknown>>;
 }
 
+/**
+ * What one change was, in the report's last column: what it changed, its reason, and for a parcel's day the order's
+ * parcel, that day, and the invoices made after it left with their GST.
+ */
+export function auditDetail({ diffs, metadata }: Pick<AuditLike, 'diffs' | 'metadata'>): string {
+	const changed = diffs.map((d) => `${d.field}: ${String(d.before ?? '—')} → ${String(d.after ?? '—')}`).join('; ');
+	const { reason, parcel, date, deliveredOn, invoices, taxINR } = metadata;
+	return [
+		changed,
+		...(typeof parcel === 'string' ? [parcel, date ?? deliveredOn] : []),
+		...(typeof invoices === 'string' ? [invoices] : []),
+		...(typeof taxINR === 'number' ? [`GST ₹${taxINR.toFixed(2)}`] : []),
+		...(typeof reason === 'string' ? [reason] : []),
+	]
+		.filter(Boolean)
+		.join(' · ');
+}
+
 export function isBooksAudit(entry: Pick<AuditLike, 'action'>): boolean {
 	return BOOKS_AUDIT_PREFIXES.some((prefix) => entry.action.startsWith(prefix));
 }
 
 /**
- * U8's chips an entry falls under: cancelled (cancel, void, reverse), unlocks (a period lock made looser), take-overs,
- * edits (update, edit, save), backdated (dated before the day it was made, in India), and anything a super admin did.
+ * U8's chips an entry falls under: cancelled (cancel, void, reverse), unlocks (a period lock made looser, or a GST filing
+ * taken back), take-overs, edits (update, edit, save), backdated (dated before the day it was made, in India), and
+ * anything a super admin did.
  */
 export function auditCategories(entry: AuditLike, superAdmins: ReadonlySet<string>): AuditCategory[] {
 	const out: AuditCategory[] = [];
@@ -265,6 +371,8 @@ export function auditCategories(entry: AuditLike, superAdmins: ReadonlySet<strin
 	if (/cancel|void|reverse/.test(action)) out.push('cancelled');
 	if (
 		action.includes('unlock') ||
+		// A GST filing taken back opens its months again.
+		action === 'accounts.gst.filing_taken_back' ||
 		(action === 'accounts.period.lock' &&
 			entry.diffs.some((d) => (LOCK_RANK[String(d.after)] ?? 0) < (LOCK_RANK[String(d.before)] ?? 0)))
 	)

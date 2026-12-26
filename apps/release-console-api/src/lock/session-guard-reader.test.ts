@@ -32,7 +32,11 @@ const context = (handler: () => void, raw: IncomingMessage, headers: Record<stri
 describe('the session guard and the Mac’s Fleet reads', () => {
 	const fromTheMac = new IncomingMessage(new Socket());
 	const someoneElse = new IncomingMessage(new Socket());
-	const lock = { valid: vi.fn((s?: string) => s === 'good') } as unknown as LockService;
+	const lock = {
+		valid: vi.fn((s?: string) => s === 'good'),
+		used: vi.fn(),
+		whoIs: () => ({ id: 'a', name: 'Asha Sen' }),
+	} as unknown as LockService;
 	const access = { isReader: vi.fn((raw: IncomingMessage) => raw === fromTheMac) } as unknown as AccessCheck;
 	const guard = new SessionGuard(new Reflector(), lock, access);
 

@@ -1,7 +1,15 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 
-import { ConflictException, HttpException, Inject, Injectable, Optional } from '@nestjs/common';
-import type { AuditLog, Mailbox } from '@saha-textile/contracts';
+import {
+	ConflictException,
+	ForbiddenException,
+	HttpException,
+	Inject,
+	Injectable,
+	Optional,
+	PayloadTooLargeException,
+} from '@nestjs/common';
+import type { AuditLog, Mailbox, MailboxRight } from '@saha-textile/contracts';
 import {
 	type AdminUserRepository,
 	type AuditLogRepository,
@@ -10,6 +18,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { ADMIN_USER_REPOSITORY, AUDIT_LOG_REPOSITORY, MAILBOX_REPOSITORY } from '../infra/tokens';
+import { accountsRefusal } from '../ledger/accounts-refusal';
 
 /** The audit action written for every message sent from the admin. */
 export const MESSAGE_SENT = 'mailbox.message_sent';
@@ -84,7 +93,15 @@ export class MailboxSignInState {
 
 /** The answer the admin reads when Google has withdrawn a mailbox's access. */
 export const needsReconnect = (address: string) =>
-	new ConflictException({ code: 'mailbox_needs_reconnect', message: `${address} needs to be connected again.` });
+	new ConflictException(accountsRefusal('mailbox_needs_reconnect', { address }));
+
+/** The person may open the mailbox, but not do this in it: the refusal names the right they need. */
+export const rightMissing = (right: MailboxRight) =>
+	new ForbiddenException(accountsRefusal(`mailbox_right_missing_${right}`));
+
+/** A message's files together, or a forward's with the files it brings along, are over the size Gmail takes from here. */
+export const attachmentsTooLarge = (limitBytes: number) =>
+	new PayloadTooLargeException(accountsRefusal('attachments_too_large', { limitMB: limitBytes / 1024 / 1024 }));
 
 /** Marks mailboxes Google no longer lets the API into, and writes the audit trail for this area. */
 @Injectable()
@@ -135,7 +152,8 @@ export class MailboxBookkeeping {
 
 	/**
 	 * Runs a Gmail call. A withdrawn grant marks the mailbox as needing reconnection and answers
-	 * 409; Gmail's own rate limit answers 429; any other Gmail failure answers 502 with no detail.
+	 * 409; Gmail's own rate limit answers 429; any other Gmail failure answers 502 with no detail but whether Gmail
+	 * refused the change (a label name it already has) or didn't answer.
 	 */
 	async guard<T>(mailbox: Mailbox, call: () => Promise<T>): Promise<T> {
 		try {
@@ -147,8 +165,9 @@ export class MailboxBookkeeping {
 			}
 			if (error instanceof HttpException) throw error;
 			const status = (error as { status?: unknown }).status;
-			if (status === 429) throw new HttpException('Gmail is busy; try again in a moment.', 429);
-			throw new HttpException('Gmail could not be reached.', 502);
+			if (status === 429) throw new HttpException(accountsRefusal('gmail_busy'), 429);
+			const refused = typeof status === 'number' && status >= 400 && status < 500;
+			throw new HttpException(accountsRefusal(refused ? 'gmail_refused' : 'gmail_not_answering'), 502);
 		}
 	}
 

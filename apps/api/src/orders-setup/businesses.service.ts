@@ -21,35 +21,55 @@ import {
 	type LedgerQuery,
 	type LedgerStatement,
 	type SetOffSetting,
-	type SetOffWrite,
 } from '@saha-textile/contracts';
 import {
-	checkSetOff,
-	entryOutstanding,
+	GstinTakenError,
 	istDay,
+	partyGst,
+	payableSetOffRows,
+	supplierSide,
+	roundMoney,
+	lastMomentOf,
 	type AdminOrderRepository,
 	type AuditLogRepository,
 	type BusinessRepository,
+	type CompanyRepository,
+	type InventorySettingsRepository,
 	type LedgerRepository,
 	type PriceZoneRepository,
-	type PurchaseEntryRepository,
-	roundMoney,
+	type ShopDetailsRepository,
+	type SupplierRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
+import { CountryOffer } from '../countries/country-offer';
 import {
 	ADMIN_ORDER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
 	BUSINESS_REPOSITORY,
+	COMPANY_REPOSITORY,
+	INVENTORY_SETTINGS_REPOSITORY,
 	LEDGER_REPOSITORY,
 	PRICE_ZONE_REPOSITORY,
-	PURCHASE_ENTRY_REPOSITORY,
+	SHOP_DETAILS_REPOSITORY,
+	SUPPLIER_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { datePersonOf } from '../date-rules/date-person';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { agreementEnd } from '../date-rules/records-business';
 import { DocumentNumbersService } from './document-numbers.service';
 import { auditOrdersChange, refuseStale } from './orders-audit';
+import {
+	gstinTakenRefusal,
+	refuse as refusePurchase,
+	requireHomeStateOf,
+	shopDetailsFrom,
+} from '../purchasing/purchasing-support';
+import { SupplierDues } from '../purchasing/supplier-dues';
 import { placeName } from '../purchasing/suppliers.service';
 
 /** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
@@ -68,7 +88,7 @@ const round2 = (amount: number): number => roundMoney(amount);
  */
 export function entryMoment(day: string, now = new Date()): string {
 	if (day === istDay(now)) return now.toISOString();
-	return new Date(`${day}T23:59:59.999+05:30`).toISOString();
+	return lastMomentOf(day);
 }
 
 /**
@@ -103,30 +123,87 @@ export class BusinessesService {
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		private readonly numbers: DocumentNumbersService,
 		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
-		@Optional()
-		@Inject(PURCHASE_ENTRY_REPOSITORY)
-		private readonly purchases: PurchaseEntryRepository | null = null,
+		/** What we owe a business that sells to us: the one sum every screen reads. */
+		@Optional() @Inject(SupplierDues) private readonly dues: Pick<SupplierDues, 'of'> | null = null,
 		/** Copy check 9: a renamed business's orders are found by the new name too. */
 		@Optional()
 		@Inject(ADMIN_ORDER_REPOSITORY)
 		private readonly orders: Pick<AdminOrderRepository, 'addBuyerSearchName'> | null = null,
+		/**
+		 * The record a business shares with the purchases module: who holds a GSTIN, and whether a business has
+		 * purchase documents. Without it (a unit test built by hand) a business that sells to us cannot be saved.
+		 */
+		@Optional()
+		@Inject(SUPPLIER_REPOSITORY)
+		private readonly suppliers: Pick<SupplierRepository, 'findByGstin' | 'hasDocuments'> | null = null,
+		/** Settings › Shop details: the home State a supplier's tax type is worked out against. */
+		@Optional()
+		@Inject(SHOP_DETAILS_REPOSITORY)
+		private readonly shop: Pick<ShopDetailsRepository, 'get'> | null = null,
+		@Optional()
+		@Inject(INVENTORY_SETTINGS_REPOSITORY)
+		private readonly inventorySettings: Pick<InventorySettingsRepository, 'get'> | null = null,
+		/** The company's switches: `business_set_off` says whether a set-off can be recorded. */
+		@Optional()
+		@Inject(COMPANY_REPOSITORY)
+		private readonly company: Pick<CompanyRepository, 'getFeatures'> | null = null,
+		/** Settings › Countries we don't offer: a business in one listed later keeps it. */
+		@Optional() @Inject(CountryOffer) private readonly countries: CountryOffer | null = null,
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'> | null = null,
 	) {}
 
+	/** Settings › Features: whether a set-off can be recorded at all. Off until an Administrator turns it on. */
+	async setOffOpen(): Promise<boolean> {
+		return (await this.company?.getFeatures())?.on.business_set_off === true;
+	}
+
 	/**
-	 * What we owe a business that sells to us: its posted purchase bills still unpaid (Purchases ›
-	 * Suppliers) plus our own payable entries (set-offs and their reversals). One figure for the list,
-	 * the business page and the set-off check (so02).
+	 * The party's GST standing and, when it sells to us, its supplier side, built by the one rule the Suppliers form
+	 * uses (core `partyGst`, `supplierSide`), so a business marked "sells to us" here is a complete supplier for
+	 * purchases, expense bills and payments. The tax type needs the shop's home State: with no shop GSTIN saved the
+	 * save is refused in words, as on the Suppliers form (no State is assumed).
 	 */
+	private async gstSideOf(input: BusinessWrite) {
+		const typed = { kind: input.kind, gstin: input.gstin, pan: input.pan, stateCode: input.stateCode };
+		if (!input.sellsToUs || !input.supplier) return { ...partyGst(typed), supplier: null };
+		if (!this.inventorySettings)
+			throw refusePurchase('supplier_side_unavailable', 'A business that sells to us cannot be saved here.');
+		const home = requireHomeStateOf(await shopDetailsFrom(this.shop, this.inventorySettings));
+		const { paymentTermsDays, usesItemCodes, taxType, ...gst } = supplierSide(
+			{ ...typed, ...input.supplier },
+			home,
+		);
+		return { ...gst, supplier: { paymentTermsDays, usesItemCodes, taxType } };
+	}
+
+	/** One party per GSTIN: refused in words, naming the holder, before the save (the index decides a tie). */
+	private async refuseGstinHeld(gstin: string | null, ownId: string | null): Promise<void> {
+		if (!gstin || !this.suppliers) return;
+		const holder = await this.suppliers.findByGstin(gstin);
+		if (holder && holder.id !== ownId) throw gstinTakenRefusal(gstin, holder);
+	}
+
+	/** The store's own answer for a GSTIN taken between the check and the write, as the same refusal. */
+	private async gstinClash<T>(gstin: string | null, save: () => Promise<T>): Promise<T> {
+		try {
+			return await save();
+		} catch (error) {
+			if (!(error instanceof GstinTakenError) || !gstin) throw error;
+			throw gstinTakenRefusal(gstin, (await this.suppliers?.findByGstin(gstin)) ?? null);
+		}
+	}
+
+	/** What a business owes us: its orders on account, invoices and charges, less what it paid. */
 	async receivableINR(id: string): Promise<number> {
 		return round2(await this.ledger.balance(id, 'receivable'));
 	}
 
+	/**
+	 * What we owe a business that sells to us, one figure for the list, the business page and its account (so02): the
+	 * supplier's own (`SupplierDues`). Without the purchases side (a unit test built by hand), only what the account holds.
+	 */
 	async payableINR(id: string): Promise<number> {
-		const bills = this.purchases ? await this.purchases.forSupplier(id) : [];
-		const owed = bills
-			.filter((entry) => entry.status === 'posted')
-			.reduce((sum, entry) => sum + entryOutstanding(entry), 0);
-		return round2(owed + (await this.ledger.balance(id, 'payable')));
+		return this.dues ? (await this.dues.of(id)).owedINR : round2(await this.ledger.balance(id, 'payable'));
 	}
 
 	async list(query: BusinessListQuery): Promise<BusinessListResponse> {
@@ -145,6 +222,8 @@ export class BusinessesService {
 					gstin: business.gstin,
 					stateName: business.stateName,
 					sellsToUs: business.roles.supplier,
+					// Sells to us, but its GST kind or terms were never saved: bills refuse it until they are.
+					supplierIncomplete: business.roles.supplier && (!business.kind || !business.supplier),
 					buysFromUs: !!customer,
 					zone: zone ? { id: zone.id, code: zone.code, name: zone.name } : null,
 					creditLimitINR: customer?.creditLimitINR ?? null,
@@ -172,7 +251,7 @@ export class BusinessesService {
 
 	async get(id: string): Promise<Business> {
 		const business = await this.businesses.findById(id);
-		if (!business) throw new NotFoundException('That business does not exist');
+		if (!business) throw new NotFoundException(codedRefusal('business_not_found', 'That business does not exist'));
 		return business;
 	}
 
@@ -219,17 +298,22 @@ export class BusinessesService {
 		mayAssignZone: boolean,
 		maySetCredit: boolean,
 	): Promise<Business> {
+		await this.countries?.refuseCountry(input.abroad?.countryCode, 'abroad.countryCode');
 		const now = new Date().toISOString();
 		const zoneId = await this.zoneFor(input.customer?.zoneId ?? RETAIL_ZONE_ID, mayAssignZone);
+		const side = await this.gstSideOf(input);
+		await this.refuseGstinHeld(side.gstin, null);
 		const business = Business.parse({
 			id: `biz_${randomUUID()}`,
 			legalName: input.legalName,
 			tradeName: input.tradeName,
 			businessType: input.businessType,
-			gstin: input.gstin,
-			pan: input.pan ?? (input.gstin ? input.gstin.slice(2, 12) : null),
-			stateCode: input.stateCode,
-			stateName: placeName(input.stateCode, input.abroad ?? null, ''),
+			kind: side.kind,
+			gstin: side.gstin,
+			pan: side.pan,
+			stateCode: side.stateCode,
+			stateName: placeName(side.stateCode, input.abroad ?? null, ''),
+			supplier: side.supplier,
 			registeredAddress: input.registeredAddress,
 			abroad: input.abroad,
 			addresses: [],
@@ -255,7 +339,7 @@ export class BusinessesService {
 			createdAt: now,
 			updatedAt: now,
 		});
-		const saved = await this.businesses.save(business, null);
+		const saved = await this.gstinClash(side.gstin, () => this.businesses.save(business, null));
 		await auditOrdersChange(this.audit, actor, 'business.create', 'business', saved.id, {
 			legalName: saved.legalName,
 			roles: saved.roles,
@@ -275,21 +359,39 @@ export class BusinessesService {
 			throw new BadRequestException(
 				codedRefusal('revision_required', 'Send the revision you edited', 'revision'),
 			);
+		await this.countries?.refuseCountry(
+			input.abroad?.countryCode,
+			'abroad.countryCode',
+			current.abroad?.countryCode,
+		);
 		const was = current.roles.customer;
 		const zoneId = input.customer
 			? input.customer.zoneId === was?.zoneId
 				? input.customer.zoneId
 				: await this.zoneFor(input.customer.zoneId, mayAssignZone)
 			: null;
+		// A business with purchase documents stays a supplier: its bills, orders and prints read the supplier side.
+		if (current.roles.supplier && !input.sellsToUs && (await this.suppliers?.hasDocuments(id)))
+			throw refusePurchase(
+				'supplier_has_documents',
+				`${current.legalName} has purchase documents, so it stays marked "Sells to us". Mark it inactive instead.`,
+				null,
+				{ business: current.legalName },
+			);
+		const side = await this.gstSideOf(input);
+		await this.refuseGstinHeld(side.gstin, id);
 		const next = Business.parse({
 			...current,
 			legalName: input.legalName,
 			tradeName: input.tradeName,
 			businessType: input.businessType,
-			gstin: input.gstin,
-			pan: input.pan ?? current.pan,
-			stateCode: input.stateCode,
-			stateName: placeName(input.stateCode, input.abroad ?? null, current.stateName),
+			kind: side.kind,
+			gstin: side.gstin,
+			pan: side.pan ?? current.pan,
+			stateCode: side.stateCode,
+			stateName: placeName(side.stateCode, input.abroad ?? null, current.stateName),
+			// Not selling to us any more: the terms it had stay on the record (nothing is blanked).
+			supplier: side.supplier ?? current.supplier,
 			registeredAddress: input.registeredAddress,
 			abroad: input.abroad,
 			contacts: input.contacts.map((contact) => ({ ...contact, id: contact.id ?? `bct_${randomUUID()}` })),
@@ -320,9 +422,11 @@ export class BusinessesService {
 			if (orders) await orders.addBuyerSearchName({ businessId: id }, next.legalName, context);
 			return done;
 		};
-		const saved = await refuseStale(
-			() => (orders ? this.transactions.withTransaction(write) : write()),
-			'Someone else saved this business first',
+		const saved = await this.gstinClash(side.gstin, () =>
+			refuseStale(
+				() => (orders ? this.transactions.withTransaction(write) : write()),
+				'Someone else saved this business first',
+			),
 		);
 		await auditOrdersChange(this.audit, actor, 'business.update', 'business', id, { roles: saved.roles });
 		return saved;
@@ -386,23 +490,41 @@ export class BusinessesService {
 
 	async statement(id: string, query: LedgerQuery): Promise<LedgerStatement> {
 		await this.get(id);
-		const page = await this.ledger.list(id, query.side, {
-			from: query.from,
-			to: query.to,
-			page: query.page,
-			pageSize: query.pageSize,
-		});
-		// The payable side starts from the unpaid purchase bills; our own entries are set-offs against them.
-		const openingINR =
-			query.side === 'payable'
-				? round2(page.openingINR + (await this.payableINR(id)) - (await this.ledger.balance(id, 'payable')))
-				: page.openingINR;
-		let running = openingINR;
+		const page = query.side === 'payable' ? await this.payablePage(id, query) : await this.ledgerPage(id, query);
+		let running = page.openingINR;
 		const rows = page.rows.map((row) => {
 			running = round2(running + row.amountINR);
 			return { ...row, balanceINR: running };
 		});
-		return { side: query.side, openingINR, rows, closingINR: running, total: page.total };
+		return { side: query.side, openingINR: page.openingINR, rows, closingINR: running, total: page.total };
+	}
+
+	private ledgerPage(id: string, query: LedgerQuery) {
+		const { side, from, to, page, pageSize } = query;
+		return this.ledger.list(id, side, { from, to, page, pageSize });
+	}
+
+	/**
+	 * The supplier account shows the set-offs only: its bills are on Purchases › Suppliers, so it opens on what we owe
+	 * with those set-offs put back and closes on what we owe now. The rows are the ones recorded on this account before
+	 * set-offs settled bills, and the other side of each set-off entered in the books since (core `payableSetOffRows`).
+	 */
+	private async payablePage(id: string, query: LedgerQuery) {
+		const own = await this.ledger.list(id, 'payable', { page: 1, pageSize: Number.MAX_SAFE_INTEGER });
+		const rows = [...own.rows, ...payableSetOffRows(await this.ledger.setOffsOf([id]))].sort((a, b) =>
+			a.at.localeCompare(b.at),
+		);
+		const dayOf = (row: LedgerEntry) => istDay(new Date(row.at));
+		const before = rows.filter((row) => query.from && dayOf(row) < query.from);
+		const shown = rows.filter((row) => !before.includes(row) && (!query.to || dayOf(row) <= query.to));
+		const start = (query.page - 1) * query.pageSize;
+		const earlier = [...before, ...shown.slice(0, start)];
+		const sum = (list: LedgerEntry[]) => list.reduce((all, row) => all + row.amountINR, 0);
+		return {
+			openingINR: round2((await this.payableINR(id)) - sum(rows) + sum(earlier)),
+			rows: shown.slice(start, start + query.pageSize),
+			total: shown.length,
+		};
 	}
 
 	/**
@@ -448,6 +570,11 @@ export class BusinessesService {
 					documentType: 'receipt',
 					documentId: receiptId,
 					documentNumber: number,
+					method: input.method,
+					// Copied values, kept as recorded on purpose: where the money landed, for an entry of it made later.
+					...(input.methodId
+						? { landsBy: { methodId: input.methodId, instrumentId: input.instrumentId ?? null } }
+						: {}),
 					note: [input.method, input.reference, input.note].filter(Boolean).join(' · ').slice(0, 500),
 					at,
 					by: actor ?? 'system',
@@ -468,67 +595,21 @@ export class BusinessesService {
 	}
 
 	/**
-	 * Undoes a set-off (so04): never edited or deleted; a reversing journal entry with its own reason,
-	 * in both accounts. A set-off can be reversed once.
+	 * Set-off for one business (so01): never, or under its written agreement. An agreement can be recorded only while the
+	 * company's switch is on; "never" always can, so an agreement withdrawn is always taken off.
 	 */
-	async reverseSetOff(id: string, documentId: string, reason: string, actor: string | null): Promise<LedgerEntry[]> {
-		await this.get(id);
-		const rowsOf = (side: 'receivable' | 'payable') =>
-			this.ledger.list(id, side, { page: 1, pageSize: 1000 }).then((page) => page.rows);
-		// Read as a pair, so both lists are typed as there (two never-run `?? []` went).
-		const [receivable, payable] = await Promise.all([rowsOf('receivable'), rowsOf('payable')]);
-		const all = [...receivable, ...payable];
-		const originals = all.filter((row) => row.documentId === documentId && row.kind === 'setOff');
-		if (!originals.length) {
-			throw new NotFoundException(codedRefusal('setoff_missing', 'That set-off does not exist', 'documentId'));
-		}
-		if (all.some((row) => row.reversalOf && originals.some((original) => original.id === row.reversalOf))) {
-			throw new ConflictException(
-				codedRefusal('setoff_already_reversed', 'That set-off was already reversed', 'documentId'),
-			);
-		}
-		const entries = await this.transactions.withTransaction(async (context) => {
-			const reversalId = `jv_${randomUUID()}`;
-			const number = await this.numbers.issue(
-				'journal',
-				{ date: new Date(), holder: { kind: 'businessJournal', id: reversalId }, by: actor },
-				context,
-			);
-			const at = new Date().toISOString();
-			// One write after the other: a transaction's session takes one operation at a time (as A-07).
-			const written: LedgerEntry[] = [];
-			for (const original of originals)
-				written.push(
-					await this.ledger.append(
-						LedgerEntry.parse({
-							id: `led_${randomUUID()}`,
-							businessId: id,
-							side: original.side,
-							kind: 'reversal',
-							amountINR: -original.amountINR,
-							documentType: 'journal',
-							documentId: reversalId,
-							documentNumber: number,
-							note: reason,
-							reversalOf: original.id,
-							agreement: null,
-							at,
-							by: actor ?? 'system',
-						}),
-						context,
-					),
-				);
-			return written;
-		});
-		await auditOrdersChange(this.audit, actor, 'business.setoff_reversed', 'business', id, {
-			documentId,
-			number: entries[0]?.documentNumber,
-		});
-		return entries;
-	}
-
-	async setSetOff(id: string, input: SetOffSetting, actor: string | null): Promise<Business> {
+	async setSetOff(
+		id: string,
+		input: SetOffSetting,
+		actor: string | null,
+		principal?: AuthenticatedPrincipal,
+	): Promise<Business> {
 		const current = await this.get(id);
+		if (input.mode === 'agreement' && !(await this.setOffOpen()))
+			throw new ConflictException(
+				codedRefusal('setoff_switched_off', 'Set-off is switched off. Settle each side by a payment.', 'mode'),
+			);
+		if (input.mode === 'agreement') await this.judgeAgreement(input, current.setOff, principal);
 		const saved = await refuseStale(
 			() =>
 				this.businesses.save(
@@ -541,79 +622,29 @@ export class BusinessesService {
 		return saved;
 	}
 
-	/** One journal entry (JV) shown in both accounts, at most the smaller balance (so02, so03). */
-	async recordSetOff(id: string, input: SetOffWrite, actor: string | null): Promise<LedgerEntry[]> {
-		const business = await this.get(id);
-		const [receivable, payable] = await Promise.all([this.ledger.balance(id, 'receivable'), this.payableINR(id)]);
-		const refusal = checkSetOff({
-			setting:
-				business.setOff.mode === 'agreement'
-					? { mode: 'agreement', signedOn: business.setOff.signedOn, validUntil: business.setOff.validUntil }
-					: { mode: 'never' },
-			basis: input.basis.kind,
-			receivableINR: receivable,
-			payableINR: payable,
-			amountINR: input.amountINR,
-			today: istDay(new Date()),
+	/**
+	 * The days of an agreement, by the rules its two calendars show. A saved day stays as it is; the last day it holds is
+	 * judged again when the signing day moves, since it may lie before the new one.
+	 */
+	private async judgeAgreement(
+		next: Extract<SetOffSetting, { mode: 'agreement' }>,
+		current: SetOffSetting,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<void> {
+		const saved = current.mode === 'agreement' ? current : null;
+		const person = datePersonOf(principal);
+		await this.dates?.check('businessAgreement.signedOn', next.signedOn, {
+			person,
+			saved: saved?.signedOn,
+			path: 'signedOn',
 		});
-		if (refusal)
-			throw new ConflictException(
-				codedRefusal(`setoff_${refusal}`, 'This set-off can’t be recorded', 'amountINR', {
-					receivableINR: receivable,
-					payableINR: payable,
-				}),
-			);
-		// N7: the day typed dates the journal and decides the year of its number, so it is never after today in India.
-		if (input.on && input.on > istDay(new Date()))
-			throw new BadRequestException(
-				codedRefusal('setoff_on_after_today', 'A set-off cannot be dated after today', 'on'),
-			);
-		const agreement =
-			input.basis.kind === 'oneOff'
-				? { reference: input.basis.reference, signedOn: input.basis.signedOn, mediaId: input.basis.mediaId }
-				: null;
-		const entries = await this.transactions.withTransaction(async (context) => {
-			const documentId = `jv_${randomUUID()}`;
-			// N7: a journal is dated and numbered by its own date (core `PAPER_KINDS`): the day of the entry when one
-			// was typed (so02), today otherwise.
-			const number = await this.numbers.issue(
-				'journal',
-				{ date: input.on ?? new Date(), holder: { kind: 'businessJournal', id: documentId }, by: actor },
-				context,
-			);
-			const at = input.on ? entryMoment(input.on) : new Date().toISOString();
-			const base = {
-				businessId: id,
-				kind: 'setOff' as const,
-				documentType: 'journal',
-				documentId,
-				documentNumber: number,
-				note: input.note,
-				agreement,
-				at,
-				by: actor ?? 'system',
-			};
-			// One write after the other: a transaction's session takes one operation at a time (as A-07).
-			const receivable = await this.ledger.append(
-				LedgerEntry.parse({
-					...base,
-					id: `led_${randomUUID()}`,
-					side: 'receivable',
-					amountINR: -input.amountINR,
-				}),
-				context,
-			);
-			const payable = await this.ledger.append(
-				LedgerEntry.parse({ ...base, id: `led_${randomUUID()}`, side: 'payable', amountINR: -input.amountINR }),
-				context,
-			);
-			return [receivable, payable];
+		if (!next.validUntil) return;
+		await this.dates?.check('businessAgreement.validUntil', next.validUntil, {
+			person,
+			record: agreementEnd(next.signedOn),
+			saved: saved?.signedOn === next.signedOn ? saved.validUntil : null,
+			path: 'validUntil',
 		});
-		await auditOrdersChange(this.audit, actor, 'business.setoff', 'business', id, {
-			amountINR: input.amountINR,
-			number: entries[0]?.documentNumber,
-		});
-		return entries;
 	}
 
 	private async zoneFor(zoneId: string, mayAssign: boolean): Promise<string> {

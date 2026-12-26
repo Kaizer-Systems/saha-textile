@@ -14,9 +14,11 @@ import {
 import {
 	TALLY_GROUPS,
 	csvText,
+	dayBefore,
 	financialYearOfDay,
 	tallyXml,
 	yearFigures,
+	indiaStampOf,
 	type AuditLogRepository,
 	type CompanyRepository,
 	type GeneralLedgerRepository,
@@ -27,6 +29,7 @@ import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { yearStartMonthOf } from '../common/company-year';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { BooksViewDays } from '../date-rules/books-view-days';
 import {
 	AUDIT_LOG_REPOSITORY,
 	COMPANY_REPOSITORY,
@@ -41,7 +44,6 @@ import { EveryPlaceOnly } from '../locations/place.decorator';
 
 const MAX_VOUCHERS = 20_000;
 const rupees = (paise: number) => (paise / 100).toFixed(2);
-const dayBefore = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 const PLACED = new Set(Object.values(TALLY_GROUPS));
 
 /**
@@ -55,7 +57,7 @@ export class BooksExportService {
 		@Inject(GENERAL_LEDGER_REPOSITORY)
 		private readonly books: Pick<GeneralLedgerRepository, 'listVouchers' | 'balancesAt' | 'getVoucher'>,
 		@Inject(LedgerService) private readonly ledger: Pick<LedgerService, 'chart' | 'balancesAtLocations'>,
-		@Inject(BooksReportsService) private readonly reports: Pick<BooksReportsService, 'auditReport'>,
+		@Inject(BooksReportsService) private readonly reports: Pick<BooksReportsService, 'auditRows'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
 		/** V-18: the year closes, whose profit voucher a year's last day reads without; last so older callers work. */
 		@Optional()
@@ -65,12 +67,18 @@ export class BooksExportService {
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getProfile'> | null = null,
+		/** A day only looked at: not after today, nor before the books and their oldest entry. */
+		@Inject(BooksViewDays) private readonly viewed: Pick<BooksViewDays, 'check'> | null = null,
 	) {}
+
+	/** The books year a day falls in, by the company's own setting (Settings › Company); no month is written here. */
+	private async booksYear(day: string) {
+		return financialYearOfDay(day, yearStartMonthOf((await this.company?.getProfile()) ?? null));
+	}
 
 	/** V-18: the profit voucher of the year a day ends, while it stands; null on any other day. */
 	private async profitVoucherEnding(day: string): Promise<JournalVoucher | null> {
-		// The books year the day falls in, by the company's own setting (Settings › Company); no month is written here.
-		const year = financialYearOfDay(day, yearStartMonthOf((await this.company?.getProfile()) ?? null));
+		const year = await this.booksYear(day);
 		if (!this.years || year.to !== day) return null;
 		const id = (await this.years.get(year.label))?.profitVoucherId;
 		const voucher = id ? await this.books.getVoucher(id) : null;
@@ -89,7 +97,8 @@ export class BooksExportService {
 		chart: Pick<ChartOfAccounts, 'ledgers'>,
 	): Promise<{ balances: Record<string, number>; beforeClosing: boolean }> {
 		const profit = await this.profitVoucherEnding(day);
-		const eve = `${Number(day.slice(0, 4)) - (day.slice(5) < '04-01' ? 1 : 0)}-03-31`;
+		// The eve of the books year the day falls in: the same year, by the same setting, as the profit voucher's.
+		const eve = dayBefore((await this.booksYear(day)).from);
 		const [closing, opening] = await Promise.all([
 			this.ledger.balancesAtLocations(day, principal, only, profit?.lines ?? []),
 			this.ledger.balancesAtLocations(eve, principal, only),
@@ -103,6 +112,7 @@ export class BooksExportService {
 		query: TrialBalanceQuery,
 		principal: AuthenticatedPrincipal | undefined,
 	): Promise<TrialBalanceView> {
+		await this.viewed?.check(query.on, 'on');
 		const only = query.locationId ? [query.locationId] : [];
 		const figures = await this.trialFigures(query.on, principal, only, await this.ledger.chart());
 		return { on: query.on, ...figures };
@@ -178,19 +188,17 @@ export class BooksExportService {
 				text: csvText(['Date', 'Voucher', 'Kind', 'Ledger', 'Location', 'Narration', 'Debit', 'Credit'], rows),
 			};
 		} else if (query.format === 'edit_log_csv') {
-			const report = await this.reports.auditReport({
-				from: query.from,
-				to: query.to,
-				chip: 'all',
-				page: 1,
-				pageSize: 500,
-			});
+			// Every change of the period, newest first. A period with more than the audit log is read for is refused
+			// (a shorter period is asked for), never handed over as its newest part.
+			const log = await this.reports.auditRows({ from: query.from, to: query.to });
+			if (!log.complete) throw new BadRequestException(accountsRefusal('export_too_large'));
+			const rows = [...log.rows].sort((a, b) => b.at.localeCompare(a.at));
 			file = {
 				fileName: `edit-log-${query.from}-to-${query.to}.csv`,
 				text: csvText(
-					['When', 'Who', 'What', 'Record', 'Change'],
-					report.rows.map((r) => [
-						r.at,
+					['When (India time)', 'Who', 'What', 'Record', 'Change'],
+					rows.map((r) => [
+						indiaStampOf(r.at),
 						r.who,
 						r.action,
 						`${r.entityType ?? ''} ${r.entityId ?? ''}`.trim(),

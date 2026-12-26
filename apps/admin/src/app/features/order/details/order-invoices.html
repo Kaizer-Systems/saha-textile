@@ -15,6 +15,14 @@
 				<div class="d-inline-block status-pending">
 					<span>{{ 'inv_rates_wait' | transloco }}</span>
 				</div>
+				} @if (invoice.status === 'issued' && (creditOf(invoice)?.dueINR ?? 0) > 0) {
+				<!-- Picture 18: an invoice on credit whose money has not come yet. -->
+				<div
+					class="d-inline-block status-pending"
+					[id]="'inv_unpaid_' + invoice.id"
+				>
+					<span>{{ 'inv_not_paid_yet' | transloco }}</span>
+				</div>
 				}
 			</div>
 		</div>
@@ -26,7 +34,20 @@
 			{{ 'inv_issued_on' | transloco: { date: day(invoice.date) } }} @if (invoice.locationName) { · {{
 			invoice.locationName }} } · {{ pieces(invoice) }} ·
 			<b>{{ invoice.totalINR | rupees }}</b>
+			@if (creditOf(invoice); as on) { @if (on.dueINR > 0) { · {{ 'inv_due_by' | transloco }}
+			<b>{{ day(on.dueOn) }}</b>
+			} }
 		</p>
+		@for (mail of sends(invoice); track mail.key) {
+		<!-- "Send tax invoice": the day and the address the invoice went to, the first time and the last time again. -->
+		<p
+			class="small text-muted mb-2"
+			[id]="'inv_sent_' + (mail.again ? 'again_' : '') + invoice.id"
+		>
+			<i class="ri-mail-check-line"></i>
+			{{ (mail.again ? 'inv_sent_again_on' : 'inv_sent_on') | transloco: { when: when(mail.at), to: mail.to } }}
+		</p>
+		}
 		<div class="d-flex flex-wrap gap-2">
 			@for (action of ['print', 'download']; track action) {
 			<div
@@ -72,17 +93,20 @@
 				<i class="ri-global-line"></i>
 				{{ 'inv_export' | transloco }}
 			</button>
-			}
+			} @if (invoice.status === 'issued') {
 			<button
+				*hasPermission="'order.send'"
+				appActsAt
 				type="button"
 				class="btn btn-outline btn-sm"
-				disabled
-				[title]="'inv_email_later' | transloco"
+				[id]="'inv_send_' + invoice.id"
+				[disabled]="!!busy()"
+				(click)="send(invoice)"
 			>
 				<i class="ri-mail-send-line"></i>
-				{{ 'inv_email_buyer' | transloco }}
+				{{ 'inv_send' | transloco }}
 			</button>
-			@if (canSeeBooks()) {
+			} @if (canSeeBooks()) {
 			<a
 				class="btn btn-outline btn-sm"
 				[id]="'inv_open_' + invoice.id"

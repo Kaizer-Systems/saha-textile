@@ -3,7 +3,7 @@ title: Accounts menu, lists and Overview
 description: Accounts › Overview, Day book, Sales and purchases and the Vouchers tabs; the period presets, chips, picks bar, one-PDF print and CSV export they share; the voucher form's Receipt, Payment, Contra and Journal tabs.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: accounts overview day book vouchers tabs receipts payment vouchers contra journal credit notes debit notes refund vouchers self-invoices stock adjustments sales and purchases tax invoices purchase bills period presets financial year picks print export CSV voucher form contra deposit slip waiting for someone
 source_of_truth:
     - packages/contracts/src/accounts-lists.ts
@@ -47,6 +47,7 @@ Every list is one table on the shared admin table, read from the posted document
 
 - **Period**: Today, Last 7 days, Last 30 days, This month, Last month, This quarter, Last quarter, This financial year, Last financial year (the company's books year, from Settings › Company › **Financial year starts** as `/auth/admin/me` sends it with the session; the admin keeps no month of its own), Last 12 months, or a custom range. Days are Indian days.
 - **Chips** with a count each, for the period.
+- **Order**: newest day first. Papers of one day stand by their number, the last one first, with drafts, which have no number, above them.
 - **Search** on the server, in each tab's own fields: number, party, order number, reference or narration.
 - **Totals** for the period under the table.
 - **Picks bar**: tick rows, then **Print** (one PDF of at most 50 picked documents, each from a new page, in the order picked, on its own document's format and with its own location's details as issued; on the Debit notes tab an extra charge prints as a supplementary invoice) or **Export** (CSV of the picked rows). Drafts and documents with no print are left out of the PDF.
@@ -59,17 +60,19 @@ A stock adjustment's value at cost and the input tax it reversed show only to pe
 
 `/accounts/vouchers/<tab>`; `/accounts/vouchers` opens Receipts.
 
-| Tab               | Chips                                                               | Reads                                                                                                                  |
-| ----------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Receipts          | All · Against orders · On account · Refunded                        | Order payments with a receipt number, business receipts, receipts typed by hand                                        |
-| Payment vouchers  | All · Reverse charge · Supplier bills · Cancelled                   | Payment vouchers and payments typed by hand; Supplier bills counts payments against purchase entries and expense bills |
-| Contra            | All                                                                 | Contra vouchers                                                                                                        |
-| Journal vouchers  | All · Set-offs · Reversals · ITC reversed                           | Journals, reversals, input-tax reversals, set-offs and reversals on business accounts                                  |
-| Credit notes      | All · Drafts · Waiting for the buyer · Issued · Cancelled           | Credit notes                                                                                                           |
-| Debit notes       | All                                                                 | Debit notes                                                                                                            |
-| Refund vouchers   | All · Refunded · Waiting for the gateway · Failed                   | Refund vouchers, including the shop's own ([Refund vouchers](./refund-vouchers.md))                                    |
-| Self-invoices     | All · Drafts · Due soon · Unpaid · Paid                             | Self-invoices ([Self-invoices and payment vouchers](./self-invoices.md))                                               |
-| Stock adjustments | All · Waiting for approval · Posted · Reversed, and a reason filter | Numbered stock adjustments                                                                                             |
+| Tab               | Chips                                                               | Reads                                                                                                                                                                                  |
+| ----------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Receipts          | All · Against orders · On account · Refunded                        | Order payments with a receipt number, business receipts, receipts typed by hand                                                                                                        |
+| Payment vouchers  | All · Reverse charge · Supplier bills · Cancelled                   | Payment vouchers and payments typed by hand; Reverse charge counts every voucher with reverse-charge tax on it, Supplier bills the payments against purchase entries and expense bills |
+| Contra            | All                                                                 | Contra vouchers                                                                                                                                                                        |
+| Journal vouchers  | All · Set-offs · Reversals · ITC reversed                           | Journals, reversals, input-tax reversals, set-offs (each once, opening the business's page) and reversals on business accounts                                                         |
+| Credit notes      | All · Drafts · Waiting for the buyer · Issued · Cancelled           | Credit notes                                                                                                                                                                           |
+| Debit notes       | All                                                                 | Debit notes                                                                                                                                                                            |
+| Refund vouchers   | All · Refunded · Waiting for the gateway · Failed                   | Refund vouchers, including the shop's own ([Refund vouchers](./refund-vouchers.md))                                                                                                    |
+| Self-invoices     | All · Drafts · Due soon · Unpaid · Paid                             | Self-invoices ([Self-invoices and payment vouchers](./self-invoices.md))                                                                                                               |
+| Stock adjustments | All · Waiting for approval · Posted · Reversed, and a reason filter | Numbered stock adjustments                                                                                                                                                             |
+
+A last tab, **Before the books** (`/accounts/vouchers/before-books`), is there while an entry dated before the books start still stands ([General ledger](./general-ledger.md#entries-dated-before-the-books-start)).
 
 Draft vouchers (journal, receipt, payment, contra) show in their kind's tab with the status Draft and no number. A voucher that was edited shows once, at its latest version ([General ledger](./general-ledger.md)).
 

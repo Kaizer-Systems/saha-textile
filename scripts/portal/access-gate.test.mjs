@@ -18,6 +18,7 @@ import {
 	fingerprintOf,
 	fromPortal,
 	isAccessSignIn,
+	isPortalSignIn,
 	main,
 	ORIGIN_HEADER,
 	read,
@@ -27,6 +28,7 @@ import {
 const script = join(dirname(fileURLToPath(import.meta.url)), 'access-gate.mjs');
 const ID = 'link-check.access';
 const SECRET = 'link-check-secret';
+const SESSION = '__Host-st_portal_session=ten-minutes';
 const TOKEN_ENV = { PORTAL_LINK_CHECK_CLIENT_ID: ID, PORTAL_LINK_CHECK_CLIENT_SECRET: SECRET };
 const LOGIN = 'https://saha-textile.cloudflareaccess.com/cdn-cgi/access/login/docs.sahatextile.com?kid=aud';
 
@@ -54,13 +56,22 @@ async function serve(handler) {
 	return { origin: `http://127.0.0.1:${port}`, port, close: () => new Promise((done) => server.close(done)) };
 }
 
-/** The portal's own server: every answer marked, noindex everywhere (as docker/developer-portal/nginx). */
-function portalAnswer(path, { robots = true, files = FILES } = {}) {
+/**
+ * The portal's own server: every answer marked, noindex everywhere, and its own sign-in in front of every file (as
+ * docker/developer-portal/nginx). `open`: this request carries the ten minutes /__portal/machine gave.
+ */
+function portalAnswer(path, { robots = true, files = FILES, open = true } = {}) {
 	const headers = { [ORIGIN_HEADER]: 'origin' };
 	if (robots) headers['x-robots-tag'] = 'noindex, nofollow, noarchive';
+	if (path === '/__portal/machine')
+		return { status: 200, headers: { ...headers, 'set-cookie': `${SESSION}; Path=/; HttpOnly` }, body: '{}' };
+	// The program behind it: this check is no person.
+	if (path === '/live/state') return { status: 401, headers, body: '{"error":"signed_out"}' };
+	if (!open)
+		return path.endsWith('.js')
+			? { status: 401, headers, body: 'Sign in to the portal first.' }
+			: { status: 303, headers: { ...headers, location: `/__portal/login?next=${path}` }, body: '' };
 	if (path === '/portal-probes.json') return { status: 200, headers, body: JSON.stringify(PROBES) };
-	// The answers program behind it: a service token names nobody on its list.
-	if (path === '/live/state') return { status: 403, headers, body: '{"error":"not_on_list"}' };
 	if (path in files) return { status: 200, headers, body: files[path] };
 	return { status: 404, headers, body: 'Not found' };
 }
@@ -76,7 +87,7 @@ function edge(rules = () => null, portal = portalAnswer) {
 		const answer =
 			rules(request, path) ??
 			(id === ID && request.headers['cf-access-client-secret'] === SECRET
-				? portal(path)
+				? portal(path, { open: request.headers.cookie === SESSION })
 				: id
 					? { status: 403, headers: {}, body: 'Forbidden' }
 					: { status: 302, headers: { location: LOGIN }, body: '' });
@@ -124,6 +135,11 @@ test('the whole gate passes against a portal behind Access done right', async ()
 				'token · search index: read (200)',
 				'token · OpenAPI document: read (200)',
 				'token · guides index: read (404)',
+				"sign-in · home page: the portal's own sign-in",
+				"sign-in · deep page: the portal's own sign-in",
+				"sign-in · search index: the portal's own sign-in",
+				"sign-in · OpenAPI document: the portal's own sign-in",
+				"sign-in · guides index: the portal's own sign-in",
 				'anonymous · home page: Cloudflare Access sign-in',
 				'anonymous · deep page: Cloudflare Access sign-in',
 				'anonymous · search index: Cloudflare Access sign-in',
@@ -131,7 +147,7 @@ test('the whole gate passes against a portal behind Access done right', async ()
 				'anonymous · guides index: Cloudflare Access sign-in',
 				'made-up token · home page: 403',
 				'answers · anonymous: Cloudflare Access sign-in',
-				'answers · service token: refused (403)',
+				'answers · this check: refused (401)',
 				'token scope · console.example.test: Cloudflare Access sign-in',
 				'origin · port 22: timeout',
 				'origin · port 8081: refused',
@@ -161,9 +177,13 @@ test('fails every way a portal can leak', async () => {
 			if (request.headers['cf-access-client-id'] && request.headers['cf-access-client-id'] !== ID) {
 				return portalAnswer(path); // any token at all gets in
 			}
+			// The portal's own sign-in does not stand in front of a file and of a page.
+			if (request.headers.cookie !== SESSION && path === '/assets/js/main.js') return portalAnswer(path);
+			if (request.headers.cookie !== SESSION && path === '/docs/deep')
+				return { status: 200, headers: {}, body: 'something else' };
 			if (!anonymous && path === '/docs/deep')
 				return portalAnswer(path, { files: { '/docs/deep': '<p>no tag</p>' } });
-			if (!anonymous && path === '/api/openapi.json') return portalAnswer(path, { robots: false });
+			if (request.headers.cookie && path === '/api/openapi.json') return portalAnswer(path, { robots: false });
 			if (!anonymous && path === '/guides/index.json') return { status: 404, headers: {}, body: '' };
 			return null;
 		}),
@@ -188,12 +208,15 @@ test('fails every way a portal can leak', async () => {
 			'token · deep page': 'no robots noindex tag in the page',
 			'token · OpenAPI document': 'no X-Robots-Tag noindex',
 			'token · guides index': 'not read from the portal: 404; no X-Robots-Tag noindex',
+			'sign-in · deep page': '200',
+			'sign-in · search index': 'content returned (200 from the portal itself)',
+			'sign-in · guides index': '404',
 			'anonymous · deep page': '302 redirect, not to the Access sign-in',
 			'anonymous · search index': 'content returned (200 from the portal itself)',
 			'anonymous · OpenAPI document': 'content returned (403)',
 			'made-up token · home page': '200 from the portal itself',
-			'answers · anonymous': '403 from the portal itself',
-			'answers · service token': '200 from the portal itself',
+			'answers · anonymous': "the portal's own sign-in",
+			'answers · this check': '200 from the portal itself',
 			'token scope · console.example.test': '200',
 			'origin · port 8081': 'open to anyone',
 		});
@@ -215,7 +238,7 @@ test('a token read that gets no answer, or a 404 where content belongs, fails', 
 			env: { ...TOKEN_ENV, PORTAL_ORIGIN_ADDRESS: '203.0.113.9' },
 			base: portal.origin,
 			fetchImpl: async (url, init) => {
-				if (url.endsWith('/docs/deep') && init.headers['CF-Access-Client-Id']) throw new Error('reset');
+				if (url.endsWith('/docs/deep') && init.headers.Cookie) throw new Error('reset');
 				return fetch(url.replace('/api/openapi.json', '/api/missing.json'), init);
 			},
 			connectImpl: closed,
@@ -280,12 +303,32 @@ test('stops early without a probe list, or when the token cannot read it', async
 		});
 		assert.deepEqual(refused.results, [
 			{
-				check: 'probes',
-				name: 'probe list',
+				check: 'sign-in',
+				name: 'ten minutes for this check',
 				pass: false,
-				detail: 'the token could not read /portal-probes.json: 403',
+				detail: 'the portal did not open them: 403',
 			},
 		]);
+		const right = { config: configWith(), env: TOKEN_ENV, base: portal.origin };
+		const firstOf = async (fetchImpl) => (await runGate({ ...right, fetchImpl })).results[0];
+		assert.equal(
+			(await firstOf(async () => Promise.reject(new TypeError('x')))).detail,
+			'the portal did not open them: no answer (TypeError)',
+		);
+		const marked = { [ORIGIN_HEADER]: 'origin' };
+		assert.equal(
+			(await firstOf(async () => new Response('{}', { headers: marked }))).detail,
+			'the portal did not open them: 200 from the portal itself',
+		);
+		const unread = await firstOf(async (url, init) =>
+			url.endsWith('/portal-probes.json') ? new Response('', { status: 404, headers: marked }) : fetch(url, init),
+		);
+		assert.deepEqual(unread, {
+			check: 'probes',
+			name: 'probe list',
+			pass: false,
+			detail: 'the token could not read /portal-probes.json: 404 from the portal itself',
+		});
 	} finally {
 		await portal.close();
 	}
@@ -388,6 +431,15 @@ test('answers described for a public log', () => {
 		'307 redirect, not to the Access sign-in',
 	);
 	assert.equal(describe({ status: 401, headers: new Headers() }), '401');
+	const portal = (status, location) => ({
+		status,
+		headers: new Headers({ [ORIGIN_HEADER]: 'origin', ...(location ? { location } : {}) }),
+	});
+	assert.equal(describe(portal(303, '/__portal/login?next=/x')), "the portal's own sign-in");
+	assert.equal(isPortalSignIn(portal(401)), true);
+	assert.equal(isPortalSignIn(portal(303, '/engineering-live-context/questions-for-our-ca')), false);
+	assert.equal(isPortalSignIn(portal(303)), false);
+	assert.equal(isPortalSignIn({ status: 401, headers: new Headers() }), false);
 });
 
 test('fingerprints only text long enough to be its own', () => {

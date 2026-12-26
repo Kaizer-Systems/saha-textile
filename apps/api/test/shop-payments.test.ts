@@ -1,4 +1,4 @@
-import { type Order, OrderPayment } from '@saha-textile/contracts';
+import { type Order, OrderPayment, PaymentRoutingSettings } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { harness, makeOrder } from './shop-payments-harness';
@@ -118,11 +118,14 @@ describe('shop payments (OD1 hold, shop04/shop05 popups, decidePaymentResult)', 
 		});
 		expect(await h.service.paypalWebhook({}, body, new Date('2026-11-20T10:03:00.000Z'))).toBe('handled');
 		expect(h.payments[0]?.paypal).toMatchObject({ receivableINR: 21_100.5, exchangeRate: { value: 92.08 } });
-		// PayPal credits ₹21,100.50 for a ₹20,000 order: no charges and the extra a gain, a record the database takes.
+		// PayPal took $240.00, kept $10.86 and credits ₹21,100.50 for the $229.14 left, for a ₹20,000 order. Its fee is
+		// 10.86 × (21100.50 ÷ 229.14) = ₹1,000.05; the rest of the gap, ₹2,100.55, is an exchange gain
+		// (21100.50 + 1000.05 − 20000.00). Each is its own figure, and the record is one the database takes.
 		expect(OrderPayment.parse(h.payments[0]).expected).toEqual({
-			chargesPaise: 0,
+			chargesPaise: 100_005,
 			gstPaise: 0,
 			netPaise: 2_110_050,
+			exchangePaise: 210_055,
 			source: 'gateway',
 		});
 		expect(h.orders.get('ord_1')?.status).toBe('placed');
@@ -139,6 +142,32 @@ describe('shop payments (OD1 hold, shop04/shop05 popups, decidePaymentResult)', 
 		expect(h.calls.release).toBe(1);
 		// The shopper pressed Cancel and saw the currency choice: no "didn't go through" email.
 		expect(h.calls.told).toEqual([]);
+	});
+
+	it('shows neither popup once it is switched off in Settings › Payment method (owner, 25 Dec 2026)', async () => {
+		const answered = async (order: Order, failureReason: string | null) => {
+			const h = harness({ order, status: { state: 'failed', failureReason } });
+			const attempt = await h.service.start(h.orders.get('ord_1') as Order, 'en', NOW);
+			await h.service.confirm(attempt.id, { cancelled: false }, h.shopper, NOW);
+			const shown = async (popups: { paypalChooseCurrency: boolean; inrCardRefused: boolean }) => {
+				const settings = PaymentRoutingSettings.parse({ popups });
+				Reflect.set(h.service, 'routing', { current: async () => settings });
+				return (await h.service.outcomeFor(attempt.id, h.shopper)).popup;
+			};
+			return [
+				await shown({ paypalChooseCurrency: true, inrCardRefused: true }),
+				await shown({ paypalChooseCurrency: false, inrCardRefused: true }),
+				await shown({ paypalChooseCurrency: true, inrCardRefused: false }),
+			];
+		};
+		const inDollars = makeOrder({ currency: 'USD', billingCountry: 'IN' });
+		expect(await answered(inDollars, 'Declined')).toEqual(['chooseCurrency', null, 'chooseCurrency']);
+		const cardFromAbroad = makeOrder({ billingCountry: 'DE' });
+		expect(await answered(cardFromAbroad, 'International cards are not enabled')).toEqual([
+			'switchToRegionCurrency',
+			'switchToRegionCurrency',
+			null,
+		]);
 	});
 
 	it('someone else’s payment reads as missing', async () => {

@@ -201,6 +201,26 @@ export function structureOn(
 }
 
 /**
+ * The first month a pay change has reached: approved or later, the person in it, from the month the change starts. From
+ * then on only another revision changes the pay: typed over in the employee's form it would count from the change's own
+ * day, and the next payslip would pay the difference as arrears nobody asked for. Null while the pay may still be put
+ * right there: a first salary, or a change no approved month has reached.
+ */
+export function payChangeUsedIn(
+	employee: { id: string; salaryHistory?: readonly { from: string }[] | undefined },
+	runs: readonly { month: string; status: string; rows: readonly { employeeId: string }[] }[],
+): string | null {
+	const [, ...changes] = employee.salaryHistory ?? [];
+	const last = changes.at(-1);
+	if (!last) return null;
+	const months = runs
+		.filter((run) => run.status !== 'draft' && run.month >= last.from.slice(0, 7))
+		.filter((run) => run.rows.some((row) => row.employeeId === employee.id))
+		.map((run) => run.month);
+	return months.sort()[0] ?? null;
+}
+
+/**
  * SR4: arrears due in a month: for each earlier month paid since the first revision, what the structure in force then
  * gives for the days paid, less what that month paid and any arrears already paid for it. Never below nothing (a
  * decrease dated back is not recovered here). PF wages follow the same way.

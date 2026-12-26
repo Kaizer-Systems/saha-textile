@@ -1,5 +1,6 @@
-import type { BundleChoice, CartAddonValue, CatalogProductPage, FreePick } from '@saha-textile/contracts';
+import type { BundleChoice, CartAddonValue, CatalogProductPage, FreePick, PriceSale } from '@saha-textile/contracts';
 
+import { hasPrice } from './card-price';
 import { priceBundleLine, productFreeChildren, type ChildRefusal, type PricedChild } from './cart-bundle';
 
 /** What a shopper chose on one cart line. */
@@ -27,6 +28,8 @@ export interface PricedCartLine {
 	galleryIndex: number | null;
 	/** The variant price, before add-ons. */
 	basePriceINR: number;
+	/** The running sale that set `basePriceINR`; left out when none did. */
+	sale?: PriceSale;
 	unitPriceINR: number;
 	mrpINR: number | null;
 	/** Units that can be bought now. Null means no limit, as for made to order. */
@@ -44,7 +47,12 @@ export interface PricedCartLine {
 }
 
 export type CartLineRefusal =
-	ChildRefusal | 'unknown_variant' | 'unknown_option' | 'measurements_required' | 'measurement_out_of_range';
+	| ChildRefusal
+	| 'unknown_variant'
+	| 'unknown_option'
+	| 'measurements_required'
+	| 'measurement_out_of_range'
+	| 'no_price';
 
 const NO_CHOICE: BundleChoice = { picks: {}, variants: {}, extras: [], free: {} };
 
@@ -56,6 +64,7 @@ interface BaseRow {
 	variantLabel: string | null;
 	galleryIndex: number | null;
 	basePriceINR: number;
+	sale?: PriceSale;
 	mrpINR: number | null;
 	available: number | null;
 	buyable: boolean;
@@ -78,6 +87,7 @@ function baseRow(page: CatalogProductPage, variationId: string | null): BaseRow 
 			variantLabel: variantLabel(page, row.selections),
 			galleryIndex: row.galleryIndex,
 			basePriceINR: row.sellingINR,
+			...(row.sale ? { sale: row.sale } : {}),
 			mrpINR: row.mrpINR,
 			available: page.madeToOrder ? null : row.quantity,
 			buyable: row.buyable,
@@ -90,6 +100,7 @@ function baseRow(page: CatalogProductPage, variationId: string | null): BaseRow 
 		variantLabel: null,
 		galleryIndex: null,
 		basePriceINR: page.selected.sellingINR,
+		...(page.selected.sale ? { sale: page.selected.sale } : {}),
 		mrpINR: page.selected.mrpINR,
 		available: page.madeToOrder ? null : page.selected.quantity,
 		buyable: page.selected.buyable,
@@ -105,6 +116,7 @@ export function priceCartLine(page: CatalogProductPage, choice: CartLineChoice):
 	if (page.bundle) {
 		const set = priceBundleLine(page.bundle, choice.bundle ?? NO_CHOICE);
 		if (!set.ok) return { ok: false, reason: set.reason };
+		if (!hasPrice(set.totalINR)) return { ok: false, reason: 'no_price' };
 		return {
 			ok: true,
 			line: {
@@ -113,6 +125,7 @@ export function priceCartLine(page: CatalogProductPage, choice: CartLineChoice):
 				variantLabel: null,
 				galleryIndex: null,
 				basePriceINR: set.totalINR,
+				...(set.sale ? { sale: set.sale } : {}),
 				unitPriceINR: set.totalINR,
 				mrpINR: set.separatelyINR > set.totalINR ? set.separatelyINR : null,
 				available: page.bundle.stock.setsPossible,
@@ -130,6 +143,7 @@ export function priceCartLine(page: CatalogProductPage, choice: CartLineChoice):
 	if (!free.ok) return { ok: false, reason: free.reason };
 	const base = baseRow(page, choice.variationId);
 	if (!base) return { ok: false, reason: 'unknown_variant' };
+	if (!hasPrice(base.basePriceINR)) return { ok: false, reason: 'no_price' };
 
 	const groups = page.optionGroups.filter((group) => group.role === 'named_add_on');
 	const fields = page.measurements?.fields ?? [];

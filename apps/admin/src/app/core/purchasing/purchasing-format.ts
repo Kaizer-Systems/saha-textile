@@ -101,20 +101,39 @@ export const PILLS = {
 	request: { pending: 'awaiting_for_approval', approved: 'completed', applied: 'completed', rejected: 'cancelled' },
 } as const;
 
+/** The words of an escaped piece of a cell, as a person reads them. */
+export function plainText(escaped: string): string {
+	return escaped
+		.replace(/&lt;/g, '<')
+		.replace(/&gt;/g, '>')
+		.replace(/&quot;/g, '"')
+		.replace(/&#39;/g, "'")
+		.replace(/&amp;/g, '&');
+}
+
+/** A name in a table's cell: two lines at most, and the whole of it on hover (`name-lines`, _table.scss). */
+export function nameLines(name: unknown): string {
+	const words = escapeHtml(name);
+	if (!words) return '';
+	return `<span class="name-lines" title="${words}">${words}</span>`;
+}
+
 /** An item cell: picture, name, SKU and options (the brief's line tables). Escaped throughout. */
 export function itemCell(input: {
 	imageUrl: string | null;
 	title: string;
 	sku: string;
 	optionsLabel?: string | null;
-	note?: string | null;
+	/** A line under the SKU, or several: each is drawn on its own line. */
+	note?: string | readonly string[] | null;
 }): string {
 	const image = input.imageUrl
 		? `<img src="${escapeHtml(input.imageUrl)}" alt="" width="40" height="52" class="rounded" style="object-fit:cover">`
 		: `<div class="user-round" style="width:40px;height:52px"><h4>${escapeHtml(input.title.charAt(0).toUpperCase() || '•')}</h4></div>`;
 	const options = input.optionsLabel ? ` · ${escapeHtml(input.optionsLabel)}` : '';
-	const note = input.note ? `<div class="small text-muted">${escapeHtml(input.note)}</div>` : '';
-	return `<div class="d-flex align-items-center gap-2 text-start">${image}<div><h6 class="mb-0">${escapeHtml(input.title)}</h6><small class="text-muted">${escapeHtml(input.sku)}${options}</small>${note}</div></div>`;
+	const notes = typeof input.note === 'string' ? [input.note] : (input.note ?? []);
+	const note = notes.map((line) => `<div class="small text-muted">${escapeHtml(line)}</div>`).join('');
+	return `<div class="d-flex align-items-center gap-2 text-start">${image}<div><h6 class="mb-0">${nameLines(input.title)}</h6><small class="text-muted">${escapeHtml(input.sku)}${options}</small>${note}</div></div>`;
 }
 
 /** A spreadsheet-friendly file (UTF-8 with BOM so Excel reads ₹ and Bengali right), saved by the browser. */
@@ -156,6 +175,17 @@ export interface ApiIssue {
 	message: string;
 	/** The line, field or document the refusal names (the second part of the issue's path), or null. */
 	target: string | null;
+	/** Plain values the API sent for the screen's own words (a coded refusal's `params`); absent when it sent none. */
+	params?: Readonly<Record<string, string | number>>;
+}
+
+/** A coded refusal's values: the short texts and numbers of its `params`, or null when it carries none. */
+function issueParams(value: unknown): Record<string, string | number> | null {
+	if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+	const kept = Object.entries(value).filter(
+		(entry): entry is [string, string | number] => typeof entry[1] === 'string' || typeof entry[1] === 'number',
+	);
+	return kept.length ? Object.fromEntries(kept) : null;
 }
 
 /**
@@ -175,16 +205,18 @@ export function apiIssues(error: unknown): ApiIssue[] {
 	}
 	return issues
 		.filter(
-			(issue): issue is { code?: unknown; message?: unknown; path?: unknown } =>
+			(issue): issue is { code?: unknown; message?: unknown; path?: unknown; params?: unknown } =>
 				!!issue && typeof issue === 'object',
 		)
 		.map((issue) => {
 			const path = Array.isArray(issue.path) ? issue.path.map(String) : [];
 			const code = typeof issue.code === 'string' ? issue.code : (path[0] ?? 'refused');
+			const params = issueParams(issue.params);
 			return {
 				code,
 				message: typeof issue.message === 'string' ? issue.message : code,
 				target: path.length > 1 ? String(path[1]) : null,
+				...(params ? { params } : {}),
 			};
 		});
 }
@@ -192,6 +224,51 @@ export function apiIssues(error: unknown): ApiIssue[] {
 /** The first refusal's sentence, for a toast; `fallback` when the API sent none (network, server fault). */
 export function apiProblem(error: unknown, fallback: string): string {
 	return apiIssues(error)[0]?.message ?? fallback;
+}
+
+/**
+ * The plain values the first refusal carries for the screen's own words (a late document's `bookOn` day, the year
+ * to close first); none when the API sent none.
+ */
+export function apiIssueParams(error: unknown): Record<string, string | number> {
+	const outer = (error as { error?: unknown } | null)?.error;
+	const wrapped = outer && typeof outer === 'object' ? (outer as { error?: unknown }).error : undefined;
+	const body = wrapped && typeof wrapped === 'object' ? wrapped : outer;
+	const issues = body && typeof body === 'object' ? (body as { issues?: unknown }).issues : null;
+	const params = Array.isArray(issues) ? (issues[0] as { params?: unknown } | undefined)?.params : null;
+	const out: Record<string, string | number> = {};
+	if (params && typeof params === 'object')
+		for (const [key, value] of Object.entries(params))
+			if (typeof value === 'string' || typeof value === 'number') out[key] = value;
+	return out;
+}
+
+/**
+ * A refusal's plain values written the way the screens write their own figures, by the ending of each name, as the API
+ * names them (`refuse` in the purchases services): `…Qty` is a stock quantity (tenths of a metre when `soldBy` is
+ * `metre`), `…INR` is rupees, `…On` is a day and `…At` an instant; the ending is left out of the name the words use. Any
+ * other value is put in as it is.
+ */
+export function refusalValues(
+	values: Readonly<Record<string, string | number>>,
+	translate: (key: string, params: Record<string, string>) => string,
+): Record<string, string> {
+	const metres = values['soldBy'] === 'metre';
+	return Object.fromEntries(
+		Object.entries(values).map(([name, value]) => {
+			if (name.endsWith('Qty'))
+				return [
+					name.slice(0, -3),
+					metres
+						? translate('unit_metres', { value: (Number(value) / 10).toFixed(1) })
+						: quantity(Number(value)),
+				];
+			if (name.endsWith('INR')) return [name.slice(0, -3), rupees(Number(value))];
+			if (name.endsWith('On')) return [name.slice(0, -2), shortDate(String(value))];
+			if (name.endsWith('At')) return [name.slice(0, -2), shortDateTime(String(value))];
+			return [name, String(value)];
+		}),
+	);
 }
 
 /** HTTP status of a failed call (409 is "someone else saved this first"). */

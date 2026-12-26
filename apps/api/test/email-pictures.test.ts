@@ -44,13 +44,13 @@ const setup = (rows: EmailPicture[]) => {
 describe('EmailPicturesService', () => {
 	it('lists the kept pictures with their address and who deleted the photo, and the totals', async () => {
 		const { service } = setup([
-			picture('email/med_gone/a-300w-1.jpg'),
-			picture('email/med_gone/a-150w-2.jpg', null),
+			picture('media/email/med_gone/a-300w-1.jpg'),
+			picture('media/email/med_gone/a-150w-2.jpg', null),
 		]);
 		const list = await service.list({ sent: 'all' });
 		expect(list.rows[0]).toMatchObject({
-			key: 'email/med_gone/a-300w-1.jpg',
-			url: 'https://cdn.test/email/med_gone/a-300w-1.jpg',
+			key: 'media/email/med_gone/a-300w-1.jpg',
+			url: 'https://cdn.test/media/email/med_gone/a-300w-1.jpg',
 			goneByName: 'Moulik',
 		});
 		expect(list.rows[1]?.goneByName).toBeNull();
@@ -58,20 +58,23 @@ describe('EmailPicturesService', () => {
 	});
 
 	it('deletes only recorded pictures, for good, and says who in Activity', async () => {
-		const { service, jobs, audit, store } = setup([picture('email/med_gone/a-300w-1.jpg')]);
-		const done = await service.remove('adm_1', ['email/med_gone/a-300w-1.jpg', 'email/med_live/b-300w-9.jpg']);
+		const { service, jobs, audit, store } = setup([picture('media/email/med_gone/a-300w-1.jpg')]);
+		const done = await service.remove('adm_1', [
+			'media/email/med_gone/a-300w-1.jpg',
+			'media/email/med_live/b-300w-9.jpg',
+		]);
 		expect(done).toEqual({ deleted: 1, bytes: 20_000 });
 		expect(jobs).toEqual([
 			{
 				type: 'delete-objects',
-				keys: ['email/med_gone/a-300w-1.jpg'],
-				urls: ['https://cdn.test/email/med_gone/a-300w-1.jpg'],
+				keys: ['media/email/med_gone/a-300w-1.jpg'],
+				urls: ['https://cdn.test/media/email/med_gone/a-300w-1.jpg'],
 			},
 		]);
 		expect(store.size).toBe(0);
 		expect(audit.append).toHaveBeenCalledWith(
 			expect.objectContaining({ action: 'media.email_pictures.delete', actorUserId: 'adm_1' }),
 		);
-		expect(await service.remove('adm_1', ['email/med_live/b-300w-9.jpg'])).toEqual({ deleted: 0, bytes: 0 });
+		expect(await service.remove('adm_1', ['media/email/med_live/b-300w-9.jpg'])).toEqual({ deleted: 0, bytes: 0 });
 	});
 });

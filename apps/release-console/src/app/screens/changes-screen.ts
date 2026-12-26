@@ -6,6 +6,7 @@ import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { type KitBlock, KitBlocks, type KitButton, firstCardButtons } from '../kit/blocks';
 import { usePageActions, usePageNote } from '../kit/page-action';
+import { readAt } from '../pages/format-time';
 import { Loading } from '../shared/loading';
 
 /** Every 5 minutes while open, and at once on opening (GitHub allows 5,000 calls an hour). */
@@ -41,11 +42,7 @@ export class ChangesScreen {
 		refetchOnMount: 'always' as const,
 		refetchInterval: CHANGES_REFRESH_MS,
 	}));
-	protected readonly readAt = computed(() =>
-		this.view.dataUpdatedAt()
-			? `read ${new Date(this.view.dataUpdatedAt()).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`
-			: 'reading…',
-	);
+	protected readonly readAt = computed(() => readAt(this.view.dataUpdatedAt()));
 	private readonly again: KitButton = { t: 'Check again', primary: true, run: () => void this.view.refetch() };
 	constructor() {
 		usePageActions(() => [{ ...this.again, disabled: this.view.isFetching() }]);

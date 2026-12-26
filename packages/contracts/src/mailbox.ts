@@ -652,7 +652,7 @@ export type MailboxVacation = z.infer<typeof MailboxVacation>;
 export const MailboxVacationWrite = MailboxVacation.refine(
 	(vacation) => !vacation.enabled || vacation.message.trim().length > 0,
 	{ message: 'message_needed', path: ['message'] },
-).refine((vacation) => !vacation.startTime || !vacation.endTime || vacation.startTime < vacation.endTime, {
+).refine(({ startTime, endTime }) => !startTime || !endTime || Date.parse(startTime) < Date.parse(endTime), {
 	message: 'end_before_start',
 	path: ['endTime'],
 });

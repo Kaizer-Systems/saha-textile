@@ -12,6 +12,8 @@ import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
+import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { TransfersGateway, transferProblemKey } from '@core/transfers/transfers.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -22,6 +24,8 @@ import { quantityText, TRANSFER_CHIPS } from './transfer-format';
 import { TransferPage } from './transfer-page';
 import { TransfersListPage } from './transfers-list';
 import transferRoutes from './transfers.routes';
+
+import type { DateBoundsQuery } from '@saha-textile/contracts';
 
 /** Stock transfers in the admin (accounts brief N1–N6). */
 
@@ -41,6 +45,9 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 		fixture.detectChanges();
 	}
 };
+
+/** The search box asks once typing pauses. */
+const typingPause = () => new Promise((resolve) => setTimeout(resolve, 350));
 
 function mount<T>(
 	component: Type<T>,
@@ -75,6 +82,7 @@ function mount<T>(
 		providers: [
 			provideTanStackQuery(new QueryClient()),
 			{ provide: TransfersGateway, useValue: gateway },
+			{ provide: DateRulesGateway, useValue: { bounds: eWayTimes } },
 			{ provide: NgbModal, useValue: modals },
 			{ provide: NgbActiveModal, useValue: { close: vi.fn(), dismiss: vi.fn() } },
 			{ provide: NotificationService, useValue: notifier },
@@ -98,6 +106,13 @@ function mount<T>(
 	return { fixture, page: fixture.componentInstance, modals, instance, router, notifier };
 }
 
+/** It is 1 Dec 2026, 4:30 pm in India by the API's clock: an e-way bill was made by then, and ends when it likes. */
+const AS_OF = '2026-12-01T11:00:00.000Z';
+const eWayTimes = (query: DateBoundsQuery) =>
+	dayLimits('2026-12-01', {
+		asOf: AS_OF,
+		last: query.field === 'transfer.ewayBillMadeAt' ? { on: AS_OF, why: 'after_today' } : null,
+	}).provider.useValue.bounds(query);
 const line = (id: string, patch: Record<string, unknown> = {}) => ({
 	lineId: id,
 	variantId: `v_${id}`,
@@ -152,6 +167,7 @@ const view = (patch: Record<string, unknown> = {}) => ({
 	updatedAt: '2026-11-21T05:00:00.000Z',
 	may: { decide: false, pack: true, receive: false, cancel: true },
 	ewayBillFromINR: 50_000,
+	asOf: AS_OF,
 	estimatedValueINR: 46_200,
 	...patch,
 });
@@ -236,6 +252,7 @@ describe('stock by location (N1) and a request (N2)', () => {
 		expect(text).toContain('42.5 m');
 		page.setChip('low');
 		page.find('kan');
+		await typingPause();
 		await settle(fixture);
 		expect(gateway.stock).toHaveBeenLastCalledWith({ chip: 'low', page: 1, pageSize: 25, search: 'kan' });
 		(fixture.nativeElement.querySelector('#tr_request_any') as HTMLButtonElement).click();
@@ -565,7 +582,6 @@ describe('a transfer’s page (N4–N6)', () => {
 	});
 
 	it('takes the e-way bill’s two dates and the portal’s PDF beside the number, and words each date problem (EW6B)', async () => {
-		const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-01T11:00:00.000Z'));
 		const t = view({ estimatedValueINR: 60_000, sealNumber: 'S-1', lines: [line('a', { packed: 2 })] });
 		const gateway = gatewayFor(t);
 		const { fixture, page, instance } = mount(TransferPage, gateway, {
@@ -581,21 +597,38 @@ describe('a transfer’s page (N4–N6)', () => {
 			input.dispatchEvent(new Event('input'));
 			fixture.detectChanges();
 		};
+		const pick = async (made: string, valid: string) => {
+			pickDay(el('#tr_eway_made'), made);
+			pickDay(el('#tr_eway_valid'), valid);
+			await settle(fixture);
+		};
+		const can = () => [
+			page.canDispatch(),
+			!(el<HTMLButtonElement>('#tr_dispatch') as HTMLButtonElement).disabled,
+			!(el<HTMLButtonElement>('#tr_save') as HTMLButtonElement).disabled,
+		];
 		const eway = () => page.checks()[2];
 		type('#tr_eway', '14102345679012');
 		expect(eway()).toMatchObject({ key: 'tr_check_eway', ok: false });
 		// Made 1 Dec, 4:10 pm and valid until 2 Dec, 11:59 pm, India time; it is 4:30 pm.
-		type('#tr_eway_made', '2026-12-01T16:10');
-		type('#tr_eway_valid', '2026-12-02T23:59');
-		expect([eway(), page.canDispatch()]).toEqual([
+		await pick('2026-12-01T16:10', '2026-12-02T23:59');
+		expect([eway(), can()]).toEqual([
 			{ key: 'tr_check_eway', ok: true, params: { from: '₹50,000', until: '2 Dec, 11:59 pm' } },
-			true,
+			[true, true, true],
 		]);
-		type('#tr_eway_made', '2026-12-01T10:00');
-		type('#tr_eway_valid', '2026-12-01T12:00');
+		// Ended at noon: packing may stop there and be saved, but the goods can't leave.
+		await pick('2026-12-01T10:00', '2026-12-01T12:00');
 		expect(eway()).toMatchObject({ key: 'tr_check_eway_ended', ok: false, params: { until: '1 Dec, 12:00 pm' } });
-		type('#tr_eway_made', '2026-12-01T17:00');
-		expect(eway()).toMatchObject({ key: 'tr_check_eway_dates_wrong', ok: false });
+		expect(can()).toEqual([false, false, true]);
+		// Made half an hour from now, or its end not after its making: neither is saved, and the box says why.
+		for (const [made, valid] of [
+			['2026-12-01T17:00', '2026-12-02T23:59'],
+			['2026-12-01T16:10', '2026-12-01T16:10'],
+		] as const) {
+			await pick(made, valid);
+			expect(eway()).toMatchObject({ key: 'tr_check_eway_dates_wrong', ok: false });
+			expect(can()).toEqual([false, false, false]);
+		}
 		// The portal's PDF: picked from the file manager, shown by name, taken off again; a closed picker adds nothing.
 		expect(el('#tr_eway_pdf_file')).toBeNull();
 		(el<HTMLAnchorElement>('#tr_eway_pdf') as HTMLAnchorElement).click();
@@ -604,8 +637,7 @@ describe('a transfer’s page (N4–N6)', () => {
 			expect.objectContaining({ title: 'ewb_pdf_file', accept: 'any', max: 1 }),
 		);
 		expect(el('#tr_eway_pdf_file')?.textContent).toContain('ewb.pdf');
-		type('#tr_eway_made', '2026-12-01T16:10');
-		type('#tr_eway_valid', '2026-12-02T23:59');
+		await pick('2026-12-01T16:10', '2026-12-02T23:59');
 		(el<HTMLButtonElement>('#tr_dispatch') as HTMLButtonElement).click();
 		await settle(fixture);
 		expect(gateway.pack).toHaveBeenLastCalledWith(
@@ -658,11 +690,9 @@ describe('a transfer’s page (N4–N6)', () => {
 		expect((again.fixture.nativeElement.querySelector('#tr_eway_pdf_file') as HTMLElement).textContent).toContain(
 			'ewb_pdf_file',
 		);
-		now.mockRestore();
 	});
 
 	it('takes a new e-way bill for goods on their way with none, in a pop-up with the packing fields (EW6C)', async () => {
-		const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-01T14:00:00.000Z'));
 		const t = view({
 			status: 'in_transit',
 			vehicle: 'WB 26 C 7781',
@@ -680,6 +710,7 @@ describe('a transfer’s page (N4–N6)', () => {
 				ratePercent: 5,
 			},
 			may: { decide: false, pack: false, receive: false, cancel: false, ewayBill: true },
+			asOf: '2026-12-01T14:00:00.000Z',
 		});
 		const refusal = { error: { message: 'transfer_eway_bill:eway_bill_ended' } };
 		const eWayBill = vi
@@ -709,11 +740,8 @@ describe('a transfer’s page (N4–N6)', () => {
 		]);
 		expect(page.entryCheck()).toMatchObject({ key: 'tr_check_eway_entry', ok: false });
 		page.setEntry('number', '14102345679120');
-		page.setEntry('made', '2026-12-01T19:40');
-		expect(page.entryCheck()).toMatchObject({ key: 'tr_check_eway_entry', ok: false });
-		page.setEntry('valid', '2026-12-02T23:59');
-		expect(page.entryCheck()).toMatchObject({ key: 'tr_check_eway_dates_wrong', ok: false });
 		page.setEntry('made', '2026-12-01T19:00');
+		expect(page.entryCheck()).toMatchObject({ key: 'tr_check_eway_entry', ok: false });
 		page.setEntry('valid', '2026-12-01T19:10');
 		expect(page.entryCheck()).toMatchObject({ key: 'tr_check_eway_ended', params: { until: '1 Dec, 7:10 pm' } });
 		page.setEntry('valid', '2026-12-02T23:59');
@@ -750,7 +778,11 @@ describe('a transfer’s page (N4–N6)', () => {
 		const at = (selector: string) => small.fixture.nativeElement.querySelector(selector) as HTMLElement | null;
 		expect([!!at('#tr_ewb_needed'), !!at('#tr_ewb_enter')]).toEqual([false, true]);
 		expect(small.fixture.nativeElement.textContent).toContain('tr_eway_not_needed');
-		now.mockRestore();
+		// With no transfer chosen there is nothing to have ended.
+		small.page.setEntry('number', '14102345679120');
+		small.page.setEntry('made', '2026-12-01T10:00');
+		small.page.setEntry('valid', '2026-12-01T12:00');
+		expect(small.page.entryCheck()).toMatchObject({ key: 'tr_check_eway_entry', ok: true });
 	});
 
 	it('approves, rejects or cancels with a reason, and keeps a refusal in words', async () => {
@@ -861,7 +893,7 @@ describe('a transfer’s page (N4–N6)', () => {
 		expect(page.stepAt(short as never, 'in_transit')).toBeNull();
 		expect([page.text(null, 'piece'), page.date(null)]).toEqual(['—', '—']);
 		await page.print(done as never);
-		expect(page.problem()).toEqual({ key: 'cash_failed', params: { code: 'transfer_not_dispatched' } });
+		expect(page.problem()).toEqual({ key: 'tr_problem_transfer_not_dispatched', params: {} });
 		// Revision 6, C1: a sent transfer's first step, a branch invoice's tax rows and what was lost on the way.
 		const sent = view({
 			status: 'received_short',
@@ -984,17 +1016,15 @@ describe('the transfers gateway, words and routes', () => {
 			key: 'cash_problem_role',
 			params: { role: 'transit_loss' },
 		});
-		expect(transferProblemKey('voucher_problem:role_not_mapped')).toEqual({
-			key: 'cash_problem_role',
-			params: { role: '' },
-		});
+		expect(transferProblemKey('voucher_problem:period_locked').key).toBe('accounts_problem_period_locked');
+		// No answer at all, or one that sent no refusal.
+		expect(transferProblemKey('cash_failed').key).toBe('something_went_wrong_please_try_again');
 		expect(transferProblemKey('boom')).toEqual({ key: 'cash_failed', params: { code: 'boom' } });
 		// EW6C: a new bill's refusals, in the packing check's words.
 		expect([
 			transferProblemKey('transfer_eway_bill_active').key,
 			transferProblemKey('transfer_eway_bill:eway_bill_ended').key,
-			transferProblemKey('transfer_eway_bill:eway_bill_dates_wrong').key,
-		]).toEqual(['tr_problem_transfer_eway_bill_active', 'tr_check_eway_ended', 'tr_check_eway_dates_wrong']);
+		]).toEqual(['tr_problem_transfer_eway_bill_active', 'tr_check_eway_ended']);
 	});
 
 	it('keeps the chips equal to the contract’s, words quantities, and lazy-loads every page', async () => {

@@ -13,10 +13,12 @@ import type {
 } from '@saha-textile/contracts';
 import {
 	FOLDER_LABELS,
+	KeptSignIns,
 	MailboxAccessRevoked,
 	onDomain,
 	type ImportedMail,
 	type DraftRef,
+	type KeptSession,
 	type MailboxCredentials,
 	type MailboxFeature,
 	type MailboxGrant,
@@ -36,6 +38,7 @@ import {
 } from './gmail-message.js';
 import { cleanComposedHtml, htmlToText } from './clean-html.js';
 import { buildImport, buildOutgoing, toRaw } from './mime.js';
+import { indiaSearchDays } from './search-days.js';
 
 const AUTH = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN = 'https://oauth2.googleapis.com/token';
@@ -61,6 +64,8 @@ const FEATURE_SCOPE: Readonly<Record<MailboxFeature, string>> = { delete_forever
 const PAGE_SIZE = 20;
 /** Refresh an access token this long before Google says it expires. */
 const EARLY_MS = 60_000;
+/** A sign-in Google has not answered by then has failed; the mailbox's next call signs in again. */
+const SIGN_IN_TIMEOUT_MS = 15_000;
 /** Gmail reads in flight at once in this process, across all mailboxes; more queue. */
 const MAX_PARALLEL = 8;
 /**
@@ -272,7 +277,8 @@ export class GmailMailbox implements MailboxPort {
 	private readonly fetchImpl: typeof fetch;
 	private readonly now: () => number;
 	private readonly sleep: (ms: number) => Promise<void>;
-	private readonly tokens = new Map<string, { token: string; expiresAt: number }>();
+	/** Access tokens, by refresh token. */
+	private readonly signIns: KeptSignIns;
 	private readonly limiter = new Limiter(MAX_PARALLEL);
 	/**
 	 * The last answer for each mailbox, folder, search and page, with the mailbox's history id at
@@ -287,6 +293,7 @@ export class GmailMailbox implements MailboxPort {
 	constructor(private readonly config: GmailMailboxConfig) {
 		this.fetchImpl = config.fetch ?? fetch;
 		this.now = config.now ?? Date.now;
+		this.signIns = new KeptSignIns(this.now);
 		this.sleep = config.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
 	}
 
@@ -325,9 +332,9 @@ export class GmailMailbox implements MailboxPort {
 			await this.revokeToken(grant.refresh_token).catch(() => undefined);
 			throw new GmailApiError(`Only ${this.config.domain} mailboxes can be connected`, 403);
 		}
-		this.tokens.set(grant.refresh_token, {
+		this.signIns.keep(grant.refresh_token, {
 			token: grant.access_token,
-			expiresAt: this.now() + grant.expires_in * 1000 - EARLY_MS,
+			expiresAt: this.now() + grant.expires_in * 1000,
 		});
 		const scopes = grant.scope ? grant.scope.split(' ').filter(Boolean) : [MODIFY];
 		return { address, refreshToken: grant.refresh_token, scopes };
@@ -340,7 +347,7 @@ export class GmailMailbox implements MailboxPort {
 	}
 
 	async revoke(credentials: MailboxCredentials): Promise<void> {
-		this.tokens.delete(credentials.refreshToken);
+		this.signIns.forget(credentials.refreshToken);
 		await this.revokeToken(credentials.refreshToken);
 	}
 
@@ -749,10 +756,16 @@ export class GmailMailbox implements MailboxPort {
 		});
 	}
 
-	/** A fresh access token for the mailbox, from memory or from its refresh token. */
-	private async accessToken(credentials: MailboxCredentials): Promise<string> {
-		const cached = this.tokens.get(credentials.refreshToken);
-		if (cached && cached.expiresAt > this.now()) return cached.token;
+	/** An access token for the mailbox, from memory or from its refresh token; `stale` is one Google just refused. */
+	private async accessToken(credentials: MailboxCredentials, stale?: string): Promise<string> {
+		const { token } = await this.signIns.get(credentials.refreshToken, () => this.refreshed(credentials), {
+			marginMs: EARLY_MS,
+			...(stale === undefined ? {} : { stale }),
+		});
+		return token;
+	}
+
+	private async refreshed(credentials: MailboxCredentials): Promise<KeptSession> {
 		const response = await this.fetchImpl(TOKEN, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -762,29 +775,28 @@ export class GmailMailbox implements MailboxPort {
 				client_secret: this.config.clientSecret,
 				grant_type: 'refresh_token',
 			}),
+			// Every call of the mailbox waits for this one sign-in, so it never waits long.
+			signal: AbortSignal.timeout(SIGN_IN_TIMEOUT_MS),
 		});
 		// `invalid_grant`: the mailbox's owner or an admin withdrew access, or the password changed.
 		if (response.status === 400 || response.status === 401) throw new MailboxAccessRevoked(credentials.address);
 		if (!response.ok) throw new GmailApiError('Google token refresh failed', response.status);
 		const token = TokenResponse.parse(await response.json());
-		this.tokens.set(credentials.refreshToken, {
-			token: token.access_token,
-			expiresAt: this.now() + token.expires_in * 1000 - EARLY_MS,
-		});
-		return token.access_token;
+		return { token: token.access_token, expiresAt: this.now() + token.expires_in * 1000 };
 	}
 
-	/** A Gmail call as the mailbox; a 401 drops the cached token and is retried once. */
+	/** A Gmail call as the mailbox; a 401 drops the kept token and is retried once. */
 	private async authorised(
 		credentials: MailboxCredentials,
 		method: Method,
 		path: string,
 		options: { json?: unknown; missing?: boolean } = {},
 	): Promise<unknown> {
-		const first = await this.call(await this.accessToken(credentials), method, path, options, credentials.address);
+		const token = await this.accessToken(credentials);
+		const first = await this.call(token, method, path, options, credentials.address);
 		if (first !== UNAUTHORISED) return first;
-		this.tokens.delete(credentials.refreshToken);
-		const second = await this.call(await this.accessToken(credentials), method, path, options, credentials.address);
+		const fresh = await this.accessToken(credentials, token);
+		const second = await this.call(fresh, method, path, options, credentials.address);
 		if (second === UNAUTHORISED) throw new MailboxAccessRevoked(credentials.address);
 		return second;
 	}
@@ -895,7 +907,7 @@ function placeParams(
 	const params = new URLSearchParams({ maxResults: String(pageSize) });
 	const label = place.label ?? FOLDER_LABELS[place.folder];
 	if (label) params.set('labelIds', label);
-	if (place.query) params.set('q', place.query);
+	if (place.query) params.set('q', indiaSearchDays(place.query));
 	if (!place.label && (place.folder === 'spam' || place.folder === 'trash')) params.set('includeSpamTrash', 'true');
 	return params;
 }

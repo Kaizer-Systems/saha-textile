@@ -9,6 +9,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ReportsGateway } from '@core/accounts/reports.gateway';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
 import { ChartTokensStore } from '@core/insights/chart-tokens';
 import { InsightsGateway } from '@core/insights/insights.gateway';
@@ -124,7 +125,13 @@ function mount(gateway: Record<string, unknown>, options: Options = {}) {
 		imports: [
 			ReportBuilderPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: { report_field_sales: 'Sales', report_field_kind: 'Kind' } },
+				langs: {
+					en: {
+						report_field_sales: 'Sales',
+						report_field_kind: 'Kind',
+						...shippedWords('en', /^report_problem_/),
+					},
+				},
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -244,7 +251,7 @@ describe('the Insights sources', () => {
 		const refused = () => throwError(() => ({ error: { issues: [{ message: 'report_area_not_allowed' }] } }));
 		const { fixture, page } = await builder({ run: vi.fn(refused) }, { data: 'orderLines' });
 		expect(page.previewProblem()).toBe('report_problem_report_area_not_allowed');
-		expect(el(fixture, '.alert-warning')?.textContent?.trim()).toBe('report_problem_report_area_not_allowed');
+		expect(el(fixture, '.alert-warning')?.textContent).toContain('This report reads records you can’t see');
 		expect(all(fixture, '.col-xl-5 tbody tr')).toHaveLength(0);
 	});
 
@@ -458,7 +465,7 @@ describe('a kind opened into its types', () => {
 		const { page, fixture, calls, notifier } = await pivoted();
 		calls.run.mockReturnValueOnce(throwError(() => ({ error: { issues: [{ message: 'report_too_large' }] } })));
 		await page.toggleOpen(['Tant']);
-		expect(notifier.showError).toHaveBeenCalledWith('report_problem_report_too_large');
+		expect(notifier.showError).toHaveBeenCalledWith('Too many entries for one report; pick a shorter period.');
 		page.setGroup(0, 'customer');
 		await settle(fixture);
 		expect(page.canOpen()).toBe(false);
@@ -522,7 +529,7 @@ describe('the rows behind a number', () => {
 		page.menu.set({ x: 1, y: 1, row: ['Tant', 80_000], key: 'sales' });
 		calls.run.mockReturnValueOnce(throwError(() => ({})));
 		await page.showBehind({} as TemplateRef<unknown>);
-		expect(notifier.showError).toHaveBeenCalledWith('report_problem_failed');
+		expect(notifier.showError).toHaveBeenCalledWith('The report could not be worked out.');
 		page.setDataset('stock');
 		page.columns.set(['product', 'inStock']);
 		page.setGroup(0, 'product');

@@ -1,5 +1,5 @@
 import type { Promotion } from '@saha-textile/contracts';
-import type { PromotionRepository } from '@saha-textile/core-domain';
+import { earliestOpenEnd, type PromotionRepository } from '@saha-textile/core-domain';
 
 import { toPromotion } from '../mappers';
 import { type PromotionDoc, PromotionModel } from '../models/index';
@@ -20,7 +20,7 @@ export class MongoPromotionRepository implements PromotionRepository {
 		const docs = await PromotionModel.find({
 			$and: [
 				{ $or: [{ startsAt: { $lte: now } }, { startsAt: { $exists: false } }, { startsAt: null }] },
-				{ $or: [{ endsAt: { $gte: now } }, { endsAt: { $exists: false } }, { endsAt: null }] },
+				{ $or: [{ endsAt: { $gte: earliestOpenEnd(now) } }, { endsAt: { $exists: false } }, { endsAt: null }] },
 			],
 		})
 			.sort({ priority: -1 })

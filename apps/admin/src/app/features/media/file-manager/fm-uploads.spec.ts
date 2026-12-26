@@ -753,8 +753,12 @@ describe('photos in the upload popup (media step 2d: B01, B02, B02b, B04, B05, B
 
 describe('photo helpers', () => {
 	it('names a pasted picture and a photo’s shape', () => {
-		expect(pastedName('image/png', new Date(2026, 10, 15, 10, 32))).toBe('pasted-image-15-nov-2026-10-32.png');
-		expect(pastedName('image/jpeg', new Date(2026, 0, 2, 9, 5))).toBe('pasted-image-2-jan-2026-09-05.jpg');
+		expect(pastedName('image/png', new Date('2026-11-15T10:32:00+05:30'))).toBe(
+			'pasted-image-15-nov-2026-10-32.png',
+		);
+		expect(pastedName('image/jpeg', new Date('2026-01-02T09:05:00+05:30'))).toBe(
+			'pasted-image-2-jan-2026-09-05.jpg',
+		);
 		expect(photoShapeLabel({ width: 3000, height: 4000 })).toBe('3:4');
 		expect(photoShapeLabel({ width: 4800, height: 2400 })).toBe('2:1');
 		expect(photoShapeLabel({ width: 2721, height: 805 })).toBe('3.38:1');

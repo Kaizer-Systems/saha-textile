@@ -13,6 +13,12 @@ import { layoutMaxAge } from '../src/page-builder/page-builder.controller';
 import { PageBlocksService } from '../src/page-builder/page-blocks.service';
 import { PageBuilderService, pictureFacts } from '../src/page-builder/page-builder.service';
 import { memoryLayouts } from './page-builder-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+/** The refusal the admin words by its code. */
+const refused = (code: string, status = 404) => ({ status, response: { issues: [{ code }] } });
+
+refusalsInWords('pb_refused_', 'pb_go_live_');
 
 const section = (fields: Record<string, unknown>) => PageSection.parse(fields);
 const letter = section({ id: 'news', type: 'newsletter', title: { en: 'Join', bn: 'যোগ দিন' } });
@@ -145,7 +151,7 @@ describe('Page Builder API (brief PG-1, PG-2, B)', () => {
 			updatedByName: 'Moulik',
 			outline: [{ type: 'newsletter', arrangement: null }],
 		});
-		await expect(service.page('cart')).rejects.toMatchObject({ status: 404 });
+		await expect(service.page('cart')).rejects.toMatchObject(refused('page_unknown'));
 	});
 
 	it('makes a new layout as a copy of another’s draft, or blank (A2)', async () => {
@@ -204,7 +210,19 @@ describe('Page Builder API (brief PG-1, PG-2, B)', () => {
 			.catch(() => null);
 		await expect(
 			service.saveDraft(null, layout.layout.id, { sections: [], expectedDraftId: first.draft?.id ?? null }),
-		).rejects.toMatchObject({ status: 409, response: { code: 'layout_moved_on', savedBy: 'Moulik' } });
+		).rejects.toMatchObject({
+			status: 409,
+			response: { issues: [{ code: 'layout_moved_on', params: { savedBy: 'Moulik' } }] },
+		});
+		// Nobody's name is kept with it: the builder's line says only when.
+		const nobodys = await service.saveDraft(null, layout.layout.id, {
+			sections: [letter],
+			expectedDraftId: (await service.layoutView(layout.layout.id, null)).draft?.id ?? null,
+		});
+		expect(nobodys.draft).toBeTruthy();
+		await expect(
+			service.saveDraft('adm_1', layout.layout.id, { sections: [], expectedDraftId: 'rev_old' }),
+		).rejects.toMatchObject({ response: { issues: [{ code: 'layout_moved_on', params: { savedBy: '' } }] } });
 	});
 
 	it('lists what holds Go Live, with the pictures’ real state and shape', async () => {
@@ -263,7 +281,9 @@ describe('Page Builder API (brief PG-1, PG-2, B)', () => {
 		expect(audit.append).toHaveBeenCalledWith(
 			expect.objectContaining({ action: 'page_layout.rename', metadata: { from: 'Old', to: 'New' } }),
 		);
-		await expect(service.rename(null, 'lay_none', { name: 'x' })).rejects.toMatchObject({ status: 404 });
+		await expect(service.rename(null, 'lay_none', { name: 'x' })).rejects.toMatchObject(
+			refused('layout_not_found'),
+		);
 	});
 
 	it('gives the shop the live layout in its language, and nothing when nothing is live', async () => {
@@ -495,7 +515,10 @@ describe('Page Builder API (brief PG-1, PG-2, B)', () => {
 		});
 		await expect(
 			service.saveDraft('adm_2', id, { sections: [letter], expectedDraftId: null }, later),
-		).rejects.toMatchObject({ status: 423, response: { code: 'layout_locked', holderName: 'Moulik' } });
+		).rejects.toMatchObject({
+			status: 423,
+			response: { issues: [{ code: 'layout_locked', params: { holderName: 'Moulik' } }] },
+		});
 		expect((await service.layoutView(id, 'adm_2', later)).lock).toMatchObject({ holderId: 'adm_1', mine: false });
 		// The holder saves; after two minutes without a beat the other admin may take it.
 		await service.saveDraft('adm_1', id, { sections: [letter], expectedDraftId: null }, later);
@@ -553,7 +576,7 @@ describe('saved blocks (SG-5, P7)', () => {
 		expect((await service.list())[0]).toMatchObject({ linkedUses: 1, updatedByName: 'Moulik' });
 		await expect(service.remove('adm_1', made.block.id)).rejects.toMatchObject({
 			status: 409,
-			response: { code: 'block_in_use', linkedUses: 1 },
+			response: { issues: [{ code: 'block_in_use', params: { linkedUses: 1 } }] },
 		});
 		const changed = await service.update('adm_1', made.block.id, {
 			name: 'Join us',

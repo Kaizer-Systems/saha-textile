@@ -4,6 +4,7 @@ import { AccountsTemplatesModule } from '../accounts-templates/accounts-template
 import { AdminOrdersModule } from '../admin-orders/admin-orders.module';
 import { CashModule } from '../cash/cash.module';
 import { CommissionModule } from '../commission/commission.module';
+import { DateRulesModule } from '../date-rules/date-rules.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { InvoicingModule } from '../invoicing/invoicing.module';
 import { LedgerModule } from '../ledger/ledger.module';
@@ -24,6 +25,7 @@ import { CounterSalesService } from './counter-sales.service';
 		CashModule,
 		// Salesman and commission brief: every counter bill names its salesman and earns their commission.
 		CommissionModule,
+		DateRulesModule,
 		DocumentsModule,
 		InvoicingModule,
 		LedgerModule,

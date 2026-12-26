@@ -6,16 +6,19 @@ import {
 	type ConsoleView,
 	KEY_KINDS,
 	envTagKeySchema,
+	type Environment,
 	type KeyRef,
 	type NewProject,
 	type Project,
 	type Repository,
 	type LinkKey,
 	type RotationState,
+	type RunningFreeze,
 	type SlotKeys,
 	emptyRotation,
 } from '@saha-textile/release-console-contracts';
 
+import { FREEZE_ADDED, freezesFrom, freezesOn } from './freezes.js';
 import { KeySourceService } from '../keys/key-source.js';
 import { RunnerClient } from '../runner/runner-client.js';
 import { ConsoleStore } from '../store/console-store.js';
@@ -85,6 +88,11 @@ export class ProjectsService {
 		return { project, repo };
 	}
 
+	/** The freezes that hold an environment right now, by this server's clock: what a release into it says first. */
+	freezesNow(projectId: string, environment: Pick<Environment, 'name' | 'label'>): RunningFreeze[] {
+		return freezesOn(freezesFrom(this.store.auditEntries(projectId, 500, FREEZE_ADDED)), Date.now(), environment);
+	}
+
 	add(input: NewProject): Project {
 		const file = this.store.read();
 		if (file.projects.some((p) => p.id === input.id || p.name.toLowerCase() === input.name.toLowerCase()))
@@ -125,6 +133,8 @@ export class ProjectsService {
 			throw new ConflictException('Name the Infisical variable that holds this key.');
 		if (input.kind === 'spaces-key' && envNames.length !== 2)
 			throw new ConflictException('A Spaces key needs two names: its access key, then its secret.');
+		if (input.expiresAt && Date.parse(input.expiresAt) <= Date.now())
+			throw new ConflictException('The key ends before now: give the last day it still works.');
 		const ref: KeyRef = {
 			id: input.id,
 			kind: input.kind,

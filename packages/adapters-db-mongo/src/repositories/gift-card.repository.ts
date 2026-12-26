@@ -123,13 +123,61 @@ export class MongoGiftCardRepository implements GiftCardRepository {
 		return doc ? cardOf(doc) : null;
 	}
 
-	/** Writes everything but the money (moved only with a lot) and the code. */
+	/** Writes everything but the money (moved only with a lot) and the code; only from a copy read in this transaction. */
 	async saveCard(card: GiftCard, context?: TransactionContext): Promise<GiftCard> {
 		const { id, leftINR: _left, ...rest } = card;
 		const doc = await GiftCardModel.findOneAndUpdate(
 			{ _id: id },
 			{ $set: rest },
 			{ new: true, session: session(context) },
+		)
+			.lean<AggregateDoc>()
+			.exec();
+		if (!doc) throw new Error('gift_card_not_found');
+		return cardOf(doc);
+	}
+
+	async stopCard(
+		id: string,
+		blocked: NonNullable<GiftCard['blocked']>,
+		context?: TransactionContext,
+	): Promise<GiftCard | null> {
+		const doc = await GiftCardModel.findOneAndUpdate(
+			{ _id: id, blocked: null, refundedAt: null },
+			{ $set: { blocked, updatedAt: blocked.at } },
+			{ returnDocument: 'after', session: session(context) },
+		)
+			.lean<AggregateDoc>()
+			.exec();
+		return doc ? cardOf(doc) : null;
+	}
+
+	async markCardSent(id: string, at: string, context?: TransactionContext): Promise<void> {
+		await GiftCardModel.updateOne(
+			{ _id: id, sentAt: null },
+			{ $set: { sentAt: at, updatedAt: at } },
+			{ session: sessionFrom(context) },
+		).exec();
+	}
+
+	async markCardRefunded(id: string, at: string, context?: TransactionContext): Promise<boolean> {
+		const written = await GiftCardModel.updateOne(
+			{ _id: id, heldBy: null, refundedAt: null },
+			{ $set: { refundedAt: at, updatedAt: at } },
+			{ session: sessionFrom(context) },
+		).exec();
+		return written.matchedCount > 0;
+	}
+
+	async saveCardState(
+		id: string,
+		{ status, nextExpiresOn, updatedAt }: Pick<GiftCard, 'status' | 'nextExpiresOn' | 'updatedAt'>,
+		context: TransactionContext,
+	): Promise<GiftCard> {
+		const doc = await GiftCardModel.findByIdAndUpdate(
+			id,
+			{ $set: { status, nextExpiresOn, updatedAt } },
+			{ returnDocument: 'after', session: session(context) },
 		)
 			.lean<AggregateDoc>()
 			.exec();
@@ -317,7 +365,14 @@ export class MongoGiftCardRepository implements GiftCardRepository {
 	}
 
 	async markReminded(lotId: string, days: number): Promise<void> {
-		await GiftCardLotModel.updateOne({ _id: lotId }, { $addToSet: { reminded: days } }).exec();
+		await GiftCardLotModel.updateOne(
+			{ _id: lotId },
+			{ $addToSet: { reminded: days }, $set: { reminderHeld: null } },
+		).exec();
+	}
+
+	async holdReminder(lotId: string, held: NonNullable<GiftCardLot['reminderHeld']>): Promise<void> {
+		await GiftCardLotModel.updateOne({ _id: lotId }, { $set: { reminderHeld: held } }).exec();
 	}
 
 	async lapseDue(today: string, limit: number): Promise<GiftCardLot[]> {
@@ -329,11 +384,26 @@ export class MongoGiftCardRepository implements GiftCardRepository {
 		return docs.map(lotOf);
 	}
 
-	async remindable(fromDay: string, toDay: string, limit: number): Promise<GiftCardLot[]> {
+	async remindable(
+		round: { days: number; from: string; to: string },
+		today: string,
+		limit: number,
+		after: Pick<GiftCardLot, 'id' | 'expiresOn'> | null,
+	): Promise<GiftCardLot[]> {
 		const docs = await GiftCardLotModel.find({
 			customerId: { $ne: null },
 			leftPaise: { $gt: 0 },
-			expiresOn: { $gte: fromDay, $lte: toDay },
+			expiresOn: { $gte: round.from, $lte: round.to },
+			reminded: { $ne: round.days },
+			'reminderHeld.on': { $ne: today },
+			...(after
+				? {
+						$or: [
+							{ expiresOn: { $gt: after.expiresOn } },
+							{ expiresOn: after.expiresOn, _id: { $gt: after.id } },
+						],
+					}
+				: {}),
 		})
 			.sort({ expiresOn: 1, _id: 1 })
 			.limit(limit)

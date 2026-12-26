@@ -32,7 +32,7 @@ export async function openGiveBack(modals: NgbModal, detail: AdminOrderDetail, w
 /**
  * "Held: ₹2,100" (Order to Invoice brief, picture 3): money paid for pieces a stock-out note left out, still the buyer's,
  * waiting on the order page (and on their customer page and the Worklist) until someone gives it back the way they
- * chose, or uses it on another item. Giving back needs Order › Edit and Refund › Action, as Cancel and refund does.
+ * chose, or uses it on another item. Giving back needs See orders and Give money back, as the give-back route asks.
  */
 @Component({
 	selector: 'app-order-money-held',
@@ -46,8 +46,8 @@ export class OrderMoneyHeld {
 
 	readonly detail = input.required<AdminOrderDetail>();
 	/**
-	 * What the person may do with the money, by the rule the invoice pop-up uses too: give it back (Order › Edit and
-	 * Refund › Action, as Cancel and refund); the wallet and another item only for a buyer with an account (OA-08);
+	 * What the person may do with the money, by the rule the invoice pop-up uses too: give it back (See orders and
+	 * Give money back, as the give-back route asks); the wallet and another item only for a buyer with an account (OA-08);
 	 * another item also needs Order › Create (round 4 Q1, approved 23 Dec 2026).
 	 */
 	readonly rights = computed(() => heldMoneyRights(this.auth.permissions(), this.detail().order));

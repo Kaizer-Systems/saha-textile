@@ -38,6 +38,13 @@ export function renderLinkConf(server, { environment, addresses }) {
 		'stream {',
 		"\t# Docker's DNS, so a part's copies are found as they come and go.",
 		'\tresolver 127.0.0.11 valid=5s ipv6=off;',
+		// A public part's copies are a list kept by name (the `resolve` lines bin/lib.sh writes, the edge's own). While no
+		// container answers to that name, Docker's DNS passes the question on to the server's own resolver, and after any
+		// answer but "no such name" (a failure, a refusal, none in time) Nginx keeps the list it had and asks again only
+		// after this limit, 30 seconds unless set: for that long the other servers' connections went to the address the
+		// part had before. A second is also how long a connection to a data part waits for the name's answer.
+		"\t# A list by name that could not be read is asked for again a second later, not after Nginx's own 30.",
+		'\tresolver_timeout 1s;',
 		'\tproxy_connect_timeout 5s;',
 		// Database and queue connections stay open and quiet for long stretches.
 		'\tproxy_timeout 1h;',

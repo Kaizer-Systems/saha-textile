@@ -1,9 +1,18 @@
-import type { CreditNote, DebitNote, ShipmentExport, TaxInvoice, TaxInvoiceLine, TaxRuleEntry } from '@saha-textile/contracts';
+import type {
+	CreditNote,
+	DebitNote,
+	ShipmentExport,
+	TaxInvoice,
+	TaxInvoiceLine,
+	TaxRuleEntry,
+} from '@saha-textile/contracts';
 
-import { gstinProblem } from '../company/gst-identity';
+import { gstinProblem, OUTSIDE_INDIA_STATE } from '../company/gst-identity';
+import { dayMonthYear } from '../days/days';
 import { DELIVERY_SAC } from '../invoicing/invoice-edoc';
 import { documentQuantity } from '../invoicing/tax-invoice-rules';
 import { entryInForce } from '../templates/rule-lookup';
+import type { AssetSupplies } from './asset-supplies';
 import { gstLimitINR } from './gst-law';
 
 /**
@@ -23,10 +32,12 @@ import { gstLimitINR } from './gst-law';
  *   cancelled; one undone by a debit note stays, with the debit note adding the money back.
  * - 12 HSN summary, separately for supplies to registered and to unregistered buyers, by HSN, unit and rate. A price
  *   adjustment moves money, not goods, so its quantity is 0.
+ * - A fixed asset sold with GST is a supply like any other (`assets`, core `assetSupplies`): its invoice goes to 4A, 5 or
+ *   7, its credit note to 9B or into 7, and both to 12. GST payable on it beyond its invoice's tax joins table 7 as tax
+ *   with no value.
  * - 13 Documents issued: read from the register of issued numbers (`documentsIssued`): each series' first and last
  *   number, how many, how many cancelled. Which paper is listed in which row is rule data (RS-GSTR1-DOCS).
  */
-
 
 export type Gstr1Table = '4A' | '5' | '6A' | '7' | '9B' | '12' | '13';
 export type SaleClass = 'b2b' | 'b2cl' | 'exp' | 'b2cs';
@@ -48,6 +59,20 @@ type Document = Pick<
 	'lines' | 'taxableINR' | 'igstINR' | 'cgstINR' | 'sgstINR' | 'buyer' | 'placeOfSupply' | 'interState' | 'totalINR'
 >;
 
+/** A sale as the return reads it: a tax invoice, a branch invoice, or the invoice a fixed asset was sold on. */
+export type Gstr1Sale = Document & Pick<TaxInvoice, 'id' | 'number' | 'date' | 'status'>;
+
+/** GST payable on an asset's sale beyond its invoice's tax (paise): tax with no value, at the asset's rate and HSN. */
+export interface Gstr1AssetTax {
+	rate: number;
+	hsn: string;
+	interState: boolean;
+	pos: string;
+	igst: number;
+	cgst: number;
+	sgst: number;
+}
+
 /** How an export is reported: with IGST paid (WPAY) or under a LUT or bond without it (WOPAY). */
 export function exportType(doc: Pick<TaxInvoice, 'igstINR'>): 'WPAY' | 'WOPAY' {
 	return paise(doc.igstINR) > 0 ? 'WPAY' : 'WOPAY';
@@ -62,8 +87,10 @@ export function saleClass(
 	b2clAboveINR: number | null,
 ): SaleClass {
 	if (invoice.buyer.gstin) return 'b2b';
-	if (invoice.placeOfSupply === '96') return 'exp';
-	return invoice.interState && b2clAboveINR !== null && paise(invoice.totalINR) > paise(b2clAboveINR) ? 'b2cl' : 'b2cs';
+	if (invoice.placeOfSupply === OUTSIDE_INDIA_STATE) return 'exp';
+	return invoice.interState && b2clAboveINR !== null && paise(invoice.totalINR) > paise(b2clAboveINR)
+		? 'b2cl'
+		: 'b2cs';
 }
 
 /**
@@ -167,6 +194,8 @@ export interface IssuedPaper {
 	number: string;
 	day: string;
 	cancelled: boolean;
+	/** A number a person typed, in no series counted here: a line of its own (`year` and `count` say nothing). */
+	typed?: boolean;
 }
 
 /** One line of table 13: a series of one nature of document in the period. */
@@ -186,20 +215,32 @@ export interface DocumentsIssuedRow {
  * counted, and a paper cancelled since still has its line and counts as cancelled. `rows` are RS-GSTR1-DOCS' entries
  * (`gstr1_documents_issued`): the row a paper's series is listed in on the paper's own date; a paper with no entry in
  * force is not listed. One line per row, series and year: a late paper of last year is a series of its own, and a
- * series that carried on from another system starts at the first number issued here.
+ * series that carried on from another system starts at the first number issued here. A typed number is a line by itself: no
+ * range can be claimed for a series nobody counts here.
  */
 export function documentsIssued(papers: readonly IssuedPaper[], rows: readonly TaxRuleEntry[]): DocumentsIssuedRow[] {
-	const groups = new Map<string, { kind: number; series: string; year: string; papers: IssuedPaper[] }>();
+	const groups = new Map<
+		string,
+		{ kind: number; series: string; year: string; typed: string; papers: IssuedPaper[] }
+	>();
 	for (const paper of papers) {
 		const kind = entryInForce(rows, 'gstr1_documents_issued', paper.day, undefined, paper.series)?.tableRow;
 		if (!kind) continue;
-		const key = `${kind}|${paper.series}|${paper.year}`;
-		const group = groups.get(key) ?? { kind, series: paper.series, year: paper.year, papers: [] };
+		const typed = paper.typed ? paper.number : '';
+		const key = `${kind}|${paper.series}|${paper.year}|${typed}`;
+		const group = groups.get(key) ?? { kind, series: paper.series, year: paper.year, typed, papers: [] };
 		group.papers.push(paper);
 		groups.set(key, group);
 	}
 	return [...groups.values()]
-		.sort((a, b) => a.kind - b.kind || a.series.localeCompare(b.series) || a.year.localeCompare(b.year))
+		.sort(
+			(a, b) =>
+				a.kind - b.kind ||
+				Number(!!a.typed) - Number(!!b.typed) ||
+				a.series.localeCompare(b.series) ||
+				a.year.localeCompare(b.year) ||
+				a.typed.localeCompare(b.typed),
+		)
 		.map((group) => {
 			const sorted = [...group.papers].sort((a, b) => a.count - b.count);
 			const cancelled = sorted.filter((paper) => paper.cancelled).length;
@@ -225,7 +266,7 @@ export interface Gstr1Input {
 	creditNotes: readonly CreditNote[];
 	debitNotes: readonly DebitNote[];
 	/** The invoices the credit and debit notes are against, whichever month they were issued in. */
-	originals: ReadonlyMap<string, TaxInvoice>;
+	originals: ReadonlyMap<string, Gstr1Sale>;
 	/** HSN digits the registration must show (4 up to ₹5 crore turnover, 6 above). */
 	hsnDigits: 4 | 6;
 	/**
@@ -247,12 +288,26 @@ export interface Gstr1Input {
 	issued: readonly IssuedPaper[];
 	/** Table 13: RS-GSTR1-DOCS' entries, which say the row each paper is listed in. */
 	documentRows: readonly TaxRuleEntry[];
+	/** The registration's fixed assets sold with GST, and the credit notes on them, booked in the period. */
+	assets?: AssetSupplies;
 }
 
 export interface Gstr1Problem {
 	table: Gstr1Table;
-	/** `b2cl_limit_missing`: an inter-State sale to an unregistered buyer on a day no B2CL floor is in force for. */
-	problem: 'gstin_invalid' | 'hsn_digits' | 'note_invoice_missing' | 'b2cl_limit_missing';
+	/**
+	 * `b2cl_limit_missing`: an inter-State sale to an unregistered buyer on a day no B2CL floor is in force for.
+	 * An asset's sale (`document`: its number and tag): no number, one GSTR-1 can't take, one another paper of the year
+	 * already has; IGST payable beyond the invoice on a sale inside the State.
+	 */
+	problem:
+		| 'gstin_invalid'
+		| 'hsn_digits'
+		| 'note_invoice_missing'
+		| 'b2cl_limit_missing'
+		| 'asset_number_missing'
+		| 'asset_number_shape'
+		| 'asset_number_repeated'
+		| 'asset_extra_tax_head';
 	document: string;
 }
 
@@ -262,7 +317,7 @@ interface NoteRow {
 	number: string;
 	date: string;
 	doc: Document;
-	original: TaxInvoice | undefined;
+	original: Gstr1Sale | undefined;
 	sign: 1 | -1;
 	/** False for a price adjustment (and a debit note undoing one): money only, no goods. */
 	goods: boolean;
@@ -276,12 +331,20 @@ export const creditNoteCancelledOutright = (note: Pick<CreditNote, 'status' | 'd
 	note.status === 'cancelled' && !note.debitNoteId;
 
 export function gstr1(input: Gstr1Input) {
-	const problems: Gstr1Problem[] = [];
-	const live = input.invoices.filter((invoice) => invoice.status !== 'cancelled');
+	const problems: Gstr1Problem[] = [...(input.assets?.problems ?? [])];
+	const live: Gstr1Sale[] = [
+		...input.invoices.filter((invoice) => invoice.status !== 'cancelled'),
+		...(input.assets?.invoices ?? []),
+	];
 	const floor = (day: string) => gstLimitINR('b2cl_invoice_limit', day, input.law);
-	const classOf = (invoice: TaxInvoice) => saleClass(invoice, floor(invoice.date));
+	const classOf = (invoice: Gstr1Sale) => saleClass(invoice, floor(invoice.date));
 	for (const invoice of live)
-		if (!invoice.buyer.gstin && invoice.interState && invoice.placeOfSupply !== '96' && floor(invoice.date) === null)
+		if (
+			!invoice.buyer.gstin &&
+			invoice.interState &&
+			invoice.placeOfSupply !== OUTSIDE_INDIA_STATE &&
+			floor(invoice.date) === null
+		)
 			problems.push({ table: '5', problem: 'b2cl_limit_missing', document: invoice.number });
 	const byClass = (cls: SaleClass) => live.filter((invoice) => classOf(invoice) === cls);
 	const inIff = (number: string) => input.reportedInIff?.has(number) ?? false;
@@ -311,6 +374,15 @@ export function gstr1(input: Gstr1Input) {
 			sign: 1 as const,
 			goods: note.lines.some((line) => line.outcome !== null),
 		})),
+		...(input.assets?.notes ?? []).map((note) => ({
+			ntty: 'C' as const,
+			number: note.number,
+			date: note.date,
+			doc: note.sale,
+			original: note.sale,
+			sign: -1 as const,
+			goods: true,
+		})),
 	];
 	for (const note of notes)
 		if (!note.original) problems.push({ table: '9B', problem: 'note_invoice_missing', document: note.number });
@@ -322,27 +394,21 @@ export function gstr1(input: Gstr1Input) {
 
 	// 7 B2CS: sales and the notes on them, by kind of supply, place of supply and rate.
 	const b2csMap = new Map<string, RateItem & { interState: boolean; pos: string }>();
-	const addB2cs = (doc: Document, sign: 1 | -1) => {
-		for (const item of rateItems(doc)) {
-			const key = `${doc.interState ? 'INTER' : 'INTRA'}|${doc.placeOfSupply}|${item.rate}`;
-			const at = b2csMap.get(key) ?? {
-				rate: item.rate,
-				taxable: 0,
-				igst: 0,
-				cgst: 0,
-				sgst: 0,
-				interState: doc.interState,
-				pos: doc.placeOfSupply,
-			};
-			at.taxable += sign * item.taxable;
-			at.igst += sign * item.igst;
-			at.cgst += sign * item.cgst;
-			at.sgst += sign * item.sgst;
-			b2csMap.set(key, at);
-		}
+	const intoB2cs = (interState: boolean, pos: string, item: RateItem, sign: 1 | -1) => {
+		const key = `${interState ? 'INTER' : 'INTRA'}|${pos}|${item.rate}`;
+		const at = b2csMap.get(key) ?? { rate: item.rate, taxable: 0, igst: 0, cgst: 0, sgst: 0, interState, pos };
+		at.taxable += sign * item.taxable;
+		at.igst += sign * item.igst;
+		at.cgst += sign * item.cgst;
+		at.sgst += sign * item.sgst;
+		b2csMap.set(key, at);
 	};
+	const addB2cs = (doc: Document, sign: 1 | -1) =>
+		rateItems(doc).forEach((item) => intoB2cs(doc.interState, doc.placeOfSupply, item, sign));
 	byClass('b2cs').forEach((invoice) => addB2cs(invoice, 1));
 	notesIntoB2cs.forEach((note) => addB2cs(note.doc, note.sign));
+	const assetTax = input.assets?.extraTax ?? [];
+	assetTax.forEach((tax) => intoB2cs(tax.interState, tax.pos, { ...tax, taxable: 0 }, 1));
 	const b2cs = [...b2csMap.values()].sort((a, b) => a.pos.localeCompare(b.pos) || a.rate - b.rate);
 
 	// 12 HSN summary, registered and unregistered buyers apart.
@@ -351,6 +417,19 @@ export function gstr1(input: Gstr1Input) {
 	for (const invoice of live) addHsn(classOf(invoice) === 'b2b' ? hsnB2b : hsnB2c, hsnLines(invoice, 1));
 	for (const note of notes)
 		addHsn(noteClass(note) === 'b2b' ? hsnB2b : hsnB2c, hsnLines(note.doc, note.sign, note.goods));
+	addHsn(
+		hsnB2c,
+		assetTax.map(({ hsn, rate, igst, cgst, sgst }) => ({
+			hsn,
+			rate,
+			igst,
+			cgst,
+			sgst,
+			uqc: 'PCS',
+			qty: 0,
+			taxable: 0,
+		})),
+	);
 	const hsnRows = (map: Map<string, HsnRow>) =>
 		[...map.values()].sort((a, b) => a.hsn.localeCompare(b.hsn) || a.rate - b.rate);
 	for (const row of [...hsnRows(hsnB2b), ...hsnRows(hsnB2c)])
@@ -358,7 +437,7 @@ export function gstr1(input: Gstr1Input) {
 			problems.push({ table: '12', problem: 'hsn_digits', document: row.hsn });
 
 	// 13 Documents issued: from the register of issued numbers, each paper in the row its rule data names.
-	const documents = documentsIssued(input.issued, input.documentRows);
+	const documents = documentsIssued([...input.issued, ...(input.assets?.papers ?? [])], input.documentRows);
 
 	const docTotals = (docs: readonly Document[], sign: (i: number) => number = () => 1) =>
 		docs.reduce(
@@ -418,7 +497,7 @@ export function gstr1(input: Gstr1Input) {
 }
 
 /** `dd-mm-yyyy`, as the portal writes days. */
-const portalDay = (day: string) => `${day.slice(8, 10)}-${day.slice(5, 7)}-${day.slice(0, 4)}`;
+const portalDay = (day: string) => dayMonthYear(day, '-');
 const itms = (doc: Document) =>
 	rateItems(doc).map((item, index) => ({
 		num: index + 1,
@@ -442,9 +521,9 @@ function shippingBill(bill: ShipmentExport | undefined) {
 function portalJson(
 	input: Gstr1Input,
 	t: {
-		b2b: readonly TaxInvoice[];
-		b2cl: readonly TaxInvoice[];
-		exp: readonly TaxInvoice[];
+		b2b: readonly Gstr1Sale[];
+		b2cl: readonly Gstr1Sale[];
+		exp: readonly Gstr1Sale[];
 		b2cs: readonly (RateItem & { interState: boolean; pos: string })[];
 		cdnr: readonly NoteRow[];
 		cdnur: readonly (NoteRow & { exported: boolean })[];

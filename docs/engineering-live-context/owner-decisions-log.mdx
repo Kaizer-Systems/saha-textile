@@ -3,7 +3,7 @@ title: 'Owner Decisions'
 description: 'Authoritative record of currently locked Saha Textile owner decisions.'
 audience: [engineering, product, operator, agent]
 document_role: canonical
-last_verified: '2026-12-06'
+last_verified: '2026-12-25'
 search_keywords: 'owner decisions authoritative locked intent architecture product operations'
 ---
 
@@ -623,6 +623,7 @@ Roles live in the `mediaRoles` collection: seeded roles are undeletable and unre
 - The origin must be protected from direct bypass, using an approved Cloudflare Tunnel or authenticated-origin/JWT design. Machine access uses scoped service tokens.
 - Release verification must prove unauthorized users cannot fetch either the portal shell or a known static asset and cannot reach the origin directly.
 - Local persistent serving binds to `127.0.0.1` by default.
+- **Amended 2026-12-25:** the portal has logins of its own, on its server and on a Mac alike; see that day's entry "The developer portal's own sign-in". The username and password pair, the loopback-only session and the "no accounts" rule below are replaced by it. The separate database stays the rule.
 - **Local Identity Loom gate (`2026-08-20`, locked):** `portal:persistent` is hard loopback-only and opens through one username/password pair read from gitignored `apps/developer-portal/.env.local`. Authentication and opaque session state live only in the native portal server process; there is no `devPortalUsers` collection, Saha Textile API module, shared business-auth code, registration, recovery, role model, or remote hosting seam. The session cookie is browser-session-only and a server restart invalidates every session. All portal HTML, assets, search data, reload events, generated child tools, OpenAPI and catalogue output sit behind this local gate.
 - Identity Loom shares the portable portal tokens/fonts and uses native inputs plus Canvas 2D/Web Audio. Its idle state is a full-viewport fibre-optic warp field. Username insertion launches blue shuttles that leave persistent computational threads; password insertion creates green length-only encrypted cells; deletion recoils the newest matching threads; and paste, replacement, autofill or IME completion runs a rapid punch-card ingestion burst. Password decoration is driven by field identity, input operation and length only, never credential characters.
 - Rejection misaligns the loom, sends an amber fault wave across the field, clears only the password and announces the generic `Identity not recognized` message. Success is an unskippable five-second sequence—identity lock, warp tension, Jacquard compile, architecture fold, then route breach—followed by an aperture reveal of the originally requested route. Sound is on by default after the first real interaction, uses separately mixed interface, mechanical, fault and ceremony buses, and keeps an always-visible persistent mute choice; reduced-motion receives a short non-cinematic handoff.
@@ -808,7 +809,7 @@ constrain design and are not to be re-litigated inside a build session. The ques
 
 - Place of supply is a stored, snapshotted field on the order and on the tax invoice. It is never recomputed at read time.
 - Every order persists billing address State and PIN, shipping address State and PIN, and the customer GSTIN where one is supplied.
-- Place of supply for an unregistered (B2C) customer derives from the recipient address recorded on the invoice under Section 10(1)(ca). It may **not** be taken from the shipping PIN alone. Which stored address fills the recipient role when billing and shipping differ is still open (round-2 item `B1.1`).
+- Place of supply for an unregistered (B2C) customer derives from the recipient address recorded on the invoice under Section 10(1)(ca). It may **not** be taken from the shipping PIN alone. When billing and delivery are in different States, the delivery address fills the recipient role (round-2 item `B1.1`, settled on 2026-12-26; see the decision of that date). A parcel sent to somebody else is still open (`B1.3`).
 - Place of supply for a registered (B2B) customer, where goods are moved, is where the movement terminates for delivery.
 - Tax determination is binary: place of supply West Bengal → CGST + SGST; every other State **and** Union Territory → IGST.
 - CGST + UTGST never arises for Saha Textile and is not modelled anywhere. A supply from West Bengal to a Union Territory is inter-State and attracts IGST.
@@ -3258,7 +3259,7 @@ Answered in the Servers Anywhere brief (question Q6), choice **A**: "the portal 
 - **Host:** `docs.sahatextile.com`, reached only through a Cloudflare tunnel; the portal's server opens no port. The
   owner moved it from `portal.sahatextile.com` on 7 Dec 2026: "that one should be docs.sahatextile.com". `portal` had
   only followed the app's folder name and had no other use.
-- **Who:** the owner plus developers the owner names, in the Access group `saha-textile-developers`, each from a WARP-enrolled device. Sessions last 12 hours. The application is hidden from the App Launcher, with no Bypass and no Everyone rule.
+- **Who:** the owner plus developers the owner names, in the Access group `saha-textile-developers`, each from a WARP-enrolled device (since 25 Dec 2026: with a Cloudflare passkey, no WARP, and the owner and the CA too, in the group `saha-textile-portal-readers`; see that day's entries). Sessions last 12 hours. The application is hidden from the App Launcher, with no Bypass and no Everyone rule.
 - **Machines:** one service token, `saha-textile-portal-link-check`, used only by the portal's release gate.
 - **Bypass tests in every portal release** (`pnpm portal:gate`): eleven probes refused without access, a made-up token refused, the link-check token reading every probe with `noindex`, that token opening no other host, and the server's address refusing ports 22, 80, 443, 4400 and 8081.
 - **Where it runs:** on a server or on the Mac, the owner's choice at any time (owner, 6 Dec: "I may choose to deploy it or run it locally on my Mac. Both options should be there for me").
@@ -3619,11 +3620,441 @@ conflict are rewritten in fuller words and asked again.
 
 - **Access, a narrow exception to `DEC-PORTAL-PRIVATE-ACCESS`** ("Emailed code, no WARP"): the owner and the CA sign in
   to the portal with Cloudflare's emailed one-time code, without an enrolled device, through their own Access group
-  (saha-textile-ca-questionnaire) and policy. The developers' WARP policy stays as it is. The checker
+  (saha-textile-ca-questionnaire) and policy. **Replaced on 2026-12-25: they use a passkey, as everyone does; see
+  "a passkey for everyone on the portal".** The developers' WARP policy stays as it is. The checker
   (scripts/portal/access-config.mjs) allows an emailed-code policy only for a named group with a note saying when it
-  goes. The policy, its group, and the two people's entries in PORTAL_ANSWERS_PEOPLE are deleted once the
-  questionnaire is answered. The portal's pages are rendered from the public repository, so the CA reaching them shows
+  goes. The policy, its group, and the two people's logins (PORTAL_LOGINS since 2026-12-25; PORTAL_ANSWERS_PEOPLE
+  before) are deleted once the questionnaire is answered. The portal's pages are rendered from the public repository, so the CA reaching them shows
   nothing that is not already public; only the answers program decides who may answer, by role.
 - **One copy on purpose:** the answers file lives on the tools server under the Release Console's DigitalOcean volume
   (portal-answers/), outside the layout part. It moves from the Mac with `pnpm portal:answers send`.
 - Words and details: `.claude/ca-live-answers/REQUEST.md` and `HANDOVER.md`.
+
+## Owner decision (2026-12-24) — SMS to every number MSG91 allows; gateways and phone numbers
+
+The owner, 24 Dec 2026 (dictated, answering the India-only audit `.claude/msg91-templates-brief/india-only-audit.md`):
+"You're saying order SMS, payment link SMS, offer SMS, and activation go to every number MSG91 allows. Yes, correct.
+Gift card, send the email and SMS to every number. Cool. SAHAT is used as the sender only for Indian numbers.
+Elsewhere, MSG91's default sender. Yes." On payment links: "the payment link SMS, which is our own domain thing, that
+could be sent anywhere", and "there should be a check that if CC Avenue doesn't support foreign numbers, then an INR
+currency order should have a INR number for sure. And PayPal, if it has similar restrictions, then the similar
+safeguard there. If not, then PayPal can be open to all in terms of at least the uh, phone number thing."
+International SMS is on for the account (Reena, MSG91). Replaces the 23 Dec gift card stopgap above (an Indian
+mobile's SMS only) and the consent build's "for now indian only" activation SMS.
+
+- **One country-blind check.** Core's `smsDestination` (`packages/core-domain/src/orders/order-notices.ts`): `+` and
+  8–15 digits of any country, an Indian number still +91 and 10 digits starting 6–9, and a bare Indian 10-digit mobile
+  still read as +91. Each country's own lengths stay checked where a number is typed (address book, gift card form).
+- **Order SMS** (confirmed, shipped, delivered, cancelled, sold-out refund, refund processed, payment not completed)
+  go to the billing mobile in any country. The split-order parcel SMS still wait on their DLT templates.
+- **Payment-link Send as SMS** goes to any mobile, whatever gateway the link pays through. The admin button is greyed
+  only when the request has ended or there is no mobile; the checkout's "Our SMS goes only to Indian mobile numbers"
+  warning is no longer given. The unused reason, warning and text keys are on the end-of-project clean-up list (IS1–IS3).
+- **Gift cards** send the email and the SMS to every number (`gift_card_received` to the recipient's mobile,
+  `gift_card_reminder` to the holder's account mobile). The shop's "Numbers outside India get no SMS for now" line now
+  reads "They also get an SMS with the link to their card." (en + bn), and "to an Indian mobile" left three more lines.
+- **Activation SMS** goes to a mobile in any country.
+- **Not here:** offer SMS and promotional hours by each country's local time are the next entry.
+- **Sender:** the per-number sender (SAHAT only for +91) was built and then put back the same day: MSG91's current
+  Send SMS API has no `sender` field and the sender belongs to the MSG91 template, so the change waits on MSG91's answer
+  to how a foreign send picks its sender (`.claude/msg91-templates-brief/msg91-intl-sender-research.md`).
+- **Gateways and phone numbers (checked in our adapters and in the HDFC documents we keep; not tried live):** neither
+  gateway requires an Indian phone from us. CCAvenue's hosted checkout lists `billing_tel` as optional, up to 20 digits,
+  and we send none; its Quick Invoice texts only a 10-digit mobile (`customer_mobile_no` Numeric (10)), so a foreign one
+  gets CCAvenue's email instead. What CCAvenue's own page asks the buyer to type is not in the documents. We send PayPal
+  no phone; its invoice goes by email only. So no "INR order needs an Indian number" rule was added. The one true limit is a request the gateway can deliver to
+  nobody: CCAvenue with no email and no Indian mobile, PayPal with no email. Each gateway now says where its own request
+  reaches a contact (`PaymentRequestPort.requestReach`), and the request popup names the missing email before Send
+  (`needs_email`, `needs_email_or_indian_mobile`) instead of the gateway failing. The popup's "and by SMS to …" line now
+  shows only when the gateway itself texts that mobile (before, a rupee request to a foreign mobile said CCAvenue would
+  text it, which CCAvenue never does).
+
+## Owner decision (2026-12-24) — offer SMS go abroad, each in its own country's sending window
+
+The owner, 24 Dec 2026 (dictated): "Same goes for offer SMS as well, both to Indian and external countries. Each basis
+their time zones along with computation of daylight savings with respect to each of their promotional SMS sending
+window." and "Offer SMS should be 9 a.m. 9 p.m. Indian time, fine. But if we are sending other countries, then basis on
+that country's time zone along with daylight computation time saving, if any, should be calculated, and those SMS for
+those numbers should be triggered respectively in that particular window". On the plan: "India keeps 9 AM to 9 PM as
+per TRAI. Every other country gets 9 AM to 9 PM local time by default. If you know of any country which has other
+promotional SMS timings, please do inform me and make the data accordingly. And you're saying any country can get its
+own hours later as a data change. That's also great. So it will probably require a screen.", "countries with several
+time zones ... send only while it's daytime in all of the countries' zones. Yes, that's correct.", "Batches per customer
+... Nobody is tried. Fine, good." and "before each batch goes, consent is checked again. If the sale ended before a
+customer's batch, it's dropped. Fine, cool." Replaces the consent build's "offer SMS only to Indian mobiles" (audit G4)
+and 09:00–21:00 India time for everyone (G6).
+
+- **Any country.** `offerDestination` and `offerAllowedTo` no longer test for an Indian mobile; the switch, the proven
+  own number and the active account still decide.
+- **The number's country** from its calling code and digits (`LibphonenumberPhoneCountry`, libphonenumber's full data):
+  +1 by area code (USA, Canada, each Caribbean country), +44 and +7 likewise; a number fitting no country of its code
+  counts as the code's main country (USA for +1).
+- **Zones as data.** `countryTimeZones`: every country's IANA zones from the tz data in Node's ICU, loaded at every
+  start (`country-time-zones`, safe twice as versioned: written only where missing or older, so newer tz data reloads
+  it); Kosovo, Ascension and Tristan da Cunha added by hand. Daylight saving from the same data at the send (`Intl`).
+- **Hours as dated rule data.** `promotionalSmsHours` (`promotional-sms-hours`, safe twice as keyed: starting entries
+  added where missing, never overwritten): India 09:00–21:00 IST (TRAI 2018), the default 09:00–21:00 local from
+  24 Dec 2026, and 27 countries from the research of 24 Dec 2026, each cut to 09:00–21:00 with its sources and dates.
+  An entry has windows by weekday (the USA Monday–Saturday 09:00–19:00, Colombia's Saturday to 15:00, Taiwan's
+  12:30–13:30 gap), a flag for skipping the country's public holidays (`countryHolidays`, dated, empty until entered:
+  no calendar invented), and an `uncertain` flag with a note where sources conflict (the stricter reading used: UAE
+  09:00–18:00, China Monday–Friday, Qatar, Malaysia, Chile, Sri Lanka; India marked for 09:00 against some vendors'
+  10:00, kept at 09:00 as the owner and MSG91 said). Of a country's entries in force, the one that started last applies,
+  so a dated season can override. No Saudi Ramadan row: no source gave the dates.
+- **All zones.** A country with several zones gets an SMS only while every zone is inside its hours; for the USA with
+  Alaska and Hawaii that is 14:00–19:00 New York time in winter, 15:00–19:00 in summer, Monday to Saturday (the owner's
+  "noon to 9 PM Eastern" example counted the mainland zones only, and the default hours).
+- **Batches per person.** At Publish every offer SMS gets a `heldOfferSms` row with its own due time (at once when its
+  window is open) and the country and zones it was batched by (copied, kept as issued); a number with no zone, a window
+  that never opens or a sale ending first is written as dropped at once. The every-minute `held-offer-sms` job (lease)
+  takes due rows, checks the event, consent and the window again, and puts a row whose window has shut back to wait.
+  The MSG91 adapter's last check is the number's window (`smsWindow`), never India time.
+- **Not built:** the admin screen for the hours by country (being briefed); per-number caps (Vietnam, Bangladesh: three
+  a day) the window cannot count. Words and details: `.claude/msg91-templates-brief/HANDOVER.md`, the research in
+  `promo-sms-hours-by-country.md`.
+
+## Owner decision (2026-12-24) — consent follow-ups, countries not offered, offer SMS hours, part payments
+
+- **Activation page (consent question 1, "Take it away"):** the greyed-out Verify button under the address the link did
+  not come to is gone. That address shows as staff typed it and stays unproven.
+- **Account › Notifications (consent question 4, "Add it"):** the line under each switch also says where it was last set
+  ("on since 22 Dec 2026, at sign-up"), read live from the history row the switch follows.
+- **Newsletter words kept as proof (consent question 2):** answered on 25 Dec 2026, option A, "The words they saw". The
+  box saves its own title and line, the popup its own, in the language shown; nothing on screen changes. A guest gets
+  "Check your email" and joins on the tap in that email; a signed-in customer joins at once. The box and the popup do the
+  same (decided 22 Dec, question 2 B).
+- **Countries we don't offer** (Settings, brief "SMS countries and offer hours", card 1): approved as drawn, 19 countries
+  to start with.
+- **Offer SMS hours by country** (Settings, card 2): approved as drawn. Kosovo starts with Central European time, set by us
+  ("set it to some defaults based on research via your built page").
+- **The seven uncertain countries: the stricter reading for all.** UAE 09:00–18:00 every day; Qatar no Fridays and no
+  public holidays; Malaysia 09:00–20:00; China Monday to Friday; Chile Monday to Friday 09:00–19:00; Sri Lanka
+  09:00–19:00; India 10:00–21:00 until MSG91 says what its DLT route enforces, then a new dated row.
+- **Payment link email, part payments (templates brief j3): approved.** Rows for Discount, Extra delivery, Order total,
+  Already paid, Left to pay later and To pay now, each only when it has a value, in version 1.1 of
+  `saha_textile_email_order_payment_link`. A rupee order with a link in pounds (j2) is still open.
+
+## Owner decision (2026-12-24) — tax invoices sent and reminded, cash limits, checkout logos, the product form, returns, a changed checkout
+
+From the owner's messages of 24 Dec 2026. "okay" and "yes" below are the written answers to the recommendation in each
+line.
+
+- **A new database starts with Tax invoices on.** To "Should a new database start with Tax invoices on?": "on." A
+  database in use is never switched by itself; its Worklist row goes on asking.
+- **Send tax invoice.** "there should be a send button which should send that invoice as an attachment via email to the
+  customer to his or her registered email ID, and this will be the first time it is sent." The tax invoice and the
+  payment reminder are two email templates of their own (templates brief items k and l; "Yes, I agree with point K").
+- **Reminders for an unpaid tax invoice on credit** (replaces 3 / 7 / 7 days). "first every 7 days till the point of 7
+  days from the actual due date, then 7 days, then 3 days, then on the day, and then ... every other day." With 7 credit
+  days the first send is also the "7 days before" day, so that reminder is skipped: never two messages for one invoice on
+  one day. "the due date will come from the invoice date, not from the order date." Every number is a setting with that
+  starting value. That an invoice nobody has sent gets no reminder is how it is built; the owner has not answered it yet.
+- **Permissions.** Counter staff stay without Give money back, which is given as an extra to a trusted cashier ("okay").
+  Close and lock months stays an extra, outside the Accountant's starting role ("okay"). An extra permission brings its
+  module's See ("okay"). Stock value on Settings › Locations asks for See stock cost ("okay").
+- **Cash, three choices** ("yes happy if you think this is the best way for verbose flexible and better erp and
+  accounting software with flexibility while staying true."):
+    - a cash payment above the cash the books hold is refused, and the refusal names the day it falls short;
+    - cash a staff member has taken stands under that person's name until it is handed in, with its picture first;
+    - a bill paid in cash above the day's limit asks for one of the law's exceptions or "Paid anyway, not deductible",
+      and is listed for the CA.
+- **Payment logos and trust badges are shop-wide settings**, not switches on a product ("okay"). Trust badges ("Secure
+  checkout") start off, and nothing shows on the shop. Turned on, each has a logo, a name, a link to check it and an
+  expiry date, and an expired one stops showing by itself. Visa and Mastercard logos may show ("okay"). American Express
+  and a CCAvenue logo wait for CCAvenue's written answer. The sentence for the shop: "Card details are typed on our
+  payment partner's secure page. We never see or store them." ("okay").
+- **Boxes that leave the product form:** Sale Start Date and Sale End Date (a sale for a period is a sale event: "if so
+  yes drop them"), Return Policy Text ("okay"), Safe checkout and Secure checkout (now shop-wide, above), Encourage order
+  and Encourage view (made-up counts: "okay drop 9 and 10"), and Stock Status ("stock status yes remove.").
+- **Returns: "yes 7 days from delivery everywhere."** A parcel delivered outside India is not returned ("only in
+  international we dont allow user to return"); the setting that would allow it stays off for this company.
+- **A changed checkout replaces the first unpaid order** ("is this the best option? if so then okay."). When a shopper
+  goes back, changes their checkout and pays again, their first unpaid order is cancelled straight away and the new order
+  takes its pieces and coupon, but only when no money is on the first order or on its way; otherwise the shop points them
+  to that order. An order staff made is never cancelled this way, each order's history names the other, and the shopper
+  reads that the first order was replaced, not that they failed to pay.
+- **MSG91's delivery reports are taken in** ("build now if possible to do."): each message's own record says delivered or
+  not delivered. Where the admin shows it, for SMS and email, is drawn first.
+- **Drawn before they are built** (picture brief https://claude.ai/artifact/NpirTy3FBh5yznkvyrnPDe): Settings › Orders,
+  the lost or damaged parcel button, the ready-made "Sales by salesman" report, staff cash, payment logos and trust
+  badges, and the message delivery screen. Still open there: picking an HSN with its GST rate, the Social share switch,
+  and Tags.
+- Words: `.claude/audit-verdict-23dec/REQUEST.md`, Messages 18 to 28.
+
+## Owner decision (2026-12-25) — staff tags, one Share switch, the invoice emails, an order's own currency
+
+From the owner's messages of 25 Dec 2026.
+
+- **Tags are staff's own labels for grouping products** ("yes do that so that we can keep assigning tags for internal
+  searches and categorisations. products can be in multiple tags no restrictions. adding, editing, renaming all workflows
+  should be done."). The shop never receives one. A sale, a launch and a coupon can choose their items by tag. A tag one of
+  them still uses is not deleted until it is taken out there. The theme's 19 demo names go.
+- **The Share button has one switch for the whole shop** (Storefront settings › Sharing), on at the start ("okay"), in
+  place of the Social share box on each product.
+- **Both invoice emails start on**: the tax invoice and the payment reminder, which MSG91 has approved. To "Shall I set both
+  emails to be on from the start?": "yes". A switch someone set by hand stays as it is.
+- **An order's currency, rate and foreign price are fixed when it is placed** ("whatever pound/foreign currency amount was
+  committed to them at that point based on exchange rates calculation remains locked"). Pieces added to an open order and
+  its delivery at closing use the order's own rate, in every currency.
+- **A payment link always asks in the order's own currency, at that locked rate** ("yes"). Staff no longer choose a
+  currency in Request online payment. A link in another currency stays valid for 24 hours ("24 hours, as now"). The warning
+  for a buyer billed in India and its Switch to ₹ stay, so the payment link is not switched off for them at Create order.
+- **The shop, paying in another currency:** "New order, first cancelled at once". The first unpaid order from the same bag
+  is cancelled in the new order's own step, whether or not anything is short, and its pieces, coupon uses and balances are
+  free at that moment. A second order rather than the first one rewritten: a payment page already open for the first can
+  still be paid, and that money must meet the order it was for. Order numbers are a month and a random part, so none is
+  wasted.
+- **Admin, Switch to ₹ on an order already placed in another currency:** "Cancel it and make a new ₹ order". Its
+  screens were approved the same day (message templates brief, Round 15). The new order keeps the first one's rupee
+  prices, delivery charge and coupons, and takes its pieces in the same step.
+- **The two currency pop-up switches of Settings › Payment method count** ("fix those two switches? - yes"). They were
+  saved and never read.
+- **The USA is one window for offer SMS** ("No, one window for the whole USA"). An offer SMS goes only while it is daytime in
+  every zone at once, Alaska and Hawaii included: 14:00–19:00 New York time in winter, 15:00–19:00 in summer. No
+  customer's address is used. This replaces the brief's proposal to send Alaska and Hawaii in their own time.
+- **HSN and GST rate:** the proposal is redone as "as of today" against "proposed" with real screenshots, with full-length
+  HSN codes ("we decided on full length hsn"). Open until the owner answers it on the picture brief
+  https://claude.ai/artifact/NpirTy3FBh5yznkvyrnPDe. What stands meanwhile is PD3 of 17 Nov 2026: the main category's HSN
+  wins, and a product's own HSN beats it.
+- **Faulty pieces sent abroad** were settled on 30 Nov 2026 (the 6% goes back for a defect or the wrong piece). The owner,
+  25 Dec: "havent we already covered this?" It is not a question again.
+- **Set-off for a business that both buys and sells:** the decision of November stands (built for other businesses that use
+  this software, off for Saha Textile, no CA question). Its entry in the books is missing, so the server refuses it
+  meanwhile. Whether that entry is built now is open.
+- Words: `.claude/audit-verdict-23dec/REQUEST.md`, Messages 29 and 30; the currency words are in
+  `.claude/msg91-templates-brief/REQUEST.md`.
+
+## Developer decision (2026-12-25) — Release Console accounts, a two-step sign-in, and a passkey instead of WARP
+
+The brief https://claude.ai/artifact/LKRj1TpVy6EjGpKRzaNSgm was approved with all four recommended answers ("Approve all
+four"), with one addition during the build.
+
+- **Accounts.** The console gets accounts: the developer and anyone they add, all with full rights. Each account has its own
+  email, login ID, PIN or password, devices and picture, and Audit names who did what. The one PIN of before, its password and
+  its devices become the first account's. Adding a person makes a joining code; they choose their own PIN.
+- **Sign-in in two steps, in one card.** First the email or login ID, then that person's picture with the PIN boxes. A new
+  browser tab or **Lock now** starts at the ID with the last one filled in. The 15-minute idle lock opens at the picture and
+  the PIN: "make sure that it goes to the second stage login pin screen with the avatar displayed, because it's a mid-session
+  inactivity logout, not a full logout." Five wrong PINs lock that account for 15 minutes, not the whole console.
+- **Default picture:** GitHub's kind of 5 by 5 pattern on the console's dark, drawn by the console itself (no outside
+  service), until the person uploads a photo on their Profile.
+- **Cloudflare: a passkey, no WARP** (amends `DEC-PORTAL-PRIVATE-ACCESS` of 3 Dec 2026, for `docs.sahatextile.com` and
+  `console.sahatextile.com`). The tunnels and the Access applications stay as they are; only the "Require WARP" rule of the
+  two people-policies goes, and Cloudflare's own passkey login takes its place. The checker
+  (`scripts/portal/access-config.mjs`) now asks for it. WARP had never been switched on: no enrolment rule, no enrolled
+  device and no sign-in on the account (read 25 Dec 2026). The narrow exception of 23 Dec stayed until the evening of the same
+  day (see "a passkey for everyone on the portal"). The servers' own SSH over WARP is a separate matter and is unchanged.
+
+## Developer decision (2026-12-25) — the developer portal's own sign-in, on its server and on the Mac
+
+The brief https://claude.ai/artifact/EvqbWuNAgSDNWM7DHFyXkG was accepted ("accepted. seed it with …"), with one change: the
+owner and the CA get a login and a PIN too, "so that history section of CA answers and any similar future documents can record
+the history with usernames and timestamps".
+
+- **Two sign-ins, one after the other.** Cloudflare Access stays in front of the whole host (`DEC-PORTAL-PRIVATE-ACCESS`); the
+  portal's own sign-in comes behind it and covers every page and file. Six digits are enough only because strangers never
+  reach them, and a wrong login ID is told plainly for the same reason.
+- **The sign-in** is the Identity Loom in two steps: email or login ID, then a default picture and a six-digit PIN. 12 hours at
+  most; after 15 minutes without use it locks at the picture and the PIN; five wrong PINs lock that login for 15 minutes.
+- **Seeded logins, no profile:** "there's no profile section. authenticated users and their login info would be seeded in its
+  db". `pnpm portal:logins` makes them on the Mac; the list reaches the server through Infisical (`PORTAL_LOGINS`) when the
+  portal is started. No web address can change a login.
+- **Where they live:** the program that kept the questionnaire's answers, in a SQLite file of their own beside the answers. That
+  program is now a permanent part of the portal and is named for it: `apps/portal-service` (it was `apps/portal-answers`). When
+  it is down, the portal is closed. It runs as one copy on purpose (one writer to a file), as recorded for the questionnaire on
+  2026-12-23. Its settings (`PORTAL_ANSWERS_…`), its data folder and `pnpm portal:answers` keep their names.
+- **The owner and the CA** open the whole portal, as the developer does, and only with the login of the email Cloudflare let in.
+  The brief had limited them to the questionnaire; asked again the same evening, the developer chose "Both see everything".
+- **The Mac** uses the same sign-in. The pair in `apps/developer-portal/.env.local` is no longer read.
+- Words: `.claude/portal-signin-brief/REQUEST.md`.
+
+## Developer decision (2026-12-25) — a passkey for everyone on the portal; the console for the developer only
+
+After first choosing "No emailed code", the developer went back to Cloudflare's page in front of both sites: "i think
+cloudfare tunnel and the passkey stuff were better … me, owner and CA all need logins into portal. and only i need login into
+console." The setup below was then approved ("Yes, set it up").
+
+- **`docs.sahatextile.com`:** the developer, the owner and the CA each pass Cloudflare with their own passkey, then the
+  portal's own login ID and PIN. This replaces the emailed code of 2026-12-23, and with it the only exception to the passkey
+  rule: `scripts/portal/access-config.mjs` accepts no other login method. The owner's and the CA's access is no longer tied to
+  the questionnaire.
+- **`console.sahatextile.com`:** only the developer's address, with a passkey, then the console's own sign-in.
+- **No emailed code to sign in.** Passkeys are the only login method of both applications, so Cloudflare emails a code only
+  while a person sets up a passkey. A six-digit PIN stays enough because strangers never reach the PIN page.
+- **On the account** (25 Dec 2026, read back): the group `saha-textile-portal-readers` and the policy "Owner and CA with a
+  passkey" were added to the portal's application. The console's application was right already and was not changed.
+- Words: `.claude/portal-signin-brief/REQUEST.md`.
+
+## Owner decision (2026-12-25) — each of our servers is counted on its own in the request limits
+
+Asked whether the servers' own calls should each have a count, the owner: "yes thats better". This amends N-13 of the
+any-number-of-copies review ("the operations address limit is counted per address across copies").
+
+- **`/ops`:** 60 calls a minute for each server, not for all of them together. On the private network every server's scaler
+  calls from one address, so three healthy servers made 66 calls against 60 and the watchers' reports were refused.
+- **The name is believed only after the servers' key has matched.** A visitor who types a server's name gains nothing: they
+  are counted under their own address, as before, and past 60 even the right key is refused there.
+- **The general limit** no longer counts a call of `/ops` that carries one of its keys, or the readiness check on the private
+  network. Shoppers, staff, the Release Console and anybody without a key keep their limits to the number.
+- **What it costs, said plainly:** the servers together may now ask more than one address's share. Each keeps a limit of its
+  own, so a server that loops can't use up another's calls. Nothing that a visitor can reach is loosened.
+- How it works: `docs/backend/readiness-testing-and-observability.md` (Who is counted) and
+  `docs/backend/security-and-identity.md` (The servers' own calls).
+
+## Developer decision (2026-12-26) — the CA questionnaire's answers are not built until verified
+
+The developer, word for word: "be careful not to act on actual app code based on the answered questions yet. even the
+answers questions i will get them reviewed again. only accept them once i have told that its verified. till then,
+answered/unanswered all stay without them being acted upon in application logic."
+
+- **Every answer waits.** This covers rounds 2, 3 and 4 on the live page, the filled form of 18 December and any later
+  copy, whether an answer is marked Final, Provisional or nothing. The developer names the questions that are verified;
+  only those may be built.
+- **What was built on our own recommendations stays as it is.** Those parts follow decisions given in the briefs, not
+  the answers on the form.
+- **Fourteen more round 2 questions are unanswered again**: A2.6, A4.2, B1.3, B2.4, B4.3, B8.7, B8.11, C2.4, C2.6, D3.5,
+  D4.3 with D4.5, D7.11, D7.13 and D9.3. They had been skipped as not applicable, answered in part, or ticked without
+  the words the option asks for. Each is rewritten in fuller words with an example, as the 21 questions of 23 December
+  were, and the earlier answer stays in the card's history.
+- **Option names say what they want.** "Your rule", "Your list" and similar names were read as "you decide". They now
+  read "Another rule. Please write it in the box."
+
+## Developer decision (2026-12-26) — follow-up boxes around CA answers, and a warning when words are missing
+
+The developer, on answers that contradict each other: "put these questions together in one container, add a css rule for
+the container highlight color to be red in addition to the other color rules already there, keep the answers already
+marked and then add a footnote within the container stating the contradiction. each individual question within that
+container will still have the option to switch their own answers and an addition of a custom text block for the entire
+container too in relation to the two questions combined. and this entire container to be marked as a separate unanswered
+question with parental hierarchy over these two within it." On answers that are not enough: "yellow containers stating
+more details required and stating why their current marked answers dont answer the question. and what more is needed from
+the owner/CA." The picture brief of the same day was approved as drawn.
+
+- **Nine of the fourteen questions above get their answers back, inside a box.** D3.5 stands with D3.1 in the red box;
+  A2.6, A4.2, B1.3, B2.4, B4.3, C2.6, D7.13 and D9.3 each have a yellow one. The other five (B8.7, B8.11, C2.4, D4.3 with
+  D4.5, and D7.11) stay plain unanswered questions.
+- **A box is one more question.** It is counted, saved and commented on by itself. If a box and an answer inside it differ,
+  the box counts.
+- **An option that asks for words warns when there are none** (asked whether it should: "yes"). Saved without words, the
+  question stays unanswered.
+- **The boxes' words are not in the repository**, because they quote the answers.
+- How it works: `docs/tooling/live-ca-questionnaire.md` (Follow-up boxes).
+
+## Developer decision (2026-12-26) — chrony always runs, on every server
+
+Asked whether chrony, the program that keeps a server's clock right, should run only twice a day, the developer agreed to
+the advice against it: "okay always running on all servers then." It costs almost no memory or traffic, and a clock that is
+checked only twice a day can be wrong at the very moment a date changes.
+
+## Developer decision (2026-12-26) — the coverage job is split by area, and an unchanged area is skipped
+
+The one job **Tests at 100% coverage** took 33 to 48 minutes on every push. The developer: "yes split them as shop tests,
+api and all workers, redis, meili etc tests, admin tests, db, tests, release console tests. and they run only when their
+part of code is changed in the PR."
+
+- **Six areas:** the shop, the admin, the API with the worker and its Redis and search tests, the database, the Release
+  Console, and a sixth for the shared rules and small services, which belong to none of the five.
+- **An area's part of the code** includes the shared packages it is built from. A changed price rule tests the shop too,
+  since that change could break it.
+- **Tests at 100% coverage** stays as the last job and answers for all six.
+
+## Developer decision (2026-12-26) — an ordinary customer is taxed in the State their parcel goes to (question B1.1)
+
+Question B1.1 is the first one verified for building. Told that the law had been read and that the code did not follow
+it, the developer: "fine, do it yourself."
+
+- **The law.** Section 10(1)(ca) of the IGST Act, and paragraph 4 of Circular 209/3/2024-GST of 26 June 2024: when a buyer
+  with no GST number gives a delivery address in another State than the billing address, the delivery address on the
+  invoice is the place of supply, and the supplier may record it as the recipient's address.
+- **What changed.** The tax invoice of such an order is made out to the delivery address, and its State decides between
+  CGST with SGST and IGST. Before, the billing address did. The order page says "From the delivery address".
+- **What did not change**, because those questions are not verified: a buyer with a GST number (`B1.4`), and a parcel to
+  another name than the billing address's, which may be a gift (`B1.3`). An order has no gift mark, so the name is what
+  tells the two apart.
+- **Invoices already issued stay as they are.** An order placed before the change keeps the address source stored with it
+  on its page; its invoice, if not made yet, follows the new rule.
+
+## Developer decision (2026-12-26) — the brands' own payment logos, in place of the theme's pictures
+
+About the shop's footer strip, which named Stripe and American Express: "do it now. keep original amex applicable logo
+wherever required. if someone answers amex cant be used then you remove it. stripe yes remove." And: "procure the exact
+logos as applicable and to be used in the specific scenario only; no other version."
+
+- **What shows, and where.** The bottom of every page: Visa, Mastercard, RuPay, American Express, BHIM UPI, CCAvenue and
+  PayPal, the same for every shopper in every currency (see the two later answers below). This replaces
+  the 24 December line that American Express and CCAvenue wait for a written answer: they show now, and one that is refused
+  comes out.
+- **Straight to Spaces, with no upload form.** The pictures are made on the developer's computer with the worker's own image
+  code and uploaded under `brand/payment-logos/`.
+- **The Secure checkout block stays hidden**, its switch off ("hidden for now").
+- **The theme's versions of these logos are gone** from both apps; the vendor folder keeps its own.
+- **The checkout no longer says that PayPal prices include 6%** ("do not explicitly say"). The 6% itself stays, and PayPal is
+  not asked about it ("no need").
+- How it works: `docs/storefront/sharing-and-brand.md` (Payment logos).
+
+**Later the same day: everything the shop accepts, for everyone.** The logos first followed the shopper's currency, with
+PayPal alone outside rupees. The developer: "why paypal alone? that footer section shows all things our website supports
+right?" So the footer has one list for every shopper, whatever currency they chose.
+
+**Also later: the footer only, and no 6% on the policy pages.** "let the guranted safe checkout div and logos be in
+footer only. not also as a separate part in the PDP pages below delivery details".
+
+- **The product page has no payment logos.** Its Safe checkout block is off, like Secure checkout.
+- **Refund & Returns and Shipping Policy no longer name the 6%** ("yes"). On a PayPal order they say that a cancel by
+  choice gives back the order's price in rupees, and a cancel by us, or our or the courier's fault, everything the
+  customer paid. Release step `0146-policies-without-paypal-share`.
+- **The wallet page** says refunds of PayPal orders "come here in rupees", no longer "at their full value" ("okay").
+- **This replaces "shown before payment and on the cancel screen"** of 29 November: no page for customers names the 6% now.
+  The refund rule has not changed. Whether the 6% may be kept on a cancel by choice waits for the CA (round 2, A2.7).
+
+## Developer decision (2026-12-26) — which days a date may hold, and how it is picked
+
+The date rules brief (Part 9) was answered in three rounds. The first round's questions and the 17 of the second were each
+answered with the recommended option, as drawn; the third round's two are at the end. The same rules decide what a calendar
+shows and what the API refuses: `packages/core-domain/src/date-rules`.
+
+**Picking.** "only selections from the picker can be done and even if tried to modify it as value in html, the UI validation
+on form control should not allow it to submit and even if somehow managed to send it via some script […] it would be rejected
+by API." And: "all calenders are either the theme's calender or the theme's/your-custom date range selector. no html input
+type based normal datepickers any where."
+
+- No date, month or time is typed in the admin, the shop or the Release Console. Each app has its own calendar elements in
+  its own style, used again on every page of that app.
+- Months are picked from the theme's month list; times from a list in steps of 15 minutes, or by hour and minute where a real
+  minute is recorded.
+- One line inside the calendar says the limits. A refusal names the day sent, the limit it crossed and the days that work.
+
+**What limits a day.**
+
+- Something that happened is refused only when it is impossible: before the event it follows, before the books began, or
+  after today in India. Being keyed late is no reason to refuse it. Accounts › Keyed late lists such entries for the
+  accountant, above a level per kind.
+- Roles below Accountant may date back a set number of days (7 at first). The refusal names who can enter an older one.
+- An order's own day is limited by the start of the books, today and a closed year alone.
+- An entry for a period that is shut posts in the first open one: the books by the month locks, the GST part in the first
+  return not filed. A filing freezes its own return only, for its own GST number.
+- Goods that left in a month already filed keep their real day; the tax invoice carries the day it is made.
+- A supplier's bill keeps its printed day, however old within the years records are kept. Past the credit deadline its
+  credit shows as lapsed. Credit counts from the later of the bill's day and the day the goods came.
+- A credit note after the GST deadline is still allowed, as a commercial one: it lowers what the customer owes, not the GST.
+- Stock moved before a posted count keeps its day, and the count's difference is worked again. A late supplier's bill is set
+  against what the count found over, and only that much; the rest comes into stock and the item is counted again.
+- Cash for a day whose sheet is closed keeps its day and explains part of that sheet's difference. Two late cash entries that
+  block each other are refused for staff; someone who may manage cash goes on with a reason.
+- A sale, coupon, banner or bundle starts now or later when it is made; an unchanged past start may stay.
+- A pay cut starts on the 1st of a month only. A rise may start on any day, also a past one: the difference is paid as
+  arrears in the next run.
+- Opening stock is dated on the eve of the books' start.
+- Sales made on paper while the system is down come from an invoice book of their own, with the number and day on the paper.
+  When that day's month is shut, the paper keeps both, and the books and the return take it in the first open month.
+- Getting into a shut period means reopening it, with a reason; there is no way around a lock.
+- The numbers that are the shop's own to change stand on Settings › Date rules. Those the law sets are dated rule data.
+- Rows from before the rules are listed first and corrected in the admin; nothing already saved is changed by a script.
+
+**The third round.**
+
+- **A PDF export too long for one file is cut, not refused.** It ends at the last complete day, a pop-up says up to which day
+  it goes, and the rest follows as further parts. A single day too long for one PDF has parts of its own. The long lists of
+  the Excel export are to be split at a complete day in the same way.
+- **The opening stock screen names the stock transfer and the purchase entry** as the ways to bring stock to a place later,
+  in place of the words "or a new branch".

@@ -10,6 +10,9 @@ import {
 } from '../src/infra/location-stock-movement';
 import { LocationsService } from '../src/locations/locations.service';
 import { clusterHarness } from './cluster-harness';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('location_problem_');
 
 class MemoryLocations implements LocationRepository {
 	rows = new Map<string, Location>();
@@ -115,9 +118,11 @@ const write = (patch: Partial<LocationWrite> = {}): LocationWrite => ({
 	expectedUpdatedAt: null,
 	...patch,
 });
-const admin = { userId: 'usr_owner', sessionId: 's', audience: 'admin', role: 'admin', permissions: [] } as never;
-// A store manager has the coarse `admin` role too; only the Administrator role makes a super admin.
-const staff = { userId: 'usr_staff', sessionId: 's', audience: 'admin', role: 'admin', permissions: [] } as never;
+// A store manager has the coarse `admin` role too: the session guard says on every request who is an Administrator.
+const person = (userId: string, administrator: boolean) =>
+	({ userId, sessionId: 's', audience: 'admin', role: 'admin', permissions: [], administrator }) as never;
+const admin = person('usr_owner', true);
+const staff = person('usr_staff', false);
 const roles = { findByKey: async (key: string) => (key === 'administrator' ? { id: 'role_admin' } : null) } as never;
 const assignments = {
 	findActive: async (userId: string, roleId: string) =>
@@ -148,12 +153,36 @@ describe('locations (accounts brief K, L)', () => {
 		await service.list(admin);
 		const made = await service.create(write(), 'usr_owner');
 		expect(made).toMatchObject({ shortCode: 'SRP', warehouse: true });
-		await expect(service.create(write({ shortCode: 'SRP' }), null)).rejects.toThrow(
-			'location_problem:short_code_taken',
-		);
+		await expect(service.create(write({ shortCode: 'SRP' }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'short_code_taken' }] },
+		});
 		await expect(
 			service.create(write({ shortCode: 'AGT', gstRegistrationId: 'reg_tr' }), null),
 		).rejects.toBeInstanceOf(BadRequestException);
+	});
+
+	it('refuses a day that closes no later than it opens, whoever sends it; a row saved that way before stays', async () => {
+		const repo = new MemoryLocations();
+		const service = new LocationsService(repo, shop, company('19'), roles, assignments);
+		const hours = (from: string, to: string) => [{ day: 1, open: true, from, to }];
+		const refusal = { response: { issues: [{ code: 'closes_too_early' }] } };
+		await expect(service.create(write({ hours: hours('20:00', '10:00') }), null)).rejects.toMatchObject(refusal);
+		const made = await service.create(write({ hours: hours('10:00', '20:00') }), null);
+		await expect(service.update(made.id, write({ hours: hours('10:00', '10:00') }), null)).rejects.toMatchObject(
+			refusal,
+		);
+		expect((await repo.get(made.id))?.hours).toEqual(hours('10:00', '20:00'));
+		// Kept from the time hours were typed: another change of the location goes through, a change of the row doesn't.
+		repo.rows.set(made.id, { ...made, hours: hours('20:00', '10:00') });
+		const other = await service.update(
+			made.id,
+			write({ phone: '9830011111', hours: hours('20:00', '10:00') }),
+			null,
+		);
+		expect(other).toMatchObject({ phone: '9830011111', hours: hours('20:00', '10:00') });
+		await expect(service.update(made.id, write({ hours: hours('20:00', '10:15') }), null)).rejects.toMatchObject(
+			refusal,
+		);
 	});
 
 	it('shows staff only where they work, with a fixed chip; owners may pick all', async () => {
@@ -198,8 +227,6 @@ describe('the default stock location with many API copies (N-12)', () => {
 				null,
 				null,
 				null,
-				null,
-				null,
 				a.signals,
 			);
 			const inner = { placeUnlocatedStock: vi.fn(async () => ({})) };
@@ -224,10 +251,18 @@ describe('the default stock location with many API copies (N-12)', () => {
 	it('is kept no longer than its declared age without a signal', async () => {
 		vi.useFakeTimers({ toFake: ['Date'] });
 		try {
-			const locations = { list: vi.fn(async () => [] as Location[]) };
-			const moves = new LocationStockMovement({} as never, locations);
-			expect(await moves.defaultLocation()).toBeNull();
-			expect(await moves.defaultLocation()).toBeNull();
+			const warehouse = {
+				id: 'loc_1',
+				active: true,
+				warehouse: true,
+				shipsOnline: true,
+				createdAt: '2026-11-23',
+			};
+			const locations = { list: vi.fn(async () => [warehouse] as Location[]) };
+			const inner = { placeUnlocatedStock: async () => ({ variants: 0, ledgerRows: 0, layers: 0 }) };
+			const moves = new LocationStockMovement(inner as never, locations);
+			expect(await moves.defaultLocation()).toBe('loc_1');
+			expect(await moves.defaultLocation()).toBe('loc_1');
 			expect(locations.list).toHaveBeenCalledTimes(1);
 			vi.setSystemTime(Date.now() + DEFAULT_STOCK_LOCATION_MAX_AGE_MS);
 			await moves.defaultLocation();

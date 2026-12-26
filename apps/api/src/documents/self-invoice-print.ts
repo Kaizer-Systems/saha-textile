@@ -23,11 +23,22 @@ export const PAYMENT_MODE_WORDS: Record<PaymentMode, string> = {
 
 const state = (code: string) => `${gstStateName(code) ?? code} (${code})`;
 
-/** D2 print (Rule 47A): the supply on which we pay the tax ourselves, from the unregistered supplier. */
+/**
+ * D2 print (Rule 47A): the supply on which we pay the tax ourselves: from a supplier with no GST registration, or a
+ * service the list puts on the buyer whoever supplies it, whose supplier's GSTIN then prints (NB-09).
+ */
 export function selfInvoiceData(invoice: SelfInvoice, seller: { name: string; lines: string[] }): DocumentData {
 	const taxLabel = invoice.interState ? 'IGST' : 'CGST + SGST';
 	const number = invoice.number ?? 'Draft';
 	const date = longDate(invoice.date ?? invoice.receivedOn);
+	const gstin = invoice.supplierGstin ?? null;
+	const { rule } = invoice;
+	// R5-32: a bill from abroad may hold services at several rates: each stands on a line of its own, with its rate.
+	const rateLines = invoice.rateLines ?? [];
+	const lines =
+		rateLines.length > 1
+			? rateLines.map((line) => ({ ...line, item: `${rule.name} · ${taxLabel} ${line.ratePercent}%` }))
+			: [{ item: rule.name, code: rule.code, taxableINR: invoice.taxableINR, taxINR: invoice.taxINR }];
 	return {
 		doc: 'selfInvoice',
 		title: 'Self-invoice',
@@ -38,31 +49,29 @@ export function selfInvoiceData(invoice: SelfInvoice, seller: { name: string; li
 			selfInvoiceNo: number,
 			date,
 			placeOfSupply: state(invoice.placeOfSupply),
-			rcmNote: 'Tax payable on reverse charge: Yes. Bought from an unregistered supplier.',
+			rcmNote: `Tax payable on reverse charge: Yes. ${gstin ? 'The buyer pays the tax on this service whoever supplies it.' : 'Bought from an unregistered supplier.'}`,
 			amountInWords: rupeesInWords(invoice.totalINR),
 		},
 		parties: {
 			supplier: {
-				heading: 'Supplier (unregistered)',
-				lines: [invoice.supplierName, invoice.supplierAddress].filter(Boolean),
+				heading: gstin ? 'Supplier' : 'Supplier (unregistered)',
+				lines: [invoice.supplierName, invoice.supplierAddress, gstin ? `GSTIN ${gstin}` : ''].filter(Boolean),
 			},
 		},
 		taxHeading: taxLabel,
-		rows: [
-			{
-				kind: 'line',
-				depth: 0,
-				cells: {
-					index: '1',
-					item: invoice.rule.name,
-					hsn: invoice.rule.code,
-					qty: '1',
-					rate: money(invoice.taxableINR),
-					taxable: money(invoice.taxableINR),
-					tax: money(invoice.taxINR),
-				},
+		rows: lines.map((line, index) => ({
+			kind: 'line' as const,
+			depth: 0 as const,
+			cells: {
+				index: String(index + 1),
+				item: line.item,
+				hsn: line.code,
+				qty: '1',
+				rate: money(line.taxableINR),
+				taxable: money(line.taxableINR),
+				tax: money(line.taxINR),
 			},
-		],
+		})),
 		totals: {
 			totals: [
 				{ label: 'Taxable value', value: money(invoice.taxableINR) },
@@ -85,6 +94,8 @@ export function paymentVoucherData(
 	voucher: PaymentVoucher,
 	seller: { name: string; lines: string[] },
 	tds: TdsDeduction | null = null,
+	/** The bank or cash ledger it left from, by name; null when the payment names none. */
+	paidFrom: string | null = null,
 ): DocumentData {
 	const paper = voucher.paper ?? 'paymentVoucher';
 	const issuedOn = istDay(voucher.createdAt);
@@ -101,7 +112,9 @@ export function paymentVoucherData(
 			date: paidOn ? `${longDate(day)} (paid on ${longDate(paidOn)})` : longDate(day),
 			against: voucher.against.number,
 			amount: money(voucher.amountINR),
-			method: PAYMENT_MODE_WORDS[voucher.mode],
+			method: paidFrom
+				? `${PAYMENT_MODE_WORDS[voucher.mode]}, from ${paidFrom}`
+				: PAYMENT_MODE_WORDS[voucher.mode],
 			reference: voucher.reference ?? '',
 			rcmTax:
 				voucher.reverseChargeTaxINR === null
@@ -110,7 +123,7 @@ export function paymentVoucherData(
 			amountInWords: rupeesInWords(voucher.amountINR),
 			billAmount: tds ? money(roundMoney(voucher.amountINR + tds.amountINR)) : '',
 			tdsDeducted: tds
-				? `${money(tds.amountINR)} · s.${tds.code} ${tds.name} (${tds.ratePercent}%) on ${money(tds.baseINR)}`
+				? `${money(tds.amountINR)} · s.${tds.code} ${tds.name} (${tds.ratePercent}%) on ${money(tds.taxedINR ?? tds.baseINR)}`
 				: '',
 		},
 		parties: {

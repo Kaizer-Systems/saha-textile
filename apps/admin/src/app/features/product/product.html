@@ -22,5 +22,29 @@
 		(tableChanged)="onTableChange($event)"
 		(rowClicked)="edit($event)"
 		(action)="onActionClicked($event)"
-	/>
+	>
+		@if (tagOptions.data()?.length) {
+		<div
+			tableFilters
+			class="d-flex align-items-center ms-md-2 flex-wrap gap-2"
+		>
+			<select
+				class="form-select w-auto"
+				id="product_tag_filter"
+				[attr.aria-label]="'tag' | transloco"
+				(change)="setTag($any($event.target).value)"
+			>
+				<option value="">{{ 'tag_all' | transloco }}</option>
+				@for (option of tagOptions.data(); track option.id) {
+				<option
+					[value]="option.id"
+					[selected]="option.id === tag()"
+				>
+					{{ option.name }}
+				</option>
+				}
+			</select>
+		</div>
+		}
+	</app-table>
 </app-page-wrapper>

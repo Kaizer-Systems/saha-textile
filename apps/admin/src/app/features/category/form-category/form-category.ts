@@ -13,6 +13,7 @@ import { BLOG_GO_LIVE_WORDS, gapsFromError, goLiveToast } from '@core/catalog/go
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { focusField, gapsByLocale, type LanguageGap, LocalizedFields } from '@core/i18n/localized-fields';
 import { ShippingGateway } from '@core/shipping/shipping.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { IAttachment } from '@data-access/interfaces/attachment.interface';
 import { ICategory } from '@data-access/interfaces/category.interface';
 import { BlogService } from '@data-access/services/blog.service';
@@ -61,6 +62,7 @@ const picked = (id: unknown): string | null => (id ? String(id) : null);
 export class FormCategory {
 	private page = inject<Document>(DOCUMENT);
 	private route = inject(ActivatedRoute);
+	private auth = inject(AuthStore);
 	private router = inject(Router);
 	private formBuilder = inject(FormBuilder);
 	private categoryService = inject(CategoryService);
@@ -203,6 +205,8 @@ export class FormCategory {
 
 	/** Who reads this category's charges, and its own exception; both need the shipping permission. */
 	private loadShipping(id: string) {
+		// Read only for someone who holds See shipping, which the three routes ask; anyone else sees no shipping part.
+		if (!this.auth.permissions().includes('shipping.index')) return;
 		this.shipping.categoryUsage(id).subscribe({
 			next: (usage) => this.shippingUsage.set(usage),
 			error: () => this.shippingUsage.set(null),
@@ -308,12 +312,14 @@ export class FormCategory {
 
 	/**
 	 * F03: a changed HSN asks whether the products that follow the category (its old code, or
-	 * none) take the new one; products with their own code are named and left alone.
+	 * none) take the new one; products with their own code are named and left alone. Null saves nothing: the question
+	 * was closed, or the products could not be read (the shared toast has said why), so none is left out unasked.
 	 */
 	private async askProductsHsn(id: string, next: string | null): Promise<boolean | null> {
 		const impact = await firstValueFrom(this.categoryService.hsnImpact(id)).catch(() => null);
+		if (!impact) return null;
 		// Nothing follows the category's code: there is nobody to ask about.
-		if (!impact || impact.using === 0) return false;
+		if (impact.using === 0) return false;
 		const shown = impact.own.slice(0, 6);
 		return askYesNo(this.modals, {
 			icon: 'ri-error-warning-line',
@@ -384,9 +390,17 @@ export class FormCategory {
 
 	private send(body: AdminCategoryWrite) {
 		this.categoryService.saveCategory(this.id ?? null, body).subscribe({
-			next: () => {
+			next: ({ hsnWithoutRate }) => {
 				void this.queryClient.invalidateQueries({ queryKey: ['categories'] });
 				this.notifier.showSuccess(this.transloco.translate('saved'));
+				// Saved, but its products can't be invoiced under this code: said now, not at the first sale.
+				if (hsnWithoutRate)
+					this.notifier.showWarning(
+						this.transloco.translate(
+							hsnWithoutRate.products ? 'category_hsn_no_rate' : 'category_hsn_no_rate_none',
+							hsnWithoutRate,
+						),
+					);
 				void this.router.navigateByUrl('/category');
 			},
 			error: () => this.notifier.showError(this.transloco.translate('category_rejected')),

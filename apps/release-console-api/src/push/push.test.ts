@@ -95,6 +95,7 @@ function setUp(keys: Record<string, string> | null = KEYS) {
 			createdAt: since,
 			lastUsedAt: null,
 			rpId: null,
+			account: 'asha',
 		});
 		const k = createECDH('prime256v1');
 		k.generateKeys();

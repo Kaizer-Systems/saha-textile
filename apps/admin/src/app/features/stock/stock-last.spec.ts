@@ -1,13 +1,17 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { CategoryService } from '@data-access/services/category.service';
@@ -19,7 +23,7 @@ import { CountPage, changedEntries } from './count-page';
 import { Held } from './held';
 import { OpeningStock, openingRows } from './opening-stock';
 import { orderLines } from './reorder';
-import { Reports, monthRange } from './reports';
+import { Reports } from './reports';
 import { toStockRow } from './stock-list';
 
 import type { StockCount, StockListRow } from '@saha-textile/contracts';
@@ -95,7 +99,11 @@ function stockRow(over: Partial<StockListRow> = {}): StockListRow {
 		status: 'in_stock',
 		valueAtCostINR: 4000,
 		lastReceivedOn: '2026-11-01',
+		lastReceivedDays: 12,
 		oldestPieceDays: 12,
+		beingChecked: 0,
+		soldToShip: 0,
+		heldBy: [],
 		...over,
 	} as StockListRow;
 }
@@ -212,6 +220,7 @@ function make<T>(type: Type<T>, options: Options = {}) {
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			{ provide: StockGateway, useValue: gateway },
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: Router, useValue: router },
@@ -362,8 +371,7 @@ describe('stock screens: the last cases', () => {
 		).toEqual([]);
 	});
 
-	it('reports: a month with no month part, no value date, and a write-off closed without acting', async () => {
-		expect(monthRange('2026')).toEqual({ from: '2026-01', to: '2026-31' });
+	it('reports: no value date, and a write-off closed without acting', async () => {
 		answer = new Error('closed');
 		const { c } = make(Reports, { query: { tab: 'value' } });
 		c.asOn.set('');
@@ -392,11 +400,16 @@ describe('stock screens: the last cases', () => {
 				status: 'in_stock',
 				valueAtCostINR: null,
 				lastReceivedOn: null,
+				lastReceivedDays: null,
 				oldestPieceDays: null,
+				beingChecked: 0,
+				soldToShip: 0,
+				heldBy: [],
 			} as never,
 			t,
 		);
-		expect([row.category, row.lastReceived, row.oldest]).toEqual(['—', '—', '—']);
+		expect([row.sold, row.lastReceived]).toEqual(['<span class="text-muted">0</span>', '—']);
+		expect(row.item).not.toContain(' · ');
 		expect(row.inOrders).toContain('0');
 	});
 });

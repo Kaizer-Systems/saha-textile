@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import type { Type } from '@angular/core';
@@ -5,16 +7,23 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { runtimeConfig } from '@core/config/runtime-config';
-import { CounterGateway, counterProblemKey, istToday } from '@core/counter/counter.gateway';
+import { counterProblemKey } from '@core/counter/counter-refusal';
+import { CounterGateway } from '@core/counter/counter.gateway';
+import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
+import { LocationsGateway } from '@core/locations/locations.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { CounterExchangePage, EXCHANGE_REASONS } from './counter-exchange';
 import { CounterSummaryPage } from './counter-summary';
+
+import type { DateBoundsQuery, DateBoundsView } from '@saha-textile/contracts';
 
 /** Exchange at the counter (accounts brief P3) and the counter summary (P4). */
 
@@ -36,11 +45,46 @@ const BILL = {
 	invoiceNumber: 'TI/26-27/000153',
 	deliveredOn: '2026-11-23',
 	windowOpen: true,
+	salesman: { employeeId: 'emp_mitali', name: 'Mitali Roy', code: 'ST007' },
 	lines: [
-		{ lineId: 'a', sku: 'TNT', title: 'Tant', bought: 2, returnedBefore: 0, returnable: true, unitPriceINR: 1250 },
-		{ lineId: 'b', sku: 'BLS', title: 'Blouse', bought: 1, returnedBefore: 1, returnable: true, unitPriceINR: 900 },
+		{
+			lineId: 'a',
+			sku: 'TNT',
+			title: 'Tant',
+			bought: 2,
+			returnedBefore: 0,
+			returnable: true,
+			unitPriceINR: 1250,
+			invoiced: { quantity: 2, totalINR: 2500 },
+		},
+		{
+			lineId: 'b',
+			sku: 'BLS',
+			title: 'Blouse',
+			bought: 1,
+			returnedBefore: 1,
+			returnable: true,
+			unitPriceINR: 900,
+			invoiced: { quantity: 1, totalINR: 900 },
+		},
 	],
 };
+
+/** The summary of any day up to today by the API's clock. */
+const limits = ({ field }: DateBoundsQuery): DateBoundsView => ({
+	field,
+	meaning: 'view',
+	grain: 'day',
+	first: null,
+	last: { on: todayInIndia(), why: 'after_today' },
+	shut: [],
+	posts: [],
+	asOf: new Date().toISOString(),
+	today: todayInIndia(),
+	horizonMonths: 12,
+	staffBackDays: null,
+	opensOn: todayInIndia(),
+});
 
 function mount<T>(component: Type<T>, gateway: Record<string, unknown>, orderId: string | null = null) {
 	const router = { navigate: vi.fn(async () => true) };
@@ -58,6 +102,14 @@ function mount<T>(component: Type<T>, gateway: Record<string, unknown>, orderId:
 		providers: [
 			provideTanStackQuery(new QueryClient()),
 			{ provide: CounterGateway, useValue: gateway },
+			{ provide: DateRulesGateway, useValue: { bounds: (query: DateBoundsQuery) => of(limits(query)) } },
+			{
+				provide: LocationsGateway,
+				useValue: {
+					chip: vi.fn(() => of({ current: null, choices: [{ id: 'loc_gar', name: 'Gariahat store' }] })),
+				},
+			},
+			{ provide: AuthStore, useValue: { permissions: () => ['order.return', 'refund.action'] } },
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: Router, useValue: router },
 			{
@@ -86,6 +138,8 @@ const exchangeGateway = (patch: Record<string, unknown> = {}) => ({
 			: throwError(() => ({ error: { message: 'counter_sale_not_found' } })),
 	),
 	bill: vi.fn(() => of(BILL)),
+	salesmen: vi.fn(() => of([])),
+	commission: vi.fn(() => of({ businessOn: false, shopOn: false, ruleSet: null })),
 	scan: vi.fn((code: string) =>
 		code === 'PTC'
 			? of({ productId: 'p_ptc', variationId: null, sku: 'PTC', title: 'Petticoat', soldBy: 'piece' })
@@ -130,6 +184,28 @@ describe('finding a bill to exchange (P3)', () => {
 });
 
 describe('an exchange at the counter (P3)', () => {
+	it('gives cloth back what its line came to, as the credit note will', async () => {
+		// 42 m of lining from 21 sets: ₹8,049.93. At ₹19.17 a tenth of a metre it read ₹8,051.40, and was refused.
+		const lining = {
+			...BILL.lines[0],
+			lineId: 'm',
+			bought: 420,
+			unit: 'MTR',
+			unitPriceINR: 19.17,
+			invoiced: { quantity: 420, totalINR: 8_049.93 },
+		};
+		const gateway = { ...exchangeGateway(), bill: () => of({ ...BILL, lines: [lining] }) };
+		const { fixture, page } = mount(CounterExchangePage, gateway, 'ord_c');
+		await settle(fixture);
+		const [row] = page.rows();
+		page.setBack(row!, 42);
+		await settle(fixture);
+		expect(page.backINR()).toBe(8_049.93);
+		expect(fixture.nativeElement.textContent).toContain('₹8,049.93');
+		page.setBack(row!, 1);
+		expect(page.backINR()).toBe(191.67);
+	});
+
 	it('picks what comes back within what is left, scans what goes out, and refunds the difference in cash', async () => {
 		const gateway = exchangeGateway();
 		const { fixture, page, router, notifier } = mount(CounterExchangePage, gateway, 'ord_c');
@@ -183,6 +259,8 @@ describe('an exchange at the counter (P3)', () => {
 			reference: '',
 			expectedBackINR: 1250,
 			expectedOutINR: 650,
+			requestKey: expect.stringMatching(/^counter-exchange-/),
+			salesmanEmployeeId: 'emp_mitali',
 		});
 		expect(notifier.showSuccess).toHaveBeenCalledWith('counter_exchanged');
 		expect(opened).toHaveLength(1);
@@ -299,7 +377,7 @@ describe('the counter summary (P4)', () => {
 		};
 		const { fixture, page } = mount(CounterSummaryPage, gateway);
 		await settle(fixture);
-		expect(gateway.summary).toHaveBeenCalledWith({ date: istToday(), locationId: 'loc_gar' });
+		expect(gateway.summary).toHaveBeenCalledWith({ date: todayInIndia(), locationId: 'loc_gar' });
 		const text = () => fixture.nativeElement.textContent as string;
 		expect(text()).toContain('counter_summary_manager_copy');
 		expect(text()).toContain('TI/26-27/000153 – TI/26-27/000155');
@@ -361,6 +439,6 @@ describe('the counter gateway’s exchange and summary calls', () => {
 			key: 'ret_problem_return_window_closed',
 			params: { sku: '' },
 		});
-		expect(istToday(new Date('2026-11-23T19:00:00.000Z'))).toBe('2026-11-24');
+		expect(todayInIndia(new Date('2026-11-23T19:00:00.000Z'))).toBe('2026-11-24');
 	});
 });

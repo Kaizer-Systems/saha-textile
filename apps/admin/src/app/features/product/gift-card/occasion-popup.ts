@@ -7,10 +7,10 @@ import { languageName } from '@saha-textile/core-domain/languages';
 import { Select2, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
+import { giftCardRefusal } from '@core/gift-cards/gift-card-refusal';
 import { OCCASION_KINDS } from '@core/gift-cards/gift-card-words';
 import { GiftCardsGateway } from '@core/gift-cards/gift-cards.gateway';
 import { ActiveLanguages } from '@core/i18n/active-languages';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { SeasonPicker } from '@shared/ui/season-picker/season-picker';
 import { translatedOptions } from '@shared/ui/select/translated-options';
 
@@ -86,7 +86,7 @@ export class OccasionPopup {
 				),
 			);
 		} catch (error) {
-			this.problem.set(apiProblem(error, this.transloco.translate('gh_occasion_failed')));
+			this.problem.set(giftCardRefusal(error, this.transloco) ?? this.transloco.translate('gh_occasion_failed'));
 		} finally {
 			this.busy.set(false);
 		}

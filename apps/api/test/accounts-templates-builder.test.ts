@@ -5,6 +5,9 @@ import { AccountsTemplatesService } from '../src/accounts-templates/accounts-tem
 import { memoryTemplateStores } from './accounts-templates-memory';
 
 import type { AccountsTemplate, ChartTemplateContent, TemplateNew } from '@saha-textile/contracts';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('at_problem_');
 
 /** The template builder (accounts templates plan AT2, AT3): New template, Save draft, Publish, Import. */
 
@@ -108,7 +111,11 @@ describe('Save draft, changes and Publish (AT3)', () => {
 			changed: [],
 		});
 		const published = await routes.publish('CH-FIRM', { expectedUpdatedAt: saved.updatedAt }, undefined);
-		expect(published.versions.at(-1)).toMatchObject({ version: 4, validFrom: '2027-04-01', caReview: 'pending' });
+		expect(published.versions.at(-1)).toMatchObject({
+			version: (firm.versions.at(-1)?.version ?? 0) + 1,
+			validFrom: '2027-04-01',
+			caReview: 'pending',
+		});
 		expect(stores.templates.rows.find((t) => t.code === 'CH-FIRM')?.draft).toBeNull();
 		const stale = { ...draft, expectedUpdatedAt: '2000-01-01T00:00:00.000Z' };
 		await expect(service.saveDraft('CH-FIRM', stale, null, now)).rejects.toMatchObject({
@@ -212,14 +219,17 @@ describe('Import (AT2) and installed charts (AT4)', () => {
 
 	it('records a newer version installed (AT7), offering no update after', async () => {
 		const { service, stores } = await setup([{ code: 'CH-COMMON', version: 1 }]);
-		expect((await service.library()).find((r) => r.code === 'CH-COMMON')?.updateAvailable).toBe(true);
+		const listed = (await service.library()).find((r) => r.code === 'CH-COMMON');
+		expect(listed?.updateAvailable).toBe(true);
+		const common = (await service.get('CH-COMMON')) as AccountsTemplate;
+		const newest = common.versions.at(-1)?.version as number;
 		await service.recordInstall(
-			{ code: 'CH-COMMON', version: 13, actor: { by: 'person', userId: 'adm_owner' }, reason: 'CA asked' },
+			{ code: 'CH-COMMON', version: newest, actor: { by: 'person', userId: 'adm_owner' }, reason: 'CA asked' },
 			now,
 		);
 		expect(stores.installs.rows.find((r) => r.code === 'CH-COMMON')).toEqual({
 			code: 'CH-COMMON',
-			version: 13,
+			version: newest,
 			installedAt: now.toISOString(),
 			installedBy: 'adm_owner',
 			actor: { by: 'person', userId: 'adm_owner' },

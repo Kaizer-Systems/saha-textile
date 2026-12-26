@@ -2,13 +2,14 @@ import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
-import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 
 import type {
 	FeeInvoice,
 	FeeInvoiceBooked,
 	FeeInvoiceWrite,
 	Settlement,
+	SettlementImported,
 	SettlementImportWrite,
 	SettlementList,
 	SettlementListQuery,
@@ -44,9 +45,17 @@ export class SettlementsGateway {
 		return this.http.post<SettlementPreview>(this.api('/preview'), write);
 	}
 
-	/** Revision 6, C2: a card machine's payouts with no card sales on their day come back unmatched, not posted. */
-	import(write: SettlementImportWrite): Observable<{ saved: Settlement[]; skipped: string[]; unmatched: string[] }> {
-		return this.http.post<{ saved: Settlement[]; skipped: string[]; unmatched: string[] }>(this.api(), write);
+	/**
+	 * Revision 6, C2: a card machine's payouts with no card sales on their day come back unmatched, not posted. C-13: so
+	 * do payouts that pay a payment again and were not chosen (`paidBefore`).
+	 */
+	import(write: SettlementImportWrite): Observable<SettlementImported> {
+		return this.http.post<SettlementImported>(this.api(), write);
+	}
+
+	/** C-13: undo a payout imported by mistake. */
+	undo(id: string, reason: string): Observable<Settlement> {
+		return this.http.post<Settlement>(this.api(`/${encodeURIComponent(id)}/undo`), { reason }, QUIET);
 	}
 
 	/** Revision 10, H8: providers' monthly fee invoices, what a provider's month of payouts booked, save and match. */
@@ -62,5 +71,10 @@ export class SettlementsGateway {
 	}
 	matchFeeInvoice(id: string): Observable<FeeInvoice> {
 		return this.http.post<FeeInvoice>(this.fees(`/${encodeURIComponent(id)}/match`), {}, QUIET);
+	}
+
+	/** NB-01: undo a fee invoice's match. */
+	unmatchFeeInvoice(id: string, reason: string): Observable<FeeInvoice> {
+		return this.http.post<FeeInvoice>(this.fees(`/${encodeURIComponent(id)}/unmatch`), { reason }, QUIET);
 	}
 }

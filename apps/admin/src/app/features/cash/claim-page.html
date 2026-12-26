@@ -15,7 +15,7 @@
 				</div>
 			</h5>
 			<small class="text-muted">
-				{{ 'cash_claim_line' | transloco: { number: c.number, place: c.locationName, date: c.spentOn } }}
+				{{ 'cash_claim_line' | transloco: { number: c.number, place: c.locationName, date: day(c.spentOn) } }}
 			</small>
 		</div>
 		@if (canDecide()) {
@@ -41,6 +41,17 @@
 				{{ 'cash_approve' | transloco }}
 			</button>
 		</div>
+		} @if (canPayNow()) {
+		<button
+			type="button"
+			class="btn btn-theme"
+			id="claim_pay_now"
+			[disabled]="busy() || !ready()"
+			[appActsAt]="c.locationId"
+			(click)="approve()"
+		>
+			{{ 'cash_claim_pay_now' | transloco }}
+		</button>
 		}
 	</div>
 	<div class="row g-3">
@@ -73,7 +84,7 @@
 					</div>
 				</div>
 			</div>
-			@if (canDecide()) { @if (rejecting()) {
+			@if (canDecide() || canPayNow()) { @if (canDecide() && rejecting()) {
 			<div class="card">
 				<div class="card-body theme-form theme-form-2">
 					<label
@@ -107,8 +118,13 @@
 					<div class="title-header">
 						<h5>{{ 'cash_pay_it_back' | transloco }}</h5>
 					</div>
+					@if (canPayNow()) {
+					<small class="text-muted d-block mb-2">
+						{{ 'cash_claim_waits_for_pay' | transloco: { name: c.staffName } }}
+					</small>
+					}
 					<span class="form-label-title d-block">{{ 'cash_how' | transloco }}</span>
-					@for (way of ways; track way) {
+					@for (way of ways(); track way) {
 					<div class="form-check">
 						<input
 							class="form-check-input"
@@ -176,11 +192,19 @@
 						<li class="d-flex align-items-start border-bottom gap-2 py-2">
 							<i class="ri-team-line"></i>
 							<div>
-								<b>{{ ('cash_claim_after_' + payBack()) | transloco }}</b>
+								<b>{{ ('cash_claim_after_' + how()) | transloco }}</b>
 								<span class="d-block">
-									{{ 'cash_claim_after_' + payBack() + '_body' | transloco: { amount:
-									inr(c.amountPaise), name: c.staffName } }}
+									{{ 'cash_claim_after_' + how() + '_body' | transloco: { amount: inr(c.amountPaise),
+									name: c.staffName } }}
 								</span>
+								@if (c.cashOverLimit) {
+								<span
+									class="d-block"
+									id="claim_over_limit"
+								>
+									{{ overLimitText(c) }}
+								</span>
+								}
 							</div>
 						</li>
 					</ul>

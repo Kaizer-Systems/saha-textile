@@ -9,8 +9,10 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { Subject, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { CASH_KEYS, CashGateway, cashProblemKey } from '@core/cash/cash.gateway';
+import { cashProblemKey } from '@core/cash/cash-refusal';
+import { CASH_KEYS, CashGateway } from '@core/cash/cash.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { CashMovePopup } from './move-popup';
@@ -110,6 +112,7 @@ async function cashSheet(
 			provideRouter([]),
 			provideTanStackQuery(queries),
 			{ provide: CashGateway, useValue: gateway },
+			{ provide: AuthStore, useValue: { permissions: () => ['cash.count'] } },
 			{ provide: NgbModal, useValue: modals },
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: new Map([['box', 'box_till']]) } } },

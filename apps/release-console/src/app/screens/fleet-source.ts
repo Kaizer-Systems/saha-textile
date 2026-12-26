@@ -1,5 +1,17 @@
 import { computed, inject } from '@angular/core';
 
+import {
+	indiaClock,
+	type AgentFrame,
+	type AgentSeen,
+	type Alert,
+	type AlertsView,
+	type DockerSnapshot,
+	type Environment,
+	type Series,
+	type ServerLogs,
+	type ServerState,
+} from '@saha-textile/release-console-contracts';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
 import { gigabytes, ownLimit, upFor } from './fleet-pages';
@@ -9,17 +21,6 @@ import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
 
 import type { FleetEvent } from './fleet-figures';
-import type {
-	AgentFrame,
-	AgentSeen,
-	Alert,
-	AlertsView,
-	DockerSnapshot,
-	Environment,
-	Series,
-	ServerLogs,
-	ServerState,
-} from '@saha-textile/release-console-contracts';
 
 /**
  * The console's own tools server (round-7 brief Q11 A): its agent reports as environment `tools`
@@ -218,7 +219,7 @@ export function releaseOf(f: AgentFrame): string | null {
  */
 export function releaseTag(release: string): string {
 	const at = releaseTime(release);
-	return at ? new Date(at).toTimeString().slice(0, 5).replace(':', '') : (release.split('-').at(-1) as string);
+	return at ? indiaClock(at).replace(':', '') : (release.split('-').at(-1) as string);
 }
 
 /**
@@ -244,8 +245,8 @@ export function keptStopped(c: { state: string; oomKilled?: boolean }): boolean 
 /**
  * A server's releases and backups as D2.1's events: the release its containers run went live at its release folder's
  * own time ("release 20261202-091200-4b1c9e2a live", violet; a folder of another name when the first of its containers
- * started), and its nightly backup done or failed (its agent's status files). The same release on several servers is
- * one event.
+ * started), its nightly backup done or failed, and parts that did not come back after it restarted (its agent's status
+ * files). The same release on several servers is one event.
  */
 export function agentEvents(frames: AgentFrame[]): FleetEvent[] {
 	const releases = new Map<string, string>();
@@ -264,6 +265,12 @@ export function agentEvents(frames: AgentFrame[]): FleetEvent[] {
 		if (b?.lastAt) out.push({ at: b.lastAt, tone: 'g', text: 'backup done' });
 		if (b?.failedAt)
 			out.push({ at: b.failedAt, tone: 'r', text: `backup failed${b.reason ? ` · ${b.reason}` : ''}` });
+		if (f.boot)
+			out.push({
+				at: f.boot.failedAt,
+				tone: 'r',
+				text: f.boot.reason ?? 'not every part came back after a restart',
+			});
 	}
 	for (const [release, at] of releases) out.push({ at, tone: 'v', text: `release ${release} live` });
 	return out;
@@ -297,14 +304,14 @@ export function agentsState(seen: AgentSeen[], known: boolean): AgentsState {
 	return seen.some((a) => a.silent) ? 'silent' : 'waiting';
 }
 
-/** "silent since 10:02": when the newest of the agents last sent, in local time. */
+/** "silent since 10:02": when the newest of the agents last sent, in India's time. */
 export function silentSince(seen: AgentSeen[]): string {
 	const last = seen
 		.map((a) => a.lastAt)
 		.filter((t): t is string => t !== null)
 		.sort()
 		.at(-1);
-	return last ? `silent since ${new Date(last).toTimeString().slice(0, 5)}` : 'silent';
+	return last ? `silent since ${indiaClock(last)}` : 'silent';
 }
 
 /**

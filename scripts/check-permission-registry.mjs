@@ -26,6 +26,8 @@ import { join, resolve } from 'node:path';
 
 const repositoryRoot = resolve(import.meta.dirname, '..');
 const REGISTRY = 'packages/contracts/src/permission.ts';
+/** The codes themselves, in a file the admin can take without zod; `permission.ts` makes its enum from it. */
+const CODES = 'packages/contracts/src/permission-codes.ts';
 const ADMIN_MENU = 'apps/admin/src/app/shared/data/menu.ts';
 
 let failures = 0;
@@ -44,12 +46,14 @@ function enumMembers(source, name) {
 }
 
 const registrySource = read(REGISTRY);
-const codes = enumMembers(registrySource, 'PermissionCode');
+const codes = [
+	...(/export const PERMISSION_CODES = \[([^\]]*)\] as const/s.exec(read(CODES))?.[1] ?? '').matchAll(/'([^']+)'/g),
+].map((match) => match[1]);
 const resources = enumMembers(registrySource, 'PermissionResource');
 const actions = enumMembers(registrySource, 'PermissionAction');
 
-if (!codes || !resources || !actions) {
-	fail(`could not parse PermissionCode / PermissionResource / PermissionAction from ${REGISTRY}`);
+if (!codes.length || !resources || !actions) {
+	fail(`could not parse PermissionCode / PermissionResource / PermissionAction from ${CODES} and ${REGISTRY}`);
 	process.exit(1);
 }
 

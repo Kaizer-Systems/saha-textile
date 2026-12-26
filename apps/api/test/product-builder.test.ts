@@ -128,6 +128,8 @@ describe('ProductBuilderService', () => {
 			}),
 			record: vi.fn(async () => undefined),
 			syncSearch: vi.fn(async () => undefined),
+			inTransaction: vi.fn(async (write: () => Promise<void>) => write()),
+			askForSets: vi.fn(async () => undefined),
 			productFaq: vi.fn(async () => [{ question: { en: 'Silk?' }, answer: { en: 'Yes' } }]),
 			// Brief 26 B8: the main category's HSN, which an empty product HSN follows.
 			mainCategoryOf: vi.fn(async () => ({ hsnCode: '5007' })),
@@ -721,7 +723,7 @@ describe('admin builder routes', () => {
 			bundle: vi.fn(async () => 'bundle'),
 			saveBundle: vi.fn(async () => 'saved'),
 		};
-		const controller = new AdminProductsController({} as never, builder as never, {} as never);
+		const controller = new AdminProductsController({} as never, builder as never, {} as never, {} as never);
 		expect(await controller.create({} as never, signedIn)).toBe('made');
 		expect(await controller.create({} as never, undefined)).toBe('made');
 		expect(await controller.goLive('p', signedIn)).toBe('live');

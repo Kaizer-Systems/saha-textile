@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
@@ -6,6 +8,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
+import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 
@@ -36,6 +39,21 @@ function setup(options: { due?: number; save?: unknown } = {}) {
 			}),
 		],
 		providers: [
+			{
+				provide: DateRulesGateway,
+				useValue: {
+					bounds: () =>
+						of({
+							grain: 'day',
+							first: null,
+							last: null,
+							shut: [],
+							posts: [],
+							today: '2026-12-04',
+							opensOn: '2026-12-04',
+						}),
+				},
+			},
 			{ provide: NgbActiveModal, useValue: modal },
 			{ provide: OrdersGateway, useValue: gateway },
 			{
@@ -179,6 +197,8 @@ describe('Record payment › From abroad', () => {
 			proofMediaId: null,
 			collector: null,
 			collectedBy: null,
+			// Its own day's month is open, so no other day to book it on.
+			bookOn: null,
 			abroad: {
 				currency: 'USD',
 				amountSent: 1200,
@@ -191,6 +211,17 @@ describe('Record payment › From abroad', () => {
 			revision: 4,
 		});
 		expect(modal.close).toHaveBeenCalledWith({ id: 'ord_1' });
+	});
+
+	it('goes on settling the same amount after a transfer on its way was in its place', async () => {
+		const over = { code: 'payment_over_balance', message: 'x', params: { dueINR: 1_550 } };
+		const { popup } = setup({ save: { error: { error: { issues: [over] } } } });
+		await popup.start(order as never, true);
+		popup.tab.set('abroad');
+		typeUsd(popup);
+		await popup.save();
+		// Never lowered by itself: pressing Save again would settle less than the bank’s advice says.
+		expect([popup.dueINR(), popup.error()]).toEqual([101_076, 'x']);
 	});
 
 	it('needs every required box, something still due and more than the charges', async () => {

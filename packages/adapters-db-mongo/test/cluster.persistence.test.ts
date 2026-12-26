@@ -259,7 +259,8 @@ describe.skipIf(!hasMongoEnv())('job leases, runs and change signals (integratio
 		const nextRunAt = new Date('2026-12-22T05:11:00.000Z');
 		await leases.release(done as NonNullable<typeof done>, { nextRunAt });
 		await JobLeaseModel.collection.insertOne({ _id: fresh, until: new Date(0) } as never);
-		const states = new Map((await history.states([held, ended, fresh, name('unknown')])).map((s) => [s.job, s]));
+		const read = await history.states([held, ended, fresh, name('unknown')]);
+		const states = new Map(read.states.map((s) => [s.job, s]));
 		expect(states.size).toBe(3);
 		expect(states.get(held)).toMatchObject({
 			ranBy: 'api-2:1:aaaa',

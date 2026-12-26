@@ -4,7 +4,7 @@ wide: true
 description: What the shop tells search engines and link previews on each page, the titles, descriptions, canonical and language alternates, robots rules, the sitemap, structured data per page type, short addresses and old-address redirects.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-25'
 search_keywords: seo title meta description canonical hreflang x-default alternate robots noindex sitemap robots.txt structured data json-ld schema.org product productgroup offer breadcrumb faqpage itemlist blogposting videoobject store organization open graph og twitter card share preview short address redirect 301 410 gone soft 404 staging x-robots-tag
 source_of_truth:
     - apps/storefront/src/app/core/i18n/locale-seo.ts
@@ -133,7 +133,7 @@ The shop never redirects on a browser language or an IP address. `/` answers `30
 
 ### Private pages
 
-`isPrivatePath()` (`core/i18n/locale.ts`) lists the prefixes that are never indexed: `/account`, `/auth`, `/cart`, `/checkout`, `/wishlist`, `/compare`, `/search`, `/maintenance`, `/s` (Media share links) and `/offers` (stop and confirm links), with everything under them. They keep their language prefix, so a Bengali shopper stays in Bengali through checkout; they are only not pages to be found.
+`isPrivatePath()` (`core/i18n/locale.ts`) lists the prefixes that are never indexed: `/account`, `/auth`, `/cart`, `/checkout`, `/pay` (the pay page, whose address carries a payment request's token), `/wishlist`, `/compare`, `/search`, `/maintenance`, `/s` (Media share links) and `/offers` (stop and confirm links), with everything under them. They keep their language prefix, so a Bengali shopper stays in Bengali through checkout; they are only not pages to be found.
 
 ### Not found and gone
 
@@ -244,8 +244,8 @@ The middleware keeps two lists in memory, refreshed from the API every 15 second
 
 ## Limitations
 
-- `/pay/<token>` is not among the private prefixes, so the pay page carries a canonical and language alternates and no robots tag. It is listed in no sitemap and linked from no public page, and the API answers its data with `no-store`.
-- `/gift-cards` and `/offers` are not on the `LIVE_EXACT` list, so those addresses typed without a language answer `410`. Every link the shop and its messages write carries the language.
+- The page a gift card link opens, `/gift-cards/add/<link>`, sets `noindex,nofollow` itself and is not among the private prefixes, so it still carries a canonical and language alternates.
+- A gift card link typed without a language, `/gift-cards/add/<link>`, is not redirected to a language: the link ends in a dot and a signature, which the address rules read as a file name. Every link the shop and its messages write carries the language.
 - About Us and Offers stay `noindex` while they hold the theme's stand-in content, and are left out of the sitemap.
 - The sitemap is one file with no `lastmod` dates and no index of several files.
 - There is no video sitemap: search engines read a video from the `VideoObject` on its page.

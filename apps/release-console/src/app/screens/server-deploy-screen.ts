@@ -7,13 +7,14 @@ import {
 	BRANCH_PICKED_TARGETS,
 	DATA_FILE_IDS,
 	DATA_SECRET_LABELS,
-	type RotateId,
 	neverBlankReason,
 	rotateRowsOf,
 	serverLane,
 	DeployRun,
 	ServerDeployView,
 	ServerTarget,
+	indiaClock,
+	type RotateId,
 } from '@saha-textile/release-console-contracts';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
@@ -1262,7 +1263,7 @@ export class ServerDeployScreen {
 			if (jobAt && j.conclusion !== 'skipped')
 				out.push({
 					at: jobAt,
-					time: new Date(jobAt).toLocaleTimeString('en-IN', { hour12: false }),
+					time: indiaClock(jobAt, true),
 					job: 'job',
 					text: j.status === 'completed' ? `${j.name}: ${j.conclusion}` : `${j.name}…`,
 					level: j.conclusion === 'failure' ? 'err' : j.status !== 'completed' ? 'note' : 'dim',
@@ -1272,7 +1273,7 @@ export class ServerDeployScreen {
 				if (!at || s.conclusion === 'skipped') continue;
 				out.push({
 					at,
-					time: new Date(at).toLocaleTimeString('en-IN', { hour12: false }),
+					time: indiaClock(at, true),
 					job: j.name
 						.replace(/^Deploy to .*/, 'deploy')
 						.replace(/^Roll back .*/, 'rollback')

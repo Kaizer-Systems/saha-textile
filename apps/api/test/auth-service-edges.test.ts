@@ -2,6 +2,7 @@ import { HttpException, UnauthorizedException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AuthService } from '../src/auth/auth.service';
+import { pendingMessagesInMemory } from './pending-messages-copy';
 
 const harness = (overrides: { csrfSecret?: string; fixedCode?: string } = {}) => {
 	const authPort = {
@@ -14,15 +15,14 @@ const harness = (overrides: { csrfSecret?: string; fixedCode?: string } = {}) =>
 		findAuthStateById: vi.fn(async () => null as unknown),
 		setPasswordHash: vi.fn(async () => {}),
 		setStatus: vi.fn(async () => {}),
-		markEmailVerified: vi.fn(async () => {}),
+		markEmailVerified: vi.fn(async () => true),
 	};
 	const adminAuth = {
 		findAuthStateByIdentifier: vi.fn(async () => 'admin-state' as unknown),
 		findAuthStateById: vi.fn(async () => 'admin-state' as unknown),
 		setPasswordHash: vi.fn(async () => {}),
 		clearPinLock: vi.fn(async () => {}),
-		recordFailedPinAttempt: vi.fn(async () => 1),
-		lockPinUntil: vi.fn(async () => {}),
+		reservePinAttempt: vi.fn(async () => 1 as number | null),
 	};
 	const customers = {
 		findById: vi.fn(async () => ({ id: 'cus_1', email: 'a@example.test', phone: '+91' }) as unknown),
@@ -34,10 +34,22 @@ const harness = (overrides: { csrfSecret?: string; fixedCode?: string } = {}) =>
 		incrementAttempts: vi.fn(async () => 1),
 		consume: vi.fn(async () => true),
 	};
-	const resets = { create: vi.fn(async () => {}), consume: vi.fn(async () => null as unknown) };
+	const resets = {
+		create: vi.fn(async () => {}),
+		consume: vi.fn(async () => null as unknown),
+		findByHash: vi.fn(async () => null as unknown),
+	};
 	const verifications = { create: vi.fn(async () => {}), consume: vi.fn(async () => null as unknown) };
-	const rateLimits = { peek: vi.fn(async () => 0), hit: vi.fn(async () => 1), reset: vi.fn(async () => {}) };
-	const notifications = { send: vi.fn(async () => ({})) };
+	const rateLimits = {
+		peek: vi.fn(async () => 0),
+		hit: vi.fn(async () => 1),
+		reset: vi.fn(async () => {}),
+		take: vi.fn(async () => ({ allowed: true, count: 1 })),
+		giveBack: vi.fn(async () => {}),
+	};
+	const notifications = { send: vi.fn(async () => ({ status: 'sent' })) };
+	const audit = { append: vi.fn(async (entry: { action: string }) => entry) };
+	const pendingMessages = pendingMessagesInMemory();
 	const service = new AuthService(
 		{
 			jwt: { refreshSecret: 'refresh-pepper' },
@@ -56,9 +68,12 @@ const harness = (overrides: { csrfSecret?: string; fixedCode?: string } = {}) =>
 		verifications as never,
 		rateLimits as never,
 		notifications as never,
+		pendingMessages.repository,
+		audit as never,
 	);
 	return {
 		service,
+		audit,
 		authPort,
 		customerAuth,
 		adminAuth,
@@ -69,6 +84,7 @@ const harness = (overrides: { csrfSecret?: string; fixedCode?: string } = {}) =>
 		verifications,
 		rateLimits,
 		notifications,
+		pendingMessages,
 	};
 };
 
@@ -86,13 +102,19 @@ describe('hashing', () => {
 });
 
 describe('rate limits', () => {
-	it('reads an action with both scopes, and counts only when allowed', async () => {
+	it('takes one from each scope, and stops at the first that is spent', async () => {
 		const scopes = { identifier: 'a@example.test', ip: '1.2.3.4' };
-		expect((await h.service.consumeRateLimit('otp_request', scopes)).allowed).toBe(true);
-		expect(h.rateLimits.hit).toHaveBeenCalledTimes(2);
-		h.rateLimits.peek.mockResolvedValue(10_000);
-		expect((await h.service.consumeRateLimit('otp_request', scopes)).allowed).toBe(false);
-		expect(h.rateLimits.hit).toHaveBeenCalledTimes(2);
+		expect(await h.service.consumeRateLimit('otp_request', scopes)).toEqual({ allowed: true });
+		expect(h.rateLimits.take).toHaveBeenCalledTimes(2);
+		h.rateLimits.take.mockResolvedValueOnce({ allowed: false, count: 5 });
+		expect(await h.service.consumeRateLimit('otp_request', scopes)).toMatchObject({
+			allowed: false,
+			scope: 'identifier',
+		});
+		expect(h.rateLimits.take).toHaveBeenCalledTimes(3);
+		h.rateLimits.take.mockResolvedValueOnce({ allowed: true, count: 1 });
+		h.rateLimits.take.mockResolvedValueOnce({ allowed: false, count: 60 });
+		expect(await h.service.consumeRateLimit('otp_request', scopes)).toMatchObject({ allowed: false, scope: 'ip' });
 	});
 
 	it('skips the identifier when there is none, or the action has no such budget', async () => {
@@ -129,6 +151,52 @@ describe('rate limits', () => {
 	});
 });
 
+describe('what a code costs before it is sent', () => {
+	const send = { destination: '+91 98300-12345', ip: '1.2.3.4' };
+	const keys = (mock: { mock: { calls: unknown[][] } }) => mock.mock.calls.map((call) => call[0] as string);
+
+	it('counts the address however it is typed, the account that asks, the caller and the shop', async () => {
+		const reservation = await h.service.reserveCodeSend({ ...send, accountId: 'cus_1', signUpChannel: 'sms' });
+		expect(reservation.decision).toEqual({ allowed: true });
+		const taken = keys(h.rateLimits.take);
+		expect(taken).toEqual([
+			`identifier:otp_request:${h.service.hash('919830012345')}`,
+			`identifier:otp_request:${h.service.hash('cus_1')}`,
+			expect.stringMatching(/^ip:otp_request:/),
+			`shop:signup_code:${h.service.hash('sms')}`,
+		]);
+		// Given back whole, and only once.
+		await reservation.giveBack();
+		await reservation.giveBack();
+		expect(keys(h.rateLimits.giveBack)).toEqual(taken);
+	});
+
+	it('gives back what was taken when a later limit refuses, so nobody uses up another’s address', async () => {
+		h.rateLimits.take.mockResolvedValueOnce({ allowed: true, count: 1 });
+		h.rateLimits.take.mockResolvedValueOnce({ allowed: false, count: 60 });
+		expect((await h.service.reserveCodeSend(send)).decision).toMatchObject({ allowed: false, scope: 'ip' });
+		expect(keys(h.rateLimits.giveBack)).toEqual([`identifier:otp_request:${h.service.hash('919830012345')}`]);
+	});
+
+	it('refuses a sign-up’s code at the shop’s ceiling', async () => {
+		h.rateLimits.take.mockResolvedValueOnce({ allowed: true, count: 1 });
+		h.rateLimits.take.mockResolvedValueOnce({ allowed: true, count: 1 });
+		h.rateLimits.take.mockResolvedValueOnce({ allowed: false, count: 200 });
+		const { decision } = await h.service.reserveCodeSend({ ...send, signUpChannel: 'sms' });
+		expect(decision).toMatchObject({ allowed: false, scope: 'shop' });
+		expect(h.rateLimits.giveBack).toHaveBeenCalledTimes(2);
+	});
+
+	it('takes nothing for a limit the policy does not name', async () => {
+		const policy = (await import('@saha-textile/core-domain')).AUTH_RATE_LIMIT_POLICY as Record<string, unknown>;
+		const original = policy['otp_request'];
+		policy['otp_request'] = { counting: 'attempts' };
+		expect((await h.service.reserveCodeSend(send)).decision).toEqual({ allowed: true });
+		policy['otp_request'] = original;
+		expect(h.rateLimits.take).not.toHaveBeenCalled();
+	});
+});
+
 describe('passwords', () => {
 	it('spends the same effort for an unknown account', async () => {
 		expect(await h.service.verifyPassword(null, 'p')).toBe(false);
@@ -151,6 +219,39 @@ describe('one-time codes', () => {
 		expect(sent.variables.code).toMatch(/^\d{6}$/);
 		expect(stored.codeHash).toBe(h.service.hash(sent.variables.code));
 		expect(stored.userId).toBe('cus_1');
+	});
+
+	it.each([
+		[{ status: 'sent' }, 'sent'],
+		// The provider was asked and refused it, or never answered: it may have cost, and may still arrive.
+		[{ status: 'failed', providerAsked: true }, 'refused'],
+		// No template on the channel, so nobody was asked.
+		[{ status: 'failed' }, 'notTried'],
+		[{ status: 'suppressed_use_disabled' }, 'notTried'],
+	])('says what became of a message: %o', async (result, outcome) => {
+		h.notifications.send.mockResolvedValue(result);
+		expect(await h.service.issueOtp({ identifier: 'a@example.test', purpose: 'register', channel: 'email' })).toBe(
+			outcome,
+		);
+	});
+
+	it('sends a sign-in code only to an account that may sign in, after answering', async () => {
+		const queue = async (state: unknown) => {
+			h.customerAuth.findAuthStateByIdentifier.mockResolvedValue(state as never);
+			const before = h.customerAuth.findAuthStateByIdentifier.mock.calls.length;
+			await h.service.queueSignInCode(' +919830012345 ');
+			await vi.waitFor(() =>
+				expect(h.customerAuth.findAuthStateByIdentifier.mock.calls.length).toBeGreaterThan(before),
+			);
+		};
+		await queue(null);
+		await queue({ id: 'cus_1', status: 'disabled' });
+		expect(h.otps.upsertActive).not.toHaveBeenCalled();
+		await queue({ id: 'cus_1', status: 'active' });
+		await vi.waitFor(() => expect(h.notifications.send).toHaveBeenCalledTimes(1));
+		expect(h.notifications.send).toHaveBeenLastCalledWith(
+			expect.objectContaining({ channel: 'sms', templateKey: 'otp_login' }),
+		);
 	});
 
 	it('uses the fixed local code and no user', async () => {
@@ -186,30 +287,60 @@ describe('one-time codes', () => {
 		expect(await verify('222222')).toBeNull();
 		h.otps.consume.mockResolvedValue(false);
 		expect(await verify()).toBeNull();
+		// Spent as the code that was checked, so a newer one sent meanwhile stays unspent.
+		expect(h.otps.consume).toHaveBeenLastCalledWith('o1', challenge().codeHash, expect.any(String));
 	});
 
 	it('accepts the right code', async () => {
 		h.otps.findActive.mockResolvedValue(challenge());
 		expect(await verify()).toEqual({ userId: 'cus_1' });
 	});
+
+	it('tries a code within the address’s budget: reserved first, given back when it is right', async () => {
+		const attempt = (code: string) =>
+			h.service.tryOtp({ identifier: 'A@example.test', purpose: 'login', code, ip: '1.2.3.4' });
+		h.otps.findActive.mockResolvedValue(challenge());
+		expect(await attempt('222222')).toBeNull();
+		// The wrong one counts against the caller as well; the address's was reserved.
+		expect(h.rateLimits.hit).toHaveBeenCalledExactlyOnceWith(
+			expect.stringMatching(/^ip:otp_verify:/),
+			expect.any(Number),
+			expect.any(String),
+		);
+		expect(await attempt('111111')).toEqual({ userId: 'cus_1' });
+		expect(h.rateLimits.reset).toHaveBeenCalledExactlyOnceWith(
+			`identifier:otp_verify:${h.service.hash('a@example.test')}`,
+		);
+		h.rateLimits.take.mockResolvedValue({ allowed: false, count: 10 });
+		h.otps.findActive.mockClear();
+		expect(await attempt('111111')).toBeNull();
+		expect(h.otps.findActive).not.toHaveBeenCalled();
+	});
 });
 
 describe('password reset', () => {
 	const ok = 'Strong-Pass-123!';
+	/** The account is looked up after the request has been answered, so a test waits for the lookup itself. */
+	const reset = async (identifier: string) => {
+		const before = h.customerAuth.findAuthStateByIdentifier.mock.calls.length;
+		await h.service.queuePasswordReset(identifier);
+		await vi.waitFor(() => expect(h.customerAuth.findAuthStateByIdentifier).toHaveBeenCalledTimes(before + 1));
+	};
 
 	it('starts only for an active account with an email', async () => {
-		await h.service.queuePasswordReset('a', 'storefront');
+		await reset('a');
 		h.customerAuth.findAuthStateByIdentifier.mockResolvedValue({ status: 'disabled', email: 'a@example.test' });
-		await h.service.queuePasswordReset('a', 'storefront');
+		await reset('a');
 		h.customerAuth.findAuthStateByIdentifier.mockResolvedValue({ status: 'active', email: null });
-		await h.service.queuePasswordReset('a', 'storefront');
+		await reset('a');
 		expect(h.resets.create).not.toHaveBeenCalled();
 		h.customerAuth.findAuthStateByIdentifier.mockResolvedValue({
 			id: 'cus_1',
 			status: 'active',
 			email: 'A@Example.test',
 		});
-		await h.service.queuePasswordReset(' a ', 'storefront');
+		await reset(' a ');
+		await vi.waitFor(() => expect(h.notifications.send).toHaveBeenCalledTimes(1));
 		expect(h.resets.create).toHaveBeenCalledTimes(1);
 		// The code sends the whole link on this deployment's shop (owner, 23 Dec 2026), and the token alone for the
 		// MSG91 version that still builds the link itself.
@@ -219,36 +350,55 @@ describe('password reset', () => {
 	});
 
 	it('refuses a token it cannot use', async () => {
-		expect(await h.service.completePasswordReset('t', ok)).toBeNull();
+		expect(await h.service.completePasswordReset('t', ok, 'storefront')).toBeNull();
 		h.resets.consume.mockResolvedValue({ userId: 'cus_1', audience: 'storefront' });
 		expect(await h.service.completePasswordReset('t', ok, 'admin')).toBeNull();
 	});
 
 	it('sets the password for the right kind of account', async () => {
 		h.resets.consume.mockResolvedValue({ userId: 'cus_1', audience: 'storefront' });
-		await h.service.completePasswordReset('t', ok);
+		await h.service.completePasswordReset('t', ok, 'storefront');
 		expect(h.customerAuth.setPasswordHash).toHaveBeenCalledTimes(1);
 		h.resets.consume.mockResolvedValue({ userId: 'adm_1', audience: 'admin' });
 		await h.service.completePasswordReset('t', ok, 'admin');
 		expect(h.adminAuth.setPasswordHash).toHaveBeenCalledTimes(1);
 	});
+
+	it.each(['storefront', 'admin'] as const)(
+		'sets no %s password from a link sent to an address left since',
+		async (audience) => {
+			const accounts = audience === 'admin' ? h.adminAuth : h.customerAuth;
+			h.resets.consume.mockResolvedValue({ userId: 'u_1', audience, sentTo: 'old@example.test' });
+			for (const holder of [null, { email: null }, { email: 'new@example.test' }]) {
+				accounts.findAuthStateById.mockResolvedValue(holder);
+				expect(await h.service.completePasswordReset('t', ok, audience)).toBeNull();
+			}
+			expect(accounts.setPasswordHash).not.toHaveBeenCalled();
+			accounts.findAuthStateById.mockResolvedValue({ email: 'Old@example.test' });
+			expect(await h.service.completePasswordReset('t', ok, audience)).toEqual({ userId: 'u_1' });
+		},
+	);
 });
 
 describe('activation', () => {
 	const ok = 'Strong-Pass-123!';
 	const token = () => h.resets.consume.mockResolvedValue({ userId: 'cus_1', audience: 'storefront' });
 
-	it('refuses a bad token or a deleted or missing account', async () => {
+	it('refuses a bad token, and an account that is missing, deleted, switched off or locked', async () => {
 		expect(await h.service.activateCustomer('t', ok)).toBeNull();
 		token();
 		expect(await h.service.activateCustomer('t', ok)).toBeNull();
-		h.customerAuth.findAuthStateById.mockResolvedValue({ status: 'deleted' });
-		expect(await h.service.activateCustomer('t', ok)).toBeNull();
+		for (const status of ['deleted', 'disabled', 'locked']) {
+			h.customerAuth.findAuthStateById.mockResolvedValue({ status, email: 'a@example.test' });
+			expect(await h.service.activateCustomer('t', ok)).toBeNull();
+		}
+		expect(h.customerAuth.setStatus).not.toHaveBeenCalled();
+		expect(h.customerAuth.markEmailVerified).not.toHaveBeenCalled();
 	});
 
-	it.each(['pending', 'disabled'])('activates a %s account and verifies its email', async (status) => {
+	it('activates a pending account and verifies its email', async () => {
 		token();
-		h.customerAuth.findAuthStateById.mockResolvedValue({ status, email: 'A@Example.test' });
+		h.customerAuth.findAuthStateById.mockResolvedValue({ status: 'pending', email: 'A@Example.test' });
 		expect(await h.service.activateCustomer('t', ok)).toEqual({ userId: 'cus_1' });
 		expect(h.customerAuth.setStatus).toHaveBeenCalledWith('cus_1', 'active');
 		expect(h.customerAuth.markEmailVerified).toHaveBeenCalledWith('cus_1', 'a@example.test');
@@ -284,15 +434,18 @@ describe('email verification', () => {
 	});
 
 	it('refuses a bad token and an admin token', async () => {
-		expect(await h.service.completeEmailVerification('t')).toBe(false);
+		expect(await h.service.completeEmailVerification('t')).toBe('used');
 		h.verifications.consume.mockResolvedValue({ userId: 'adm_1', emailNormalized: 'a@example.test' });
-		expect(await h.service.completeEmailVerification('t')).toBe(false);
+		expect(await h.service.completeEmailVerification('t')).toBe('not_held');
 		expect(h.customerAuth.markEmailVerified).not.toHaveBeenCalled();
 	});
 
-	it('marks a customer verified', async () => {
+	it('marks a customer verified, only while the account holds the address the link went to', async () => {
 		h.verifications.consume.mockResolvedValue({ userId: 'cus_1', emailNormalized: 'a@example.test' });
-		expect(await h.service.completeEmailVerification('t')).toBe(true);
+		expect(await h.service.completeEmailVerification('t')).toBe('verified');
+		expect(h.customerAuth.markEmailVerified).toHaveBeenLastCalledWith('cus_1', 'a@example.test');
+		h.customerAuth.markEmailVerified.mockResolvedValue(false);
+		expect(await h.service.completeEmailVerification('t')).toBe('not_held');
 	});
 });
 
@@ -304,23 +457,46 @@ describe('admin PIN', () => {
 		expect(await h.service.verifyAdminPin(user({ pinRevalidationRequiredAt: 'x' }), '1')).toBe(
 			'revalidation_required',
 		);
-		expect(await h.service.verifyAdminPin(user({ pinLockedUntil: '2099-01-01T00:00:00.000Z' }), '1')).toBe(
-			'locked',
-		);
+		// The store reserves no attempt while PIN use is locked; the right PIN then opens nothing.
+		h.adminAuth.reservePinAttempt.mockResolvedValue(null);
+		expect(await h.service.verifyAdminPin(user(), '1')).toBe('locked');
+		h.adminAuth.reservePinAttempt.mockClear();
 		expect(await h.service.verifyAdminPin(user({ pinHash: null }), '1')).toBe('invalid');
+		expect(await h.service.verifyAdminPin(null, '1')).toBe('invalid');
+		expect(await h.service.verifyAdminPin(user(), '1', false)).toBe('invalid');
+		expect(h.adminAuth.reservePinAttempt).not.toHaveBeenCalled();
 	});
 
-	it('lets a past lock expire and clears it on success', async () => {
-		expect(await h.service.verifyAdminPin(user({ pinLockedUntil: '2000-01-01T00:00:00.000Z' }), '1')).toBe('ok');
+	it('clears the count on a right PIN', async () => {
+		expect(await h.service.verifyAdminPin(user(), '1')).toBe('ok');
 		expect(h.adminAuth.clearPinLock).toHaveBeenCalledWith('adm_1');
 	});
 
 	it('counts a wrong PIN and locks at the limit', async () => {
 		h.authPort.verifyPassword.mockResolvedValue(false);
 		expect(await h.service.verifyAdminPin(user(), '1')).toBe('invalid');
-		h.adminAuth.recordFailedPinAttempt.mockResolvedValue(5);
+		h.adminAuth.reservePinAttempt.mockResolvedValue(5);
 		expect(await h.service.verifyAdminPin(user(), '1')).toBe('locked');
-		expect(h.adminAuth.lockPinUntil).toHaveBeenCalledTimes(1);
+		expect(h.adminAuth.clearPinLock).not.toHaveBeenCalled();
+	});
+
+	it('counts a browser the person has signed in on by itself, with a lock of its own', async () => {
+		expect(await h.service.verifyAdminPin(user(), '1', true, 'dev_1')).toBe('ok');
+		// Its count and its lock are cleared; the shared count is neither read nor cleared.
+		expect(h.rateLimits.reset).toHaveBeenCalledTimes(2);
+		h.authPort.verifyPassword.mockResolvedValue(false);
+		expect(await h.service.verifyAdminPin(user(), '1', true, 'dev_1')).toBe('invalid');
+		h.rateLimits.take.mockClear();
+		h.rateLimits.take.mockResolvedValueOnce({ allowed: true, count: 5 });
+		expect(await h.service.verifyAdminPin(user(), '1', true, 'dev_1')).toBe('locked');
+		// The fifth try, and the lock it starts.
+		expect(h.rateLimits.take).toHaveBeenCalledTimes(2);
+		h.rateLimits.peek.mockResolvedValue(1);
+		h.authPort.verifyPassword.mockResolvedValue(true);
+		expect(await h.service.verifyAdminPin(user(), '1', true, 'dev_1')).toBe('locked');
+		expect(h.rateLimits.take).toHaveBeenCalledTimes(2);
+		expect(h.adminAuth.reservePinAttempt).not.toHaveBeenCalled();
+		expect(h.adminAuth.clearPinLock).not.toHaveBeenCalled();
 	});
 });
 
@@ -371,13 +547,57 @@ describe('step-up', () => {
 		await expect(h.service.assertStepUp('cus_1', { otpCode: '1' })).rejects.toBeInstanceOf(HttpException);
 		expect(h.otps.findActive).toHaveBeenCalledTimes(2);
 		h.customers.findById.mockResolvedValue({ email: null, phone: '+91' });
-		h.otps.findActive.mockResolvedValue({
+		const sentFor = (userId: string | null) => ({
 			id: 'o',
-			userId: null,
+			userId,
 			attempts: 0,
 			maxAttempts: 2,
 			codeHash: h.service.hash('1'),
 		});
+		// A code sent for the number's last holder is not this account's proof.
+		h.otps.findActive.mockResolvedValue(sentFor('cus_2'));
+		await expect(h.service.assertStepUp('cus_1', { otpCode: '1' })).rejects.toBeInstanceOf(HttpException);
+		h.otps.findActive.mockResolvedValue(sentFor('cus_1'));
 		await expect(h.service.assertStepUp('cus_1', { otpCode: '1' })).resolves.toBeUndefined();
+	});
+
+	it('takes a try before the password is looked at, records a wrong one, and gives them back for a right one', async () => {
+		h.customerAuth.findAuthStateById.mockResolvedValue({ passwordHash: 'h' });
+		// Nothing offered: this is how the screen learns what to ask for, so nothing is counted.
+		await expect(h.service.assertStepUp('cus_1', {})).rejects.toBeInstanceOf(HttpException);
+		expect(h.rateLimits.take).not.toHaveBeenCalled();
+		expect(h.audit.append).not.toHaveBeenCalled();
+		h.authPort.verifyPassword.mockResolvedValueOnce(false);
+		await expect(h.service.assertStepUp('cus_1', { password: 'guess-1' })).rejects.toBeInstanceOf(HttpException);
+		expect(h.rateLimits.take).toHaveBeenCalledTimes(1);
+		expect(h.rateLimits.reset).not.toHaveBeenCalled();
+		expect(h.audit.append).toHaveBeenCalledWith(
+			expect.objectContaining({
+				action: 'customer.step_up.refused',
+				entityId: 'cus_1',
+				metadata: { reason: 'wrong_password' },
+			}),
+		);
+		expect(JSON.stringify(h.audit.append.mock.calls)).not.toContain('guess-1');
+		await h.service.assertStepUp('cus_1', { password: 'p' });
+		expect(h.rateLimits.reset).toHaveBeenCalledTimes(1);
+	});
+
+	it('looks at nothing once the tries are spent, and writes one row for the window', async () => {
+		h.customerAuth.findAuthStateById.mockResolvedValue({ passwordHash: 'h' });
+		const spent = { allowed: false, count: 10 };
+		// Each refused try asks twice: for a try, and whether it is the window's first refusal.
+		h.rateLimits.take
+			.mockResolvedValueOnce(spent)
+			.mockResolvedValueOnce({ allowed: true, count: 1 })
+			.mockResolvedValue(spent);
+		for (let i = 0; i < 3; i += 1) {
+			const refused = await h.service
+				.assertStepUp('cus_1', { password: 'p' })
+				.catch((caught: unknown) => caught as HttpException);
+			expect((refused as HttpException).getStatus()).toBe(429);
+		}
+		expect(h.authPort.verifyPassword).not.toHaveBeenCalled();
+		expect(h.audit.append).toHaveBeenCalledTimes(1);
 	});
 });

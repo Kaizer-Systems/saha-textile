@@ -16,12 +16,25 @@ import { orderMoney } from '../src/orders/order-money';
  */
 type Card = Pick<
 	GiftCard,
-	'kind' | 'heldBy' | 'blocked' | 'refundedAt' | 'createdAt' | 'orderId' | 'amountINR' | 'leftINR'
+	| 'kind'
+	| 'delivery'
+	| 'recipientEmail'
+	| 'sentAt'
+	| 'heldBy'
+	| 'blocked'
+	| 'refundedAt'
+	| 'createdAt'
+	| 'orderId'
+	| 'amountINR'
+	| 'leftINR'
 >;
 
 const SOLD_AT = '2026-06-01T06:00:00.000Z';
 const card = (over: Partial<Card> = {}): Card => ({
 	kind: 'sold',
+	delivery: 'send',
+	recipientEmail: 'riya@example.com',
+	sentAt: SOLD_AT,
 	heldBy: null,
 	blocked: null,
 	refundedAt: null,

@@ -4,6 +4,7 @@ import { Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay, monthEnd, monthPlus } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -28,8 +29,7 @@ export const KINDS: readonly BusinessKind[] = [
 
 /** The last day of the month before today, in India: the usual last day of the old books. */
 export function lastMonthEnd(now = new Date()): string {
-	const india = new Date(now.getTime() + 5.5 * 3_600_000);
-	return new Date(Date.UTC(india.getUTCFullYear(), india.getUTCMonth(), 0)).toISOString().slice(0, 10);
+	return monthEnd(monthPlus(istDay(now), -1));
 }
 
 /** A choice in a row's "Goes to": a ledger, a ledger of the new kind's chart by key, or a new one named here. */

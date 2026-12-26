@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest';
 
 import { unpaidLimitDay } from '../src/gst/gst-law';
-import { GST_LAW } from '../src/templates/law-packs';
+import { GST_LAW, GST_RETURN_RULES } from '../src/templates/law-packs';
 import {
 	ITC_REVERSAL_SOURCES,
 	type Gstr3bInput,
-	type Rule37Bill,
 	gstr3b,
 	inwardSupplies,
 	outwardFromGstr1,
 	reversedInBooks,
-	rule37,
 	setOff,
 } from '../src/gst/gstr3b-rules';
+
+import { rule37, type ClaimedBill } from './rule37-claimed-in-full';
 
 /**
  * GSTR-3B (accounts brief G6, Q7), checked against the law: the set-off order of s.49(5), s.49A and rule 88A; reverse
@@ -194,7 +194,13 @@ describe('a month’s GSTR-3B', () => {
 			{ table: '3.1d', records: 1, taxable: 1_000, tax: 180 },
 			{ table: '4A', records: 0, taxable: 0, tax: 21_230 },
 			{ table: '4B', records: 0, taxable: 0, tax: 400 },
+			{ table: '4B1', records: 0, taxable: 0, tax: 200 },
+			{ table: '4B2', records: 0, taxable: 0, tax: 200 },
 			{ table: '4C', records: 0, taxable: 0, tax: 20_830 },
+			// The rule 37 credit 4A claims again is shown in 4(D)(1).
+			{ table: '4D1', records: 0, taxable: 0, tax: 50 },
+			{ table: '4D2', records: 0, taxable: 0, tax: 0 },
+			{ table: '5', records: 0, taxable: 0, tax: 0 },
 			{ table: '5.1', records: 0, taxable: 0, tax: 0 },
 			{ table: '6', records: 0, taxable: 0, tax: 180 },
 		]);
@@ -212,6 +218,7 @@ describe('a month’s GSTR-3B', () => {
 			carried: heads(0, 0, 43_208),
 			negativeCarried: ZERO,
 			interest: ZERO,
+			takenBack: ZERO,
 		});
 		expect(result.reverseChargeCash).toEqual(heads(0, p(90), p(90)));
 	});
@@ -251,7 +258,7 @@ describe('a month’s GSTR-3B', () => {
 				],
 				itc_net: amt(14_850, 2_990, 2_990),
 				itc_inelg: [
-					{ ty: 'RUL', ...amt(0, 0, 0) },
+					{ ty: 'RUL', ...amt(50, 0, 0) },
 					{ ty: 'OTH', ...amt(0, 0, 0) },
 				],
 			},
@@ -278,9 +285,10 @@ describe('GSTR-3B’s checks and the accountant’s changes', () => {
 	};
 
 	it('stops approval without a 2B for the month, or with lines accepted on the portal but not in our books', () => {
-		expect(gstr3b({ ...bare, twoBImported: false, acceptedNotInBooks: 3 }).problems).toEqual([
+		expect(gstr3b({ ...bare, twoBImported: false, acceptedNotInBooks: 3, notesAsked: 2 }).problems).toEqual([
 			{ table: '4A', problem: 'gstr2b_missing', document: '2026-11' },
 			{ table: '4A', problem: 'accepted_not_in_books', document: '3' },
+			{ table: '4A', problem: 'supplier_note_without_bill', document: '2' },
 		]);
 	});
 
@@ -302,6 +310,18 @@ describe('GSTR-3B’s checks and the accountant’s changes', () => {
 			adjustments: [{ table: '4A', igst: -100, cgst: 0, sgst: 0, reason: 'Duplicate on the portal' }],
 		});
 		expect(lowered.problems).toEqual([]);
+	});
+
+	it('gives credit claimed on a bill since cancelled back in 4(B)(2), as a mistake in an earlier return', () => {
+		const given = gstr3b({
+			...bare,
+			itc2b: heads(100_000, 0, 0),
+			changed: heads(18_000, 0, 0),
+			returnRules: GST_RETURN_RULES.entries,
+		});
+		expect(given.problems).toEqual([]);
+		const tax = (table: string) => given.summary.find((row) => row.table === table)?.tax;
+		expect([tax('4A'), tax('4B1'), tax('4B2'), tax('4C')]).toEqual([1_000, 0, 180, 820]);
 	});
 
 	it('adds a change to reverse charge to the cash, to 4A’s credit and to its credit taken back', () => {
@@ -387,6 +407,7 @@ describe('credit taken back in the books (s.17(5)(h))', () => {
 	it('names the postings that take credit back and undo it', () => {
 		expect(ITC_REVERSAL_SOURCES).toEqual([
 			'stockAdjustment',
+			'purchaseItcReversal',
 			'creditNoteInputTax',
 			'creditNoteInputTaxCancel',
 			'debitNoteInputTax',
@@ -404,6 +425,8 @@ describe('credit taken back in the books (s.17(5)(h))', () => {
 						line('led_input_cgst', 0, 450),
 					],
 				},
+				// A year-end count's shortage: its input tax is a voucher of its own.
+				{ source: { type: 'purchaseItcReversal' }, lines: [line('led_input_cgst', 0, 75)] },
 				{ source: { type: 'creditNoteInputTaxCancel' }, lines: [line('led_input_cgst', 150, 0)] },
 				{ source: { type: 'debitNoteInputTax' }, lines: [line('led_input_sgst', 0, 450, 'loc_mumbai')] },
 				{ source: { type: 'purchaseEntry' }, lines: [line('led_input_igst', 0, 9_999)] },
@@ -413,7 +436,7 @@ describe('credit taken back in the books (s.17(5)(h))', () => {
 			ledgers,
 			new Set(['loc_kolkata', 'loc_barasat']),
 		);
-		expect(reversed).toEqual(heads(1_800, 300, 0));
+		expect(reversed).toEqual(heads(1_800, 375, 0));
 	});
 });
 
@@ -427,7 +450,7 @@ describe('rule 37: bills unpaid past their limit (RS-GST: 180 days today)', () =
 	});
 
 	/** ₹11,800 with ₹1,800 IGST, dated 12 December 2025: its 180 days end on 10 June 2026. */
-	const bill = (over: Partial<Rule37Bill> = {}): Rule37Bill => ({
+	const bill = (over: Partial<ClaimedBill> = {}): ClaimedBill => ({
 		entryId: 'pe_1',
 		billDate: '2025-12-12',
 		totalPaise: 1_180_000,
@@ -437,7 +460,7 @@ describe('rule 37: bills unpaid past their limit (RS-GST: 180 days today)', () =
 		dueOn: '2026-06-10',
 		...over,
 	});
-	const months = (bills: Rule37Bill[], list: string[]) => list.map((m) => rule37(bills, m));
+	const months = (bills: ClaimedBill[], list: string[]) => list.map((m) => rule37(bills, m));
 	const sum = (results: ReturnType<typeof rule37>[], pick: 'reversed' | 'reclaimed') =>
 		results.reduce((total, r) => total + r[pick].igst + r[pick].cgst + r[pick].sgst, 0);
 

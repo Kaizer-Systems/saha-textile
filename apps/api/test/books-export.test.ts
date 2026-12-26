@@ -5,6 +5,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { BooksExportController, BooksExportService } from '../src/reports/books-export';
 import { ReportsModule } from '../src/reports/reports.module';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('report_problem_', 'import_problem_');
 
 /** Exporting the books (accounts brief W4): Tally, the trial balance, ledger lines or the edit log, each logged. */
 
@@ -67,7 +70,12 @@ const VOUCHERS = [
 ];
 
 function build(
-	options: { pages?: { items: unknown[]; total: number }[]; balances?: Record<string, Record<string, number>> } = {},
+	options: {
+		pages?: { items: unknown[]; total: number }[];
+		balances?: Record<string, Record<string, number>>;
+		/** The period has more changes than the edit log is read for. */
+		tooManyChanges?: boolean;
+	} = {},
 ) {
 	const pages = options.pages ?? [{ items: VOUCHERS, total: 3 }];
 	const books = {
@@ -82,7 +90,8 @@ function build(
 		),
 	};
 	const reports = {
-		auditReport: vi.fn(async () => ({
+		auditRows: vi.fn(async () => ({
+			complete: !options.tooManyChanges,
 			rows: [
 				{
 					at: '2026-11-10T06:00:00.000Z',
@@ -175,24 +184,23 @@ describe('exporting the books (W4)', () => {
 		).rejects.toMatchObject(refusal('export_too_large'));
 	});
 
-	it('writes the edit log of the period', async () => {
+	it('writes the edit log of the period, newest first, and never only its newest part', async () => {
 		const { service, reports } = build();
 		const file = await service.export(query('edit_log_csv'), owner);
-		expect(reports.auditReport).toHaveBeenCalledWith({
-			from: '2026-11-01',
-			to: '2026-11-30',
-			chip: 'all',
-			page: 1,
-			pageSize: 500,
-		});
+		expect(reports.auditRows).toHaveBeenCalledWith({ from: '2026-11-01', to: '2026-11-30' });
 		expect(file).toEqual({
 			fileName: 'edit-log-2026-11-01-to-2026-11-30.csv',
 			text: [
 				'When,Who,What,Record,Change',
-				'2026-11-10T06:00:00.000Z,Rina Das,accounts.voucher.update,journalVoucher jv_1,narration: a → b',
 				'2026-11-11T06:00:00.000Z,,accounts.period.lock,,',
+				'2026-11-10T06:00:00.000Z,Rina Das,accounts.voucher.update,journalVoucher jv_1,narration: a → b',
 			].join('\n'),
 		});
+		const long = build({ tooManyChanges: true });
+		await expect(long.service.export(query('edit_log_csv'), owner)).rejects.toMatchObject(
+			refusal('export_too_large'),
+		);
+		expect(long.audit.append).not.toHaveBeenCalled();
 	});
 
 	it('writes a Tally file: opening balances the day before, each ledger under Tally’s group, closing entries left out', async () => {

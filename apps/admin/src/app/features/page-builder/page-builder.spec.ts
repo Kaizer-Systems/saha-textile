@@ -43,7 +43,7 @@ const page: AdminBuilderPage = {
 			revisionId: 'rev_winter',
 			layoutId: 'lay_winter',
 			from: '2099-12-01T00:00:00.000Z',
-			until: '2100-02-15T00:00:00.000Z',
+			until: '2100-02-15T18:29:00.000Z',
 			by: null,
 		},
 	],
@@ -343,7 +343,8 @@ describe('Page Builder › Home schedule actions (A1, E5, SG-15)', () => {
 			revisionId: 'rev_winter',
 			from: '2099-12-01T00:00:00.000Z',
 		});
-		expect(rows.find((row) => row.back)?.cancel).toBeNull();
+		// The switch ends at 11:59 pm: the layout showing now is back at midnight in India.
+		expect(rows.find((row) => row.back)).toMatchObject({ cancel: null, from: '2100-02-15T18:30:00.000Z' });
 		expect(rows.find((row) => row.status === 'waiting')?.waitingLayoutId).toBe('lay_new');
 	});
 

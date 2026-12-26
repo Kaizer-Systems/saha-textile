@@ -3,9 +3,11 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	AttendanceWrite,
 	BonusPay,
+	BonusUndo,
 	EmployeeEdit,
 	EmployeeWrite,
 	FinancialYear,
+	PayrollPostingUndo,
 	PayrollStep,
 	YearMonth,
 } from '@saha-textile/contracts';
@@ -41,15 +43,22 @@ export class PayrollController {
 	@Post('employees')
 	@RequirePermissions('payroll.edit')
 	@ApiOperation({ operationId: 'payrollEmployeeCreate', summary: 'Add an employee' })
-	createEmployee(@Body(new ZodValidationPipe(EmployeeWrite)) body: EmployeeWrite) {
-		return this.payroll.createEmployee(body);
+	createEmployee(
+		@Body(new ZodValidationPipe(EmployeeWrite)) body: EmployeeWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.payroll.createEmployee(body, new Date(), principal);
 	}
 
 	@Put('employees/:id')
 	@RequirePermissions('payroll.edit')
 	@ApiOperation({ operationId: 'payrollEmployeeUpdate', summary: 'Change an employee (S3, S4)' })
-	updateEmployee(@Param('id') id: string, @Body(new ZodValidationPipe(EmployeeEdit)) body: EmployeeEdit) {
-		return this.payroll.updateEmployee(id, body);
+	updateEmployee(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(EmployeeEdit)) body: EmployeeEdit,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.payroll.updateEmployee(id, body, new Date(), principal);
 	}
 
 	@Get('employees/:id/income-tax/:month')
@@ -73,13 +82,24 @@ export class PayrollController {
 
 	@Post('bonus/:year/pay')
 	@RequirePermissions('payroll.post')
-	@ApiOperation({ operationId: 'payrollBonusPay', summary: 'Pay the year’s statutory bonus' })
+	@ApiOperation({ operationId: 'payrollBonusPay', summary: 'Pay what is left of a year’s statutory bonus' })
 	payBonus(
 		@Param('year', new ZodValidationPipe(FinancialYear)) year: string,
 		@Body(new ZodValidationPipe(BonusPay)) body: BonusPay,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.payroll.payBonus(year, body, principal);
+	}
+
+	@Post('bonus/:year/undo')
+	@RequirePermissions('payroll.post')
+	@ApiOperation({ operationId: 'payrollBonusUndo', summary: 'Undo one payment of a year’s bonus, with a reason' })
+	undoBonus(
+		@Param('year', new ZodValidationPipe(FinancialYear)) year: string,
+		@Body(new ZodValidationPipe(BonusUndo)) body: BonusUndo,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.payroll.undoBonus(year, body, principal);
 	}
 
 	@Get('attendance/:month')
@@ -124,8 +144,10 @@ export class PayrollController {
 		return this.payroll.prepare(month);
 	}
 
+	// Either permission opens the route; each step then asks for its own (the service): Approve for "Approve
+	// payroll", Post and Mark paid for "Pay payroll". Someone may approve a run without being able to pay it.
 	@Post('runs/:month/step')
-	@RequirePermissions('payroll.post')
+	@RequirePermissions(['payroll.approve', 'payroll.post'])
 	@ApiOperation({ operationId: 'payrollStep', summary: 'Approve, post or pay a month’s payroll' })
 	step(
 		@Param('month', new ZodValidationPipe(YearMonth)) month: string,
@@ -133,5 +155,20 @@ export class PayrollController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.payroll.step(month, body, principal);
+	}
+
+	@Post('runs/:month/posting/undo')
+	@RequirePermissions('payroll.post')
+	@ApiOperation({
+		operationId: 'payrollPostingUndo',
+		summary:
+			'Undo a posted month’s posting while it is not paid: its entry is turned round and it is approved again',
+	})
+	undoPosting(
+		@Param('month', new ZodValidationPipe(YearMonth)) month: string,
+		@Body(new ZodValidationPipe(PayrollPostingUndo)) body: PayrollPostingUndo,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.payroll.undoPosting(month, body, principal);
 	}
 }

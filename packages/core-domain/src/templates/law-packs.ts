@@ -8,6 +8,7 @@ import type {
 } from '@saha-textile/contracts';
 
 import { REGISTRATION_LIMITS_V3 } from '../company/registration-limits';
+import { dayAfter } from '../days/days';
 import { LIMITS_V2 } from './starter-packs';
 
 /**
@@ -105,7 +106,7 @@ const periods = (
 	for (const step of steps) {
 		const to = step.to ?? ACT_1961_END;
 		out.push({ ...step, from: start, to, code: section, source: act1961(section, extra) });
-		start = new Date(Date.parse(`${to}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+		start = dayAfter(to);
 	}
 	const last = steps.at(-1) as (typeof steps)[number];
 	out.push({ ...last, from: ACT_2025_FROM, to: null, code: '393', source: ACT_2025 });
@@ -338,6 +339,138 @@ export const TDS_SECTIONS_V2: TaxRuleSetContent = {
 			}),
 		),
 	],
+};
+
+/* ---------------------------------------------------------------------------------------------- */
+/* RS-TDS v3: the section salary TDS is deducted under, and the interest on TDS deducted or paid late */
+/* ---------------------------------------------------------------------------------------------- */
+
+/** The day the Income-tax Act 1961 came into force: salary TDS under it has no earlier day. */
+const ACT_1961_FROM = '1962-04-01';
+/** The day the two interest rates on late TDS have stood since (Finance Act 2010). */
+const INTEREST_RATES_FROM = '2010-07-01';
+
+/** The section payroll deducts tax from salary under, by the Act in force for the salary's month. */
+const salarySection = (code: string, from: string, to: string | null, source: string): TaxRuleEntry =>
+	entry({
+		key: 'salary',
+		name: 'Salary (the tax is worked out by payroll’s own rule versions; Form 24Q)',
+		code,
+		// No flat rate and no limit of its own: the tax is payroll's slabs. A TDS entry states its limit, here none.
+		limitINR: 0,
+		from,
+		to,
+		testedOn: 'document_date',
+		tds: terms({ effect: 'salary', form: '24Q' }),
+		source,
+	});
+
+/** Interest on TDS, for every month or part of a month of the delay; never offered as a section. */
+const lateInterest = (
+	key: string,
+	name: string,
+	ratePercent: number,
+	code: string,
+	from: string,
+	to: string | null,
+	source: string,
+): TaxRuleEntry =>
+	entry({
+		key,
+		name,
+		code,
+		ratePercent,
+		// Interest has no limit: a TDS entry states its limit, here none.
+		limitINR: 0,
+		from,
+		to,
+		testedOn: 'period_of_delay',
+		tds: terms({ effect: 'interest' }),
+		source,
+	});
+
+const LATE_PAID = 'Interest on TDS paid late: a month or part of a month, from the day deducted to the day paid';
+const LATE_DEDUCTED =
+	'Interest on TDS deducted late: a month or part of a month, from the day it was deductible to the day deducted';
+const INTEREST_1961 = `Income-tax Act 1961 s.201(1A) (rates from 1 July 2010, Finance Act 2010); ${CA}`;
+const INTEREST_2025 = `Income-tax Act 2025, the section succeeding 1961 s.201(1A); section, rate and how a month is counted ${CA}`;
+
+/**
+ * RS-TDS v3: v2's entries, the section salary TDS goes under in each Act (TDS payable's salary row and its challan
+ * are named by it), and the two interest rates on TDS deducted or paid late. A person types the interest a challan
+ * paid; the rate is here for the words beside it and for the CA. Every value waits for the CA like the rest.
+ */
+export const TDS_SECTIONS_V3: TaxRuleSetContent = {
+	kind: 'taxRules',
+	list: 'tds',
+	entries: [
+		...TDS_SECTIONS_V2.entries,
+		salarySection('192', ACT_1961_FROM, ACT_1961_END, `Income-tax Act 1961 s.192; ${CA}`),
+		salarySection('392', ACT_2025_FROM, null, `Income-tax Act 2025 s.392 (salary); section number ${CA}`),
+		lateInterest(
+			'interest_late_payment',
+			LATE_PAID,
+			1.5,
+			'201(1A)',
+			INTEREST_RATES_FROM,
+			ACT_1961_END,
+			INTEREST_1961,
+		),
+		lateInterest('interest_late_payment', LATE_PAID, 1.5, '201(1A)', ACT_2025_FROM, null, INTEREST_2025),
+		lateInterest(
+			'interest_late_deduction',
+			LATE_DEDUCTED,
+			1,
+			'201(1A)',
+			INTEREST_RATES_FROM,
+			ACT_1961_END,
+			INTEREST_1961,
+		),
+		lateInterest('interest_late_deduction', LATE_DEDUCTED, 1, '201(1A)', ACT_2025_FROM, null, INTEREST_2025),
+	],
+};
+
+/* ---------------------------------------------------------------------------------------------- */
+/* RS-TDS v4: where the Income-tax Act 2025 says each section from 1 April 2026                      */
+/* ---------------------------------------------------------------------------------------------- */
+
+/** A line of section 393 as the department's own page gives it. */
+const line393 = (line: string) =>
+	`Income-tax Act 2025 s.${line} (wm.incometaxindia.gov.in/w/section-393-6, read 25 Dec 2026); ${CA}`;
+const table393 = (line: string) => line393(`393(1) Table Sl. No. ${line}`);
+
+/** Where the Income-tax Act 2025 says each section of RS-TDS, by its key. */
+const SOURCES_2025: Record<string, string> = {
+	contractor_individual_payment: table393('6(i).D(a)'),
+	contractor_individual_year: table393('6(i).D(a)'),
+	contractor_other_payment: table393('6(i).D(b)'),
+	contractor_other_year: table393('6(i).D(b)'),
+	technical_fees: table393('6(iii).D(a)'),
+	professional_fees: table393('6(iii).D(b)'),
+	rent_plant: table393('2(ii).D(a)'),
+	rent_building: table393('2(ii).D(b)'),
+	commission: table393('1(ii)'),
+	interest_other: `Income-tax Act 2025 s.393(1) Table Sl. No. 5(iii) and the First Schedule, Part II, for the rate (wm.incometaxindia.gov.in/w/section-393-6 and /w/first-schedule-104, read 25 Dec 2026); ${CA}`,
+	purchase_of_goods: table393('8(ii)'),
+	partner_payments: line393('393(3) Table Sl. No. 7'),
+	contract_fees_commission_by_individual: table393('6(ii)'),
+	rent_by_individual: table393('2(i)'),
+	immovable_property_purchase: table393('3(i)'),
+	no_pan_rate: `Income-tax Act 2025 s.397(2)(b) (wm.incometaxindia.gov.in/w/section-397-6, read 25 Dec 2026); ${CA}`,
+};
+
+/**
+ * RS-TDS v4: v3's entries, each one that stands from 1 April 2026 with the line of the Income-tax Act 2025 it was read on,
+ * and the no-PAN rate under that Act's own section, 397(2)(b). No rate, limit or test changes. Salary and the interest
+ * on late TDS keep v3's words: their sections wait for the CA.
+ */
+export const TDS_SECTIONS_V4: TaxRuleSetContent = {
+	...TDS_SECTIONS_V3,
+	entries: TDS_SECTIONS_V3.entries.map((each) => {
+		const source = each.from === ACT_2025_FROM ? SOURCES_2025[each.key] : undefined;
+		if (!source) return each;
+		return each.key === 'no_pan_rate' ? { ...each, source, code: '397(2)(b)' } : { ...each, source };
+	}),
 };
 
 /* ---------------------------------------------------------------------------------------------- */
@@ -830,6 +963,26 @@ export const GST_LAW: TaxRuleSetContent = {
 	],
 };
 
+/**
+ * RS-GST v2: how old a document an e-way bill is made for may be, from the day the portal checks it. The entry comes
+ * last, so an entry a document kept by its place in version 1 stays the same one.
+ */
+export const GST_LAW_V2: TaxRuleSetContent = {
+	kind: 'taxRules',
+	list: 'lawValues',
+	entries: [
+		...GST_LAW.entries,
+		entry({
+			key: 'ewaybill_generate_days',
+			testedOn: 'document_date',
+			name: 'E-way bill: made within these days of its document’s date',
+			days: 180,
+			from: '2025-01-01',
+			source: `GSTN advisory of 17 December 2024, “Advisory on Updates to E-Way Bill and E-Invoice Systems”: “restricted to documents dated within 180 days from the date of generation”, from 1 January 2025 (https://www.gst.gov.in/newsandupdates/read/561); ${CA}`,
+		}),
+	],
+};
+
 /* ---------------------------------------------------------------------------------------------- */
 /* RS-HSN-RATES v1: the GST rate by HSN and price band (today's `gstRateFor`, exactly)              */
 /* ---------------------------------------------------------------------------------------------- */
@@ -1168,6 +1321,27 @@ export const LAW_YEARS: TaxRuleSetContent = {
 	],
 };
 
+/**
+ * RS-YEARS v2 (owner, 23 and 24 Dec 2026; audit C-10): how many days a request to reopen a closed year waits for its
+ * second person before it lapses. The company's own rule, dated like the law's, so it is changed as data (a new entry
+ * from a day) and a request keeps the days in force on the day it was asked.
+ */
+export const LAW_YEARS_V2: TaxRuleSetContent = {
+	kind: 'taxRules',
+	list: 'lawValues',
+	entries: [
+		...LAW_YEARS.entries,
+		entry({
+			key: 'year_reopen_request_days',
+			name: 'A request to reopen a closed year lapses when nobody answers it within these days',
+			days: 7,
+			from: '2026-12-24',
+			testedOn: 'document_date',
+			source: 'The company’s own rule (owner, 24 December 2026); no law fixes it.',
+		}),
+	],
+};
+
 /* ---------------------------------------------------------------------------------------------- */
 /* RS-GSTR1-DOCS v1: the row of GSTR-1 table 13 each numbered paper is reported in                   */
 /* ---------------------------------------------------------------------------------------------- */
@@ -1242,6 +1416,107 @@ export const GSTR1_DOCUMENT_ROWS: TaxRuleSetContent = {
 };
 
 /* ---------------------------------------------------------------------------------------------- */
+/* RS-GST-RETURNS v1: rows of GSTR-3B 4(B), supplier notes on the portal, reverse charge's return     */
+/* ---------------------------------------------------------------------------------------------- */
+
+const TABLE_4B =
+	'Circular 170/02/2022-GST and FORM GSTR-3B table 4 as substituted by Notification 14/2022-Central Tax, from 5 July 2022';
+const FORM_3B_FROM = '2022-07-05';
+const IMS_FROM = '2024-10-01';
+const IMS_2025 = 'GSTN advisory on the Invoice Management System, from the October 2025 return period';
+
+/** Which row of table 4(B) credit taken back for a reason (`code`) is reported in: 1 for good, 2 may come back. */
+const reversalRow = (code: string, tableRow: 1 | 2, name: string, source: string, from = FORM_3B_FROM): TaxRuleEntry =>
+	entry({
+		key: 'itc_reversal_row',
+		code,
+		tableRow,
+		name,
+		from,
+		testedOn: 'return_period',
+		source: `${TABLE_4B}; ${source}; ${CA}`,
+	});
+
+/**
+ * What the GST returns read that is neither a rate nor a time limit (audit C-16, C-15, C4-1.04, C4-1.11). Each return
+ * reads the entries of its own period, so a change of the form or of the portal is a new entry here.
+ *
+ * - `itc_reversal_row`: the reasons credit is taken back for, and the row of GSTR-3B table 4(B) each goes to. Credit in
+ *   row 2 may be claimed again (4(A)(5), shown in 4(D)(1)); credit in row 1 never.
+ * - `ims_give_back`: from which period the portal lets a recipient say how much credit a supplier's credit note, or an
+ *   amendment that lowers a claimed bill, really takes back.
+ * - `ims_pending_periods`: for how many return periods such a document can be kept pending there.
+ * - `ims_unclaimed_note`: what a credit note starts as when the credit on its bill was never claimed (`code`: accept,
+ *   with nothing given back; reject; or pending).
+ * - `rcm_tax_period`: which day puts a self-invoice's tax in a return: `self_invoice`, its own day; `earliest`, the
+ *   earlier of its own day and the first payment's.
+ */
+export const GST_RETURN_RULES: TaxRuleSetContent = {
+	kind: 'taxRules',
+	list: 'lawValues',
+	entries: [
+		reversalRow('s17_5', 1, 'Goods lost, stolen, destroyed or given away; blocked credit', 'CGST Act s.17(5)'),
+		reversalRow(
+			'rule_38_42_43',
+			1,
+			'Used for exempt supplies or for personal use',
+			'CGST Rules rules 38, 42 and 43',
+		),
+		reversalRow('rule_37', 2, 'Supplier’s bill not paid in time', 'CGST Rules rule 37'),
+		reversalRow(
+			'rule_37a',
+			2,
+			'Supplier has not filed its GSTR-3B',
+			'CGST Rules rule 37A (Notification 26/2022-Central Tax)',
+			'2022-12-26',
+		),
+		reversalRow(
+			's16_2',
+			2,
+			'Goods not received yet, or tax not paid by the supplier',
+			'CGST Act s.16(2)(b) and (c)',
+		),
+		reversalRow(
+			'mistake',
+			2,
+			'Credit taken by mistake in an earlier return',
+			'Circular 170/02/2022-GST para 4.3(B)',
+		),
+		entry({
+			key: 'ims_give_back',
+			name: 'Portal: a recipient may state how much credit a supplier’s credit note takes back',
+			from: '2025-10-01',
+			testedOn: 'return_period',
+			source: `${IMS_2025}; ${CA}`,
+		}),
+		entry({
+			key: 'ims_pending_periods',
+			name: 'Portal: a supplier’s credit note can be kept pending for this many return periods',
+			count: { value: 1, unit: 'return_periods' },
+			from: '2025-10-01',
+			testedOn: 'return_period',
+			source: `${IMS_2025}; ${CA}`,
+		}),
+		entry({
+			key: 'ims_unclaimed_note',
+			code: 'reject',
+			name: 'A supplier’s credit note on a bill whose credit was never claimed starts as rejected',
+			from: IMS_FROM,
+			testedOn: 'return_period',
+			source: `Our working until the CA answers (round 4, Z1.2); ${CA}`,
+		}),
+		entry({
+			key: 'rcm_tax_period',
+			code: 'self_invoice',
+			name: 'Reverse charge: the tax goes in the return of the self-invoice’s month',
+			from: GST_START,
+			testedOn: 'document_date',
+			source: `CGST Act s.13(3); our working until the CA answers (round 4, Z1.6); ${CA}`,
+		}),
+	],
+};
+
+/* ---------------------------------------------------------------------------------------------- */
 /* RS-LABOUR v1: labour law values with dates (payroll's own rule versions keep the slabs and rates)  */
 /* ---------------------------------------------------------------------------------------------- */
 
@@ -1296,5 +1571,120 @@ export const LABOUR_LAW: TaxRuleSetContent = {
 			from: '2016-07-30',
 			source: `Child and Adolescent Labour (Prohibition and Regulation) Act 1986 s.2(i) and s.3A; ${CA}`,
 		}),
+	],
+};
+
+/* ---------------------------------------------------------------------------------------------- */
+/* RS-TDS-CHALLANS: the line of a TDS section a challan pays, and whose TDS goes on a challan apart  */
+/* ---------------------------------------------------------------------------------------------- */
+
+/** The rule set that names the line of a TDS section a challan pays and the return quotes. */
+export const TDS_CHALLAN_RULE_SET = 'RS-TDS-CHALLANS';
+
+/** The fourth letter of a company's PAN (the status of its holder). */
+const COMPANY_PAN = 'C';
+const FORM_140 = (line: string) =>
+	`Form 140 Note 15, ${line} (traces.tdscpc.gov.in, form-no-140.pdf); separate challans for company payees: ITNS 281N FAQ Q10 (incometax.gov.in); read 25 Dec 2026; ${CA}`;
+const FORM_141 = (line: string) =>
+	`Form 141, s.393(1) Table Sl. No. ${line}: its own challan-cum-statement for each payee (traces.tdscpc.gov.in, form-no-141.pdf, read 25 Dec 2026); ${CA}`;
+
+/** One line for the TDS sections of these keys (RS-TDS), from the tax year 2026-27. */
+const challanLine = (
+	keys: readonly string[],
+	code: string,
+	name: string,
+	source: string,
+	companyPan: string | null = COMPANY_PAN,
+): TaxRuleEntry[] =>
+	keys.map((key) =>
+		entry({
+			key,
+			code,
+			name,
+			from: ACT_2025_FROM,
+			testedOn: 'credit_or_payment',
+			challan: { companyPan },
+			source,
+		}),
+	);
+
+/**
+ * Which line of section 393 the TDS of each section of RS-TDS stands on, by the section code the challan (ITNS 281N)
+ * and the quarter's return (Form 140) ask for: rent of a building is 1009 and rent of plant 1008, though both are
+ * section 393. TDS on company payees goes on a challan apart from everyone else's (`companyPan`). Before this Act the
+ * section itself was the code, so an earlier day has no entry and its TDS stands on its section. The lines paid with a
+ * Form 141 have no section code of their own and are named by their line of the table.
+ */
+export const TDS_CHALLAN_LINES: TaxRuleSetContent = {
+	kind: 'taxRules',
+	list: 'lawValues',
+	entries: [
+		...challanLine(
+			['contractor_individual_payment', 'contractor_individual_year'],
+			'1023',
+			'Contractor, individual or HUF',
+			FORM_140('s.393(1) Table Sl. No. 6(i).D(a)'),
+			// An individual or a family is never a company: one challan.
+			null,
+		),
+		...challanLine(
+			['contractor_other_payment', 'contractor_other_year'],
+			'1024',
+			'Contractor, others',
+			FORM_140('s.393(1) Table Sl. No. 6(i).D(b)'),
+		),
+		...challanLine(
+			['technical_fees'],
+			'1026',
+			'Fees for technical services',
+			FORM_140('s.393(1) Table Sl. No. 6(iii).D(a)'),
+		),
+		...challanLine(
+			['professional_fees'],
+			'1027',
+			'Fees for professional services',
+			FORM_140('s.393(1) Table Sl. No. 6(iii).D(b)'),
+		),
+		...challanLine(
+			['rent_plant'],
+			'1008',
+			'Rent of plant, machinery or equipment',
+			FORM_140('s.393(1) Table Sl. No. 2(ii).D(a)'),
+		),
+		...challanLine(
+			['rent_building'],
+			'1009',
+			'Rent of land, a building or furniture',
+			FORM_140('s.393(1) Table Sl. No. 2(ii).D(b)'),
+		),
+		...challanLine(['commission'], '1006', 'Commission or brokerage', FORM_140('s.393(1) Table Sl. No. 1(ii)')),
+		...challanLine(
+			['interest_other'],
+			'1022',
+			'Interest other than on securities',
+			FORM_140('s.393(1) Table Sl. No. 5(iii)'),
+		),
+		...challanLine(['purchase_of_goods'], '1031', 'Purchase of goods', FORM_140('s.393(1) Table Sl. No. 8(ii)')),
+		...challanLine(
+			['partner_payments'],
+			'1067',
+			'Salary, interest and commission to partners',
+			FORM_140('s.393(3) Table Sl. No. 7'),
+		),
+		...challanLine(
+			['contract_fees_commission_by_individual'],
+			'6(ii)',
+			'Contract work, fees or commission paid by an individual (Form 141)',
+			FORM_141('6(ii)'),
+			null,
+		),
+		...challanLine(['rent_by_individual'], '2(i)', 'Rent paid by an individual (Form 141)', FORM_141('2(i)'), null),
+		...challanLine(
+			['immovable_property_purchase'],
+			'3(i)',
+			'Buying immovable property (Form 141)',
+			FORM_141('3(i)'),
+			null,
+		),
 	],
 };

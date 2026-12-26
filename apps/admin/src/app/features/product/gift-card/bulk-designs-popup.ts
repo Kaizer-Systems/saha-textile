@@ -5,9 +5,9 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { ArtReader } from '@core/gift-cards/art-reader';
+import { giftCardRefusal } from '@core/gift-cards/gift-card-refusal';
 import { bulkName, checkArt, fileNamesOccasion, leftSide } from '@core/gift-cards/gift-card-words';
 import { GiftCardsGateway } from '@core/gift-cards/gift-cards.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 
 import { saveDesignArt } from './design-popup';
 
@@ -99,7 +99,7 @@ export class BulkDesignsPopup {
 				);
 				this.mark(row, 'added');
 			} catch (error) {
-				this.mark(row, 'failed', apiProblem(error, 'gd_save_failed'));
+				this.mark(row, 'failed', giftCardRefusal(error, this.transloco) ?? 'gd_save_failed');
 			}
 		}
 		this.busy.set(false);

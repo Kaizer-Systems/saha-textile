@@ -4,6 +4,7 @@ import {
 	ChargebackRecoveryWrite,
 	ChargebackWriteOffApprove,
 	ChargebackWriteOffWrite,
+	DisputeHoldReleaseWrite,
 	DisputeLostPreviewQuery,
 	PaymentDisputeCloseWrite,
 	PaymentDisputeConfirmWrite,
@@ -16,6 +17,7 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { orderReceiptData } from '../documents/record-prints';
+import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
 import { PaymentDisputesService } from './payment-disputes.service';
 import { seeList } from '../locations/location-reach.guard';
@@ -129,6 +131,22 @@ export class PaymentDisputesController {
 	}
 
 	@AtPlace('paymentDispute', 'act')
+	@Post('disputes/:id/let-go')
+	@HttpCode(200)
+	@RequirePermissions('accounts.post')
+	@ApiOperation({
+		operationId: 'letGoDisputeHold',
+		summary: 'Let an order go on although a dispute holds it, with why',
+	})
+	letGo(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(DisputeHoldReleaseWrite)) body: DisputeHoldReleaseWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.disputes.letGo(id, body, principal?.userId ?? null);
+	}
+
+	@AtPlace('paymentDispute', 'act')
 	@Post('disputes/:id/recoveries')
 	@HttpCode(200)
 	@RequirePermissions('accounts.post')
@@ -150,7 +168,7 @@ export class PaymentDisputesController {
 	})
 	async receipt(@Param('id') id: string, @Param('index') index: string, @Res() reply: FastifyReply) {
 		const at = Number(index);
-		if (!Number.isInteger(at) || at < 0) throw new NotFoundException({ code: 'receipt_not_issued' });
+		if (!Number.isInteger(at) || at < 0) throw new NotFoundException(accountsRefusal('receipt_not_issued'));
 		const { order, payment } = await this.disputes.recoveryReceipt(id, at);
 		// Locations brief §9b: the order's ship-from location.
 		const seller = await this.formats.sellerOf({
@@ -160,7 +178,11 @@ export class PaymentDisputesController {
 		});
 		// A recovery's number is held by its dispute in the register, which says the paper (a money receipt) and its day.
 		const issued = await this.formats.issuedReceipt(payment.receiptNumber, id);
-		const pdf = await this.formats.renderActive('receipt', orderReceiptData(order, payment, seller, issued));
+		const homeCountry = await this.formats.homeCountry();
+		const pdf = await this.formats.renderActive(
+			'receipt',
+			orderReceiptData(order, payment, seller, homeCountry, issued),
+		);
 		void reply
 			.header('Content-Type', 'application/pdf')
 			.header(

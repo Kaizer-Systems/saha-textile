@@ -94,3 +94,12 @@ export function minorOf(value: string): number | null {
 	if (!match) return null;
 	return Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
 }
+
+/**
+ * A moment on India's clock, `yyyy-mm-dd hh:mm:ss.SSS`: the day and time CCAvenue writes, and a payout's day. The
+ * simulator starts from its sources with nothing built, so it does not import `@saha-textile/core-domain/days`; its test
+ * holds the two together.
+ */
+export function indiaTime(at: Date): string {
+	return new Date(at.getTime() + 330 * 60_000).toISOString().replace('T', ' ').replace('Z', '');
+}

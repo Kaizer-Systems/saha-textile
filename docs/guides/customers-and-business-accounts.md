@@ -3,7 +3,7 @@ title: Customers and business accounts
 description: Add and look after a customer, add a business that buys on account, set its credit limit and days, put it on hold or block it, record what it pays, send its statement, and read a wallet or a gift card.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: add customer activation link customer page addresses offers stop offers delete restore customer ledger business add business buys from us credit limit credit days standing credit on hold blocked record a receipt TDS deducted statement export set-off wallet held money owed by the customer gift cards promotional card block resend refund to buyer
 source_of_truth:
     - apps/admin/src/app/features/customer
@@ -115,16 +115,37 @@ Open **Customers › Businesses**. The search box takes a name, GSTIN or phone, 
 
 On the business's page, the **Customer account** card has **Export statement**. Choose **PDF**, **Excel (.xlsx)** or **CSV (.csv)**. The printer icon on a statement row prints that one document.
 
+## Send the tax invoice of an order on credit
+
+The tax invoice of an order on account is made unpaid. Its money is due the business's credit days after the invoice date.
+
+1. Open the order. On the **Tax invoice** card, press **Send tax invoice**. The invoice goes as a PDF to the email of the business's accounts contact.
+2. The card then reads "Sent on …" with the time and the address.
+3. The **Credit** card shows the next days a reminder goes by email. Reminders go every week after you send the invoice, then 7 days and 3 days before the due day, on the due day, and every other day after it until the money comes. Each carries the invoice.
+
+No reminder goes until the invoice is sent, so an invoice on credit that nobody has sent waits on the **Worklist**, under **Orders**. To remind the business yourself, press **Send a reminder now** on the **Credit** card. An invoice gets one message a day at most, whoever sends it.
+
+This needs **Ask for online payment** (`order.send`).
+
 ## Record what a business paid
 
 1. On the business's page, press **Record a receipt** on the **Customer account** card.
 2. Choose the **Method**: **Bank transfer**, **UPI**, **Cheque** or **Cash**, and type the **Amount** and the reference (the UTR or the cheque number).
 3. When the business deducted tax at source from what it paid, fill **Customer deducted TDS** with the amount and its **Section**. The orders are settled by the money and the TDS together.
-4. Set **Received on**.
+4. Set **Received on**. It cannot be after today or before the books start.
 5. Check the **Settles** table. It lists the orders on account that are waiting for money and fills them oldest first. Change **This receipt** on a row when the business paid a particular order.
-6. Press **Record ₹…**.
+6. Press **Record ₹…**. If the month of **Received on** is closed, the page says so and asks `Book it on <day>?` with the first open day. Say yes and the receipt keeps its own day; only its entry in the books is dated the day named. Say no and nothing is recorded.
 
 The receipt gets its number when it is saved, the business's balance and credit used go down, and each order it settles shows the payment. With no order waiting, the receipt stays on the account.
+
+### When a cheque bounces, or a receipt was entered wrongly
+
+A receipt is never edited. On the **Customer account** table, each receipt's row has two small buttons beside its print button, for people who may record payments. Hover names them.
+
+- **Cheque bounced**: the money came in and the bank returned it. Enter **Returned on**, the day on the bank's statement or return memo, and why. If the bank charged you and you pass the charge on, tick **Add the bank's charge, to recover it from the customer**, type the amount and choose the ledger it goes to. Press **Record the bounce**. If that month is closed, the page asks `Book it on <day>?` with the first open day.
+- **Receipt entered wrongly**: the money never came, for example a wrong amount, a wrong business or the same receipt typed twice. Type why and press **Undo it**.
+
+Either way the orders the receipt paid show as due again, and the account gets a row saying what happened. After a bounce, TDS the customer deducted still counts; after a wrong entry it is taken back with the rest. A receipt can be taken back once. If a refund was already paid from the money, the page says to deal with the refund first. A payment typed on one order has the same two buttons on that order's page; if its tax invoice was already made, the invoice is owed again and shows under **Customers** in the books.
 
 ## Put a business on hold, or block it
 
@@ -147,15 +168,18 @@ An active business whose next order would pass its limit is a different case: th
 
 ## Set off what a business owes against what the shop owes it
 
-A business that both buys and sells has two accounts, and nothing is set off between them by itself. A set-off settles one against the other as a single journal entry shown in both.
+A business that both buys and sells has two accounts, and nothing is set off between them by itself. A set-off settles one against the other as a single journal entry shown in both. No money moves.
+
+The company's switch **Set-off with a business that also sells to us** (Settings › Features) is off until an Administrator turns it on. While it is off there is no button, and the page says to settle each side by a payment: record a receipt for what the business owes, and a payment for what the shop owes it. The steps below apply when the switch is on.
 
 1. On the business's page, press **Record a set-off** on the **Customer account** card.
-2. The pop-up shows **They owe us** and **We owe them**. Type the **Amount**, at most the smaller of the two, and the **Date**.
-3. Check the **Agreement**. A business whose form has **Set-off between its accounts** on **Allowed under a written agreement** shows its agreement and its last valid day. For any other business, fill **Written agreement for this entry**: this one entry needs its own signed copy.
-4. Add a **Note** saying what is settled against what.
-5. Press **Record set-off**. The entry gets its journal number when it is saved and shows in both accounts.
+2. Pick the **Date**. The pop-up shows what they owe us (invoiced and unpaid) and what we owe them (billed and unpaid) for that day. Type the **Amount**, at most the smaller of the two.
+3. Look at the two **Settles** lists. They fill the oldest bills and orders first; change an amount if both sides agreed on particular papers. Each list must add up to the amount.
+4. Tick **Deduct TDS** if tax has to be deducted on the bills, and pick the **Section**. The set-off can't be recorded while the box is ticked and no section is picked.
+5. Check the **Agreement**. A business whose form has **Set-off between its accounts** on **Allowed under a written agreement** shows its agreement and its last valid day. For any other business, fill **Written agreement for this entry**: this one entry needs its own signed copy and the day it was signed.
+6. Add a **Note** saying what is settled against what, and press **Record set-off**. The entry gets its journal number when it is saved. The bills and orders show it among their payments.
 
-A set-off is never edited or deleted. A mistake is undone with **Reverse this set-off**, which makes a reversing entry with its own reason.
+A set-off is never edited or deleted. A mistake (a wrong amount, day, business or paper) is undone with **Reverse this set-off**, with a reason and a day: the bills and orders are unpaid again, and the right one can be recorded. A bill entered twice or for the wrong business can be cancelled only after its set-off is undone.
 
 ## Gift cards
 
@@ -192,6 +216,8 @@ A promotional card is free: nobody paid for it. It works until its last day and 
 | A business saved from Create order cannot be chosen as the buyer             | It was saved with **Buys from us** off.                                       | Edit the business and switch **Buys from us** on.                                   |
 | **Record a receipt**, **Change standing** or **Record a set-off** is missing | You do not hold its permission.                                               | See the table at the top.                                                           |
 | A new order for a business is refused, or only paid ways are offered         | Its standing is **Blocked** or **Credit on hold**.                            | Read the reason on the account. Change the standing only when the cause is settled. |
+| "The tax invoice’s email template is not ready yet, so nothing was sent."    | Its email is disabled or has no ID in **Settings › Notification settings**.   | Print or download the invoice and send it. Ask an administrator to correct the row. |
+| **Send a reminder now** is greyed                                            | The invoice was never sent, or reminders are switched off.                    | Press **Send tax invoice** first. An administrator switches reminders on.           |
 | **Refund to buyer** is not on a gift card's page                             | The card is older than 7 days, someone has added it, or it is promotional.    | A card that was added stays with its holder; it cannot be refunded to the buyer.    |
 | "That didn't work. Please try again."                                        | The step was not saved.                                                       | Reload the page and repeat the step.                                                |
 

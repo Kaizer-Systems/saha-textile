@@ -49,12 +49,13 @@
 				{{ 'payroll_print_payslips' | transloco: { n: r?.rows?.length } }}
 			</button>
 			} @if (r) { @switch (r.status) { @case ('draft') {
+			<!-- Approve asks for "Approve payroll" alone; Publish approves and posts, so it asks for "Pay payroll" as well. -->
 			<button
-				*hasPermission="['payroll.approve', 'payroll.post']"
+				*hasPermission="'payroll.approve'"
 				type="button"
 				class="btn btn-theme"
 				id="run_approve"
-				[disabled]="busy() || !r.rows.length || !!r.statesMissing?.length || blocked(r)"
+				[disabled]="busy() || held(r)"
 				(click)="step(r, 'approved')"
 			>
 				{{ 'payroll_approve' | transloco }}
@@ -65,7 +66,7 @@
 				type="button"
 				class="btn btn-theme"
 				id="run_publish"
-				[disabled]="busy() || !r.rows.length || !!r.statesMissing?.length || blocked(r)"
+				[disabled]="busy() || held(r)"
 				(click)="publish(r)"
 			>
 				{{ 'pe_publish' | transloco }}
@@ -95,25 +96,35 @@
 				<option [value]="b.id">{{ b.name }}</option>
 				}
 			</select>
-			<app-period-picker
-				id="run_paid_on"
-				[choices]="[]"
-				[start]="'custom'"
-				[single]="true"
-				[range]="{ from: paidOn(), to: paidOn() }"
-				[display]="dayText"
-				[anchorClass]="'form-control d-flex align-items-center justify-content-between gap-2 text-nowrap'"
-				(picked)="pickPaidOn('run', $event)"
+			<app-date-box
+				boxId="run_paid_on"
+				field="payroll.paidOn"
+				[label]="'payroll_paid_on' | transloco"
+				[record]="month()"
+				[required]="true"
+				[filled]="true"
+				[(value)]="paidOn"
+				#paidBox
 			/>
 			<button
 				*hasPermission="'payroll.post'"
 				type="button"
 				class="btn btn-theme"
 				id="run_pay"
-				[disabled]="busy() || !bankLedgerId()"
+				[disabled]="busy() || !bankLedgerId() || !paidOn() || paidBox.invalid()"
 				(click)="step(r, 'paid')"
 			>
 				{{ 'payroll_mark_paid' | transloco }}
+			</button>
+			<button
+				*hasPermission="'payroll.post'"
+				type="button"
+				class="btn btn-outline"
+				id="run_undo_posting"
+				[disabled]="busy()"
+				(click)="undoPosting(r)"
+			>
+				{{ 'undo_payroll' | transloco }}
 			</button>
 			} @default {} } }
 		</div>
@@ -142,12 +153,35 @@
 					</div>
 				</div>
 			</div>
-			@if (r?.statesMissing?.length) {
+			@if (r?.outOfDate) {
+			<!-- Something the draft was worked out from has changed since: it is prepared again before it is approved. -->
+			<div
+				class="alert alert-warning"
+				id="run_out_of_date"
+			>
+				{{ 'payroll_run_out_of_date' | transloco }} @if (outOfDate(r); as names) { {{
+				'payroll_run_out_of_date_people' | transloco: { names } }} }
+			</div>
+			} @if (r?.statesMissing?.length) {
 			<div
 				class="alert alert-warning"
 				id="run_states_missing"
 			>
 				{{ 'payroll_state_missing' | transloco: { states: statesMissing(r) } }}
+			</div>
+			} @if (r && paidBeyond(r); as names) {
+			<!-- Paid for days before joining or after leaving: the run waits until the month's attendance is right. -->
+			<div
+				class="alert alert-warning"
+				id="run_paid_beyond"
+			>
+				{{ 'payroll_run_paid_beyond' | transloco: { names } }}
+				<a
+					routerLink="/payroll/attendance"
+					class="alert-link"
+				>
+					{{ 'payroll_attendance' | transloco }}
+				</a>
 			</div>
 			} @if (r?.schemesOff?.length) {
 			<!-- Owner, 2 Dec 2026: payroll follows the Feature switches; a switched-off scheme the law applies is named. -->
@@ -166,31 +200,36 @@
 						<table class="all-package theme-table no-footer table-sticky-first table">
 							<thead>
 								<tr>
-									<th>{{ 'payroll_col_employee' | transloco }}</th>
-									<th>{{ 'payroll_col_location' | transloco }}</th>
-									<th>{{ 'payroll_col_state' | transloco }}</th>
-									<th>{{ 'payroll_col_days' | transloco }}</th>
-									<th>{{ 'payroll_col_gross' | transloco }}</th>
+									<th class="holds-person">{{ 'payroll_col_employee' | transloco }}</th>
+									<th class="holds-label">{{ 'payroll_col_location' | transloco }}</th>
+									<th class="holds-label">{{ 'payroll_col_state' | transloco }}</th>
+									<th class="holds-count">{{ 'payroll_col_days' | transloco }}</th>
+									<th class="holds-money">{{ 'payroll_col_gross' | transloco }}</th>
 									@if (commission().any) {
 									<!-- Salesman and commission brief: the month's Sales commission, a part of the gross. -->
-									<th [title]="'payroll_col_commission_help' | transloco">
+									<th
+										class="holds-money"
+										[title]="'payroll_col_commission_help' | transloco"
+									>
 										{{ 'payroll_col_commission' | transloco }}
 									</th>
 									}
-									<th>PF</th>
-									<th>ESI</th>
-									<th>PT</th>
+									<th class="holds-money">PF</th>
+									<th class="holds-money">ESI</th>
+									<th class="holds-money">PT</th>
 									<!-- ST2 draws the welfare fund beside professional tax, so a row adds up to its net. -->
-									<th>LWF</th>
-									<th>TDS</th>
+									<th class="holds-money">LWF</th>
+									<th class="holds-money">TDS</th>
 									@if (commission().deducted) {
 									<!-- A take-back no commission covered is a deduction, so a row still adds up to its net. -->
-									<th>{{ 'payroll_deduct_commission_taken_back' | transloco }}</th>
+									<th class="holds-money">
+										{{ 'payroll_deduct_commission_taken_back' | transloco }}
+									</th>
 									}
-									<th>{{ 'payroll_col_advance' | transloco }}</th>
-									<th>{{ 'payroll_col_net' | transloco }}</th>
-									<th>{{ 'pe_col_checks' | transloco }}</th>
-									<th></th>
+									<th class="holds-money">{{ 'payroll_col_advance' | transloco }}</th>
+									<th class="holds-money">{{ 'payroll_col_net' | transloco }}</th>
+									<th class="holds-text">{{ 'pe_col_checks' | transloco }}</th>
+									<th class="holds-actions"></th>
 								</tr>
 							</thead>
 							<tbody>
@@ -198,13 +237,29 @@
 								<tr>
 									<td class="text-start text-nowrap">
 										<a
+											class="name-lines"
 											[routerLink]="['/payroll/runs', month(), 'payslips', row.employeeId]"
 											[title]="'payroll_payslip' | transloco"
 										>
 											{{ row.name }}
 										</a>
+										@if (row.employed; as e) {
+										<!-- Employed for a part of the month: the pay is for the days from joining to leaving. -->
+										<small class="d-block text-muted">
+											@if (e.joinedOn) { {{ 'payroll_joined_on' | transloco: { date:
+											day(e.joinedOn) } }} } @if (e.joinedOn && e.leftOn) { · } @if (e.leftOn) {
+											{{ 'payroll_left_on' | transloco: { date: day(e.leftOn) } }} }
+										</small>
+										}
 									</td>
-									<td class="text-nowrap">{{ locationName(row.locationId) }}</td>
+									<td class="text-nowrap">
+										<span
+											class="name-lines"
+											[title]="locationName(row.locationId)"
+										>
+											{{ locationName(row.locationId) }}
+										</span>
+									</td>
 									<td class="text-nowrap">{{ row.stateCode ? stateName(row.stateCode) : '—' }}</td>
 									<td class="text-end">{{ row.paidDays }}</td>
 									<td class="text-end text-nowrap">{{ money(row.grossPaise) }}</td>
@@ -222,7 +277,13 @@
 									</td>
 									}
 									<td class="text-end text-nowrap">{{ money(row.advancePaise) }}</td>
-									<td class="fw-semibold text-end text-nowrap">{{ money(row.netPaise) }}</td>
+									<td class="fw-semibold text-end text-nowrap">
+										{{ money(row.netPaise) }} @if (claimsOn(row); as paid) {
+										<small class="d-block fw-normal text-muted">
+											{{ 'payroll_net_with_claims' | transloco: { amount: money(paid) } }}
+										</small>
+										}
+									</td>
 									<!-- Brief 26 PE1: an edited payslip and its checks, and the way to edit it on a draft. -->
 									<td class="text-nowrap">
 										@if (row.edits) {
@@ -247,15 +308,6 @@
 											<i class="ri-edit-line"></i>
 										</a>
 										}
-									</td>
-								</tr>
-								} @empty {
-								<tr>
-									<td
-										[attr.colspan]="14 + (commission().any ? 1 : 0) + (commission().deducted ? 1 : 0)"
-										class="text-muted"
-									>
-										{{ 'payroll_run_none' | transloco }}
 									</td>
 								</tr>
 								} @if (r?.rows?.length) {
@@ -285,7 +337,17 @@
 							</tbody>
 						</table>
 					</div>
-					<small class="text-muted d-block mt-2">{{ 'payroll_rule_note' | transloco }}</small>
+					@if (!r?.rows?.length) {
+					<!-- Under the table that scrolls sideways, so a phone shows the whole line. -->
+					<p class="text-muted mt-3 mb-0 text-center">{{ 'payroll_run_none' | transloco }}</p>
+					} @if (ruleNote(); as figures) {
+					<small
+						class="text-muted d-block mt-2"
+						id="run_rule_note"
+					>
+						{{ 'payroll_rule_note' | transloco: figures }}
+					</small>
+					}
 				</div>
 			</div>
 		</div>
@@ -322,24 +384,50 @@
 					<p class="small mb-2">
 						{{ 'payroll_bonus_totals' | transloco: { provided: money(b.providedPaise), due:
 						money(b.duePaise) } }}
+						<span
+							class="d-block"
+							id="run_bonus_rest"
+						>
+							{{ 'payroll_bonus_rest' | transloco: { paid: money(b.paidPaise), rest: money(b.restPaise) }
+							}}
+						</span>
 					</p>
 					@for (s of bonusShort(); track s.employeeId) {
 					<small class="d-block text-warning">
 						{{ 'payroll_bonus_short' | transloco: { name: s.name, provided: money(s.providedPaise), due:
 						money(s.duePaise) } }}
 					</small>
-					} @if (b.paidVoucherId) {
-					<a
-						class="d-block small mt-2"
-						[routerLink]="['/accounts/vouchers', b.paidVoucherId]"
-					>
-						{{ 'payroll_bonus_view' | transloco }}
-					</a>
-					} @else {
+					} @for (p of b.payments; track p.paymentId) {
+					<div class="d-flex align-items-center small mt-2 flex-wrap gap-2">
+						<a [routerLink]="['/accounts/vouchers', p.voucherId]">
+							{{ 'payroll_bonus_payment' | transloco: { amount: money(p.paise), day: dayText(p.paidOn), n:
+							p.people } }}
+						</a>
+						<button
+							*hasPermission="'payroll.post'"
+							type="button"
+							class="btn btn-sm p-0"
+							[id]="'run_bonus_undo_' + p.paymentId"
+							[title]="'undo' | transloco"
+							[disabled]="busy()"
+							(click)="undoBonus(p)"
+						>
+							<i class="ri-arrow-go-back-line"></i>
+						</button>
+					</div>
+					} @if (b.toPay) {
 					<div
 						*hasPermission="'payroll.post'"
 						class="mt-2"
 					>
+						@if (b.lastMonthOpen; as last) {
+						<small
+							class="d-block text-warning mb-2"
+							id="run_bonus_open"
+						>
+							{{ 'payroll_bonus_year_open' | transloco: { month: monthName(last) } }}
+						</small>
+						}
 						<select
 							class="form-select form-select-sm mb-2"
 							id="run_bonus_bank"
@@ -352,23 +440,23 @@
 							<option [value]="l.id">{{ l.name }}</option>
 							}
 						</select>
-						<app-period-picker
+						<app-date-box
 							class="d-block mb-2"
-							id="run_bonus_day"
-							[choices]="[]"
-							[start]="'custom'"
-							[single]="true"
-							[range]="{ from: bonusPaidOn(), to: bonusPaidOn() }"
-							[display]="dayText"
-							[anchorClass]="'form-control form-control-sm d-flex align-items-center justify-content-between gap-2 text-nowrap'"
-							(picked)="pickPaidOn('bonus', $event)"
+							boxId="run_bonus_day"
+							field="payroll.bonusPaidOn"
+							[label]="'payroll_paid_on' | transloco"
+							[record]="bonusYearLabel()"
+							[required]="true"
+							[filled]="true"
+							[(value)]="bonusPaidOn"
+							#bonusBox
 						/>
 						<button
 							type="button"
 							class="btn btn-sm btn-theme"
 							id="run_bonus_pay"
-							[disabled]="busy() || !bonusBank() || !bonusPaidOn()"
-							(click)="payBonus()"
+							[disabled]="busy() || !bonusBank() || !bonusPaidOn() || bonusBox.invalid()"
+							(click)="payBonus(b.restPaise)"
 						>
 							{{ 'payroll_bonus_pay' | transloco }}
 						</button>

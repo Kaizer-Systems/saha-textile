@@ -30,14 +30,11 @@ function harness(usedGib: number) {
 			get: async () => settings,
 			set: async (_key: string, value: { othersMayUseOnDemand: boolean }) => void (settings = value),
 		} as never,
-		{
-			findByKey: async (key: string) => (key === 'administrator' ? { id: 'role_system_administrator' } : null),
-		} as never,
-		{
-			findActive: async (userId: string, roleId: string) =>
-				userId === SUPER && roleId === 'role_system_administrator' ? { userId, roleId } : null,
-		} as never,
+		{} as never,
+		{} as never,
 		{ append: async (entry: AuditLog) => (audit.unshift(entry), entry) } as never,
+		undefined,
+		{ isAdministrator: async (userId: string | null) => userId === SUPER },
 	);
 	return { service, holds, audit, used, settings: () => settings };
 }

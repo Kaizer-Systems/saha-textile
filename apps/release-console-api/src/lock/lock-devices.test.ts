@@ -7,6 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CHECK_SECONDS, LockService, MAX_TRIES } from './lock.service.js';
 import { ConsoleStore } from '../store/console-store.js';
 
+/** The console's only account. */
+const own = (lock: LockService) => lock.accountOf(lock.unlock('482913'))?.id as string;
+
 beforeEach(() => {
 	process.env['CONSOLE_DATA_DIR'] = mkdtempSync(join(tmpdir(), 'release-console-lock-devices-'));
 	vi.useFakeTimers({ now: new Date('2026-12-06T10:00:00Z') });
@@ -20,7 +23,7 @@ describe('sessions on devices (brief D4)', () => {
 	it('keeps a passkey session 12 hours, used or not, and knows its device', () => {
 		const lock = new LockService(new ConsoleStore());
 		lock.setup('482913');
-		const s = lock.open('passkey', 'phone');
+		const s = lock.open('passkey', 'phone', own(lock));
 		expect(lock.deviceOf(s)).toBe('phone');
 		vi.setSystemTime(new Date('2026-12-06T21:59:00Z'));
 		expect(lock.valid(s)).toBe(true);
@@ -36,7 +39,7 @@ describe('sessions on devices (brief D4)', () => {
 		expect(lock.deviceOf(pin)).toBeNull();
 		lock.bind(pin, 'linux');
 		lock.bind('not a session', 'linux');
-		const phone = lock.open('passkey', 'phone');
+		const phone = lock.open('passkey', 'phone', own(lock));
 		lock.endDevice('linux');
 		expect(lock.valid(pin)).toBe(false);
 		expect(lock.valid(phone)).toBe(true);
@@ -49,8 +52,8 @@ describe('the device check', () => {
 		lock.setup('482913');
 		const told: [string | null, string][] = [];
 		lock.onConfirmed((device, what) => told.push([device, what]));
-		const s = lock.open('passkey', 'phone');
-		const other = lock.open('passkey', 'mac');
+		const s = lock.open('passkey', 'phone', own(lock));
+		const other = lock.open('passkey', 'mac', own(lock));
 		const code = lock.grantCheck(s);
 		expect(code).toMatch(/^\d{6}$/);
 		expect(() => lock.confirm(s, code, 'restart a container')).not.toThrow();

@@ -13,13 +13,11 @@ import {
 	offerAllowedTo,
 	offerDestination,
 	offersOn,
-	promotionalHoursOn,
 	refreshGuestWait,
+	turnedOffSince,
 	welcomeCouponOnOffer,
-	withinPromotionalHours,
 	type CouponContext,
 	type CouponDefinition,
-	type PromotionalHoursEntry,
 } from '../src/index';
 
 const NOW = '2026-12-23T06:00:00.000Z';
@@ -144,6 +142,25 @@ describe('the consent record', () => {
 		});
 	});
 
+	it('writes a waiting guest who asks again a row only when the words are other ones', () => {
+		const ask = {
+			channels: ['email' as const],
+			action: 'waiting' as const,
+			source: 'newsletter_box' as const,
+			addresses: { email: 'riya@example.com' },
+		};
+		const first = applyOfferChange(guest(), ask, ids)!;
+		const later = { eventId: 'mce_again', now: '2026-12-25T06:00:00.000Z' };
+		expect(applyOfferChange(first.record, ask, later)).toBeNull();
+		expect(applyOfferChange(first.record, { ...ask, inOtherWords: false }, later)).toBeNull();
+		const again = applyOfferChange(first.record, { ...ask, inOtherWords: true }, later)!;
+		expect(again.event).toMatchObject({ id: 'mce_again', action: 'waiting', channels: ['email'] });
+		expect(again.record).toMatchObject({
+			email: { state: 'waiting', since: later.now, eventId: 'mce_again' },
+			expireAt: new Date(Date.parse(later.now) + NEWSLETTER_CONFIRM_DAYS * 86_400_000).toISOString(),
+		});
+	});
+
 	it('records a staff stop with who and how', () => {
 		const on = applyOfferChange(
 			customer(),
@@ -166,6 +183,27 @@ describe('the consent record', () => {
 	});
 });
 
+describe('a channel turned off since a link was made', () => {
+	const MADE = Date.parse('2026-12-25T10:00:05.500Z');
+	const off = (since: string | null, state: 'off' | 'on' = 'off') => ({
+		...emptyOfferRecord({ customerId: 'cus_1' }, 'mc_1', '2026-12-01T00:00:00.000Z'),
+		email: { state, since, address: 'riya@example.com', eventId: null },
+	});
+
+	it.each([
+		['off a day later', off('2026-12-26T10:00:05.500Z'), true],
+		['off a moment before, in the same second', off('2026-12-25T10:00:05.000Z'), true],
+		['off a moment after, in the same second', off('2026-12-25T10:00:05.999Z'), true],
+		['off in the second before', off('2026-12-25T10:00:04.999Z'), false],
+		['never touched', off(null), false],
+		['turned on since', off('2026-12-26T10:00:05.500Z', 'on'), false],
+	])('%s', (_case, record, expected) => {
+		expect(turnedOffSince(record, 'email', MADE)).toBe(expected);
+		// Each channel is its own: the SMS switch was never touched.
+		expect(turnedOffSince(record, 'sms', MADE)).toBe(false);
+	});
+});
+
 describe('where an offer may go', () => {
 	const account = { email: 'a@x.in', emailVerified: true, phone: '+919876543210', phoneVerified: true };
 	const onBoth = (record: MarketingConsent = customer()) =>
@@ -180,7 +218,7 @@ describe('where an offer may go', () => {
 			ids,
 		)!.record;
 
-	it('goes to a proven address the yes was given for, and SMS only to an Indian mobile', () => {
+	it('goes to a proven address the yes was given for, an SMS to a mobile of any country', () => {
 		const record = onBoth();
 		expect(offerDestination(record, 'email', account)).toBe('a@x.in');
 		expect(offerDestination(record, 'sms', account)).toBe('+919876543210');
@@ -195,7 +233,8 @@ describe('where an offer may go', () => {
 			{ channels: ['sms'], action: 'on', source: 'account', addresses: { sms: '+447700900123' } },
 			ids,
 		)!.record;
-		expect(offerDestination(abroad, 'sms', { ...account, phone: '+447700900123' })).toBeNull();
+		// Owner, 24 Dec 2026: offer SMS go abroad too, each in its own country's window (checked apart).
+		expect(offerDestination(abroad, 'sms', { ...account, phone: '+447700900123' })).toBe('+447700900123');
 	});
 
 	it('sends a guest email only, at the confirmed address', () => {
@@ -223,7 +262,8 @@ describe('where an offer may go', () => {
 		expect(offerAllowedTo(null, 'email', 'a@x.in')).toBe(false);
 		expect(offerAllowedTo(customer(), 'email', 'a@x.in')).toBe(false);
 		const abroad = { ...record, sms: { ...record.sms, address: '+447700900123' } };
-		expect(offerAllowedTo(abroad, 'sms', '+447700900123')).toBe(false);
+		expect(offerAllowedTo(abroad, 'sms', '+447700900123')).toBe(true);
+		expect(offerAllowedTo(abroad, 'sms', '+919876543210')).toBe(false);
 	});
 
 	it('part-hides an address for a page with no sign-in', () => {
@@ -232,28 +272,6 @@ describe('where an offer may go', () => {
 		expect(maskEmail('broken')).toBe('•••');
 		expect(maskPhone('+919876543210')).toBe('+91 ••••• •3210');
 		expect(maskPhone('9876543210')).toBe('••••• •3210');
-	});
-});
-
-describe('promotional SMS hours (dated rule data)', () => {
-	it('opens at 09:00 and closes at 21:00 India time', () => {
-		expect(withinPromotionalHours(new Date('2026-12-23T03:29:00Z'))).toBe(false); // 08:59 IST
-		expect(withinPromotionalHours(new Date('2026-12-23T03:30:00Z'))).toBe(true); // 09:00 IST
-		expect(withinPromotionalHours(new Date('2026-12-23T15:29:00Z'))).toBe(true); // 20:59 IST
-		expect(withinPromotionalHours(new Date('2026-12-23T15:30:00Z'))).toBe(false); // 21:00 IST
-	});
-
-	it('reads the entry in force on the India date, and fails closed with none', () => {
-		const entries: PromotionalHoursEntry[] = [
-			{ from: '2026-01-01', to: '2026-12-31', startMinute: 600, endMinute: 1200, source: 'a' },
-			{ from: '2027-01-01', to: null, startMinute: 480, endMinute: 1260, source: 'b' },
-		];
-		// 31 Dec 2026, 20:00 UTC is 1 Jan 2027, 01:30 India time.
-		expect(promotionalHoursOn(new Date('2026-12-31T20:00:00Z'), entries)?.source).toBe('b');
-		expect(promotionalHoursOn(new Date('2026-06-01T06:00:00Z'), entries)?.source).toBe('a');
-		expect(promotionalHoursOn(new Date('2025-06-01T06:00:00Z'), entries)).toBeNull();
-		expect(withinPromotionalHours(new Date('2025-06-01T06:00:00Z'), entries)).toBe(false);
-		expect(withinPromotionalHours(new Date('2026-06-01T04:00:00Z'), entries)).toBe(false); // 09:30, before 10:00
 	});
 });
 
@@ -344,6 +362,9 @@ describe('the welcome coupon on offer now', () => {
 		expect(welcomeCouponOnOffer(welcome({ enabled: false }), NOW)).toBe(false);
 		expect(welcomeCouponOnOffer(welcome({ validFrom: '2026-12-24T00:00:00Z' }), NOW)).toBe(false);
 		expect(welcomeCouponOnOffer(welcome({ validUntil: '2026-12-22T00:00:00Z' }), NOW)).toBe(false);
+		const lastDay = welcome({ validUntil: '2026-12-23T18:29:00.000Z' });
+		expect(welcomeCouponOnOffer(lastDay, '2026-12-23T18:29:59.999Z')).toBe(true);
+		expect(welcomeCouponOnOffer(lastDay, '2026-12-23T18:30:00.000Z')).toBe(false);
 		expect(
 			welcomeCouponOnOffer(
 				welcome({ validFrom: '2026-12-01T00:00:00Z', validUntil: '2027-01-01T00:00:00Z' }),

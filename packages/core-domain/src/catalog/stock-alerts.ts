@@ -17,14 +17,18 @@ import type {
 import type { StoragePort } from '../ports/storage.port';
 
 const BATCH = 100;
-/** The provider took the message. Anything else, suppressed included, is not a send. */
-const ACCEPTED = new Set(['queued', 'sent', 'delivered']);
+/**
+ * The provider took the message: being sent, sent, or reported delivered or undelivered afterwards. Anything else,
+ * suppressed included, is not a send.
+ */
+const ACCEPTED = new Set(['queued', 'sent', 'delivered', 'undelivered']);
 /** Answers given without reaching the provider. The outbox keeps them for good under their key. */
 const REFUSED: ReadonlySet<MessageOutboxStatus> = new Set<MessageOutboxStatus>([
 	'suppressed_channel_disabled',
 	'suppressed_no_consent',
 	'suppressed_plan_limit',
 	'suppressed_use_disabled',
+	'suppressed_country_not_offered',
 ]);
 /**
  * Refusals that hold for every request, not just one: a switch off, or the plan used up. A send that meets one ends the

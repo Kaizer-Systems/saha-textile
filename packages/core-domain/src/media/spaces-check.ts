@@ -1,6 +1,7 @@
 import type { MediaAsset, MediaNightlyCheck } from '@saha-textile/contracts';
 
 import { shownDerivatives } from './resolve-image';
+import { isFirstHomeEmailPictureKey } from './storage-keys';
 
 /** At most this many missing photos and unrecorded files are kept by name in the result. */
 const LISTED = 50;
@@ -59,7 +60,11 @@ export async function checkSpaces(deps: SpacesCheckDeps, now: Date): Promise<Med
 			(asset) => !asset.deletedAt && asset.kind === 'image' && asset.processing.state === 'ready',
 		);
 		const gone = assets.flatMap((asset) => {
-			const lost = shownDerivatives(asset).filter((file) => !stored.has(file.storageKey)).length;
+			// An email picture at the first layout's address lies outside `media/`, so the listing never holds it:
+			// it is not counted as lost.
+			const lost = shownDerivatives(asset).filter(
+				(file) => !stored.has(file.storageKey) && !isFirstHomeEmailPictureKey(file.storageKey),
+			).length;
 			return lost ? [{ asset, lost }] : [];
 		});
 		missingCount += gone.length;

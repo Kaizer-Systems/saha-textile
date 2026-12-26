@@ -11,7 +11,7 @@ import {
 	granularityFor,
 	indiaDayStart,
 	indiaHour,
-	indiaDay,
+	istDay,
 	InsightRangeError,
 	lastYear,
 	monthKey,
@@ -29,7 +29,7 @@ const season = (id: string, from: string, to: string) => ({ id, name: { en: id }
 describe('days in India', () => {
 	it('reads the calendar day and hour on a clock in India', () => {
 		// 20:00 UTC on 28 Nov is 01:30 on 29 Nov in India.
-		expect(indiaDay(new Date('2026-11-28T20:00:00Z'))).toBe('2026-11-29');
+		expect(istDay(new Date('2026-11-28T20:00:00Z'))).toBe('2026-11-29');
 		expect(indiaHour(new Date('2026-11-28T20:00:00Z'))).toBe(1);
 		expect(indiaDayStart('2026-11-29').toISOString()).toBe('2026-11-28T18:30:00.000Z');
 	});

@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
@@ -5,11 +7,16 @@ import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angul
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { StatementDateFormat } from '@saha-textile/contracts';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { BanksGateway } from '@core/accounts/banks.gateway';
+import { speak } from '@core/accounts/cash-short.testing';
+import { DAY_REFUSED_SAID, dayRefused } from '@core/date-rules/day-refused.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -76,6 +83,9 @@ const previewLine = (patch: Record<string, unknown> = {}) => ({
 	already: false,
 	...patch,
 });
+
+/** Whatever language a case spoke, the next one reads dates in English. */
+afterEach(() => setDateLanguage('en'));
 
 describe('matching a statement’s columns (BA5)', () => {
 	it('guesses each column from the bank’s headings, once each, and the date format from a sample', () => {
@@ -153,7 +163,11 @@ describe('the import popup (BA4)', () => {
 		const close = vi.fn();
 		TestBed.configureTestingModule({
 			imports: [StatementImportPopup, TranslocoTestingModule.forRoot({ langs: { en: {} } })],
-			providers: [provideRouter([]), { provide: NgbActiveModal, useValue: { close, dismiss: vi.fn() } }],
+			providers: [
+				dayRules(istDay(new Date())).provider,
+				provideRouter([]),
+				{ provide: NgbActiveModal, useValue: { close, dismiss: vi.fn() } },
+			],
 		});
 		const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
 		const fixture = TestBed.createComponent(StatementImportPopup);
@@ -161,6 +175,32 @@ describe('the import popup (BA4)', () => {
 		return { fixture, page: fixture.componentInstance, close, navigate };
 	}
 	const file = (name: string, text: string) => ({ name, text: async () => text }) as unknown as File;
+
+	it('says which day in India each saved layout was last kept', () => {
+		TestBed.resetTestingModule();
+		const words = { bank_import_layout_saved: '{{name}} · {{date}}' };
+		TestBed.configureTestingModule({
+			imports: [
+				StatementImportPopup,
+				TranslocoTestingModule.forRoot({
+					langs: { en: words },
+					translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+					preloadLangs: true,
+				}),
+			],
+			providers: [
+				dayRules(istDay(new Date())).provider,
+				provideRouter([]),
+				{ provide: NgbActiveModal, useValue: {} },
+			],
+		});
+		const fixture = TestBed.createComponent(StatementImportPopup);
+		// 01:30 on 1 April, still 31 March in UTC.
+		const layouts = [layout({ updatedAt: '2027-03-31T20:00:00.000Z' })] as never;
+		fixture.componentInstance.start({ accounts: [], bankAccountId: 'bank_1', layouts });
+		fixture.detectChanges();
+		expect(fixture.nativeElement.textContent).toContain('HDFC Bank CSV · 1 Apr 2027');
+	});
 
 	it('reads a CSV in the browser, asks for CSV in place of Excel, and carries the file to the next step', async () => {
 		const { fixture, page, close, navigate } = popup();
@@ -207,6 +247,7 @@ function mountPage<T>(component: Type<T>, gateway: Record<string, unknown>, id =
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(new QueryClient()),
 			provideRouter([]),
 			{ provide: BanksGateway, useValue: gateway },
@@ -412,6 +453,28 @@ describe('matching the columns and checking the lines (BA5, BA6)', () => {
 			params: { amount: '₹0.00' },
 		});
 		expect(page.day('2026-11-25')).toBe('25 Nov 2026');
+	});
+
+	it.each(['en', 'bn'] as const)('says why a line’s day is refused, in %s', async (lang) => {
+		const { fixture, page } = mountPage(StatementImportPage, {
+			one: vi.fn(() => of(undefined)),
+			layouts: vi.fn(() => of([layout()])),
+			preview: vi.fn(() => of({ lines: [previewLine()], problems: [] })),
+			saveLines: vi.fn(() => throwError(() => dayRefused('bankStatement.lineDate'))),
+		}).create();
+		TestBed.inject(StatementImportState).read.set({
+			bankAccountId: 'bank_1',
+			fileName: 'statement',
+			rows: HDFC_ROWS,
+			layoutId: 'lay_1',
+		});
+		await settle(fixture);
+		const words = speak(lang);
+		await page.save();
+		await settle(fixture);
+		expect((fixture.nativeElement as HTMLElement).querySelector('.alert-danger')?.textContent?.trim()).toBe(
+			`${words['date_field_bankStatement_lineDate']} ${DAY_REFUSED_SAID[lang]}`,
+		);
 	});
 
 	it('names an unsaved file’s layout after its type, and a file with no account name plainly', async () => {

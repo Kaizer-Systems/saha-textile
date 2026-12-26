@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 
-import { envOfHosts } from '@saha-textile/release-console-contracts';
+import { envOfHosts, indiaWords } from '@saha-textile/release-console-contracts';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
 import { certRings } from './families/g2-figures';
@@ -10,6 +10,7 @@ import { ConsoleContext } from '../data/console-context';
 import { type KitBlock, KitBlocks, type KitButton, firstCardButtons } from '../kit/blocks';
 import { usePageActions, usePageNote } from '../kit/page-action';
 import { KitPanel } from '../kit/panel';
+import { dayTimeOf } from '../pages/format-time';
 import { Loading } from '../shared/loading';
 
 /** Once a week while open, and at once on opening (owner, 21 Nov). */
@@ -76,9 +77,7 @@ export class DomainsScreen {
 		return a?.state === 'ok' ? certRings(a.data, this.view.dataUpdatedAt()) : [];
 	});
 	protected readonly readAt = computed(() =>
-		this.view.dataUpdatedAt()
-			? `read ${new Date(this.view.dataUpdatedAt()).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`
-			: 'reading…',
+		this.view.dataUpdatedAt() ? `read ${dayTimeOf(this.view.dataUpdatedAt())}` : 'reading…',
 	);
 	/** Which environments a certificate covers (owner, 23 Nov); a wildcard over several says mixed. */
 	protected envOf(hosts: string[]): string {
@@ -92,7 +91,7 @@ export class DomainsScreen {
 		const d = daysLeft(iso);
 		return d === null
 			? '—'
-			: `${new Date(iso as string).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })} · ${d} days`;
+			: `${indiaWords(iso as string, { day: 'numeric', month: 'short', year: 'numeric' }, 'en-IN')} · ${d} days`;
 	}
 	private readonly again: KitButton = { t: 'Check again', primary: true, run: () => void this.view.refetch() };
 	constructor() {

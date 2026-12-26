@@ -104,13 +104,33 @@ describe('the debit note for an extra charge on an earlier invoice', () => {
 			source: { type: 'debitNote', number: 'DN/26-27/000003' },
 			idempotencyKey: `debitNote:${note.id}`,
 		});
-		expect(numbers.issue).toHaveBeenCalledWith('debitNote', { date: NOW, gstRegistrationId: 'gst_wb' }, 'tx_ctx');
+		// The register names the paper the number went to and who had it issued.
+		expect(numbers.issue).toHaveBeenCalledWith(
+			'debitNote',
+			{ date: NOW, gstRegistrationId: 'gst_wb', holder: { kind: 'debitNote', id: note.id }, by: 'adm_1' },
+			'tx_ctx',
+		);
 		expect(debits.insert).toHaveBeenCalledWith(note, 'tx_ctx');
 		expect(tx.withTransaction).toHaveBeenCalledOnce();
 		expect(audit.append).toHaveBeenCalledWith(
 			expect.objectContaining({ action: 'debitNote.extraCharge', entityId: note.id, retentionTier: 'books' }),
 			'tx_ctx',
 		);
+	});
+
+	it('keeps the parcel’s own address from the invoice it adds to, and none when the invoice names none', async () => {
+		const shippedTo = {
+			name: 'Kaberi Dutta',
+			line1: '7 Johari Bazaar',
+			line2: null,
+			city: 'Jaipur',
+			postalCode: '302003',
+			stateCode: '08',
+		};
+		const away = setup({ invoice: { ...invoice, shippedTo } });
+		expect(await away.service.extraChargeDebitNote(write, null, undefined, NOW)).toMatchObject({ shippedTo });
+		const home = await setup().service.extraChargeDebitNote(write, null, undefined, NOW);
+		expect(home).not.toHaveProperty('shippedTo');
 	});
 
 	it('runs in the caller’s transaction, and without an edit log when none is wired', async () => {

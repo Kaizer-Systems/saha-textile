@@ -16,6 +16,8 @@ import { NotificationService } from '@data-access/services/notification.service'
 
 import { BuyBox } from './buy-box';
 
+vi.mock('@data-access/queries/share.queries', () => ({ injectShareSettingsQuery: () => ({ data: () => undefined }) }));
+
 const product = { id: 7, slug: 'muslin', price: 2000, sale_price: 1500, discount: 25, stock_status: 'in_stock' };
 
 const render = (overrides: Record<string, unknown> = {}) => {

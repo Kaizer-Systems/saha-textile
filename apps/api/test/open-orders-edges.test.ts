@@ -3,6 +3,9 @@ import { Order, OrderSettings } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { OpenOrdersService } from '../src/admin-orders/open-orders.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 const open = (over: Record<string, unknown> = {}) =>
 	Order.parse({

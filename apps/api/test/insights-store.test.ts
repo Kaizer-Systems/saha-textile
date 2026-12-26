@@ -4,7 +4,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { canSee, InsightsStoreService } from '../src/insights/insights-store.service';
 
+import { dateRulesOver, refusedDay } from './date-rules-memory';
 import { context, fakeRepo, NOW, principal, SETTINGS } from './insights-fixtures';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ins_problem_');
 
 /** Business Insights: Settings › Insights, day notes, saved charts and boards. */
 
@@ -14,6 +18,7 @@ const store = (repo = fakeRepo()) => ({
 	repo,
 	service: new InsightsStoreService(
 		context(repo, { 'u-owner': { displayName: 'Owner' }, 'u-mgr': { displayName: 'Manager' } }),
+		dateRulesOver(),
 	),
 });
 const spec = {
@@ -76,6 +81,32 @@ describe('access and settings', () => {
 		expect(failing.repo.refresh).toHaveBeenCalled();
 	});
 
+	it('takes a season of any past year and one within the planning horizon, and judges only what changed', async () => {
+		const { repo, service } = store();
+		// Saved long ago, further ahead than plans go now.
+		const [puja, , wedding] = SETTINGS.seasons;
+		const far = { id: 'far', name: { en: 'Far' }, from: '2028-01-01', to: '2028-01-05' };
+		const saved = { ...SETTINGS, seasons: [puja, wedding, far] } as typeof SETTINGS;
+		repo.settings.mockResolvedValue(saved);
+		const sent = (changed: Record<string, string>) =>
+			refusedDay(
+				service.saveSettings(OWNER, { ...saved, seasons: [puja, { ...wedding, ...changed }, far] } as never),
+			);
+		expect(await sent({})).toBe('taken');
+		expect(await sent({ from: '2019-11-15', to: '2020-02-15' })).toBe('taken');
+		expect(await sent({ from: '2027-11-15', to: '2027-11-29' })).toBe('taken');
+		expect(await sent({ from: '2027-11-15', to: '2027-12-15' })).toEqual({
+			code: 'date_beyond_horizon',
+			path: 'seasons.1.to',
+			field: 'insightSeason.to',
+			sent: '2027-12-15',
+			first: undefined,
+			last: '2027-11-29',
+		});
+		expect(await sent({ from: '2027-02-16' })).toMatchObject({ code: 'date_after_end', path: 'seasons.1.from' });
+		expect(repo.saveSettings).toHaveBeenCalledTimes(3);
+	});
+
 	it('refuses a stale save and passes other errors on', async () => {
 		const stale = store(
 			fakeRepo({ saveSettings: vi.fn(async () => Promise.reject(new InsightStaleRevisionError())) }),
@@ -118,6 +149,22 @@ describe('notes', () => {
 		const added = await service.addNote(OWNER, { day: '2026-11-20', text: 'Sale started' });
 		expect(added).toMatchObject({ day: '2026-11-20', text: 'Sale started', by: 'Owner', mine: true });
 		expect(repo.addNote).toHaveBeenCalledWith(expect.objectContaining({ createdById: 'u-owner' }));
+	});
+
+	it('pins a note only to a day the charts can show: from the books’ first day to today in India', async () => {
+		const { repo, service } = store();
+		const sent = (day: string) => refusedDay(service.addNote(OWNER, { day, text: 'Sale started' }));
+		expect(await sent('2020-04-01')).toBe('taken');
+		expect(await sent('2020-03-31')).toMatchObject({ code: 'date_before_books', first: '2020-04-01' });
+		expect(await sent('2062-05-01')).toEqual({
+			code: 'date_after_today',
+			path: 'day',
+			field: 'insightNote.day',
+			sent: '2062-05-01',
+			first: '2020-04-01',
+			last: '2026-11-29',
+		});
+		expect(repo.addNote).toHaveBeenCalledTimes(1);
 	});
 
 	it('lets the writer or someone who manages take a note off', async () => {

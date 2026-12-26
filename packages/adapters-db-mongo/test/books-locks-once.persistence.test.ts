@@ -112,6 +112,53 @@ describe.skipIf(!hasMongoEnv())('the books’ locks, exactly once (integration, 
 		expect((await new MongoYearCloseRepository().get(year))?.suspenseNote).toBeNull();
 	});
 
+	it('C-10: a closed year is reopened once; the second approval, made on the same read, changes nothing', async () => {
+		const years = new MongoYearCloseRepository();
+		const next = `${yearStart + 1}-${String((yearStart + 2) % 100).padStart(2, '0')}`;
+		try {
+			const read = (await years.get(year)) as YearCloseRecord;
+			const closed = await years.save({ ...read, closedAt: '2026-12-24T05:00:00.000Z', closedBy: 'adm_1' });
+			const after = await years.save({
+				year: next,
+				accrualsConfirmedBy: null,
+				accrualsConfirmedAt: null,
+				suspenseNote: null,
+				closingVoucherId: null,
+				profitPaise: null,
+				closedBy: null,
+				closedAt: null,
+				updatedAt: '2026-12-24T05:00:00.000Z',
+			});
+			// What the service's reopening does, twice at once on one read: the year saved as open and the year after
+			// told its opening changed, in one transaction.
+			const reopen = (index: number) =>
+				transactions.withTransaction(async (context) => {
+					const at = `2026-12-24T06:00:0${index}.000Z`;
+					await years.save({ ...closed, closedAt: null, closedBy: null, closingStaleSince: at }, context);
+					const later = (await years.get(next, context)) as YearCloseRecord;
+					await years.save({ ...later, openingChanged: { year, at } }, context);
+					return at;
+				});
+			const { winner } = await expectOneWinner(2, reopen, {
+				lost: (error) => stale(error) || (error as { code?: number }).code === 112,
+			});
+			const now = (await years.get(year)) as YearCloseRecord;
+			expect([now.closedAt, now.closingStaleSince, now.revision]).toEqual([
+				null,
+				winner.value,
+				(closed.revision as number) + 1,
+			]);
+			// The year after was flagged by the winner alone: one more revision, the winner's moment.
+			const flagged = (await years.get(next)) as YearCloseRecord;
+			expect([flagged.openingChanged, flagged.revision]).toEqual([
+				{ year, at: winner.value },
+				(after.revision as number) + 1,
+			]);
+		} finally {
+			await YearCloseModel.deleteMany({ _id: next });
+		}
+	});
+
 	it('A-14: a month lock is replaced only while it stands as read; two changes that cross leave one', async () => {
 		const row = (state: PeriodLock['state'], at: string, by: string): PeriodLock => ({
 			month,

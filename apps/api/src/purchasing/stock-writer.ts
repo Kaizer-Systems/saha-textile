@@ -1,16 +1,16 @@
 import { randomUUID } from 'node:crypto';
 
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { type BadRequestException, Inject, Injectable, Optional } from '@nestjs/common';
 import type { AdjustmentLayer, InventoryReasonCode } from '@saha-textile/contracts';
 import {
 	type InventoryCostLayerRepository,
 	type LocationRepository,
 	roundMoney,
-	type SearchOutboxRepository,
 	type StockHoldRecord,
 	type StockHoldRepository,
 	type StockItemFacts,
 	type StockMovementPort,
+	type StockMovementRefusedError,
 	type StockPlaceFilter,
 	type StockReadRepository,
 	type TransactionContext,
@@ -20,15 +20,12 @@ import {
 
 import {
 	INVENTORY_COST_LAYER_REPOSITORY,
-	BUNDLE_STOCK,
 	LOCATION_REPOSITORY,
-	SEARCH_OUTBOX,
 	STOCK_HOLD_REPOSITORY,
 	STOCK_MOVEMENT,
 	STOCK_READ_REPOSITORY,
 } from '../infra/tokens';
-import { missing } from './purchasing-support';
-import type { BundleStockService } from '../catalog/bundles/bundle-stock.service';
+import { missing, stockShortHere } from './purchasing-support';
 
 export interface StockChange {
 	variantId: string;
@@ -70,6 +67,8 @@ export interface StockChangeResult {
 	holdId: string | null;
 	/** The cost layers drawn (a removal, oldest first) or made (an addition); none for holds (E3). */
 	layers: AdjustmentLayer[];
+	/** The same layers by id, with what each gave or got, so the change can be turned round exactly. */
+	touched: { layerId: string; quantity: number }[];
 	/** Where the stock changed: the change's own location, else the default stock location (§1). */
 	locationId: string | null;
 }
@@ -87,8 +86,6 @@ export class StockWriter {
 		@Inject(STOCK_MOVEMENT) private readonly movement: StockMovementPort,
 		@Inject(INVENTORY_COST_LAYER_REPOSITORY) private readonly layers: InventoryCostLayerRepository,
 		@Inject(STOCK_HOLD_REPOSITORY) private readonly holds: StockHoldRepository,
-		@Optional() @Inject(SEARCH_OUTBOX) private readonly searchOutbox: SearchOutboxRepository | null = null,
-		@Optional() @Inject(BUNDLE_STOCK) private readonly bundleStock: BundleStockService | null = null,
 		/** §1: where a change names no location, the default stock location; without it, stock stays unplaced. */
 		@Optional()
 		@Inject(LOCATION_REPOSITORY)
@@ -179,6 +176,38 @@ export class StockWriter {
 		);
 	}
 
+	/**
+	 * §2: an item's on hand, held and kept for orders where a change happens: that location's share of it (the whole
+	 * item when no location is kept). Every change is judged on it, when it is asked for and when it is approved.
+	 */
+	async stockAt(
+		fact: StockItemFacts,
+		locationId: string | null,
+	): Promise<{ onHand: number; held: number; reserved: number }> {
+		if (!locationId) return { onHand: fact.onHand, held: fact.held, reserved: fact.reserved };
+		const split = await this.splitAt([fact], await this.at(locationId));
+		// One fact in, one split out.
+		return split.get(fact.variantId) as { onHand: number; held: number; reserved: number };
+	}
+
+	/** A location's name, for a refusal's words; null when it is not known. */
+	async placeName(locationId: string | null | undefined): Promise<string | null> {
+		if (!locationId || !this.locations) return null;
+		return (await this.locations.list()).find((location) => location.id === locationId)?.name ?? null;
+	}
+
+	/**
+	 * The refusal for a change its place could not cover, saying how many are there now; null when the error is not a
+	 * place's own refusal (the caller then says what it always said).
+	 */
+	async shortHere(
+		error: StockMovementRefusedError,
+		of: Pick<StockItemFacts, 'sku' | 'soldBy'>,
+	): Promise<BadRequestException | null> {
+		if (!error.here) return null;
+		return stockShortHere({ ...of, place: await this.placeName(error.here.locationId), here: error.here });
+	}
+
 	/** SC1: each variant's on-hand at one location (0 where it has none there). */
 	async onHandAt(variantIds: readonly string[], locationId: string): Promise<Map<string, number>> {
 		const rows = await this.movement.locationStock(variantIds);
@@ -195,6 +224,7 @@ export class StockWriter {
 		let valueINR = 0;
 		let breakdown = '';
 		let layers: AdjustmentLayer[] = [];
+		let touched: StockChangeResult['touched'] = [];
 
 		if (change.action === 'remove') {
 			quantityDelta = -change.quantity;
@@ -206,15 +236,17 @@ export class StockWriter {
 			valueINR = draw.valueINR;
 			breakdown = draw.breakdown;
 			layers = draw.layers;
+			touched = draw.parts.map((part) => ({ layerId: part.layerId, quantity: part.quantity }));
 		} else if (change.action === 'add') {
 			quantityDelta = change.quantity;
 			// Found pieces carry the latest cost we know for the item, so stock value stays honest.
 			const known = await this.stock.layersOf(change.variantId);
 			const latest = [...known].sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))[0];
 			const unitCostINR = change.unitCostINR ?? latest?.unitCostINR ?? 0;
+			const layerId = `lay_${randomUUID()}`;
 			await this.layers.createLayer(
 				{
-					id: `lay_${randomUUID()}`,
+					id: layerId,
 					variantId: change.variantId,
 					purchaseInvoiceId: null,
 					sourceType: 'manual_adjustment',
@@ -231,6 +263,7 @@ export class StockWriter {
 			);
 			valueINR = roundMoney(change.quantity * unitCostINR);
 			layers = [{ quantity: change.quantity, unitCostINR, source: change.referenceNumber }];
+			touched = [{ layerId, quantity: change.quantity }];
 		} else if (change.action === 'hold') {
 			heldDelta = change.quantity;
 		} else {
@@ -253,7 +286,14 @@ export class StockWriter {
 				approverUserId: change.approver,
 				at,
 				on: change.on,
-				...(here ? { locationId: here } : {}),
+				// The place's own row covers what leaves it (or is held there), in this transaction: what was read before it
+				// may have changed since. Pieces put back or let go take nothing out, so nothing has to cover them.
+				...(here
+					? {
+							locationId: here,
+							...(change.action === 'remove' || change.action === 'hold' ? { guardLocation: true } : {}),
+						}
+					: {}),
 			},
 			context,
 		);
@@ -305,14 +345,8 @@ export class StockWriter {
 			breakdown,
 			holdId,
 			layers,
+			touched,
 			locationId: here,
 		};
-	}
-
-	/** After stock changes, the shop's search entries (in stock, low stock) refresh. */
-	async refreshShop(productIds: readonly string[]): Promise<void> {
-		await this.searchOutbox?.request([...new Set(productIds)], new Date()).catch(() => undefined);
-		// Bundles holding these pieces work out their stock again (V3).
-		await this.bundleStock?.refreshContaining(productIds);
 	}
 }

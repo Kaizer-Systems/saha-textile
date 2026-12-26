@@ -1,17 +1,23 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked, viewChildren } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { INSIGHT_SEASON_MAX_DAYS } from '@saha-textile/contracts';
+import { addDays } from '@saha-textile/core-domain/purchasing';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { INSIGHTS_PAGES, pageProblem } from '@core/accounts/page-refusals';
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
+import { dateRefusal } from '@core/date-rules/date-refusal';
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { INSIGHT_TABS } from '@core/insights/insights-constants';
 import { INSIGHT_KEYS, InsightsGateway } from '@core/insights/insights.gateway';
+import { shortDateTime, ShortDateTimePipe } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
 
 import type {
@@ -60,7 +66,7 @@ export function settingsRequest(settings: InsightSettings): SaveInsightSettingsR
  */
 @Component({
 	selector: 'app-insights-settings',
-	imports: [TranslocoModule, PageWrapper, LanguageSwitch],
+	imports: [TranslocoModule, PageWrapper, DateBox, LanguageSwitch, ShortDateTimePipe],
 	templateUrl: './insights-settings.html',
 })
 export class InsightsSettingsPage {
@@ -103,6 +109,20 @@ export class InsightsSettingsPage {
 		(this.roleList.data()?.items ?? []).filter((role) => role.key !== ADMINISTRATOR_KEY),
 	);
 
+	/** The last day each season can have, by its first one. */
+	readonly longest = computed(() =>
+		(this.draft()?.seasons ?? []).map(({ from }) =>
+			from ? { last: [{ on: addDays(from, INSIGHT_SEASON_MAX_DAYS), why: 'too_long' as const }] } : {},
+		),
+	);
+	private readonly dateBoxes = viewChildren(DateBox);
+	/** Each season has both its days and none of them is refused: otherwise the box says why and nothing is saved. */
+	readonly daysReady = computed(
+		() =>
+			(this.draft()?.seasons ?? []).every(({ from, to }) => from && to) &&
+			!this.dateBoxes().some((box) => box.invalid()),
+	);
+
 	constructor() {
 		effect(() => {
 			const settings = this.access.data()?.settings;
@@ -115,11 +135,16 @@ export class InsightsSettingsPage {
 		if (draft) this.draft.set(update(draft));
 	}
 
+	/** A season as it stands on the server; none for one just added. */
+	savedSeason(id: string): InsightSeason | undefined {
+		return this.access.data()?.settings.seasons.find((season) => season.id === id);
+	}
+
+	/** A new season: its boxes put in today, as the API knows it. */
 	addSeason(): void {
-		const today = new Date().toISOString().slice(0, 10);
 		this.change((settings) => ({
 			...settings,
-			seasons: [...settings.seasons, { id: seasonId(Date.now()), name: { en: '' }, from: today, to: today }],
+			seasons: [...settings.seasons, { id: seasonId(Date.now()), name: { en: '' }, from: '', to: '' }],
 		}));
 	}
 
@@ -181,6 +206,12 @@ export class InsightsSettingsPage {
 			this.notifier.showError(this.transloco.translate('ins_season_name_needed'));
 			return;
 		}
+		if (!this.daysReady()) return;
+		// A start moved back can make a season too long with an end nobody touched.
+		if (draft.seasons.some(({ from, to }) => to > addDays(from, INSIGHT_SEASON_MAX_DAYS))) {
+			this.notifier.showError(this.transloco.translate('ins_season_too_long'));
+			return;
+		}
 		this.saving.set(true);
 		this.stale.set(null);
 		try {
@@ -196,11 +227,14 @@ export class InsightsSettingsPage {
 				this.stale.set(
 					this.transloco.translate('ins_settings_stale', {
 						who: fresh?.updatedBy ?? '—',
-						when: fresh?.updatedAt ? new Date(fresh.updatedAt).toLocaleString() : '—',
+						when: shortDateTime(fresh?.updatedAt),
 					}),
 				);
 			} else {
-				this.notifier.showError(this.transloco.translate('ins_save_failed'));
+				this.notifier.showError(
+					dateRefusal(error, (key, params) => this.transloco.translate(key, params ?? {})) ??
+						pageProblem(error, this.transloco, INSIGHTS_PAGES),
+				);
 			}
 		} finally {
 			this.saving.set(false);
@@ -222,8 +256,8 @@ export class InsightsSettingsPage {
 			this.notifier.showSuccess(
 				this.transloco.translate('ins_rebuilt', { orders: result.orders, rows: result.rows }),
 			);
-		} catch {
-			this.notifier.showError(this.transloco.translate('ins_rebuild_failed'));
+		} catch (error) {
+			this.notifier.showError(pageProblem(error, this.transloco, INSIGHTS_PAGES, 'ins_rebuild_failed'));
 		} finally {
 			this.rebuilding.set(false);
 		}

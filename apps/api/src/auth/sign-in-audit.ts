@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { Inject, Injectable, Optional } from '@nestjs/common';
+import type { SignInRefusal } from '@saha-textile/contracts';
 import type { AuditLogRepository } from '@saha-textile/core-domain';
 
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
@@ -33,7 +34,7 @@ export class SignInAuditService {
 		input: {
 			userId: string | null;
 			method: 'password' | 'pin' | null;
-			reason?: string;
+			reason?: SignInRefusal;
 			userAgent: string | undefined;
 			ip: string | undefined;
 		},

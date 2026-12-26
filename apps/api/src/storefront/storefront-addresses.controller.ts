@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-
 import {
 	Body,
 	Controller,
@@ -14,9 +12,10 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 
-import { type Address, CreateOwnAddressRequest, type Customer, UpdateOwnAddressRequest } from '@saha-textile/contracts';
+import { type Address, type Customer, SavedAddressPatch, SavedAddressWrite } from '@saha-textile/contracts';
 import type { CustomerRepository } from '@saha-textile/core-domain';
 
+import { AddressBookService } from '../addresses/address-book.service';
 import { Principal } from '../auth/ownership';
 import { type AuthenticatedPrincipal, Audience } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
@@ -42,12 +41,20 @@ import { API_TAGS } from '../openapi-tags';
  *
  * Each route answers the whole updated `Customer`, so the browser re-renders from the server's
  * view rather than patching its own copy and hoping the two agree.
+ *
+ * Adding and changing an address go through the address book's checks (`AddressBookService`), the same ones
+ * `storefront/account/address-book` and both checkouts use: the country limits the State, a mobile is required, an
+ * Indian PIN must match its State, and the State's name and GST code come from the country data, never from the
+ * form. No route here saves an address those checks would refuse.
  */
 @ApiTags(API_TAGS.storefrontAccount)
 @Controller('storefront/account/addresses')
 @Audience('storefront')
 export class StorefrontAddressesController {
-	constructor(@Inject(CUSTOMER_REPOSITORY) private readonly customers: CustomerRepository) {}
+	constructor(
+		@Inject(CUSTOMER_REPOSITORY) private readonly customers: CustomerRepository,
+		private readonly book: AddressBookService,
+	) {}
 
 	/** Narrows the principal once, so every handler below can assume an id. */
 	private ownerId(principal: AuthenticatedPrincipal | undefined): string {
@@ -64,29 +71,26 @@ export class StorefrontAddressesController {
 	}
 
 	@Post()
-	@ApiOperation({ operationId: 'addOwnAddress', summary: 'Save a new address on the current account' })
-	async add(
-		@Body(new ZodValidationPipe(CreateOwnAddressRequest)) body: CreateOwnAddressRequest,
+	@ApiOperation({ operationId: 'addOwnAddress', summary: 'Save a new address on the current account, checked' })
+	add(
+		@Body(new ZodValidationPipe(SavedAddressWrite)) body: SavedAddressWrite,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	): Promise<Customer> {
-		const customerId = this.ownerId(principal);
-		const address: Address = { ...body, id: `adr_${randomUUID()}` };
-		const updated = await this.customers.addAddress(customerId, address);
-		if (!updated) throw new UnauthorizedException('Account not found');
-		return updated;
+		return this.book.add(this.ownerId(principal), body);
 	}
 
 	@Patch(':addressId')
-	@ApiOperation({ operationId: 'updateOwnAddress', summary: 'Patch one of the current account’s addresses' })
-	async update(
+	@ApiOperation({
+		operationId: 'updateOwnAddress',
+		summary: 'Change one of the current account’s addresses, checked again',
+	})
+	update(
 		@Param('addressId') addressId: string,
-		@Body(new ZodValidationPipe(UpdateOwnAddressRequest)) body: UpdateOwnAddressRequest,
+		@Body(new ZodValidationPipe(SavedAddressPatch)) body: SavedAddressPatch,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	): Promise<Customer> {
 		// Scoped to the caller: an id belonging to somebody else simply does not match.
-		const updated = await this.customers.updateAddress(this.ownerId(principal), addressId, body);
-		if (!updated) throw new NotFoundException('Address not found');
-		return updated;
+		return this.book.patch(this.ownerId(principal), addressId, body);
 	}
 
 	@Delete(':addressId')

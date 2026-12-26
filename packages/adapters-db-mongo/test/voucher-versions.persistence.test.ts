@@ -101,7 +101,7 @@ describe.skipIf(!hasMongoEnv())('voucher versions persistence (integration, rs0)
 		const journal = await reader.list(
 			'journal',
 			AccountsListQuery.parse({ from: '2026-12-01', to: '2026-12-31' }),
-			'2026-12-19',
+			null,
 		);
 		expect(journal.items.map((row) => row.reference)).toEqual(['Rent']);
 		// A second replacement of the same version (two people saving at once) is refused and undoes its writes.

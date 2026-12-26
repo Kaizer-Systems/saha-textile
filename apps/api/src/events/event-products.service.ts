@@ -8,7 +8,12 @@ import {
 	type ProductSaleWrite,
 	type ShopEventPriceRow,
 } from '@saha-textile/contracts';
-import { saleRuleProblem, type ProductRepository, type ProductVariantRepository } from '@saha-textile/core-domain';
+import {
+	saleRuleProblem,
+	istDay,
+	type ProductRepository,
+	type ProductVariantRepository,
+} from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CatalogService } from '../catalog/catalog.service';
@@ -125,11 +130,11 @@ export class EventProductsService {
 		};
 		const actor = principal.userId;
 		const saved = body.eventId
-			? await this.admin.update(event.id, this.write(event, sale), actor)
+			? await this.admin.update(event.id, { ...this.write(event, sale), revision: event.revision }, actor)
 			: await this.admin.create(
 					{
 						...ShopEventWrite.parse({
-							name: `Sale from the product list · ${new Date().toISOString().slice(0, 10)}`,
+							name: `Sale from the product list · ${istDay(new Date())}`,
 							sale,
 						}),
 						type: 'sale',

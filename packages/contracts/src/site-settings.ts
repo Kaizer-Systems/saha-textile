@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { HomeHeroLayout } from './content-block';
 import { IsoDateTime } from './common';
+import { DateRulesSettings } from './date-rules';
 import { DocumentNumberingSettings } from './document-numbering';
 import { FxSettings, PaymentRoutingSettings } from './fx';
 import { OrderRoutingSettings } from './order-routing';
@@ -316,6 +317,10 @@ export const ResolvedBrandLogos = z.object({
 });
 export type ResolvedBrandLogos = z.infer<typeof ResolvedBrandLogos>;
 
+/** One payment brand's logo as the shop shows it: the brand's own artwork, `name` its alternative text. */
+export const PaymentLogo = BrandImage.extend({ name: z.string() });
+export type PaymentLogo = z.infer<typeof PaymentLogo>;
+
 /** `GET /storefront/brand`. With nothing uploaded, screens show `shopName` as text. */
 export const StorefrontBrand = ResolvedBrandLogos.extend({
 	shopName: z.string(),
@@ -334,6 +339,8 @@ export const StorefrontBrand = ResolvedBrandLogos.extend({
 	adminThemeColor: z.string(),
 	/** The active loading animations; empty: the shop shows its small spinner. */
 	loaders: z.array(StorefrontLoader).default([]),
+	/** Every way to pay the shop accepts, the same for every shopper; shown at the bottom of every page. */
+	paymentLogos: z.array(PaymentLogo).default([]),
 });
 export type StorefrontBrand = z.infer<typeof StorefrontBrand>;
 
@@ -360,6 +367,8 @@ export type ShareApp = z.infer<typeof ShareApp>;
  * pictures come from each product; these are the few shop-wide choices.
  */
 export const StorefrontShareSettings = z.object({
+	/** The Share button on product pages (owner, 2026-12-25). Off, no product page has it. */
+	onProductPages: z.boolean().default(true),
 	/** The shop's X account, named in X posts as "via @…". Empty for none. */
 	xHandle: z
 		.string()
@@ -465,6 +474,8 @@ export const SITE_SETTING_SCHEMAS = {
 	'orders.routing': OrderRoutingSettings,
 	/** The return window after delivery (accounts brief D4). */
 	'accounts.returns': ReturnSettings,
+	/** Settings › Date rules: the company's own limits on dates (Part 9). */
+	'company.dateRules': DateRulesSettings,
 	/** The "background jobs paused" notice during a Redis move (round-7 brief part F). */
 	'ops.jobsPaused': JobsPausedSetting,
 } as const;
@@ -526,7 +537,8 @@ export const YouTubeSettingsUpdate = z.object({
 		.string()
 		.regex(/^@[A-Za-z0-9._-]{3,100}$/)
 		.optional(),
-	displayCount: z.number().int().min(1).max(10).optional(),
+	/** As many as the feed holds, the same limit as the stored setting. */
+	displayCount: z.number().int().min(1).max(YOUTUBE_FEED_VIDEOS).optional(),
 	railPlacements: z.array(z.string().regex(/^[a-z][a-z0-9_]*$/)).optional(),
 });
 export type YouTubeSettingsUpdate = z.infer<typeof YouTubeSettingsUpdate>;

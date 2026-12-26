@@ -3,7 +3,7 @@ title: Gateway simulator
 description: A test-only stand-in for CCAvenue, PayPal and the Contact Us mailbox's Gmail on the local machine. The API keeps its real gateway settings; a test-only redirect and browser routing bring the gateways' hosts to the simulator.
 status: implemented
 audience: [backend, qa]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: gateway simulator CCAvenue PayPal Gmail mailbox Contact Us test e2e local payment outcome refund payout webhook fault latency redirect preload playwright e-cheque quick invoice
 source_of_truth:
     - packages/gateway-simulator
@@ -146,6 +146,8 @@ The simulator plays two states of a payment request that only the gateway's side
 
 PayPal's Invoicing v2 reference gives a payment on an invoice no status of its own (`payment_detail`: type, payment id, date, method, note, amount) and does not say whether a pending payment is listed among the invoice's payments; the invoice's status `PAYMENT_PENDING` ("the invoicer is yet to receive the payment") is the documented sign. So `listed` (default `true`) plays the harder case: the pending payment is listed, and only the status says the money has not arrived. `listed: false` plays the other. The reference leaves open which of the two PayPal does; only PayPal's sandbox can show it.
 
+A request whose answer was lost can be looked up by its number: CCAvenue's `invoiceList` with `invoice_no`, and PayPal's invoice search (`POST /v2/invoicing/search-invoices`) by the invoice's `reference`. Plan the lost answer with the fault `loseAnswer` on `generateQuickInvoice` or `invoices`.
+
 ## Control routes
 
 All JSON, under `/simulator` (`GET /simulator` lists them with the API settings and the preload option):
@@ -182,7 +184,7 @@ Refunds follow the gateways' rules: never more than is left to refund, CCAvenue 
 
 PayPal's orders, captures and refunds go through `@paypal/paypal-server-sdk`, which signs in on its own; webhook checks, disputes and invoices use the adapter's own sign-in. Both reach the simulator, and its log names which (`client`). A fault with `client: 'sdk'` on `token` fails or hangs the SDK's own sign-in only.
 
-The SDK client keeps a refused sign-in: after one, the next payment fails at once without PayPal being asked, and only a new SDK client (a restarted server) signs in again. `test/paypal-sdk.test.ts` pins that behaviour, and its `it.fails` case states the behaviour wanted instead: the next payment signs in again and works without a restart.
+The SDK on its own keeps a refused sign-in and fails every later call without asking PayPal again. The adapter hands it every token instead, and `test/paypal-sdk.test.ts` proves the result: after one failed sign-in the next payment signs in again and works without a restart, payments at the same moment share one sign-in, and a token PayPal ends early is replaced. Run it before changing the SDK's version.
 
 ## The Contact Us mailbox (Gmail)
 
@@ -201,6 +203,6 @@ For the race between two API copies' Contact Us rounds (`e2e/two-copies/contact-
 
 ## In end-to-end tests and local stacks
 
-- **`pnpm e2e:stack`** (`e2e/stack/run.mjs`): after the whole suite, a gateway round restarts the API on the gateways' test settings with the redirect to a simulator on 4736 (`E2E_GATEWAY_SIMULATOR_PORT` names another port) and runs the specs that pay at a gateway (`GATEWAY_SPECS`: `e2e/gift-cards.admin.spec.ts`) with `E2E_GATEWAY_SIMULATOR_URL`. Every other spec keeps a stack with no gateway keys. A named run has the round when it names one of those specs.
-- **A spec that pays**: route the shopper's browser context with `routeGatewaysToSimulator` before Pay (the gift card spec does it in `shopperBrowser`), then press the simulator's button or plan the ending first. `POST /simulator/reset` between specs keeps them apart.
+- **`pnpm e2e:stack`** (`e2e/stack/run.mjs`): after the whole suite, a gateway round restarts the API on the gateways' test settings with the redirect to a simulator on 4736 (`E2E_GATEWAY_SIMULATOR_PORT` names another port) and runs the specs that pay at a gateway (`GATEWAY_SPECS`: `e2e/gift-cards.admin.spec.ts` and `e2e/pay-at-gateway.admin.spec.ts`) with `E2E_GATEWAY_SIMULATOR_URL`. Every other spec keeps a stack with no gateway keys. A named run has the round when it names one of those specs.
+- **A spec that pays**: route the shopper's browser context with `routeGatewaysToSimulator` before Pay (`shopperBrowser` in `e2e/test-gateway.ts` does it), then press the simulator's button or plan the ending first. `POST /simulator/reset` between specs keeps them apart.
 - **A stack started by hand**: start the simulator on a free port with `--api` naming the stack's API. When the stack runs under a clock preload and payment requests run over days, load the same preload into the simulator, so its days match the API's: `node --require <clock-preload> packages/gateway-simulator/src/cli.ts …`. Start the API with the printed settings and `--import` of the preload beside its other preloads, and route each browser context in Playwright, with `origins` when the API is plain http. Payout files come from the payout route.

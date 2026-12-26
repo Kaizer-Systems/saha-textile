@@ -3,7 +3,7 @@ title: Storefront data and search
 description: How the storefront's catalogue data, search, old addresses, stock alerts and product relations fit together.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-25'
 source_of_truth:
     - packages/adapters-db-mongo/src/seed/seed-demo-catalogue.ts
     - packages/adapters-db-mongo/src/seed/legacy-addresses.ts
@@ -27,7 +27,7 @@ This page explains how the storefront reads its catalogue, how search follows Mo
 
 The storefront reads products from MongoDB through the API. Meilisearch runs as a private container. Its index holds words, filter values, a listing price for sorting and filtering, and product ids. A search returns ids, and the API loads the cards shown from MongoDB, so selling prices are always read back from MongoDB. If search is down, category pages render normally and `GET /catalog/search` answers `search_unavailable`.
 
-A product save writes one row to `searchOutbox`. The API tries to send the row to the index at once; what search refuses waits for the worker, which drains the queue every 30 seconds. A row is done once every search copy has it. Done rows stay for 14 days, so a newly built index can replay the changes made while it was being built. See [Search index](../backend/search-index.md).
+A product save writes one row to `searchOutbox`. The API tries to send the row to the index at once; what search refuses waits for the worker, which drains the queue every 30 seconds. A row is done once every search copy has it. Done rows stay for 14 days, so a newly built index can replay the changes made while it was being built. Every stock move, and a product save, writes the row in its own transaction with a mark, and the worker then works out the stock of the sets holding that product. See [Search index](../backend/search-index.md).
 
 ## Old addresses
 
@@ -45,7 +45,7 @@ The storefront resolves an old address in one hop, with the rules in `packages/c
 - **After the email.** Once the provider accepts the email, the request leaves `stockAlerts`. A later tap, for example after the variant sells out and comes back, starts a new request and a new email.
 - **Failed and held sends.** A send that fails records why on the request (`lastError`), which keeps waiting and is tried again on the next run under the same key (the outbox tries a failed key again).
 - **Deleted customers.** A request whose customer is gone or deleted is never sent and stays waiting.
-- **Never twice.** Each email carries the key `stock:<request id>`, which the notification outbox claims before sending. Two copies of the job, or the run after a send whose removal failed, get the outbox's earlier answer under that key instead of a second email, and then remove the request. Because each request has its own id, a new request never reuses an earlier email's key.
+- **Never twice.** Each email carries the key `stock:<request id>`, which the notification outbox claims before sending. Two copies of the job, or the run after a send whose removal failed, get the outbox's earlier answer under that key instead of a second email, and then remove the request. An answer of `delivered` or `undelivered` (a delivery report came meanwhile) is an email the provider accepted, the same as `sent`. Because each request has its own id, a new request never reuses an earlier email's key.
 - **A refused send moves to the next key.** The outbox keeps a suppressed answer for good under its key, so a request refused while emails were off would get that refusal on every later run. A suppressed send never reached the provider, so the job sends such a request under its next key, `stock:<request id>:2`, then `:3`, skipping every key the outbox refused. A key that was sent, is being sent or failed is kept, so the no-second-email rule above still holds.
 - **What is kept after the email.** No list of who was told is kept beside the outbox, which already records each sent email under its key. Business Insights' demand score counts the requests asked within a range, sent or not, so a sent request leaves its product, variant and dates, without the customer, in `sentStockAlerts`. Release migration `0032-stock-alerts-waiting-only` moves any request marked as emailed (`notifiedAt` set) there.
 

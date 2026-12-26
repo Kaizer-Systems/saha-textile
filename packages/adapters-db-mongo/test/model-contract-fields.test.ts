@@ -11,6 +11,7 @@ import {
 	OrderPayment,
 	PaymentMethodNode,
 	PayrollRulesVersion,
+	PromotionalSmsHoursRule,
 	ShareLink,
 } from '@saha-textile/contracts';
 import * as contracts from '@saha-textile/contracts';
@@ -90,6 +91,7 @@ const READ_WITH: Readonly<Record<string, readonly ZodNode[]>> = {
 	PaymentMethod: [node(PaymentMethodNode)],
 	PayrollAttendance: [node(Attendance)],
 	PayrollRules: [node(PayrollRulesVersion)],
+	PromotionalSmsHours: [node(PromotionalSmsHoursRule)],
 };
 
 /**
@@ -98,7 +100,11 @@ const READ_WITH: Readonly<Record<string, readonly ZodNode[]>> = {
  */
 const NOT_READ_WITH_A_CONTRACT = new Set([
 	'AnalyticsDailyAggregate',
+	// A counter each cash check of a buyer and a day passes through in turn: written, never read.
+	'CashTurn',
 	'ChangeSignal',
+	// A country taken off the shop, read by hand inside its repository.
+	'CountryNotOffered',
 	'CouponUse',
 	// The shop's shared critical CSS answers: read into core-domain records inside the store; the API answers with its own contract.
 	'CriticalCss',
@@ -108,6 +114,8 @@ const NOT_READ_WITH_A_CONTRACT = new Set([
 	'GiftCardWrongCode',
 	'GstAnnualNote',
 	'InsightChart',
+	// The orders whose Business Insights rows are out of date: a queue only the insights repository reads.
+	'InsightOrderChange',
 	'InventoryLedger',
 	'JobLease',
 	'JobRun',
@@ -119,12 +127,16 @@ const NOT_READ_WITH_A_CONTRACT = new Set([
 	'OpeningStock',
 	'PageLayoutRevision',
 	'PasswordCredential',
+	// A sign-in message waiting to be prepared, its address sealed: read by hand into the core-domain record.
+	'PendingAccountMessage',
 	'PendingContactChange',
 	'PendingSignup',
 	'PinCredential',
 	'PostalPlace',
 	// A bundle builder preview code's hash, target and expiry: read only inside the page layout repository.
 	'PreviewCode',
+	// Offer SMS counted per number in 24 hours, for the countries that limit them: read only inside its repository.
+	'PromotionalSmsCount',
 	'PurchaseInvoice',
 	'ReleaseMarker',
 	'ReleaseMigration',
@@ -138,14 +150,30 @@ const NOT_READ_WITH_A_CONTRACT = new Set([
 	// The servers' health watchers' reports and rotation: read only inside their repository (R3-E d).
 	'ServerWatch',
 	'ShippingProviderConfig',
+	// A staff ID once given out: only its key is asked for.
+	'StaffIdReservation',
 	'SiteSetting',
 	'StockAdjustment',
 	// F-19: a return's payment, read by hand into core-domain's StatutoryPaymentRecord.
 	'StatutoryPayment',
 	'StorageReservation',
+	// The keys of each supplier bill (`supplier-bill-register.repository.ts`): read only inside the register.
+	'SupplierBillKey',
 	'SupplierItemCode',
+	// What is used of a supplier's credit note, in whole paise: a core-domain record.
+	'SupplierReturnNote',
 	'YearClose',
 ]);
+
+/**
+ * A field a loose schema names only so a filter on it is not dropped (`strictQuery`). It was in the contract from the
+ * contract's first day and the repository saves the whole contract value, so no stored row lacks it.
+ */
+const SAVED_WHOLE = 'in the contract from its first day and saved whole';
+/** The adapter reads the row through the contract's own `parse`, so an older row gets the default there. */
+const READ_BY_PARSE = 'filter field; its repository reads the row by parsing it, which fills the default';
+/** A business that only buys from us has no supplier side: `toSupplier` names what is missing (`SupplierIncompleteError`). */
+const NOT_YET_A_SUPPLIER = 'a party without its supplier side is refused by name, never read as a supplier with holes';
 
 /**
  * Mismatches found on 12 Dec 2026 outside the catalogue, left to the areas that own them. Most are index fields that
@@ -153,31 +181,73 @@ const NOT_READ_WITH_A_CONTRACT = new Set([
  * the field existed would still fail its read.
  */
 const KNOWN_MISMATCHES: Readonly<Record<string, string>> = {
+	'ExpenseClaim.paidAt: missing': `filter field, loose schema (cash.model.ts); ${SAVED_WHOLE}`,
+	'ExpenseClaim.payBack: missing': `filter field, loose schema (cash.model.ts); ${SAVED_WHOLE}`,
+	'ExpenseClaim.payBoxId: missing': `filter field, loose schema (cash.model.ts); ${SAVED_WHOLE}`,
+	'ExpenseClaim.staffUserId: missing': `filter field, loose schema (cash.model.ts); ${SAVED_WHOLE}`,
+	'ExpenseClaim.status: missing': `filter field, loose schema (cash.model.ts); ${SAVED_WHOLE}`,
 	'FeeInvoice.methodRowId: missing': 'index field, loose schema (bank.model.ts)',
 	'FeeInvoice.month: missing': 'index field, loose schema (bank.model.ts)',
+	'FixedAsset.method: filled only when parsed': READ_BY_PARSE,
+	'FixedAsset.residualINR: missing': `filter field, loose schema (bank.model.ts); ${SAVED_WHOLE}`,
+	'FixedAsset.status: missing': `filter field, loose schema (bank.model.ts); ${SAVED_WHOLE}`,
 	'FixedAsset.tag: missing': 'index field, loose schema (bank.model.ts)',
+	'FixedAsset.version: missing': `filter field, loose schema (bank.model.ts); ${SAVED_WHOLE}`,
 	'GstReturnDraft.gstRegistrationId: missing': 'index field, loose schema (bank.model.ts)',
 	'GstReturnDraft.month: missing': 'index field, loose schema (bank.model.ts)',
 	'GstReturnDraft.returnType: missing': 'index field, loose schema (bank.model.ts)',
 	'Gstr2bImport.gstRegistrationId: missing': 'index field, loose schema (bank.model.ts)',
 	'Gstr2bImport.month: missing': 'index field, loose schema (bank.model.ts)',
+	'IssuedNumber.holder.id: missing': 'a holder is written whole, kind and id together (issued-number.model.ts)',
+	'IssuedNumber.holder.kind: missing': 'a holder is written whole, kind and id together (issued-number.model.ts)',
+	'LedgerEntry.agreement: filled only when parsed': READ_BY_PARSE,
+	'LedgerEntry.documentType: missing': `filter field, loose schema (orders-build.model.ts); ${SAVED_WHOLE}`,
+	'LedgerEntry.kind: missing': `filter field, loose schema (orders-build.model.ts); ${SAVED_WHOLE}`,
+	'LedgerEntry.note: filled only when parsed': READ_BY_PARSE,
+	'LedgerEntry.reversalOf: filled only when parsed': READ_BY_PARSE,
 	'MailboxAccess.rights: missing':
 		'rows from before 19 Nov 2026 are read through legacyMailboxRights before the parse',
+	'Payment.collector: filled only when parsed': READ_BY_PARSE,
+	'Payment.proofMediaId: filled only when parsed': READ_BY_PARSE,
+	'Payment.receiptNumber: filled only when parsed': READ_BY_PARSE,
+	'Payment.receivedOn: missing': `filter field, loose schema (orders-build.model.ts); ${SAVED_WHOLE}`,
+	'PaymentVoucher.reverseChargeTaxINR: missing': `filter field, loose schema (self-invoices.model.ts); ${SAVED_WHOLE}`,
 	'PayrollRun.month: missing': 'index field, loose schema (bank.model.ts)',
+	'SearchTerm.revision: filled only when parsed': `written by the first save after 24 Dec 2026; ${READ_BY_PARSE}`,
+	'SelfInvoice.date: missing': `filter field, loose schema (self-invoices.model.ts); ${SAVED_WHOLE}`,
+	'SelfInvoice.gstRegistrationId: missing': `filter field, loose schema (self-invoices.model.ts); ${SAVED_WHOLE}`,
+	'SelfInvoice.status: missing': `filter field, loose schema (self-invoices.model.ts); ${SAVED_WHOLE}`,
+	'Settlement.bankAccountId: missing': `filter field, loose schema (bank.model.ts); ${SAVED_WHOLE}`,
 	'Settlement.kind: missing': 'index field, loose schema (bank.model.ts)',
 	'Settlement.payoutReference: missing': 'index field, loose schema (bank.model.ts)',
 	'Settlement.provider: missing': 'index field, loose schema (bank.model.ts)',
 	'Shipment.deliveredOn: filled only when parsed': 'declared without a default (orders-build.model.ts)',
 	'Shipment.shippedOn: missing': 'declared without required (orders-build.model.ts)',
+	'Shipment.status: filled only when parsed': READ_BY_PARSE,
+	'Supplier.address: missing': NOT_YET_A_SUPPLIER,
+	'Supplier.paymentTermsDays: missing': NOT_YET_A_SUPPLIER,
+	'Supplier.taxType: missing': NOT_YET_A_SUPPLIER,
+	'Supplier.usesItemCodes: missing': NOT_YET_A_SUPPLIER,
+	'SupplierPayment.mode: missing': `filter field, loose schema (purchasing.model.ts); ${SAVED_WHOLE}`,
+	'TaxInvoice.locationId: missing': `filter field, loose schema (ledger.model.ts); ${SAVED_WHOLE}`,
+	'TaxInvoice.status: filled only when parsed': READ_BY_PARSE,
+	'TdsChallan.code: missing': `filter field, loose schema (cash.model.ts); ${SAVED_WHOLE}`,
+	'TdsChallan.month: missing': `filter field, loose schema (cash.model.ts); ${SAVED_WHOLE}`,
+	'TdsDeduction.code: missing': `filter field, loose schema (cash.model.ts); ${SAVED_WHOLE}`,
+	'TdsDeduction.date: missing': `filter field, loose schema (cash.model.ts); ${SAVED_WHOLE}`,
+	'TdsDeduction.source: missing': `filter field, loose schema (cash.model.ts); ${SAVED_WHOLE}`,
 };
 
 /**
  * Free-form fields whose contract expects keys inside. The walk cannot see into them, so their adapters must map
  * the inner shape. The variant's profiles are mapped key by key in `toVariant` (merchandising.repository.ts); the
- * others are listed as found on 12 Dec 2026, unchecked, for the areas that own them.
+ * others are listed as found on 12 Dec 2026, unchecked, for the areas that own them. The money fields added since
+ * (agreement, setOff, attempts, undone, credit, reminders, source) are read by parsing the whole row, which checks what is
+ * inside.
  */
 const KNOWN_FREE_FORM: Readonly<Record<string, readonly string[]>> = {
 	AddonTemplate: ['fields', 'label', 'sizeGuide'],
+	AdminInvite: ['places'],
 	AdminUser: ['adminProfile'],
 	AttributeDefinition: ['filterConfig', 'label', 'terms'],
 	AuditLog: ['diffs'],
@@ -192,6 +262,7 @@ const KNOWN_FREE_FORM: Readonly<Record<string, readonly string[]>> = {
 	Customer: ['addresses', 'consent', 'contacts', 'measurementProfiles', 'savedSizes'],
 	DocumentFormat: ['blocks'],
 	FaqEntry: ['answer', 'question'],
+	LedgerEntry: ['agreement', 'setOff', 'used'],
 	MediaAsset: [
 		'cutFrom',
 		'derivatives',
@@ -209,6 +280,7 @@ const KNOWN_FREE_FORM: Readonly<Record<string, readonly string[]>> = {
 		'addresses',
 		'balance',
 		'buyer',
+		'disputeHolds',
 		'giftCards',
 		'lines',
 		'moneyLeft',
@@ -217,6 +289,8 @@ const KNOWN_FREE_FORM: Readonly<Record<string, readonly string[]>> = {
 		'shipping',
 		'statusTimeline',
 	],
+	PartyOpening: ['broughtIn'],
+	PaymentRequest: ['attempts'],
 	Product: [
 		'addons',
 		'attributes',
@@ -239,10 +313,14 @@ const KNOWN_FREE_FORM: Readonly<Record<string, readonly string[]>> = {
 	ProductVariant: ['shippingProfile', 'taxProfile'],
 	Promotion: ['conditions'],
 	RatingAggregate: ['buckets'],
+	Settlement: ['undone'],
 	ShippingRuleSet: ['draft', 'testCarts'],
 	ShippingRuleSetVersion: ['acceptedChanges', 'body'],
 	ShopEvent: ['launch', 'launchReport', 'sale', 'saleRecord'],
 	StoreLocation: ['geo'],
+	Supplier: ['address', 'msme'],
+	TaxInvoice: ['credit', 'reminders'],
+	TdsDeduction: ['source'],
 };
 
 const WRAPPERS = new Set(['optional', 'nullable', 'default', 'prefault', 'readonly', 'catch', 'nonoptional']);

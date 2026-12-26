@@ -1,52 +1,44 @@
 import { spawn } from 'node:child_process';
 import { createReadStream } from 'node:fs';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
-import { createServer, request as httpRequest } from 'node:http';
-import { createRequire } from 'node:module';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { watch } from 'node:fs';
 
-import {
-	assertLoopbackHost,
-	clearSessionCookie,
-	createDeveloperPortalLocalAuth,
-	createSessionCookie,
-	developerPortalLoginAssets,
-	environmentWithoutDeveloperPortalCredentials,
-	formatPortalOrigin,
-	hasExpectedPortalOrigin,
-	readDeveloperPortalCredentials,
-	readUrlEncodedBody,
-	sanitizePortalReturnPath,
-} from './developer-portal-local-auth.mjs';
 import { buildPortalSite } from './portal/build-site.mjs';
+import {
+	PROGRAM,
+	askDoor,
+	assertLoopbackHost,
+	formatPortalOrigin,
+	isPage,
+	passOn,
+	programKeeper,
+} from './portal/mac-door.mjs';
+import { signInFiles } from './portal/sign-in-files.mjs';
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const defaultPort = 3457;
 const host = readArgument('--host') ?? '127.0.0.1';
 const port = parsePort(readArgument('--port') ?? process.env.PORTAL_PORT ?? String(defaultPort));
 const debounceMilliseconds = 450;
-// The live CA questionnaire's answers program (apps/portal-answers, `pnpm portal:answers`), reached under /live/ as the
-// tools server's Nginx reaches it. Only a loopback address is taken: this server never forwards anywhere else.
-const answersOrigin = new URL(process.env.PORTAL_ANSWERS_URL ?? 'http://127.0.0.1:8090');
-assertLoopbackHost(answersOrigin.hostname);
+// The portal's own program (apps/portal-service): its sign-in, asked about every request here as the tools server's
+// Nginx asks it, and the live CA questionnaire under /live/. Only a loopback address is taken: this server never
+// forwards anywhere else. It is started here unless PORTAL_ANSWERS_URL names one that runs elsewhere on this Mac.
+const program = new URL(process.env.PORTAL_ANSWERS_URL ?? 'http://127.0.0.1:8090');
+assertLoopbackHost(program.hostname);
 
 assertLoopbackHost(host);
 const portalOrigin = formatPortalOrigin(host, port);
 
 const temporaryBuildRoot = join(tmpdir(), 'saha-textile-developer-portal-');
 const mountedChildRoots = new Set(['storybook', 'typedoc', 'api/reference', 'database/catalogue']);
-const localAuthDirectory = join(repositoryRoot, 'apps', 'developer-portal', 'local-auth');
-const localAuthEnvironmentPath = join(repositoryRoot, 'apps', 'developer-portal', '.env.local');
-const portalRequire = createRequire(join(repositoryRoot, 'apps', 'developer-portal', 'package.json'));
-const localCredentials = await readDeveloperPortalCredentials({
-	environment: process.env,
-	filePath: localAuthEnvironmentPath,
-});
-const localAuth = createDeveloperPortalLocalAuth(localCredentials);
-const localAuthAssets = developerPortalLoginAssets({ repositoryRoot, resolveModule: portalRequire.resolve });
+const signIn = signInFiles(repositoryRoot);
+const keeper = process.env.PORTAL_ANSWERS_URL
+	? { ensure: async () => {}, stop: () => {} }
+	: programKeeper({ root: repositoryRoot, program, log });
 
 const watchTargets = [
 	'apps/developer-portal',
@@ -146,7 +138,7 @@ function run(command, arguments_, options = {}) {
 		log(`run: ${command} ${arguments_.join(' ')}`);
 		const child = spawn(command, arguments_, {
 			cwd: options.cwd ?? repositoryRoot,
-			env: environmentWithoutDeveloperPortalCredentials({ ...process.env, ...options.env }),
+			env: { ...process.env, ...options.env },
 			stdio: 'inherit',
 		});
 		activeChild = child;
@@ -324,196 +316,65 @@ function sendSecurityHeaders(response) {
 	response.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
 }
 
-function sendLocalAuthSecurityHeaders(response) {
-	sendSecurityHeaders(response);
+/** The sign-in's page and files answer without a session, and load nothing but each other. */
+async function serveSignIn(request, response, filePath, statusCode = 200) {
 	response.setHeader(
 		'Content-Security-Policy',
-		"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+		"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'",
 	);
 	response.setHeader('Cache-Control', 'no-store');
-	response.setHeader('X-Frame-Options', 'DENY');
+	response.setHeader('Content-Type', mimeTypes.get(extname(filePath).toLowerCase()) ?? 'application/octet-stream');
+	response.writeHead(statusCode);
+	response.end(request.method === 'HEAD' ? undefined : await readFile(filePath));
 }
 
-function escapeHtmlAttribute(value) {
-	return value
-		.replaceAll('&', '&amp;')
-		.replaceAll('"', '&quot;')
-		.replaceAll("'", '&#39;')
-		.replaceAll('<', '&lt;')
-		.replaceAll('>', '&gt;');
-}
-
-function requestAcceptsHtml(request) {
-	return request.headers['x-portal-request'] !== 'identity-loom';
-}
-
-function sendJson(response, statusCode, payload, headers = {}) {
+function sendText(response, statusCode, text, headers = {}) {
 	response.writeHead(statusCode, {
 		'Cache-Control': 'no-store',
-		'Content-Type': 'application/json; charset=utf-8',
+		'Content-Type': 'text/plain; charset=utf-8',
 		...headers,
 	});
-	response.end(`${JSON.stringify(payload)}\n`);
+	response.end(`${text}\n`);
 }
 
-async function serveLocalAuthAsset(request, response, filePath) {
-	if (request.method !== 'GET' && request.method !== 'HEAD') {
-		response.writeHead(405, { Allow: 'GET, HEAD' });
-		response.end();
-		return;
+/** Whether the program lets this request through; when it does not, the answer is sent here. */
+async function mayPass(request, response) {
+	const verdict = await askDoor(program, request);
+	if (verdict === 204) return true;
+	const page = isPage(request.headers);
+	if (verdict === 401) {
+		// Exactly the address asked for, after `next=`: the sign-in page takes all of it.
+		if (page) sendText(response, 303, 'Sign in first.', { Location: `/__portal/login?next=${request.url}` });
+		else sendText(response, 401, 'Sign in to the portal first.');
+	} else {
+		void keeper.ensure();
+		response.setHeader('Retry-After', '5');
+		await serveSignIn(request, response, signIn.get('/__portal/login/closed.html'), 503);
 	}
-
-	sendLocalAuthSecurityHeaders(response);
-	response.setHeader('Content-Type', mimeTypes.get(extname(filePath).toLowerCase()) ?? 'application/octet-stream');
-	response.writeHead(200);
-	if (request.method === 'HEAD') {
-		response.end();
-		return;
-	}
-	createReadStream(filePath).pipe(response);
-}
-
-async function serveLocalAuthPage(request, response, requestUrl) {
-	if (request.method !== 'GET' && request.method !== 'HEAD') {
-		response.writeHead(405, { Allow: 'GET, HEAD' });
-		response.end();
-		return;
-	}
-
-	const returnPath = sanitizePortalReturnPath(requestUrl.searchParams.get('next'));
-	if (localAuth.hasSession(request.headers.cookie)) {
-		response.writeHead(303, { 'Cache-Control': 'no-store', Location: returnPath });
-		response.end();
-		return;
-	}
-
-	const html = (await readFile(join(localAuthDirectory, 'index.html'), 'utf8')).replace(
-		'__PORTAL_RETURN_PATH__',
-		escapeHtmlAttribute(returnPath),
-	);
-	sendLocalAuthSecurityHeaders(response);
-	response.setHeader('Content-Type', 'text/html; charset=utf-8');
-	response.writeHead(200);
-	response.end(request.method === 'HEAD' ? undefined : html);
-}
-
-async function handleLocalAuthLogin(request, response) {
-	if (request.method !== 'POST') {
-		response.writeHead(405, { Allow: 'POST' });
-		response.end();
-		return;
-	}
-
-	sendLocalAuthSecurityHeaders(response);
-	if (!hasExpectedPortalOrigin(request, portalOrigin)) {
-		sendJson(response, 403, { ok: false });
-		return;
-	}
-	if (!request.headers['content-type']?.startsWith('application/x-www-form-urlencoded')) {
-		sendJson(response, 415, { ok: false });
-		return;
-	}
-
-	let body;
-	try {
-		body = await readUrlEncodedBody(request);
-	} catch (error) {
-		sendJson(response, error?.statusCode === 413 ? 413 : 400, { ok: false });
-		return;
-	}
-
-	const returnPath = sanitizePortalReturnPath(body.get('next'));
-	const authenticated = localAuth.authenticate(body.get('username'), body.get('password'));
-	if (!authenticated) {
-		if (requestAcceptsHtml(request)) {
-			response.writeHead(303, {
-				'Cache-Control': 'no-store',
-				Location: `/__portal/login?error=1&next=${encodeURIComponent(returnPath)}`,
-			});
-			response.end();
-			return;
-		}
-		sendJson(response, 401, { ok: false });
-		return;
-	}
-
-	const session = localAuth.createSession();
-	const sessionHeader = { 'Set-Cookie': createSessionCookie(session) };
-	if (requestAcceptsHtml(request)) {
-		response.writeHead(303, {
-			'Cache-Control': 'no-store',
-			Location: returnPath,
-			...sessionHeader,
-		});
-		response.end();
-		return;
-	}
-	sendJson(response, 200, { ok: true, next: returnPath }, sessionHeader);
-}
-
-async function handleLocalAuthLogout(request, response) {
-	if (request.method !== 'POST') {
-		response.writeHead(405, { Allow: 'POST' });
-		response.end();
-		return;
-	}
-
-	sendLocalAuthSecurityHeaders(response);
-	if (!hasExpectedPortalOrigin(request, portalOrigin)) {
-		sendJson(response, 403, { ok: false });
-		return;
-	}
-	localAuth.destroySession(request.headers.cookie);
-	const clearedSessionHeader = { 'Set-Cookie': clearSessionCookie() };
-	if (requestAcceptsHtml(request)) {
-		response.writeHead(303, {
-			'Cache-Control': 'no-store',
-			Location: '/__portal/login',
-			...clearedSessionHeader,
-		});
-		response.end();
-		return;
-	}
-	sendJson(response, 200, { ok: true }, clearedSessionHeader);
+	return false;
 }
 
 async function handleRequest(request, response) {
 	sendSecurityHeaders(response);
-	const requestUrl = new URL(request.url ?? '/', portalOrigin);
-	const localAuthAsset = localAuthAssets.get(requestUrl.pathname);
-	if (localAuthAsset) {
-		await serveLocalAuthAsset(request, response, localAuthAsset);
+	const { pathname } = new URL(request.url ?? '/', portalOrigin);
+	if (PROGRAM.test(pathname)) {
+		passOn(program, request, response);
 		return;
 	}
-	if (requestUrl.pathname === '/__portal/login') {
-		await serveLocalAuthPage(request, response, requestUrl);
+	const live = pathname.startsWith('/live/');
+	if (!live && request.method !== 'GET' && request.method !== 'HEAD') {
+		sendText(response, 405, 'Method not allowed.', { Allow: 'GET, HEAD' });
 		return;
 	}
-	if (requestUrl.pathname === '/__portal/auth/login') {
-		await handleLocalAuthLogin(request, response);
+	const signInFile = signIn.get(pathname === '/__portal/login' ? '/__portal/login/index.html' : pathname);
+	if (signInFile) {
+		await serveSignIn(request, response, signInFile);
 		return;
 	}
-	if (requestUrl.pathname === '/__portal/auth/logout') {
-		await handleLocalAuthLogout(request, response);
-		return;
-	}
+	if (!(await mayPass(request, response))) return;
 
-	if (!localAuth.hasSession(request.headers.cookie)) {
-		const returnPath = sanitizePortalReturnPath(`${requestUrl.pathname}${requestUrl.search}`);
-		if (request.method === 'GET' || request.method === 'HEAD') {
-			response.writeHead(303, {
-				'Cache-Control': 'no-store',
-				Location: `/__portal/login?next=${encodeURIComponent(returnPath)}`,
-			});
-			response.end();
-			return;
-		}
-		sendJson(response, 401, { ok: false });
-		return;
-	}
-
-	if (requestUrl.pathname.startsWith('/live/')) {
-		proxyAnswers(request, response);
+	if (live) {
+		passOn(program, request, response);
 		return;
 	}
 
@@ -580,46 +441,13 @@ async function handleRequest(request, response) {
 	if (extension === '.html') {
 		const html = await readFile(filePath, 'utf8');
 		response.writeHead(200);
-		response.end(injectReloadClient(html));
+		response.end(request.method === 'HEAD' ? undefined : injectReloadClient(html));
 		return;
 	}
 
 	response.writeHead(200);
-	createReadStream(filePath).pipe(response);
-}
-
-/**
- * Passes a /live/ request to the answers program and streams its reply back (server-sent events included). The
- * program sees a request from this computer, with no Cloudflare header and the browser's own loopback Host (kept, so
- * it matches the page's Origin), so it answers as the developer, who signed in here. The local session cookie stays
- * here.
- */
-function proxyAnswers(request, response) {
-	const headers = Object.fromEntries(
-		Object.entries(request.headers).filter(([name]) => name !== 'cookie' && !name.startsWith('cf-')),
-	);
-	const upstream = httpRequest(
-		{
-			hostname: answersOrigin.hostname,
-			port: answersOrigin.port,
-			method: request.method,
-			path: request.url,
-			headers,
-		},
-		(reply) => {
-			response.writeHead(reply.statusCode ?? 502, reply.headers);
-			reply.pipe(response);
-		},
-	);
-	upstream.on('error', () => {
-		if (response.headersSent) {
-			response.end();
-			return;
-		}
-		sendJson(response, 502, { error: 'answers_unreachable', message: 'The answers program is not running.' });
-	});
-	response.on('close', () => upstream.destroy());
-	request.pipe(upstream);
+	if (request.method === 'HEAD') response.end();
+	else createReadStream(filePath).pipe(response);
 }
 
 async function shutdown(signal) {
@@ -636,6 +464,7 @@ async function shutdown(signal) {
 		response.end();
 	}
 	activeChild?.kill('SIGTERM');
+	keeper.stop();
 	await new Promise((resolvePromise) => server.close(resolvePromise));
 	if (activeBuildDirectory) {
 		await rm(activeBuildDirectory, { force: true, recursive: true });
@@ -658,7 +487,8 @@ server.on('error', (error) => {
 });
 
 server.listen(port, host, () => {
-	log(`server listening at ${portalOrigin}; local Identity Loom gate active`);
+	log(`server listening at ${portalOrigin}; sign in with a login of pnpm portal:logins`);
+	void keeper.ensure();
 	void startWatchers()
 		.then(() => rebuild('initial composite build'))
 		.catch((error) => {

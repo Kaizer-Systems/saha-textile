@@ -117,6 +117,7 @@ export class PayPalSimulator {
 			['GET', /^\/v1\/customer\/disputes$/, 'disputes', () => this.#disputes()],
 			['GET', /^\/v1\/customer\/disputes\/([^/]+)$/, 'disputes', (m) => this.#dispute(m[1] as string)],
 			['POST', /^\/v2\/invoicing\/invoices$/, 'invoices', () => this.#createInvoice(request)],
+			['POST', /^\/v2\/invoicing\/search-invoices$/, 'invoices', () => this.#searchInvoices(request)],
 			[
 				'POST',
 				/^\/v2\/invoicing\/invoices\/([^/]+)\/send$/,
@@ -488,7 +489,8 @@ export class PayPalSimulator {
 	#createInvoice(request: Incoming): Answer {
 		const store = this.#deps.store;
 		const body = objectOf(request.body);
-		const detail = body?.['detail'] as { invoice_number?: string; currency_code?: string } | undefined;
+		const detail = body?.['detail'] as
+			{ invoice_number?: string; currency_code?: string; reference?: string } | undefined;
 		const items = body?.['items'] as Array<{ quantity?: string; unit_amount?: { value?: string } }> | undefined;
 		const configuration = body?.['configuration'] as
 			{ partial_payment?: { allow_partial_payment?: boolean } } | undefined;
@@ -509,6 +511,7 @@ export class PayPalSimulator {
 			gateway: 'paypal',
 			id: invoiceId,
 			number,
+			...(detail.reference ? { reference: detail.reference } : {}),
 			currency: detail.currency_code,
 			amount: total.toFixed(2),
 			partial: configuration?.partial_payment?.allow_partial_payment === true,
@@ -517,6 +520,24 @@ export class PayPalSimulator {
 			createdAt: new Date().toISOString(),
 		};
 		return json(201, { id: invoiceId, status: 'DRAFT' });
+	}
+
+	/** PayPal's invoice search, by the merchant's own reference: each invoice in short, without its payer link. */
+	#searchInvoices(request: Incoming): Answer {
+		const reference = String(objectOf(request.body)?.['reference'] ?? '');
+		const items = Object.values(this.#deps.store.state.invoices)
+			.filter((invoice) => invoice.gateway === 'paypal' && invoice.reference === reference)
+			.map((invoice) => ({
+				id: invoice.id,
+				status: invoice.status,
+				detail: {
+					invoice_number: invoice.number,
+					reference,
+					currency_code: invoice.currency,
+					metadata: { create_time: invoice.createdAt },
+				},
+			}));
+		return json(200, { total_items: items.length, total_pages: 1, items });
 	}
 
 	#sendInvoice(invoiceId: string): Answer {
@@ -552,6 +573,8 @@ export class PayPalSimulator {
 				transactions: invoice.payments.filter(shown).map((payment) => ({
 					payment_id: payment.reference,
 					amount: { currency_code: invoice.currency, value: payment.amount },
+					// Both are in PayPal's "Show invoice details" (see the adapter): the moment in UTC, and the day alone.
+					payment_date_time: payment.at,
 					payment_date: payment.at.slice(0, 10),
 					method: 'PAYPAL',
 				})),

@@ -1,0 +1,121 @@
+@if (doc(); as d) {
+<div class="modal-header">
+	<h5 class="mb-0">{{ (undoing() ? 'pr_off_undo' : 'pr_off_open') | transloco }}</h5>
+	<button
+		type="button"
+		class="btn btn-close"
+		[title]="'close' | transloco"
+		(click)="modal.dismiss()"
+	></button>
+</div>
+<div class="modal-body theme-form theme-form-2">
+	<div class="alert alert-info py-2">
+		{{ (undoing() ? 'pr_off_undo_info' : d.kind === 'short_supply' ? 'pr_off_info_missing' : 'pr_off_info') |
+		transloco: { qty: pieces(), supplier: d.supplierName, entry: d.purchaseEntryNumber } }}
+	</div>
+	@if (checks(); as c) {
+	<div class="table-responsive datatable-wrapper border-table mb-3">
+		<table class="all-package theme-table no-footer table">
+			<thead>
+				<tr>
+					<th class="holds-text text-start">{{ 'cn_check' | transloco }}</th>
+					<th class="holds-pill">{{ 'cn_result' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td class="text-start">{{ 'tr_undo_check_books' | transloco: { day: dayShown(c.on) } }}</td>
+					<td>
+						<div [class]="c.booksOpen ? 'status-success' : 'status-danger'">
+							<span>{{ (c.booksOpen ? 'cn_open' : 'cn_closed') | transloco }}</span>
+						</div>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	}
+	<label
+		class="form-label-title"
+		for="pr_off_reason"
+	>
+		{{ 'cn_why_logged' | transloco }}
+	</label>
+	<textarea
+		class="form-control"
+		id="pr_off_reason"
+		rows="2"
+		maxlength="300"
+		[ngModel]="reason()"
+		(ngModelChange)="reason.set($event)"
+	></textarea>
+	@if (checks(); as c) {
+	<p class="form-label-title mt-3 mb-1">{{ 'cn_cancel_changes' | transloco }}</p>
+	<ul class="list-unstyled small mb-0">
+		<li class="d-flex border-bottom gap-2 py-2">
+			<i class="ri-stack-line"></i>
+			<div>
+				<b>{{ 'tr_effect_stock_title' | transloco }}</b>
+				<span class="d-block">{{ 'pr_off_stock' | transloco }}</span>
+			</div>
+		</li>
+		<li class="d-flex border-bottom gap-2 py-2">
+			<i class="ri-book-2-line"></i>
+			<div>
+				<b>{{ 'counter_effect_books_title' | transloco }}</b>
+				<span class="d-block">
+					{{ (undoing() ? 'pr_off_undo_books' : 'pr_off_books') | transloco: { value: rupees(c.valueINR), day:
+					dayShown(c.on) } }}
+				</span>
+			</div>
+		</li>
+		@if (c.inputTaxINR) {
+		<li class="d-flex border-bottom gap-2 py-2">
+			<i class="ri-percent-line"></i>
+			<div>
+				<b>{{ 'pr_undo_tax_title' | transloco }}</b>
+				<span class="d-block">
+					{{ (undoing() ? 'pr_off_undo_tax' : 'pr_off_tax') | transloco: { tax: rupees(c.inputTaxINR) } }}
+				</span>
+			</div>
+		</li>
+		}
+		<li class="d-flex gap-2 py-2">
+			<i class="ri-building-line"></i>
+			<div>
+				<b>{{ d.supplierName }}</b>
+				<span class="d-block">
+					{{ (undoing() ? 'pr_off_undo_supplier' : 'pr_off_supplier') | transloco: { entry:
+					d.purchaseEntryNumber } }}
+				</span>
+			</div>
+		</li>
+	</ul>
+	} @if (problem(); as p) {
+	<div
+		class="alert alert-danger mt-3 mb-0"
+		role="alert"
+	>
+		{{ p }}
+	</div>
+	}
+</div>
+<div class="modal-footer">
+	<button
+		type="button"
+		class="btn btn-outline"
+		(click)="modal.dismiss()"
+	>
+		{{ (undoing() ? 'pr_off_keep' : 'pr_undo_keep') | transloco }}
+	</button>
+	<button
+		type="button"
+		class="btn btn-outline text-danger"
+		id="pr_off_confirm"
+		[disabled]="!ready()"
+		(click)="confirm()"
+	>
+		{{ (undoing() ? 'pr_off_undo' : 'pr_off_confirm') | transloco }}
+	</button>
+</div>
+}

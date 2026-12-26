@@ -25,12 +25,19 @@ interface SeoRedirectRow {
 	targetPath?: string;
 }
 
+/**
+ * The shop's own pages at a fixed address, without their language. Typed without a language, each goes to its
+ * English page (301); an address that is neither here nor a live product, collection, post, account or sign-in page
+ * is an old WordPress address and answers 410. Every page file under `pages/` with a fixed address belongs here.
+ */
 const LIVE_EXACT = new Set([
 	'/about-us',
 	'/contact-us',
 	'/faq',
 	'/blogs',
 	'/offer',
+	'/offers',
+	'/gift-cards',
 	'/privacy-policy',
 	'/terms-conditions',
 	'/refund-returns',
@@ -38,6 +45,7 @@ const LIVE_EXACT = new Set([
 	'/search',
 	'/cart',
 	'/checkout',
+	'/checkout/payment-return',
 	'/wishlist',
 	'/compare',
 	'/account',

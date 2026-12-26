@@ -47,6 +47,9 @@ describe('listing ids', () => {
 			nextPageToken: 'n',
 		});
 		expect(query(calls.at(-1))).toEqual({ maxResults: '500', labelIds: 'Label_1', q: 'invoice' });
+		await gmail.listThreadIds(credentials, { folder: 'all', query: 'after:2026/12/26' }, undefined);
+		// Midnight of 26 December in India, not in California.
+		expect(query(calls.at(-1))).toMatchObject({ q: `after:${Date.parse('2026-12-25T18:30:00Z') / 1000}` });
 		expect(await gmail.listThreadIds(credentials, { folder: 'trash' }, 'n')).toEqual({
 			ids: [],
 			nextPageToken: null,

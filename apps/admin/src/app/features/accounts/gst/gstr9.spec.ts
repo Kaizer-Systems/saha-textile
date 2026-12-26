@@ -16,6 +16,8 @@ import { NotificationService } from '@data-access/services/notification.service'
 
 import { Gstr9Page, figure, monthAgrees, pastYears, yearOf } from './gstr9-page';
 
+import type { GstYears } from '@saha-textile/contracts';
+
 vi.mock('@core/purchasing/purchasing-format', async (original) => ({
 	...(await original<typeof import('@core/purchasing/purchasing-format')>()),
 	downloadCsv: vi.fn(),
@@ -31,7 +33,6 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 	}
 };
 const refusal = (code: string) => ({ error: { message: code } });
-const istToday = () => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 const ROWS = [
 	{ table: '4', returns: 12_500_000, books: 12_500_000, unit: 'paise', note: '' },
@@ -99,7 +100,7 @@ function mount(
 		providers: [
 			provideTanStackQuery(queries),
 			provideRouter([]),
-			{ provide: GstReturnsGateway, useValue: gst },
+			{ provide: GstReturnsGateway, useValue: { years: vi.fn(() => of(GST_YEARS)), ...gst } },
 			{
 				provide: CompanyGateway,
 				useValue: { registrations: vi.fn(() => of(options.registrations ?? REGISTRATIONS)) },
@@ -145,18 +146,25 @@ const table = (fixture: { nativeElement: HTMLElement }, index: number) =>
 const tds = (row: HTMLElement | undefined) => [...(row?.querySelectorAll('td') ?? [])] as HTMLElement[];
 const modal = (selector: string) => document.querySelector(`.gst-test-modal ${selector}`) as HTMLElement | null;
 
+/** GST's financial years as the API reads them from RS-YEARS on 24 November 2026. */
+const GST_YEARS: GstYears = {
+	current: { label: '2026-27', from: '2026-04-01', to: '2027-03-31' },
+	past: [
+		{ label: '2025-26', from: '2025-04-01', to: '2026-03-31' },
+		{ label: '2024-25', from: '2024-04-01', to: '2025-03-31' },
+		{ label: '2023-24', from: '2023-04-01', to: '2024-03-31' },
+	],
+};
+
 describe('the year and the figures', () => {
-	it('puts a day in its financial year: April onwards starts it, January to March ends it', () => {
-		expect(yearOf('2026-04-01')).toBe('2026-27');
-		expect(yearOf('2026-11-24')).toBe('2026-27');
-		expect(yearOf('2027-03-31')).toBe('2026-27');
-		expect(yearOf('2026-01-15')).toBe('2025-26');
-		expect(yearOf('2000-02-01')).toBe('1999-00');
+	it('names the year today falls in as the API read it, and none until it is known', () => {
+		expect(yearOf(GST_YEARS)).toBe('2026-27');
+		expect(yearOf(undefined)).toBe('');
 	});
 
-	it('offers the three years before this one', () => {
-		expect(pastYears('2026-11-24')).toEqual(['2025-26', '2024-25', '2023-24']);
-		expect(pastYears('2026-02-10')).toEqual(['2024-25', '2023-24', '2022-23']);
+	it('offers the years gone by that the API read from the rule data, newest first', () => {
+		expect(pastYears(GST_YEARS)).toEqual(['2025-26', '2024-25', '2023-24']);
+		expect(pastYears(undefined)).toEqual([]);
 	});
 
 	it('shows a count as it is and an amount in rupees', () => {
@@ -189,15 +197,15 @@ describe('the GSTR-9 page (G9)', () => {
 		const annual = vi.fn(() => of(ANNUAL));
 		const { fixture, page } = mount({ annual });
 		await settle(fixture);
-		expect(page.years).toEqual(pastYears(istToday()));
-		expect(page.year()).toBe(page.years[0]);
+		expect(page.years()).toEqual(pastYears(GST_YEARS));
+		expect(page.year()).toBe(page.years()[0]);
 		expect(page.registrationId()).toBe('r1');
-		expect(annual).toHaveBeenCalledWith({ gstRegistrationId: 'r1', year: page.years[0] });
+		expect(annual).toHaveBeenCalledWith({ gstRegistrationId: 'r1', year: page.years()[0] });
 		const year = el(fixture, '#gstr9_year') as HTMLSelectElement;
-		year.value = page.years[2] as string;
+		year.value = page.years()[2] as string;
 		year.dispatchEvent(new Event('change'));
 		await settle(fixture);
-		expect(annual).toHaveBeenLastCalledWith({ gstRegistrationId: 'r1', year: page.years[2] });
+		expect(annual).toHaveBeenLastCalledWith({ gstRegistrationId: 'r1', year: page.years()[2] });
 	});
 
 	it('opens the year the calendar asked for, and reads nothing without a GSTIN', async () => {

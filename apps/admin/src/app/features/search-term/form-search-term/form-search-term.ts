@@ -10,6 +10,7 @@ import { Select2, Select2Data, Select2SearchEvent } from 'ng-select2-component';
 import { SEARCH_TERM_GO_LIVE_WORDS, gapsFromError, goLiveToast } from '@core/catalog/go-live-report';
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { focusField, gapsByLocale, type LanguageGap, LocalizedFields } from '@core/i18n/localized-fields';
+import { apiIssues } from '@core/purchasing/purchasing-format';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
 import { injectCatalogProductsQuery } from '@data-access/queries/product.queries';
 import { injectSearchTermQuery } from '@data-access/queries/search-term.queries';
@@ -22,6 +23,11 @@ import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
 
 const LANGUAGE_FIELDS = ['name', 'spellings'];
 const SEARCH_PAUSE_MS = 300;
+/** The save's refusals with words of their own. */
+const SAVE_REFUSALS: Readonly<Record<string, string>> = {
+	stale_revision: 'ship_err_stale_revision',
+	search_word_name_taken: 'search_word_name_taken',
+};
 
 /** "pujo, pooja, durga puja" as a list, and back. */
 export const splitSpellings = (text: string | undefined): string[] =>
@@ -83,6 +89,8 @@ export class FormSearchTerm {
 	});
 	private searchTimer: ReturnType<typeof setTimeout> | undefined;
 	private loadedId: string | null = null;
+	/** The version the form was filled from: a save goes over that version and no newer one. */
+	private revision = 0;
 
 	constructor() {
 		this.form = this.formBuilder.group({
@@ -99,6 +107,7 @@ export class FormSearchTerm {
 			// Loaded once: a background refetch (window focus) must not wipe what is being typed.
 			if (!detail || detail.term.id === this.loadedId) return;
 			this.loadedId = detail.term.id;
+			this.revision = detail.term.revision;
 			const { term, products } = detail;
 			this.fields.load({
 				name: term.name,
@@ -159,18 +168,31 @@ export class FormSearchTerm {
 			categoryIds: this.selectedCategories(),
 			productIds: (raw.products ?? []).map(String),
 			status: raw.status ? ('live' as const) : ('draft' as const),
+			revision: this.revision,
 		};
 		this.terms.save(this.id() ?? null, body).subscribe({
-			next: () => {
+			next: ({ shared }) => {
 				void this.queryClient.invalidateQueries({ queryKey: ['search-terms'] });
 				void this.queryClient.invalidateQueries({ queryKey: ['search-term'] });
-				this.notifier.showSuccess(this.transloco.translate('saved'));
+				if (shared.length)
+					this.notifier.showWarning(
+						this.transloco.translate('search_word_shared', {
+							words: shared.map((row) => `${row.word} (${row.with})`).join(', '),
+						}),
+					);
+				else this.notifier.showSuccess(this.transloco.translate('saved'));
 				void this.router.navigateByUrl('/search-term');
 			},
 			error: (error: unknown) => {
 				const gaps = gapsFromError(error);
 				if (!gaps.length) {
-					this.notifier.showError(this.transloco.translate('search_word_rejected'));
+					const issue = apiIssues(error)[0];
+					this.notifier.showError(
+						this.transloco.translate(
+							SAVE_REFUSALS[issue?.code ?? ''] ?? 'search_word_rejected',
+							issue?.params,
+						),
+					);
 					return;
 				}
 				goLiveToast(

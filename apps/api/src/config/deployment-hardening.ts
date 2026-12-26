@@ -205,9 +205,11 @@ export function deploymentHardeningProblems(config: AppConfig, env: NodeJS.Proce
 		problems.push('SPACES_CDN_URL must be an https URL.');
 	}
 
-	// --- Release Console reads (optional: blank switches the address off) --------------------
-	if (env.OPS_TOKEN) {
-		const problem = secretProblem('OPS_TOKEN', env.OPS_TOKEN);
+	// --- The operations address's two keys (optional: blank switches that key's routes off) ---
+	for (const name of ['OPS_TOKEN', 'OPS_CONSOLE_TOKEN'] as const) {
+		const value = env[name];
+		if (!value) continue;
+		const problem = secretProblem(name, value);
 		if (problem) problems.push(problem);
 	}
 	if (env.MSG91_RECEIPT_TOKEN) problems.push(...receiptTokenProblems(env.MSG91_RECEIPT_TOKEN));

@@ -1,9 +1,25 @@
-import { Order, OrderSettings, type OrderPayment, type Shipment } from '@saha-textile/contracts';
-import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL, type NotificationMessage } from '@saha-textile/core-domain';
+import {
+	Order,
+	OrderSettings,
+	readOrderSettings,
+	type LedgerEntry,
+	type OrderPayment,
+	type Shipment,
+} from '@saha-textile/contracts';
+import {
+	NOT_CONNECTED_EINVOICE,
+	NOT_CONNECTED_EWAYBILL,
+	orderSettingsInUse,
+	type NotificationMessage,
+} from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminOrdersService, attentionTimesOf, paymentDetailOf } from '../src/admin-orders/admin-orders.service';
 import { OrderNoticesService } from '../src/admin-orders/order-notices.service';
+import { accountHoldOn } from './account-hold-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 const address = {
 	fullName: 'Ananya Das',
@@ -115,6 +131,7 @@ function service(order: Order, notices: OrderNoticesService | null = null, edocs
 			eInvoiceEnabled: async () => true,
 			eWayBillLimit: edocsLimit ?? (async () => 50_000),
 			recordForOrder: async () => undefined,
+			invoicesWithoutIrn: async (issued: readonly unknown[]) => [...issued],
 		} as never,
 		...Array.from({ length: 13 }, () => undefined),
 		// Rule 138: the ships-from location's State, for a State's own limit.
@@ -140,6 +157,31 @@ const shipped = {
 	lineIds: [],
 	revision: 0,
 };
+
+describe('an order setting that cannot be read', () => {
+	const unread = (name: string) => ({
+		settings: { get: async () => orderSettingsInUse(readOrderSettings({ [name]: 'unreadable' })) },
+	});
+
+	it('still opens the order’s page when it is only shown there', async () => {
+		const { svc } = service(baseOrder());
+		Object.assign(svc, unread('paypalCancelChargePercent'));
+		const page = await svc.detail('ord_1');
+		expect(page.order.id).toBe('ord_1');
+		expect(page.paypalCancelChargePercent).toBeUndefined();
+	});
+
+	it('refuses the step it decides, by name, and moves nothing', async () => {
+		const { svc, shipments, current } = service(baseOrder());
+		Object.assign(svc, unread('eInvoiceRequired'));
+		await expect(svc.changeStatus('ord_1', shipped, actor)).rejects.toMatchObject({
+			name: 'OrderSettingsUnreadableError',
+			setting: 'eInvoiceRequired',
+		});
+		expect(shipments).toEqual([]);
+		expect(current().status).toBe('packed');
+	});
+});
 
 describe('admin orders: the order page (od05–od08, st01–st05)', () => {
 	it('names the payout that paid each gateway payment, and its bank (brief 26 revision 8, E3)', async () => {
@@ -278,7 +320,7 @@ describe('admin orders: the order page (od05–od08, st01–st05)', () => {
 
 	it('records the documents typed by hand, then ships with a parcel number off the order number', async () => {
 		const { svc, shipments, current } = service(baseOrder({ lines: [{ ...baseOrder().lines[0], held: true }] }));
-		expect(await svc.raise('ord_1', 'eInvoice', actor)).toEqual({ outcome: 'notConnected' });
+		expect(await svc.raise('ord_1', 'eInvoice', actor)).toEqual({ outcome: 'notConnected', invoice: null });
 		await svc.setEInvoice(
 			'ord_1',
 			{
@@ -508,7 +550,7 @@ describe('admin orders: the order page (od05–od08, st01–st05)', () => {
 	});
 
 	it('takes a payment on an order placed on account off the business account', async () => {
-		const { svc, ledger } = service(
+		const { svc, payments } = service(
 			baseOrder({
 				status: 'placed',
 				paymentStatus: 'on_account',
@@ -524,6 +566,8 @@ describe('admin orders: the order page (od05–od08, st01–st05)', () => {
 				},
 			}),
 		);
+		const ledger: LedgerEntry[] = [];
+		Object.assign(svc, { accountHold: accountHoldOn({ rows: ledger, business: null, payments: () => payments }) });
 		const after = await svc.recordPayment(
 			'ord_1',
 			{

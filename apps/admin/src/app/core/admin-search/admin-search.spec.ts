@@ -72,7 +72,7 @@ describe('the admin search list', () => {
 			permissions: ['product.create'],
 		});
 		const qna = entries.find((entry) => entry.id === 'qna');
-		expect(qna?.permissions).toEqual(['product.index', 'product.create', 'attribute.index']);
+		expect(qna?.permissions).toEqual(['question_and_answer.index']);
 	});
 });
 
@@ -125,11 +125,20 @@ describe('who sees what', () => {
 	it('lists only places the operator can open, like the menu', () => {
 		const tax = entries.find((entry) => entry.id === 'tax');
 		const dashboard = entries.find((entry) => entry.id === 'dashboard');
-		expect(tax && canOpen(tax, ['tax.index'])).toBe(true);
-		expect(tax && canOpen(tax, ['order.index'])).toBe(false);
-		expect(dashboard && canOpen(dashboard, [])).toBe(true);
-		const visible = entries.filter((entry) => canOpen(entry, ['order.index']));
+		expect(tax && canOpen(tax, ['tax.index'], true)).toBe(true);
+		expect(tax && canOpen(tax, ['order.index'], true)).toBe(false);
+		expect(dashboard && canOpen(dashboard, [], false)).toBe(true);
+		const visible = entries.filter((entry) => canOpen(entry, ['order.index'], true));
 		expect(searchAdmin(indexFor(en, visible), 'tax').entries).toEqual([]);
+	});
+
+	it('keeps a page of whole-company figures for someone who sees every location', () => {
+		const vouchers = entries.find((entry) => entry.path === '/accounts/vouchers')!;
+		expect([true, false].map((seesEvery) => canOpen(vouchers, vouchers.permissions, seesEvery))).toEqual([
+			true,
+			false,
+		]);
+		expect(canOpen(vouchers, [], true)).toBe(false);
 	});
 
 	it('opens Attendance with either of its codes, and not for a person’s own attendance alone (AC A)', () => {
@@ -137,7 +146,7 @@ describe('who sees what', () => {
 		expect(attendance?.permissions).toEqual(['attendance.index', 'attendance.export']);
 		expect(
 			[['attendance.export'], ['attendance.index'], ['attendance.use']].map(
-				(held) => !!attendance && canOpen(attendance, held),
+				(held) => !!attendance && canOpen(attendance, held, true),
 			),
 		).toEqual([true, true, false]);
 	});

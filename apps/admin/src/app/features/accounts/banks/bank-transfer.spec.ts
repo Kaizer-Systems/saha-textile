@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
@@ -6,12 +8,18 @@ import { provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { Subject, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
+import { speak } from '@core/accounts/cash-short.testing';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { DAY_REFUSED_SAID, dayRefused } from '@core/date-rules/day-refused.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { AuthStore } from '@core/state/auth.store';
 
 import { BanksListPage } from './banks-list';
@@ -57,6 +65,7 @@ function popup(transfer: () => unknown = () => of({ id: 'jv_1' })) {
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			{ provide: NgbActiveModal, useValue: modal },
 			{ provide: BanksGateway, useValue: gateway },
 		],
@@ -75,6 +84,9 @@ function popup(transfer: () => unknown = () => of({ id: 'jv_1' })) {
 	};
 	return { fixture, transfer: fixture.componentInstance, modal, gateway, el, find, options, enter };
 }
+
+/** Whatever language a case spoke, the next one reads dates in English. */
+afterEach(() => setDateLanguage('en'));
 
 describe('the transfer pop-up (B6)', () => {
 	it('dates it today in India, offers the accounts in use, and never the paying one to receive', async () => {
@@ -119,9 +131,13 @@ describe('the transfer pop-up (B6)', () => {
 			expect(transfer.ready()).toBe(false);
 		}
 		transfer.amount.set(10);
-		await enter('#bank_transfer_date', '');
-		expect([transfer.date(), transfer.ready()]).toEqual(['', false]);
-		await enter('#bank_transfer_date', '2026-11-20');
+		transfer.date.set('');
+		expect(transfer.ready()).toBe(false);
+		pickDay(find('#bank_transfer_date'), '2027-11-20');
+		await settle(fixture);
+		expect(transfer.ready()).toBe(false);
+		pickDay(find('#bank_transfer_date'), '2026-11-20');
+		await settle(fixture);
 		transfer.busy.set(true);
 		expect(transfer.ready()).toBe(false);
 		transfer.busy.set(false);
@@ -138,7 +154,7 @@ describe('the transfer pop-up (B6)', () => {
 		// B11-ED3T: the box takes two decimals at most, so the third is never typed.
 		await enter('#bank_transfer_amount', '1234.565');
 		expect(find<HTMLInputElement>('#bank_transfer_amount').value).toBe('1234.56');
-		await enter('#bank_transfer_date', '2026-11-26');
+		pickDay(find('#bank_transfer_date'), '2026-11-26');
 		await enter('#bank_transfer_reference', '  UTR 9981  ');
 		await enter('#bank_transfer_note', '  Rent float  ');
 		find<HTMLButtonElement>('#bank_transfer_do').click();
@@ -152,6 +168,7 @@ describe('the transfer pop-up (B6)', () => {
 					date: '2026-11-26',
 					reference: 'UTR 9981',
 					note: 'Rent float',
+					requestKey: expect.stringMatching(/^bank-transfer-[\w-]{36}$/),
 				},
 			],
 		]);
@@ -181,6 +198,23 @@ describe('the transfer pop-up (B6)', () => {
 		await transfer.transfer();
 		expect(transfer.problem()).toBe('bank_problem_failed');
 		expect(modal.close).not.toHaveBeenCalled();
+		// The retry carries the first press's key.
+		const keys = gateway.transfer.mock.calls.map((call) => (call as unknown[])[0]) as { requestKey: string }[];
+		expect(keys[1]?.requestKey).toBe(keys[0]?.requestKey);
+	});
+
+	it.each(['en', 'bn'] as const)('says why a day is refused, and which days work, in %s', async (lang) => {
+		const { fixture, transfer, modal, el } = popup(() => throwError(() => dayRefused('bankTransfer.date')));
+		const words = speak(lang);
+		transfer.start(ACCOUNTS, 'b1');
+		transfer.toId.set('b2');
+		transfer.amount.set(50);
+		await transfer.transfer();
+		fixture.detectChanges();
+		expect(el.querySelector('.alert-danger')?.textContent?.trim()).toBe(
+			`${words['date_field_bankTransfer_date']} ${DAY_REFUSED_SAID[lang]}`,
+		);
+		expect([modal.close.mock.calls, transfer.busy()]).toEqual([[], false]);
 	});
 
 	it('closes without a transfer from the cross or Cancel', () => {
@@ -214,6 +248,7 @@ describe('Transfer on the bank accounts list (B6)', () => {
 				}),
 			],
 			providers: [
+				dayRules(istDay(new Date())).provider,
 				provideTanStackQuery(queries),
 				provideRouter([]),
 				{
@@ -269,11 +304,21 @@ describe('Transfer on the bank accounts list (B6)', () => {
 describe('the bank gateway’s transfer and location links (B6, B7)', () => {
 	it('posts a transfer, and puts exactly the accounts used at a location', () => {
 		TestBed.resetTestingModule();
-		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		TestBed.configureTestingModule({
+			providers: [provideHttpClient(), provideHttpClientTesting()],
+		});
 		const gateway = TestBed.inject(BanksGateway);
 		const http = TestBed.inject(HttpTestingController);
 		const api = `${runtimeConfig.apiUrl}/admin/accounts/banks`;
-		const write = { fromId: 'b1', toId: 'b2', amountPaise: 100, date: '2026-11-28', reference: '', note: '' };
+		const write = {
+			fromId: 'b1',
+			toId: 'b2',
+			amountPaise: 100,
+			date: '2026-11-28',
+			reference: '',
+			note: '',
+			requestKey: 'bank-transfer-1',
+		};
 		gateway.transfer(write).subscribe();
 		const post = http.expectOne((req) => req.method === 'POST' && req.urlWithParams === `${api}/transfer`);
 		expect(post.request.body).toEqual(write);

@@ -21,6 +21,7 @@ const voucher = (patch: Record<string, unknown> = {}) =>
 		number: 'PV/26-27/000009',
 		date: '2026-11-10',
 		amountINR: 20_000,
+		tdsINR: 0,
 		against: { kind: 'expenseBill', id: 'eb_1', number: 'EB/26-27/000001' },
 		cancelledAt: null,
 		cancelReason: null,
@@ -28,6 +29,29 @@ const voucher = (patch: Record<string, unknown> = {}) =>
 	}) as never;
 
 describe('expense bills on the supplier statement', () => {
+	it('lists the bills of one day in number order, and what a set-off settled in the same order', () => {
+		const share = (amountINR: number) => ({
+			businessSetOffs: [
+				{ setOffId: 'so_1', number: 'JV/26-27/000007', date: '2026-11-04', amountINR, undone: null },
+			],
+		});
+		const rows = supplierStatement({
+			entries: [],
+			payments: [],
+			returns: [],
+			expenseBills: [
+				bill({ id: 'eb_2', number: 'EB/26-27/000002', billNumber: 'LP/26/1105', totalINR: 590, ...share(590) }),
+				bill(share(31_600)),
+			],
+		});
+		expect(rows.map((row) => [row.documentNumber, row.details, row.balanceINR])).toEqual([
+			['EB/26-27/000001', 'Bill LP/26/1104', 31_600],
+			['EB/26-27/000002', 'Bill LP/26/1105', 32_190],
+			['JV/26-27/000007', 'Set-off, settles EB/26-27/000001', 590],
+			['JV/26-27/000007', 'Set-off, settles EB/26-27/000002', 0],
+		]);
+	});
+
 	it('owes the bill, takes off its payments, and puts back what is cancelled', () => {
 		const rows = supplierStatement({
 			entries: [],

@@ -6,8 +6,8 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { dateWords } from '@core/i18n/date-language';
 import { EXPENSE_BILL_KEYS, ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { periodRange } from '@features/accounts/edoc-list';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -77,13 +77,7 @@ export class ExpenseBillListPage {
 	}
 
 	day(iso: string): string {
-		return dateWords(
-			new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', {
-				day: 'numeric',
-				month: 'short',
-				year: 'numeric',
-			}),
-		);
+		return shortDate(iso);
 	}
 
 	/** Every matching bill (not only the page in view), as the table shows them. */
@@ -96,7 +90,7 @@ export class ExpenseBillListPage {
 			area: 'accounts',
 			filters: [
 				{ label: t('eb_filter_status'), value: t(`eb_chip_${this.filter()}`) },
-				{ label: t('eb_filter_dates'), value: `${from ?? '—'} – ${to ?? '—'}` },
+				{ label: t('eb_filter_dates'), period: { from, to } },
 				...(this.search().trim() ? [{ label: t('search'), value: this.search().trim() }] : []),
 			],
 			header: [

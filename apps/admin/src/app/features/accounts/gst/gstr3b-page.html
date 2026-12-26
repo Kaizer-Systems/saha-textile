@@ -19,6 +19,8 @@
 			</small>
 		</div>
 		<div class="d-flex flex-wrap gap-2">
+			<!-- The portal has a return filed outside already: there is no file to give it. -->
+			@if (!d.filedOutside) {
 			<button
 				type="button"
 				class="btn btn-outline"
@@ -28,7 +30,7 @@
 				<i class="ri-download-2-line"></i>
 				{{ 'gst_download' | transloco }}
 			</button>
-			@if (d.setOff) {
+			} @if (d.setOff) {
 			<button
 				type="button"
 				class="btn btn-outline"
@@ -135,7 +137,9 @@
 					@if (d.problems.length) {
 					<div class="alert alert-warning py-2">
 						@for (p of d.problems; track $index) {
-						<div>{{ 'gstr3b_check_' + p.problem | transloco: { document: p.document } }}</div>
+						<div>
+							{{ 'gstr3b_check_' + p.problem | transloco: { document: problemDocument(p.document) } }}
+						</div>
 						}
 					</div>
 					}
@@ -143,10 +147,10 @@
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th>{{ 'gst_col_table' | transloco }}</th>
-									<th>{{ 'gstr3b_col_from' | transloco }}</th>
-									<th>{{ 'gst_col_tax' | transloco }}</th>
-									<th>{{ 'gstr3b_col_change' | transloco }}</th>
+									<th class="holds-label">{{ 'gst_col_table' | transloco }}</th>
+									<th class="holds-text">{{ 'gstr3b_col_from' | transloco }}</th>
+									<th class="holds-money">{{ 'gst_col_tax' | transloco }}</th>
+									<th class="holds-text">{{ 'gstr3b_col_change' | transloco }}</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -156,7 +160,8 @@
 									<td>
 										@if (row.table === '4A') {
 										<a routerLink="/accounts/gst/2b">{{ 'gstr3b_from_4A' | transloco }}</a>
-										} @else { {{ 'gstr3b_from_' + key(row.table) | transloco }} }
+										} @else if (row.table === '5') { {{ 'gstr3b_from_5' | transloco: noGst(d) }} }
+										@else { {{ 'gstr3b_from_' + key(row.table) | transloco }} }
 									</td>
 									<td class="text-nowrap">{{ money(row.tax) }}</td>
 									<td>
@@ -187,7 +192,9 @@
 							<div class="flex-grow-1">
 								<b>{{ 'gstr3b_table_' + key(a.table) | transloco }}</b>
 								· IGST {{ paise(a.igst) }} · CGST {{ paise(a.cgst) }} · SGST {{ paise(a.sgst) }}
-								<div class="text-muted">{{ a.reason }}</div>
+								<div class="text-muted">
+									@if (a.reversal) { {{ groundName(a.reversal) }} · } {{ a.reason }}
+								</div>
 							</div>
 							@if (open()) {
 							<button
@@ -201,6 +208,35 @@
 								<i class="ri-close-line"></i>
 							</button>
 							}
+						</li>
+						}
+					</ul>
+					} @if (creditMoves(d); as moves) { @if (moves.length) {
+					<b class="d-block small mt-3">{{ 'gstr3b_credit_moves' | transloco }}</b>
+					<ul
+						class="list-unstyled small mb-0"
+						id="gst_credit_moves"
+					>
+						@for (c of moves; track $index) {
+						<li class="border-bottom py-2">
+							<b>{{ c.supplierName }} · {{ c.number }}</b>
+							· {{ headsText(c.tax) }}
+							<div class="text-muted">{{ 'gstr3b_credit_why_' + c.why | transloco }}</div>
+						</li>
+						}
+					</ul>
+					} } @if (d.waiting?.length) {
+					<b class="d-block small mt-3">{{ 'gstr3b_waiting_title' | transloco }}</b>
+					<ul
+						class="list-unstyled small mb-0"
+						id="gst_credit_waiting"
+					>
+						@for (c of d.waiting; track $index) {
+						<li class="border-bottom py-2">
+							@if (waitingName(c); as name) {
+							<b>{{ name }}</b>
+							· } {{ signedHeads(c.tax) }}
+							<div class="text-muted">{{ 'gstr3b_waiting_' + c.why | transloco }}</div>
 						</li>
 						}
 					</ul>
@@ -220,10 +256,10 @@
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th></th>
-									<th>IGST</th>
-									<th>CGST</th>
-									<th>SGST</th>
+									<th class="holds-text"></th>
+									<th class="holds-money">IGST</th>
+									<th class="holds-money">CGST</th>
+									<th class="holds-money">SGST</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -259,7 +295,55 @@
 			}
 		</div>
 		<div class="col-xl-4">
-			@if (d.challan; as c) {
+			@if (opening.data(); as o) { @if (o.first) {
+			<div
+				class="card"
+				id="gst_opening"
+			>
+				<div class="card-body">
+					<div class="title-header">
+						<h5>{{ 'gstr3b_opening_title' | transloco }}</h5>
+					</div>
+					<div class="small">
+						@if (o.record; as record) { @if (record.lastPeriod) {
+						<div>{{ 'gstr3b_opening_after' | transloco: { month: monthWords(record.lastPeriod) } }}</div>
+						<b class="d-block">{{ headsText(record.credit) }}</b>
+						@if (hasAny(record.toReclaim)) {
+						<div class="mt-1">{{ 'gstr3b_opening_reclaim' | transloco }}</div>
+						<b class="d-block">{{ headsText(record.toReclaim) }}</b>
+						} } @else {
+						<div>{{ 'gstr3b_opening_none' | transloco }}</div>
+						}
+						<div class="text-muted mt-1">
+							{{ 'gstr3b_opening_by' | transloco: { name: record.byName || '—', date: day(record.at) } }}
+						</div>
+						} @else if (o.booksOn) {
+						<div>{{ 'gstr3b_opening_missing' | transloco: { date: day(o.booksOn) } }}</div>
+						} @else {
+						<div>{{ 'gstr3b_opening_missing_no_books' | transloco }}</div>
+						} @if (o.books && o.booksOn) {
+						<div class="text-muted mt-1">
+							{{ 'gstr3b_opening_books' | transloco: { date: day(o.booksOn) } }} {{ headsText(o.books) }}
+						</div>
+						}
+					</div>
+					@if (o.used) {
+					<small class="d-block text-muted mt-2">{{ 'gstr3b_opening_used' | transloco }}</small>
+					} @else {
+					<button
+						*hasPermission="'accounts.edit'"
+						type="button"
+						class="btn btn-sm btn-outline mt-2"
+						id="gst_opening_record"
+						[disabled]="busy()"
+						(click)="openOpening(openingTemplate)"
+					>
+						{{ (o.record ? 'gstr3b_opening_change' : 'gstr3b_opening_record') | transloco }}
+					</button>
+					}
+				</div>
+			</div>
+			} } @if (d.challan; as c) {
 			<div class="card">
 				<div class="card-body">
 					<div class="title-header">
@@ -287,6 +371,19 @@
 						</li>
 						}
 					</ul>
+					@if (d.status === 'filed') {
+					<small class="d-block text-muted mt-2">{{ 'undo_gst_postings_filed' | transloco }}</small>
+					} @else {
+					<button
+						*hasPermission="'accounts.post'"
+						type="button"
+						class="btn btn-sm btn-outline mt-2"
+						id="gst_postings_undo"
+						(click)="undoPostings(d)"
+					>
+						{{ 'undo_gst_postings' | transloco }}
+					</button>
+					}
 				</div>
 			</div>
 			}
@@ -302,6 +399,30 @@
 							<b>{{ 'gstr3b_final_' + k | transloco }}</b>
 							<div class="text-muted">{{ 'gstr3b_final_' + k + '_body' | transloco }}</div>
 						</li>
+						} @if (d.filedOutside || d.filing.canRecordOutside) {
+						<li class="border-bottom py-2">
+							<i class="ri-external-link-line me-1"></i>
+							<b>{{ 'gst_outside' | transloco }}</b>
+							<div
+								class="text-muted"
+								id="gst_outside_note"
+							>
+								@if (d.filedOutside) { {{ 'gst_outside_recorded' | transloco: { name: d.approvedByName
+								|| '—', date: day(d.approvedAt ?? '') } }} } @else { {{ 'gst_outside_body' | transloco
+								}} }
+							</div>
+							@if (d.filing.canRecordOutside) {
+							<button
+								*hasPermission="['gst_return.approve', 'accounts.post']"
+								type="button"
+								class="btn btn-sm btn-outline mt-2"
+								id="gst_outside_open"
+								(click)="openOutside(d)"
+							>
+								{{ (d.filedOutside ? 'gst_outside_change' : 'gst_outside_record') | transloco }}
+							</button>
+							}
+						</li>
 						}
 						<li class="border-bottom py-2">
 							<i class="ri-checkbox-circle-line text-success me-1"></i>
@@ -310,7 +431,14 @@
 								@if (d.arn) { {{ 'gstr3b_filed_with' | transloco: { arn: d.arn, date: day(d.filedOn ??
 								'') } }} } @else { {{ 'gstr3b_enter_arn_body' | transloco: { month: monthName() } }} }
 							</div>
-							@if (d.status === 'approved') {
+							@if (d.status === 'approved') { @if (d.filing.waits; as waits) {
+							<div
+								class="small text-warning mt-1"
+								id="gst_file_waits"
+							>
+								{{ refusalWords(waits) }}
+							</div>
+							} @else {
 							<button
 								*hasPermission="'accounts.lock'"
 								type="button"
@@ -319,6 +447,15 @@
 								(click)="openFile(d)"
 							>
 								{{ 'gst_enter_arn' | transloco }}
+							</button>
+							} } @if (d.filing.canTakeBack && administrator()) {
+							<button
+								type="button"
+								class="btn btn-sm btn-outline mt-2"
+								id="gst_filing_take_back"
+								(click)="takeBackFiling(d)"
+							>
+								{{ 'gst_filing_take_back' | transloco }}
 							</button>
 							}
 						</li>
@@ -382,12 +519,14 @@
 					>
 						{{ 'gstr3b_paid_on' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="gst_paid_on"
-						type="date"
-						[ngModel]="paidOn()"
-						(ngModelChange)="paidOn.set($event)"
+					<app-date-box
+						boxId="gst_paid_on"
+						field="gstSetOff.paidOn"
+						[follows]="taxMonth()"
+						[required]="true"
+						[filled]="true"
+						[(value)]="paidOn"
+						#paidDay
 					/>
 				</div>
 			</div>
@@ -417,8 +556,8 @@
 				type="button"
 				class="btn btn-theme"
 				id="gst_post_confirm"
-				[disabled]="busy() || !payFrom() || challan().trim().length < 6"
-				(click)="postSetOff(d)"
+				[disabled]="busy() || !payFrom() || !paidOn() || paidDay.invalid() || challan().trim().length < 6"
+				(click)="paidDay.invalid() || postSetOff(d)"
 			>
 				{{ 'gstr3b_post_set_off' | transloco }}
 			</button>
@@ -460,6 +599,22 @@
 				</div>
 				}
 			</div>
+			@if (needsGround()) {
+			<label
+				class="form-label-title mt-3"
+				for="gst_change_ground"
+			>
+				{{ (changeTable() === '4B' ? 'gstr3b_change_ground' : 'gstr3b_change_ground_again') | transloco }}
+			</label>
+			<select2
+				class="custom-select"
+				id="gst_change_ground"
+				[data]="groundOptions()"
+				[value]="changeGround()"
+				[placeholder]="'gstr3b_change_ground_pick' | transloco"
+				(update)="pickGround($event)"
+			/>
+			}
 			<label
 				class="form-label-title mt-3"
 				for="gst_change_reason"
@@ -488,6 +643,109 @@
 				id="gst_change_save"
 				[disabled]="busy() || !changeReady()"
 				(click)="saveChange(d)"
+			>
+				{{ 'gstr3b_change_save' | transloco }}
+			</button>
+		</div>
+	</ng-template>
+	<ng-template
+		#openingTemplate
+		let-modal
+	>
+		<div class="modal-header">
+			<h5 class="modal-title">{{ 'gstr3b_opening_title' | transloco }}</h5>
+			<button
+				type="button"
+				class="btn btn-close"
+				[title]="'close' | transloco"
+				(click)="modal.dismiss()"
+			></button>
+		</div>
+		<div class="modal-body theme-form theme-form-2">
+			<p class="small text-muted">{{ 'gstr3b_opening_help' | transloco }}</p>
+			<label
+				class="form-label-title"
+				for="gst_opening_basis"
+			>
+				{{ 'gstr3b_opening_basis' | transloco }}
+			</label>
+			<select2
+				class="custom-select"
+				id="gst_opening_basis"
+				[data]="basisOptions()"
+				[value]="openingBasis()"
+				(update)="pickBasis($event)"
+			/>
+			@if (openingBasis() === 'last_return') {
+			<label
+				class="form-label-title mt-3"
+				for="gst_opening_period"
+			>
+				{{ 'gstr3b_opening_last_period' | transloco }}
+			</label>
+			<app-date-box
+				boxId="gst_opening_period"
+				field="gstOpening.lastPeriod"
+				[precedes]="beforeReturn()"
+				[required]="true"
+				[(value)]="openingPeriod"
+			/>
+			<b class="d-block small mt-3">{{ 'gstr3b_opening_credit' | transloco }}</b>
+			<div class="row g-3">
+				@for (h of ['igst', 'cgst', 'sgst']; track h) {
+				<div class="col-md-4">
+					<label
+						class="form-label-title"
+						[for]="'gst_opening_credit_' + h"
+					>
+						{{ h.toUpperCase() }}
+					</label>
+					<input
+						class="form-control"
+						numbersOnly="2"
+						[id]="'gst_opening_credit_' + h"
+						[ngModel]="h === 'igst' ? openingCredit().igst : h === 'cgst' ? openingCredit().cgst : openingCredit().sgst"
+						(ngModelChange)="setOpening('credit', h, $event)"
+					/>
+				</div>
+				}
+			</div>
+			<b class="d-block small mt-3">{{ 'gstr3b_opening_to_reclaim' | transloco }}</b>
+			<div class="row g-3">
+				@for (h of ['igst', 'cgst', 'sgst']; track h) {
+				<div class="col-md-4">
+					<label
+						class="form-label-title"
+						[for]="'gst_opening_reclaim_' + h"
+					>
+						{{ h.toUpperCase() }}
+					</label>
+					<input
+						class="form-control"
+						numbersOnly="2"
+						[id]="'gst_opening_reclaim_' + h"
+						[ngModel]="h === 'igst' ? openingReclaim().igst : h === 'cgst' ? openingReclaim().cgst : openingReclaim().sgst"
+						(ngModelChange)="setOpening('reclaim', h, $event)"
+					/>
+				</div>
+				}
+			</div>
+			}
+		</div>
+		<div class="modal-footer">
+			<button
+				type="button"
+				class="btn btn-outline"
+				(click)="modal.dismiss()"
+			>
+				{{ 'cancel' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="gst_opening_save"
+				[disabled]="busy() || !openingReady()"
+				(click)="saveOpening(d)"
 			>
 				{{ 'gstr3b_change_save' | transloco }}
 			</button>

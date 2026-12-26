@@ -118,6 +118,13 @@
 					(click)="r.open()"
 					(keydown.enter)="r.open()"
 				>
+					@if (r.person; as person) {
+					<rc-picture
+						aria-hidden="true"
+						[person]="person"
+						[size]="34"
+					/>
+					} @else {
 					<span class="bx">
 						@if (r.logo) {
 						<img
@@ -132,6 +139,7 @@
 						></i>
 						}
 					</span>
+					}
 					<span>
 						{{ r.label }}@if (r.small) {
 						<small>{{ r.small }}</small>
@@ -277,6 +285,13 @@
 				(click)="openMore(r.key)"
 				(keydown.enter)="openMore(r.key)"
 			>
+				@if (r.person; as person) {
+				<rc-picture
+					aria-hidden="true"
+					[person]="person"
+					[size]="34"
+				/>
+				} @else {
 				<span class="bx">
 					@if (r.logo) {
 					<img
@@ -291,6 +306,7 @@
 					></i>
 					}
 				</span>
+				}
 				<span>
 					{{ r.label }}@if (r.small) {
 					<small>{{ r.small }}</small>
@@ -473,15 +489,20 @@
 				<sup>{{ attention() }}</sup>
 				}
 			</button>
+			@if (me(); as person) {
 			<button
 				type="button"
 				class="who"
 				aria-haspopup="dialog"
 				(click)="openPalette('who')"
 			>
-				owner
-				<i class="av">MP</i>
+				{{ person.name }}
+				<rc-picture
+					aria-hidden="true"
+					[person]="person"
+				/>
 			</button>
+			}
 		</div>
 		<div class="bodyg">
 			<nav
@@ -581,15 +602,23 @@
 				(click)="run(r)"
 				(mouseenter)="active.set(rowIndex(r))"
 			>
+				@if (r.person; as person) {
+				<rc-picture
+					aria-hidden="true"
+					[person]="person"
+					[size]="22"
+				/>
+				} @else {
 				<i
 					class="ic s"
 					[rcIc]="r.icon"
 				></i>
+				}
 				<span>
 					@let lp = labelParts(r); {{ lp[0] }}@if (lp[1]) {
 					<b>{{ lp[1] }}</b>
 					}{{ lp[2] }}@if (r.path) {
-					<span class="tm">· {{ r.path }}</span>
+					<span class="tm">&nbsp;· {{ r.path }}</span>
 					}
 				</span>
 				<kbd>{{ r.kbd }}</kbd>

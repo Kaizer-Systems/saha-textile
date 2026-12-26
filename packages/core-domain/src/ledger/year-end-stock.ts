@@ -15,14 +15,10 @@
  */
 
 import { daysBetween } from '../purchasing/fiscal-year';
+import { dayBefore, monthPlus } from '../days/days';
 
 /** How a warehouse's year-end stock was settled. */
 export type YearEndStockHow = 'counted_on_year_end' | 'worked_back' | 'worked_forward' | 'cycle_counts' | 'not_counted';
-
-/** The end of an IST day as an instant ("2027-03-31" → "2027-03-31T18:29:59.999Z"). */
-export function endOfIstDay(day: string): string {
-	return new Date(Date.parse(`${day}T00:00:00+05:30`) + 86_400_000 - 1).toISOString();
-}
 
 /** A count as the year end reads it. */
 export interface YearEndCountFacts {
@@ -31,6 +27,8 @@ export interface YearEndCountFacts {
 	/** The IST day it was counted (its start). */
 	countedOn: string;
 	totals: { skus: number; counted: number };
+	/** Set once the count was reversed: it settles nothing any more. */
+	reversal?: object | null;
 }
 
 /**
@@ -44,14 +42,14 @@ export function fullCount(count: Pick<YearEndCountFacts, 'scope' | 'totals'>): b
 
 /**
  * How a posted full count settles the year ending `yearEnd`: counted on that day, or worked back (counted after it) or
- * forward (before it); null when it is not a posted full count. How far from the year end it may lie without a reason
+ * forward (before it); null when it is not a posted full count, or was reversed. How far from the year end it may lie without a reason
  * is the company's distance, read by the caller (the distance is no hard limit: beyond it a count needs a reason).
  */
 export function fullCountBasis(
 	count: YearEndCountFacts,
 	yearEnd: string,
 ): 'counted_on_year_end' | 'worked_back' | 'worked_forward' | null {
-	if (count.status !== 'posted' || !fullCount(count)) return null;
+	if (count.status !== 'posted' || count.reversal || !fullCount(count)) return null;
 	const distance = daysBetween(yearEnd, count.countedOn);
 	if (distance === 0) return 'counted_on_year_end';
 	return distance > 0 ? 'worked_back' : 'worked_forward';
@@ -136,7 +134,7 @@ export function closingYearOfCount(
 	yearOf: (day: string) => { label: string; from: string },
 ): { label: string; yearEnd: string } | null {
 	const own = yearOf(countedOn);
-	const yearEnd = new Date(Date.parse(`${own.from}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+	const yearEnd = dayBefore(own.from);
 	const distance = daysBetween(yearEnd, countedOn);
 	if (distance <= 0 || distance > rollDays) return null;
 	return { label: yearOf(yearEnd).label, yearEnd };
@@ -148,17 +146,6 @@ export function closingYearOfCount(
  * every month is filed.
  */
 export function firstOpenGstMonth(fromMonth: string, toMonth: string, filed: ReadonlySet<string>): string | null {
-	for (let month = fromMonth; month <= toMonth; month = nextMonth(month)) if (!filed.has(month)) return month;
+	for (let month = fromMonth; month <= toMonth; month = monthPlus(month, 1)) if (!filed.has(month)) return month;
 	return null;
-}
-
-const nextMonth = (month: string): string => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
-};
-
-/** The last day of a month ("2027-02" → "2027-02-28"). */
-export function lastDayOfMonth(month: string): string {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
 }

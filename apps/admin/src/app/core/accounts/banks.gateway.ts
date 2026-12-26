@@ -5,6 +5,7 @@ import { runtimeConfig } from '@core/config/runtime-config';
 
 import type {
 	BankAccount,
+	BankAccountChoices,
 	BankAccountList,
 	BankAccountRow,
 	BankAccountWrite,
@@ -35,6 +36,8 @@ import type { Observable } from 'rxjs';
 export const BANK_KEYS = {
 	all: ['banks'] as const,
 	list: ['banks', 'list'] as const,
+	/** The same route as the list, read by the Settings pages for an account's name only. */
+	choices: ['banks', 'choices'] as const,
 	one: (id: string) => ['banks', 'one', id] as const,
 	layouts: ['banks', 'layouts'] as const,
 	lines: (id: string, query: Partial<BankLineQuery>) => ['banks', 'lines', id, query] as const,
@@ -55,6 +58,11 @@ export class BanksGateway {
 
 	list(): Observable<BankAccountList> {
 		return this.http.get<BankAccountList>(this.api());
+	}
+
+	/** The accounts to choose from on a Settings page: someone who does not see the books is given names only. */
+	choices(): Observable<BankAccountChoices> {
+		return this.http.get<BankAccountChoices>(this.api());
 	}
 
 	one(id: string): Observable<BankAccountRow> {

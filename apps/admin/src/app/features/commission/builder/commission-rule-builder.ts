@@ -9,6 +9,7 @@ import {
 	signal,
 	untracked,
 	viewChild,
+	viewChildren,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
@@ -17,6 +18,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbDropdownModule, NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { validateCommissionRuleSet } from '@saha-textile/core-domain/commission';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Option } from 'ng-select2-component';
 import { Subject, catchError, debounceTime, firstValueFrom, forkJoin, map, of, switchMap } from 'rxjs';
@@ -29,6 +31,7 @@ import {
 	newAdjust,
 	newStep,
 } from '@core/commission/blocks';
+import { CommissionPicks } from '@core/commission/commission-picks';
 import {
 	COMMISSION_KEY,
 	COMMISSION_KEYS,
@@ -47,6 +50,7 @@ import { FmPhone } from '@features/media/file-manager/fm-phone';
 import { commissionMoney } from '@features/payroll/commission-page';
 import { askConfirm } from '@features/purchasing/shared/popups';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 
 import { type CrbLists } from './crb-group';
@@ -82,8 +86,6 @@ const OWN_ISSUES: ReadonlySet<string> = new Set([
 	'round_down_zero',
 	'in_force_backwards',
 ]);
-/** Today in India, `YYYY-MM-DD`. */
-const istToday = (now = new Date()) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /**
  * Settings › Commission rules › a rule set (Salesman and commission brief, pictures c1 and c2; owner 23 Dec 2026): the
@@ -101,7 +103,10 @@ const istToday = (now = new Date()) => new Date(now.getTime() + 5.5 * 3_600_000)
 	templateUrl: './commission-rule-builder.html',
 	// The builder's block layout is the shipping rule builder's own stylesheet: one look for both (decision S1).
 	styleUrls: ['../../shipping/builder/rule-builder.scss'],
+	// The products and sale events its conditions pick from: one list source for this page's blocks.
+	providers: [CommissionPicks],
 	imports: [
+		DateBox,
 		FormFields,
 		FormsModule,
 		RouterLink,
@@ -131,6 +136,7 @@ export class CommissionRuleBuilder {
 	private readonly modals = inject(NgbModal);
 	private readonly router = inject(Router);
 	private readonly auth = inject(AuthStore);
+	private readonly picks = inject(CommissionPicks);
 	readonly phone = inject(FmPhone);
 
 	private readonly has = (code: string) => this.auth.permissions().includes(code);
@@ -221,6 +227,13 @@ export class CommissionRuleBuilder {
 	readonly errors = computed(() => this.check().issues.filter((issue) => issue.severity === 'error'));
 	readonly warnings = computed(() => this.check().issues.filter((issue) => issue.severity === 'warning'));
 	readonly errorIds = computed(() => new Set(this.errors().map((issue) => issue.blockId)));
+	/** The days of the version in force now: they stay good while nobody changes them. */
+	readonly live = computed(
+		() => this.detail()?.versions.find(({ version }) => version === this.detail()?.ruleSet.activeVersion)?.inForce,
+	);
+	private readonly dateBoxes = viewChildren(DateBox);
+	/** A day that can't be used says so under its box. A draft may keep it; no version goes live with it. */
+	readonly dayRefused = computed(() => this.dateBoxes().some((box) => box.invalid()));
 	readonly hasResult = computed(() => hasCommissionResult(this.body()));
 	readonly canUndo = computed(() => this.past().length > 0);
 	readonly canRedo = computed(() => this.future().length > 0);
@@ -232,7 +245,8 @@ export class CommissionRuleBuilder {
 		return commissionPlainWords(
 			this.body(),
 			(key, params) => this.transloco.translate(key, params),
-			(_field, value) => names.get(value) ?? value,
+			// A product or a sale event reads by its name, or by the words that stand for it while it has none.
+			(field, value) => names.get(value) ?? (this.picks.kindOf(field) ? this.picks.nameOf(value) : value),
 			(iso) => shortDate(iso),
 		);
 	});
@@ -255,6 +269,11 @@ export class CommissionRuleBuilder {
 	constructor() {
 		// Reload or close with unsaved blocks: the browser asks first (the builder is not a form).
 		inject(DestroyRef).onDestroy(inject(UnsavedChanges).register(() => this.dirty()));
+		// The products and sale events the blocks name stay in their dropdowns, each under its own name.
+		effect(() => {
+			const body = this.body();
+			untracked(() => this.picks.follow(body));
+		});
 		const sub = this.recheck
 			.pipe(
 				debounceTime(500),
@@ -270,7 +289,7 @@ export class CommissionRuleBuilder {
 								.tryIt({
 									body,
 									locationId,
-									saleDate: sale.saleDate ?? istToday(),
+									saleDate: sale.saleDate ?? todayInIndia(),
 									employeeId: sale.employeeId,
 									lines: sale.lines,
 									paidBy: ['cash'],
@@ -481,7 +500,7 @@ export class CommissionRuleBuilder {
 
 	/** Saves, then makes the saved copy the new active version. */
 	async activate(accept: CommissionTestSaleChange[] = []): Promise<void> {
-		if (!this.check().canActivate || !this.canActivate()) return;
+		if (!this.check().canActivate || this.dayRefused() || !this.canActivate()) return;
 		if (this.dirty() && !(await this.save(true))) return;
 		this.busy.set(true);
 		try {
@@ -559,7 +578,7 @@ export class CommissionRuleBuilder {
 	/** "Make version N active?": the theme's confirmation, naming how the saved test sales stand. */
 	async confirmActivate(): Promise<void> {
 		const detail = this.detail();
-		if (!detail || !this.check().canActivate) return;
+		if (!detail || !this.check().canActivate || this.dayRefused()) return;
 		const changed = this.changedSales();
 		const accepted = this.accepted();
 		if (changed.length > 0 && !accepted) {

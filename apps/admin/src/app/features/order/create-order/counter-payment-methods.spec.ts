@@ -54,6 +54,7 @@ const start = (patch: Partial<CounterPaymentStart> = {}): CounterPaymentStart =>
 		buyer: { phone: '', name: '', address: '', gstin: '' },
 		expectedTotalINR: 4000,
 		salesmanEmployeeId: 'emp_sohini',
+		requestKey: 'counter-9b1c',
 	},
 	methods: METHODS,
 	...patch,

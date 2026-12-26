@@ -1,7 +1,15 @@
 # Only on this Mac, over compose.yaml: the portal image answers at http://127.0.0.1:8081 (this computer alone) so a
 # release can be looked at exactly as its server will serve it, without the tunnel. `pnpm portal:serve -- up` uses
-# it; a server never does (no port is ever published there).
+# it; a server never does (no port is ever published there). Cloudflare is not in front then, so the program takes
+# its logins from this Mac's own list (`pnpm portal:logins`) and the sign-in is the portal's alone.
 services:
   portal:
     ports:
       - '127.0.0.1:${PORTAL_LOCAL_PORT:-8081}:8081'
+  portal-service:
+    environment:
+      PORTAL_ANSWERS_ALLOW_LOCAL: '1'
+      # Blank over env/answers.env, which a look through the tunnel may have left here.
+      PORTAL_ACCESS_TEAM: ''
+      PORTAL_ACCESS_AUD: ''
+      PORTAL_LOGINS: ''

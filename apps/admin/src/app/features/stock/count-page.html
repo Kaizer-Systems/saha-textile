@@ -39,7 +39,8 @@
 		<button
 			type="button"
 			class="btn btn-theme"
-			[appActsAt]="current.locationId"
+			[appActsAt]="countedAt()"
+			actsAtNeed="actEvery"
 			(click)="scan()"
 		>
 			<i class="ri-barcode-line me-1"></i>
@@ -81,6 +82,17 @@
 						<span class="text-warning">{{ 'count_again' | transloco }}</span>
 						}
 					</small>
+					<!-- Pieces off the shelf for orders: which to count, and which were sold and only wait for their parcel. -->
+					@if (line.beingChecked) {
+					<small class="d-block text-muted">
+						{{ 'count_being_checked_note' | transloco: { qty: (line.beingChecked | stockQty: line.soldBy) }
+						}}
+					</small>
+					} @if (line.soldToShip) {
+					<small class="d-block text-warning">
+						{{ 'count_sold_to_ship_note' | transloco: { qty: (line.soldToShip | stockQty: line.soldBy) } }}
+					</small>
+					}
 				</div>
 			</div>
 			<div style="min-width: 220px">
@@ -137,7 +149,8 @@
 			class="btn btn-outline"
 			id="count_save"
 			[disabled]="busy() || !pending().length"
-			[appActsAt]="current.locationId"
+			[appActsAt]="countedAt()"
+			actsAtNeed="actEvery"
 			(click)="saveCounts()"
 		>
 			{{ 'save_counts' | plural: pending().length }}
@@ -147,7 +160,8 @@
 			class="btn btn-theme"
 			id="count_finish"
 			[disabled]="busy()"
-			[appActsAt]="current.locationId"
+			[appActsAt]="countedAt()"
+			actsAtNeed="actEvery"
 			(click)="finish()"
 		>
 			{{ 'done_counting' | transloco }}
@@ -163,16 +177,21 @@
 			<thead>
 				<tr>
 					@if (current.status === 'review') {
-					<th class="sm-width"></th>
+					<th class="sm-width holds-pick"></th>
 					}
-					<th style="width: 280px">{{ 'item' | transloco }}</th>
-					<th class="text-end">{{ 'at_start' | transloco }}</th>
-					<th class="text-end">{{ 'sold_during' | transloco }}</th>
-					<th class="text-end">{{ 'expected' | transloco }}</th>
-					<th class="text-end">{{ 'counted' | transloco }}</th>
-					<th class="text-end">{{ 'difference' | transloco }}</th>
-					<th class="text-end">{{ 'value' | transloco }}</th>
-					<th>{{ 'counter_note' | transloco }}</th>
+					<th
+						class="holds-count"
+						style="width: 280px"
+					>
+						{{ 'item' | transloco }}
+					</th>
+					<th class="holds-count text-end">{{ 'at_start' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'sold_during' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'expected' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'counted' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'difference' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'value' | transloco }}</th>
+					<th class="holds-text">{{ 'counter_note' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -197,8 +216,27 @@
 					<td>
 						<h6 class="mb-0">{{ line.title }}</h6>
 						<small class="text-muted">
-							{{ line.sku }}@if (line.optionsLabel) { · {{ line.optionsLabel }} }
+							<span class="d-inline text-nowrap">{{ line.sku }}</span>
+							@if (line.optionsLabel) { · {{ line.optionsLabel }} }
 						</small>
+						@if (line.beingChecked) {
+						<small class="d-block text-muted">
+							{{ 'count_being_checked_note' | transloco: { qty: (line.beingChecked | stockQty:
+							line.soldBy) } }}
+						</small>
+						} @if (line.soldToShip) {
+						<small class="d-block text-warning">
+							{{ 'count_sold_to_ship_note' | transloco: { qty: (line.soldToShip | stockQty: line.soldBy) }
+							}}
+						</small>
+						}
+						<!-- Moved after the line was counted: not part of its difference, so the reviewer sees why. -->
+						@if (line.movedAfter; as moved) {
+						<small class="d-block text-muted">
+							{{ (moved < 0 ? 'count_moved_out_after' : 'count_moved_in_after') | transloco: { qty:
+							(size(moved) | stockQty: line.soldBy) } }}
+						</small>
+						}
 					</td>
 					<td class="text-end text-nowrap">{{ line.atStart | stockQty: line.soldBy }}</td>
 					<td class="text-end text-nowrap">{{ line.soldDuring | stockQty: line.soldBy }}</td>
@@ -231,6 +269,16 @@
 					'count_waiting_note' : 'count_post_request') | transloco }}
 				</div>
 			</div>
+			} @if (current.reversal; as reversal) {
+			<div
+				class="alert alert-light small border"
+				id="count_reversed"
+			>
+				{{ 'count_reversed_note' | transloco: { number: reversal.adjustmentNumber, date: (reversal.at |
+				shortDate), name: reversal.byName, reason: reversal.reason } }}
+			</div>
+			} @else if (canReverse()) {
+			<div class="alert alert-light small border">{{ 'count_reverse_note' | transloco }}</div>
 			}
 		</div>
 		<div class="col-xl-5">
@@ -269,7 +317,8 @@
 			type="button"
 			class="btn btn-outline"
 			[disabled]="busy() || !differing().length"
-			[appActsAt]="current.locationId"
+			[appActsAt]="countedAt()"
+			actsAtNeed="actEvery"
 			(click)="sendBack()"
 		>
 			{{ 'send_back_to_recount' | plural: (recount().size || differing().length) }}
@@ -280,12 +329,28 @@
 			class="btn btn-theme"
 			id="count_post"
 			[disabled]="busy()"
-			[appActsAt]="current.locationId"
+			[appActsAt]="countedAt()"
+			actsAtNeed="actEvery"
 			(click)="post()"
 		>
 			{{ (canApprove() ? 'approve_and_post' : 'post_for_approval') | transloco }}
 		</button>
 		}
+	</div>
+	} @if (canReverse()) {
+	<div class="d-flex justify-content-end mt-3 flex-wrap gap-2">
+		<button
+			type="button"
+			class="btn btn-outline text-danger"
+			id="count_reverse"
+			[disabled]="busy()"
+			[appActsAt]="countedAt()"
+			actsAtNeed="actEvery"
+			(click)="reverse()"
+		>
+			<i class="ri-arrow-go-back-line"></i>
+			{{ 'sa_reverse' | transloco }}
+		</button>
 	</div>
 	} }
 </app-page-wrapper>

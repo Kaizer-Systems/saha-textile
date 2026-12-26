@@ -4,7 +4,8 @@ import { Router, RouterModule } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 
-import { apiProblem, escapeHtml, rupees, shortDate } from '@core/purchasing/purchasing-format';
+import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { escapeHtml, nameLines, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import {
 	PURCHASING_KEYS,
 	PurchasingGateway,
@@ -55,7 +56,7 @@ export function toSupplierRow(
 		: ` <span class="badge bg-secondary">${escapeHtml(translate('supplier_inactive'))}</span>`;
 	return {
 		id: row.id,
-		supplier: `<h6 class="mb-0">${escapeHtml(name)}${inactive}</h6><small class="text-muted">${escapeHtml(place.join(' · '))}</small>`,
+		supplier: `<h6 class="mb-0">${nameLines(name)}${inactive}</h6><small class="text-muted">${escapeHtml(place.join(' · '))}</small>`,
 		gstin: row.gstin ? escapeHtml(row.gstin) : '<span class="text-muted">—</span>',
 		state: escapeHtml(row.stateName),
 		// A badge only when the supplier is not Regular: their bills carry no claimable GST (s01).
@@ -101,13 +102,13 @@ export class SupplierList {
 
 	readonly tableConfig = signal<ITableConfig<SupplierTableRow>>({
 		columns: [
-			{ title: 'supplier', dataField: 'supplier', width: 240 },
-			{ title: 'gstin', dataField: 'gstin', width: 170 },
-			{ title: 'state', dataField: 'state' },
-			{ title: 'type', dataField: 'kind' },
-			{ title: 'supplier_terms', dataField: 'terms' },
-			{ title: 'supplier_we_owe', dataField: 'owed', align: 'end' },
-			{ title: 'supplier_last_purchase', dataField: 'last' },
+			{ title: 'supplier', dataField: 'supplier', holds: 'name' },
+			{ title: 'gstin', dataField: 'gstin', holds: 'number' },
+			{ title: 'state', dataField: 'state', holds: 'label' },
+			{ title: 'type', dataField: 'kind', holds: 'label' },
+			{ title: 'supplier_terms', dataField: 'terms', holds: 'label' },
+			{ title: 'supplier_we_owe', dataField: 'owed', holds: 'money', align: 'end' },
+			{ title: 'supplier_last_purchase', dataField: 'last', holds: 'date' },
 		],
 		rowActions: [
 			{ label: 'view_supplier', actionToPerform: 'view', icon: 'ri-eye-line', permission: 'supplier.index' },
@@ -167,8 +168,7 @@ export class SupplierList {
 				this.notifier.showSuccess(this.transloco.translate('supplier_deleted'));
 				void this.queryClient.invalidateQueries({ queryKey: PURCHASING_KEYS.suppliers });
 			},
-			error: (error: unknown) =>
-				this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed'))),
+			error: (error: unknown) => this.notifier.showError(purchaseRefusal(error, this.transloco)),
 		});
 	}
 }

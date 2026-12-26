@@ -62,6 +62,8 @@
 			<span class="ins-mini">{{ 'ins_e6_subtitle' | transloco }}</span>
 			} @if (subtitle(); as line) {
 			<span class="ins-mini">{{ line }}</span>
+			} @if (filterNote(); as note) {
+			<span class="ins-mini">{{ note | transloco }}</span>
 			}
 			<div class="ins-tools">
 				@if (drill(); as open) {
@@ -241,8 +243,8 @@
 							<a [routerLink]="['/stock', 'items', row.variantId]">{{ name(row.title) }}</a>
 						</td>
 						@if (!compact()) {
-						<td class="ins-n">{{ row.inStock }}</td>
-						<td class="ins-n">{{ row.perWeek }}</td>
+						<td class="ins-n">{{ measured(row.inStock, row.soldBy) }}</td>
+						<td class="ins-n">{{ measured(row.perWeek, row.soldBy) }}</td>
 						}
 						<td>
 							<div class="ins-bullet">
@@ -258,7 +260,7 @@
 						</td>
 						@if (!compact()) {
 						<td class="ins-n">{{ 'ins_days_count' | transloco: { days: row.leadDays } }}</td>
-						<td class="ins-n">{{ row.suggestQty }}</td>
+						<td class="ins-n">{{ measured(row.suggestQty, row.soldBy) }}</td>
 						<td class="text-end">
 							@if (canOrder()) {
 							<button
@@ -273,20 +275,14 @@
 						</td>
 						}
 					</tr>
-					} @empty {
-					<tr>
-						<td
-							colspan="7"
-							class="ins-blank"
-						>
-							{{ (data.isPending() ? 'ins_loading' : 'ins_e6_none') | transloco }}
-						</td>
-					</tr>
 					}
 				</tbody>
 			</table>
 		</div>
-		@if (restockMore()) {
+		@if (!restock().length) {
+		<!-- Under the table that scrolls sideways, so a phone shows the whole line. -->
+		<div class="ins-blank">{{ (data.isPending() ? 'ins_loading' : 'ins_e6_none') | transloco }}</div>
+		} @if (restockMore()) {
 		<a
 			class="ins-mini"
 			id="ins_open_reorder_list"

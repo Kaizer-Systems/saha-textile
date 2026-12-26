@@ -3,7 +3,7 @@ title: Cloud, edge and governance screens
 description: The DigitalOcean, Cloudflare and Governance screens of the Release Console; the engine that draws them from live product reads, how a change is sent and followed, what the console refuses by design, Cloudflare rules and page rules, and the pieces each screen family shows.
 status: implemented
 audience: [operator, backend, frontend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: release console digitalocean cloudflare governance product screens tabs forms changes followed refused by design rules page rules plan locks spaces certificates monitoring security events dns costs quotas domains audit who has access
 source_of_truth:
     - apps/release-console-api/src/products
@@ -47,6 +47,7 @@ Each screen names the platform it reads.
 
 - Reads are cached for 20 seconds per key in the API and 30 seconds in the app, so a screen opened again shows its last answer at once and refreshes behind it.
 - While a tab reads, the loading banner holds its place.
+- Times in the tables, and the day a new snapshot's name offers, are India's. Cloudflare's traffic by day keeps Cloudflare's own days, which are UTC.
 - Switching the product or the range keeps the last answer on screen with "Refreshing…".
 - A refused Cloudflare read names the token permission it needs, in Cloudflare's own words (for example Zone › DNS › Edit).
 
@@ -151,7 +152,7 @@ Costs and quotas, Domains and email, and Ship › Packages › Dependencies each
 
 ### The audit trail
 
-Every change the console makes writes a line to its audit: who did what, to which project, when. A line never holds a password, a token or a secret's value; a secret's line keeps the name only. `GET /api/audit?project=` answers the latest 500, newest first.
+Every change the console makes writes a line to its audit: who did what, to which project, when. **Who** is the signed-in person's name, kept as it was that day. It reads **the console** for work the console does by itself, and **before accounts** for lines older than the accounts. A person who is removed keeps their name on their lines. A line never holds a password, a token or a secret's value; a secret's line keeps the name only. `GET /api/audit?project=` answers the latest 500, newest first.
 
 ## Limitations
 

@@ -50,6 +50,8 @@ const q = {
 	products: signal<unknown>(undefined),
 };
 const productSearches: unknown[] = [];
+const customerSearches: unknown[] = [];
+const userSearches: unknown[] = [];
 const call = (...getters: (undefined | (() => unknown))[]) => getters.forEach((getter) => getter?.());
 
 vi.mock('@tanstack/angular-query-experimental', async (original) => ({
@@ -78,7 +80,7 @@ vi.mock('@data-access/queries/role.queries', () => ({
 }));
 vi.mock('@data-access/queries/admin-users.queries', () => ({
 	injectAdminUserAuthorityQuery: (id: () => unknown) => (call(id), { data: q.authority }),
-	injectAdminUsersQuery: (params: () => unknown) => (call(params), { data: q.users }),
+	injectAdminUsersQuery: (params: () => unknown) => (userSearches.push(params), call(params), { data: q.users }),
 	injectRolesForInviteQuery: () => ({ data: q.invite }),
 }));
 vi.mock('@data-access/queries/tag.queries', () => ({
@@ -90,7 +92,11 @@ vi.mock('@data-access/queries/currency.queries', () => ({
 	injectCurrenciesQuery: (params: () => unknown) => (call(params), { data: q.currencies }),
 }));
 vi.mock('@data-access/queries/admin-customers.queries', () => ({
-	injectAdminCustomersQuery: (params: () => unknown) => (call(params), { data: q.customers }),
+	injectAdminCustomersQuery: (params: () => unknown) => (
+		customerSearches.push(params),
+		call(params),
+		{ data: q.customers }
+	),
 	injectAdminCustomerOrdersQuery: (id: () => unknown, params: () => unknown) => (
 		call(id, params),
 		{ data: q.orders }
@@ -401,6 +407,8 @@ describe('FormAdminUser', () => {
 		q.authority.set({ roles: [] });
 		TestBed.tick();
 		expect(page.form.value.email).toBe('');
+		// The person edited is looked for among every person, not on the newest page.
+		expect((userSearches.at(-1) as () => unknown)()).toEqual({ every: true });
 		q.users.set({ items: [{ id: 'u1', email: 'a@b.co', role: 'admin', status: 'active' }] });
 		TestBed.tick();
 		expect(page.form.get('email')?.disabled).toBe(true);
@@ -411,16 +419,25 @@ describe('FormAdminUser', () => {
 		const { page, auth, router } = setup();
 		page.submit();
 		expect(auth.createInvite).not.toHaveBeenCalled();
-		page.form.patchValue({ email: 'a@b.co', role: 'admin' });
+		page.form.patchValue({ email: 'a@b.co', firstName: ' Meera ', surname: 'Das', role: 'role_staff' });
 		page.submit();
 		await settle();
-		expect(auth.createInvite).toHaveBeenCalledWith({ email: 'a@b.co', role: 'admin' });
+		expect(auth.createInvite).toHaveBeenCalledWith({
+			email: 'a@b.co',
+			firstName: 'Meera',
+			surname: 'Das',
+			roleId: 'role_staff',
+		});
 		expect(router.navigateByUrl).toHaveBeenCalledWith('/admin-user');
 	});
 
 	it('sets the status when editing, and needs an id', async () => {
 		const { page, users } = setup({ type: 'edit' }, { id: 'u1' });
-		page.form.patchValue({ email: 'a@b.co', status: false });
+		// Once both reads answer, the names and the role rest: they change on their own.
+		q.authority.set({ roles: [] });
+		q.users.set({ items: [{ id: 'u1', email: 'a@b.co', role: 'admin', status: 'active' }] });
+		TestBed.tick();
+		page.form.patchValue({ status: false });
 		page.submit();
 		page.form.patchValue({ status: true });
 		page.submit();
@@ -428,7 +445,7 @@ describe('FormAdminUser', () => {
 		expect(users.setStatus).toHaveBeenCalledWith('u1', { status: 'disabled' });
 		expect(users.setStatus).toHaveBeenCalledWith('u1', { status: 'active' });
 		const noId = setup({ type: 'edit' });
-		noId.page.form.patchValue({ email: 'a@b.co' });
+		noId.page.form.patchValue({ email: 'a@b.co', firstName: 'Meera', surname: 'Das', role: 'role_staff' });
 		noId.page.submit();
 		expect(noId.users.setStatus).not.toHaveBeenCalled();
 	});
@@ -456,13 +473,13 @@ describe('FormAdminUser', () => {
 		expect(noId.users.assignRole).not.toHaveBeenCalled();
 	});
 
-	it('says in words why a role above the person’s tier was refused, anything else as it came (audit F-02)', async () => {
+	it('says in words why a role with more than one’s own was refused, anything else as it came (audit F-02)', async () => {
 		const { page, users, toasts } = setup({ type: 'edit' }, { id: 'u1' });
 		const refused = (code: string) =>
 			throwError(
 				() => new HttpErrorResponse({ status: 400, error: { error: { issues: [{ code, message: code }] } } }),
 			);
-		users.assignRole.mockReturnValueOnce(refused('role_above_user_tier'));
+		users.assignRole.mockReturnValueOnce(refused('grant_beyond_own'));
 		page.roleAssignForm.patchValue({ roleId: 'role_system_administrator' });
 		page.assignRole();
 		await settle();
@@ -470,7 +487,7 @@ describe('FormAdminUser', () => {
 		page.roleAssignForm.patchValue({ roleId: 'r2' });
 		page.assignRole();
 		await settle();
-		expect(toasts.showError.mock.calls).toEqual([['role_above_user_tier'], ['As the API said.']]);
+		expect(toasts.showError.mock.calls).toEqual([['ur_refused_grant_beyond_own'], ['As the API said.']]);
 	});
 
 	it('revokes a role when the user is known', async () => {
@@ -512,7 +529,7 @@ describe('FormTag', () => {
 
 	it('fills a blog tag in every language', () => {
 		const blog = { id: 'btag_1', slug: 'silk', name: { en: 'Silk', bn: 'রেশম' }, description: {}, status: 'live' };
-		const { page } = render(FormTag, tagProviders().providers, { type: 'edit', tagType: 'post' }, { id: 'btag_1' });
+		const { page } = render(FormTag, tagProviders().providers, { type: 'edit' }, { id: 'btag_1' });
 		q.tag.set({ name: 'Silk', slug: 'silk', status: '0', blog });
 		TestBed.tick();
 		expect(page.form.value.status).toBe(false);
@@ -525,21 +542,11 @@ describe('FormTag', () => {
 		expect(page.fields.locale()).toBe('en');
 	});
 
-	it('keeps theme tags on their list', () => {
-		const { page, router } = render(FormTag, tagProviders().providers);
-		page.submit();
-		expect(router.navigateByUrl).not.toHaveBeenCalled();
-		page.form.patchValue({ name: 'New' });
-		page.submit();
-		expect(router.navigateByUrl).toHaveBeenLastCalledWith('/tag');
-	});
-
 	it('saves a blog tag through the blog API and goes back to the blog tags', () => {
 		const setup = tagProviders();
-		const { fixture, page, router } = render(FormTag, setup.providers);
-		fixture.componentRef.setInput('tagType', 'post');
-		page.ngOnChanges();
-		expect(page.form.value.type).toBe('post');
+		const { page, router } = render(FormTag, setup.providers);
+		page.submit();
+		expect(router.navigateByUrl).not.toHaveBeenCalled();
 		page.form.patchValue({ name: 'Wedding Wear' });
 		page.submit();
 		expect(setup.blogs.saveTerm).toHaveBeenCalledWith('tags', null, {
@@ -557,7 +564,7 @@ describe('FormTag', () => {
 			error: { error: { issues: [{ path: ['name', 'bn'], code: 'go_live_blocked', message: 'x' }] } },
 		});
 		const setup = tagProviders(() => throwError(() => refusal) as never);
-		const { page } = render(FormTag, setup.providers, { tagType: 'post' });
+		const { page } = render(FormTag, setup.providers);
 		page.form.patchValue({ name: 'Silk' });
 		page.submit();
 		expect(setup.toasts.showError).toHaveBeenCalledWith('blog_go_live_blocked বাংলা: blog_gap_name');
@@ -568,7 +575,7 @@ describe('FormTag', () => {
 		page.submit();
 		expect(setup.blogs.saveTerm).toHaveBeenCalledTimes(1);
 		const failing = tagProviders(() => throwError(() => new Error('x')) as never);
-		const other = render(FormTag, failing.providers, { tagType: 'post' });
+		const other = render(FormTag, failing.providers);
 		other.page.form.patchValue({ name: 'Silk' });
 		other.page.submit();
 		expect(failing.toasts.showError).toHaveBeenCalledWith('blog_rejected');
@@ -776,7 +783,14 @@ describe('NotificationSettings', () => {
 	const setup = () => {
 		const gateway = { toggleChannel: vi.fn(() => of({})), upsertMessage: vi.fn(() => of({ items: [] })) };
 		return {
-			...render(NotificationSettings, [{ provide: AdminNotificationsGateway, useValue: gateway }]),
+			...render(NotificationSettings, [
+				{ provide: AdminNotificationsGateway, useValue: gateway },
+				{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
+				{
+					provide: TranslocoService,
+					useValue: { translate: (key: string) => key, selectTranslation: () => of({}) },
+				},
+			]),
 			gateway,
 		};
 	};
@@ -868,6 +882,34 @@ describe('NotificationSettings', () => {
 		await settle();
 		expect(gateway.toggleChannel).toHaveBeenCalledOnce();
 		expect(gateway.toggleChannel).toHaveBeenCalledWith({ channel: 'sms', category: 'marketing', enabled: true });
+	});
+
+	it('saves a channel’s limit, how often it starts again and what happens at it, only when each changed', async () => {
+		const { page, gateway } = setup();
+		const plan = { channel: 'sms', category: 'marketing' };
+		const channel = { ...plan, planLimit: 500, planPeriod: 'month' } as never;
+		const typed = (value: string) =>
+			({ target: Object.assign(document.createElement('input'), { value }) }) as never;
+		expect(page.periods().map((period) => period.value)).toEqual(['day', 'week', 'month']);
+		page.setPeriod(channel, 'month');
+		page.setPeriod(channel, 'fortnight');
+		page.setLimit(channel, typed('500'));
+		page.setLimit(channel, typed('many'));
+		await settle();
+		expect(gateway.toggleChannel).not.toHaveBeenCalled();
+		page.setPeriod(channel, 'week');
+		page.setLimit(channel, typed(' 750.6 '));
+		page.setLimit(channel, typed(''));
+		page.setTurnsOff(channel, {
+			target: Object.assign(document.createElement('input'), { checked: true }),
+		} as never);
+		await settle();
+		expect(gateway.toggleChannel.mock.calls).toEqual([
+			[{ ...plan, planPeriod: 'week' }],
+			[{ ...plan, planLimit: 750 }],
+			[{ ...plan, planLimit: null }],
+			[{ ...plan, autoDisableAtLimit: true }],
+		]);
 	});
 
 	it('edits a message: its SMS box, its Email box and the WhatsApp field, empty where it has no row', () => {
@@ -968,6 +1010,26 @@ describe('NotificationSettings', () => {
 	});
 });
 
+/** Both pages offer the customers through a search on the server: a page of the directory is never all of it. */
+const looksForCustomers = (page: Pick<CustomerLedger, 'searchCustomers' | 'customersClosed'>) => {
+	vi.useFakeTimers();
+	try {
+		const asked = () => (customerSearches.at(-1) as () => unknown)();
+		page.searchCustomers({ search: 'asha' } as never);
+		vi.advanceTimersByTime(300);
+		expect(asked()).toEqual({ page: 1, pageSize: 100, q: 'asha' });
+		expect(document.body.classList.contains('loader-none')).toBe(true);
+		page.customersClosed({} as never);
+		vi.advanceTimersByTime(300);
+		expect(asked()).toMatchObject({ q: 'asha' });
+		page.customersClosed({ innerSearchText: 'asha' } as never);
+		vi.advanceTimersByTime(300);
+		expect(asked()).toEqual({ page: 1, pageSize: 100 });
+	} finally {
+		vi.useRealTimers();
+	}
+};
+
 describe('CustomerLedger', () => {
 	const setup = () => render(CustomerLedger, [{ provide: SettingStore, useValue: { setting: signal(null) } }]);
 
@@ -981,6 +1043,10 @@ describe('CustomerLedger', () => {
 			'b',
 			'c3',
 		]);
+	});
+
+	it('looks for a customer on the server, and starts again from the whole list once closed', () => {
+		looksForCustomers(setup().page);
 	});
 
 	it('loads orders for the chosen customer, and clears without one', () => {
@@ -1000,8 +1066,22 @@ describe('CustomerLedger', () => {
 		const { page } = setup();
 		page.onTableChange();
 		page.onTableChange({});
-		page.onTableChange({ page: 2, paginate: 5, search: 'x', start_date: '2026-01-01', end_date: '2026-01-02' });
-		page.onTableChange({ pageSize: 7, startDate: '2026-01-01', endDate: '2026-01-02' });
+		// The table writes a day as 2026-1-1; both days count whole on India's clock.
+		page.onTableChange({ page: 2, paginate: 5, search: 'x', start_date: '2026-1-1', end_date: '2026-1-2' });
+		expect((page as unknown as { orderParams: () => unknown }).orderParams()).toEqual({
+			page: 2,
+			pageSize: 5,
+			q: 'x',
+			startDate: new Date('2025-12-31T18:30:00.000Z'),
+			endDate: new Date('2026-01-02T18:30:00.000Z'),
+		});
+		page.onTableChange({ pageSize: 7 });
+		expect((page as unknown as { orderParams: () => unknown }).orderParams()).toMatchObject({
+			page: 1,
+			pageSize: 7,
+			startDate: undefined,
+			endDate: undefined,
+		});
 		expect(page.tableConfig.data).toEqual([]);
 	});
 
@@ -1040,6 +1120,10 @@ describe('Point', () => {
 		q.customers.set({ items: [{ id: 'c1', displayName: 'A' }, { id: 'c2', email: 'b' }, { id: 'c3' }] });
 		TestBed.tick();
 		expect(await firstValueFrom(page.users$)).toHaveLength(3);
+	});
+
+	it('looks for a customer on the server, and starts again from the whole list once closed', () => {
+		looksForCustomers(setup().page);
 	});
 
 	it('loads the transactions for the chosen customer', () => {

@@ -3,7 +3,7 @@ title: Documentation contribution standard
 description: When to update the portal and how to write for it.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-25'
 source_of_truth:
     - AGENTS.md
     - scripts/validate-developer-portal.mjs

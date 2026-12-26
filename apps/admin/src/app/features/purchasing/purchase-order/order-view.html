@@ -154,20 +154,31 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th style="width: 300px">{{ 'item' | transloco }}</th>
-							<th class="text-end">{{ 'ordered' | transloco }}</th>
-							<th class="text-end">{{ 'received' | transloco }}</th>
-							<th class="text-end">{{ 'still_to_come' | transloco }}</th>
-							<th>{{ 'received_on' | transloco }}</th>
+							<th
+								class="holds-name"
+								style="width: 300px"
+							>
+								{{ 'item' | transloco }}
+							</th>
+							<th class="holds-count text-end">{{ 'ordered' | transloco }}</th>
+							<th class="holds-count text-end">{{ 'received' | transloco }}</th>
+							<th class="holds-count text-end">{{ 'still_to_come' | transloco }}</th>
+							<th class="holds-date">{{ 'received_on' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
 						@for (line of current.lines; track line.lineId) {
 						<tr [class.table-warning]="current.status === 'part_received' && still(line) > 0">
 							<td>
-								<h6 class="mb-0">{{ line.title }}</h6>
+								<h6
+									class="name-lines mb-0"
+									[title]="line.title"
+								>
+									{{ line.title }}
+								</h6>
 								<small class="text-muted">
-									{{ line.sku }}@if (line.optionsLabel) { · {{ line.optionsLabel }} }
+									<span class="d-inline text-nowrap">{{ line.sku }}</span>
+									@if (line.optionsLabel) { · {{ line.optionsLabel }} }
 								</small>
 							</td>
 							<td class="text-end text-nowrap">{{ line.quantity | stockQty: line.soldBy }}</td>
@@ -199,16 +210,33 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th style="width: 190px">{{ 'when' | transloco }}</th>
-							<th style="width: 140px">{{ 'who' | transloco }}</th>
-							<th>{{ 'what_happened' | transloco }}</th>
+							<th
+								class="holds-moment"
+								style="width: 190px"
+							>
+								{{ 'when' | transloco }}
+							</th>
+							<th
+								class="holds-person"
+								style="width: 140px"
+							>
+								{{ 'who' | transloco }}
+							</th>
+							<th class="holds-text">{{ 'what_happened' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
 						@for (row of activity.data() ?? []; track row.id) {
 						<tr>
-							<td>{{ row.at | shortDateTime }}</td>
-							<td>{{ row.actorName }}</td>
+							<td [innerHTML]="row.at | shortDateTime | wholeNumbers"></td>
+							<td>
+								<span
+									class="name-lines"
+									[title]="row.actorName"
+								>
+									{{ row.actorName }}
+								</span>
+							</td>
 							<td>{{ row.text }}</td>
 						</tr>
 						} @empty {

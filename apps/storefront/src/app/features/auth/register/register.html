@@ -94,24 +94,15 @@
 								-->
 								@if (activation) {
 								<!--
-									Activation: the address the link came to is proven by opening it. The other keeps
-									today's Verify button, shown but not usable while the account waits for activation
-									(no code can be sent for it yet; the account proves it later).
+									Activation: the address the link came to is proven by opening it. The other shows as
+									staff typed it, with no button: no code can be sent while the account waits
+									(owner, 24 Dec 2026: "Take it away").
 								-->
+								@if (activationVerified('email')) {
 								<div class="d-flex align-items-center mt-2 gap-2">
-									@if (activationVerified('email')) {
 									<span class="badge text-bg-success">{{ 'verified' | transloco }}</span>
-									} @else if (activationView()?.email) {
-									<button
-										type="button"
-										class="btn btn-outline-secondary btn-sm"
-										disabled
-									>
-										{{ 'verify' | transloco }}
-									</button>
-									}
 								</div>
-								} @else if (emailState()?.verified && !editing.email()) {
+								} } @else if (emailState()?.verified && !editing.email()) {
 								<div class="d-flex align-items-center mt-2 gap-2">
 									<span class="badge text-bg-success">{{ 'verified' | transloco }}</span>
 									@if (!emailState()?.locked) {
@@ -216,7 +207,7 @@
 									}
 									<select2
 										class="custom-select intl-tel-input"
-										[data]="codes"
+										[data]="codes()"
 										[templates]="template"
 										formControlName="country_code"
 									>
@@ -233,21 +224,11 @@
 										</ng-template>
 									</select2>
 								</div>
-								@if (activation) {
+								@if (activation) { @if (activationVerified('phone')) {
 								<div class="d-flex align-items-center mt-2 gap-2">
-									@if (activationVerified('phone')) {
 									<span class="badge text-bg-success">{{ 'verified' | transloco }}</span>
-									} @else if (activationView()?.phone) {
-									<button
-										type="button"
-										class="btn btn-outline-secondary btn-sm"
-										disabled
-									>
-										{{ 'verify' | transloco }}
-									</button>
-									}
 								</div>
-								} @else if (phoneState()?.verified && !editing.phone()) {
+								} } @else if (phoneState()?.verified && !editing.phone()) {
 								<div class="d-flex align-items-center mt-2 gap-2">
 									<span class="badge text-bg-success">{{ 'verified' | transloco }}</span>
 									<button
@@ -450,8 +431,8 @@
 									class="alert alert-danger flex-column align-items-start"
 									role="alert"
 								>
-									{{ refusal()! | transloco }} @if (existingAccount()) { @if (existingAccountField())
-									{
+									{{ refusal()! | transloco: refusalWords() }} @if (existingAccount()) { @if
+									(existingAccountField()) {
 									<!--
 										The code just proved this address is theirs, so sign-in is offered
 										directly — no second code. The theme's own small primary button, no new CSS.

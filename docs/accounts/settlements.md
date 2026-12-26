@@ -3,11 +3,12 @@ title: Settlements
 description: 'Payouts from payment gateways and card machines and cash-on-delivery remittances from couriers: importing a payout file, matching its rows to payments, what each payout posts, charges and their GST, money kept back, refunds taken out of a payout, the clearing ledgers and monthly fee invoices.'
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: settlements payout gateway payout card machine payout courier COD remittance UTR import payout file CSV match order payment clearing ledger gateway clearing UPI and card clearing cash on delivery with couriers charges TDR MDR GST on charges kept back refund taken expected difference unsettled fee invoice match terminal ID card type
 source_of_truth:
     - packages/contracts/src/settlements.ts
     - packages/core-domain/src/settlements/settlement-rules.ts
+    - packages/core-domain/src/settlements/payout-paid.ts
     - packages/core-domain/src/ledger/gateway-clearing.ts
     - apps/api/src/banks/settlements.controller.ts
     - apps/api/src/banks/settlements.service.ts
@@ -76,8 +77,8 @@ Each payout tab lists the period's payouts:
 
 - **Differences** shows only payouts whose charges differ from what their payments were expected to cost, with the count on the chip.
 - The card machine tab has a store filter.
-- Above the gateway table, a line counts gateway payments received 7 to 90 days ago that are in no payout: "Paid through the gateway but in no payout after 7 days".
-- A payout opens in a pop-up: its rows with the order each was matched to, what was expected, and **Print**.
+- Above the gateway table, a line counts gateway payments received 7 to 90 days ago that no payout has paid, or has paid only in part: "Paid through the gateway, but not paid out or only in part after 7 days". Each shows what is still to come and, for one paid in part, "₹600.00 paid out so far".
+- A payout opens in a pop-up: its rows with the order each was matched to, what was expected, **Print** and [**Undo**](#undoing-an-imported-payout). A payout that was undone stays in the list, marked **Undone**.
 
 ## Importing a payout file
 
@@ -86,7 +87,7 @@ You need `accounts.edit`, and you must work at the bank account's location and a
 1. Download the payout or settlement report from the provider's dashboard as CSV. Save an Excel file as CSV first.
 2. On Accounts › **Settlements**, press **Import payout file**.
 3. Choose **Payout from**: Gateway payouts, Courier COD or Card machine.
-4. Name the provider. For a card machine or a courier, **Which** lists the providers set up on Settings › Payment methods; picking one fills **Paid into**. For a store's own card machine with no provider set up, choose the **Store**.
+4. Pick the provider under **Which**: the gateways, card machine providers or couriers set up on Settings › Payment methods. Picking one fills **Paid into**; a gateway's file starts on the first gateway. A provider with no row there is named by **Another provider: type its name**. For a store's own card machine with no provider set up, choose the **Store**.
 5. Check **Paid into**, the bank account the payout reached. For a gateway it starts at the gateway's own bank.
 6. Choose the file. The columns are guessed from the headings; correct any that are wrong.
 7. Press **Next**. **Import payout file · Check** shows each payout with its rows matched.
@@ -113,7 +114,13 @@ The browser reads the file. The heading row is the first row with three or more 
 
 Days and amounts are read by the same reader as bank statements. A row that cannot be read (no day, no reference, an amount that is not a number) is left out and named by its row number.
 
-Rows with the same payout reference make one payout, dated by its latest row (`payoutsOf`).
+Rows with the same payout reference make one payout, dated by its latest row (`payoutsOf`). A file is refused whole, and
+nothing of it is imported, when a new payout in it is dated:
+
+- after today, or for card sales after today (`date_after_today`);
+- before the books start (`date_before_books`): that money is in the bank's opening balance;
+- before the money it pays was taken, by the day of a row's card sales or of the payment it was matched to
+  (`date_before_event`). When the payment's own day is the wrong one, it is taken back on the order and entered again.
 
 ### How a row finds its payment
 
@@ -139,8 +146,25 @@ The check lists each payout: the provider and UTR with its day, **Paid into** an
 | Refund, matched to RF/… or CN/…                            | A refund row tied to its refund       |
 | Refund, matching no refund made here (red)                 | The file cannot be imported           |
 | Card sales of 11 Nov / No card sales on 12 Nov: not posted | A card machine batch                  |
+| Already paid out: ₹1,000.00 of ₹1,000.00 (…) (red)         | A payment paid out again: see below   |
 
-**We expected** and **Difference** appear for a file whose payments said what they would cost. A payout imported before reads "Imported already: skipped".
+**We expected** and **Difference** appear for a file whose payments said what they would cost. A payout imported before reads "Imported already: skipped", with the provider's name and the day it was imported under when they differ from this file's.
+
+### A payment paid out again
+
+A row may pay its payment only what is left of it. What payouts paid so far is added up from the payouts in the books each time it is asked (`paidOutOf`); no total is kept on the payment. The payouts before it in the same file count too.
+
+| The row                                                     | The check                                                                  |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Pays the payment, or the rest of one paid in part           | Nothing to say                                                             |
+| Is a refund or a chargeback taken off later                 | Nothing to say: a refund row pays no payment                               |
+| Pays more than is left                                      | Says what is paid and by which payouts, what is left and what the row pays |
+| Pays a foreign payment whose rate the gateway told (PayPal) | Compared in the payment's own currency at that rate                        |
+| Pays a foreign payment whose rate was never told            | Its first payout says what it came to; a second one is asked about         |
+
+A payout with such a row is left out of the import until the person ticks **Import this payout all the same** under it, which is right only when the money did reach the bank (a dispute the gateway paid back, a payment recorded too low). The answer names the payouts left out under `paidBefore`, and the audit row of one that was chosen names its orders (`paidBeyond`).
+
+The tick holds for what was shown. Each payout is asked again where it is written, after the import has taken the payments it pays (`claimForPayout`, a write on the payments themselves), so of two files that pay one payment at the same moment the second sees what the first paid and is left out.
 
 ### What Import does
 
@@ -150,9 +174,14 @@ For each payout not imported before, in its own transaction:
 2. saves the payout with its rows (`settlements`);
 3. writes `settlement.import` to the audit log, with the provider, the UTR, the net and how many rows matched.
 
-The answer lists the payouts `saved`, those `skipped` as already imported, and the card machine payouts left `unmatched`. A card machine payout with a batch that has no card sales on its day is never posted; it is named after the import.
+The answer lists the payouts `saved`, those `skipped` as already imported, the card machine payouts left `unmatched`, and those left out because they pay a payment again (`paidBefore`). A card machine payout with a batch that has no card sales on its day is never posted; it is named after the import.
 
-Importing the same file twice posts nothing the second time: a payout is unique by kind, provider and UTR, and its voucher's key is `settlement:<kind>:<provider>:<UTR>`. Before the books are set up, a payout is saved without a voucher.
+Importing the same file twice posts nothing the second time, however its provider is named. A payout is known by its reference in two ways, and one payout only may hold each (`payoutHolds`, kept in `settlements.holds` under a unique index):
+
+- its reference **at the bank account it reached**, so the same transfer is not booked again under another provider;
+- its reference **from its gateway or its provider's row**, so the same payout is not booked again into another bank account.
+
+The provider's name is only what the screens show: "CCAvenue", "ccavenue" and "CC Avenue" are one gateway, and a row given another name is still the same row (`payoutPayer`). Two imports of one file at the same moment make each payout once: the second finds its references held and answers with the payout under `skipped`. The voucher and the payout are saved in one transaction. Before the books are set up, a payout is saved without a voucher.
 
 ## What a payout posts
 
@@ -200,7 +229,7 @@ Each refund row is matched to its refund:
 
 The row keeps the refund (`refundDocument`) and no `paymentId`, so the refunded payment is never read as paid by this payout. The refund was already taken out of the clearing when it posted, so the payout clears that ledger by that much less.
 
-A refund row that matches nothing stops the import (`settlement_refund_unmatched:<UTR>:<row reference>`): make the refund in the app first, then import again. A courier's file takes no refunds (`settlement_refund_gateway_or_machine`), and a row is a payment or a refund, never both (`settlement_row_payment_or_refund`).
+A refund row that matches nothing stops the import (`settlement_refund_unmatched`, naming the payout and the row): make the refund in the app first, then import again. A courier's file takes no refunds (`settlement_refund_gateway_or_machine`), and a row is a payment or a refund, never both (`settlement_row_payment_or_refund`).
 
 ### A payment that is already in hand
 
@@ -208,13 +237,13 @@ Where money lands lets UPI land straight in a bank account or a cash ledger. Tha
 
 ## Expected charges and differences
 
-A gateway payment records what it should cost when it is taken (`expected`: charges, GST on them and net), from the gateway's own record or from the charges agreed on Settings › Payment methods. A card machine row's expected charges are read at the rate typed for its way of paying, which the file's card type names (`machineWayOf`): UPI on the machine, a credit card, an international card, and anything else a debit card. A way with no rate typed expects nothing.
+A gateway payment records what it should cost when it is taken (`expected`: charges, GST on them and net), from the gateway's own record or from the charges agreed on Settings › Payment methods. A PayPal payment's charges are PayPal's own fee in rupees, and what PayPal's exchange rate brought above or below the order's rupee value is kept beside it as its own figure (`exchangePaise`), never inside the charges; a payout row has no column for it, so it reaches the payout as a difference. A card machine row's expected charges are read at the rate typed for its way of paying, which the file's card type names (`machineWayOf`): UPI on the machine, a credit card, an international card, and anything else a debit card. A way with no rate typed expects nothing.
 
 Each matched row carries `expectedChargesPaise`, and the payout keeps `expectedPaise`, `differencePaise` and `differingRows` (`payoutExpectation`). A difference never stops an import: the books always take the fee the file shows. The **Differences** chip is the list to take up with the provider.
 
 ## Fee invoices
 
-A provider's monthly tax invoice confirms the charges its payouts already booked, and it is what the input credit is claimed on. The **Fee invoices** tab holds one invoice per provider and month.
+A provider's monthly tax invoice confirms the charges its payouts already booked, and it is what the input credit is claimed on: once matched, it is the bill that the provider's GSTR-2B line finds, and GSTR-3B claims its GST once ([GST returns](./gst-returns.md#what-books-input-tax)). Until then the return lists the month's GST as waiting for its invoice. The **Fee invoices** tab holds one invoice per provider and month.
 
 1. Press **Add a fee invoice**.
 2. Choose the **Provider**: a card machine provider or a courier inside its method, or a gateway's own row. The provider must name the supplier who invoices it on Settings › Payment methods.
@@ -227,8 +256,27 @@ A provider's monthly tax invoice confirms the charges its payouts already booked
 | Debited from our bank | `debitedFromBank` | Posts the charge and its GST against that bank                                 |
 | To be paid            | `toBePaid`        | Makes a posted expense bill of the supplier, paid like any bill                |
 
+A charge to be paid becomes a bill line at the GST rate it was billed at: the rate `RS-GST` has in force on the
+invoice's date at which the charge gives the GST typed (exact on an inter-State invoice, within one paisa in-State,
+where the two halves round apart). The rate is never worked out by dividing the two amounts. A line whose two amounts
+fit no rate in force is refused at Save and at Match (`fee_invoice_gst_not_a_rate`, naming the line, the day and the
+rates), so they are checked against the provider's invoice.
+
 5. Save. The row reads **To match**, beside "Our books: … from n payouts".
 6. Press **Match**. It posts once and the row reads **Matched**.
+
+**Undo the match** on a matched row (`POST /admin/accounts/fee-invoices/:id/unmatch`, `accounts.edit`, with a reason) turns round what the match posted, with the write-off of its credit if that was lost, and puts the invoice back to **To match**, so it can be matched again; its next match posts under new keys (`matchRun`). It is refused while the expense bill it made for charges to be paid is still posted (`fee_invoice_bill_stands`: cancel that bill on its own page first), once the month's GST return is filed (`undo_gst_filed`), and while a bank line is matched to its bank entry (`undo_bank_matched`).
+
+**A gateway's fees on disputes and PayPal refunds** are already in the books with those entries. They count as booked beside the month's payouts (`InputTaxDocuments.gatewayFees`), so type them as **Kept from payouts**: Match then books nothing for them.
+
+**A bank's own invoice.** Banks send a GST invoice for their charges too. Under **Provider** pick the bank account, and under **Fee invoices from** the supplier the bank is, with its GSTIN. The charges are in the books already, from the account's statement and from money received from abroad, so the lines don't ask how they were paid, and **Match** moves no money:
+
+- The invoice's total must be what the account paid in charges that month, GST included; otherwise Save and Match are refused with both amounts (`fee_invoice_bank_total_differs`). Accept the month's bank charges on the statement first.
+- Where the split differs (a charge booked without its GST, or IGST in place of CGST and SGST), the difference posts once between Bank charges and the Input ledgers (`bankInvoicePosting`).
+
+It is kept as `methodRowId: 'bank:<ledger id>'` (`bankInvoiceOf`), one for each account and month, and counts at the location its charges are booked at. Undoing the acceptance of a statement line does not look at the invoice: undo the invoice's match first.
+
+**Once in the books.** The invoice's number is checked against the [register of supplier papers](../admin/purchases-and-stock.md#one-register-of-supplier-papers) at Save and held from Match until the match is undone, so it can't also stand as an expense bill, a purchase entry or a petty cash bill (`bill_seen_before`). With charges to be paid, the expense bill it makes holds the number.
 
 The difference between the invoice's kept charges and what the payouts booked posts against the provider's clearing, each side by its own sign (`feeAdjustmentPosting`). The GST split follows the supplier's State against the booking location's. See [Payment methods](./payment-methods.md#fee-invoices-and-charges).
 
@@ -237,7 +285,18 @@ The difference between the invoice's kept charges and what the payouts booked po
 - **Reconcile the bank.** The payout's voucher carries its UTR, so the bank's payout line matches it by reference ([Bank accounts](./banks.md#reconciling)).
 - **On the order.** Each gateway payment on an order's page shows what it should bring, then the payout that paid it and, once the payout's bank line is accepted, the day of that line.
 - **Money paid to a gateway.** When a gateway makes up its balance by debiting the bank, the bank line is accepted as money paid to that gateway: the gateway's clearing Dr, the bank Cr ([Bank accounts](./banks.md#money-paid-to-a-gateway-from-the-bank)).
-- **Chase what is unpaid.** The line above the gateway table lists payments in no payout after 7 days.
+- **Chase what is unpaid.** The line above the gateway table lists payments no payout has paid after 7 days, or has paid only in part.
+
+## Undoing an imported payout
+
+A payout imported by mistake (the wrong file, the wrong bank account) is undone on its own pop-up: **Undo**, with a reason (`POST /admin/accounts/settlements/:id/undo`, `accounts.edit`, at the payout's location). In one transaction its entry is turned round on the day of the undo, the payout is marked undone with who, when and why, and the references it held are let go. Its payments then wait for a payout again and its file can be imported again. Pressed twice, or by two people at once, it is one undo.
+
+It is refused:
+
+- like [every document's undo](./general-ledger.md#how-a-documents-entry-is-undone): while its bank line is matched, once the GST return holding its input tax is filed, or when the day of the undo is in a locked month;
+- while a fee invoice of its provider is matched for its month (`settlement_fee_invoice_matched`): what that match posted rests on this payout's charges. Undo the match first.
+
+An undone payout counts nowhere: not as paying a payment, not in what a month's payouts booked for a fee invoice, not under **Differences**.
 
 ## API
 
@@ -247,6 +306,7 @@ The difference between the invoice's kept charges and what the payouts booked po
 | GET    | `/admin/accounts/settlements/:id`        | `accounts.index` | One payout with its rows                              |
 | POST   | `/admin/accounts/settlements/preview`    | `accounts.edit`  | The file's payouts with rows matched; saves nothing   |
 | POST   | `/admin/accounts/settlements`            | `accounts.edit`  | Import: save and post each payout not imported before |
+| POST   | `/admin/accounts/settlements/:id/undo`   | `accounts.edit`  | Undo one imported payout, with a reason               |
 | GET    | `/admin/accounts/fee-invoices?month=`    | `accounts.index` | Fee invoices of a month, or all                       |
 | GET    | `/admin/accounts/fee-invoices/booked`    | `accounts.index` | What a provider's month of payouts booked             |
 | POST   | `/admin/accounts/fee-invoices`           | `accounts.edit`  | Save a fee invoice as typed                           |
@@ -254,47 +314,49 @@ The difference between the invoice's kept charges and what the payouts booked po
 
 The list covers every location's payouts and needs every location. A payout's own page follows its location. Preview and import need the person to work at the bank account's locations and at the `locationId` named ([the place guard](../backend/security-and-identity.md)). Saving and matching a fee invoice need every location.
 
-The body of preview and import is `SettlementImportWrite`: `kind`, `provider`, `bankAccountId`, `fileName`, up to 5,000 `rows`, and `locationId` or `methodRowId` for a card machine. Amounts are in paise.
+The body of preview and import is `SettlementImportWrite`: `kind`, `provider`, `bankAccountId`, `fileName`, up to 5,000 `rows`, `methodRowId` (the row picked under **Which**; without it a gateway is known by the name typed) and, for a card machine without one, `locationId`. `acceptedPayouts` holds the `accept` of each payout ticked on the check step. Amounts are in paise.
 
 ### Refusals
 
-| Code                                            | Meaning                                                                  |
-| ----------------------------------------------- | ------------------------------------------------------------------------ |
-| `bank_account_not_found`                        | The bank account does not exist (404)                                    |
-| `location_unknown`                              | The store named is not an active location                                |
-| `settlement_store_needed`                       | A card machine import names neither a store nor a provider               |
-| `settlement_empty:<UTR>`                        | A payout has no money in it                                              |
-| `settlement_net_negative:<UTR>`                 | More is taken off a payout than it held                                  |
-| `settlement_kept_back_gateway_only`             | A kept-back amount on a courier's or card machine's file                 |
-| `settlement_row_payment_or_refund`              | A row is both a payment and a refund                                     |
-| `settlement_refund_gateway_or_machine`          | A refund row on a courier's file                                         |
-| `settlement_refund_unmatched:<UTR>:<reference>` | A refund row matches no refund made here                                 |
-| `payout_payment_in_hand`                        | A row pays a payment whose money already landed in a bank or cash ledger |
-| `books_need_a_location`                         | No location to book the payout at                                        |
-| `settlement_not_found`                          | The payout does not exist (404)                                          |
-| `fee_invoice_not_a_provider`                    | The row picked is not a provider that pays out                           |
-| `fee_invoice_needs_supplier`                    | The provider names no supplier who invoices it                           |
-| `fee_invoice_bank_needed`                       | A line debited from the bank names no bank                               |
-| `fee_invoice_month_taken`                       | The provider already has an invoice for the month (409)                  |
-| `fee_invoice_ledger_needed`                     | Charges still to be paid need a charges ledger on the provider's row     |
-| `fee_invoice_matched`                           | The invoice is already matched (409)                                     |
+| Code                                   | Meaning                                                                  |
+| -------------------------------------- | ------------------------------------------------------------------------ |
+| `bank_account_not_found`               | The bank account does not exist (404)                                    |
+| `location_unknown`                     | The store named is not an active location                                |
+| `settlement_store_needed`              | A card machine import names neither a store nor a provider               |
+| `settlement_empty`                     | A payout has no money in it; `payoutReference` names it                  |
+| `settlement_net_negative`              | More is taken off a payout than it held; `payoutReference` names it      |
+| `settlement_kept_back_gateway_only`    | A kept-back amount on a courier's or card machine's file                 |
+| `settlement_row_payment_or_refund`     | A row is both a payment and a refund                                     |
+| `settlement_refund_gateway_or_machine` | A refund row on a courier's file                                         |
+| `settlement_refund_unmatched`          | A refund row matches no refund made here; `payoutReference`, `reference` |
+| `payout_payment_in_hand`               | A row pays a payment whose money already landed in a bank or cash ledger |
+| `books_need_a_location`                | No location to book the payout at                                        |
+| `settlement_not_found`                 | The payout does not exist (404)                                          |
+| `settlement_fee_invoice_matched`       | An undo while its provider's fee invoice of the month is matched         |
+| `fee_invoice_not_a_provider`           | The row picked is not a provider that pays out                           |
+| `fee_invoice_needs_supplier`           | The provider names no supplier who invoices it                           |
+| `fee_invoice_bank_needed`              | A line debited from the bank names no bank                               |
+| `fee_invoice_month_taken`              | The provider already has an invoice for the month (409)                  |
+| `fee_invoice_ledger_needed`            | Charges still to be paid need a charges ledger on the provider's row     |
+| `fee_invoice_gst_not_a_rate`           | A charge to be paid whose GST is that charge's at no rate in force       |
+| `fee_invoice_matched`                  | The invoice is already matched (409)                                     |
 
 ## Collections
 
-| Collection    | Holds                                              | Kept unique by                        |
-| ------------- | -------------------------------------------------- | ------------------------------------- |
-| `settlements` | One payout with its rows, totals and voucher       | `kind`, `provider`, `payoutReference` |
-| `feeInvoices` | One provider's invoice for a month, with its lines | `methodRowId`, `month`                |
+| Collection    | Holds                                              | Kept unique by                     |
+| ------------- | -------------------------------------------------- | ---------------------------------- |
+| `settlements` | One payout with its rows, totals and voucher       | each reference in `holds`, by kind |
+| `feeInvoices` | One provider's invoice for a month, with its lines | `methodRowId`, `month`             |
 
 ## Extending
 
 - **A provider whose file uses other headings.** Add the words to `GUESSES` in `apps/admin/src/app/features/accounts/settlements/payout-columns.ts`. The person can always set a column by hand.
-- **A gateway matched by its own payment id.** Add it to `GATEWAYS` in `settlements.service.ts` and to the gateway clearings in `packages/core-domain/src/ledger/gateway-clearing.ts`.
+- **A gateway matched by its own payment id.** Add it to `GATEWAY_CLEARING` in `packages/core-domain/src/ledger/gateway-clearing.ts`, whose ids also say which gateway a typed name means (`gatewayNamed`).
 - **Another kind of payout.** Add it to `SettlementKind`, give `settlementRows` its lines, say what its rows pay in `PAID_OUT_BY`, and add its tab.
 
 ## Limitations
 
 - The file is CSV only; a spreadsheet is saved as CSV first.
-- An imported payout has no undo on the screen. Its voucher is a plain book entry (`settlement` is undone `by_hand`), reversed on Accounts › Vouchers by the Administrator role; the payout record stays.
+- A card machine's payout names no payment, only a day's card sales, so a batch paid out twice under two references is not noticed.
 - A gateway or courier row that matches no payment still posts with its payout and clears the provider's default clearing.
 - A saved fee invoice cannot be edited or deleted from the screen.

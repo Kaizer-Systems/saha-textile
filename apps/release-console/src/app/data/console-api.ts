@@ -2,6 +2,24 @@ import { Injectable, inject } from '@angular/core';
 import { Router } from '@angular/router';
 
 import {
+	type AccountCode,
+	type AccountCodeView,
+	type AccountDetails,
+	type AccountInvite,
+	type AccountRow,
+	type AddAccount,
+	type JoinCodeAnswer,
+	type Me,
+	type SaveProfile,
+	type SignInView,
+	IDLE_HEADER,
+	accountCodeSchema,
+	accountCodeViewSchema,
+	accountInviteSchema,
+	accountRowsSchema,
+	joinCodeAnswerSchema,
+	meSchema,
+	signInViewSchema,
 	type AddDevice,
 	type CreationTicket,
 	type JoinMade,
@@ -12,7 +30,6 @@ import {
 	type QuietHoursChange,
 	joinPublicSchema,
 	joinStartedSchema,
-	joinTokenSchema,
 	joinViewSchema,
 	phonePasskeySchema,
 	type Device,
@@ -45,6 +62,8 @@ import {
 	saveSecretsResultSchema,
 	type SecretsPlaces,
 	type ReviewServerDeploy,
+	type RunningFreeze,
+	runningFreezesSchema,
 	type ServerDeployView,
 	serverDeployAnswerSchema,
 	type ServerRestartView,
@@ -314,6 +333,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { z } from 'zod';
 
 import { CloudTokens } from './cloud-tokens';
+import { Presence } from './presence';
 import { SecretDrafts } from './secret-drafts';
 import { ConsoleSession } from './session';
 
@@ -388,6 +408,12 @@ export class ConsoleApi {
 	private readonly queries = inject(QueryClient);
 	/** Cloud changes' confirm tokens on the console's server (round 7 Dec, part A). */
 	private readonly cloudTokens = inject(CloudTokens);
+	private readonly presence = inject(Presence);
+
+	/** Who asks, and how long nobody has touched the page: a page's own requests keep no session open. */
+	private asker(token: string | null): Record<string, string> {
+		return token ? { 'x-console-session': token, [IDLE_HEADER]: String(this.presence.idle()) } : {};
+	}
 
 	private async call<T>(
 		method: Method,
@@ -395,10 +421,9 @@ export class ConsoleApi {
 		schema: z.ZodType<T>,
 		body?: unknown,
 		timeout = 20_000,
+		token = this.session.token(),
 	): Promise<T> {
-		const headers: Record<string, string> = {};
-		const token = this.session.token();
-		if (token) headers['x-console-session'] = token;
+		const headers = this.asker(token);
 		if (body !== undefined) headers['content-type'] = 'application/json';
 		const confirm = method === 'GET' ? undefined : this.cloudTokens.get(method, path);
 		if (confirm) headers[CLOUD_CONFIRM_HEADER] = confirm;
@@ -408,7 +433,7 @@ export class ConsoleApi {
 			body: body === undefined ? undefined : JSON.stringify(body),
 			signal: AbortSignal.timeout(timeout),
 		});
-		if (res.status === 401 && !path.startsWith('/api/lock/')) this.forget();
+		if (res.status === 401 && !path.startsWith('/api/lock/')) this.ended(token);
 		if (!res.ok) {
 			const detail: unknown = await res.json().catch(() => null);
 			const message =
@@ -427,7 +452,19 @@ export class ConsoleApi {
 	setupPin(pin: string): Promise<UnlockAnswer> {
 		return this.call('POST', '/api/lock/setup', unlockAnswerSchema, { pin });
 	}
-	/** Unlocks with the PIN or the password. */
+	/** The sign-in's first step: whose email or login ID this is (404 when nobody's). */
+	findAccount(id: string): Promise<SignInView> {
+		return this.call('POST', '/api/lock/find', signInViewSchema, { id });
+	}
+	/** The same person again: their tries and their lock now. */
+	signInView(account: string): Promise<SignInView> {
+		return this.call('GET', `/api/lock/account/${account}`, signInViewSchema);
+	}
+	/** The console's first account gets its name, email and login ID, with a session that is not this tab's yet. */
+	nameFirst(session: string, details: AccountDetails): Promise<unknown> {
+		return this.call('POST', '/api/lock/name', okAnswerSchema, details, undefined, session);
+	}
+	/** Unlocks an account with its PIN or password. */
 	unlock(given: Unlock): Promise<UnlockAnswer> {
 		return this.call('POST', '/api/lock/unlock', unlockAnswerSchema, given);
 	}
@@ -440,10 +477,18 @@ export class ConsoleApi {
 	setPreferred(pin: string, method: SignInMethod): Promise<unknown> {
 		return this.call('POST', '/api/lock/preferred', okAnswerSchema, { pin, method });
 	}
-	/** Locks the console: ends the session on the API, forgets it and every cached answer here. */
+	/** Locks the console: ends the session on the API, forgets it, whose it was and every cached answer here. */
 	async lockNow(): Promise<void> {
 		await this.call('POST', '/api/lock/lock', okAnswerSchema, {}).catch(() => undefined);
+		this.session.leave();
 		this.forget();
+	}
+	/**
+	 * The session is over (15 idle minutes, a restart): whose it was stays, so their picture and PIN come next. Every
+	 * open page asks at once, so only the first refusal counts: a later one must not end the session opened since.
+	 */
+	private ended(token: string | null): void {
+		if (token === this.session.token()) this.forget();
 	}
 	private forget(): void {
 		this.session.keep(this.router.url);
@@ -454,6 +499,43 @@ export class ConsoleApi {
 	}
 	changePin(current: string, next: string): Promise<unknown> {
 		return this.call('POST', '/api/lock/pin', okAnswerSchema, { current, next });
+	}
+
+	/* accounts: Console settings › Accounts, each person's Profile, and the page a joining code opens */
+	accounts(): Promise<AccountRow[]> {
+		return this.call('GET', '/api/accounts', accountRowsSchema);
+	}
+	addAccount(given: AddAccount): Promise<AccountCode> {
+		return this.call('POST', '/api/accounts', accountCodeSchema, given);
+	}
+	resetAccount(id: string, pin: string): Promise<AccountCode> {
+		return this.call('POST', `/api/accounts/${id}/reset`, accountCodeSchema, { pin });
+	}
+	removeAccount(id: string, pin: string): Promise<unknown> {
+		return this.call('POST', `/api/accounts/${id}/remove`, okAnswerSchema, { pin });
+	}
+	accountCode(id: string): Promise<AccountCodeView> {
+		return this.call('GET', `/api/accounts/codes/${id}`, accountCodeViewSchema);
+	}
+	endAccountCode(id: string): Promise<unknown> {
+		return this.call('POST', `/api/accounts/codes/${id}/end`, okAnswerSchema, {});
+	}
+	saveProfile(given: SaveProfile): Promise<Me> {
+		return this.call('POST', '/api/accounts/me', meSchema, given);
+	}
+	/** The photo's middle square, a JPEG of 256 × 256 in base64. */
+	savePhoto(image: string): Promise<Me> {
+		return this.call('POST', '/api/accounts/me/photo', meSchema, { image });
+	}
+	defaultPhoto(): Promise<Me> {
+		return this.call('POST', '/api/accounts/me/photo/default', meSchema, {});
+	}
+	accountInvite(token: string): Promise<AccountInvite> {
+		return this.call('GET', `/api/accounts/join/${encodeURIComponent(token)}`, accountInviteSchema);
+	}
+	/** The person a joining code is for chooses their PIN, and is signed in. */
+	joinAccount(token: string, pin: string): Promise<UnlockAnswer> {
+		return this.call('POST', `/api/accounts/join/${encodeURIComponent(token)}`, unlockAnswerSchema, { pin });
 	}
 
 	/* projects and keys */
@@ -654,10 +736,10 @@ export class ConsoleApi {
 	private async bytes(path: string): Promise<Blob> {
 		const token = this.session.token();
 		const res = await fetch(`${CONSOLE_API}${path}`, {
-			headers: token ? { 'x-console-session': token } : {},
+			headers: this.asker(token),
 			signal: AbortSignal.timeout(300_000),
 		});
-		if (res.status === 401) this.forget();
+		if (res.status === 401) this.ended(token);
 		if (!res.ok) throw new ApiError(await res.text(), res.status);
 		return res.blob();
 	}
@@ -1162,6 +1244,14 @@ export class ConsoleApi {
 	requests(minutes: number): Promise<RequestsView> {
 		return this.call('GET', `/api/local/requests?minutes=${minutes}`, requestsViewSchema);
 	}
+	/** The release freezes that are on for an environment right now, by the console API's clock. */
+	freezes(projectId: string, repoId: string, environment: string): Promise<RunningFreeze[]> {
+		return this.call(
+			'GET',
+			`/api/projects/${projectId}/repos/${repoId}/freezes/${encodeURIComponent(environment)}`,
+			runningFreezesSchema,
+		);
+	}
 	/** A server environment's deploy runs on GitHub, and whether its GitHub environment is set up. */
 	serverDeploy(projectId: string, repoId: string, environment: string): Promise<VendorAnswer<ServerDeployView>> {
 		return this.call(
@@ -1575,8 +1665,9 @@ export class ConsoleApi {
 	joinVisit(token: string): Promise<JoinPublic> {
 		return this.call('GET', `/api/devices/join/${encodeURIComponent(token)}`, joinPublicSchema);
 	}
-	joinByCode(code: string): Promise<{ token: string }> {
-		return this.call('POST', '/api/devices/join/code', joinTokenSchema, { code });
+	/** A typed code's link, and whether it adds a device or lets a person in. */
+	joinByCode(code: string): Promise<JoinCodeAnswer> {
+		return this.call('POST', '/api/devices/join/code', joinCodeAnswerSchema, { code });
 	}
 	joinOptions(token: string, name: string): Promise<CreationTicket> {
 		return this.call('POST', `/api/devices/join/${encodeURIComponent(token)}/options`, creationTicketSchema, {

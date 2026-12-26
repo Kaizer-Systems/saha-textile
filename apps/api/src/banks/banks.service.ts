@@ -8,17 +8,18 @@ import {
 	NotFoundException,
 	Optional,
 } from '@nestjs/common';
-import type {
-	BankAccount,
-	BankAccountList,
-	BankAccountRow,
-	BankAccountWrite,
-	BankChip,
-	BankTransferWrite,
-	IfscLookup,
-	JournalVoucher,
-	Location,
-	MoneyLanding,
+import {
+	BankAccountChoices,
+	type BankAccount,
+	type BankAccountList,
+	type BankAccountRow,
+	type BankAccountWrite,
+	type BankChip,
+	type BankTransferWrite,
+	type IfscLookup,
+	type JournalVoucher,
+	type Location,
+	type MoneyLanding,
 } from '@saha-textile/contracts';
 import {
 	bankGroupFor,
@@ -40,6 +41,9 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { maturesFacts } from '../date-rules/records-books';
 import {
 	BANK_REPOSITORY,
 	BANK_STATEMENT_REPOSITORY,
@@ -52,6 +56,7 @@ import {
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { seenRows } from '../locations/location-reach.guard';
+import { everyPage } from '../common/every-page';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 
@@ -90,6 +95,8 @@ export class BanksService {
 		@Optional()
 		@Inject(CASH_REPOSITORY)
 		private readonly cash: Pick<CashRepository, 'listClaims'> | null = null,
+		/** The date rules: a transfer and an opening balance are never dated after today. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	private manages(principal: AuthenticatedPrincipal | undefined): boolean {
@@ -118,22 +125,33 @@ export class BanksService {
 
 	async list(principal: AuthenticatedPrincipal | undefined): Promise<BankAccountList> {
 		const whole = this.manages(principal);
-		const [every, landing, lines, places] = await Promise.all([
-			this.repo.list(),
+		const [accounts, landing, lines, places] = await Promise.all([
+			this.seen(principal),
 			this.landing.get(),
 			this.statements.summary(),
 			this.locations.list(),
 		]);
-		// The accounts used at the locations the person may see; one linked to no location is the whole company's.
-		// Outside a request (no reach on the principal) the list is as it was.
-		const accounts = principal?.reach
-			? seenRows(principal, every, (account) => [account.locationId, ...account.locationIds])
-			: every;
 		const items: BankAccountRow[] = [];
 		for (const account of accounts) items.push(await this.row(account, whole, landing, lines, places));
 		const counts = { all: accounts.length, current: 0, credit: 0, deposits: 0 };
 		for (const account of accounts) counts[chipOf(account.kind)] += 1;
 		return { items, counts, manage: whole };
+	}
+
+	/**
+	 * The accounts used at the locations the person may see; one linked to no location is the whole company's. Outside
+	 * a request (no reach on the principal) every account.
+	 */
+	private async seen(principal: AuthenticatedPrincipal | undefined): Promise<BankAccount[]> {
+		const every = await this.repo.list();
+		return principal?.reach
+			? seenRows(principal, every, (account) => [account.locationId, ...account.locationIds])
+			: every;
+	}
+
+	/** The same accounts for a Settings page that only chooses one: names and locations, no number and no figure. */
+	async choices(principal: AuthenticatedPrincipal | undefined): Promise<BankAccountChoices> {
+		return BankAccountChoices.parse({ items: await this.seen(principal) });
 	}
 
 	async get(id: string, principal: AuthenticatedPrincipal | undefined): Promise<BankAccountRow> {
@@ -157,23 +175,26 @@ export class BanksService {
 
 	/** B8: why an account can't be switched off now; empty when it can. */
 	async inUse(account: BankAccount): Promise<string[]> {
+		const { cash } = this;
 		const [landing, claims] = await Promise.all([
 			this.landing.get(),
-			this.cash?.listClaims({
-				from: '2020-01-01',
-				to: '9999-12-31',
-				chip: 'approved',
-				search: '',
-				locationIds: null,
-				page: 1,
-				pageSize: 500,
-			}),
+			cash
+				? everyPage((page) =>
+						cash.listClaims({
+							from: '2020-01-01',
+							to: '9999-12-31',
+							chip: 'approved',
+							search: '',
+							locationIds: null,
+							...page,
+						}),
+					)
+				: [],
 		]);
 		return bankInUse({
 			locations: account.locationIds.length,
 			lands: LANDS.filter((key) => landing?.[key] === account.ledgerId).length,
-			claims: (claims?.items ?? []).filter((c) => c.payBack === 'bank' && c.bankLedgerId === account.ledgerId)
-				.length,
+			claims: claims.filter((c) => c.payBack === 'bank' && c.bankLedgerId === account.ledgerId).length,
 		});
 	}
 
@@ -190,6 +211,21 @@ export class BanksService {
 		return group.id;
 	}
 
+	/** A loan falls due, and a deposit matures, on or after the day it was opened; a day already saved stands. */
+	private async maturesAfter(
+		write: Pick<BankAccountWrite, 'maturesOn' | 'openingOn'>,
+		saved: string | null,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+	): Promise<void> {
+		if (write.maturesOn)
+			await checkDay(this.dates, 'bankAccount.maturesOn', write.maturesOn, principal, {
+				record: maturesFacts(write.openingOn),
+				saved,
+				now,
+			});
+	}
+
 	/** BA2 Save on a new account: its ledger, the account, and the opening balance on its day, in one go. */
 	async add(
 		write: BankAccountWrite,
@@ -197,6 +233,8 @@ export class BanksService {
 		now = new Date(),
 	): Promise<BankAccount> {
 		if (write.openingINR && !write.openingOn) throw refuse('bank_opening_needs_date');
+		if (write.openingOn) await checkDay(this.dates, 'bankAccount.openingOn', write.openingOn, principal, { now });
+		await this.maturesAfter(write, null, principal, now);
 		write = await this.linked(write);
 		const by = principal?.userId ?? null;
 		const groupId = await this.groupFor(write.kind);
@@ -227,6 +265,7 @@ export class BanksService {
 						})),
 						source: { type: 'bankAccount', id },
 						idempotencyKey: `bankOpening:${id}`,
+						mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 					},
 					context,
 					by,
@@ -259,6 +298,7 @@ export class BanksService {
 		if (!current) throw new NotFoundException(accountsRefusal('bank_account_not_found'));
 		if (write.openingINR !== current.openingINR || write.openingOn !== current.openingOn)
 			throw new ConflictException(accountsRefusal('bank_opening_is_posted'));
+		await this.maturesAfter(write, current.maturesOn, principal, now);
 		const { version: expected, ...fields } = write;
 		const checked = await this.linked(fields);
 		write = { ...checked, version: expected };
@@ -322,15 +362,21 @@ export class BanksService {
 		});
 	}
 
-	/** B6: money moved between two of the business's bank accounts: one contra, booked where the paying account is. */
+	/**
+	 * B6: money moved between two of the business's bank accounts: one contra, booked where the paying account is. The
+	 * key the pop-up made when it opened names the transfer (`ONCE_PER`: one voucher per key), so a double press or a
+	 * retry is answered with the first one's voucher. The same key with other details is a person who changed the form
+	 * after an answer that never came: refused with the voucher already there, never answered as if it were the change.
+	 */
 	async transfer(write: BankTransferWrite, principal: AuthenticatedPrincipal | undefined): Promise<JournalVoucher> {
 		const [from, to] = await Promise.all([this.repo.get(write.fromId), this.repo.get(write.toId)]);
 		if (!from || !to) throw new NotFoundException(accountsRefusal('bank_account_not_found'));
 		if (!from.active || !to.active) throw refuse('bank_account_off');
+		await checkDay(this.dates, 'bankTransfer.date', write.date, principal);
 		const locationId = from.locationId ?? to.locationId ?? defaultStockLocation(await this.locations.list());
 		if (!locationId) throw refuse('books_need_a_location');
-		const id = `btr_${randomUUID()}`;
-		return this.tx.withTransaction((context) =>
+		const id = `btr_${write.requestKey}`;
+		const voucher = await this.tx.withTransaction((context) =>
 			this.ledger.post(
 				{
 					kind: 'contra',
@@ -344,10 +390,24 @@ export class BanksService {
 					})),
 					source: { type: 'bankTransfer', id, number: write.reference || null },
 					idempotencyKey: `bankTransfer:${id}`,
+					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 				},
 				context,
 				principal?.userId ?? null,
 			),
 		);
+		const booked = (ledgerId: string, debitPaise: number, creditPaise: number) =>
+			voucher.lines.some(
+				(line) =>
+					line.ledgerId === ledgerId && line.debitPaise === debitPaise && line.creditPaise === creditPaise,
+			);
+		if (
+			voucher.date !== write.date ||
+			(voucher.source?.number ?? '') !== write.reference ||
+			!booked(to.ledgerId, write.amountPaise, 0) ||
+			!booked(from.ledgerId, 0, write.amountPaise)
+		)
+			throw new ConflictException(accountsRefusal('bank_transfer_already_booked', { number: voucher.number }));
+		return voucher;
 	}
 }

@@ -263,7 +263,7 @@ describe('the audit report (U8)', () => {
 	});
 
 	it('exports every matching change for the CA, with the search only when one is typed', async () => {
-		const audit = vi.fn(() => of(AUDIT));
+		const audit = vi.fn(() => of({ ...AUDIT, total: 2 }));
 		const { fixture, page } = mount(AuditPage, { audit });
 		await settle(fixture);
 		const { from, to } = page.range();
@@ -274,21 +274,73 @@ describe('the audit report (U8)', () => {
 		expect(audit).toHaveBeenLastCalledWith({ from, to, chip: 'all', page: 1, pageSize: 500 });
 		expect(vi.mocked(downloadCsv).mock.lastCall).toEqual([
 			`audit_${from}_${to}.csv`,
-			['audit_when', 'audit_who', 'audit_document', 'audit_what', 'audit_detail'],
+			['when_india_time', 'audit_who', 'audit_document', 'audit_what', 'audit_detail'],
 			[
 				[
-					'2026-11-24T10:45:00.000Z',
+					'2026-11-24 16:15:00',
 					'Asha',
 					'invoice INV/26-27/000041',
 					'invoice.cancelled',
 					'Customer returned the order',
 				],
-				['2026-11-24T10:45:00.000Z', '', '', 'period.unlocked', ''],
+				['2026-11-24 16:15:00', '', '', 'period.unlocked', ''],
 			],
 		]);
 		page.pick('cancelled');
 		page.q.set(' Nadia ');
 		await page.export();
 		expect(audit).toHaveBeenLastCalledWith({ from, to, chip: 'cancelled', page: 1, pageSize: 500, q: 'Nadia' });
+	});
+
+	/** A period of `n` changes, as the API pages it, newest first; the screen's own first page is any of them. */
+	const changes = (n: number) =>
+		Array.from({ length: n }, (_, i) => ({ ...AUDIT.rows[0], id: `aud_${n - i}`, action: `edit.${n - i}` }));
+	const paged = (rows: () => ReturnType<typeof changes>) =>
+		vi.fn((q: { page: number; pageSize?: number }) => {
+			const size = q.pageSize ?? 50;
+			const now = rows();
+			return of({ rows: now.slice((q.page - 1) * size, q.page * size), total: now.length, counts: {} });
+		});
+
+	it('exports a period of more changes than one page holds whole, each once, though one is made meanwhile', async () => {
+		let made = changes(1_204);
+		const audit = paged(() => made);
+		const { fixture, page } = mount(AuditPage, { audit });
+		await settle(fixture);
+		audit.mockClear();
+		const source = await page.exportSource();
+		expect(source?.rows).toHaveLength(1_204);
+		expect(source?.rows.map((row) => row[3])).toEqual(changes(1_204).map((row) => row.action));
+		expect(audit.mock.calls.map(([q]) => [q.page, q.pageSize])).toEqual([
+			[1, 500],
+			[2, 500],
+			[3, 500],
+		]);
+		audit.mockImplementationOnce((q) => {
+			const first = made.slice(0, q.pageSize);
+			const total = made.length;
+			made = changes(1_205);
+			return of({ rows: first, total, counts: {} });
+		});
+		const during = await page.exportSource();
+		expect(during?.rows.map((row) => row[3])).toEqual(changes(1_204).map((row) => row.action));
+	});
+
+	it('writes no file when a page can’t be read, or the period holds more than the server reads for a report', async () => {
+		vi.mocked(downloadCsv).mockClear();
+		const rows = changes(700);
+		const audit = vi.fn((q: { page: number; pageSize?: number }) =>
+			q.pageSize && q.page === 2
+				? throwError(() => new Error('down'))
+				: of({ rows: rows.slice(0, 500), total: 700, counts: {} }),
+		);
+		const { fixture, page } = mount(AuditPage, { audit });
+		await settle(fixture);
+		await expect(page.exportSource()).rejects.toThrow('down');
+		await expect(page.export()).rejects.toThrow('down');
+		const over = mount(AuditPage, { audit: vi.fn(() => of({ ...AUDIT, complete: false })) });
+		await settle(over.fixture);
+		await expect(over.page.export()).rejects.toThrow('export_too_large');
+		expect(downloadCsv).not.toHaveBeenCalled();
 	});
 });

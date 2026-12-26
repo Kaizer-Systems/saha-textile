@@ -5,8 +5,11 @@ import { AccessService } from '../src/access/access.service';
 import { STAFF_NAMES_TOPIC } from '../src/common/change-topics';
 import { PurchasingSupport } from '../src/purchasing/purchasing-support';
 import { AdminAuthController } from '../src/auth/admin-auth.controller';
+import { rememberDevice } from '../src/auth/known-device';
+import { loadConfig } from '../src/config/app-config';
 import { clusterHarness } from './cluster-harness';
 
+const config = loadConfig({ JWT_ACCESS_SECRET: 'a'.repeat(32), JWT_REFRESH_SECRET: 'b'.repeat(32) });
 const principal = { userId: 'adm_1', sessionId: 's1' } as never;
 const session = { audience: 'admin', expiresAt: 'e', absoluteExpiresAt: 'a', userId: 'adm_1' };
 const user = {
@@ -15,29 +18,37 @@ const user = {
 	status: 'active',
 	tokenVersion: 1,
 	permissionsVersion: 1,
-	permissions: ['a.b'],
+	displayName: 'Old',
 };
 
 const harness = () => {
 	const adminRepo = {
 		recordSuccessfulLogin: vi.fn(async () => {}),
 		findAuthStateById: vi.fn(async () => user as unknown),
+		findStanding: vi.fn(async () => user as unknown),
 	};
 	const auth = {
 		checkRateLimit: vi.fn(async () => ({ allowed: true }) as unknown),
 		consumeRateLimit: vi.fn(async () => ({ allowed: true }) as unknown),
 		recordRateLimitFailure: vi.fn(async () => {}),
 		clearRateLimitIdentifier: vi.fn(async () => {}),
+		reserveRateLimitAttempt: vi.fn(async (_action: string, _identifier: string) => true),
+		firstRefusalOf: vi.fn(async () => true),
+		clearDevicePinTries: vi.fn(async () => {}),
 		findAuthUserByIdentifier: vi.fn(async () => user as unknown),
 		verifyPassword: vi.fn(async () => true),
 		verifyAdminPin: vi.fn(async () => 'ok' as string),
 		adminAuthRepository: adminRepo,
 		adminUserRepository: {
-			findById: vi.fn(async () => ({ id: 'adm_1', status: 'active', displayName: 'Old', phone: '1' }) as unknown),
-			save: vi.fn(async (row: unknown) => row),
+			// The two profile fields only, over the record as it is.
+			setProfile: vi.fn(
+				async (id: string, change: object) =>
+					({ id, status: 'active', displayName: 'Old', phone: '1', ...change }) as unknown,
+			),
 		},
 		publicAdminUser: vi.fn(async () => ({ id: 'adm_1' })),
-		startAdminPasswordReset: vi.fn(async () => {}),
+		queueAdminPasswordReset: vi.fn(),
+		canSend: vi.fn(async () => true),
 		completePasswordReset: vi.fn(async () => ({ userId: 'adm_1' }) as unknown),
 		requirePinRevalidation: vi.fn(async () => {}),
 	};
@@ -64,10 +75,13 @@ const harness = () => {
 			expiresAt: 'x',
 			tokenHash: 'secret',
 		})),
-		listPending: vi.fn(async () => [
-			{ id: 'i', emailNormalized: 'a@example.test', role: 'staff', expiresAt: 'x', tokenHash: 'secret' },
-		]),
+		// The service's own view, which never carries the token (admin-invite.test.ts).
+		listPending: vi.fn(async () => [{ id: 'i', emailNormalized: 'a@example.test', role: 'staff', expiresAt: 'x' }]),
 		revoke: vi.fn(async () => {}),
+		resend: vi.fn(
+			async () =>
+				({ id: 'i2', emailNormalized: 'a@example.test', expiresAt: 'y', tokenHash: 'secret' }) as unknown,
+		),
 		accept: vi.fn(async () => ({ id: 'adm_2', role: 'staff' })),
 	};
 	const security = {
@@ -76,7 +90,8 @@ const harness = () => {
 		removePin: vi.fn(async () => {}),
 		changePassword: vi.fn(async () => {}),
 	};
-	const roles = { findById: vi.fn(async () => null as unknown) };
+	const roles = { listAll: vi.fn(async () => [] as unknown[]) };
+	const audit = { append: vi.fn(async (_row: unknown) => ({})) };
 	const assignments = { listActiveForUser: vi.fn(async () => [] as unknown[]) };
 	const controller = new AdminAuthController(
 		auth as never,
@@ -90,14 +105,22 @@ const harness = () => {
 			{} as never,
 			{} as never,
 		),
-		{} as never,
+		config,
 		{ withTransaction: async (work: (context: object) => unknown) => work({}) } as never,
-		{ append: async () => ({}) } as never,
+		audit as never,
 	);
-	return { controller, auth, adminRepo, sessions, invites, security, roles, assignments };
+	return { controller, auth, adminRepo, sessions, invites, security, roles, assignments, audit };
 };
 
-const request = (id: unknown = 'req-1') => ({ ip: '1.2.3.4', id }) as never;
+const request = (id: unknown = 'req-1', cookies: Record<string, string> = {}) =>
+	({ ip: '1.2.3.4', id, headers: {}, cookies }) as never;
+/** The cookie a browser holds after a real sign-in as the person, and its own id in it. */
+const signedInBefore = (as = 'adm_1') => {
+	const setCookie = vi.fn();
+	rememberDevice(request(), { setCookie } as never, config, as);
+	const [name, value] = setCookie.mock.calls[0] as [string, string];
+	return { name, cookies: { [name]: value }, device: value.split('.')[1] as string };
+};
 const reply = () => ({ setCookie: vi.fn(), header: vi.fn() }) as never;
 const statusOf = async (work: Promise<unknown>) =>
 	((await work.catch((caught: unknown) => caught)) as HttpException).getStatus();
@@ -122,6 +145,7 @@ describe('needs a session', () => {
 			() => h.controller.revokeOtherSessions(undefined),
 			() => h.controller.createInvite({} as never, undefined, request()),
 			() => h.controller.revokeInvite('i', undefined, request()),
+			() => h.controller.resendInvite('i', undefined, request()),
 			() => h.controller.resume({} as never, undefined, request(), reply()),
 		];
 		for (const call of calls) {
@@ -138,10 +162,36 @@ describe('password login', () => {
 	});
 
 	it('states a network limit and hides an account limit', async () => {
-		h.auth.checkRateLimit.mockResolvedValue({ allowed: false, scope: 'ip', retryAfterSeconds: 3 });
+		h.auth.checkRateLimit.mockResolvedValueOnce({ allowed: false, scope: 'ip', retryAfterSeconds: 3 });
 		expect(await statusOf(h.controller.login(body, request(), reply()))).toBe(429);
-		h.auth.checkRateLimit.mockResolvedValue({ allowed: false, scope: 'identifier' });
+		// The right password, but every try is spent: the answer of a wrong one.
+		h.auth.reserveRateLimitAttempt.mockResolvedValueOnce(false);
 		expect(await statusOf(h.controller.login(body, request(), reply()))).toBe(401);
+		expect(h.sessions.establish).not.toHaveBeenCalled();
+	});
+
+	it('counts a browser the person has signed in on apart from everybody else', async () => {
+		const { cookies, device } = signedInBefore();
+		// Others behind the same network used its limit up; this browser is not kept out by them.
+		h.auth.checkRateLimit.mockResolvedValueOnce({ allowed: false, scope: 'ip', retryAfterSeconds: 3 });
+		await h.controller.login(body, request('req-1', cookies), reply());
+		expect(h.auth.reserveRateLimitAttempt.mock.calls).toEqual([['admin_known_device', `adm_1:${device}`]]);
+		expect(h.auth.clearRateLimitIdentifier.mock.calls).toEqual([['admin_known_device', `adm_1:${device}`]]);
+		expect(h.auth.clearDevicePinTries).toHaveBeenCalledWith('adm_1', device);
+	});
+
+	it('counts a browser somebody else signed in on, or a made-up mark, with the strangers', async () => {
+		const { name, cookies, device } = signedInBefore('adm_2');
+		await h.controller.login(body, request('req-1', cookies), reply());
+		const forged = { [name]: `adm_1.${device}.made-up` };
+		await h.controller.login(body, request('req-1', forged), reply());
+		expect(h.auth.reserveRateLimitAttempt.mock.calls).toEqual([
+			['admin_login', 'adm_1'],
+			['admin_login', 'adm_1'],
+		]);
+		h.auth.checkRateLimit.mockResolvedValue({ allowed: false, scope: 'ip', retryAfterSeconds: 3 });
+		expect(await statusOf(h.controller.login(body, request('req-1', cookies), reply()))).toBe(429);
+		expect(await statusOf(h.controller.login(body, request('req-1', forged), reply()))).toBe(429);
 	});
 
 	it.each([
@@ -152,16 +202,19 @@ describe('password login', () => {
 		h.auth.findAuthUserByIdentifier.mockResolvedValue(found);
 		h.auth.verifyPassword.mockResolvedValue(valid);
 		expect(await statusOf(h.controller.login(body, request(), reply()))).toBe(401);
-		expect(h.auth.recordRateLimitFailure).toHaveBeenCalledWith('admin_login', {
-			identifier: 'admin@example.test',
-			ip: '1.2.3.4',
-		});
+		// Counted per account, or under the name typed when no account answers to it.
+		expect(h.auth.reserveRateLimitAttempt).toHaveBeenCalledWith(
+			'admin_login',
+			found ? 'adm_1' : 'admin@example.test',
+		);
+		expect(h.auth.recordRateLimitFailure).toHaveBeenCalledWith('admin_login', { ip: '1.2.3.4' });
 	});
 
 	it('opens an admin session and clears the budget', async () => {
 		const result = await h.controller.login(body, request(), reply());
 		expect(result.session).toEqual({ audience: 'admin', expiresAt: 'e', refreshExpiresAt: 'a' });
-		expect(h.auth.clearRateLimitIdentifier).toHaveBeenCalledWith('admin_login', 'admin@example.test');
+		expect(h.auth.clearRateLimitIdentifier).toHaveBeenCalledWith('admin_login', 'adm_1');
+		expect(h.adminRepo.recordSuccessfulLogin).toHaveBeenCalledWith('adm_1', expect.any(String), 'password');
 		expect(h.sessions.establish).toHaveBeenCalledWith(
 			expect.objectContaining({ audience: 'admin', persistent: true }),
 		);
@@ -186,9 +239,9 @@ describe('PIN login', () => {
 
 	it.each([
 		['revalidation_required', 'PIN use is suspended', 0],
-		['locked', 'temporarily locked', 0],
-		['wrong', 'Invalid credentials', 1],
-	])('explains %s', async (outcome, message, failures) => {
+		['locked', 'Invalid credentials', 1],
+		['invalid', 'Invalid credentials', 1],
+	])('answers %s', async (outcome, message, failures) => {
 		h.auth.verifyAdminPin.mockResolvedValue(outcome);
 		await expect(h.controller.pinLogin(body, request(), reply())).rejects.toThrow(message);
 		expect(h.auth.recordRateLimitFailure).toHaveBeenCalledTimes(failures);
@@ -196,18 +249,57 @@ describe('PIN login', () => {
 
 	it('opens a session', async () => {
 		expect((await h.controller.pinLogin(body, request(), reply())).user).toEqual({ id: 'adm_1' });
-		expect(h.adminRepo.recordSuccessfulLogin).toHaveBeenCalledTimes(1);
+		expect(h.adminRepo.recordSuccessfulLogin).toHaveBeenCalledWith('adm_1', expect.any(String), 'pin');
+		expect(h.auth.verifyAdminPin).toHaveBeenCalledWith(user, '123456', true, null);
+	});
+
+	it('gives a browser the person has signed in on its own tries, past the network’s limit too', async () => {
+		const { cookies, device } = signedInBefore();
+		h.auth.checkRateLimit.mockResolvedValue({ allowed: false, retryAfterSeconds: 1 });
+		await h.controller.pinLogin(body, request('req-1', cookies), reply());
+		expect(h.auth.verifyAdminPin).toHaveBeenCalledWith(user, '123456', true, device);
+		expect(await statusOf(h.controller.pinLogin(body, request(), reply()))).toBe(429);
+	});
+});
+
+describe('a staff ID with a PIN (Users and Roles R2)', () => {
+	const body = { identifier: 'PETE1234', pin: '123456' } as never;
+
+	it('works only on a device that signed in as that person before; elsewhere the password is asked for', async () => {
+		h.auth.findAuthUserByIdentifier.mockResolvedValue({ ...user, staffId: 'pete1234' });
+		const record = vi.fn(async (_event: string, _what: object) => {});
+		Object.assign(h.controller, { signIns: { record } });
+		const { cookies, device } = signedInBefore();
+		await h.controller.pinLogin(body, request('req-1', cookies), reply());
+		expect(h.auth.verifyAdminPin.mock.lastCall?.slice(2)).toEqual([true, device]);
+		h.auth.verifyAdminPin.mockResolvedValueOnce('invalid');
+		await expect(h.controller.pinLogin(body, request(), reply())).rejects.toThrow('Invalid credentials');
+		// The PIN is not checked, so an outsider who knows a staff ID can't keep it locked; the trail says why.
+		expect(h.auth.verifyAdminPin.mock.lastCall?.slice(2)).toEqual([false, null]);
+		expect(record).toHaveBeenLastCalledWith(
+			'failed',
+			expect.objectContaining({ userId: 'adm_1', method: 'pin', reason: 'new_device_needs_password' }),
+		);
+		// Such tries cost nothing to send, so only the first of them is written down.
+		const written = record.mock.calls.length;
+		h.auth.verifyAdminPin.mockResolvedValueOnce('invalid');
+		h.auth.firstRefusalOf.mockResolvedValueOnce(false);
+		await expect(h.controller.pinLogin(body, request(), reply())).rejects.toThrow('Invalid credentials');
+		expect(h.auth.firstRefusalOf).toHaveBeenLastCalledWith('sign-in:pin:new_device_needs_password:adm_1');
+		expect(record).toHaveBeenCalledTimes(written);
 	});
 });
 
 describe('credentials', () => {
-	it('sets and removes a PIN with the request id, or none', async () => {
+	it('sets and removes a PIN with who asks: the browser, the address and the request id, or none', async () => {
+		const by = { device: 's1', ip: '1.2.3.4', userAgent: undefined, requestId: 'req-1' };
 		await h.controller.setPin({ pin: '1' } as never, principal, request());
-		expect(h.security.setPin).toHaveBeenLastCalledWith('adm_1', { pin: '1' }, 'req-1');
+		expect(h.security.setPin).toHaveBeenLastCalledWith('adm_1', { pin: '1' }, by);
 		await h.controller.setPin({ pin: '1' } as never, principal, request(7));
-		expect(h.security.setPin).toHaveBeenLastCalledWith('adm_1', { pin: '1' }, null);
-		await h.controller.removePin({ currentPassword: 'p' } as never, principal, request());
-		expect(h.security.removePin).toHaveBeenCalledWith('adm_1', 'p', 'req-1');
+		expect(h.security.setPin).toHaveBeenLastCalledWith('adm_1', { pin: '1' }, { ...by, requestId: null });
+		const { cookies, device } = signedInBefore();
+		await h.controller.removePin({ currentPassword: 'p' } as never, principal, request('req-1', cookies));
+		expect(h.security.removePin).toHaveBeenCalledWith('adm_1', 'p', { ...by, device });
 		expect(await h.controller.securitySettings(principal)).toBe('settings');
 	});
 
@@ -218,10 +310,18 @@ describe('credentials', () => {
 
 	it('starts recovery only within budget, answering alike', async () => {
 		const sent = await h.controller.forgotPassword({ identifier: ' A@Example.test ' } as never, request());
-		expect(h.auth.startAdminPasswordReset).toHaveBeenCalledWith('a@example.test');
+		expect(h.auth.queueAdminPasswordReset).toHaveBeenCalledWith('a@example.test');
 		h.auth.consumeRateLimit.mockResolvedValue({ allowed: false });
 		expect(await h.controller.forgotPassword({ identifier: 'a' } as never, request())).toEqual(sent);
-		expect(h.auth.startAdminPasswordReset).toHaveBeenCalledTimes(1);
+		expect(h.auth.queueAdminPasswordReset).toHaveBeenCalledTimes(1);
+	});
+
+	it('says so, before the name is looked up, when reset emails cannot be sent', async () => {
+		h.auth.canSend.mockResolvedValueOnce(false);
+		await expect(h.controller.forgotPassword({ identifier: 'a' } as never, request())).rejects.toMatchObject({
+			response: { issues: [{ code: 'email_not_sent' }] },
+		});
+		expect(h.auth.queueAdminPasswordReset).not.toHaveBeenCalled();
 	});
 
 	it('completes recovery, suspending the PIN', async () => {
@@ -245,7 +345,9 @@ describe('session routes', () => {
 	it('reads the operator and the live session', async () => {
 		const me = await h.controller.me(principal);
 		expect(me).toMatchObject({
-			permissions: ['a.b'],
+			// Nothing comes from the account itself: with no role and no extra, nothing is held.
+			permissions: [],
+			administrator: false,
 			session: { expiresAt: 'live-e', refreshExpiresAt: 'live-a' },
 		});
 	});
@@ -262,15 +364,15 @@ describe('session routes', () => {
 			{ roleId: 'r1', revokedAt: null },
 			{ roleId: 'r2', revokedAt: null },
 		]);
-		h.roles.findById
-			.mockResolvedValueOnce({ id: 'r1', baseRole: 'staff', permissions: ['c.d'] })
-			.mockResolvedValueOnce(null);
-		expect((await h.controller.me(principal)).permissions).toEqual(expect.arrayContaining(['a.b', 'c.d']));
+		h.roles.listAll.mockResolvedValue([
+			{ id: 'r1', key: 'packer', isSystem: false, baseRole: 'staff', permissions: ['order.index'] },
+		]);
+		expect((await h.controller.me(principal)).permissions).toEqual(['order.index']);
 	});
 
-	it('falls back to the embedded grants when roles cannot be read', async () => {
+	it('refuses rather than guess when roles cannot be read', async () => {
 		h.assignments.listActiveForUser.mockRejectedValue(new Error('no mongo'));
-		expect((await h.controller.me(principal)).permissions).toEqual(['a.b']);
+		await expect(h.controller.me(principal)).rejects.toThrow('no mongo');
 	});
 
 	it('updates a profile, keeping the phone unless one is sent', async () => {
@@ -281,6 +383,25 @@ describe('session routes', () => {
 		expect(await h.controller.updateProfile(principal, { displayName: 'New', phone: null } as never)).toMatchObject(
 			{ phone: null },
 		);
+		expect(h.auth.adminUserRepository.setProfile.mock.calls.map(([, change]) => change)).toEqual([
+			{ displayName: 'New' },
+			{ displayName: 'New', phone: null },
+		]);
+	});
+
+	it('writes a changed name to the audit trail, and none when it is the same (B-22)', async () => {
+		await h.controller.updateProfile(principal, { displayName: 'Old' } as never);
+		expect(h.audit.append).not.toHaveBeenCalled();
+		await h.controller.updateProfile(principal, { displayName: 'New' } as never);
+		expect(h.audit.append.mock.calls.map(([row]) => row)).toMatchObject([
+			{
+				action: 'admin.user.name.change',
+				actorUserId: 'adm_1',
+				targetUserId: 'adm_1',
+				diffs: [{ field: 'displayName', before: 'Old', after: 'New' }],
+				metadata: { by: 'self' },
+			},
+		]);
 	});
 
 	it('drops the staff names every other API copy keeps when someone changes their name', async () => {
@@ -317,10 +438,16 @@ describe('session routes', () => {
 	});
 
 	it('refuses a profile edit on an inactive account', async () => {
-		h.auth.adminUserRepository.findById.mockResolvedValue(null);
+		h.adminRepo.findStanding.mockResolvedValueOnce(null);
 		await expect(h.controller.updateProfile(principal, {} as never)).rejects.toThrow('not active');
-		h.auth.adminUserRepository.findById.mockResolvedValue({ status: 'disabled' });
+		h.adminRepo.findStanding.mockResolvedValueOnce({ ...user, status: 'disabled' });
 		await expect(h.controller.updateProfile(principal, {} as never)).rejects.toThrow('not active');
+		// Switched off between the read and the write: nothing is written, and no row says a name changed.
+		h.auth.adminUserRepository.setProfile.mockResolvedValueOnce(null);
+		await expect(h.controller.updateProfile(principal, { displayName: 'New' } as never)).rejects.toThrow(
+			'not active',
+		);
+		expect(h.audit.append).not.toHaveBeenCalled();
 	});
 
 	it('lists and revokes own sessions', async () => {
@@ -344,7 +471,20 @@ describe('invites', () => {
 	});
 
 	it('lists them without the token', async () => {
-		expect(JSON.stringify(await h.controller.listInvites())).not.toContain('secret');
+		expect(await h.controller.listInvites()).toEqual({
+			items: [{ id: 'i', emailNormalized: 'a@example.test', role: 'staff', expiresAt: 'x' }],
+		});
+	});
+
+	it('sends one again without the token, and says when there was nothing to send', async () => {
+		expect(await h.controller.resendInvite('i', principal, request())).toEqual({
+			sent: true,
+			invite: { id: 'i2', emailNormalized: 'a@example.test', expiresAt: 'y' },
+		});
+		expect(h.invites.resend).toHaveBeenLastCalledWith('i', 'adm_1', 'req-1');
+		h.invites.resend.mockResolvedValueOnce(null);
+		expect(await h.controller.resendInvite('i', principal, request(5))).toEqual({ sent: false, invite: null });
+		expect(h.invites.resend).toHaveBeenLastCalledWith('i', 'adm_1', null);
 	});
 
 	it('revokes and accepts', async () => {
@@ -352,7 +492,10 @@ describe('invites', () => {
 		expect(h.invites.revoke).toHaveBeenLastCalledWith('i', 'adm_1', 'req-1');
 		await h.controller.revokeInvite('i', principal, request(5));
 		expect(h.invites.revoke).toHaveBeenLastCalledWith('i', 'adm_1', null);
-		expect(await h.controller.acceptInvite({} as never)).toEqual({ userId: 'adm_2', role: 'staff' });
+		// The staff ID is what the person signs in with, so the acceptance page shows it.
+		expect(await h.controller.acceptInvite({} as never)).toEqual({ userId: 'adm_2', role: 'staff', staffId: null });
+		h.invites.accept.mockResolvedValueOnce({ id: 'adm_3', role: 'staff', staffId: 'pete1234' } as never);
+		expect((await h.controller.acceptInvite({} as never)).staffId).toBe('pete1234');
 	});
 });
 
@@ -367,16 +510,27 @@ describe('quick resume', () => {
 		await expect(h.controller.resume(pin, principal, request(), reply())).rejects.toThrow('not active');
 	});
 
-	it('respects both limits', async () => {
+	it('counts its own tries, whatever others on the network or at the sign-in page did', async () => {
 		h.auth.checkRateLimit.mockResolvedValue({ allowed: false, retryAfterSeconds: 1 });
-		expect(await statusOf(h.controller.resume(pin, principal, request(), reply()))).toBe(429);
-		expect(await statusOf(h.controller.resume(password, principal, request(), reply()))).toBe(429);
+		const { cookies, device } = signedInBefore();
+		await h.controller.resume(pin, principal, request('req-1', cookies), reply());
+		expect(h.auth.verifyAdminPin).toHaveBeenLastCalledWith(user, '123456', true, device);
+		// A browser without the mark is counted by its session, which was opened by signing in on it.
+		await h.controller.resume(pin, principal, request(), reply());
+		expect(h.auth.verifyAdminPin).toHaveBeenLastCalledWith(user, '123456', true, 's1');
+		await h.controller.resume(password, principal, request(), reply());
+		expect(h.auth.reserveRateLimitAttempt.mock.calls).toEqual([['admin_known_device', 'adm_1:s1']]);
+		// Every try spent: the right password is answered as a wrong one.
+		h.auth.reserveRateLimitAttempt.mockResolvedValueOnce(false);
+		await expect(h.controller.resume(password, principal, request(), reply())).rejects.toThrow(
+			'Invalid credentials',
+		);
 	});
 
 	it.each([
 		['revalidation_required', 'PIN use is suspended'],
 		['locked', 'temporarily locked'],
-		['wrong', 'Invalid credentials'],
+		['invalid', 'Invalid credentials'],
 	])('explains %s', async (outcome, message) => {
 		h.auth.verifyAdminPin.mockResolvedValue(outcome);
 		await expect(h.controller.resume(pin, principal, request(), reply())).rejects.toThrow(message);

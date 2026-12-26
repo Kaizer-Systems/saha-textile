@@ -10,24 +10,22 @@ import {
 	shopOnDocument,
 } from '@saha-textile/contracts';
 import {
+	istDay,
 	type DocumentAsset,
 	type DocumentRenderRequest,
 	billedUnits,
 	formatQuantity,
 	formatRupees,
+	type PartyOnPaper,
+	partyOnPaper,
 	roundMoney,
 } from '@saha-textile/core-domain';
 
+import { DOCUMENT_FONT_FILES } from '../documents/document-fonts';
 import { BrandService } from '../media/brand.service';
 
 /** Where the document stylesheet and fonts live: `apps/api/assets/documents` (shipped with the API). */
 const ASSET_DIRECTORY = resolve(process.cwd(), 'assets', 'documents');
-
-const FONT_FILES = [
-	'fonts/public-sans-normal-100-900-latin.woff2',
-	'fonts/public-sans-normal-100-900-latin-ext.woff2',
-	'fonts/noto-sans-bengali-normal-400-600-bengali.woff2',
-];
 
 /** Escapes text for HTML: every value on a document is data, never markup. */
 export function escapeHtml(value: string | number | null | undefined): string {
@@ -85,7 +83,7 @@ export class PurchaseOrderDocument {
 				contentType: 'text/css',
 				data: new Uint8Array(data),
 			})),
-			...FONT_FILES.map((path) =>
+			...DOCUMENT_FONT_FILES.map((path) =>
 				readFile(resolve(ASSET_DIRECTORY, path)).then((data) => ({
 					path,
 					contentType: 'font/woff2',
@@ -131,7 +129,7 @@ export class PurchaseOrderDocument {
 
 	html(
 		order: PurchaseOrder,
-		supplier: Supplier | null,
+		supplier: PartyOnPaper | null,
 		shop: ShopOnDocument,
 		brand: { hasLogo: boolean; shopName: string; themeColor: string | null },
 	): string {
@@ -151,7 +149,15 @@ export class PurchaseOrderDocument {
 		].join('');
 		const rows = order.lines
 			.map((line, index) => {
-				const amount = roundMoney(billedUnits(line.quantity, line.soldBy) * line.agreedPriceINR);
+				// A draft printed before every price is agreed leaves the price and its amount open.
+				const price =
+					line.agreedPriceINR === null
+						? '—'
+						: `${formatRupees(line.agreedPriceINR)}${line.soldBy === 'metre' ? ' / m' : ''}`;
+				const amount =
+					line.agreedPriceINR === null
+						? '—'
+						: formatRupees(roundMoney(billedUnits(line.quantity, line.soldBy) * line.agreedPriceINR));
 				const detail = [
 					line.sku,
 					line.supplierItemCode ? `your code ${line.supplierItemCode}` : '',
@@ -160,7 +166,7 @@ export class PurchaseOrderDocument {
 					.filter(Boolean)
 					.join(' · ');
 				const name = [line.title, line.optionsLabel].filter(Boolean).join(', ');
-				return `<tr><td class="text-content">${index + 1}</td><td><ul class="text-start item-detail"><li>${escapeHtml(name)}</li><li class="text-content">${escapeHtml(detail)}</li></ul></td><td>${escapeHtml(formatQuantity(line.quantity, line.soldBy))}</td><td>${escapeHtml(formatRupees(line.agreedPriceINR))}${line.soldBy === 'metre' ? ' / m' : ''}</td><td>${escapeHtml(formatRupees(amount))}</td></tr>`;
+				return `<tr><td class="text-content">${index + 1}</td><td><ul class="text-start item-detail"><li>${escapeHtml(name)}</li><li class="text-content">${escapeHtml(detail)}</li></ul></td><td>${escapeHtml(formatQuantity(line.quantity, line.soldBy))}</td><td>${escapeHtml(price)}</td><td>${escapeHtml(amount)}</td></tr>`;
 			})
 			.join('');
 		const header = brand.hasLogo
@@ -175,7 +181,7 @@ export class PurchaseOrderDocument {
 <div class="invoice-body">
 <div class="top-sec"><div class="details-box"><div class="address-box"><ul>${ours}</ul></div><div class="address-box"><ul>${theirs}</ul></div></div></div>
 <div class="invoice-table"><table class="table"><thead><tr><th>Order no.</th><th>Ordered on</th><th>Needed by</th><th>Deliver to</th></tr></thead>
-<tbody><tr><td>${escapeHtml(order.number)}</td><td>${escapeHtml(longDate(order.createdAt.slice(0, 10)))}</td><td>${escapeHtml(longDate(order.expectedBy))}</td><td>${escapeHtml(order.deliverTo).replace(/\n/g, '<br>')}</td></tr></tbody></table></div>
+<tbody><tr><td>${escapeHtml(order.number)}</td><td>${escapeHtml(longDate(istDay(order.createdAt)))}</td><td>${escapeHtml(longDate(order.expectedBy))}</td><td>${escapeHtml(order.deliverTo).replace(/\n/g, '<br>')}</td></tr></tbody></table></div>
 <div class="invoice-table-2"><table class="table"><thead><tr><th>No.</th><th class="text-start">Item</th><th>Qty</th><th>Agreed price</th><th>Amount</th></tr></thead><tbody>${rows}</tbody></table></div>
 <div class="price-box"><ul><li>EXPECTED TOTAL (BEFORE GST)</li><li class="theme-color">${escapeHtml(formatRupees(order.orderedValueINR))}</li></ul></div>
 <p class="text-content mt-3 mb-0">${order.noteToSupplier ? `Note: ${escapeHtml(order.noteToSupplier)} ` : ''}Prices are before GST; GST as applicable on your bill.</p>
@@ -196,7 +202,8 @@ export class PurchaseOrderDocument {
 		const [assets, logo] = await Promise.all([this.loadStatic(), this.logo()]);
 		const shop = order.shopSnapshot ?? shopOnDocument(details, logo.shopName);
 		return {
-			html: this.html(order, supplier, shop, {
+			// C-04: the supplier as the order was first sent to them; a draft prints their record as it is today.
+			html: this.html(order, partyOnPaper(order.supplierOnPaper, supplier), shop, {
 				hasLogo: Boolean(logo.asset),
 				shopName: logo.shopName,
 				themeColor: logo.themeColor,

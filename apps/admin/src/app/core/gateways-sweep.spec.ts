@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as adminCommunicationsQueries from '@data-access/queries/admin-communications.queries';
 import * as adminLanguagesQueries from '@data-access/queries/admin-languages.queries';
 import * as blogQueries from '@data-access/queries/blog.queries';
+import * as countriesNotOfferedQueries from '@data-access/queries/countries-not-offered.queries';
 import * as mediaLibraryQueries from '@data-access/queries/media-library.queries';
 import * as mediaProfilesQueries from '@data-access/queries/media-profiles.queries';
 import * as pageBuilderQueries from '@data-access/queries/page-builder.queries';
@@ -26,6 +27,8 @@ import { AdminLanguagesGateway } from './admin-languages/admin-languages.gateway
 import * as httpAdminLanguages from './admin-languages/http-admin-languages.gateway';
 import * as businesses from './business/businesses.gateway';
 import * as company from './company/company.gateway';
+import { CountriesNotOfferedGateway } from './countries-not-offered/countries-not-offered.gateway';
+import * as httpCountriesNotOffered from './countries-not-offered/http-countries-not-offered.gateway';
 import * as coupons from './coupons/coupons.gateway';
 import * as edocs from './edocs/edocs.gateway';
 import * as fx from './fx/fx.gateway';
@@ -87,6 +90,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
 	httpAdminLanguages,
 	businesses,
 	company,
+	httpCountriesNotOffered,
 	coupons,
 	edocs,
 	fx,
@@ -111,6 +115,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
 	adminCommunicationsQueries,
 	adminLanguagesQueries,
 	blogQueries,
+	countriesNotOfferedQueries,
 	mediaLibraryQueries,
 	mediaProfilesQueries,
 	pageBuilderQueries,
@@ -128,6 +133,7 @@ function setUp(): QueryClient {
 			{ provide: HttpClient, useValue: http },
 			{ provide: AdminCommunicationsGateway, useClass: HttpAdminCommunicationsGateway },
 			{ provide: AdminLanguagesGateway, useClass: httpAdminLanguages.HttpAdminLanguagesGateway },
+			{ provide: CountriesNotOfferedGateway, useClass: httpCountriesNotOffered.HttpCountriesNotOfferedGateway },
 			{ provide: MediaLibraryGateway, useClass: httpMediaLibrary.HttpMediaLibraryGateway },
 			{ provide: MediaProfilesGateway, useClass: httpMediaProfiles.HttpMediaProfilesGateway },
 		],

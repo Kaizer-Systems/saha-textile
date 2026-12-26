@@ -5,16 +5,12 @@ import {
 	amountProblem,
 	codeAsTyped,
 	codeFromBytes,
-	daysApart,
 	formatCode,
 	hundredsAround,
 	inSeason,
-	indianDay,
 	lastFour,
 	maskedCode,
 	normalizeCode,
-	plusDays,
-	plusMonths,
 	designLabel,
 	shopOccasions,
 	soldCardExpiry,
@@ -76,19 +72,11 @@ describe('gift card amounts (owner, message 16: any multiple of 100, in any curr
 });
 
 describe('gift card days', () => {
-	it('adds days and months, and counts days', () => {
-		expect(plusDays('2027-01-05', 90)).toBe('2027-04-05');
-		expect(daysApart('2026-12-07', '2027-01-10')).toBe(34);
-		expect(daysApart('2027-01-10', '2026-12-07')).toBe(-34);
-		expect(plusMonths('2026-12-07', 12)).toBe('2027-12-07');
-		expect(plusMonths('2027-01-31', 1)).toBe('2027-02-28');
-		expect(plusMonths('2027-11-30', 3)).toBe('2028-02-29');
+	it('ends a sold card on the same day months later, or that month’s last day', () => {
 		expect(soldCardExpiry('2026-12-07', 12)).toBe('2027-12-07');
-	});
-
-	it('reads the Indian day of an instant', () => {
-		expect(indianDay(new Date('2026-12-06T19:00:00Z'))).toBe('2026-12-07');
-		expect(indianDay(new Date('2026-12-06T18:00:00Z'))).toBe('2026-12-06');
+		expect(soldCardExpiry('2027-01-31', 1)).toBe('2027-02-28');
+		expect(soldCardExpiry('2027-11-30', 3)).toBe('2028-02-29');
+		expect(soldCardExpiry('2028-02-29', 12)).toBe('2029-02-28');
 	});
 });
 

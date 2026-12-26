@@ -86,6 +86,7 @@ describe('record prints', () => {
 				recordedAt: '2026-11-21T06:00:00.000Z',
 			} as never,
 			seller,
+			'IN',
 		);
 		expect(data).toMatchObject({ doc: 'receipt', number: 'RC/26-27/000011', date: '21 Nov 2026' });
 		expect(data.values).toMatchObject({
@@ -99,9 +100,13 @@ describe('record prints', () => {
 	});
 
 	it('names the place of supply, outside India included', () => {
-		expect(placeOfSupply({ ...address, countryCode: 'GB', country: 'GB' } as never)).toBe('Outside India (96)');
-		expect(placeOfSupply(null)).toBe('');
-		expect(placeOfSupply({ ...address, gstStateCode: undefined } as never)).toBe('West Bengal');
+		const abroad = { ...address, countryCode: 'GB', country: 'GB' } as never;
+		expect(placeOfSupply(abroad, 'IN')).toBe('Outside India (96)');
+		expect(placeOfSupply(null, 'IN')).toBe('');
+		expect(placeOfSupply({ ...address, gstStateCode: undefined } as never, 'IN')).toBe('West Bengal');
+		// An address kept with no country is at home, never abroad.
+		const noCountry = { ...address, country: undefined, countryCode: undefined } as never;
+		expect(placeOfSupply(noCountry, 'IN')).toBe('West Bengal (19)');
 	});
 
 	it('prints a business receipt on account and a set-off journal with debit and credit', () => {

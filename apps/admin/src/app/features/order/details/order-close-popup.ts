@@ -5,9 +5,10 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { shippingReason } from '@core/orders/order-format';
+import { orderProblem } from '@core/orders/order-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { roundOffWords } from '@core/orders/round-off';
-import { RupeesPipe, apiProblem } from '@core/purchasing/purchasing-format';
+import { RupeesPipe } from '@core/purchasing/purchasing-format';
 
 import type { OpenOrderClose, OpenOrderClosePreview, Order } from '@saha-textile/contracts';
 
@@ -62,7 +63,7 @@ export class OrderClosePopup {
 			this.preview.set(preview);
 			if (preview.dueINR <= 0) this.then.set('recordLater');
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.error.set(orderProblem(error, this.transloco, 'ord_close_problem_'));
 		}
 	}
 
@@ -84,7 +85,7 @@ export class OrderClosePopup {
 			);
 			this.modal.close({ then: this.then(), dueINR: preview.dueINR } satisfies CloseOutcome);
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.error.set(orderProblem(error, this.transloco, 'ord_close_problem_'));
 		} finally {
 			this.busy.set(false);
 		}

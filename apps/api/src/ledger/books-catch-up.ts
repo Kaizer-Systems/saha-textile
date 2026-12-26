@@ -17,15 +17,23 @@ import {
 	type BooksCatchUpResult,
 	type CatchUpKind,
 	type JournalVoucher,
+	type LedgerEntry,
+	type Order,
 	OrderListQuery,
 	type PaymentMethod,
 } from '@saha-textile/contracts';
 import {
+	accountTurn,
 	istDay,
+	owedAgainKey,
+	receiptTakenBack,
+	receiptWay,
 	resolveRole,
+	returnedOnOf,
 	tdsDeductedPosting,
 	type AdminOrderRepository,
 	type BusinessRepository,
+	type CashRepository,
 	type LedgerRepository,
 	type OrderPaymentRepository,
 	type PurchaseEntryRepository,
@@ -41,6 +49,7 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import {
 	ADMIN_ORDER_REPOSITORY,
 	BUSINESS_REPOSITORY,
+	CASH_REPOSITORY,
 	LEDGER_REPOSITORY,
 	ORDER_PAYMENT_REPOSITORY,
 	PURCHASE_ENTRY_REPOSITORY,
@@ -51,12 +60,21 @@ import {
 import { API_TAGS } from '../openapi-tags';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { accountsRefusal } from './accounts-refusal';
-import { BooksPostingService, CAME_IN } from './books-posting';
+import {
+	bounceChargeKey,
+	bouncedMoneyKey,
+	bouncedTdsKey,
+	BooksPostingService,
+	businessReceiptKey,
+	CAME_IN,
+	keptOutWriteOffKeys,
+} from './books-posting';
 import { LedgerService } from './ledger.service';
 import { EveryPlaceOnly } from '../locations/place.decorator';
 
 /** F-15 (P11): a business receipt whose voucher left out the TDS the customer deducted. */
 interface MissingTdsLeg {
+	businessId: string;
 	documentId: string;
 	number: string | null;
 	businessName: string;
@@ -78,6 +96,7 @@ interface Waiting {
 	key: string;
 	number: string | null;
 	date: string;
+	/** Answers an empty list when there was nothing left to post (another press had just posted it). */
 	post: (context: TransactionContext, by: string | null) => Promise<unknown>;
 }
 
@@ -90,9 +109,11 @@ const MOVES_MONEY: ReadonlySet<PaymentMethod> = new Set([
 	'cash',
 	'card',
 ]);
-/** A business receipt's way of paying leads its note ("bankTransfer · NEFT 1 · …"). */
-const RECEIPT_METHODS = ['upi', 'bankTransfer', 'cash', 'cheque'] as const;
 const PAGE = 100;
+/** The key of a receipt's TDS leg booked apart from it (F-15). */
+const tdsLegKey = (receiptId: string): string => `${businessReceiptKey(receiptId)}:tds`;
+/** A posting that found nothing left to post answers an empty list (`Waiting.post`). */
+const nothingPosted = (posted: unknown): boolean => Array.isArray(posted) && !posted.length;
 
 const none = (): BooksCatchUpResult['posted'] => ({
 	receipts: 0,
@@ -101,6 +122,8 @@ const none = (): BooksCatchUpResult['posted'] => ({
 	purchaseReturns: 0,
 	returnRefunds: 0,
 	businessReceipts: 0,
+	takenBackReceipts: 0,
+	bouncedReceipts: 0,
 });
 
 /**
@@ -108,6 +131,14 @@ const none = (): BooksCatchUpResult['posted'] => ({
  * their refunds and business receipts saved before the books took them, each posted on its own date, once (the
  * voucher key makes a second press post nothing new). A document the books can't take, such as one in a locked month,
  * is skipped and listed with why; nothing is unlocked. Super admin only.
+ *
+ * A business's receipt taken back before the books took it is never posted: its money came and went, or never came. What
+ * a bounced one leaves on the customer is: the TDS they deducted, and the bank's charge passed on (`bouncedReceipts`);
+ * and, when the cheque is in the opening balances and was returned since, its money going back out.
+ *
+ * It also puts right the payments taken back after their order's invoice before 26 Dec 2026, whose debt was left on
+ * Customer advances: each is owed again on Customers (`BooksPostingService.owedAgain`), once the documents are posted, as
+ * a payment not posted yet may be what the advance is short of.
  */
 @Injectable()
 export class BooksCatchUpService implements OnModuleInit {
@@ -117,15 +148,17 @@ export class BooksCatchUpService implements OnModuleInit {
 		private readonly ledger: LedgerService,
 		private readonly books: BooksPostingService,
 		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: Pick<AdminOrderRepository, 'list'>,
-		@Inject(ORDER_PAYMENT_REPOSITORY) private readonly payments: Pick<OrderPaymentRepository, 'listByOrder'>,
+		@Inject(ORDER_PAYMENT_REPOSITORY)
+		private readonly payments: Pick<OrderPaymentRepository, 'listByOrder' | 'findById' | 'claimForPayout'>,
 		@Inject(PURCHASE_ENTRY_REPOSITORY) private readonly entries: Pick<PurchaseEntryRepository, 'list'>,
 		@Inject(SUPPLIER_PAYMENT_REPOSITORY)
 		private readonly supplierPayments: Pick<SupplierPaymentRepository, 'forEntry'>,
 		@Inject(PURCHASE_RETURN_REPOSITORY) private readonly returns: Pick<PurchaseReturnRepository, 'forEntry'>,
 		@Inject(BUSINESS_REPOSITORY) private readonly businesses: Pick<BusinessRepository, 'list'>,
-		@Inject(LEDGER_REPOSITORY) private readonly accounts: Pick<LedgerRepository, 'list'>,
+		@Inject(LEDGER_REPOSITORY) private readonly accounts: Pick<LedgerRepository, 'list' | 'forDocument'>,
 		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
 		private readonly templates: AccountsTemplatesService,
+		@Inject(CASH_REPOSITORY) private readonly turns: Pick<CashRepository, 'takeTurns'>,
 		@Optional() @Inject(StartupTasks) private readonly startup: StartupTasks | null = null,
 	) {}
 
@@ -148,13 +181,31 @@ export class BooksCatchUpService implements OnModuleInit {
 		}
 	}
 
-	private async receipts(): Promise<Waiting[]> {
-		const orders = await this.all(async (page) => {
+	private everyOrder() {
+		return this.all(async (page) => {
 			const { orders, total } = await this.orders.list(OrderListQuery.parse({ page, pageSize: PAGE }));
 			return { items: orders, total };
 		});
+	}
+
+	/** The payments taken back whose debt still sits on Customer advances, each with its entry on Customers to post. */
+	private async takenBack(): Promise<Waiting[]> {
 		const waiting: Waiting[] = [];
-		for (const order of orders)
+		for (const order of await this.everyOrder())
+			for (const { payment, on } of await this.books.leftOnAdvances(order.id))
+				waiting.push({
+					kind: 'takenBackReceipts',
+					key: owedAgainKey(payment.id, 1),
+					number: payment.receiptNumber ?? order.orderNumber,
+					date: on,
+					post: (context, by) => this.books.owedAgain(payment, order.orderNumber, on, context, by),
+				});
+		return waiting;
+	}
+
+	private async receipts(): Promise<Waiting[]> {
+		const waiting: Waiting[] = [];
+		for (const order of await this.everyOrder())
 			for (const payment of await this.payments.listByOrder(order.id))
 				if (CAME_IN.has(payment.state) && MOVES_MONEY.has(payment.method))
 					waiting.push({
@@ -162,10 +213,27 @@ export class BooksCatchUpService implements OnModuleInit {
 						key: `receipt:${payment.id}`,
 						number: payment.receiptNumber ?? order.orderNumber,
 						date: payment.receivedOn ?? istDay(payment.recordedAt),
-						post: (context, by) =>
-							this.books.paymentReceived(payment, order, context, by, { keepCustomerPayment: false }),
+						post: (context, by) => this.paymentInTurn(payment.id, order, context, by),
 					});
 		return waiting;
+	}
+
+	/**
+	 * Posts an order's payment in that payment's own turn: a write on its record, which the undo that voids it makes too.
+	 * Of the two at once the second starts again and reads what the first one did. Nothing when another press posted it
+	 * since it was counted, or when it was taken back.
+	 */
+	private async paymentInTurn(
+		paymentId: string,
+		order: Order,
+		context: TransactionContext,
+		by: string | null,
+	): Promise<unknown> {
+		await this.payments.claimForPayout([paymentId], context);
+		if (await this.ledger.voucherByKey(`receipt:${paymentId}`, context)) return [];
+		const current = await this.payments.findById(paymentId);
+		if (!current || !CAME_IN.has(current.state)) return [];
+		return this.books.paymentReceived(current, order, context, by, { keepCustomerPayment: false });
 	}
 
 	private async purchases(): Promise<Waiting[]> {
@@ -191,6 +259,21 @@ export class BooksCatchUpService implements OnModuleInit {
 						post: (context, by) => this.books.supplierPaid(payment, entry, context, by),
 					});
 			for (const doc of await this.returns.forEntry(entry.id)) {
+				const written = doc.writeOff;
+				if (written)
+					waiting.push({
+						kind: 'purchaseReturns',
+						key: keptOutWriteOffKeys(doc.id, written.id)[0],
+						number: doc.number ?? entry.number,
+						date: written.on,
+						post: (context, by) =>
+							this.books.keptOutWrittenOff(
+								{ ...doc, writeOff: written },
+								entry.itcClaimable,
+								context,
+								by,
+							),
+					});
 				// B7-ED5: a cancelled return's entry, if it was ever posted, is reversed with it; never posted late.
 				if (doc.status === 'draft' || doc.status === 'cancelled') continue;
 				waiting.push({
@@ -213,6 +296,88 @@ export class BooksCatchUpService implements OnModuleInit {
 		return waiting;
 	}
 
+	/**
+	 * Posts an entry of a business's receipt in its account's turn, which a bounce, an undo and another press take first
+	 * too: nothing when that entry was posted since, or when the receipt's rows as they now stand leave none to post.
+	 */
+	private async inAccountTurn(
+		receipt: { businessId: string; documentId: string },
+		key: string,
+		context: TransactionContext,
+		post: (rows: LedgerEntry[]) => Promise<unknown>,
+	): Promise<unknown> {
+		await this.turns.takeTurns([accountTurn(receipt.businessId)], null, context);
+		if (await this.ledger.voucherByKey(key, context)) return [];
+		return post(await this.accounts.forDocument(receipt.documentId, context));
+	}
+
+	/**
+	 * What a receipt that bounced before the books took it leaves to book, each part under the key its bounce posts it
+	 * by. Its money only when it came before the books start and was returned since: the opening balances hold it, and it
+	 * goes out of them on the return day; a cheque that came and went within the books leaves none. The TDS stands on the receipt's own day: there a receipt that was in the books put it, and the bounce took it
+	 * out and in again on one day. The charge takes the day its bounce gave it.
+	 */
+	private async leftByBounce(receipt: LedgerEntry, rows: readonly LedgerEntry[]): Promise<Waiting[]> {
+		const { documentId, documentNumber: number } = receipt;
+		const ref = { id: documentId, number };
+		const waiting: Waiting[] = [];
+		const date = istDay(receipt.at);
+		const inBooks = await this.ledger.voucherByKey(businessReceiptKey(documentId));
+		const returnedOn = returnedOnOf(rows);
+		if (
+			!inBooks &&
+			returnedOn &&
+			(await this.ledger.beforeBooks(date)) &&
+			!(await this.ledger.beforeBooks(returnedOn))
+		) {
+			const key = bouncedMoneyKey(documentId);
+			const money = { amountINR: -receipt.amountINR, returnedOn, way: receiptWay(receipt) };
+			waiting.push({
+				kind: 'bouncedReceipts',
+				key,
+				number,
+				date: returnedOn,
+				post: (context, by) =>
+					this.inAccountTurn(receipt, key, context, () =>
+						this.books.bouncedOpening(ref, money, { date: returnedOn }, context, by),
+					),
+			});
+		}
+		const tds = rows.find((row) => row.kind === 'tdsDeducted');
+		// A receipt that was in the books had its TDS booked by its bounce, or apart (`<key>:tds`).
+		if (tds && !inBooks) {
+			const key = bouncedTdsKey(documentId);
+			waiting.push({
+				kind: 'bouncedReceipts',
+				key,
+				number,
+				date,
+				post: (context, by) =>
+					this.inAccountTurn(receipt, key, context, () =>
+						this.books.bouncedTds(ref, -tds.amountINR, { date }, context, by),
+					),
+			});
+		}
+		const charged = rows.find((row) => row.kind === 'bounceCharge');
+		if (charged) {
+			const key = bounceChargeKey(documentId);
+			const { amountINR, charge } = charged;
+			waiting.push({
+				kind: 'bouncedReceipts',
+				key,
+				number,
+				date: charge?.postOn ?? istDay(charged.at),
+				post: (context, by) => {
+					if (!charge) throw new Error('bounce_charge_ledger_unknown');
+					return this.inAccountTurn(receipt, key, context, () =>
+						this.books.bounceCharge(ref, { amountINR, ...charge }, { date: charge.postOn }, context, by),
+					);
+				},
+			});
+		}
+		return waiting;
+	}
+
 	private async businessReceipts(): Promise<Waiting[]> {
 		const businesses = await this.all((page) => this.businesses.list({ role: 'all', page, pageSize: PAGE }));
 		const waiting: Waiting[] = [];
@@ -221,29 +386,39 @@ export class BooksCatchUpService implements OnModuleInit {
 				const { rows, total } = await this.accounts.list(business.id, 'receivable', { page, pageSize: PAGE });
 				return { items: rows, total };
 			});
-			for (const row of rows.filter((entry) => entry.kind === 'receipt')) {
-				const method = RECEIPT_METHODS.find((name) => (row.note ?? '').split(' · ')[0] === name) ?? null;
+			// A payment on one order is posted as that payment (`receipts()`), never again from its row on the account.
+			for (const row of rows.filter((entry) => entry.kind === 'receipt' && entry.documentType === 'receipt')) {
+				const own = rows.filter((entry) => entry.documentId === row.documentId);
+				const back = receiptTakenBack(own);
+				if (back === 'bounced') waiting.push(...(await this.leftByBounce(row, own)));
+				if (back) continue;
+				const way = receiptWay(row);
 				const receivedOn = istDay(row.at);
 				// F-15: the TDS the customer deducted posts with its receipt, to TDS receivable (its row holds the section).
-				const tds = rows.find((entry) => entry.kind === 'tdsDeducted' && entry.documentId === row.documentId);
+				const tds = own.find((entry) => entry.kind === 'tdsDeducted');
 				const tdsDeducted = tds ? { amountINR: -tds.amountINR, section: String(tds.note) } : null;
+				const key = businessReceiptKey(row.documentId);
 				waiting.push({
 					kind: 'businessReceipts',
-					key: `businessReceipt:${row.documentId}`,
+					key,
 					number: row.documentNumber,
 					date: receivedOn,
 					post: (context, by) => {
-						if (!method) throw new Error('receipt_method_unknown');
-						return this.books.businessReceipt(
-							{ id: row.documentId, number: row.documentNumber, businessName: business.legalName },
-							{
-								method,
-								amountINR: -row.amountINR,
-								receivedOn,
-								tdsDeducted,
-							},
-							context,
-							by,
+						if (!way) throw new Error('receipt_method_unknown');
+						return this.inAccountTurn(row, key, context, async (current) =>
+							// Taken back since it was counted: nothing of it is posted, and a bounce booked what it leaves.
+							receiptTakenBack(current)
+								? []
+								: this.books.businessReceipt(
+										{
+											id: row.documentId,
+											number: row.documentNumber,
+											businessName: business.legalName,
+										},
+										{ ...way, amountINR: -row.amountINR, receivedOn, tdsDeducted },
+										context,
+										by,
+									),
 						);
 					},
 				});
@@ -252,9 +427,9 @@ export class BooksCatchUpService implements OnModuleInit {
 		return waiting;
 	}
 
-	/** Every document with no voucher yet, oldest first. */
+	/** Every document with no voucher yet, oldest first; on one day what came in first, for cash paid out of it. */
 	private async waiting(): Promise<Waiting[]> {
-		const found = [...(await this.receipts()), ...(await this.purchases()), ...(await this.businessReceipts())];
+		const found = [...(await this.receipts()), ...(await this.businessReceipts()), ...(await this.purchases())];
 		const posted = await Promise.all(found.map((row) => this.ledger.voucherByKey(row.key)));
 		return found.filter((_row, index) => !posted[index]).sort((a, b) => a.date.localeCompare(b.date));
 	}
@@ -269,7 +444,7 @@ export class BooksCatchUpService implements OnModuleInit {
 	async summary(principal: AuthenticatedPrincipal | undefined): Promise<BooksCatchUp> {
 		await this.superAdmin(principal);
 		const waiting = none();
-		for (const row of await this.waiting()) waiting[row.kind] += 1;
+		for (const row of [...(await this.waiting()), ...(await this.takenBack())]) waiting[row.kind] += 1;
 		return { waiting };
 	}
 
@@ -279,9 +454,11 @@ export class BooksCatchUpService implements OnModuleInit {
 	 * receivable short by the TDS the customer deducted, and the customer's account (since migration 0026) reads below
 	 * Debtors. Each such receipt gets the missing leg as its own journal on the receipt voucher's day and location (TDS
 	 * receivable debited, Debtors credited, `tdsDeductedPosting`), keyed `businessReceipt:<id>:tds` so a second run posts
-	 * nothing; the receipt's voucher is never edited. The books' own checks decide: a receipt in a locked period, a
-	 * filed month or before the books start is not posted but listed in the log with why, at every start, until a person
-	 * corrects it in an open period. Every leg posted is in the audit trail as a voucher posted by the system.
+	 * nothing; the receipt's voucher is never edited. The books' own checks decide: a leg whose month is locked,
+	 * closed or filed goes on the first open day, and its narration keeps the true day (`late: 'automatic'`). One from
+	 * before the books start, or with no open month to go to, is not posted but listed in the log with why, at every
+	 * start, until a person puts it right. Every leg posted is in the audit trail as a voucher posted by the system.
+	 * A receipt taken back as entered wrongly gets none: its TDS went back with it. One that bounced does: its TDS stands.
 	 */
 	async postMissingTdsLegsAtStart(): Promise<void> {
 		try {
@@ -302,28 +479,39 @@ export class BooksCatchUpService implements OnModuleInit {
 		if (!(await this.templates.booksSetUp())) return result;
 		for (const missing of await this.missingTdsLegs())
 			try {
-				await this.tx.withTransaction(async (context) =>
-					this.ledger.post(
-						{
-							date: missing.date,
-							narration: `TDS deducted by ${missing.businessName} on receipt ${missing.number}, left out of its voucher (audit F-15)`,
-							lines: tdsDeductedPosting(
-								missing.tdsINR,
-								await this.ledger.ensureRoleLedger(
-									'tds_receivable',
-									'TDS receivable',
-									'loans_and_advances',
+				const key = tdsLegKey(missing.documentId);
+				const posted = await this.tx.withTransaction((context) =>
+					this.inAccountTurn(missing, key, context, async (rows) =>
+						receiptTakenBack(rows) === 'entered_wrongly'
+							? []
+							: this.ledger.post(
+									{
+										date: missing.date,
+										narration: `TDS deducted by ${missing.businessName} on receipt ${missing.number}, left out of its voucher (audit F-15)`,
+										lines: tdsDeductedPosting(
+											missing.tdsINR,
+											await this.ledger.ensureRoleLedger(
+												'tds_receivable',
+												'TDS receivable',
+												'loans_and_advances',
+												null,
+											),
+										).map((line) => ({ ...line, locationId: missing.locationId })),
+										source: {
+											type: 'businessReceipt',
+											id: missing.documentId,
+											number: missing.number,
+										},
+										idempotencyKey: key,
+										// No person is waiting on this posting: when its month is shut it moves to the first open day by itself.
+										late: 'automatic',
+									},
+									context,
 									null,
 								),
-							).map((line) => ({ ...line, locationId: missing.locationId })),
-							source: { type: 'businessReceipt', id: missing.documentId, number: missing.number },
-							idempotencyKey: `businessReceipt:${missing.documentId}:tds`,
-						},
-						context,
-						null,
 					),
 				);
-				result.posted.push(missing.number);
+				if (!nothingPosted(posted)) result.posted.push(missing.number);
 			} catch (error) {
 				result.held.push({ number: missing.number, date: missing.date, reason: (error as Error).message });
 			}
@@ -347,11 +535,14 @@ export class BooksCatchUpService implements OnModuleInit {
 				return { items: rows, total };
 			});
 			for (const tds of rows.filter((row) => row.kind === 'tdsDeducted')) {
-				const voucher = await this.ledger.voucherByKey(`businessReceipt:${tds.documentId}`);
+				const own = rows.filter((row) => row.documentId === tds.documentId);
+				if (receiptTakenBack(own) === 'entered_wrongly') continue;
+				const voucher = await this.ledger.voucherByKey(businessReceiptKey(tds.documentId));
 				if (!voucher || voucher.lines.some((line) => line.ledgerId === tdsLedger && line.debitPaise > 0))
 					continue;
-				if (await this.ledger.voucherByKey(`businessReceipt:${tds.documentId}:tds`)) continue;
+				if (await this.ledger.voucherByKey(tdsLegKey(tds.documentId))) continue;
 				missing.push({
+					businessId: business.id,
 					documentId: tds.documentId,
 					number: tds.documentNumber,
 					businessName: business.legalName,
@@ -369,19 +560,23 @@ export class BooksCatchUpService implements OnModuleInit {
 		await this.superAdmin(principal);
 		const by = principal?.userId ?? null;
 		const result: BooksCatchUpResult = { posted: none(), skipped: [] };
-		for (const row of await this.waiting()) {
-			try {
-				await this.tx.withTransaction((context) => row.post(context, by));
-				result.posted[row.kind] += 1;
-			} catch (error) {
-				result.skipped.push({
-					kind: row.kind,
-					number: row.number,
-					date: row.date,
-					reason: (error as Error).message,
-				});
-			}
-		}
+		const postAll = async (rows: readonly Waiting[]) => {
+			for (const row of rows)
+				try {
+					const posted = await this.tx.withTransaction((context) => row.post(context, by));
+					if (!nothingPosted(posted)) result.posted[row.kind] += 1;
+				} catch (error) {
+					result.skipped.push({
+						kind: row.kind,
+						number: row.number,
+						date: row.date,
+						reason: (error as Error).message,
+					});
+				}
+		};
+		await postAll(await this.waiting());
+		// Read once the documents are in: a payment posted just now may be what an advance was short of.
+		await postAll(await this.takenBack());
 		return result;
 	}
 }

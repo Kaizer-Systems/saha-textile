@@ -66,7 +66,8 @@ const SALES: InsightSummaryLine[] = [
 			fabric: null,
 			stateName: null,
 			supplierId: null,
-			hour: 14,
+			// Keyed after the day it was taken: nobody knows its time.
+			hour: null,
 			weekday: 6,
 		},
 		{ sales: 500 },
@@ -183,6 +184,7 @@ describe('order lines, orders, customers and returns', () => {
 			currency: 'INR',
 			priceBand: '5k_10k',
 			saleEvent: 'Puja sale',
+			salesman: null,
 			coupon: 'PUJA10, FIRST',
 			supplier: 'L:sup1',
 			pieces: 1,
@@ -197,7 +199,7 @@ describe('order lines, orders, customers and returns', () => {
 		});
 		expect(rows[1]).toMatchObject({
 			weekday: 'Sun',
-			hour: '14',
+			hour: null,
 			product: 'unlabelled',
 			kind: null,
 			category: null,
@@ -300,6 +302,7 @@ describe('stock, purchases and shipments', () => {
 			variantId: 'v1',
 			title: { en: 'Red Katan' },
 			sku: 'KT-1',
+			onSale: true,
 			categoryPath: ['banarasi', 'katan'],
 			inStock: 4,
 			onOrder: 2,
@@ -314,6 +317,7 @@ describe('stock, purchases and shipments', () => {
 			variantId: 'v2',
 			title: { en: '' },
 			sku: 'X-2',
+			onSale: true,
 			categoryPath: [],
 			inStock: 0,
 			onOrder: 0,

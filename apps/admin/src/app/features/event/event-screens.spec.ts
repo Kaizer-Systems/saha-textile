@@ -13,6 +13,7 @@ import { MediaGateway } from '@core/media/media.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
 import { ShopEventService } from '@data-access/services/shop-event.service';
+import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 
 import { EditEvent } from './edit-event';
 import { Events, istLabel } from './events';
@@ -24,6 +25,10 @@ const h = vi.hoisted(() => ({
 	categories: undefined as unknown,
 	page: undefined as unknown,
 	missing: null as string | null,
+}));
+vi.mock('@data-access/queries/product-tag.queries', async (original) => ({
+	...(await original<object>()),
+	injectProductTagOptionsQuery: () => ({ data: () => [{ id: 'ptag_1', name: 'Puja 2027' }] }),
 }));
 vi.mock('@data-access/queries/category.queries', async () => {
 	const { signal } = await import('@angular/core');
@@ -65,8 +70,9 @@ function shopEvent(over: Partial<ShopEvent> = {}): ShopEvent {
 		popupAssetIds: [],
 		imageVersions: {},
 		nowLiveDays: 3,
-		launch: { categoryIds: [], productIds: [], heldProductIds: [] },
-		sale: { categories: [], products: [], includeSets: false },
+		launch: { categoryIds: [], tagIds: [], productIds: [], heldProductIds: [] },
+		sale: { categories: [], tags: [], products: [], includeSets: false },
+		revision: 4,
 		...over,
 	} as unknown as ShopEvent;
 }
@@ -93,6 +99,7 @@ function setup(params: Record<string, string> = { id: 'evt_1' }, start = shopEve
 		previewLink: vi.fn(() => of({ token: 'tok' })),
 		sendTest: vi.fn(() => of({ sent: true })),
 		categoryProducts: vi.fn(() => of({ categoryId: 'cat_1', products: [] })),
+		tagProducts: vi.fn(() => of({ tagId: 'ptag_1', products: [] })),
 		remove: vi.fn(() => of({})),
 	};
 	const products = {
@@ -131,6 +138,7 @@ function setup(params: Record<string, string> = { id: 'evt_1' }, start = shopEve
 		],
 	});
 	TestBed.overrideComponent(FormEvent, { set: { imports: [], template: '' } });
+	TestBed.overrideComponent(AdvancedDropdown, { set: { imports: [], template: '<div #dropdownContainer></div>' } });
 	const fixture = TestBed.createComponent(FormEvent);
 	const c = fixture.componentInstance;
 	const confirm = { openModal: vi.fn(async () => undefined) };
@@ -170,7 +178,7 @@ describe('the event form: loading (owner brief 2026-11-08)', () => {
 				linkHref: '/product/silk-saree',
 				popupAssetIds: ['a1', 'gone', 'a2'],
 				imageVersions: { a2: 'v2' },
-				sale: { categories: [line()], products: [], includeSets: true } as never,
+				sale: { categories: [line()], tags: [], products: [], includeSets: true } as never,
 			}),
 		);
 		await vi.advanceTimersByTimeAsync(350);
@@ -293,6 +301,22 @@ describe('the event form: pickers, rules and exceptions', () => {
 		expect(c.istText('2026-12-01T10:00')).toBe('1 Dec 2026, 10:00 IST');
 	});
 
+	it('keeps every saved category rule when the box of categories opens with them', () => {
+		const { c } = setup({ type: 'sale' });
+		const rule = (value: number) => ({ ...line().rule, kind: 'percent' as const, value });
+		const saved = [line({ categoryId: 'cat_2', rule: rule(30) }), line({ categoryId: 'cat_1', rule: rule(45) })];
+		c.saleCategories.set(saved);
+		const box = TestBed.createComponent(AdvancedDropdown);
+		box.componentInstance.selectedItem.subscribe((ids) => c.pickSaleCategories(ids.map(String)));
+		box.componentRef.setInput('options', [{ id: 'cat_1' }, { id: 'cat_2' }]);
+		box.componentRef.setInput('selectedOption', c.saleCategoryIds());
+		box.detectChanges();
+		expect(c.saleCategories()).toEqual(saved);
+		box.componentInstance.onSelect({ id: 'cat_3' });
+		expect(c.saleCategories().slice(0, 2)).toEqual(saved);
+		expect(c.saleCategoryIds()).toEqual(['cat_2', 'cat_1', 'cat_3']);
+	});
+
 	it('adds and removes sale lines, and edits their rules and colour prices', () => {
 		const { c } = setup({ type: 'sale' });
 		c.pickSaleCategories(['cat_1', 'cat_2']);
@@ -410,9 +434,11 @@ describe('the event form: languages, saving and publishing', () => {
 		const saved = setup();
 		saved.c.form.patchValue({ starts_at: '', ends_at: '2026-12-02T10:00' });
 		saved.c.submit();
+		// Saved over the copy the form opened, so an older one is refused.
 		expect(saved.events.save.mock.calls[0]?.[1]).toMatchObject({
 			startsAt: null,
 			endsAt: '2026-12-02T04:30:00.000Z',
+			revision: 4,
 		});
 		expect(saved.notifier.showSuccess).toHaveBeenCalledWith('saved');
 	});
@@ -433,6 +459,15 @@ describe('the event form: languages, saving and publishing', () => {
 		c.submit();
 		expect(c.active).toBe('general');
 		expect(notifier.showError).toHaveBeenCalledWith('event_rejected');
+		// Someone else saved first: said so, with nothing marked wrong on the form.
+		const listed = c.problems();
+		events.save.mockReturnValueOnce(
+			throwError(() => ({ error: { issues: [{ code: 'stale_revision', path: ['revision'] }] } })),
+		);
+		c.submit();
+		expect(notifier.showError).toHaveBeenLastCalledWith('event_changed_first');
+		expect(c.active).toBe('general');
+		expect(c.problems()).toBe(listed);
 		h.categories = { data: [{ id: 'cat_1', name: 'Sarees', slug: 'sarees' }] };
 		const named = setup();
 		const words = (problem: Partial<ShopEventProblem>) =>
@@ -455,6 +490,50 @@ describe('the event form: languages, saving and publishing', () => {
 		expect(words({ code: 'bad_rule', target: 'cat_1' })).toBe('event_problem_bad_rule(Sarees)');
 		expect(words({ code: 'unknown_item', target: 'p1' })).toBe('event_problem_unknown_item(Silk · S-1)');
 		expect(words({ code: 'no_items' } as never)).toBe('event_problem_no_items');
+		expect(words({ code: 'too_far_ahead', target: 'endsAt', detail: '2027-12-26' })).toBe(
+			'event_problem_too_far_ahead(date_field_saleEvent_endsAt|26 Dec 2027)',
+		);
+	});
+
+	it('lets a published event keep its times, and a draft keep none', () => {
+		expect(setup({ type: 'sale' }).c.keptTimes()).toEqual({ start: null, end: null });
+		expect(setup().c.keptTimes()).toEqual({ start: null, end: null });
+		const scheduled = setup({ id: 'evt_1' }, shopEvent({ status: 'scheduled' })).c;
+		expect(scheduled.keptTimes()).toEqual({ start: '2026-12-01T10:00', end: '2026-12-10T23:59' });
+		expect(scheduled.form.controls.starts_at.enabled).toBe(true);
+		const launch = setup({ id: 'evt_1' }, shopEvent({ type: 'launch', status: 'scheduled', endsAt: null })).c;
+		expect(launch.keptTimes().end).toBeNull();
+		// The start of a running sale is over: only its end moves.
+		const running = setup({ id: 'evt_1' }, shopEvent({ status: 'live' })).c;
+		expect([running.form.controls.starts_at.enabled, running.form.controls.ends_at.enabled]).toEqual([false, true]);
+	});
+
+	it('does not send a published event with a time its box refuses, and saves such a draft', () => {
+		for (const name of ['starts_at', 'ends_at'] as const) {
+			const published = setup({ id: 'evt_1' }, shopEvent({ status: 'scheduled' }));
+			published.c.active = 'review';
+			published.c.form.controls[name].setErrors({ date: true });
+			published.c.submit();
+			expect(published.events.save).not.toHaveBeenCalled();
+			expect(published.c.active).toBe('general');
+		}
+		const draft = setup();
+		draft.c.form.controls.starts_at.setErrors({ date: true });
+		draft.c.submit();
+		expect(draft.events.save).toHaveBeenCalledTimes(1);
+	});
+
+	it('says a time the API refused in the calendar’s words, with the tab of its box in front', () => {
+		const { c, events, notifier } = setup({ id: 'evt_1' }, shopEvent({ status: 'scheduled' }));
+		c.active = 'review';
+		const params = { field: 'saleEvent.endsAt', sent: '2028-01-01T05:00:00.000Z', boundary: '2027-12-26' };
+		events.save.mockReturnValueOnce(
+			throwError(() => ({ error: { issues: [{ code: 'date_beyond_horizon', path: ['endsAt'], params }] } })),
+		);
+		c.submit();
+		expect(c.active).toBe('general');
+		expect(c.problems()).toEqual([]);
+		expect(notifier.showError.mock.lastCall?.[0]).toMatch(/^date_refused_beyond_horizon\(/);
 	});
 
 	it('saves, reviews and asks before publishing, and stops on problems', () => {

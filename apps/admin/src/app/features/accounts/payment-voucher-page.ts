@@ -7,14 +7,17 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
-import { SELF_INVOICE_KEYS, SelfInvoicesGateway, selfInvoiceProblemKey } from '@core/accounts/self-invoices.gateway';
-import { dateWords } from '@core/i18n/date-language';
-import { apiProblem, openPdf } from '@core/purchasing/purchasing-format';
+import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { SELF_INVOICE_KEYS, SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
+import { refusedAs } from '@core/orders/order-refusal';
+import { SELF_INVOICE, purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { openPdf, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ReasonPopup } from '@features/purchasing/shared/reason-popup';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
+import { payingLedgerNames } from './cash-bank-ledgers';
 import { editLogHistory } from './edit-log-rows';
 import { HistoryList } from './history-list';
 import { rupees } from './ledger-helpers';
@@ -37,6 +40,7 @@ export class PaymentVoucherPage {
 	private readonly modals = inject(NgbModal);
 	private readonly queryClient = inject(QueryClient);
 	private readonly auth = inject(AuthStore);
+	private readonly ledgers = inject(LedgerGateway);
 
 	readonly id = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('id') ?? '')), { initialValue: '' });
 	readonly busy = signal(false);
@@ -47,6 +51,12 @@ export class PaymentVoucherPage {
 		queryKey: SELF_INVOICE_KEYS.voucher(this.id()),
 		queryFn: () => firstValueFrom(this.gateway.voucher(this.id())),
 		enabled: !!this.id(),
+	}));
+	/** The bank or cash each payment left from, by name. */
+	readonly paidFrom = injectQuery(() => ({
+		queryKey: ['paying-ledger-names'],
+		queryFn: () => payingLedgerNames(this.ledgers, this.auth.permissions()),
+		enabled: !!this.voucher.data()?.paidFromLedgerId,
 	}));
 	readonly log = injectQuery(() => ({
 		queryKey: SELF_INVOICE_KEYS.voucherLog(this.id()),
@@ -75,9 +85,7 @@ export class PaymentVoucherPage {
 			confirmClass: 'btn-danger',
 			act: (reason) =>
 				firstValueFrom(this.gateway.cancelVoucher(voucher.id, reason)).catch((error: unknown) => {
-					const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
-					const known = selfInvoiceProblemKey(message);
-					throw { error: { message: known ? this.transloco.translate(known.key, known.params) : message } };
+					throw refusedAs(purchaseRefusal(error, this.transloco, SELF_INVOICE));
 				}),
 		});
 		if (await popup.result.catch(() => null)) {
@@ -86,21 +94,27 @@ export class PaymentVoucherPage {
 		}
 	}
 
-	/** The page of what it paid: the self-invoice, the expense bill, or the purchase entry. */
+	/**
+	 * The page of what it paid: the self-invoice, the expense bill or the purchase entry. Money paid ahead of a bill
+	 * and a bill from before the books have no page of their own, so the supplier's opens. Every kind is named: one
+	 * added later doesn't compile until its page is chosen here.
+	 */
 	againstLink(voucher: PaymentVoucher): string[] {
-		if (voucher.against.kind === 'selfInvoice') return ['/accounts/self-invoices', voucher.against.id];
-		if (voucher.against.kind === 'expenseBill') return ['/expense-bills', voucher.against.id];
-		return ['/purchase-entries', voucher.against.id];
+		switch (voucher.against.kind) {
+			case 'selfInvoice':
+				return ['/accounts/self-invoices', voucher.against.id];
+			case 'expenseBill':
+				return ['/expense-bills', voucher.against.id];
+			case 'purchaseEntry':
+				return ['/purchase-entries', voucher.against.id];
+			case 'supplierAdvance':
+			case 'openingBill':
+				return ['/suppliers', voucher.supplierId];
+		}
 	}
 
 	day(iso: string): string {
-		return dateWords(
-			new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', {
-				day: 'numeric',
-				month: 'short',
-				year: 'numeric',
-			}),
-		);
+		return shortDate(iso);
 	}
 
 	async print(): Promise<void> {
@@ -108,7 +122,7 @@ export class PaymentVoucherPage {
 		try {
 			openPdf(await firstValueFrom(this.gateway.voucherPdf(this.id())));
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco, SELF_INVOICE));
 		} finally {
 			this.busy.set(false);
 		}

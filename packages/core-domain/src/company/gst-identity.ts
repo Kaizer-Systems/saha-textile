@@ -58,9 +58,17 @@ export function gstStateCodeOf(name: string | null | undefined): string | null {
 	return GST_STATES.find((state) => !state.retired && state.name.toLowerCase() === wanted)?.code ?? null;
 }
 
+/** GST's one code for every place outside India ("Other Countries"); never offered among the States. */
+export const OUTSIDE_INDIA_STATE = '96';
+
 /** The State's name for a code, or null for a code the list does not hold. */
 export function gstStateName(code: string): string | null {
 	return GST_STATES.find((state) => state.code === code)?.name ?? null;
+}
+
+/** A place of supply as the papers print it: "West Bengal (19)", or "Outside India (96)". */
+export function gstPlaceName(code: string): string {
+	return `${code === OUTSIDE_INDIA_STATE ? 'Outside India' : (gstStateName(code) ?? code)} (${code})`;
 }
 
 const GSTIN_SHAPE = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;

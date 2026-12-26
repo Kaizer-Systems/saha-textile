@@ -7,6 +7,7 @@ import { firstValueFrom } from 'rxjs';
 import { EDOC_KEYS, EDocsGateway } from '@core/edocs/edocs.gateway';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 
 /**
  * Settings › E-invoice and e-way bill › Activity (accounts brief addendum 2, EI14): every call and every by-hand
@@ -14,7 +15,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
  */
 @Component({
 	selector: 'app-edoc-activity',
-	imports: [PageWrapper, TranslocoModule, AdminDatePipe],
+	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, AdminDatePipe],
 	templateUrl: './edoc-activity.html',
 })
 export class EDocActivityPage {

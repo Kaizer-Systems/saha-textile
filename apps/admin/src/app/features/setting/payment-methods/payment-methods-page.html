@@ -29,7 +29,7 @@
 				<div class="card-body">
 					@if (placeOptions().length > 1) {
 					<!-- K1: the location filter above the tree, for people with several places. -->
-					<div class="d-flex align-items-center gap-2 mb-3">
+					<div class="d-flex align-items-center mb-3 gap-2">
 						<label
 							class="form-label mb-0"
 							for="pm_place_filter"
@@ -56,13 +56,13 @@
 						>
 							<thead>
 								<tr>
-									<th class="text-start">{{ 'pm_col_method' | transloco }}</th>
-									<th>{{ 'pm_col_kind' | transloco }}</th>
-									<th>{{ 'pm_col_location' | transloco }}</th>
-									<th>{{ 'pm_col_pays_into' | transloco }}</th>
-									<th>{{ 'pm_col_waits_in' | transloco }}</th>
-									<th>{{ 'pm_col_on' | transloco }}</th>
-									<th></th>
+									<th class="holds-name text-start">{{ 'pm_col_method' | transloco }}</th>
+									<th class="holds-label">{{ 'pm_col_kind' | transloco }}</th>
+									<th class="holds-text">{{ 'pm_col_location' | transloco }}</th>
+									<th class="holds-text">{{ 'pm_col_pays_into' | transloco }}</th>
+									<th class="holds-text">{{ 'pm_col_waits_in' | transloco }}</th>
+									<th class="holds-date">{{ 'pm_col_on' | transloco }}</th>
+									<th class="holds-text"></th>
 								</tr>
 							</thead>
 							<tbody>
@@ -75,7 +75,7 @@
 										@if (hasRows(row.id) || bankRows(row).length) {
 										<a
 											href="javascript:void(0)"
-											class="text-reset fw-semibold"
+											class="text-reset fw-semibold d-inline-flex align-items-start gap-1"
 											[title]="(closed().has(row.id) ? 'accounts_expand' : 'accounts_collapse') | transloco"
 											(click)="toggle(row.id)"
 										>
@@ -84,7 +84,13 @@
 											></i>
 											@if (!row.depth) {
 											<i [class]="icons[row.kind] + ' me-1'"></i>
-											} {{ row.name.en }}
+											}
+											<span
+												class="name-lines"
+												[title]="row.name.en"
+											>
+												{{ row.name.en }}
+											</span>
 										</a>
 										} @else {
 										<span [class.fw-semibold]="!row.depth">
@@ -108,7 +114,8 @@
 											routerLink="/setting"
 											[queryParams]="{ tab: 'payment_method' }"
 										>
-											{{ (row.depth ? 'pm_gateway_elsewhere' : 'pm_gateways_elsewhere') | transloco }}
+											{{ (row.depth ? 'pm_gateway_elsewhere' : 'pm_gateways_elsewhere') |
+											transloco }}
 										</a>
 									</td>
 									} @else {
@@ -160,7 +167,8 @@
 										>
 											<i class="ri-add-line"></i>
 										</a>
-										} @if (mayEdit(row) && !row.systemKey && !row.used && !hasRows(row.id) && row.depth) {
+										} @if (mayEdit(row) && !row.systemKey && !row.used && !hasRows(row.id) &&
+										row.depth) {
 										<a
 											href="javascript:void(0)"
 											class="ms-2"
@@ -174,7 +182,14 @@
 								</tr>
 								@if (!closed().has(row.id)) { @for (bank of bankRows(row); track bank.id) {
 								<tr>
-									<td [class]="'text-start ' + indent(1)">{{ bank.shortName }}</td>
+									<td [class]="'text-start ' + indent(1)">
+										<span
+											class="name-lines"
+											[title]="bank.shortName"
+										>
+											{{ bank.shortName }}
+										</span>
+									</td>
 									<td></td>
 									<td>{{ 'pm_everywhere' | transloco }}</td>
 									<td class="text-muted">{{ 'pm_itself' | transloco }}</td>
@@ -410,8 +425,7 @@
 						(ngModelChange)="patch({ upiId: $event })"
 					/>
 					<small class="help-text d-block mb-3">{{ 'pm_upi_help' | transloco }}</small>
-					} @if (f.kind !== 'bankTransfer') {
-					@if (oneStore(f)) {
+					} @if (f.kind !== 'bankTransfer') { @if (oneStore(f)) {
 					<!-- Q-a, K2: a card machine is at one store, chosen with the form's own select. -->
 					<label
 						class="form-label-title"
@@ -518,7 +532,7 @@
 						(ngModelChange)="patch({ movesOn: $event })"
 					/>
 					<small class="help-text d-block mb-3">{{ 'pm_moves_help' | transloco }}</small>
-										} } @if (needsBank(f.kind)) {
+					} } @if (needsBank(f.kind)) {
 					<label
 						class="form-label-title"
 						for="pm_form_bank"
@@ -640,9 +654,9 @@
 						>
 							<thead>
 								<tr>
-									<th>{{ 'pay_charge_way' | transloco }}</th>
-									<th>{{ 'pay_charge_percent' | transloco }}</th>
-									<th>{{ 'pay_charge_gst' | transloco }}</th>
+									<th class="holds-label">{{ 'pay_charge_way' | transloco }}</th>
+									<th class="holds-entry">{{ 'pay_charge_percent' | transloco }}</th>
+									<th class="holds-label">{{ 'pay_charge_gst' | transloco }}</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -658,7 +672,7 @@
 											[id]="'pm_charge_' + way + '_' + field"
 											[attr.aria-label]="'pm_way_' + way | transloco"
 											[ngModel]="$any(c)[field]"
-											(ngModelChange)="patch({ ownCharges: true }); setCharge(way, $any(field), +$event)"
+											(ngModelChange)="patch({ ownCharges: true }); setCharge(way, $any(field), $event)"
 										/>
 									</td>
 									}

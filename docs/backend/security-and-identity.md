@@ -5,7 +5,7 @@ description: Authentication, cookie sessions, CSRF, authorization and identity f
 search_keywords: 'cookies csrf st_access st_refresh st_admin_access otp msg91 jwt session bola audiences pin'
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/api/src/auth
     - apps/api/src/admin
@@ -17,6 +17,9 @@ source_of_truth:
     - apps/api/src/orders/orders.controller.ts
     - apps/api/src/privacy/privacy.controller.ts
     - apps/api/src/cart/cart.controller.ts
+    - apps/api/src/media/media-sharing.service.ts
+    - apps/api/src/storefront/contact-change-warnings.ts
+    - apps/storefront/src/app/core/interceptors/auth.interceptor.ts
     - apps/api/src/common/cookies.ts
     - apps/api/src/common/csrf.guard.ts
     - apps/api/src/common/cookie-audience.guard.ts
@@ -128,6 +131,10 @@ Refresh tokens are 256-bit opaque values stored as hashes. Each refresh issues a
 
 `GET /auth/storefront/me` is an identity probe. A guest with no session cookies receives 200 with `{ user: null }`. An expired access cookie with a live refresh cookie returns 401 `session_expired`, so the browser rotates the session.
 
+A public route that binds what it reads or writes to the signed-in person carries `@BindsToPerson()` beside `@Public()`: the bag (`CartController`), the cookie choices (`GET` and `POST /privacy/consent`), a product question (`POST /catalog/questions`) and the newsletter box (`POST /newsletter/subscribe`). On such a route, a request that holds a refresh cookie but no usable access token is refused with 401 `session_expired`, as a protected route would refuse it, so the browser rotates the session and asks again as the person. A request with no refresh cookie is a guest. A session that has really ended passes as a guest too: the API clears its cookies when it refuses the rotation, and the shop's interceptor then asks once more as that guest (`replayAsGuest`). Server rendering sends no cookies to the API, and the shop reads the bag in the browser only.
+
+`POST /auth/storefront/refresh` joins the browser's guest bag into the account's bag, as signing in does (`CartService.mergeGuestCartForUser`). The guest bag is claimed and its lines added in one step in the store, so two tabs or two API copies rotating together add its lines once.
+
 ## CSRF rule
 
 For cookie-authenticated `POST`, `PUT`, `PATCH` and `DELETE` requests, `CsrfGuard`:
@@ -201,11 +208,25 @@ Effective permissions are the codes of the person's role plus their extra permis
 
 Signup creates no customer until both email and phone are verified. The server holds the identifiers and proof in `pendingSignups`, keyed by the `st_signup` cookie. The record slides for 15 minutes, up to 30 minutes in total. A browser can read the record back after a reload and discard it when leaving registration.
 
-Each field allows five code sends, with increasing waits of 0 seconds, 30 seconds, 2 minutes, 10 minutes and 1 hour. The budget follows the field, not the value, so changing a number does not earn a new send.
+A code proves a value, never a record. Checking a code marks the field as proved in one write that applies only while the field still holds the value the code was sent to, so a value changed meanwhile stays unproved. The rule is part of the port's contract (`packages/core-domain/src/ports/pending-signup.repository.ts`), so every database adapter keeps it. A provider's address follows the same rule: the identity and the address it named are written together.
 
-Finalisation checks ownership before spending the proof, then commits the customer, password credential and provider identity in one transaction. A unique-index race returns `signup_identifier_taken`. A failed guest-cart merge does not undo a successful sign-in.
+Each field allows five code sends, with increasing waits of 0 seconds, 30 seconds, 2 minutes, 10 minutes and 1 hour. The budget follows the field, not the value, so changing a number does not earn a new send. A send is counted by one conditional write before the code goes out, so several presses at the same moment send one code; the others answer `otp_just_sent`. The count is given back when the code did not go (`otp_not_sent`).
 
-The finalise request carries no email, phone or provider id. The server uses the values it verified, so a request cannot name someone else's address. A pending record reserves nothing: two people can hold the same address, and the unique index decides at finalisation. Editing a field clears its verified flag in the same write.
+The browser's cookie is not what holds these sends to a number, because a new cookie starts a new record. Three limits stand behind the record:
+
+- **The address.** Five codes in 15 minutes to one email or number, shared with sign-in codes (`otp_request`).
+- **The caller.** 60 codes an hour from one network (`otp_request`), and 30 sign-ups started an hour (`storefront_register`).
+- **The shop.** 200 sign-up codes an hour for email, and 200 for SMS (`signup_code`). It counts every sign-up code, also one to an address that has an account, so reaching it tells nothing about an address. Sign-in codes are outside it: a customer always gets their code.
+
+A mobile of a [country we don't offer](../admin/countries-not-offered.md) is refused with `country_not_offered` when the sign-up starts, when the number is changed and when its code is asked for, before anything is written, counted or sent. A code sent before the country was listed still proves its number.
+
+`POST /auth/storefront/login/email-otp/request` sends sign-in codes only.
+
+Finalisation and `signup/sign-in-existing` spend the record in one write that applies only while each field used is proved and still holds the value that was checked. The account that is made or opened comes from the record that write returned. Finalisation checks ownership before spending the proof, then commits the customer, password credential and provider identity in one transaction. A unique-index race returns `signup_identifier_taken`. A failed guest-cart merge does not undo a successful sign-in.
+
+The finalise request carries no email, phone or provider id. The server uses the values it verified, so a request cannot name someone else's address. A pending record reserves nothing: two people can hold the same address, and the unique index decides at finalisation. Setting a field to another value clears its verified flag in the same write; setting the value it already holds changes nothing.
+
+One browser has one sign-up open, however many tabs it has. `signup/start` goes on with the open record (`PendingSignupRepository.open`): only an email or phone that differs is written, and only that one is verified again, while the same one keeps its proof, its counted sends and its wait. A field that is proved is sent no further code. A Google or Facebook round trip begins a record of its own, and so does a form that names another email than the provider gave.
 
 ### Provider tokens
 
@@ -227,11 +248,13 @@ Meta proves nothing about its address, so a Facebook signup finds out through th
 
 ### Sign-in and account changes
 
-- Customers sign in with a password or one-time code, using email or phone, or with Google or Facebook.
+- Customers sign in with a password or one-time code, using email or phone, or with Google or Facebook. An account that is not active opens no session by any of them. A sign-in code opens the account that holds the address when the code is checked.
 - Login, registration, one-time-code and forgot-password screens are for guests only.
-- Connecting or disconnecting a provider, setting a password and changing contact details need a step-up proof: the password if one exists, otherwise a one-time code.
+- Connecting or disconnecting a provider, setting a password and changing contact details need a step-up proof: the password if one exists, otherwise a one-time code, which is good only for the account it was sent for. One try is taken from the account's budget (`step_up`) before the password or the code is looked at. A refused proof is audited as `customer.step_up.refused`; a spent budget answers 429.
 - The last way into an account cannot be removed. The refusal code is `last_credential`.
-- A contact change keeps the old value until the new one is proven. Starting a change to a taken value looks the same as any other start, and no code is delivered. Confirmation spends the proof, changes the identifier and writes the audit record in one transaction. A race returns `contact_in_use`.
+- A contact change keeps the old value until the new one is proven. Starting a change to a taken value looks the same as any other start, and no code is delivered. Confirmation spends the change only while its record still holds the value the code proved, moves the account only from the address the change was started from, ends the links and codes sent before it, and writes the audit record, in one transaction. A race returns `contact_in_use`. A code for a new address counts against that address as well as the account that asks.
+- An activation, password-reset or email-verification link stores the address it was sent to, kept as issued. It works only while the account still holds that address; otherwise it answers as a link that isn't valid, on reading and on use. A reset link works only on the page of the app it was made for: a staff link sets nothing through the shop.
+- Staff change a customer's sign-in email or mobile through `PATCH /admin/customers/:customerId` (`customer.update`), with `CustomerLifecycleService.changeSignInAddress`. Whoever holds the new address can sign in with a code sent to it, so the step is treated as handing the account over. One guarded write moves the value, clears its verified flag and raises `tokenVersion`, and the `customer.contact.change` audit record (staff member, old value, new value) commits with it in one transaction. The write happens only while the row still holds the value read, so two saves at once change it once, write one record and send one warning. Sessions, unused links, open codes and a contact change in flight end before the write and again after it. Offers to the changed channel stop. The old email and mobile get the `contact_change_requested` warning, which shows only part of the new value (`apps/api/src/storefront/contact-change-warnings.ts`, the rule a customer's own change uses). A mobile sent in another format with the same digits is no change. Another customer holding the value is refused with `customer_identifier_taken`; with no message sender wired, the change is refused with `customer_contact_change_unavailable`. The directory's own update (`AdminCustomersService.update`) writes only the name and the status.
 - `signup`, `step-up` and contact-change refusals use stable codes, shown by the screen that asked rather than as a toast.
 
 ### Account deletion and restore
@@ -263,13 +286,16 @@ A restore is refused with `customer_identifier_taken` when another live customer
 
 ## Admin identity
 
-- Operators sign in with a password or a six-digit PIN, using their email, their staff ID or, on an account that has one, a username. A staff ID with a PIN works only in a browser that has signed in as that person before (the `st_admin_known` cookie, a keyed hash set at each successful sign-in); in any other browser the password is asked for. There is no self-registration and no social sign-in.
+- Operators sign in with a password or a six-digit PIN, using their email, their staff ID or, on an account that has one, a username. A staff ID with a PIN works only in a browser that has signed in as that person before; in any other browser the password is asked for. The browser shows it with the `st_admin_known` cookie, set at each successful sign-in: the person's id, a random id of this browser for that person, and a keyed hash of the two (`apps/api/src/auth/known-device.ts`). There is no self-registration and no social sign-in.
 - An operator account comes from an invite, valid for seven days, or from the first-administrator command.
 - Account Security at `/account` manages the PIN, password and sessions.
 - Five failed PIN attempts lock PIN use for 15 minutes. Password sign-in stays available. Each attempt is counted by one atomic write before the PIN is checked, so guesses sent together are checked five times between them.
+- A browser that has signed in as a person before has counts of its own for that person, by the same numbers: ten passwords in 15 minutes (`admin_known_device`) and five PINs, then a 15-minute lock (`admin_known_device_pin`, `admin_known_device_pin_lock`). Guesses made anywhere else, or by others on the same network, never use them up, so they cannot keep the person out. Every other browser shares the account's own count and PIN lock. In such a browser a right PIN clears the browser's own count and leaves the shared PIN lock; a right password lifts both.
+- Changing the PIN or password, and a Communications switch that asks for the current password, take one try before the password is checked. The count is the browser's own, the same one that signing in and the lock screen use there. A right password clears it; a spent one answers 429 with `Retry-After`.
+- Every refused sign-in, lock-screen try and password proof writes an audit row (`admin.security.password.refused` for the proofs). Tries past a limit write one row per person or network and window (`refusal_record`), so a long attack cannot fill a log that is kept for years.
 - Every failed PIN sign-in answers the same words after the same work: an unknown name, an account switched off, no PIN, a locked PIN and a wrong PIN all compute one PIN hash and answer `Invalid credentials`. A person learns of a locked PIN from Account Security after a password sign-in. A suspended PIN is said only after the correct PIN is typed.
 - Failed password sign-ins are counted per account, whichever name was typed, and the attempt is reserved before the password is checked.
-- Forgot password, for operators and shoppers, takes from the limiter and answers; the account is looked up and the email sent after the answer, so the request does the same work whether or not the account exists. The limiter takes in one atomic step (`AuthRateLimitRepository.take`).
+- Forgot password, for operators and shoppers, takes from the limiter, writes the ask down and answers; the account is looked up and the email sent after the answer, so the request does the same work whether or not the account exists (see [Codes and links that wait to be sent](#codes-and-links-that-wait-to-be-sent)). The limiter takes in one atomic step (`AuthRateLimitRepository.take`).
 - The preferred sign-in method reads as `password` when the account has no PIN, so a stored `pin` preference never leaves an operator facing a PIN form they cannot use.
 - The sign-in screen says the credentials are wrong only for a 401. Any other failure shows a generic error. The hint about a locked PIN appears only on the PIN form.
 - A password reset suspends the PIN until the new password has been used once.
@@ -319,8 +345,8 @@ After 15 minutes without operator activity the admin session locks. The server h
 - **State.** Each admin session records `lastActiveAt` (operator presence) and `lockedAt`. A session counts as locked when `lockedAt` is set, or when more than 17 minutes (the 15-minute lock plus 2 minutes of grace) have passed since the last presence. A lock found by time alone is written to the session.
 - **Presence.** Typing, clicking, scrolling or touching in any open admin tab counts. One tab reports it with `POST /auth/admin/activity` at most once a minute. Background reads never count, so an unattended tab locks on the server too.
 - **Locking.** When the 15 minutes pass, the tab sends `POST /auth/admin/lock`, retrying on its 15-second timer until the server has it. Tabs lock and unlock together through a `BroadcastChannel`.
-- **While locked.** The session guard refuses every admin route with `401` and the reason `session_locked`, except the routes marked `@AllowWhileLocked()`: `GET /auth/admin/me` (which returns `session.locked`) and `POST /auth/admin/resume`. Cookie refresh still works but never removes the lock, and it caps the idle expiry at one hour after the last presence.
-- **Resume.** `POST /auth/admin/resume` checks the PIN or password first, then clears the lock and rotates the same session, so the open route and form state survive. The admin then fetches the new CSRF token. A refused PIN or password keeps the session and the lock screen; the admin asks `/me` whether the session is still alive and signs out only if it is not. Rate limits and the PIN lockout apply.
+- **While locked.** The session guard refuses every admin route with `401` and the reason `session_locked`, except the routes marked `@AllowWhileLocked()`: `GET /auth/admin/me` (which returns `session.locked`) and `POST /auth/admin/resume`. Cookie refresh still works but never removes the lock, and it caps the idle expiry at one hour after the last presence. On a `@Public()` route a locked session is nobody: the route answers as it answers a stranger, so a share link for admins only stays closed until the unlock.
+- **Resume.** `POST /auth/admin/resume` checks the PIN or password first, then clears the lock and rotates the same session, so the open route and form state survive. The admin then fetches the new CSRF token. A refused PIN or password keeps the session and the lock screen; the admin asks `/me` whether the session is still alive and signs out only if it is not. Rate limits and the PIN lockout apply: a try counts against this browser's own budget for the person, reserved before the check, and a refused one is audited.
 - **Calls made while locked.** A call refused with `session_locked` waits until the lock comes down, then is sent again. The guard refuses before any handler runs, so sending it again cannot repeat a change.
 
 The one-hour idle lifetime and the absolute lifetime still end the session on the server.
@@ -352,10 +378,21 @@ A reload or tab close in the admin with unsaved form work, locked or not, shows 
 ### OTP
 
 - Six-digit value from a secure random source, stored as an HMAC.
-- Ten-minute expiry, five attempts, one active challenge per identifier and purpose.
-- Verification is atomic, constant-time and single-use.
-- Responses do not reveal whether an account exists.
+- Ten-minute expiry, five attempts, one active challenge per identifier and purpose. A new code replaces the one before it in one write, so two requests at the same moment leave one code.
+- Verification is atomic, constant-time and single-use. A code is spent as the code that was checked, so a newer one sent meanwhile stays unspent.
+- Responses do not reveal whether an account exists. A sign-in code request takes from the limiter, writes the ask down and answers; the account is looked up and the code made and sent after the answer (`AuthService.queueSignInCode`), so the request does the same work for every address. A sign-up code goes to every address alike, so its request looks no account up and may say when the code did not go.
+- "Code sent" is never shown for a code that did not go. `AuthService.issueOtp` answers what became of the message: `sent`, `refused` (MSG91 was asked and refused it, or never answered) or `notTried` (switched off, or no template). A sign-up code or a step-up code with any outcome but `sent` answers `otp_not_sent`; the limits it took are given back only when nothing was tried. Where saying so could tell an account apart (a sign-in code, a password reset, the code for a new email or phone), the page says the message is on its way, and `AuthService.canSend` refuses before anything is looked up when the message can go to nobody.
 - Codes are never logged or returned.
+
+### Codes and links that wait to be sent
+
+A sign-in code and a password-reset link are sent after the request is answered, so the ask is written down first: one row of `pendingAccountMessages`, the same write for every address. The API copy that took the request sends the message right after answering and deletes the row. When that copy stops in between, the timed job `account-message-round` sends it from another copy within about a minute.
+
+- **What a row holds.** The kind of message and the address as typed, sealed (AES-256-GCM) with a key drawn from the server's token key. No code, link or account is stored: the code and the link's token are made from the row's id with a second key, so any copy makes the same ones, and only their keyed hashes reach the database.
+- **Sent once.** One copy at a time holds a row, on the database's clock (30 seconds), and the message goes out under the row's id as its send key, so a slow copy that is overtaken still sends one message.
+- **Never late.** A row may be sent for half of the time its code or link works (5 of 10 minutes for a code, 15 of 30 for a link). After that MongoDB removes it: the person has asked again, or given up.
+- **Not sent at all** when no active account answers to the address, when the code or link was used meanwhile, or when the person asked again and got a newer code.
+- **A refusal by MSG91 is final** for that row and is logged without the address. Somebody whose code did not come asks for another.
 
 In local development `OTP_LOCAL_FIXED_CODE` can fix the code. It is refused in production and with any provider other than `console`.
 
@@ -363,7 +400,36 @@ In local development `OTP_LOCAL_FIXED_CODE` can fix the code. It is refused in p
 
 `packages/core-domain/src/auth/rate-limit-policy.ts` defines limits per action. Login and OTP verification count failures, so honest customers behind a shared carrier address do not use up a budget. Actions that spend a real resource, such as sending a code, count every attempt. Identifier-scoped refusals keep the generic error, so an attacker cannot time them. Address-scoped refusals return 429 with `Retry-After`. These counts live in MongoDB (`authRateLimits`), so every API copy shares them.
 
-The general request limit (`RATE_LIMIT_MAX` requests per `RATE_LIMIT_WINDOW` and client address, `apps/api/src/common/request-limit.ts`) covers every request except public reads. `@fastify/rate-limit` counts it in Redis under `saha-textile:rate-limit:`, so the limit holds across all API copies instead of multiplying with them. The Redis client (`createRedisClient(…, 'rate-limit')`, which follows the Sentinels when the layout lists them) opens when the server is ready. It gives up at once while Redis is away, and the limiter then lets the request through uncounted (`skipOnError`). A Redis outage never blocks shoppers. The log says so at most once a minute.
+Every identifier-scoped count is one atomic step in that store (`AuthRateLimitRepository.take`): the count goes up only while it is below the limit, and the same write says whether the call got one. So tries sent together, on any number of API copies, get exactly the limit between them.
+
+| Action                                                       | Counted against                                | When                                                                                                                                                      |
+| ------------------------------------------------------------ | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `storefront_login`                                           | The account, whichever of its names was typed  | Reserved before the password is checked; a spent budget answers as a wrong password, after the same hash; a right password clears the account's budget    |
+| `otp_verify`                                                 | The email or number typed                      | Reserved before the code is looked at; a spent budget answers as a wrong code and the code's own tries are not used; a right code clears the budget       |
+| `share_password`                                             | The share link                                 | Reserved before the password is checked; a right password gives back the one it took (`giveBack`), never the whole budget, because the password is shared |
+| `admin_login`                                                | The operator account, whichever name was typed | Reserved before the password is checked; a right password clears the budget                                                                               |
+| `admin_known_device`, `admin_known_device_pin`               | The operator account and this browser          | Reserved before the password or PIN is checked, in a browser that has signed in as the person; a right one clears it                                      |
+| `step_up`                                                    | The shopper's account                          | Reserved before the password or code is checked; a right one clears it                                                                                    |
+| `signup_code`                                                | The whole shop, one count for each channel     | Taken before a sign-up code is sent, after the address's and the caller's own limits                                                                      |
+| `refusal_record`                                             | The person or network refused                  | Taken before the audit row of a try past its limit: one row a window                                                                                      |
+| Code and reset requests, contact messages, product questions | The address or account named                   | Taken on every request (`consumeRateLimit`)                                                                                                               |
+
+The address scope of a failure-counted action is counted after a failure, so honest sign-ins behind a shared address never spend it; requests in flight together can pass that check before their failures are counted, which bounds the overshoot by the requests in flight.
+
+The general request limit (`RATE_LIMIT_MAX` requests per `RATE_LIMIT_WINDOW` and client address, `apps/api/src/common/request-limit.ts`) covers every request except public reads, the two delivery-report addresses, which count their own calls, and [the servers' own calls](#the-servers-own-calls). `@fastify/rate-limit` counts it in Redis under `saha-textile:rate-limit:`, so the limit holds across all API copies instead of multiplying with them. The Redis client (`createRedisClient(…, 'rate-limit')`, which follows the Sentinels when the layout lists them) opens when the server is ready. It gives up at once while Redis is away, and after half a second when Redis is connected but silent (its server is frozen), and the limiter then lets the request through uncounted (`skipOnError`). A count given up on is not sent again on the next connection. A Redis outage never blocks shoppers. The log says so at most once a minute.
+
+The delivery-report addresses (`DeliveryReportTokenGuard`) hold two counts in the same Redis. Every call takes a place in its client address's count, `RATE_LIMIT_MAX` a minute, before its key is compared: a caller past it is refused whatever key it sends, so more guesses learn nothing. A missing or wrong key keeps the place; the right key gives it back and draws on a budget of its own, `DELIVERY_REPORT_RATE_LIMIT_MAX` a minute.
+
+### The servers' own calls
+
+The servers check and serve one another over the private network, where all of them reach the API from one address. Two kinds of their calls are therefore outside the general limit:
+
+| Call                                       | Told from a visitor's by                                                                                                                    | Counted                                                                                                      |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `/ops` with one of its two keys            | The key, compared in constant time                                                                                                          | By `OpsTokenGuard`: 60 a minute for each server that names itself with the servers' key, or for each address |
+| `GET /health/ready` on the private network | It carries none of the headers the edge writes on everything it passes on (`X-Forwarded-Proto`, `X-Forwarded-For`), and `TRUST_PROXY` is on | Not counted. The edge answers 404 for this address to every visitor                                          |
+
+Nobody else gains a request by this. A visitor on `/ops` without a key is counted by the general limit and by the guard. A visitor who types a server's name in `x-ops-server` stays under their own address, because the name is read only after the servers' key has matched. A visitor can't send a request without the edge's headers, because the edge writes them whatever the visitor sent and the API's port is on the private network only. A caller past its address's 60 is refused even with the right key, so the limit still stands in front of a guess. The servers together may ask for more than one address's share; each has a limit of its own, so one that loops or is broken into can't use up the others' calls. [Operations counts](./readiness-testing-and-observability.md#who-is-counted) gives the order of the checks.
 
 ## Mailbox tokens
 

@@ -50,16 +50,28 @@ describe('document numbers', () => {
 	it('takes the year from the document’s own date in India time, never from today', async () => {
 		const { svc, counters, facts } = service();
 		// 31 March 2026, 20:00 UTC is already 1 April in India: the new GST year.
-		await svc.issue('receipt', { date: new Date('2026-03-31T20:00:00.000Z'), gstRegistrationId: null }, CONTEXT);
+		await svc.issue('creditNote', { date: new Date('2026-03-31T20:00:00.000Z'), gstRegistrationId: null }, CONTEXT);
 		// A day given as a day is taken as it stands.
 		await svc.issue(
 			'expenseBill',
 			{ date: '2026-03-31', holder: { kind: 'expenseBill', id: 'eb_1' }, by: 'adm_1' },
 			CONTEXT,
 		);
-		expect(counters).toEqual(['doc:receipt:2026-27', 'doc:expenseBill:2025-26']);
+		expect(counters).toEqual(['doc:creditNote:2026-27', 'doc:expenseBill:2025-26']);
 		expect(facts[0]).toMatchObject({ day: '2026-04-01', holder: null, by: null });
 		expect(facts[1]).toMatchObject({ day: '2026-03-31', holder: { kind: 'expenseBill', id: 'eb_1' }, by: 'adm_1' });
+	});
+
+	it('dates a receipt on the day it is issued, whatever day its money came (N7)', async () => {
+		vi.useFakeTimers({ now: new Date('2026-04-02T06:00:00.000Z'), toFake: ['Date'] });
+		try {
+			const { svc, counters, facts } = service();
+			await svc.issue('receipt', { date: '2026-03-30', gstRegistrationId: null }, CONTEXT);
+			expect(counters).toEqual(['doc:receipt:2026-27']);
+			expect(facts[0]).toMatchObject({ day: '2026-04-02' });
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('numbers a GST paper in GST’s year and a books paper in the company’s own year (books from January)', async () => {
@@ -166,6 +178,18 @@ describe('document numbers', () => {
 		const running = service({ order: { kind: 'runningNumber', prefix: 'SO', start: 1, digits: 5 } });
 		expect(await running.svc.orderNumber(CONTEXT, AT)).toBe('SO00007');
 		expect(running.counters).toEqual(['doc:order:all']);
+	});
+
+	it('numbers an order keyed later by the month and the year of its own day', async () => {
+		const APRIL = new Date('2027-04-01T05:00:00Z');
+		expect(
+			await service({
+				order: { kind: 'yearMonthRandom', prefix: 'ST', separator: '-', randomDigits: 6 },
+			}).svc.orderNumber(CONTEXT, APRIL, '2027-03-31'),
+		).toMatch(/^ST-2703-\d{6}$/);
+		const byYear = service({ order: { kind: 'financialYearSequence', prefix: 'SO', separator: '/', digits: 5 } });
+		expect(await byYear.svc.orderNumber(CONTEXT, APRIL, '2027-03-31')).toBe('SO/26-27/00007');
+		expect(await byYear.svc.orderNumber(CONTEXT, APRIL)).toBe('SO/27-28/00007');
 	});
 
 	it('numbers an order’s parcels, returns and payment requests', async () => {

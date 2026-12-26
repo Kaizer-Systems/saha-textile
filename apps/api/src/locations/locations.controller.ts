@@ -48,10 +48,13 @@ export class LocationsController {
 		private readonly places: PeoplePlacesService,
 	) {}
 
-	@NotPlaceBound('the list of the company’s locations, behind See Settings pages')
+	@NotPlaceBound('the list of the company’s locations, for Settings and for the forms that name a location')
 	@Get()
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('setting.index')
+	// Settings › Locations reads it, and so does every form that names a location on a page of the books, of
+	// payroll or of the cash boxes (a voucher, an asset, a bank account, an employee, a payroll run, a cash box):
+	// any one of those pages' own permissions is enough. Each reader still gets only the locations of their reach.
+	@RequirePermissions(['setting.index', 'accounts.index', 'payroll.index', 'cash.settings'])
 	@ApiOperation({
 		operationId: 'listLocations',
 		summary: 'Locations with their kinds, GSTIN and people (staff see only theirs)',

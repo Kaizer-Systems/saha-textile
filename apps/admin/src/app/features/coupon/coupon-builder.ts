@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal, viewChildren } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
@@ -8,19 +8,23 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, Select2Data, Select2SearchEvent, Select2UpdateEvent } from 'ng-select2-component';
 import { Subject, debounceTime, firstValueFrom, switchMap } from 'rxjs';
 
+import { SETUP_PAGES, pageProblem } from '@core/accounts/page-refusals';
 import {
 	COUPONS_KEY,
 	CouponsGateway,
-	injectCouponListQuery,
+	injectSwitchedOnCouponsQuery,
 	injectWelcomeCouponQuery,
 } from '@core/coupons/coupons.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
-import { apiIssues, apiProblem, rupees } from '@core/purchasing/purchasing-format';
+import { rupees } from '@core/purchasing/purchasing-format';
 import { ICategory } from '@data-access/interfaces/category.interface';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
+import { injectProductTagOptionsQuery } from '@data-access/queries/product-tag.queries';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
+import { TagBox } from '@features/tag/tag-box/tag-box';
 import { isoToLocalInput, localInputToIso } from '@features/zone/zone-editor';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import type { Coupon, CouponFields, CouponTryResult, CouponWrite, OfferChannel } from '@saha-textile/contracts';
 
@@ -82,15 +86,6 @@ export function couponFieldsOf(source: CouponFields): CouponFields {
 	return Object.fromEntries(FIELD_KEYS.map((key) => [key, source[key]])) as CouponFields;
 }
 
-/** The builder's own words for a save refusal it can explain; null leaves the server's sentence. */
-export function couponProblemKey(error: unknown): string | null {
-	for (const issue of apiIssues(error)) {
-		if (issue.code === 'welcome_coupon_taken') return 'cpn_problem_welcome_coupon_taken';
-		if (issue.message === 'offers_not_for_businesses') return 'cpn_problem_offers_not_for_businesses';
-	}
-	return null;
-}
-
 /** The coupon in plain words, line by line (cp02 "In plain words"). */
 export function couponWords(
 	coupon: CouponWrite,
@@ -117,7 +112,9 @@ export function couponWords(
 				? t(scope.includeSubcategories ? 'cpn_words_categories_subs' : 'cpn_words_categories', {
 						list: scope.categoryIds.map(nameOf).join(', '),
 					})
-				: t('cpn_words_products', { count: scope.productIds.length });
+				: scope.kind === 'tags'
+					? t('cpn_words_tags', { list: scope.tagIds.map(nameOf).join(', ') })
+					: t('cpn_words_products', { count: scope.productIds.length });
 	lines.push(
 		`${where}${coupon.includeSaleItems ? '' : t('cpn_words_not_sale')}${coupon.includeSets ? '' : t('cpn_words_not_sets')}`,
 	);
@@ -166,7 +163,7 @@ function flatten(rows: readonly ICategory[] = [], depth = 0): Array<{ id: string
 
 /**
  * The coupon builder (brief cp02–cp05, OD4): the theme's vertical-tab form made real. General,
- * Discount (% off, ₹ off or free delivery, a cap), Items (whole order, categories or products,
+ * Discount (% off, ₹ off or free delivery, a cap), Items (whole order, categories, tags or products,
  * products left out, sale pieces off by default, a minimum order), Who can use it (everyone, first
  * order, chosen customers or businesses; shop and/or admin), Dates and limits, Combining (with the
  * "Usable on zone prices" switch). "Check it" reads it back in plain words and tries it on a real
@@ -175,7 +172,7 @@ function flatten(rows: readonly ICategory[] = [], depth = 0): Array<{ id: string
 @Component({
 	selector: 'app-coupon-builder',
 	templateUrl: './coupon-builder.html',
-	imports: [NgbNavModule, RouterModule, Select2, TranslocoModule],
+	imports: [DateBox, NgbNavModule, RouterModule, Select2, TagBox, TranslocoModule],
 })
 export class CouponBuilder {
 	private readonly route = inject(ActivatedRoute);
@@ -190,7 +187,7 @@ export class CouponBuilder {
 
 	readonly id = signal<string | null>(this.route.snapshot.paramMap.get('id'));
 	/** cp04: the switched-on coupons, so the plain words can name what this one combines with. */
-	private readonly switchedOn = injectCouponListQuery(() => ({ filter: 'on', page: 1, pageSize: 100 }));
+	private readonly switchedOn = injectSwitchedOnCouponsQuery();
 	/** The coupon holding the welcome mark now, for the General tab's note. */
 	private readonly welcomeQuery = injectWelcomeCouponQuery();
 	readonly saved = signal<Coupon | null>(null);
@@ -204,6 +201,8 @@ export class CouponBuilder {
 	readonly categoryOptions = computed<Select2Data>(() =>
 		this.categories().map((row) => ({ value: row.id, label: row.label })),
 	);
+	/** The tags' names as they are now, for the plain words. */
+	private readonly tagsQuery = injectProductTagOptionsQuery();
 	private readonly names = signal<Map<string, string>>(new Map());
 	readonly productOptions = signal<Select2Data>([]);
 	readonly buyerOptions = signal<Select2Data>([]);
@@ -211,7 +210,7 @@ export class CouponBuilder {
 
 	/** The other switched-on coupons that combine (cp04's "Can be used with" and Try it). */
 	readonly combiningCodes = computed(() =>
-		(this.switchedOn.data()?.items ?? [])
+		(this.switchedOn.data() ?? [])
 			.filter((row) => row.id !== this.id() && !row.expired && row.combines)
 			.map((row) => row.code),
 	);
@@ -230,9 +229,10 @@ export class CouponBuilder {
 		const t = (key: string, params?: Record<string, string | number>) => this.transloco.translate(key, params);
 		const names = new Map([
 			...this.categories().map((row) => [row.id, row.label.replace(/^(— )+/, '')] as const),
+			...(this.tagsQuery.data() ?? []).map((tag) => [tag.id, tag.name] as const),
 			...this.names(),
 		]);
-		const others = (this.switchedOn.data()?.items ?? []).filter((row) => row.id !== this.id() && !row.expired);
+		const others = (this.switchedOn.data() ?? []).filter((row) => row.id !== this.id() && !row.expired);
 		return couponWords(this.draft(), t, (id) => names.get(id) ?? id, {
 			combining: others.filter((row) => row.combines).map((row) => row.code),
 			alone: others.filter((row) => !row.combines).map((row) => row.code),
@@ -247,6 +247,7 @@ export class CouponBuilder {
 
 	readonly toLocal = isoToLocalInput;
 	readonly fromLocal = localInputToIso;
+	private readonly dateBoxes = viewChildren(DateBox);
 
 	constructor() {
 		this.productSearch
@@ -283,19 +284,19 @@ export class CouponBuilder {
 		return [...extra, ...rows];
 	}
 
-	/** Edit loads the coupon; Duplicate loads a copy with an empty code, switched off. */
+	/** Edit loads the coupon; Duplicate loads a copy with an empty code and no days, switched off. */
 	private async load(id: string, copy: boolean): Promise<void> {
 		try {
 			const coupon = await firstValueFrom(this.gateway.get(id));
 			this.draft.set({
 				...couponFieldsOf(coupon),
 				enabled: copy ? false : coupon.enabled,
-				...(copy ? { code: '' } : {}),
+				...(copy ? { code: '', validFrom: null, validUntil: null } : {}),
 			});
 			if (!copy) this.saved.set(coupon);
 			this.productOptions.update((rows) => this.keepChosen(rows));
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.error.set(pageProblem(error, this.transloco, SETUP_PAGES));
 		}
 	}
 
@@ -324,6 +325,7 @@ export class CouponBuilder {
 		if (kind === 'wholeOrder') this.patch({ scope: { kind } });
 		else if (kind === 'categories')
 			this.patch({ scope: { kind, categoryIds: [] as unknown as [string], includeSubcategories: true } });
+		else if (kind === 'tags') this.patch({ scope: { kind, tagIds: [] as unknown as [string] } });
 		else this.patch({ scope: { kind, productIds: [] as unknown as [string] } });
 	}
 
@@ -335,6 +337,15 @@ export class CouponBuilder {
 		const scope = this.draft().scope;
 		if (scope.kind === 'categories') this.patch({ scope: { ...scope, categoryIds: this.ids(event) as [string] } });
 		if (scope.kind === 'products') this.patch({ scope: { ...scope, productIds: this.ids(event) as [string] } });
+	}
+
+	setScopeTags(ids: string[]): void {
+		this.patch({ scope: { kind: 'tags', tagIds: ids as [string] } });
+	}
+
+	scopeTags(): string[] {
+		const scope = this.draft().scope;
+		return scope.kind === 'tags' ? scope.tagIds : [];
 	}
 
 	scopeIds(): string[] {
@@ -435,7 +446,7 @@ export class CouponBuilder {
 				),
 			);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(pageProblem(error, this.transloco, SETUP_PAGES));
 		} finally {
 			this.trying.set(false);
 		}
@@ -447,7 +458,8 @@ export class CouponBuilder {
 			!this.saving() &&
 			/^[A-Z0-9][A-Z0-9-]{2,23}$/.test(d.code) &&
 			!!d.title.trim() &&
-			(d.channels.shop || d.channels.admin)
+			(d.channels.shop || d.channels.admin) &&
+			!this.dateBoxes().some((box) => box.invalid())
 		);
 	}
 
@@ -473,10 +485,7 @@ export class CouponBuilder {
 			);
 			void this.router.navigate(['/coupon']);
 		} catch (error) {
-			const key = couponProblemKey(error);
-			this.error.set(
-				key ? this.transloco.translate(key) : apiProblem(error, this.transloco.translate('ord_action_failed')),
-			);
+			this.error.set(pageProblem(error, this.transloco, SETUP_PAGES));
 		} finally {
 			this.saving.set(false);
 		}

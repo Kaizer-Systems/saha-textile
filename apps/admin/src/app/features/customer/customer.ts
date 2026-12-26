@@ -82,17 +82,18 @@ export class Customer {
 
 	private readonly baseConfig: ITableConfig<CustomerRow> = {
 		columns: [
-			{ title: 'name', dataField: 'name', sortable: true, sort_direction: 'desc' },
-			{ title: 'email', dataField: 'email' },
-			{ title: 'phone', dataField: 'phone' },
+			{ title: 'name', dataField: 'name', holds: 'name', sortable: true, sort_direction: 'desc' },
+			{ title: 'email', dataField: 'email', holds: 'text' },
+			{ title: 'phone', dataField: 'phone', holds: 'number' },
 			{
 				title: 'created_at',
 				dataField: 'created_at',
+				holds: 'date',
 				type: 'date',
 				sortable: true,
 				sort_direction: 'desc',
 			},
-			{ title: 'status', dataField: 'status' },
+			{ title: 'status', dataField: 'status', holds: 'pill' },
 		],
 		rowActions: [
 			{ label: 'edit', actionToPerform: 'edit', icon: 'ri-pencil-line', permission: 'customer.update' },

@@ -3,8 +3,8 @@ import { type Model, Schema, model, models } from 'mongoose';
 /**
  * Search change queue (`searchOutbox`): one row per product whose search entry must be
  * refreshed. A save writes it; the API or the worker sends it to search and marks it done.
- * Done rows stay 14 days so a newly built index can replay recent changes. Machinery, not
- * shop data.
+ * Done rows stay 14 days so a newly built index can replay recent changes. A row also says
+ * when the product's stock moved, for the sets that hold it. Machinery, not shop data.
  */
 export interface SearchOutboxDoc {
 	_id: string;
@@ -15,6 +15,11 @@ export interface SearchOutboxDoc {
 	doneAt: Date | null;
 	/** The search copies that took this change (several copies, owner pick R2-D a); absent on older rows. */
 	copiesDone?: string[];
+	/**
+	 * Set when the product's stock moved, to a value of its own per move, until every set holding it has been worked
+	 * out again (`requestStockMoved`, `endStockMoved`); null, or absent on older rows, when none waits.
+	 */
+	stockMovedMark?: string | null;
 }
 
 const SearchOutboxSchema = new Schema<SearchOutboxDoc>(
@@ -26,6 +31,7 @@ const SearchOutboxSchema = new Schema<SearchOutboxDoc>(
 		lastError: { type: String, default: null },
 		doneAt: { type: Date, default: null },
 		copiesDone: { type: [String], default: [] },
+		stockMovedMark: { type: String, default: null },
 	},
 	{ collection: 'searchOutbox', timestamps: false },
 );
@@ -34,6 +40,8 @@ const SearchOutboxSchema = new Schema<SearchOutboxDoc>(
 SearchOutboxSchema.index({ doneAt: 1, nextAttemptAt: 1 });
 /** A new index replays every change since its build started. */
 SearchOutboxSchema.index({ changedAt: 1 });
+/** The worker's other question: products whose sets wait after a stock move. */
+SearchOutboxSchema.index({ stockMovedMark: 1 }, { partialFilterExpression: { stockMovedMark: { $type: 'string' } } });
 /** Done rows leave after 14 days; waiting rows (doneAt null) never expire. */
 SearchOutboxSchema.index({ doneAt: 1 }, { expireAfterSeconds: 14 * 24 * 60 * 60, name: 'doneAt_ttl' });
 

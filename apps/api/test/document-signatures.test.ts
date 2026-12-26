@@ -296,7 +296,8 @@ describe('the payslip’s income tax rows (PD2)', () => {
 function signatures(
 	options: {
 		admin?: boolean;
-		role?: boolean;
+		/** False: built by hand without the access service, so nobody is known to be an Administrator. */
+		resolver?: boolean;
 		formats?: DocumentFormat[];
 		clash?: boolean;
 		download?: boolean;
@@ -335,14 +336,18 @@ function signatures(
 				entry
 			),
 		} as never,
-		{ findByKey: async () => (options.role === false ? null : { id: 'role_admin' }) } as never,
-		{ findActive: async () => (options.admin === false ? null : { id: 'assign_1' }) } as never,
+		{ findByKey: async () => ({ id: 'role_admin' }) } as never,
+		{ findActive: async () => ({ id: 'assign_1' }) } as never,
 		{
 			findById: async () => {
 				if (options.nameFails) throw new Error('down');
 				return { displayName: '', email: 'owner@saha-textile.test' };
 			},
 		} as never,
+		// The one answer to who is an Administrator (the role on an active account).
+		options.resolver === false
+			? undefined
+			: { isAdministrator: async (userId: string) => userId === 'adm_owner' && options.admin !== false },
 	);
 	return { service, saved, formats, audit, storage };
 }
@@ -361,8 +366,15 @@ describe('saved signatures (PD6, revision 6)', () => {
 	it('lets only a super admin change signatures', async () => {
 		expect(await signatures().service.mayChange(owner)).toBe(true);
 		expect(await signatures().service.mayChange(undefined)).toBe(false);
-		expect(await signatures({ role: false }).service.mayChange(owner)).toBe(false);
 		expect(await signatures({ admin: false }).service.mayChange(owner)).toBe(false);
+		expect(await signatures({ resolver: false }).service.mayChange(owner)).toBe(false);
+		// The session guard's own answer is taken as it is, whatever the resolver would say.
+		expect(
+			await signatures({ admin: false }).service.mayChange({ userId: 'adm_x', administrator: true } as never),
+		).toBe(true);
+		expect(await signatures().service.mayChange({ userId: 'adm_owner', administrator: false } as never)).toBe(
+			false,
+		);
 		await expect(
 			signatures({ admin: false }).service.save({ png: png(), name: '', title: '' }, owner),
 		).rejects.toBeInstanceOf(ForbiddenException);
@@ -374,7 +386,7 @@ describe('saved signatures (PD6, revision 6)', () => {
 	it('saves only the picker’s 900 × 300 PNG, privately, and logs it', async () => {
 		const { service, saved, storage, audit } = signatures();
 		await expect(service.save({ png: png(600, 600), name: '', title: '' }, owner)).rejects.toMatchObject({
-			response: { code: 'document_signature_wrong_size' },
+			response: { message: 'document_signature_wrong_size' },
 		});
 		await expect(
 			service.save(
@@ -440,7 +452,7 @@ describe('saved signatures (PD6, revision 6)', () => {
 		).rejects.toBeInstanceOf(NotFoundException);
 		await expect(
 			service.use('dfm_packingSlip_standard', { blockId: 'signature', signatureId: null }, owner),
-		).rejects.toMatchObject({ response: { code: 'document_signature_no_place' } });
+		).rejects.toMatchObject({ response: { message: 'document_signature_no_place' } });
 		await expect(
 			service.use('dfm_taxInvoice_standard', { blockId: 'nothing', signatureId: null }, owner),
 		).rejects.toBeInstanceOf(BadRequestException);

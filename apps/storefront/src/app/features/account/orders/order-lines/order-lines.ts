@@ -3,6 +3,8 @@ import { RouterModule } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
 
+import { quantityIn, quantityText } from '@core/catalog/metre-length';
+
 import { orderMoney } from '../order-money';
 import { lineParts, notSentKey } from '../order-trail';
 import { orderLineGroups } from './order-line-groups';
@@ -32,6 +34,8 @@ export class OrderLines {
 	/** Picture 6: a line's rows (two when some of its pieces couldn't be sent), and the words under the second. */
 	readonly parts = lineParts;
 	readonly notSentKey = notSentKey;
+	readonly quantityIn = quantityIn;
+	readonly quantityText = quantityText;
 	/** The buyer's other orders that took the place of the pieces that couldn't be sent. */
 	readonly replacedBy = computed(() => this.order().notSent?.replacedBy ?? []);
 }

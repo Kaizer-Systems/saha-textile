@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { monthEnd } from '@saha-textile/core-domain/days';
 import {
 	keptLinesOf,
 	minimumWageShortfall,
@@ -19,14 +20,13 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { rangeWords, weekdayDate } from './attendance-words';
-import { monthLabel } from './payroll-format';
+import { monthLabel, payrollRefusal } from './payroll-format';
 import { inForce } from './payroll-rules-page';
 
 import type {
@@ -45,10 +45,11 @@ export const EARNING_KINDS = ['taxable', 'exempt', 'reimbursement', 'arrears'] a
 export const DEDUCTION_KINDS = ['after_tax', 'before_tax', 'tax_adjustment'] as const;
 
 const EMPTY: PayslipEditsInput = { heads: {}, added: [], deductions: {}, reasons: {} };
-const monthEnd = (month: string) =>
-	`${month}-${String(new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()).padStart(2, '0')}`;
 
-/** The payslip as the rules made it: kept on an edited row, else the row itself (with its PF wages and pension). */
+/**
+ * The payslip as the rules made it: kept on an edited row, else the row itself, with its PF wages, its pension and the
+ * year its tax was worked on, as the API keeps it at the first edit. Without the year, an edit left the tax as it was.
+ */
 export function rulesOf(row: PayrollRow): PayslipByRules {
 	return (
 		row.byRules ?? {
@@ -64,6 +65,7 @@ export function rulesOf(row: PayrollRow): PayslipByRules {
 			netPaise: row.netPaise,
 			pfWagesPaise: row.pfWagesPaise,
 			epsPaise: row.epsPaise,
+			...(row.tax ? { tax: row.tax } : {}),
 		}
 	);
 }
@@ -104,8 +106,8 @@ const oneLine = (words: string) => words.replaceAll(' ', '\u00a0');
 const dayOfMonth = (day: string) => oneLine(weekdayDate(day).slice(0, -5));
 
 /**
- * K1: the run's arrears and extra working days, one row each (a day paid by two rules is one row), as read-only
- * earnings. The amounts are the lines the edit keeps (`keptLinesOf`), so the rows always add up to what Worked out
+ * K1: the run's arrears, extra working days and Sales commission, one row each (a day paid by two rules is one row),
+ * as read-only earnings. The amounts are the lines the edit keeps (`keptLinesOf`), so the rows always add up to what Worked out
  * live counts. Arrears name the day the pay was revised from when the history says it; extra-day pay kept without
  * its days is one row in the head's own word.
  */
@@ -141,6 +143,10 @@ export function keptEarnings(row: PayrollRow, history: readonly Pick<SalaryVersi
 		for (const [day, paise] of [...days].sort(([a], [b]) => a.localeCompare(b)))
 			out.push({ id: `extra_${day}`, word: 'pe_kept_extra_day', params: { day: dayOfMonth(day) }, paise });
 	}
+	// The month's Sales commission is inside the gross as the run worked it out: its own row, so the earnings listed
+	// add up to the gross shown.
+	if (kept.commission?.paise)
+		out.push({ id: 'commission', word: 'payroll_head_sales_commission', params: {}, paise: kept.commission.paise });
 	return out;
 }
 
@@ -230,14 +236,39 @@ export class PayslipEditPage {
 		const row = this.row();
 		return row ? keptLinesOf(row, undefined).lwfEmployeePaise : 0;
 	});
+	/**
+	 * The Sales commission taken back from the salary (a return no commission covered), read-only under the
+	 * deductions: it is off the net as the run worked it out, so the deductions listed add up to the total shown.
+	 */
+	readonly keptCommissionBack = computed(() => {
+		const row = this.row();
+		return row ? (keptLinesOf(row, undefined).commission?.deductionPaise ?? 0) : 0;
+	});
 
+	/**
+	 * The State's tax on a changed gross, worked as the run works it: on the same period's pay (what the period paid
+	 * before this month is kept on the row) and with the leaving month, for a State that taxes the period's actual pay;
+	 * the run's own figure while the pay it is worked on is the rules'.
+	 */
 	private readonly ptFor = (gross: number): number => {
 		const base = this.base();
 		const e = this.employee();
 		const state = this.stateRules();
-		if (base && gross === base.grossPaise) return base.ptPaise;
-		return state && e ? statePt(this.month(), gross, state, ptPersonOf(e, this.month())) : 0;
+		const row = this.row();
+		const outside = row?.commission && !row.commission.counts.pt ? row.commission.earnedPaise : 0;
+		if (base && gross === base.grossPaise - outside) return base.ptPaise;
+		if (!state || !e) return 0;
+		return statePt(this.month(), gross, state, ptPersonOf(e, this.month()), {
+			grossPaise: (row?.ptPeriodBeforePaise ?? 0) + gross,
+			leaving: e.leftOn?.slice(0, 7) === this.month(),
+		});
 	};
+
+	/** The schemes switched off for this run (Settings › Features, as Prepare read them): nothing of them is taken. */
+	readonly switchedOff = computed(() => {
+		const run = this.run.data();
+		return new Set<string>(run?.switchedOff ?? run?.schemesOff ?? []);
+	});
 
 	/** Payfix: the payslip worked out as the run works it, the run's arrears, extra-day pay and welfare fund kept. */
 	private worked(edits: PayslipEditsInput) {
@@ -252,12 +283,16 @@ export class PayslipEditPage {
 				number
 			>,
 			edits,
-			pfOn: e.pfOn,
-			esiOn: e.esiOn,
+			pfOn: e.pfOn && !this.switchedOff().has('pf'),
+			esiOn: e.esiOn && !this.switchedOff().has('esi'),
 			// The admin's compiler reads the contract's nested fields as optional; the version parsed by the API has them.
 			rules: v as unknown as Parameters<typeof payslipFromLines>[0]['rules'],
 			ptFor: this.ptFor,
 			tdsPaise: base.tdsPaise,
+			// The year's tax worked again on the pay as edited, by the rules in force.
+			tax: (base.tax?.input && v.incomeTax ? { year: base.tax, rules: v.incomeTax } : null) as Parameters<
+				typeof payslipFromLines
+			>[0]['tax'],
 			advancePaise: base.advancePaise,
 			kept: keptLinesOf(row, base.pfWagesPaise),
 		});
@@ -269,11 +304,9 @@ export class PayslipEditPage {
 
 	readonly checks = computed(() => {
 		const lines = this.lines();
-		const byRules = this.byRules();
-		if (!lines || !byRules) return [];
+		if (!lines) return [];
 		return payslipChecks({
 			edited: lines,
-			byRules,
 			edits: this.edits(),
 			ptFor: this.ptFor,
 			minimumWageShortfallPaise: minimumWageShortfall(
@@ -287,7 +320,7 @@ export class PayslipEditPage {
 	readonly blocking = computed(() => this.checks().some((c) => c.blocking));
 	readonly inWords = computed(() => rupeesInWords((this.lines()?.netPaise ?? 0) / 100));
 	readonly deductionsTotal = (l: NonNullable<ReturnType<PayslipEditPage['worked']>>) =>
-		l.grossPaise + l.reimbursementsPaise - l.netPaise;
+		l.grossPaise + l.reimbursementsPaise + l.claimsPaise - l.netPaise;
 
 	/** A line by the rules (a head or a deduction), for "By the rules". */
 	rule(key: Head | Deduction): number {
@@ -401,7 +434,7 @@ export class PayslipEditPage {
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 			await this.router.navigate(['/payroll/runs'], { queryParams: { month: this.month() } });
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

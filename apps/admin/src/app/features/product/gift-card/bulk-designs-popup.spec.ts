@@ -6,6 +6,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ArtReader, type ArtReading } from '@core/gift-cards/art-reader';
+import { GIFT_CARD_REFUSALS, refusedGiftCard } from '@core/gift-cards/gift-card-refusals.testing';
 import { GiftCardsGateway } from '@core/gift-cards/gift-cards.gateway';
 
 import { BulkDesignsPopup } from './bulk-designs-popup';
@@ -48,7 +49,7 @@ function render() {
 		imports: [
 			BulkDesignsPopup,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {}, bn: {} },
+				langs: GIFT_CARD_REFUSALS,
 				translocoConfig: { availableLangs: ['en', 'bn'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -73,6 +74,19 @@ function render() {
 }
 
 describe('Add designs in bulk', () => {
+	it('a picture the server refuses says why on its row, in the reader’s language', async () => {
+		const { popup, gateway, fixture, el } = render();
+		TestBed.inject(TranslocoService).setActiveLang('bn');
+		await popup.choose(files('saha-textile-gift-card-01-durga-puja-1.png'));
+		gateway.artSave.mockReturnValueOnce(
+			throwError(() => refusedGiftCard('not_png_or_jpg', { width: 0, height: 0, needWidth: 2048 })),
+		);
+		await popup.add();
+		fixture.detectChanges();
+		expect(popup.rows().map((row) => row.state)).toEqual(['failed']);
+		expect(el.textContent).toContain(GIFT_CARD_REFUSALS.bn['gd_refused_kind']);
+	});
+
 	it('files each picture by its name, in occasion and design order, with the reasons for the rest', async () => {
 		const { popup, fixture, el } = render();
 		await popup.choose(null);

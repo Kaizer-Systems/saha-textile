@@ -10,6 +10,7 @@ import { PayrollGateway } from '@core/accounts/payroll.gateway';
 import { saveBlob } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 
+import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 import { PayslipPage } from './payslip-page';
 
 vi.mock('@core/purchasing/purchasing-format', async (original) => ({
@@ -23,7 +24,7 @@ describe('printing a payslip that cannot be made (PS4)', () => {
 	it('names the refusal, or says it simply failed, and saves no file', async () => {
 		const payslipsPdf = vi
 			.fn()
-			.mockReturnValueOnce(throwError(() => ({ error: { message: 'payslip_format_missing' } })))
+			.mockReturnValueOnce(throwError(() => ({ error: { message: 'payslip_not_found' } })))
 			.mockReturnValueOnce(throwError(() => new Error('down')));
 		const notifier = { showError: vi.fn(), showSuccess: vi.fn() };
 		TestBed.resetTestingModule();
@@ -31,7 +32,7 @@ describe('printing a payslip that cannot be made (PS4)', () => {
 			imports: [
 				PayslipPage,
 				TranslocoTestingModule.forRoot({
-					langs: { en: {} },
+					langs: { en: PAYROLL_REFUSALS },
 					translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 					preloadLangs: true,
 				}),
@@ -51,9 +52,9 @@ describe('printing a payslip that cannot be made (PS4)', () => {
 		vi.mocked(saveBlob).mockClear();
 		const page = TestBed.createComponent(PayslipPage).componentInstance;
 		await page.print();
-		expect(notifier.showError).toHaveBeenLastCalledWith('payroll_problem_payslip_format_missing');
+		expect(notifier.showError).toHaveBeenLastCalledWith("There's no payslip for this person this month.");
 		await page.print();
-		expect(notifier.showError).toHaveBeenLastCalledWith('payroll_problem_failed');
+		expect(notifier.showError).toHaveBeenLastCalledWith("That didn't go through. Try again.");
 		expect(saveBlob).not.toHaveBeenCalled();
 	});
 });

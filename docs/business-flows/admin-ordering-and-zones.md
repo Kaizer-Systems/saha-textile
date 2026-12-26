@@ -3,7 +3,7 @@ title: Admin ordering, zones and payments
 description: The overview of orders in the admin, covering what an order is and the path it takes from Create order or the shop's Pay to a delivered parcel, with the pages that own each part, the customer messages, the order settings and how a shop order is paid.
 status: scaffolded
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: admin orders overview create order order page fulfilment routing zones payments payment request customer messages order settings open orders paying at the shop checkout quote order_confirmed order_shipped
 source_of_truth:
     - packages/contracts/src/order.ts
@@ -71,7 +71,7 @@ This page is the map of that area. Each part has its own page.
 | The pieces are checked | Each place the order goes from has a stock-out note. Staff take each piece off the shelf and mark it Good or Can't go.                                                 | Processing                       |
 | The invoice is made    | Each checked note becomes its place's tax invoice, for the good pieces only. Money paid for pieces left out is held for the buyer.                                     | Packed                           |
 | A parcel leaves        | Staff type the courier and tracking number. Pieces may leave in several parcels, each with its own status and, when it carries part of an invoice, a delivery challan. | Shipped                          |
-| The parcel arrives     | The order is delivered once every piece has shipped and every parcel is delivered.                                                                                     | Delivered                        |
+| The parcel arrives     | Delivered once every piece has shipped, no parcel is on its way and one reached the buyer. Not delivered when every parcel came back or was lost.                      | Delivered, or Not delivered      |
 
 An order can be cancelled until its first parcel leaves; how depends on whether it is paid and invoiced ([Cancelling](./order-fulfilment.md#cancelling)).
 
@@ -100,7 +100,7 @@ An order is paid in one or more of these ways, each a payment record of its own:
 - **Through a gateway**: the shop's Pay, or a payment request staff send from the order (the INR gateway for rupees, PayPal for other currencies).
 - **Typed by hand**: UPI, card, bank transfer or cash on delivery, in rupees, with its reference and receipt number.
 - **From a balance**: the customer's wallet, a gift card, or money held on an earlier order.
-- **On account**: a business's credit, charged from its tax invoices.
+- **On account**: a business's credit, charged from its tax invoices and lowered by every payment on the order.
 
 Recording a payment, payment requests and the pay link are in [Orders list and order page](../admin/orders-list-and-order-page.md#payments); the payment cards of Create order in [Create order](../admin/create-order.md#the-payment-cards); where a method, a machine or a bank account is set up in [Payment methods](../accounts/payment-methods.md).
 
@@ -120,7 +120,7 @@ An order change tells the customer only at the steps below, through `Notificatio
 | Money received on an order already placed, by hand or through a payment request                                     | `payment_receipt`         | Email      |
 | A receipt on a business's customer account, to its accounts contact                                                 | `payment_receipt`         | Email      |
 
-- **Who it goes to:** the billing contact: the buyer's email, and the billing address's mobile. The SMS goes only to an Indian mobile number (DLT), with the order number without hyphens (`ST2611482190`) and amounts in whole rupees.
+- **Who it goes to:** the billing contact: the buyer's email, and the billing address's mobile. The SMS goes to a mobile in any country: an Indian number through DLT, a foreign one through MSG91's international route with the same template. Core's `smsDestination` takes `+` and 8 to 15 digits (an Indian number still +91 and 10 digits starting 6 to 9). The SMS has the order number without hyphens (`ST2611482190`) and amounts in whole rupees.
 - **The history** lists, under each change, the messages that had somewhere to go. Settings › Communications and the channel switches can still hold one back when it is sent.
 - **Not sent automatically:** a payment that places an order gets Order confirmed, not a second receipt; payment requests are sent by the gateway itself, and the shop's own payment-link SMS and email go only when staff press **Send as SMS** or **Send as email**.
 - **Email variables** are formatted by the server (money, dates, the shipping reason in the shop checkout's words); item lists and yes/no flags are passed to MSG91 as JSON for the templates' `{{#each}}` and `{{#if}}`.
@@ -145,8 +145,20 @@ The order settings (`OrderSettings`, one document saved with a `revision`) have 
 | `eInvoiceRequired`, `eWayBillThresholdINR` | on, none (not read)    | Whether Shipped waits for the IRN. The e-way bill waits on Rule 138's limit from `RS-GST`, not this figure. |
 | `paypalCancelChargePercent`                | 6 (0 to 25)            | Kept when an order paid through PayPal is cancelled before it ships.                                        |
 | `refundReaskAfterMinutes`                  | 60 (5 to 1440)         | How long before the timed job asks a gateway again about a refund still waiting for its answer.             |
+| `creditReminders`                          | see the link           | When [payment reminders](../accounts/tax-invoices.md#when-a-reminder-goes) of an invoice on credit go.      |
 | `refundWaitingWorklistAfterDays`           | 3 (1 to 60)            | A refund with no answer this many days after its voucher was made goes on the Worklist.                     |
 | `outForDeliveryOnlyFromCourier`            | on                     | "Out for delivery" is set only by a connected courier.                                                      |
+
+### A setting that cannot be read
+
+A saved setting that does not fit its field in the table is never replaced by the default. The other settings stay as they were saved, and whatever needs the unreadable one waits:
+
+- **The API** refuses the request that needs it with a 503, code `order_settings_unreadable`, naming the setting in `params.setting`, and logs the reason. A request that does not need it goes on: with `importDutyNotice` unreadable, a delivery in India is still sold and one abroad is not. The timed jobs that need it (unpaid shop orders, refunds asked about again, payment reminders) fail that round and say so in their own log.
+- **An order's page and the orders list** still open when the setting is only shown there (`paypalCancelChargePercent`, the reminder of `openOrders`); it is left out.
+- **The Worklist** has a row under **Setup to finish** that names the settings ([Worklist](../admin/worklist.md)), and the Release Console lists them under **Attention**, from `unreadableSettings` in `GET /ops/switches`.
+- **`GET /admin/order-settings`** names them in `unreadable` and shows each at its default. Saving the settings puts them right, over the revision the record has; the audit log names them in `putRight`. A saved `paypalCancelChargePercent` that cannot be read is saved over by the Administrator role only, as any change to it.
+
+Nothing saved yet is not an error: the defaults apply until the first save.
 
 ## Order setup routes
 
@@ -191,5 +203,4 @@ For a signed-in shopper's own cart the quote returns the shipping line with its 
 
 These are design intent and are not available.
 
-- **Credit reminders.** An invoice on credit carries a due date counted from the invoice date by the business account's credit days. The plan is for reminders to go to the buyer before and after the due date through the Notifications templates, each sent once, behind its own switch.
-- **The next order number after a clash**, for number formats that count: see [Create order](../admin/create-order.md#planned).
+- **Credit reminders.** The tax invoice of an order on account keeps the business's credit days of that day and the day its money is due, counted from the invoice date. **Send tax invoice** on the order page emails the invoice to the business's accounts contact, and starts the reminders: while money is still due, an email with the invoice attached goes weekly from that first send, then 7 and 3 days before the due day, on it, and every other day past it, at most one message a day. The message has its own switch in Settings › Communications, which starts on. See [Tax invoices](../accounts/tax-invoices.md#an-invoice-on-credit-and-its-reminders).

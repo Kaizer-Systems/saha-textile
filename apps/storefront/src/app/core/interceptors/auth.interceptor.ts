@@ -215,16 +215,16 @@ export class AuthInterceptor implements HttpInterceptor {
 		next: HttpHandler,
 		original: HttpErrorResponse,
 	): Observable<HttpEvent<T>> {
-		return from(this.refresh.run(() => withBrowserLock(SESSION_REFRESH_LOCK, () => this.rotate()))).pipe(
-			// Rotation itself failed (or was already known to fail): the session really is
-			// gone. Surface the ORIGINAL 401 — the caller asked about their request, not
-			// about our recovery attempt.
-			catchError(() => {
-				this.onSessionLost();
-				return throwError(() => original);
-			}),
-			switchMap(() =>
-				next.handle(this.prepare(req)).pipe(
+		const rotated = this.refresh
+			.run(() => withBrowserLock(SESSION_REFRESH_LOCK, () => this.rotate()))
+			.then(
+				() => true,
+				() => false,
+			);
+		return from(rotated).pipe(
+			switchMap((sessionIsBack) => {
+				if (!sessionIsBack) return this.replayAsGuest(req, next, original);
+				return next.handle(this.prepare(req)).pipe(
 					catchError((retryError: HttpErrorResponse) => {
 						// Only a second 401 means the rotation did not actually help. Any
 						// other failure is the request's own problem and must not be
@@ -232,9 +232,34 @@ export class AuthInterceptor implements HttpInterceptor {
 						if (retryError.status === 401) this.onSessionLost();
 						return throwError(() => retryError);
 					}),
-				),
-			),
+				);
+			}),
 		);
+	}
+
+	/**
+	 * Rotation itself failed (or was already known to fail): the session really is gone.
+	 *
+	 * The API clears a dead session's cookies when it refuses the rotation, so this browser is a guest from here. A
+	 * request the API refused only as "expired" is therefore asked once more as that guest: a page anyone may use (the
+	 * bag, the cookie choices, "who am I") answers, so a shopper whose session ended still sees their guest bag
+	 * instead of an empty one. A route that needs an account refuses again, and the caller is given the ORIGINAL 401:
+	 * it asked about its request, not about our recovery attempt. Any other refusal is surfaced as it was.
+	 */
+	private replayAsGuest<T>(
+		req: HttpRequest<T>,
+		next: HttpHandler,
+		original: HttpErrorResponse,
+	): Observable<HttpEvent<T>> {
+		this.onSessionLost();
+		if (readRefusalReason(original.error) !== 'session_expired') return throwError(() => original);
+		return next
+			.handle(this.prepare(req))
+			.pipe(
+				catchError((retryError: HttpErrorResponse) =>
+					throwError(() => (retryError.status === 401 ? original : retryError)),
+				),
+			);
 	}
 
 	/**

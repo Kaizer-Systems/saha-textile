@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { AuditFieldDiff } from './audit';
 import { BusinessKind } from './company';
-import { hasAtMostTwoDecimals, Id, IsoDateTime } from './common';
+import { BOOKS_PAISE_MAX, hasAtMostTwoDecimals, Id, IsoDateTime } from './common';
 import { IsoDate } from './purchasing';
 
 /**
@@ -77,7 +77,7 @@ export type LedgerWrite = z.infer<typeof LedgerWrite>;
 export const ChartOfAccounts = z.object({ groups: z.array(AccountGroup), ledgers: z.array(Ledger) });
 export type ChartOfAccounts = z.infer<typeof ChartOfAccounts>;
 
-export const Paise = z.number().int().nonnegative().max(1_000_000_000_000);
+export const Paise = z.number().int().nonnegative().max(BOOKS_PAISE_MAX);
 
 /**
  * Every kind of document or step that posts a voucher (audit A-15, NB-01), as one closed list: a posting names its
@@ -111,6 +111,8 @@ export const VOUCHER_SOURCE_TYPES = [
 	'expenseBill',
 	'expenseBillCreditNote',
 	'advanceSetOff',
+	/** An advance set against a purchase entry or an opening bill; the supplier it is of. */
+	'advanceUse',
 	'prepaidUse',
 	'feeInvoice',
 	'selfInvoice',
@@ -118,6 +120,10 @@ export const VOUCHER_SOURCE_TYPES = [
 	'creditNoteInputTax',
 	'creditNoteInputTaxCancel',
 	'debitNoteInputTax',
+	/** What a business owes us set off against what we owe it. */
+	'businessSetOff',
+	/** What a customer or a supplier owed, or had paid ahead, when the books started; the business it is of. */
+	'partyOpening',
 	// Stock
 	'stockAdjustment',
 	'stockTransfer',
@@ -191,6 +197,11 @@ export const JournalVoucher = z.object({
 	kind: VoucherKind,
 	/** The day it counts in (India), which decides its period and lock. */
 	date: IsoDate,
+	/**
+	 * The document's own day, on an entry the books took on a later open day because that day's month was shut (the
+	 * late-document rule): the day the cash really moved. Absent when the two are one.
+	 */
+	ownDate: IsoDate.optional(),
 	narration: z.string().trim().max(500).default(''),
 	lines: z.array(JournalLine).min(2).max(500),
 	/** The document that posted it (tax invoice, receipt, set-off…), when not typed by hand. */
@@ -438,6 +449,15 @@ export const VoucherPage = z.object({
 });
 export type VoucherPage = z.infer<typeof VoucherPage>;
 
+/** V-14: the entries dated before the books start that still stand, the opening balances on their eve left out. */
+export const VouchersBeforeBooksQuery = VoucherListQuery.pick({ page: true, pageSize: true });
+export type VouchersBeforeBooksQuery = z.infer<typeof VouchersBeforeBooksQuery>;
+export const VouchersBeforeBooks = VoucherPage.extend({
+	/** The first day of the books; null while it isn't set, when no day is before them. */
+	booksStartOn: IsoDate.nullable(),
+});
+export type VouchersBeforeBooks = z.infer<typeof VouchersBeforeBooks>;
+
 /** Q2's query string: one or several locations, or none for all the person may see. */
 export const AccountStatementSearch = z.object({
 	from: IsoDate,
@@ -452,6 +472,17 @@ export const PeriodGrid = z.object({
 	months: z.array(YearMonth),
 	locks: z.array(PeriodLock),
 	filings: z.array(z.lazy(() => GstReturnFiling)).default([]),
+	/** The GSTR-3B periods that can be marked filed today, by GSTIN: over, and next in order. */
+	gstr3bToFile: z.array(z.object({ gstRegistrationId: Id, month: YearMonth })).default([]),
+	/** The GSTR-3B filings an Administrator can take back: the latest of each GSTIN. */
+	gstr3bToTakeBack: z.array(z.object({ gstRegistrationId: Id, month: YearMonth })).default([]),
+	/**
+	 * Owner, 23 Dec 2026: the months and parts taken out of `locked` today, with who reopened each (their name as
+	 * read now) and the day it holds through: from the next day the month reads as locked again.
+	 */
+	reopened: z
+		.array(z.object({ month: YearMonth, part: BookPart, byName: z.string(), reopenedOn: IsoDate }))
+		.default([]),
 });
 export type PeriodGrid = z.infer<typeof PeriodGrid>;
 
@@ -520,6 +551,16 @@ export const VoucherDetail = JournalVoucher.extend({
 	attachmentLinks: z.array(VoucherAttachment.extend({ url: z.string().nullable() })).default([]),
 	/** E3: a document posted it, so it changes only through that document (its Edit and Reverse are hidden). */
 	postedByDocument: z.boolean().default(false),
+	/**
+	 * NB-01: for an entry a document posted, how it is undone (core `VOUCHER_SOURCES`): by the document's own undo,
+	 * never (the next document of its kind corrects it), or by an undo not built yet. Null on a plain book entry.
+	 */
+	undoWay: z.enum(['undo', 'next_document', 'owed']).nullable().default(null),
+	/**
+	 * For an entry dated before the books start, still standing and reversed on this page: the day before they start, on
+	 * which its reversal leaves the books' own years as they are. Null for any other entry.
+	 */
+	booksEve: IsoDate.nullable().default(null),
 	/** E1: how many versions the voucher has, and the latest one's id when a later version replaced this one. */
 	versionCount: z.number().int().min(1).default(1),
 	latestId: Id.nullable().default(null),
@@ -623,6 +664,17 @@ export const GstReturnFilingWrite = GstReturnFiling.pick({
 export type GstReturnFilingWrite = z.infer<typeof GstReturnFilingWrite>;
 
 /**
+ * A filing marked by mistake, taken back by an Administrator with a reason: the months it shut open again to what their
+ * own locks say, and the edit log keeps the filing as it was.
+ */
+export const GstReturnFilingTakeBack = GstReturnFiling.pick({
+	gstRegistrationId: true,
+	returnType: true,
+	month: true,
+}).extend({ reason: z.string().trim().min(3).max(300) });
+export type GstReturnFilingTakeBack = z.infer<typeof GstReturnFilingTakeBack>;
+
+/**
  * Where money lands (approved 24 Nov, AP-D1): the ledger each way of paying posts to. Null means the role's own ledger
  * (gateway clearing, UPI and card clearing, COD receivable, cash); bank transfers and cheques need a bank account set.
  */
@@ -649,6 +701,10 @@ export const CatchUpKind = z.enum([
 	'purchaseReturns',
 	'returnRefunds',
 	'businessReceipts',
+	/** A payment taken back after the invoice whose debt still sits on Customer advances (older bounces). */
+	'takenBackReceipts',
+	/** What a business's receipt that bounced before the books took it leaves to book: its TDS, and the bank's charge. */
+	'bouncedReceipts',
 ]);
 export type CatchUpKind = z.infer<typeof CatchUpKind>;
 
@@ -660,6 +716,8 @@ const CatchUpCounts = z.object({
 	purchaseReturns: Count,
 	returnRefunds: Count,
 	businessReceipts: Count,
+	takenBackReceipts: Count,
+	bouncedReceipts: Count,
 });
 
 export const BooksCatchUp = z.object({ waiting: CatchUpCounts });
@@ -706,6 +764,27 @@ export type ConvertWrite = z.infer<typeof ConvertWrite>;
 
 export const ConvertResult = z.object({ voucherId: Id.nullable(), months: z.number().int().nonnegative() });
 export type ConvertResult = z.infer<typeof ConvertResult>;
+
+/**
+ * NB-01 (owner, 23 Dec 2026): a document's own undo. An entry a document posted changes only through its document,
+ * so each such document has an undo of its own, with a reason; the entry is turned round on `on` (left out: today in
+ * India), never before the entry's own day and never after today.
+ */
+export const DocumentUndo = z.object({
+	reason: z.string().trim().min(3).max(300),
+	on: IsoDate.optional(),
+});
+export type DocumentUndo = z.infer<typeof DocumentUndo>;
+
+/** NB-01: the mark an undone document keeps: when, by whom, why, and the entry that turned its own round. */
+export const DocumentUndone = z.object({
+	on: IsoDate,
+	reason: z.string(),
+	at: IsoDateTime,
+	by: Id.nullable(),
+	voucherId: Id.nullable(),
+});
+export type DocumentUndone = z.infer<typeof DocumentUndone>;
 
 /** T3: closing a financial year. */
 export const YearCloseCheckKey = z.enum([
@@ -811,6 +890,82 @@ export const YearCloseMark = z.object({
 });
 export type YearCloseMark = z.infer<typeof YearCloseMark>;
 
+/**
+ * C-10 (owner, 23 Dec 2026): what makes a closed year final, after which nothing in it changes and a correction goes
+ * only as a prior-period entry in the open year: its accounts were approved, it was audited, or its income-tax return
+ * was filed.
+ */
+export const YEAR_FINAL_BASES = ['accounts_approved', 'audited', 'income_tax_return_filed'] as const;
+export const YearFinalBasis = z.enum(YEAR_FINAL_BASES);
+export type YearFinalBasis = z.infer<typeof YearFinalBasis>;
+
+/** C-10: the "finalised" mark on a closed year: which of the three it rests on, that paper's day, and who set it. */
+export const YearFinalised = z.object({
+	basis: YearFinalBasis,
+	/** The day the accounts were approved, the audit report was signed or the return was filed. */
+	on: IsoDate,
+	/** The paper's own reference (a UDIN, an acknowledgement number), when it has one. */
+	reference: z.string().nullable().default(null),
+	by: Id.nullable(),
+	byName: z.string(),
+	at: IsoDateTime,
+});
+export type YearFinalised = z.infer<typeof YearFinalised>;
+
+/** C-10: a request to reopen the latest closed year, waiting for a second person who may lock months. */
+export const YearReopenRequest = z.object({
+	id: Id,
+	reason: z.string(),
+	askedBy: Id,
+	askedByName: z.string(),
+	askedAt: IsoDateTime,
+	/**
+	 * The last day it can be answered, from the dated rule data in force on the day it was asked (RS-YEARS
+	 * `year_reopen_request_days`); null where no such entry is in force: it then waits until it is answered.
+	 */
+	lapsesOn: IsoDate.nullable().default(null),
+});
+export type YearReopenRequest = z.infer<typeof YearReopenRequest>;
+
+/** C-10: one line of a year's history of closes and reopens; nothing here is ever overwritten. */
+export const YearCloseEvent = z.object({
+	kind: z.enum(['closed', 'reopen_asked', 'reopen_refused', 'reopen_lapsed', 'reopened', 'finalised']),
+	by: Id.nullable(),
+	byName: z.string(),
+	at: IsoDateTime,
+	reason: z.string().nullable().default(null),
+	/** An answer's other person: who had asked (reopened, refused, lapsed). */
+	askedByName: z.string().nullable().default(null),
+	/** Reopened by the Administrator alone, because nobody else who may lock months was active. */
+	alone: z.boolean().default(false),
+	/** Finalised: the basis and its day. */
+	basis: YearFinalBasis.nullable().default(null),
+	on: IsoDate.nullable().default(null),
+});
+export type YearCloseEvent = z.infer<typeof YearCloseEvent>;
+
+/** C-10: ask to reopen the latest closed year. */
+export const YearReopenAsk = z.object({ reason: z.string().trim().min(10).max(500) });
+export type YearReopenAsk = z.infer<typeof YearReopenAsk>;
+
+/** C-10: the second person's answer to a standing request, named by its id so an old screen answers nothing newer. */
+export const YearReopenAnswer = z
+	.object({
+		requestId: Id,
+		approve: z.boolean(),
+		reason: z.string().trim().max(500).default(''),
+	})
+	.refine((answer) => answer.approve || answer.reason.length >= 10, { message: 'reason_needed', path: ['reason'] });
+export type YearReopenAnswer = z.infer<typeof YearReopenAnswer>;
+
+/** C-10: mark a closed year as finalised. */
+export const YearFinalise = z.object({
+	basis: YearFinalBasis,
+	on: IsoDate,
+	reference: z.string().trim().max(80).nullable().default(null),
+});
+export type YearFinalise = z.infer<typeof YearFinalise>;
+
 /** A-27: how the year-end stock stands. */
 export const YearEndStock = z.object({
 	yearEnd: IsoDate,
@@ -905,6 +1060,33 @@ export const YearCloseView = z.object({
 			}),
 		)
 		.default([]),
+	/** C-10: the finalised mark; once set nothing in the year changes. */
+	finalised: YearFinalised.nullable().default(null),
+	/** C-10: the request to reopen that stands now (a lapsed one is not shown). */
+	reopenRequest: YearReopenRequest.nullable().default(null),
+	/** C-10: every close, request, answer, reopen and the finalised mark, oldest first. */
+	history: z.array(YearCloseEvent).default([]),
+	/**
+	 * C-10: why the year can't be asked to reopen now (`year_not_closed`, `year_finalised`, `year_later_closed`), or
+	 * null when it can; `laterYear` names the later closed year that must be reopened first.
+	 */
+	reopenBlocked: z.string().nullable().default(null),
+	laterYear: z.string().nullable().default(null),
+	/**
+	 * C-10: the people who may lock months (active accounts), listed while the year is closed and not finalised. A
+	 * reopening is approved by one of them other than the asker; when the asker is the only one, the Administrator
+	 * reopens alone, with a reason.
+	 */
+	lockHolders: z.array(z.object({ userId: Id, name: z.string() })).default([]),
+	/** C-10: reopened since its closing entries were posted: they are posted again before the year closes again. */
+	closingOutOfDate: z.boolean().default(false),
+	/**
+	 * C-10: the year before was reopened after this year's figures were worked out from it (partners' interest on
+	 * capital, closing entries already posted): this year's closing entries are posted again once that year is closed.
+	 */
+	openingChanged: z.object({ year: z.string(), at: IsoDateTime }).nullable().default(null),
+	/** DT-06: the year before, inside the books and not closed yet: this year closes only after it. */
+	waitsForYear: z.string().nullable().default(null),
 });
 export type YearCloseView = z.infer<typeof YearCloseView>;
 

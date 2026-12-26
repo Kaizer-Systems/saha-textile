@@ -1,9 +1,12 @@
+import type { PaymentRequest } from '@saha-textile/contracts';
+import type { PaymentRequestEnd } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { hashPayToken } from '../src/admin-orders/payment-requests.service';
 import { PayPageWalletController } from '../src/shop-checkout/pay-page-wallet.controller';
 import { PayPageWalletService } from '../src/shop-checkout/pay-page-wallet.service';
 import { ShopCheckoutModule } from '../src/shop-checkout/shop-checkout.module';
+import { cancelClaims } from './payment-request-claims';
 
 const NOW = new Date('2026-11-30T12:00:00.000Z');
 
@@ -29,6 +32,7 @@ const request = (over: Record<string, unknown> = {}) => ({
 	sends: [],
 	replacedBy: null,
 	lastCheckedAt: null,
+	askAgainAt: null,
 	createdBy: 'staff_1',
 	createdAt: '2026-11-30T10:00:00.000Z',
 	...over,
@@ -42,6 +46,7 @@ const order = (over: Record<string, unknown> = {}) => ({
 	totalPaid: 10_180,
 	status: 'shipped',
 	revision: 7,
+	history: [],
 	buyer: { kind: 'person', customerId: 'cus_1', businessId: null },
 	...over,
 });
@@ -66,8 +71,8 @@ interface Setup {
 	whole?: number;
 	rest?: Record<string, unknown>;
 	notices?: boolean;
-	port?: boolean;
-	cancelFails?: boolean;
+	/** What the wallet answers when its share is taken. */
+	spendFails?: Error;
 }
 
 const setup = ({
@@ -76,22 +81,32 @@ const setup = ({
 	saved = order(),
 	available = 5_000,
 	whole = available,
-	rest = request({ id: 'req_2', amount: 50, amountINR: 50, gatewayUrl: 'https://ccavenue.example/inv/2' }),
+	rest = request({
+		id: 'req_2',
+		number: 'ST-2611-482190/Q2',
+		amount: 50,
+		amountINR: 50,
+		gatewayRequestId: 'cc_2',
+		gatewayUrl: 'https://ccavenue.example/inv/2',
+		createdAt: '2026-11-30T12:00:00.000Z',
+	}),
 	notices = true,
-	port = true,
-	cancelFails = false,
+	spendFails,
 }: Setup = {}) => {
 	const calls: unknown[][] = [];
+	const rows = requests as PaymentRequest[];
+	const claims = cancelClaims(() => rows);
+	const { endActive } = claims;
 	const repo = {
 		findByTokenHash: vi.fn(async (hash: string) => (found && hash === hashPayToken('tok') ? request() : null)),
-		listByOrder: vi.fn(async () => requests),
-		save: vi.fn(async (row: unknown) => (calls.push(['save', row]), row)),
+		findById: vi.fn(async (id: string) => rows.find((row) => row.id === id) ?? null),
+		listByOrder: vi.fn(async () => rows),
+		...claims,
+		endActive: vi.fn(async (id: string, end: PaymentRequestEnd) => {
+			calls.push(['end', id, end]);
+			return endActive(id, end);
+		}),
 	};
-	const cancelPaymentRequest = vi.fn(async (id: string) => {
-		calls.push(['cancel', id]);
-		if (cancelFails) throw new Error('gateway down');
-	});
-	const ports = new Map(port ? [['ccavenue', { cancelPaymentRequest }]] : []);
 	const transactions = { withTransaction: async (work: (context: unknown) => unknown) => work('ctx') };
 	const orders = {
 		get: vi.fn(async () => saved),
@@ -105,13 +120,30 @@ const setup = ({
 				entry: unknown,
 			) => {
 				calls.push(['settle', revision, actor, at, context, entry]);
+				// The order as saved: its history says what the wallet paid, for the next press to read.
+				(saved['history'] as unknown[]).push(entry);
 				return { ...o, revision: revision + 1 };
 			},
 		),
 		tell: vi.fn(async (before: unknown, after: unknown) => void calls.push(['tell', before, after])),
 	};
-	const create = vi.fn(async (...args: unknown[]) => (calls.push(['create', ...args]), rest));
+	/** The request service, as its own suites hold it: asked first, then saved in the caller's transaction, or stopped. */
+	const asking = {
+		ask: vi.fn(async (...args: unknown[]) => {
+			calls.push(['ask', ...args]);
+			return { request: rest, order: saved, replaces: rows.filter((row) => row.status === 'active') };
+		}),
+		keep: vi.fn(async (_asked: unknown, before: Record<string, unknown>, revision: number) => {
+			calls.push(['keep', revision]);
+			rows.push(rest as PaymentRequest);
+			return { ...before, revision: revision + 1 };
+		}),
+		stopAtGateway: vi.fn(async (ended: readonly PaymentRequest[]) => {
+			calls.push(['stop', ...ended.map((row) => row.gatewayRequestId)]);
+		}),
+	};
 	const spendWallet = vi.fn(async (o: unknown, share: unknown, context: unknown) => {
+		if (spendFails) throw spendFails;
 		calls.push(['spend', share, context]);
 		return { id: 'pay_9', receiptNumber: 'RC-1' };
 	});
@@ -126,18 +158,18 @@ const setup = ({
 	};
 	const service = new PayPageWalletService(
 		repo as never,
-		ports as never,
 		transactions as never,
 		orders as never,
-		{ create } as never,
+		asking as never,
 		{ spendWallet } as never,
 		wallet as never,
 		notices ? (noticeService as never) : null,
 	);
-	return { service, calls, create, spendWallet, orders, noticeService, cancelPaymentRequest };
+	return { service, calls, asking, claims, rows, repo, spendWallet, orders, noticeService };
 };
 
 const kinds = (calls: unknown[][]) => calls.map((call) => call[0]);
+const shareOf = (calls: unknown[][]) => calls.find((call) => call[0] === 'spend')?.[1];
 
 describe('the pay page’s wallet step (delivery charges brief Q7)', () => {
 	it('prices a ₹ request: the wallet takes it all, or part with the rest to pay', async () => {
@@ -208,19 +240,21 @@ describe('paying a link with the wallet ticked (delivery charges brief Q7)', () 
 	const expected = (amount: number, walletTakes: number) => ({ expected: { amount, walletTakes } });
 
 	it('pays the whole request from the wallet: the request is paid, the gateway’s own request cancelled, a receipt sent', async () => {
-		const { service, calls, create, orders } = setup();
+		const { service, calls, asking, claims, orders } = setup();
 		expect(await service.pay('tok', expected(150, 150), NOW)).toEqual({ state: 'paid' });
-		expect(create).not.toHaveBeenCalled();
-		expect(kinds(calls)).toEqual(['spend', 'save', 'settle', 'cancel', 'tell', 'send']);
-		expect(calls[0]).toEqual(['spend', { takesINR: 150, takes: 150 }, 'ctx']);
-		expect(calls[1]?.[1]).toMatchObject({ id: 'req_1', status: 'paid' });
+		expect(asking.ask).not.toHaveBeenCalled();
+		expect(kinds(calls)).toEqual(['end', 'spend', 'settle', 'stop', 'tell', 'send']);
+		// The link ends first: a second press that got this far takes nothing.
+		expect(calls[0]).toEqual(['end', 'req_1', { status: 'paid' }]);
+		expect(calls[1]).toEqual(['spend', { takesINR: 150, takes: 150 }, 'ctx']);
+		expect(claims.held.size).toBe(0);
 		expect(calls[2]?.slice(1, 3)).toEqual([7, { id: null, name: 'System' }]);
 		expect(calls[2]?.[5]).toEqual({
 			kind: 'payment',
 			messages: [{ template: 'payment_receipt' }],
 			detail: { method: 'wallet', amountINR: 150, request: 'ST-2611-482190/Q1' },
 		});
-		expect(calls[3]).toEqual(['cancel', 'cc_1']);
+		expect(calls[3]).toEqual(['stop', 'cc_1']);
 		expect(calls[5]?.slice(2)).toEqual([
 			['payment_receipt'],
 			{ payment: { id: 'pay_9', receiptNumber: 'RC-1' } },
@@ -229,20 +263,24 @@ describe('paying a link with the wallet ticked (delivery charges brief Q7)', () 
 		expect(orders.tell).toHaveBeenCalledOnce();
 	});
 
-	it('pays part from the wallet and opens the gateway’s new request for the rest, made before anything is spent', async () => {
+	it('pays part from the wallet and opens the gateway’s new request for the rest, asked before anything is spent and saved with it', async () => {
 		const { service, calls } = setup({ available: 100 });
 		expect(await service.pay('tok', expected(150, 100), NOW)).toEqual({
 			state: 'redirect',
 			url: 'https://ccavenue.example/inv/2',
 		});
-		expect(kinds(calls)).toEqual(['create', 'spend', 'settle', 'tell', 'send']);
+		expect(kinds(calls)).toEqual(['ask', 'end', 'spend', 'keep', 'settle', 'stop', 'tell', 'send']);
+		expect(calls[1]).toEqual(['end', 'req_1', { status: 'replaced', replacedBy: 'req_2' }]);
+		// The order as the new request left it is what the payment settles; the old link stops at the gateway.
+		expect(calls[4]?.[1]).toBe(8);
+		expect(calls[5]).toEqual(['stop', 'cc_1']);
 		expect(calls[0]?.slice(1)).toEqual([
 			'ord_1',
-			{ amountINR: 50, currency: 'INR', revision: 7 },
+			{ amountINR: 50 },
 			{ id: null, name: 'System' },
 			NOW,
 			// The open link, so the rest keeps its rate (£/$ links brief Q2 A).
-			request(),
+			request({ status: 'replaced', replacedBy: 'req_2', askAgainAt: expect.any(String) }),
 		]);
 	});
 
@@ -298,32 +336,143 @@ describe('paying a link with the wallet ticked (delivery charges brief Q7)', () 
 		expect(silent.calls.find((call) => call[0] === 'settle')?.[5]).toMatchObject({ messages: [] });
 	});
 
-	it('leaves a gateway request it can’t reach, or one without its own id, to expire by itself', async () => {
-		const failing = setup({ cancelFails: true });
-		expect(await failing.service.pay('tok', expected(150, 150), NOW)).toEqual({ state: 'paid' });
-		expect(kinds(failing.calls)).toContain('cancel');
-		const noPort = setup({ port: false });
-		expect(await noPort.service.pay('tok', expected(150, 150), NOW)).toEqual({ state: 'paid' });
-		const noId = setup({ requests: [request({ gatewayRequestId: null })] });
-		await noId.service.pay('tok', expected(150, 150), NOW);
-		expect(noId.cancelPaymentRequest).not.toHaveBeenCalled();
+	it('takes nothing when the wallet can’t pay after all: the request for the rest is stopped and the link stays', async () => {
+		const short = new Error('wallet_balance_changed');
+		const { service, calls, claims } = setup({ available: 100, spendFails: short });
+		await expect(service.pay('tok', expected(150, 100), NOW)).rejects.toBe(short);
+		expect(calls.at(-1)).toEqual(['stop', 'cc_2']);
+		expect(kinds(calls)).not.toContain('tell');
+		// The next press finds the link free to claim.
+		expect(claims.held.size).toBe(0);
+		// Covered in full there was no request for a rest, so nothing to stop.
+		const whole = setup({ spendFails: short });
+		await expect(whole.service.pay('tok', expected(150, 150), NOW)).rejects.toBe(short);
+		expect(kinds(whole.calls)).toEqual(['end']);
+	});
+
+	it('takes nothing when the link ended while the gateway was asked for the rest', async () => {
+		const { service, calls, rows, asking } = setup({ available: 100 });
+		asking.ask.mockImplementationOnce(async () => {
+			(rows[0] as PaymentRequest).status = 'cancelled';
+			return {
+				request: request({ id: 'req_2', gatewayRequestId: 'cc_2' }),
+				order: order(),
+				replaces: [],
+			} as never;
+		});
+		await expect(service.pay('tok', expected(150, 100), NOW)).rejects.toMatchObject({
+			response: { issues: [{ code: 'request_not_active', path: 'request' }] },
+		});
+		expect(kinds(calls)).toEqual(['end', 'stop']);
 	});
 
 	it('records the wallet’s share in the order’s own currency when the request is in another one', async () => {
 		const pounds = order({ currency: 'GBP', totalINR: 10_600, totalPaid: 100 });
 		const inPounds = setup({ saved: pounds });
 		await inPounds.service.pay('tok', expected(150, 150), NOW);
-		expect(inPounds.calls[0]?.[1]).toEqual({ takesINR: 150, takes: 1.42 });
+		expect(shareOf(inPounds.calls)).toEqual({ takesINR: 150, takes: 1.42 });
 		const nothingYet = setup({ saved: order({ currency: 'GBP', totalINR: 0, totalPaid: 0 }) });
 		await nothingYet.service.pay('tok', expected(150, 150), NOW);
-		expect(nothingYet.calls[0]?.[1]).toEqual({ takesINR: 150, takes: 150 });
+		expect(shareOf(nothingYet.calls)).toEqual({ takesINR: 150, takes: 150 });
 	});
 
 	it('records that share to the cent, half up (owner money rule, 19 Dec 2026)', async () => {
 		const pounds = setup({ saved: order({ currency: 'GBP', totalINR: 10_000, totalPaid: 315 }) });
 		await pounds.service.pay('tok', expected(150, 150), NOW);
 		// ₹150 of a £315 order worth ₹10,000 is £4.725: £4.73 (the old rounding gave £4.72).
-		expect(pounds.calls[0]?.[1]).toEqual({ takesINR: 150, takes: 4.73 });
+		expect(shareOf(pounds.calls)).toEqual({ takesINR: 150, takes: 4.73 });
+	});
+});
+
+describe('Pay pressed again for a link the wallet has paid', () => {
+	const expected = (amount: number, walletTakes: number) => ({ expected: { amount, walletTakes } });
+
+	it('answers paid, and takes nothing again', async () => {
+		const { service, spendWallet } = setup();
+		await service.pay('tok', expected(150, 150), NOW);
+		expect(await service.pay('tok', expected(150, 150), NOW)).toEqual({ state: 'paid' });
+		expect(spendWallet).toHaveBeenCalledOnce();
+	});
+
+	it('opens the same request for the rest, also when staff asked for that rest again since', async () => {
+		const { service, spendWallet, asking, rows } = setup({ available: 100 });
+		const first = await service.pay('tok', expected(150, 100), NOW);
+		expect(await service.pay('tok', expected(150, 100), NOW)).toEqual(first);
+		const [, rest] = rows;
+		Object.assign(rest as PaymentRequest, { status: 'replaced', replacedBy: 'req_3' });
+		rows.push(
+			request({
+				id: 'req_3',
+				number: 'ST-2611-482190/Q3',
+				amount: 40,
+				amountINR: 40,
+				gatewayUrl: 'https://ccavenue.example/inv/3',
+			}) as PaymentRequest,
+		);
+		expect(await service.pay('tok', expected(150, 100), NOW)).toEqual({
+			state: 'redirect',
+			url: 'https://ccavenue.example/inv/3',
+		});
+		expect(spendWallet).toHaveBeenCalledOnce();
+		expect(asking.ask).toHaveBeenCalledOnce();
+	});
+
+	it('is refused when nothing is open for the rest any more, or the request that took its place is gone', async () => {
+		const { service, rows } = setup({ available: 100 });
+		await service.pay('tok', expected(150, 100), NOW);
+		const [link, rest] = rows as [PaymentRequest, PaymentRequest];
+		rest.status = 'cancelled';
+		const refused = { response: { issues: [{ code: 'request_not_active' }] } };
+		await expect(service.pay('tok', expected(150, 100), NOW)).rejects.toMatchObject(refused);
+		link.replacedBy = 'req_gone';
+		await expect(service.pay('tok', expected(150, 100), NOW)).rejects.toMatchObject(refused);
+	});
+
+	it('is a new press when the page showed a later link for the same amount', async () => {
+		const { service, rows, spendWallet } = setup();
+		await service.pay('tok', expected(150, 150), NOW);
+		// Staff asked for another ₹150, then for ₹300 in its place: the page still shows the ₹150 one.
+		rows.push(
+			request({
+				id: 'req_2',
+				number: 'ST-2611-482190/Q2',
+				status: 'replaced',
+				replacedBy: 'req_3',
+			}) as PaymentRequest,
+			request({ id: 'req_3', number: 'ST-2611-482190/Q3', amount: 300, amountINR: 300 }) as PaymentRequest,
+		);
+		await expect(service.pay('tok', expected(150, 150), NOW)).rejects.toMatchObject({
+			response: { issues: [expect.objectContaining({ code: 'checkout_amount_changed' })] },
+		});
+		expect(spendWallet).toHaveBeenCalledOnce();
+	});
+});
+
+describe('two presses of Pay at the same moment', () => {
+	const press = { expected: { amount: 150, walletTakes: 100 } };
+
+	it('the second waits for the first and opens the same request', async () => {
+		const { service, spendWallet, asking } = setup({ available: 100 });
+		const [first, second] = await Promise.all([service.pay('tok', press, NOW), service.pay('tok', press, NOW)]);
+		expect(second).toEqual(first);
+		expect(spendWallet).toHaveBeenCalledOnce();
+		expect(asking.ask).toHaveBeenCalledOnce();
+	});
+
+	it('waits 20 seconds at most for one that never ends, and then takes nothing', async () => {
+		vi.useFakeTimers({ now: NOW });
+		try {
+			const { service, repo, spendWallet } = setup({ available: 100 });
+			repo.claimCancel = async () => null;
+			const refused = expect(service.pay('tok', press, NOW)).rejects.toMatchObject({
+				response: { issues: [{ code: 'request_not_active' }] },
+			});
+			await vi.advanceTimersByTimeAsync(20_000);
+			await refused;
+			expect(spendWallet).not.toHaveBeenCalled();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });
 

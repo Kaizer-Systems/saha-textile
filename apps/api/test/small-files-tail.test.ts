@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
 import { Order, type Location } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -76,7 +76,7 @@ describe('locations: the last cases', () => {
 				} as never,
 				null,
 			),
-		).rejects.toThrow(new BadRequestException('location_problem:short_code_taken'));
+		).rejects.toMatchObject({ response: { issues: [{ code: 'short_code_taken' }] } });
 	});
 });
 
@@ -113,9 +113,12 @@ describe('settings, sign-in and operations: the last cases', () => {
 	it('lets an operations call through while the shared count cannot be read', async () => {
 		const guard = new OpsTokenGuard({ ops: { token: 'ops-token' } } as never, {
 			take: async () => ({ allowed: true, remaining: 60, retryAfterMs: 0 }),
+			giveBack: async () => undefined,
 		});
 		await expect(
 			guard.canActivate({
+				getHandler: () => () => undefined,
+				getClass: () => Object,
 				switchToHttp: () => ({ getRequest: () => ({ headers: { authorization: 'Bearer ops-token' } }) }),
 			} as never),
 		).resolves.toBe(true);
@@ -126,26 +129,33 @@ describe('settings, sign-in and operations: the last cases', () => {
 		const security = withParts(AdminSecurityService, {
 			requireRecentPasswordProof: proof,
 		});
-		await security.confirmCurrentPassword('adm_1', 'secret-words');
-		expect(proof).toHaveBeenCalledWith('adm_1', 'secret-words');
+		const by = { device: 's1', ip: '1.2.3.4', userAgent: undefined, requestId: null };
+		await security.confirmCurrentPassword('adm_1', 'secret-words', by);
+		expect(proof).toHaveBeenCalledWith('adm_1', 'secret-words', by);
 	});
 
 	it('passes the request’s own id with a communications switch', async () => {
 		const change = vi.fn(async () => ({}));
-		await new CommunicationsController({ change } as never).change(
+		const config = { jwt: {}, cookies: {} } as never;
+		await new CommunicationsController({ change } as never, config).change(
 			{ key: 'order_confirmed', channel: 'email', on: true } as never,
-			{ userId: 'adm_1' } as never,
-			{ id: 'req-42' } as never,
+			{ userId: 'adm_1', sessionId: 's1' } as never,
+			{ id: 'req-42', ip: '1.2.3.4', headers: {}, cookies: {} } as never,
 		);
-		expect(change).toHaveBeenCalledWith('adm_1', expect.anything(), 'req-42');
+		expect(change).toHaveBeenCalledWith('adm_1', expect.anything(), {
+			device: 's1',
+			ip: '1.2.3.4',
+			userAgent: undefined,
+			requestId: 'req-42',
+		});
 	});
 });
 
 describe('shop data: the last cases', () => {
 	it('answers "unknown country" for a code it does not know', async () => {
-		await expect(new GeoController({ country: async () => null } as never).country('ZZ')).rejects.toBeInstanceOf(
-			NotFoundException,
-		);
+		await expect(
+			new GeoController({ country: async () => null } as never, {} as never).country('ZZ'),
+		).rejects.toBeInstanceOf(NotFoundException);
 	});
 
 	it('shows prices with the default markup when no rates settings were saved yet', async () => {

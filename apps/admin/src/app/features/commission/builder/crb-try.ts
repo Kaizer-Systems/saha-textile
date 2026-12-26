@@ -15,6 +15,7 @@ import { CounterSoldBy } from '@features/order/create-order/counter-sold-by';
 import { commissionMoney } from '@features/payroll/commission-page';
 import { monthLabel } from '@features/payroll/payroll-format';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import type {
 	AdminProductRow,
@@ -32,9 +33,6 @@ interface TryLine {
 	quantity: number;
 }
 
-/** Today in India, `YYYY-MM-DD`. */
-const istToday = (now = new Date()) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
-
 /**
  * Try it on a sale (picture c1, mark 5): real products at a shop on a sale date, worked out on the server with the
  * blocks as they stand, nothing saved. Each line shows its amount, the rule it took and the payroll month it reaches;
@@ -44,7 +42,7 @@ const istToday = (now = new Date()) => new Date(now.getTime() + 5.5 * 3_600_000)
 @Component({
 	selector: 'app-crb-try',
 	templateUrl: './crb-try.html',
-	imports: [CounterSoldBy, FormsModule, NumberDirective, Select2, TranslocoModule],
+	imports: [CounterSoldBy, DateBox, FormsModule, NumberDirective, Select2, TranslocoModule],
 })
 export class CrbTry {
 	private readonly gateway = inject(CommissionGateway);
@@ -64,12 +62,18 @@ export class CrbTry {
 	/** The shop picked; the first shop until one is. */
 	private readonly pickedShop = signal('');
 	readonly locationId = computed(() => this.pickedShop() || String(this.shops()[0]?.value ?? ''));
-	readonly saleDate = signal(istToday());
+	/** The box puts in today, as the API knows it. */
+	readonly saleDate = signal('');
 	/** The salesman, for the salesman's conditions; the list is the counter's, so it needs the counter's permission. */
 	readonly canPickSalesman = computed(() => this.auth.permissions().includes('cash.count'));
 	readonly salesman = signal<CounterSalesman | null>(null);
 	readonly lines = signal<TryLine[]>([]);
-	readonly results = signal<AdminProductRow[]>([]);
+	/** What the product search found last: live products, by name or SKU. */
+	private readonly results = signal<AdminProductRow[]>([]);
+	readonly productOptions = computed<Select2Option[]>(() =>
+		this.results().map((row) => ({ value: row.id, label: `${row.title} · ${row.sku}` })),
+	);
+	private readonly searches = new Subject<string>();
 	readonly outcome = signal<CommissionTryResult | null>(null);
 	readonly problem = signal<string | null>(null);
 	readonly naming = signal(false);
@@ -111,8 +115,19 @@ export class CrbTry {
 				if (result) this.problem.set(null);
 				this.outcome.set(result);
 			});
-		inject(DestroyRef).onDestroy(() => sub.unsubscribe());
+		const found = this.searches
+			.pipe(
+				debounceTime(250),
+				switchMap((text) => this.products.searchProducts(text).pipe(catchError(() => of(null)))),
+			)
+			.subscribe((list) => this.results.set(list?.items ?? []));
+		inject(DestroyRef).onDestroy(() => {
+			sub.unsubscribe();
+			found.unsubscribe();
+		});
 		effect(() => this.asks.next(this.blocked() || this.pending() ? null : this.request()));
+		// The first few, so the opened dropdown is not empty before anything is typed.
+		this.searches.next('');
 	}
 
 	setShop(locationId: string): void {
@@ -123,21 +138,19 @@ export class CrbTry {
 	}
 
 	search(text: string): void {
-		const search = text.trim();
-		if (search.length < 2) return this.results.set([]);
-		this.products.searchProducts(search).subscribe((list) => this.results.set(list.items));
+		this.searches.next(text.trim());
 	}
 
-	pick(row: AdminProductRow, box: HTMLInputElement): void {
+	/** A product picked in the dropdown joins the sale; picked again, its quantity goes up by one. */
+	pick(value: unknown): void {
+		const row = this.results().find((found) => found.id === value);
+		if (!row) return;
 		this.lines.update((lines) => {
 			const same = lines.find((line) => line.productId === row.id);
 			return same
 				? lines.map((line) => (line === same ? { ...line, quantity: Math.min(99, line.quantity + 1) } : line))
 				: [...lines, { productId: row.id, title: row.title, quantity: 1 }];
 		});
-		this.results.set([]);
-		box.value = '';
-		box.focus();
 	}
 
 	setQuantity(index: number, value: unknown): void {

@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { QUIET } from '@core/purchasing/purchasing.gateway';
 
 import type {
 	AttachmentLink,
@@ -34,7 +35,10 @@ export const SELF_INVOICE_KEYS = {
 	voucherList: (query: PaymentVoucherListQuery) => ['payment-vouchers', 'list', query] as const,
 };
 
-/** Reverse charge (accounts brief D2–D4): self-invoices, their payments, and a payment voucher for every supplier payment. */
+/**
+ * Reverse charge (accounts brief D2–D4): self-invoices, their payments, and a payment voucher for every supplier
+ * payment. The pages and pop-ups that ask for a step say why it was refused themselves, so the general notice doesn't.
+ */
 @Injectable({ providedIn: 'root' })
 export class SelfInvoicesGateway {
 	private readonly http = inject(HttpClient);
@@ -62,13 +66,13 @@ export class SelfInvoicesGateway {
 		});
 	}
 	create(write: SelfInvoiceWrite): Observable<SelfInvoice> {
-		return this.http.post<SelfInvoice>(this.base(), write);
+		return this.http.post<SelfInvoice>(this.base(), write, QUIET);
 	}
 	save(id: string, write: SelfInvoiceWrite): Observable<SelfInvoice> {
-		return this.http.put<SelfInvoice>(this.one(id), write);
+		return this.http.put<SelfInvoice>(this.one(id), write, QUIET);
 	}
 	remove(id: string): Observable<void> {
-		return this.http.delete<void>(this.one(id));
+		return this.http.delete<void>(this.one(id), QUIET);
 	}
 	get(id: string): Observable<SelfInvoice> {
 		return this.http.get<SelfInvoice>(this.one(id));
@@ -81,19 +85,24 @@ export class SelfInvoicesGateway {
 		return this.http.get<AttachmentLink[]>(this.one(id, '/attachments'));
 	}
 	attach(id: string, write: DocumentAttachmentsWrite): Observable<SelfInvoice> {
-		return this.http.post<SelfInvoice>(this.one(id, '/attachments'), write);
+		return this.http.post<SelfInvoice>(this.one(id, '/attachments'), write, QUIET);
 	}
 	pdf(id: string): Observable<Blob> {
-		return this.http.get(this.one(id, '/pdf'), { responseType: 'blob' });
+		return this.http.get(this.one(id, '/pdf'), { responseType: 'blob', ...QUIET });
 	}
-	issue(id: string, version: number): Observable<SelfInvoice> {
-		return this.http.post<SelfInvoice>(this.one(id, '/issue'), { version });
+	/** `sameMonthReason`: why it is issued beside another of the same supplier, rule and month. */
+	issue(id: string, version: number, sameMonthReason?: string): Observable<SelfInvoice> {
+		return this.http.post<SelfInvoice>(
+			this.one(id, '/issue'),
+			{ version, ...(sameMonthReason ? { sameMonthReason } : {}) },
+			QUIET,
+		);
 	}
 	pay(id: string, write: SelfInvoicePayWrite): Observable<{ invoice: SelfInvoice; voucher: PaymentVoucher }> {
-		return this.http.post<{ invoice: SelfInvoice; voucher: PaymentVoucher }>(this.one(id, '/pay'), write);
+		return this.http.post<{ invoice: SelfInvoice; voucher: PaymentVoucher }>(this.one(id, '/pay'), write, QUIET);
 	}
 	cancel(id: string, write: SelfInvoiceCancel): Observable<SelfInvoice> {
-		return this.http.post<SelfInvoice>(this.one(id, '/cancel'), write);
+		return this.http.post<SelfInvoice>(this.one(id, '/cancel'), write, QUIET);
 	}
 	paymentVouchers(id: string): Observable<PaymentVoucher[]> {
 		return this.http.get<PaymentVoucher[]>(this.one(id, '/payment-vouchers'));
@@ -105,10 +114,10 @@ export class SelfInvoicesGateway {
 		return this.http.get<EditLogEntry[]>(this.voucherUrl(id, '/log'));
 	}
 	cancelVoucher(id: string, reason: string): Observable<PaymentVoucher> {
-		return this.http.post<PaymentVoucher>(this.voucherUrl(id, '/cancel'), { reason });
+		return this.http.post<PaymentVoucher>(this.voucherUrl(id, '/cancel'), { reason }, QUIET);
 	}
 	voucherPdf(id: string): Observable<Blob> {
-		return this.http.get(this.voucherUrl(id, '/pdf'), { responseType: 'blob' });
+		return this.http.get(this.voucherUrl(id, '/pdf'), { responseType: 'blob', ...QUIET });
 	}
 	/** D4: a purchase entry's payment, recorded with its own payment voucher (decision D5). */
 	payPurchaseEntry(
@@ -118,36 +127,10 @@ export class SelfInvoicesGateway {
 		return this.http.post<{ entry: PurchaseEntry; voucher: PaymentVoucher }>(
 			this.entry(entryId, '/pay-with-voucher'),
 			write,
+			QUIET,
 		);
 	}
 	purchaseEntryVouchers(entryId: string): Observable<PaymentVoucher[]> {
 		return this.http.get<PaymentVoucher[]>(this.entry(entryId, '/payment-vouchers'));
 	}
-}
-
-const KNOWN = new Set([
-	'supplier_has_gstin',
-	'not_on_reverse_charge_list',
-	'received_in_future',
-	'overpayment',
-	'paid_in_future',
-	'paid_before_self_invoice',
-	'payment_needs_a_bank_ledger',
-	'payment_choose_bank_ledger',
-	'only_super_admin',
-	'month_filed',
-	'payment_not_recorded',
-	'payment_voucher_cancelled',
-	'month_locked',
-]);
-
-/**
- * The API's refusals for self-invoices and payment vouchers as word keys: `overpayment` → si_problem_overpayment, a
- * ledger the books lack → si_problem_role_not_mapped (with the role).
- */
-export function selfInvoiceProblemKey(message: string): { key: string; params: Record<string, string> } | null {
-	const role = /^voucher_problem:role_not_mapped:(.+)$/.exec(message);
-	if (role) return { key: 'si_problem_role_not_mapped', params: { role: String(role[1]) } };
-	if (KNOWN.has(message) || message.startsWith('self_invoice_')) return { key: `si_problem_${message}`, params: {} };
-	return null;
 }

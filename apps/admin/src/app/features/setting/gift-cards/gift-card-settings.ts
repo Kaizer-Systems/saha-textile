@@ -8,13 +8,13 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { giftCardRefusal } from '@core/gift-cards/gift-card-refusal';
 import {
 	GIFT_CARD_KEYS,
 	GiftCardsGateway,
 	injectGiftCardDesigns,
 	injectGiftCardSettings,
 } from '@core/gift-cards/gift-cards.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -117,7 +117,7 @@ export class GiftCardSettingsPage {
 			this.notifier.showSuccess(this.transloco.translate('gc_settings_saved'));
 			await this.queryClient.invalidateQueries({ queryKey: GIFT_CARD_KEYS.settings });
 		} catch (error) {
-			this.problem.set(apiProblem(error, this.transloco.translate('gc_settings_failed')));
+			this.problem.set(giftCardRefusal(error, this.transloco) ?? this.transloco.translate('gc_settings_failed'));
 		} finally {
 			this.busy.set(false);
 		}

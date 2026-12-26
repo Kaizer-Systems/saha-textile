@@ -8,7 +8,16 @@ import type {
 	JournalVoucher,
 	PettyExpense,
 } from '@saha-textile/contracts';
-import { payeeKey, rolesOf, type CashRepository, type TransactionContext } from '@saha-textile/core-domain';
+import {
+	payeeKey,
+	rolesOf,
+	type CashPaid,
+	type CashReceived,
+	type CashRepository,
+	type TransactionContext,
+} from '@saha-textile/core-domain';
+
+import type { LedgerService } from '../src/ledger/ledger.service';
 
 /**
  * Cash in memory for the API tests (accounts brief O): the repository, a chart with cash, bank, petty heads and every
@@ -18,6 +27,18 @@ import { payeeKey, rolesOf, type CashRepository, type TransactionContext } from 
 
 export const AT = '2026-11-23T04:32:00.000Z';
 
+/**
+ * A service that pays in cash, for a test that is not about the cash itself: it leaves the ledger named (or the one
+ * playing "cash"), and no payment passes the day's limit for one person.
+ */
+export const payingCash = <T extends object>(service: T): T =>
+	Object.assign(service, {
+		cashPayments: {
+			leaves: async (ledgerId: string | null | undefined) => (ledgerId ? { id: ledgerId } : { role: 'cash' }),
+			answerFor: async () => null,
+		},
+	});
+
 export class MemoryCash implements CashRepository {
 	stored: CashSettings | null = null;
 	boxMap = new Map<string, CashBox>();
@@ -25,6 +46,54 @@ export class MemoryCash implements CashRepository {
 	lines: CashSheetLine[] = [];
 	pettyRows: PettyExpense[] = [];
 	claimMap = new Map<string, ExpenseClaim>();
+	/** The vouchers posted so far, the test's ledger's own: a box's day-end balances are read from them. */
+	posted: () => readonly JournalVoucher[] = () => [];
+	/** Every turn taken, in order. */
+	turns: string[] = [];
+	/** Cash taken from buyers, with its day. */
+	received: (CashReceived & { day: string })[] = [];
+
+	async takeTurns(turns: readonly string[]) {
+		this.turns.push(...turns);
+	}
+	async ledgerDays(ledgerId: string, from: string) {
+		const daysBy = (dayOf: (voucher: JournalVoucher) => string) => {
+			const byDay = new Map<string, number>();
+			let beforePaise = 0;
+			for (const voucher of this.posted())
+				for (const line of voucher.lines) {
+					if (line.ledgerId !== ledgerId) continue;
+					const paise = line.debitPaise - line.creditPaise;
+					const day = dayOf(voucher);
+					if (day < from) beforePaise += paise;
+					else byDay.set(day, (byDay.get(day) ?? 0) + paise);
+				}
+			return { beforePaise, days: [...byDay].map(([date, paise]) => ({ date, paise })) };
+		};
+		return { booked: daysBy((voucher) => voucher.date), own: daysBy((voucher) => voucher.ownDate ?? voucher.date) };
+	}
+	/** Cash paid on bills and advances, beside the petty expenses kept here. */
+	paidOnBills: CashPaid[] = [];
+	async cashPaid(from: string, to: string): Promise<CashPaid[]> {
+		const petty = this.pettyRows.map((row): CashPaid => ({
+			kind: 'pettyExpense',
+			id: row.id,
+			number: row.number,
+			day: row.date,
+			paise: row.amountPaise,
+			payee: { supplierId: null, pan: row.gst?.supplierGstin.slice(2, 12) ?? null, name: row.paidTo },
+			what: row.whatFor,
+			expenseBillId: null,
+			answer: row.cashOverLimit ?? null,
+		}));
+		return [...this.paidOnBills, ...petty].filter((row) => row.day >= from && row.day <= to);
+	}
+	async cashReceivedOn(day: string) {
+		return this.received.filter((row) => row.day === day);
+	}
+	async cashReceivedFor(orderIds: readonly string[]) {
+		return this.received.filter((row) => row.orderId !== null && orderIds.includes(row.orderId));
+	}
 
 	async settings() {
 		return this.stored;
@@ -128,6 +197,12 @@ export class MemoryCash implements CashRepository {
 			.filter((p) => p.date === date && payeeKey(p.paidTo) === payeeKey(paidTo))
 			.reduce((sum, p) => sum + p.amountPaise, 0);
 	}
+	async pettySameOn(date: string, paidTo: string, amountPaise: number) {
+		const same = this.pettyRows.filter(
+			(p) => p.date === date && payeeKey(p.paidTo) === payeeKey(paidTo) && p.amountPaise === amountPaise,
+		);
+		return same.at(-1)?.number ?? null;
+	}
 	async pettySinceRefill(boxId: string) {
 		return this.pettyRows.filter((p) => p.boxId === boxId && !p.refillId);
 	}
@@ -173,8 +248,10 @@ export class MemoryCash implements CashRepository {
 			},
 		};
 	}
-	async claimsForPayroll(month: string) {
-		return [...this.claimMap.values()].filter((c) => c.payrollMonth === month);
+	async claimsForPayroll() {
+		return [...this.claimMap.values()].filter(
+			(c) => c.status === 'approved' && c.payBack === 'salary' && !c.payrollRunId,
+		);
 	}
 }
 
@@ -237,7 +314,7 @@ export function cashChart(): ChartOfAccounts {
 	} as unknown as ChartOfAccounts;
 }
 
-type Listener = (voucher: JournalVoucher, context: TransactionContext) => Promise<void>;
+type Listener = Parameters<LedgerService['onPosted']>[0];
 interface PostLine {
 	ledger: { id: string } | { role: string };
 	locationId: string;
@@ -282,6 +359,8 @@ export class MemoryLedger {
 			lines: readonly PostLine[];
 			source: { type: string; id: string; number?: string | null };
 			idempotencyKey: string;
+			/** The document's own day, when the books took its entry on a later one. */
+			ownDate?: string;
 		},
 		context: TransactionContext,
 		by: string | null = null,
@@ -307,6 +386,7 @@ export class MemoryLedger {
 			number: `JV/26-27/${String(this.vouchers.length + 1).padStart(6, '0')}`,
 			kind: request.kind ?? 'document',
 			date: request.date,
+			...(request.ownDate ? { ownDate: request.ownDate } : {}),
 			narration: request.narration,
 			lines,
 			source: { number: null, ...request.source },
@@ -314,7 +394,7 @@ export class MemoryLedger {
 			createdAt: AT,
 		} as unknown as JournalVoucher;
 		this.vouchers.push(voucher);
-		for (const listener of this.listeners) await listener(voucher, context);
+		for (const listener of this.listeners) await listener(voucher, context, undefined);
 		return voucher;
 	}
 	/** Debit less credit of a ledger over every voucher. */

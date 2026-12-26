@@ -30,15 +30,15 @@ import {
 export const EDGE_SECRETS = ['origin.pem', 'origin.key', 'origin-ca.pem', 'cloudflare-client-ca.pem', 'do-dns-token'];
 
 /**
- * Which image each part runs, by its release.env name.
- * @type {Record<string, string>}
+ * Which images each part runs, by their release.env names.
+ * @type {Record<string, string | string[]>}
  */
 export const PART_IMAGES = {
 	api: 'API_IMAGE',
 	worker: 'API_IMAGE',
 	shop: 'STOREFRONT_IMAGE',
 	admin: 'ADMIN_IMAGE',
-	portal: 'PORTAL_IMAGE',
+	portal: ['PORTAL_IMAGE', 'PORTAL_ANSWERS_IMAGE'],
 	console: 'CONSOLE_IMAGE',
 };
 

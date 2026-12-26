@@ -17,7 +17,6 @@ const categories = signal<unknown>({
 	data: [{ id: 'cat_1', name: 'Sarees', subcategories: [{ id: 'cat_2', name: 'Petticoats', subcategories: [] }] }],
 });
 vi.mock('@data-access/queries/category.queries', () => ({ injectCategoriesQuery: () => ({ data: categories }) }));
-vi.mock('@data-access/queries/tag.queries', () => ({ injectTagsQuery: () => ({ data: signal({ data: [] }) }) }));
 
 const draft = (): ProductBundleWrite =>
 	({

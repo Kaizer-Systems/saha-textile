@@ -18,7 +18,8 @@ describe('local screens', () => {
 			'2026-11-20T07:01:02.123456Z {"level":"error","message":"Payment failed","context":"Orders","requestId":"0123456789abcdef0123456789abcdef"}',
 		);
 		expect(api).toMatchObject({
-			time: '07:01:02',
+			// Docker writes UTC: the console shows India's clock.
+			time: '12:31:02',
 			level: 'err',
 			source: 'Orders',
 			message: 'Payment failed',
@@ -29,6 +30,7 @@ describe('local screens', () => {
 		);
 		expect(edge).toMatchObject({ level: 'err', source: 'edge', message: 'GET /api/x → 502 · 0.120s' });
 		expect(readLogLine('2026-11-20T07:01:04Z WARN something odd').level).toBe('warn');
+		expect(readLogLine('2026-11-20T18:30:00Z after midnight there').time).toBe('00:00:00');
 	});
 
 	it('draws the pipeline lane from the run’s events, marking stages left out of the run', () => {

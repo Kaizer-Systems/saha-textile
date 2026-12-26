@@ -76,7 +76,7 @@
 					ngbAutofocus
 					[class.is-invalid]="!!amountProblem()"
 					[ngModel]="amount()"
-					(ngModelChange)="amount.set($event)"
+					(ngModelChange)="setAmount($event)"
 				/>
 			</div>
 			@if (amountProblem(); as problem) {
@@ -95,13 +95,13 @@
 			<span class="theme-color required-dot ms-2">*</span>
 		</label>
 		<div class="col-sm-9">
-			<input
-				class="form-control"
-				id="payment_paid_on"
-				type="date"
-				[max]="today"
-				[ngModel]="paidOn()"
-				(ngModelChange)="paidOn.set($event)"
+			<app-date-box
+				boxId="payment_paid_on"
+				[field]="paidOnField()"
+				[record]="bill()?.id"
+				[required]="true"
+				[filled]="true"
+				[(value)]="paidOn"
 			/>
 		</div>
 	</div>
@@ -126,7 +126,7 @@
 			</select>
 		</div>
 	</div>
-	@if (choosesBank()) {
+	@if (choosesFrom()) {
 	<div class="row align-items-center g-2 mb-4">
 		<label
 			class="form-label-title col-sm-3 mb-0"
@@ -143,7 +143,7 @@
 				(ngModelChange)="paidFrom.set($event)"
 			>
 				<option value="">—</option>
-				@for (l of banks(); track l.id) {
+				@for (l of payFrom(); track l.id) {
 				<option [value]="l.id">{{ l.name }}</option>
 				}
 			</select>
@@ -169,7 +169,7 @@
 			<p class="help-text">{{ 'payment_reference_help' | transloco }}</p>
 		</div>
 	</div>
-	@if (!isExpenseBill()) {
+	@if (takesProof()) {
 	<div class="row align-items-center g-2 mb-2">
 		<span class="form-label-title col-sm-3 mb-0">{{ 'payment_proof' | transloco }}</span>
 		<div class="col-sm-9">
@@ -203,12 +203,21 @@
 		[supplierId]="chosen.supplierId"
 		[day]="paidOn()"
 		[base]="tdsBase()"
+		[paperId]="chosen.id"
+		[paperINR]="tdsPaper()"
 		(picked)="pickTds($event)"
+		(asking)="tdsWait.set($event)"
 	/>
-	} }
+	} } @if (bill(); as chosen) {
+	<app-pay-by-law
+		class="d-block mt-3"
+		[supplierId]="chosen.supplierId ?? chosen.opening?.businessId ?? null"
+		[paperId]="chosen.id"
+	/>
+	}
 	<div class="alert alert-info d-flex align-items-center mt-3 mb-0 gap-2">
 		<i class="ri-information-line"></i>
-		<span>{{ 'pv_entry_note' | transloco }}</span>
+		<span>{{ 'sp_pay_note' | transloco }}</span>
 	</div>
 	@if (error(); as problem) {
 	<div

@@ -757,7 +757,7 @@ importers:
         specifier: 6.0.3
         version: 6.0.3
 
-  apps/portal-answers:
+  apps/portal-service:
     dependencies:
       zod:
         specifier: 4.6.7

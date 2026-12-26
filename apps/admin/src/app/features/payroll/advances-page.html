@@ -12,10 +12,37 @@
 				</span>
 			</h5>
 			<small class="text-muted">
-				@for (g of a.given; track g.id) { {{ 'payroll_advance_given_line' | transloco: { amount:
-				money(g.amountPaise), date: day(g.givenOn) } }} · } {{ 'payroll_advance_per_month_line' | transloco: {
-				amount: money(a.perMonthPaise) } }}
+				{{ 'payroll_advance_per_month_line' | transloco: { amount: money(a.perMonthPaise) } }}
 			</small>
+			@for (g of a.given; track g.id) {
+			<div class="d-flex align-items-center small mt-2 flex-wrap gap-2">
+				<a [routerLink]="['/accounts/vouchers', g.voucherId]">
+					{{ 'payroll_advance_given_line' | transloco: { amount: money(g.amountPaise), date: day(g.givenOn) }
+					}}
+				</a>
+				@if (wasGiven(g)) {
+				<button
+					*hasPermission="'payroll.post'"
+					type="button"
+					class="btn btn-sm p-0"
+					[id]="'adv_undo_' + g.id"
+					[title]="'undo' | transloco"
+					[disabled]="busy()"
+					(click)="undo(a, g)"
+				>
+					<i class="ri-arrow-go-back-line"></i>
+				</button>
+				}
+			</div>
+			} @for (g of a.undone; track g.id) {
+			<small
+				class="text-muted d-block mt-2"
+				[id]="'adv_undone_' + g.id"
+			>
+				{{ 'payroll_advance_undone_line' | transloco: { amount: money(g.amountPaise), date: day(g.givenOn), on:
+				day(g.undone?.on ?? ''), reason: g.undone?.reason } }}
+			</small>
+			}
 		</div>
 		<div class="d-flex gap-2">
 			<a
@@ -24,6 +51,27 @@
 			>
 				{{ 'payroll_all_advances' | transloco }}
 			</a>
+			@if (owedAfterLeaving(a.employeeId) > 0) {
+			<button
+				*hasPermission="'payroll.post'"
+				type="button"
+				class="btn btn-theme"
+				id="adv_settle"
+				(click)="openSettle(settleModal, a)"
+			>
+				{{ 'payroll_paid_over_settle' | transloco }}
+			</button>
+			} @else if (!gone(a.employeeId)) { @if (owedInCash(a.employeeId) > 0) {
+			<button
+				*hasPermission="'payroll.post'"
+				type="button"
+				class="btn btn-outline"
+				id="adv_receive"
+				(click)="openSettle(settleModal, a)"
+			>
+				{{ 'payroll_paid_over_settle' | transloco }}
+			</button>
+			}
 			<button
 				*hasPermission="'payroll.post'"
 				type="button"
@@ -32,16 +80,33 @@
 			>
 				{{ 'payroll_give_advance' | transloco }}
 			</button>
+			}
 		</div>
 	</div>
+	@if (owedAfterLeaving(a.employeeId); as owed) {
+	<div
+		class="alert alert-warning"
+		id="adv_left_owing"
+	>
+		{{ 'payroll_left_owing' | transloco: { name: a.name, date: day(person(a.employeeId)?.leftOn ?? ''), amount:
+		money(owed) } }}
+	</div>
+	} @else if (owedInCash(a.employeeId); as owed) {
+	<div
+		class="alert alert-warning"
+		id="adv_in_cash"
+	>
+		{{ 'payroll_advance_in_cash' | transloco: { amount: money(owed) } }}
+	</div>
+	}
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'payroll_col_month' | transloco }}</th>
-					<th>{{ 'payroll_col_recovered' | transloco }}</th>
-					<th>{{ 'payroll_col_left' | transloco }}</th>
-					<th>{{ 'payroll_col_how' | transloco }}</th>
+					<th class="holds-date">{{ 'payroll_col_month' | transloco }}</th>
+					<th class="holds-money">{{ 'payroll_col_recovered' | transloco }}</th>
+					<th class="holds-money">{{ 'payroll_col_left' | transloco }}</th>
+					<th class="holds-label">{{ 'payroll_col_how' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -69,28 +134,152 @@
 			{{ 'payroll_give_advance' | transloco }}
 		</button>
 	</div>
+	<div class="d-flex mb-3 gap-2">
+		<button
+			type="button"
+			class="btn btn-sm"
+			id="adv_tab_advances"
+			[class.btn-theme]="tab() === 'advances'"
+			[class.btn-outline]="tab() !== 'advances'"
+			(click)="tab.set('advances')"
+		>
+			{{ 'payroll_advances' | transloco }} {{ list.data()?.length ?? 0 }}
+		</button>
+		<button
+			type="button"
+			class="btn btn-sm"
+			id="adv_tab_paid_over"
+			[class.btn-theme]="tab() === 'paid_over'"
+			[class.btn-outline]="tab() !== 'paid_over'"
+			(click)="tab.set('paid_over')"
+		>
+			{{ 'payroll_paid_over' | transloco }} {{ overpayments.data()?.length ?? 0 }}
+		</button>
+	</div>
+	@if (tab() === 'paid_over') {
+	<small class="text-muted d-block mb-2">{{ 'payroll_paid_over_sub' | transloco }}</small>
+	<div class="table-responsive datatable-wrapper border-table">
+		<table
+			class="all-package theme-table no-footer table"
+			id="adv_paid_over"
+		>
+			<thead>
+				<tr>
+					<th class="holds-person">{{ 'payroll_col_employee' | transloco }}</th>
+					<th class="holds-date">{{ 'payroll_col_month' | transloco }}</th>
+					<th class="holds-money">{{ 'payroll_col_days_paid' | transloco }}</th>
+					<th class="holds-money">{{ 'payroll_col_net_paid' | transloco }}</th>
+					<th class="holds-money">{{ 'payroll_col_recorded' | transloco }}</th>
+					<th class="holds-pill">{{ 'payroll_col_status' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (o of overpayments.data() ?? []; track o.month + o.employeeId) {
+				<tr>
+					<td>
+						<a
+							class="name-lines"
+							[routerLink]="['/payroll/advances', o.employeeId]"
+							[title]="o.name"
+						>
+							{{ o.name }}
+						</a>
+						@if (o.hasLeft) {
+						<small class="d-block text-muted">{{ 'payroll_paid_over_has_left' | transloco }}</small>
+						}
+					</td>
+					<td>{{ month(o.month) }}</td>
+					<td>{{ o.paidDays }} · {{ o.daysEmployed }}</td>
+					<td class="text-nowrap">{{ money(o.netPaise) }}</td>
+					<td class="text-nowrap">
+						@if (o.recordedPaise === null) { — } @else { {{ money(o.recordedPaise) }} }
+					</td>
+					<td>
+						@if (o.recordedPaise === null) {
+						<span class="badge bg-light text-dark border">
+							{{ 'payroll_paid_over_not_recorded' | transloco }}
+						</span>
+						<button
+							*hasPermission="'payroll.post'"
+							type="button"
+							class="btn btn-sm btn-outline ms-2"
+							[id]="'adv_record_' + o.month + '_' + o.employeeId"
+							(click)="openRecord(recordModal, o)"
+						>
+							{{ 'payroll_paid_over_record' | transloco }}
+						</button>
+						} @else if (owes(o) > 0) {
+						<span class="badge bg-light text-dark border">
+							{{ 'payroll_paid_over_owes' | transloco: { amount: money(owes(o)) } }}
+						</span>
+						<button
+							*hasPermission="'payroll.post'"
+							type="button"
+							class="btn btn-sm btn-outline ms-2"
+							[id]="'adv_settle_' + o.month + '_' + o.employeeId"
+							(click)="openSettle(settleModal, o)"
+						>
+							{{ 'payroll_paid_over_settle' | transloco }}
+						</button>
+						} @else {
+						<span class="badge bg-light text-dark border">
+							{{ 'payroll_paid_over_recorded' | transloco }}
+						</span>
+						}
+					</td>
+				</tr>
+				} @empty {
+				<tr>
+					<td
+						colspan="6"
+						class="text-muted"
+					>
+						{{ 'payroll_paid_over_none' | transloco }}
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'payroll_col_employee' | transloco }}</th>
-					<th>{{ 'payroll_col_given' | transloco }}</th>
-					<th>{{ 'payroll_col_left' | transloco }}</th>
-					<th>{{ 'payroll_advance_month' | transloco }}</th>
-					<th>{{ 'payroll_col_status' | transloco }}</th>
+					<th class="holds-person">{{ 'payroll_col_employee' | transloco }}</th>
+					<th class="holds-money">{{ 'payroll_col_given' | transloco }}</th>
+					<th class="holds-money">{{ 'payroll_col_left' | transloco }}</th>
+					<th class="holds-money">{{ 'payroll_advance_month' | transloco }}</th>
+					<th class="holds-pill">{{ 'payroll_col_status' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (a of list.data() ?? []; track a.employeeId) {
 				<tr>
-					<td><a [routerLink]="['/payroll/advances', a.employeeId]">{{ a.name }}</a></td>
+					<td>
+						<a
+							class="name-lines"
+							[routerLink]="['/payroll/advances', a.employeeId]"
+							[title]="a.name"
+						>
+							{{ a.name }}
+						</a>
+					</td>
 					<td class="text-nowrap">{{ money(given(a)) }}</td>
 					<td class="text-nowrap">{{ money(a.leftPaise) }}</td>
 					<td class="text-nowrap">{{ money(a.perMonthPaise) }}</td>
 					<td>
 						<span class="badge bg-light text-dark border">
-							{{ 'payroll_advance_' + state(a) | transloco }}
+							@if (owedAfterLeaving(a.employeeId); as owed) { {{ 'payroll_paid_over_owes' | transloco: {
+							amount: money(owed) } }} } @else { {{ 'payroll_advance_' + state(a) | transloco }} }
 						</span>
+						@if (owedAfterLeaving(a.employeeId)) {
+						<small class="d-block text-muted">{{ 'payroll_paid_over_has_left' | transloco }}</small>
+						} @else if (owedInCash(a.employeeId); as owed) {
+						<small class="d-block text-muted">
+							{{ 'payroll_advance_in_cash_short' | transloco: { amount: money(owed) } }}
+						</small>
+						}
 					</td>
 				</tr>
 				} @empty {
@@ -106,7 +295,221 @@
 			</tbody>
 		</table>
 	</div>
-	}
+	} }
+	<ng-template
+		#recordModal
+		let-modal
+	>
+		@let r = record();
+		<div class="modal-header">
+			<h5 class="modal-title">
+				{{ 'payroll_paid_over_record_title' | transloco: { name: recording()?.name, month:
+				month(recording()?.month ?? '') } }}
+			</h5>
+			<button
+				type="button"
+				class="btn-close"
+				[attr.aria-label]="'close' | transloco"
+				[title]="'close' | transloco"
+				(click)="modal.dismiss()"
+			></button>
+		</div>
+		<div class="modal-body theme-form theme-form-2">
+			<div class="row g-3">
+				<div class="col-sm-6">
+					<label
+						class="form-label-title"
+						for="over_amount"
+					>
+						{{ 'payroll_paid_over_amount' | transloco }}
+					</label>
+					<input
+						numbersOnly="2"
+						class="form-control"
+						id="over_amount"
+						type="number"
+						min="1"
+						[ngModel]="r.amountINR"
+						(ngModelChange)="patchRecord({ amountINR: +$event })"
+					/>
+				</div>
+				@if (!recording()?.hasLeft) {
+				<div class="col-sm-6">
+					<label
+						class="form-label-title"
+						for="over_month"
+					>
+						{{ 'payroll_advance_month' | transloco }}
+					</label>
+					<input
+						numbersOnly="2"
+						class="form-control"
+						id="over_month"
+						type="number"
+						min="0"
+						[ngModel]="r.perMonthINR"
+						(ngModelChange)="patchRecord({ perMonthINR: +$event })"
+					/>
+				</div>
+				}
+			</div>
+			<label
+				class="form-label-title mt-3"
+				for="over_note"
+			>
+				{{ 'payroll_note' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="over_note"
+				maxlength="300"
+				[ngModel]="r.note"
+				(ngModelChange)="patchRecord({ note: $event })"
+			/>
+			<small class="text-muted d-block mt-2">
+				{{ (recording()?.hasLeft ? 'payroll_paid_over_left_note' : 'payroll_paid_over_posting') | transloco }}
+			</small>
+		</div>
+		<div class="modal-footer">
+			<button
+				type="button"
+				class="btn btn-outline"
+				(click)="modal.dismiss()"
+			>
+				{{ 'cancel' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="over_save"
+				[disabled]="busy() || r.amountINR <= 0 || r.note.trim().length < 3"
+				(click)="saveRecord()"
+			>
+				{{ 'payroll_paid_over_record' | transloco }}
+			</button>
+		</div>
+	</ng-template>
+	<ng-template
+		#settleModal
+		let-modal
+	>
+		@let s = settle();
+		<div class="modal-header">
+			<h5 class="modal-title">
+				{{ (settling()?.left ? 'payroll_paid_over_settle_title' : 'payroll_receive_title') | transloco: { name:
+				settling()?.name } }}
+			</h5>
+			<button
+				type="button"
+				class="btn-close"
+				[attr.aria-label]="'close' | transloco"
+				[title]="'close' | transloco"
+				(click)="modal.dismiss()"
+			></button>
+		</div>
+		<div class="modal-body theme-form theme-form-2">
+			<div class="row g-3">
+				<div class="col-sm-6">
+					<label
+						class="form-label-title"
+						for="settle_how"
+					>
+						{{ 'payroll_paid_over_how' | transloco }}
+					</label>
+					<select2
+						class="custom-select keep-case"
+						id="settle_how"
+						[data]="howOptions()"
+						[value]="s.how"
+						(update)="patchSettle({ how: $any($event.value) === 'written_off' ? 'written_off' : 'collected' })"
+					/>
+				</div>
+				<div class="col-sm-6">
+					<label
+						class="form-label-title"
+						for="settle_amount"
+					>
+						{{ 'payroll_advance_amount' | transloco }}
+					</label>
+					<input
+						numbersOnly="2"
+						class="form-control"
+						id="settle_amount"
+						type="number"
+						min="1"
+						[ngModel]="s.amountINR"
+						(ngModelChange)="patchSettle({ amountINR: +$event })"
+					/>
+				</div>
+				<div class="col-sm-6">
+					<label
+						class="form-label-title"
+						for="settle_on"
+					>
+						{{ 'payroll_paid_over_on' | transloco }}
+					</label>
+					<app-date-box
+						boxId="settle_on"
+						field="payroll.advanceSettledOn"
+						[record]="settling()?.employeeId"
+						[required]="true"
+						[filled]="true"
+						[value]="s.on"
+						(valueChange)="patchSettle({ on: $event })"
+						#settledOn
+					/>
+				</div>
+				@if (s.how === 'collected') {
+				<div class="col-sm-6">
+					<label
+						class="form-label-title"
+						for="settle_into"
+					>
+						{{ 'payroll_paid_over_into' | transloco }}
+					</label>
+					<select2
+						class="custom-select keep-case"
+						id="settle_into"
+						[data]="bankOptions()"
+						[value]="s.ledgerId"
+						(update)="patchSettle({ ledgerId: $any($event.value) ?? '' })"
+					/>
+				</div>
+				}
+			</div>
+			<label
+				class="form-label-title mt-3"
+				for="settle_reason"
+			>
+				{{ 'payroll_paid_over_reason' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="settle_reason"
+				maxlength="300"
+				[ngModel]="s.reason"
+				(ngModelChange)="patchSettle({ reason: $event })"
+			/>
+		</div>
+		<div class="modal-footer">
+			<button
+				type="button"
+				class="btn btn-outline"
+				(click)="modal.dismiss()"
+			>
+				{{ 'cancel' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="settle_save"
+				[disabled]="busy() || !settleReady() || settledOn.invalid()"
+				(click)="saveSettle()"
+			>
+				{{ 'payroll_paid_over_settle' | transloco }}
+			</button>
+		</div>
+	</ng-template>
 	<ng-template
 		#giveModal
 		let-modal
@@ -161,12 +564,17 @@
 					>
 						{{ 'payroll_advance_given_on' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="adv_on"
-						type="date"
-						[ngModel]="f.givenOn"
-						(ngModelChange)="patch({ givenOn: $event })"
+					<!-- The days that work are the person's own, so the box waits for a name. -->
+					<app-date-box
+						boxId="adv_on"
+						field="payroll.advanceGivenOn"
+						[record]="f.employeeId"
+						[required]="true"
+						[disabled]="!f.employeeId"
+						[filled]="true"
+						[value]="f.givenOn"
+						(valueChange)="patch({ givenOn: $event })"
+						#givenOn
 					/>
 				</div>
 				<div class="col-sm-6">
@@ -228,7 +636,7 @@
 			<button
 				type="button"
 				class="btn btn-theme"
-				[disabled]="busy() || !f.employeeId || !f.ledgerId || f.amountINR <= 0"
+				[disabled]="busy() || !f.employeeId || !f.ledgerId || f.amountINR <= 0 || !f.givenOn || givenOn.invalid()"
 				(click)="give()"
 			>
 				{{ 'payroll_give_advance' | transloco }}

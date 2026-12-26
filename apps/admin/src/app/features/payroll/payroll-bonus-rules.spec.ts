@@ -9,6 +9,7 @@ import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
+import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -84,7 +85,11 @@ function mount(current: PayrollRulesVersion) {
 	TestBed.resetTestingModule();
 	document.body.querySelectorAll('.bn-test-modal').forEach((node) => node.remove());
 	const opened: Opened[] = [];
-	const calls = { rules: vi.fn(() => of([current])), addRules: vi.fn(() => of(current)) };
+	const calls = {
+		rules: vi.fn(() => of([current])),
+		ptYearCap: vi.fn(() => of({ capINR: 2_500 })),
+		addRules: vi.fn(() => of(current)),
+	};
 	TestBed.configureTestingModule({
 		imports: [
 			PayrollRulesPage,
@@ -97,6 +102,7 @@ function mount(current: PayrollRulesVersion) {
 		providers: [
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
+			dayLimits('2026-11-26').provider,
 			{ provide: PayrollGateway, useValue: calls },
 			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
 			{ provide: AuthStore, useValue: { permissions: signal(['accounts.index', 'accounts.lock']) } },

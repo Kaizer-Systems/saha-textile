@@ -1,12 +1,15 @@
 import {
+	VISITOR_PARTS,
+	holdersOf,
+	visitorPartsOf,
+	indiaClock,
+	indiaDay,
+	indiaWords,
 	type AgentFrame,
 	type BalancingChange,
 	type BalancingView,
 	type DockerSnapshot,
-	VISITOR_PARTS,
 	type VisitorPart,
-	holdersOf,
-	visitorPartsOf,
 } from '@saha-textile/release-console-contracts';
 
 import type { WatchMatrix } from '@saha-textile/release-console-contracts/scaler';
@@ -491,11 +494,7 @@ export function agoWords(at: string | null, now: number): string {
 
 /** A change's time as the events list writes it: today's as 19:00, an older one as "14 Dec". */
 export function changeTime(at: string, now: number): string {
-	const d = new Date(at);
-	const today = new Date(now);
-	return d.toDateString() === today.toDateString()
-		? d.toTimeString().slice(0, 5)
-		: d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+	return indiaDay(at) === indiaDay(now) ? indiaClock(at) : indiaWords(at, { day: 'numeric', month: 'short' });
 }
 
 /** A whole number in the console's Indian grouping ("2,600"); "—" when not measured. */

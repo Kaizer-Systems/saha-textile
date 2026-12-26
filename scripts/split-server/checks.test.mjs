@@ -9,6 +9,7 @@ import {
 	doorConf,
 	doorConfArgs,
 	doorUri,
+	takesOutOnly,
 	verdictFits,
 	verdictOn,
 } from './checks.mjs';
@@ -58,7 +59,7 @@ test("the watchers' verdict counts the other watchers' views of a server, never 
 		{ kind: 'report', watcher: 'split-f', views: [{ server: 'split-c', ok: true }] },
 		{ kind: 'rotation', server: 'split-c' },
 	];
-	assert.deepEqual(verdictOn(rows, 'split-c'), { well: 1, unwell: 2 });
+	assert.deepEqual(verdictOn(rows, 'split-c'), { well: 1, unwell: 2, blind: 2 });
 });
 
 test('a server away needs two unwell votes; a server back needs none and one well', () => {
@@ -67,4 +68,20 @@ test('a server away needs two unwell votes; a server back needs none and one wel
 	assert.equal(verdictFits({ well: 2, unwell: 0 }, 'back'), true);
 	assert.equal(verdictFits({ well: 1, unwell: 1 }, 'back'), false);
 	assert.equal(verdictFits({ well: 0, unwell: 0 }, 'back'), false);
+});
+
+test('a watcher takes out the server that is away and no other, and never keeps it in', () => {
+	const matrix = (/** @type {Record<string, string>} */ verdicts) => ({
+		servers: Object.entries(verdicts).map(([server, verdict]) => ({ server, verdict })),
+	});
+	assert.equal(
+		takesOutOnly(matrix({ 'split-a': 'well', 'split-b': 'unwell', 'split-c': 'unknown' }), 'split-b'),
+		true,
+	);
+	// The servers that still work look unwell too, so the frozen one is kept in.
+	assert.equal(takesOutOnly(matrix({ 'split-a': 'kept', 'split-b': 'kept', 'split-c': 'kept' }), 'split-b'), false);
+	assert.equal(takesOutOnly(matrix({ 'split-a': 'well', 'split-b': 'kept' }), 'split-b'), false);
+	assert.equal(takesOutOnly(matrix({ 'split-a': 'unwell', 'split-b': 'well' }), 'split-b'), false);
+	assert.equal(takesOutOnly(matrix({ 'split-a': 'well' }), 'split-b'), false);
+	assert.equal(takesOutOnly(null, 'split-b'), false);
 });

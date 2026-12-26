@@ -1,8 +1,11 @@
-import { Order, OrderSettings, type OrderPayment, type PaymentRequest } from '@saha-textile/contracts';
+import { Order, OrderSettings, type OrderPayment, type PaymentRequest, Shipment } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { isIndianMobile, PaymentRequestsService, hashPayToken } from '../src/admin-orders/payment-requests.service';
+import { PaymentRequestsService, hashPayToken } from '../src/admin-orders/payment-requests.service';
 import { cancelClaims } from './payment-request-claims';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 const order = Order.parse({
 	id: 'ord_1',
@@ -57,7 +60,10 @@ const order = Order.parse({
 	},
 });
 
-function harness(gatewayPayments: Array<{ gatewayReference: string; amountMinor: number }> = []) {
+function harness(
+	gatewayPayments: Array<{ gatewayReference: string; amountMinor: number }> = [],
+	stored: { order?: Order; parcels?: Shipment[] } = {},
+) {
 	const requests: PaymentRequest[] = [];
 	const payments: OrderPayment[] = [];
 	const cancelled: string[] = [];
@@ -65,9 +71,11 @@ function harness(gatewayPayments: Array<{ gatewayReference: string; amountMinor:
 	const sent: Array<{ channel: string; destination: string; templateKey: string }> = [];
 	const ccavenue = {
 		gateway: 'ccavenue',
+		stopsRequests: true,
+		requestReach: () => ({ email: true, sms: false, needs: 'email' }),
 		createPaymentRequest: async (input: { reference: string; amountMinor: number }) => ({
 			gatewayRequestId: `qi_${input.reference}`,
-			url: `https://payit.cc/${requests.length + 1}`,
+			url: `https://payit.cc/${requests.length}`,
 			auditRecord: {},
 		}),
 		fetchPaymentRequestStatus: async (id: string) => ({
@@ -86,7 +94,7 @@ function harness(gatewayPayments: Array<{ gatewayReference: string; amountMinor:
 	const tells: string[] = [];
 	const svc = new PaymentRequestsService(
 		{
-			get: async () => order,
+			get: async () => stored.order ?? order,
 			tell: async () => void tells.push('tell'),
 			told: () => [],
 			settle: async (_o: Order, _r: number, _a: unknown, _at: string, _c: unknown, entry: { kind: string }) => {
@@ -97,22 +105,6 @@ function harness(gatewayPayments: Array<{ gatewayReference: string; amountMinor:
 		{
 			childNumber: async (_k: string, number: string, n: number) => `${number}/Q${n}`,
 			issue: async () => 'RC/26-27/000009',
-		} as never,
-		{
-			listEnabled: async () => [
-				{ code: 'USD', symbol: 'US$' },
-				{ code: 'INR', symbol: '₹' },
-			],
-			convert: async (amountINR: number, code: string) =>
-				code === 'USD'
-					? {
-							currency: code,
-							amount: Math.round(((amountINR * 1.06) / 94.1) * 100) / 100,
-							rateFromINR: 1 / 94.1,
-							markupPercent: 6,
-							amountINR,
-						}
-					: { currency: code, amount: amountINR, rateFromINR: 1, markupPercent: 0, amountINR },
 		} as never,
 		{
 			listByOrder: async () => requests,
@@ -135,7 +127,11 @@ function harness(gatewayPayments: Array<{ gatewayReference: string; amountMinor:
 		{ get: async () => ({ phone: '+91 33 4000 1234', email: 'wecare@sahatextile.com' }) } as never,
 		new Map([['ccavenue', ccavenue]]) as never,
 		{ withTransaction: async (work: (context: unknown) => Promise<unknown>) => work({}) } as never,
-		{ media: { shopOrigin: 'https://localhost:4200/' } } as never,
+		{
+			media: { shopOrigin: 'https://localhost:4200/' },
+			cookies: { csrfSecret: 'unit-test-token-key' },
+			jwt: { refreshSecret: 'unit-test-refresh-key' },
+		} as never,
 		{
 			isChannelEnabled: async (channel: string) => channel !== 'whatsapp',
 			send: async (message: { channel: string; destination: string; templateKey: string }) => {
@@ -143,6 +139,13 @@ function harness(gatewayPayments: Array<{ gatewayReference: string; amountMinor:
 				return { status: 'sent', providerMessageId: 'm1', outboxEntryId: 'o1' };
 			},
 		} as never,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		stored.parcels
+			? ({ listByOrder: async (id: string) => (id === 'ord_1' ? stored.parcels : []) } as never)
+			: undefined,
 	);
 	return { svc, requests, payments, cancelled, settled, sent, tells };
 }
@@ -153,17 +156,10 @@ const NOW = new Date('2026-11-20T06:00:00.000Z');
 describe('payment requests and our pay link (pl01–pl05, oo07, K1)', () => {
 	it('asks the INR gateway for no more than is due, and our link shows the current request', async () => {
 		const { svc, settled } = harness();
-		await expect(
-			svc.create('ord_1', { amountINR: 30_001, currency: 'INR', revision: 0 }, actor, NOW),
-		).rejects.toMatchObject({
+		await expect(svc.create('ord_1', { amountINR: 30_001, revision: 0 }, actor, NOW)).rejects.toMatchObject({
 			response: { issues: [{ code: 'more_than_due', params: { dueINR: 30_000 } }] },
 		});
-		await expect(
-			svc.create('ord_1', { amountINR: 100, currency: 'USD', revision: 0 }, actor, NOW),
-		).rejects.toMatchObject({
-			response: { issues: [{ code: 'gateway_not_configured', params: { gateway: 'paypal' } }] },
-		});
-		const request = await svc.create('ord_1', { amountINR: 30_000, currency: 'INR', revision: 0 }, actor, NOW);
+		const request = await svc.create('ord_1', { amountINR: 30_000, revision: 0 }, actor, NOW);
 		expect(request).toMatchObject({
 			number: 'ST-2611-482190/Q1',
 			gateway: 'ccavenue',
@@ -183,9 +179,18 @@ describe('payment requests and our pay link (pl01–pl05, oo07, K1)', () => {
 		});
 	});
 
-	it('previews a request before it is sent: gateway, today’s rate, recipient and why it can’t go', async () => {
+	it('tells the pay page which items are lengths of cloth', async () => {
+		const [saree] = order.lines;
+		const lining = { ...saree!, lineId: 'c', title: { en: 'Lining' }, soldBy: 'metre' as const, quantity: 23 };
+		const { svc } = harness([], { order: { ...order, lines: [saree!, lining] } });
+		const request = await svc.create('ord_1', { amountINR: 30_000, revision: 0 }, actor, NOW);
+		const page = await svc.payPage((request.ourUrl as string).split('/pay/')[1] as string, NOW);
+		expect(page).toMatchObject({ items: [{ quantity: 1 }, { title: 'Lining', quantity: 23, soldBy: 'metre' }] });
+	});
+
+	it('previews a request before it is sent: gateway, the order’s own rate, recipient and why it can’t go', async () => {
 		const { svc, requests } = harness();
-		const rupees = await svc.preview('ord_1', { currency: 'INR' });
+		const rupees = await svc.preview('ord_1', {});
 		expect(rupees).toMatchObject({
 			dueINR: 30_000,
 			amountINR: 30_000,
@@ -196,28 +201,36 @@ describe('payment requests and our pay link (pl01–pl05, oo07, K1)', () => {
 			validDays: 7,
 			problem: null,
 		});
-		// ₹ first; PayPal isn't set up here, so dollars are listed but not ready.
-		expect(rupees.currencies).toEqual([
-			{ code: 'INR', symbol: '₹', gateway: 'ccavenue', ready: true },
-			{ code: 'USD', symbol: 'US$', gateway: 'paypal', ready: false },
-		]);
-		const dollars = await svc.preview('ord_1', { currency: 'usd', amountINR: 20_000 });
-		expect(dollars).toMatchObject({
+		// An order in dollars is asked for in dollars, at the rate it keeps; PayPal isn't set up here.
+		const inDollars: Order = {
+			...order,
+			currency: 'USD',
+			currencyRecord: {
+				code: 'USD',
+				rateFromINR: 1 / 94.1,
+				inrPerUnit: 94.1,
+				source: 'fetch',
+				rateSetAt: null,
+				markupPercent: 6,
+				pricedAt: '2026-11-01T06:00:00.000Z',
+			},
+		};
+		expect(await harness([], { order: inDollars }).svc.preview('ord_1', { amountINR: 20_000 })).toMatchObject({
 			currency: 'USD',
 			gateway: 'paypal',
 			amount: 225.29,
+			rateFromINR: 1 / 94.1,
 			markupPercent: 6,
 			problem: 'gateway_not_configured',
 		});
-		expect((await svc.preview('ord_1', { currency: 'INR', amountINR: 30_001 })).problem).toBe('more_than_due');
-		expect((await svc.preview('ord_1', { currency: 'JPY' })).problem).toBe('currency_unknown');
+		expect((await svc.preview('ord_1', { amountINR: 30_001 })).problem).toBe('more_than_due');
 		expect(requests).toHaveLength(0);
 	});
 
 	it('replaces and cancels the old request, and the old link forwards to the new one', async () => {
 		const { svc, requests, cancelled } = harness();
-		const first = await svc.create('ord_1', { amountINR: 30_000, currency: 'INR', revision: 0 }, actor, NOW);
-		await svc.create('ord_1', { amountINR: 20_000, currency: 'INR', revision: 1 }, actor, NOW);
+		const first = await svc.create('ord_1', { amountINR: 30_000, revision: 0 }, actor, NOW);
+		await svc.create('ord_1', { amountINR: 20_000, revision: 0 }, actor, NOW);
 		expect(requests.map((row) => row.status)).toEqual(['replaced', 'active']);
 		expect(cancelled).toEqual(['qi_ST-2611-482190/Q1']);
 		const oldToken = (first.ourUrl as string).split('/pay/')[1] as string;
@@ -232,7 +245,7 @@ describe('payment requests and our pay link (pl01–pl05, oo07, K1)', () => {
 		const { svc, payments, settled, tells } = harness([
 			{ gatewayReference: '313012345678', amountMinor: 3_000_000 },
 		]);
-		const request = await svc.create('ord_1', { amountINR: 30_000, currency: 'INR', revision: 0 }, actor, NOW);
+		const request = await svc.create('ord_1', { amountINR: 30_000, revision: 0 }, actor, NOW);
 		const first = await svc.check('ord_1', request.id, actor, NOW);
 		expect(first).toMatchObject({
 			recorded: true,
@@ -249,7 +262,7 @@ describe('payment requests and our pay link (pl01–pl05, oo07, K1)', () => {
 
 	it('shows the expired page with the shop’s contact once a request is cancelled or out of date', async () => {
 		const { svc } = harness();
-		const request = await svc.create('ord_1', { amountINR: 30_000, currency: 'INR', revision: 0 }, actor, NOW);
+		const request = await svc.create('ord_1', { amountINR: 30_000, revision: 0 }, actor, NOW);
 		const token = (request.ourUrl as string).split('/pay/')[1] as string;
 		expect(await svc.payPage(token, new Date('2026-12-01T00:00:00.000Z'))).toEqual({
 			state: 'expired',
@@ -265,7 +278,7 @@ describe('payment requests and our pay link (pl01–pl05, oo07, K1)', () => {
 
 	it('shows our own SMS before sending, sends only when pressed, and records it (pr01, pr02)', async () => {
 		const { svc, sent, settled } = harness();
-		const request = await svc.create('ord_1', { amountINR: 30_000, currency: 'INR', revision: 0 }, actor, NOW);
+		const request = await svc.create('ord_1', { amountINR: 30_000, revision: 0 }, actor, NOW);
 		const sms = await svc.messagePreview('ord_1', request.id, 'sms');
 		expect(sms).toMatchObject({ to: '+91 9830012345', unavailable: null });
 		expect(sms.text).toMatch(
@@ -284,14 +297,14 @@ describe('payment requests and our pay link (pl01–pl05, oo07, K1)', () => {
 		]);
 		expect(out.request.sends).toMatchObject([{ channel: 'sms', by: 'adm_1' }]);
 		expect(settled).toContain('message');
-		expect(isIndianMobile('+44 20 7946 0000')).toBe(false);
 		// The SMS has no room for the order's lines.
-		expect((sent[0] as unknown as { variables: Record<string, unknown> }).variables).not.toHaveProperty('items');
+		const { variables } = sent[0] as unknown as { variables: Record<string, unknown> };
+		expect(Object.keys(variables)).toEqual(['name', 'order_number', 'total', 'pay_url', 'valid_until']);
 	});
 
 	it('sends the email with everything its template reads: the order’s lines, its totals and how to pay', async () => {
 		const { svc, sent } = harness();
-		const request = await svc.create('ord_1', { amountINR: 30_000, currency: 'INR', revision: 0 }, actor, NOW);
+		const request = await svc.create('ord_1', { amountINR: 30_000, revision: 0 }, actor, NOW);
 		expect((await svc.sendMessage('ord_1', request.id, 'email', actor, NOW)).status).toBe('sent');
 		expect(sent).toMatchObject([
 			{
@@ -322,5 +335,50 @@ describe('payment requests and our pay link (pl01–pl05, oo07, K1)', () => {
 				},
 			},
 		]);
+	});
+
+	it('sends the email’s rows for a part payment on a split order: version 1.0 still reads only what it did', async () => {
+		// ₹30,000 and ₹150 for a second parcel; ₹10,000 paid, ₹15,000 asked of the ₹20,150 still due.
+		const split = Order.parse({
+			...order,
+			balance: { ...order.balance, shippingINR: 150, totalINR: 30_150, paidINR: 10_000, dueINR: 20_150 },
+		});
+		const first = Shipment.parse({
+			id: 'shp_1',
+			orderId: 'ord_1',
+			number: 'ST-2611-482190/P1',
+			lineIds: ['l1'],
+			mode: 'manual',
+			courierName: 'DTDC',
+			trackingNumber: 'D1',
+			shippedOn: '2026-11-19',
+			status: 'shipped',
+			extraDeliveryINR: 150,
+			createdBy: 'adm_1',
+			createdAt: '2026-11-19T06:00:00.000Z',
+		});
+		const { svc, sent } = harness([], { order: split, parcels: [first] });
+		const request = await svc.create('ord_1', { amountINR: 15_000, revision: 0 }, actor, NOW);
+		await svc.sendMessage('ord_1', request.id, 'email', actor, NOW);
+		const { variables } = sent[0] as unknown as { variables: Record<string, unknown> };
+		expect(variables).toEqual({
+			// What version 1.0 of the template reads, as it was sent before.
+			name: 'Ananya',
+			order_number: 'ST-2611-482190',
+			items: expect.any(Array),
+			subtotal: '₹30,000',
+			shipping: '₹0',
+			total: '₹15,000',
+			pays_by: 'card, UPI or net banking',
+			pay_url: request.ourUrl,
+			valid_until: '27 Nov 2026, 11:30 India time',
+			// What version 1.1 adds.
+			discount: '',
+			extra_delivery: '₹150',
+			order_total: '₹30,150',
+			paid: '−₹10,000',
+			left_later: '₹5,150',
+			is_part: true,
+		});
 	});
 });

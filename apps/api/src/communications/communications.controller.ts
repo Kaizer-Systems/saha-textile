@@ -1,16 +1,16 @@
-import { Body, Controller, Get, Header, Put, Req, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, Get, Header, Inject, Put, Req, UnauthorizedException } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { type CommunicationSettingsResponse, CommunicationSwitchWrite } from '@saha-textile/contracts';
 import type { FastifyRequest } from 'fastify';
 
+import { passwordTryOf } from '../auth/known-device';
 import { Principal } from '../auth/ownership';
 import { type AuthenticatedPrincipal, Audience, RequirePermissions } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { API_TAGS } from '../openapi-tags';
 import { CommunicationsService } from './communications.service';
 import { NotPlaceBound } from '../locations/place.decorator';
-
-const requestIdOf = (request: FastifyRequest): string | null => (typeof request.id === 'string' ? request.id : null);
 
 /**
  * Settings › Communications. Super admin for now, through the Settings codes: reading needs
@@ -21,7 +21,10 @@ const requestIdOf = (request: FastifyRequest): string | null => (typeof request.
 @NotPlaceBound('which messages are sent is one setting for the whole company')
 @Controller('admin/communications')
 export class CommunicationsController {
-	constructor(private readonly communications: CommunicationsService) {}
+	constructor(
+		private readonly communications: CommunicationsService,
+		@Inject(APP_CONFIG) private readonly config: AppConfig,
+	) {}
 
 	@Get()
 	@Header('Cache-Control', 'no-store')
@@ -46,6 +49,6 @@ export class CommunicationsController {
 		@Req() request: FastifyRequest,
 	): Promise<CommunicationSettingsResponse> {
 		if (!principal) throw new UnauthorizedException('Authentication required');
-		return this.communications.change(principal.userId, body, requestIdOf(request));
+		return this.communications.change(principal.userId, body, passwordTryOf(request, this.config, principal));
 	}
 }

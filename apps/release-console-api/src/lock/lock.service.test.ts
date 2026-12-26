@@ -54,8 +54,14 @@ describe('console lock', () => {
 		const lock = new LockService(new ConsoleStore());
 		const a = lock.setup('482913');
 		vi.setSystemTime(new Date('2026-11-10T10:14:00Z'));
+		lock.used(a);
+		vi.setSystemTime(new Date('2026-11-10T10:28:00Z'));
+		// Asked by the page alone, untouched for 14 minutes: open, but no longer than from the last touch.
 		expect(lock.valid(a)).toBe(true);
+		lock.used(a, 14 * 60);
 		vi.setSystemTime(new Date('2026-11-10T10:29:01Z'));
+		expect(lock.valid(a)).toBe(false);
+		lock.used(a);
 		expect(lock.valid(a)).toBe(false);
 		const b = lock.unlock('482913');
 		lock.lock(b);
@@ -85,12 +91,14 @@ describe('console lock', () => {
 		const lock = new LockService(new ConsoleStore());
 		const s = lock.setup('482913');
 		expect(lock.status(s)).toMatchObject({ passwordSet: false, preferred: 'pin' });
-		expect(() => lock.unlock({ password: 'correct horse battery' })).toThrow('Wrong PIN or password.');
+		expect(() => lock.unlock({ account: null, password: 'correct horse battery' })).toThrow(
+			'Wrong PIN or password.',
+		);
 		lock.setPassword(s, '482913', 'correct horse battery');
 		lock.setPreferred(s, '482913', 'password');
 		expect(lock.status(s)).toMatchObject({ passwordSet: true, preferred: 'password', triesLeft: MAX_TRIES });
-		expect(lock.valid(lock.unlock({ password: 'correct horse battery' }))).toBe(true);
-		expect(lock.valid(lock.unlock({ pin: '482913' }))).toBe(true);
+		expect(lock.valid(lock.unlock({ account: null, password: 'correct horse battery' }))).toBe(true);
+		expect(lock.valid(lock.unlock({ account: null, pin: '482913' }))).toBe(true);
 		expect(() => lock.confirm(s, 'correct horse battery', 'deploy')).not.toThrow();
 		expect(databaseText(dir)).not.toContain('correct horse battery');
 		expect(() => lock.setPassword(s, '000000', 'another long password')).toThrow('Wrong PIN or password.');

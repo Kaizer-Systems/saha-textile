@@ -16,17 +16,23 @@ import { PaymentRoutingSettings } from '@saha-textile/contracts';
 import {
 	tdsDeductedPosting,
 	GATEWAY_CLEARING,
+	advanceMoved,
+	advanceMoves,
 	bankLanding,
+	bankMoved,
 	billTotals,
+	debtLeftByTakeBack,
 	defaultStockLocation,
 	foreignReceiptPosting,
 	giftCardLapsePosting,
 	giftCardSalePosting,
 	giftCardSaleUndonePosting,
 	inputTaxReversalPosting,
+	keptOutWriteOffPosting,
 	firstOpenGstMonth,
 	istDay,
-	lastDayOfMonth,
+	lapsedCreditKey,
+	owedAgainKey,
 	purchaseEntryPosting,
 	purchaseReturnPosting,
 	receiptLanding,
@@ -39,13 +45,17 @@ import {
 	supplierPaymentFrom,
 	supplierPaymentPosting,
 	supplierRefundPosting,
+	takenBackDebts,
+	toPaise,
 	upiLanding,
+	type AdvanceMove,
 	type LedgerRef,
 	type LocationRepository,
 	type MoneyLandingRepository,
 	type MoneyRow,
 	type OrderPaymentRepository,
 	type PaymentDisputeRepository,
+	type ReceiptWay,
 	type DebitNoteRepository,
 	type GiftCardRepository,
 	type AdminOrderRepository,
@@ -53,6 +63,7 @@ import {
 	type SiteSettingsRepository,
 	type TaxInvoiceRepository,
 	type TransactionContext,
+	monthEnd,
 } from '@saha-textile/core-domain';
 
 import {
@@ -94,8 +105,36 @@ interface Posting {
 
 type ReceiptOrder = Pick<Order, 'id' | 'orderNumber' | 'shipsFromLocationId'>;
 
+/** What entries leave on a ledger together, in paise: a credit above nothing, a debit below. */
+const balancePaise = (moves: readonly AdvanceMove[]): number => moves.reduce((sum, move) => sum + move.paise, 0);
+
 /** Payments whose money came in: a refunded one still did, and its refund voucher posts the way back. */
 export const CAME_IN: ReadonlySet<OrderPayment['state']> = new Set(['received', 'refunded', 'partRefunded']);
+
+/** The entries a return's write-off posts, one key each: its cost, and the input tax taken back. */
+export const keptOutWriteOffKeys = (returnId: string, writeOffId: string): [string, string] => {
+	const key = `purchaseReturn:${returnId}:written_off:${writeOffId}`;
+	return [key, `${key}:itc`];
+};
+
+/** The key of a business receipt's own entry, and of the two a bounce leaves beside it, whoever books them. */
+export const businessReceiptKey = (receiptId: string): string => `businessReceipt:${receiptId}`;
+export const bouncedTdsKey = (receiptId: string): string => `${businessReceiptKey(receiptId)}:bounced:tds`;
+/** A bounced receipt's money: its entry turned round, or booked alone when the opening balances hold the receipt. */
+export const bouncedMoneyKey = (receiptId: string): string => `${businessReceiptKey(receiptId)}:bounced`;
+export const bounceChargeKey = (receiptId: string): string => `${businessReceiptKey(receiptId)}:bounced:charge`;
+
+/** The business receipt an entry is of. */
+interface ReceiptRef {
+	id: string;
+	number: string | null;
+}
+
+/** The day an entry a bounce leaves is dated, and how it is let into its month. */
+type BounceDay = Pick<PostingRequest, 'date' | 'late' | 'mayPostWhenClosed'> & {
+	/** Where the receipt's own entry stood; left out, where the receipt would have been posted. */
+	locationId?: string;
+};
 
 /**
  * Receipts and purchases in the books, inline (Postings and Convert brief P1–P3, approved 24 Nov). Each step that saves
@@ -232,7 +271,7 @@ export class BooksPostingService {
 			await this.ledger.closedForInputTax(registration),
 		);
 		if (!month || month === toDay.slice(0, 7)) return toDay;
-		return month === fromDay.slice(0, 7) ? fromDay : lastDayOfMonth(month);
+		return month === fromDay.slice(0, 7) ? fromDay : monthEnd(month);
 	}
 
 	/** Whether documents post to the books now (they do once the books are set up, Settings › Company). */
@@ -385,30 +424,51 @@ export class BooksPostingService {
 		);
 	}
 
-	/** A posted entry voided: its posting reversed, dated the day it is voided. */
+	/**
+	 * A posted entry voided: its posting reversed, dated the day it is voided. Its credit already written off as
+	 * time-barred (s.16(4)) went out once by that journal, and goes out again with the entry: the write-off is reversed
+	 * too.
+	 */
 	async purchaseEntryVoided(entry: PurchaseEntry, context: TransactionContext, by: string | null) {
 		if (!(await this.templates.booksSetUp())) return null;
-		return this.reverse(
-			`purchaseEntry:${entry.id}`,
-			{
-				date: istDay(entry.voidedAt ?? new Date()),
-				narration: `Purchase entry ${entry.number} voided`,
-				key: `purchaseEntry:${entry.id}:void`,
-			},
-			context,
-			by,
-		);
+		const at = {
+			date: istDay(entry.voidedAt ?? new Date()),
+			narration: `Purchase entry ${entry.number} voided`,
+		};
+		const writeOff = lapsedCreditKey('purchase', entry.id);
+		await this.reverse(writeOff, { ...at, key: `${writeOff}:void` }, context, by);
+		return this.reverse(`purchaseEntry:${entry.id}`, { ...at, key: `purchaseEntry:${entry.id}:void` }, context, by);
 	}
 
-	/** A supplier paid: their account against cash or the bank set in "Where money lands". */
+	/**
+	 * The bank a supplier's money leaves from or arrives in: the one named, else the only one the books have. Refused for
+	 * a ledger that is no bank of the company, and when there are several and none is named. Null before the books are set
+	 * up, and while they have no bank and none is named (the posting then says what is missing).
+	 */
+	async supplierBank(named: string | null | undefined): Promise<string | null> {
+		if (!(await this.templates.booksSetUp())) return null;
+		const bank = bankMoved(await this.ledger.chart(), named);
+		if ('id' in bank) return bank.id;
+		if (!named && bank.problem === 'payment_needs_a_bank_ledger') return null;
+		throw new BadRequestException(accountsRefusal(bank.problem));
+	}
+
+	/** A supplier paid: their account against the bank or cash the payment names, or what "Where money lands" sets. */
 	async supplierPaid(
 		payment: SupplierPayment,
 		entry: Pick<PurchaseEntry, 'number' | 'supplierName'>,
 		context: TransactionContext,
 		by: string | null,
+		/**
+		 * The late-document rule: whether the person paying may post into a month closed for staff, and the first open
+		 * day they accepted when the month the money left in is shut (the payment keeps its own day).
+		 */
+		how: { mayPostWhenClosed?: boolean; bookOn?: string | null } = {},
 	) {
 		if (!(await this.templates.booksSetUp())) return null;
-		const from = await this.lands((landing) => supplierPaymentFrom(payment.mode, landing));
+		const from = payment.paidFromLedgerId
+			? { id: payment.paidFromLedgerId }
+			: await this.lands((landing) => supplierPaymentFrom(payment.mode, landing));
 		return this.post(
 			supplierPaymentPosting(payment.amountINR, from, payment.tdsINR),
 			{
@@ -416,6 +476,8 @@ export class BooksPostingService {
 				narration: `Payment to ${entry.supplierName} for ${entry.number}`,
 				source: { type: 'supplierPayment', id: payment.id, number: entry.number },
 				key: `supplierPayment:${payment.id}`,
+				mayPostWhenClosed: !!how.mayPostWhenClosed,
+				bookOn: how.bookOn ?? null,
 			},
 			await this.stockLocation(),
 			context,
@@ -475,8 +537,61 @@ export class BooksPostingService {
 	}
 
 	/**
-	 * A settlement of a debit note. Only a refund moves money (into the bank set); a credit note or a later bill only
-	 * clears what the debit note already took off the supplier, and a write-off waits for the bank chunk (B1).
+	 * What a goods check kept out and the supplier will not take back, written off. Its cost and the input tax taken back
+	 * are entries of their own: GSTR-3B lists the tax as reversed by its source. The numbers of the entries made.
+	 */
+	async keptOutWrittenOff(
+		doc: Omit<PurchaseReturn, 'writeOff'> & {
+			writeOff: Pick<NonNullable<PurchaseReturn['writeOff']>, 'id' | 'on'>;
+		},
+		itcClaimable: boolean,
+		context: TransactionContext,
+		by: string | null,
+		mayPostWhenClosed = false,
+	): Promise<string[]> {
+		if (!(await this.templates.booksSetUp())) return [];
+		const { stock, tax } = keptOutWriteOffPosting(doc, itcClaimable, doc.reason);
+		const [stockKey, taxKey] = keptOutWriteOffKeys(doc.id, doc.writeOff.id);
+		const place = await this.placeOf(doc.locationId);
+		const from = `${doc.purchaseEntryNumber ?? 'the bill'} · ${doc.supplierName}`;
+		const numbers: string[] = [];
+		for (const { rows, type, key, narration } of [
+			{
+				rows: stock,
+				type: 'purchaseReturn' as const,
+				key: stockKey,
+				narration: `Not taken back by the supplier, written off: ${from}`,
+			},
+			{
+				rows: tax,
+				type: 'purchaseItcReversal' as const,
+				key: taxKey,
+				narration: `Input tax reversed on goods the supplier did not take back: ${from}, s.17(5)(h)`,
+			},
+		]) {
+			if (!rows.length) continue;
+			const voucher = await this.post(
+				rows,
+				{
+					date: doc.writeOff.on,
+					narration,
+					// No number: the voucher's page then says "written off", not that the return was sent.
+					source: { type, id: doc.id, number: null },
+					key,
+					mayPostWhenClosed,
+				},
+				place,
+				context,
+				by,
+			);
+			numbers.push(voucher.number);
+		}
+		return numbers;
+	}
+
+	/**
+	 * A settlement of a debit note. Only a refund moves money (into the bank it names, else the one set); a credit note or
+	 * a later bill only clears what the debit note already took off the supplier, and a write-off waits for the bank chunk (B1).
 	 */
 	async purchaseReturnSettled(
 		doc: Pick<PurchaseReturn, 'id' | 'number' | 'supplierName'> & Partial<Pick<PurchaseReturn, 'locationId'>>,
@@ -486,7 +601,9 @@ export class BooksPostingService {
 	) {
 		if (!(await this.templates.booksSetUp())) return null;
 		if (settlement.how !== 'refund') return null;
-		const landed = await this.lands(bankLanding);
+		const landed = settlement.receivedInLedgerId
+			? { id: settlement.receivedInLedgerId }
+			: await this.lands(bankLanding);
 		return this.post(
 			supplierRefundPosting(settlement.amountINR, landed),
 			{
@@ -518,8 +635,13 @@ export class BooksPostingService {
 		order: ReceiptOrder,
 		context: TransactionContext,
 		by: string | null,
-		/** "Post them" wants every failure back, to list it. */
-		options: { keepCustomerPayment: boolean } = { keepCustomerPayment: true },
+		/**
+		 * "Post them" wants every failure back, to list it. A payment a person typed in also says who is waiting on
+		 * it: their right to post into a month closed for staff, and the first open day they accepted (`bookOn`).
+		 */
+		options: { keepCustomerPayment: boolean; mayPostWhenClosed?: boolean; bookOn?: string | null } = {
+			keepCustomerPayment: true,
+		},
 	) {
 		if (!(await this.templates.booksSetUp())) return null;
 		if (!CAME_IN.has(payment.state)) return null;
@@ -535,9 +657,7 @@ export class BooksPostingService {
 				: (own ?? (await this.lands((landing) => receiptLanding(payment.method, landing))));
 			if (!landed) return null;
 			const locationId = order.shipsFromLocationId ?? (await this.stockLocation());
-			const toAdvanceINR = (await this.invoiced(order.id))
-				? await this.advanceOwedINR(order.id)
-				: payment.amountINR;
+			const toAdvanceINR = await this.forAdvanceINR(order.id, payment.amountINR);
 			// Money from abroad (decision 7): the bank takes what was credited, the charges and their GST, and the gap to
 			// the invoice's rupee value is Exchange gain or loss.
 			return this.post(
@@ -560,6 +680,8 @@ export class BooksPostingService {
 					key: `receipt:${payment.id}`,
 					// The customer's own payment through the gateway: never refused for a shut month.
 					automatic: payment.method === 'gateway',
+					mayPostWhenClosed: !!options.mayPostWhenClosed,
+					bookOn: options.bookOn ?? null,
 				},
 				locationId,
 				context,
@@ -668,6 +790,8 @@ export class BooksPostingService {
 			Partial<Pick<BusinessReceiptWrite, 'tdsDeducted'>>,
 		context: TransactionContext,
 		by: string | null,
+		/** A-21, A-22: the person's right to post into a month closed for staff, and the first open day they accepted. */
+		how: { mayPostWhenClosed?: boolean; bookOn?: string | null } = {},
 	) {
 		if (!(await this.templates.booksSetUp())) return null;
 		// Revision 10, H7: TDS the customer deducted settles their orders too; it waits in TDS receivable.
@@ -677,25 +801,15 @@ export class BooksPostingService {
 					await this.ledger.ensureRoleLedger('tds_receivable', 'TDS receivable', 'loans_and_advances', by),
 				)
 			: [];
-		// Revision 9 (F7): a receipt taken by a Payment methods row lands in its bank or clearing; else as before.
-		const own =
-			input.method === 'cash'
-				? null
-				: await this.paymentMethods?.landingFor(input.methodId, input.instrumentId, by);
-		const landed: LedgerRef =
-			input.method === 'cash'
-				? { role: 'cash' }
-				: (own ??
-					(await this.lands((landing) =>
-						input.method === 'upi' ? upiLanding(landing) : bankLanding(landing),
-					)));
 		return this.post(
-			[...receiptPosting(input.amountINR, landed, 0), ...tds],
+			[...receiptPosting(input.amountINR, await this.receiptLands(input, by), 0), ...tds],
 			{
 				date: input.receivedOn,
 				narration: `Receipt ${receipt.number} · ${receipt.businessName}`,
 				source: { type: 'businessReceipt', id: receipt.id, number: receipt.number },
-				key: `businessReceipt:${receipt.id}`,
+				key: businessReceiptKey(receipt.id),
+				mayPostWhenClosed: !!how.mayPostWhenClosed,
+				bookOn: how.bookOn ?? null,
 			},
 			await this.stockLocation(),
 			context,
@@ -703,14 +817,184 @@ export class BooksPostingService {
 		);
 	}
 
-	/** The ledger playing Customer advance; none (or several) means nothing can be held there. */
-	private async advancesLedger(): Promise<string | null> {
+	/**
+	 * Whether the books take an entry of this day: they are set up, and the day is not from before they start (its
+	 * figures are in the opening balances). What they don't take is left for "Post them", which says why.
+	 */
+	async takesDay(day: string): Promise<boolean> {
+		return (await this.templates.booksSetUp()) && !(await this.ledger.beforeBooks(day));
+	}
+
+	/** An entry a bounced business receipt leaves on the customer, at the receipt's own place. */
+	private async leftByBounce(
+		receipt: ReceiptRef,
+		entry: { key: string; narration: string; rows: readonly MoneyRow[] },
+		{ locationId, ...at }: BounceDay,
+		context: TransactionContext,
+		by: string | null,
+	) {
+		const place = locationId ?? (await this.stockLocation());
+		return this.ledger.post(
+			{
+				kind: 'journal',
+				narration: entry.narration,
+				source: { type: 'businessReceipt', id: receipt.id, number: receipt.number },
+				idempotencyKey: entry.key,
+				lines: entry.rows.map((row) => ({ ...row, locationId: place })),
+				...at,
+			},
+			context,
+			by,
+		);
+	}
+
+	/**
+	 * The TDS a customer deducted from a receipt whose cheque bounced: it stands, so TDS receivable takes it against
+	 * them. Booked with the bounce, or by "Post them" when the books took neither the receipt nor its bounce.
+	 */
+	async bouncedTds(
+		receipt: ReceiptRef,
+		tdsINR: number,
+		at: BounceDay,
+		context: TransactionContext,
+		by: string | null,
+	) {
+		return this.leftByBounce(
+			receipt,
+			{
+				key: bouncedTdsKey(receipt.id),
+				narration: `TDS deducted on receipt ${receipt.number}, kept after the cheque bounced`,
+				rows: tdsDeductedPosting(
+					tdsINR,
+					await this.ledger.ensureRoleLedger('tds_receivable', 'TDS receivable', 'loans_and_advances', by),
+				),
+			},
+			at,
+			context,
+			by,
+		);
+	}
+
+	/**
+	 * Where a business receipt's money lands: cash, the bank or clearing of the Payment methods row it was marked against
+	 * (revision 9, F7), else Where money lands (refused when no bank is set there).
+	 */
+	private async receiptLands(
+		way: Pick<BusinessReceiptWrite, 'method' | 'methodId' | 'instrumentId'>,
+		by: string | null,
+	): Promise<LedgerRef> {
+		if (way.method === 'cash') return { role: 'cash' };
+		const own = await this.paymentMethods?.landingFor(way.methodId, way.instrumentId, by);
+		return (
+			own ?? (await this.lands((landing) => (way.method === 'upi' ? upiLanding(landing) : bankLanding(landing))))
+		);
+	}
+
+	/**
+	 * A cheque received before the books start and returned since. The opening balances hold it as money in the bank, and
+	 * the customer as having paid; the return takes it out of both: Customers against the bank it had landed in.
+	 */
+	async bouncedOpening(
+		receipt: ReceiptRef,
+		money: { amountINR: number; returnedOn: string; way: ReceiptWay | null },
+		at: BounceDay,
+		context: TransactionContext,
+		by: string | null,
+	) {
+		if (!money.way) throw new BadRequestException(accountsRefusal('receipt_method_unknown'));
+		const amount = toPaise(money.amountINR);
+		return this.leftByBounce(
+			receipt,
+			{
+				key: bouncedMoneyKey(receipt.id),
+				narration: `Cheque returned on ${money.returnedOn}, receipt ${receipt.number}: it was in the opening balances`,
+				rows: [
+					{ ledger: { role: 'debtors_control' }, debitPaise: amount },
+					{ ledger: await this.receiptLands(money.way, by), creditPaise: amount },
+				],
+			},
+			at,
+			context,
+			by,
+		);
+	}
+
+	/** The bank's charge for a returned cheque, passed on to the customer: Customers against the ledger picked for it. */
+	bounceCharge(
+		receipt: ReceiptRef,
+		charge: { amountINR: number; ledgerId: string; returnedOn: string },
+		at: BounceDay,
+		context: TransactionContext,
+		by: string | null,
+	) {
+		return this.leftByBounce(
+			receipt,
+			{
+				key: bounceChargeKey(receipt.id),
+				narration: `Bank's charge for the cheque returned on ${charge.returnedOn}, receipt ${receipt.number}, to recover`,
+				rows: [
+					{ ledger: { role: 'debtors_control' }, debitPaise: toPaise(charge.amountINR) },
+					{ ledger: { id: charge.ledgerId }, creditPaise: toPaise(charge.amountINR) },
+				],
+			},
+			at,
+			context,
+			by,
+		);
+	}
+
+	/**
+	 * How much of a payment on an order is the customer's advance; the rest is what they owe, on Customers. Before the
+	 * order's tax invoice it is all advance, but for what a payment taken back left owed on the order (`owedAgain`: a
+	 * gift card sold with it, or its money passed on to another order). After the invoice it is only what the invoice
+	 * took from the advance with no receipt behind it.
+	 */
+	private async forAdvanceINR(orderId: string, amountINR: number): Promise<number> {
+		if (await this.invoiced(orderId)) return this.advanceOwedINR(orderId);
+		if (!(await this.payments.listByOrder(orderId)).some(({ state }) => state === 'void')) return amountINR;
+		const owedPaise = -balancePaise(await this.movesOf(orderId, 'debtors_control'));
+		return Math.max(0, toPaise(amountINR) - Math.max(0, owedPaise)) / 100;
+	}
+
+	/** The one ledger playing a role, as an order's money reads it; none (or several) means nothing can be held there. */
+	private async moneyLedger(role: 'customer_advances' | 'debtors_control'): Promise<string | null> {
 		const chart = await this.ledger.chart();
 		try {
-			return resolveRole(chart.ledgers, 'customer_advances').id;
+			return resolveRole(chart.ledgers, role).id;
 		} catch {
 			return null;
 		}
+	}
+
+	/**
+	 * An order's standing entries on Customer advances or on Customers. An entry counts while it stands: a receipt voided,
+	 * bounced or entered wrongly is reversed, and leaves nothing (core `advanceMoves`).
+	 */
+	private async movesOf(orderId: string, role: 'customer_advances' | 'debtors_control'): Promise<AdvanceMove[]> {
+		const ledgerId = await this.moneyLedger(role);
+		if (!ledgerId) return [];
+		// One read after the other: this runs inside a posting's transaction, and these reads join its session, which
+		// takes one operation at a time (MC-04).
+		const ids = (rows: readonly { id: string }[] | undefined) => (rows ?? []).map((row) => row.id);
+		return advanceMoves(
+			{
+				orderId,
+				payments: await this.payments.listByOrder(orderId),
+				usedOnPaymentIds: ((await this.orders?.findById(orderId))?.moneyLeft?.usedOn ?? []).map(
+					(use) => use.paymentId,
+				),
+				invoiceIds: ids(await this.invoices.listForOrder(orderId)),
+				refundIds: ids(await this.refunds.listForOrder(orderId)),
+				disputeIds: ids(await this.disputes?.listForOrder(orderId)),
+				debitNoteIds: ids(await this.debitNotes?.listForOrder(orderId)),
+				giftCardIds: ids(await this.giftCards?.cardsForOrder(orderId)),
+			},
+			{
+				byKey: (key) => this.ledger.voucherByKey(key),
+				ofPayment: (paymentId) => this.ledger.vouchersOfSource('orderPayment', paymentId),
+			},
+			ledgerId,
+		);
 	}
 
 	/**
@@ -718,60 +1002,7 @@ export class BooksPostingService {
 	 * vouchers took. Below zero when an invoice took an advance whose receipt was never posted (saved before the books).
 	 */
 	private async advanceBalancePaise(orderId: string): Promise<number> {
-		const advances = await this.advancesLedger();
-		if (!advances) return 0;
-		// One read after the other: this runs inside a posting's transaction, and these reads join its session, which
-		// takes one operation at a time (MC-04).
-		const all = await this.payments.listByOrder(orderId);
-		// Picture 4: held money moved between two orders of the buyer stays in Customer advances (one voucher, a debit and
-		// a credit there), so it is counted apart below.
-		const payments = all.filter((p) => p.method !== 'heldMoney');
-		const invoices = await this.invoices.listForOrder(orderId);
-		const refunds = await this.refunds.listForOrder(orderId);
-		const disputes = (await this.disputes?.listForOrder(orderId)) ?? [];
-		const debitNotes = (await this.debitNotes?.listForOrder(orderId)) ?? [];
-		const cards = (await this.giftCards?.cardsForOrder(orderId)) ?? [];
-		const keys = [
-			...payments.flatMap((p) => [`receipt:${p.id}`, `receipt:${p.id}:void`]),
-			...invoices.map((i) => `taxInvoice:${i.id}`),
-			...refunds.map((r) => `refundVoucher:${r.id}`),
-			// A refund made in PayPal for a cancelled order still holding its payment, and a lost dispute settled from the
-			// advance (orders chat, 30 Nov): both take the advance off, so a later invoice never uses it again.
-			`paypalRefund:cancellation:${orderId}`,
-			...disputes.map((d) => `paymentDispute:${d.id}:lost`),
-			// An extra charge's debit note takes the advance as an invoice does (orders Q1 case B, 30 Nov).
-			...debitNotes.map((d) => `debitNote:${d.id}`),
-			// A gift card sold on the order moves its money to Gift cards outstanding, and back if its buyer has it refunded.
-			...cards.flatMap((card) => [`giftCardSale:${card.id}`, `giftCardSale:${card.id}:undone`]),
-		];
-		const vouchers: Array<JournalVoucher | null> = [];
-		for (const key of keys) vouchers.push(await this.ledger.voucherByKey(key));
-		const own = vouchers
-			.flatMap((voucher) => voucher?.lines ?? [])
-			.filter((line) => line.ledgerId === advances)
-			.reduce((sum, line) => sum + line.creditPaise - line.debitPaise, 0);
-		return own + (await this.movedPaise(orderId, all, advances));
-	}
-
-	/**
-	 * Held money moved between two orders of the buyer (picture 4): the order it came to counts the voucher's credit, the
-	 * order it left counts its debit; a void turns both round.
-	 */
-	private async movedPaise(orderId: string, payments: readonly OrderPayment[], advances: string): Promise<number> {
-		const side = async (key: string, take: 'creditPaise' | 'debitPaise') =>
-			((await this.ledger.voucherByKey(key))?.lines ?? [])
-				.filter((line) => line.ledgerId === advances)
-				.reduce((sum, line) => sum + line[take], 0);
-		let paise = 0;
-		for (const p of payments.filter((row) => row.method === 'heldMoney'))
-			paise +=
-				(await side(`receipt:${p.id}`, 'creditPaise')) - (await side(`receipt:${p.id}:void`, 'debitPaise'));
-		const usedOn = (await this.orders?.findById(orderId))?.moneyLeft?.usedOn ?? [];
-		for (const use of usedOn)
-			paise +=
-				(await side(`receipt:${use.paymentId}:void`, 'creditPaise')) -
-				(await side(`receipt:${use.paymentId}`, 'debitPaise'));
-		return paise;
+		return balancePaise(await this.movesOf(orderId, 'customer_advances'));
 	}
 
 	/** What an order's customer still has as an advance: a tax invoice uses this much of it; the rest is debt. */
@@ -782,5 +1013,92 @@ export class BooksPostingService {
 	/** What an order's invoices took from the advance with no receipt behind it: a late receipt fills this first. */
 	private async advanceOwedINR(orderId: string): Promise<number> {
 		return Math.max(0, -(await this.advanceBalancePaise(orderId))) / 100;
+	}
+
+	/**
+	 * What each payment taken back on an order left on Customer advances that the customer owes, with nothing posted for
+	 * it yet, and the day it was taken back on. Empty for an order whose take-backs are right, which is every one made
+	 * since `owedAgain` is posted with them: "Post them" reads it for the older ones.
+	 */
+	async leftOnAdvances(orderId: string): Promise<{ payment: OrderPayment; on: string }[]> {
+		const payments = (await this.payments.listByOrder(orderId)).filter(({ state }) => state === 'void');
+		if (!payments.length) return [];
+		const taken: { payment: OrderPayment; putInPaise: number; reversedOn: string | null }[] = [];
+		for (const payment of payments) taken.push({ payment, ...(await this.takenBack(payment)) });
+		return takenBackDebts(await this.movesOf(orderId, 'customer_advances'), taken).map(
+			({ from: { payment, reversedOn } }) => ({
+				payment,
+				on: reversedOn ?? payment.voided?.on ?? istDay(new Date(payment.recordedAt)),
+			}),
+		);
+	}
+
+	/**
+	 * What a payment taken back had put into its order's advance, and the day its entry was reversed on. One the books
+	 * never took (saved before them) had put in all of it, as its order's invoice counted it.
+	 */
+	private async takenBack(payment: OrderPayment): Promise<{ putInPaise: number; reversedOn: string | null }> {
+		const advances = await this.moneyLedger('customer_advances');
+		const entry = await this.ledger.voucherByKey(`receipt:${payment.id}`);
+		if (!entry || !advances) return { putInPaise: toPaise(payment.amountINR), reversedOn: null };
+		const reversal = (await this.ledger.vouchersOfSource('orderPayment', payment.id)).find(
+			(voucher) => voucher.reversalOfId === entry.id,
+		);
+		return {
+			putInPaise: Math.max(0, advanceMoved(entry, 'net', advances)),
+			reversedOn: reversal?.date ?? null,
+		};
+	}
+
+	/**
+	 * A payment taken back (a cheque bounced, a payment entered wrongly) whose money was already used: the order's advance
+	 * is below nothing, and that is no advance. The customer owes the invoice again, so what is short moves to Customers in
+	 * the caller's transaction, at the places that used it and from the day it is owed (core `debtLeftByTakeBack`). It
+	 * stands for good: the next payment on the order is put against Customers.
+	 *
+	 * Right with a double press and two copies: each entry has its own key, and the payment is taken back once. Copied
+	 * values: the narration names the order and its invoices as they are that day, kept as issued on purpose.
+	 */
+	async owedAgain(
+		payment: Pick<OrderPayment, 'id' | 'orderId' | 'amountINR' | 'receiptNumber'> & Partial<OrderPayment>,
+		orderNumber: string,
+		on: string,
+		context: TransactionContext,
+		by: string | null,
+		mayPostWhenClosed = false,
+	): Promise<JournalVoucher[]> {
+		if (!(await this.templates.booksSetUp())) return [];
+		const { putInPaise } = await this.takenBack(payment as OrderPayment);
+		const owed = debtLeftByTakeBack(await this.movesOf(payment.orderId, 'customer_advances'), on, putInPaise);
+		const invoices = (await this.invoices.listForOrder(payment.orderId))
+			.filter((invoice) => invoice.status === 'issued')
+			.map((invoice) => invoice.number);
+		const posted: JournalVoucher[] = [];
+		for (const [nth, { date, places }] of owed.entries())
+			posted.push(
+				await this.ledger.post(
+					{
+						date,
+						narration: `Owed again on order ${orderNumber}${invoices.length ? `, tax invoice ${invoices.join(', ')}` : ''}: a payment on it was taken back`,
+						source: {
+							type: 'orderPayment',
+							id: payment.id,
+							number: payment.receiptNumber ?? orderNumber,
+						},
+						idempotencyKey: owedAgainKey(payment.id, nth + 1),
+						lines: places.flatMap(({ locationId, paise }) => [
+							{ ledger: { role: 'debtors_control' }, locationId, debitPaise: paise },
+							{ ledger: { role: 'customer_advances' }, locationId, creditPaise: paise },
+						]),
+						// The person accepted the day the payment is taken back on; a later day it is owed from (its
+						// invoice's own) whose month is shut moves to the first open day by itself.
+						late: 'automatic',
+						...(mayPostWhenClosed ? { mayPostWhenClosed: true } : {}),
+					},
+					context,
+					by,
+				),
+			);
+		return posted;
 	}
 }

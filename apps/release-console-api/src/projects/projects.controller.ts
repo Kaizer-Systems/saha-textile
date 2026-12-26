@@ -32,6 +32,7 @@ import {
 	type DomainsView,
 	type SecurityView,
 	type ReleasesView,
+	type RunningFreeze,
 	branchesQuerySchema,
 	repositorySchema,
 	slotKeysSchema,
@@ -219,6 +220,14 @@ export class ProjectsController {
 	audit(@Query('project') project?: string): AuditEntry[] {
 		if (project) this.projects.project(project);
 		return this.store.auditEntries(project ?? null).slice(0, 500);
+	}
+
+	/** The freezes that are on for one environment: Live deploy says them before it starts anything. */
+	@Get('projects/:p/repos/:r/freezes/:env')
+	freezes(@Param('p') p: string, @Param('r') r: string, @Param('env') env: string): RunningFreeze[] {
+		const environment = this.projects.repository(p, r).repo.environments.find((e) => e.name === env);
+		if (!environment) throw new NotFoundException(`No environment ${env}.`);
+		return this.projects.freezesNow(p, environment);
 	}
 
 	@Get('projects/:p/repos/:r/github/runs')

@@ -204,7 +204,7 @@ The grid shows each state as it stands today: a month reopened on an earlier day
 You need `accounts.lock` (**Close and lock months**) and every location.
 
 1. Open Accounts › **Periods and locks** and press **Lock a month**, or click the month.
-2. Choose the **Month**.
+2. Choose the **Month**, from the books' first to the last that is over.
 3. Under **Parts**, keep **Everything** or pick **Choose parts** and tick the parts.
 4. Under **Lock for**, choose **Staff only (people who hold “Close and lock months” may still adjust)** or **Everyone**.
 5. Type the **Reason** (5 to 300 characters).

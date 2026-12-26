@@ -39,7 +39,8 @@ refused.
 ## Which returns a GSTIN files
 
 What a GSTIN files follows its registration terms on Settings › Registrations, which are dated: a change applies from
-its date and earlier periods keep theirs. `returnsFor(kind, scheme)` in `gst-schemes.ts` gives the list.
+its date and earlier periods keep theirs. That date can't lie in a month a return is already filed for, and no return is
+marked filed for a time before the GSTIN was registered (`gst_period_before_registration`). `returnsFor(kind, scheme)` in `gst-schemes.ts` gives the list.
 
 | Kind and scheme           | Each month                                                  | Each quarter    | Each year            |
 | ------------------------- | ----------------------------------------------------------- | --------------- | -------------------- |
@@ -113,7 +114,7 @@ they follow. The amounts are the ones the sale was posted with; none is worked o
   for). The asset's page refuses them when typed; the return checks again for sales entered before that check.
 
 The LUT for exports is kept on the GST registration (Settings › GST registrations: ARN and valid till, furnished once a
-financial year). The fields show only while export is on; a save that leaves them out keeps the LUT the registration
+financial year, so it is valid till the last day of this GST year or the next). The fields show only while export is on; a save that leaves them out keeps the LUT the registration
 has.
 
 **GSTR-3B** needs the month's GSTR-1 filed first. It takes outward supplies from the filed GSTR-1, reverse-charge tax

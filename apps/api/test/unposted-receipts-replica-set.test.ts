@@ -291,7 +291,8 @@ describe.skipIf(!canRun())('a business’s receipt taken back', { timeout: 120_0
 		});
 		const businessReceipt = vi.spyOn(posting, 'businessReceipt');
 		expect((await catchUp().run(owner)).posted).toEqual(nothing);
-		expect(businessReceipt).not.toHaveBeenCalled();
+		// The one from before the books is tried at every press, and refused.
+		expect(businessReceipt.mock.calls.map(([receipt]) => receipt.id)).toEqual([of('older').receiptId]);
 		businessReceipt.mockRestore();
 		await comesTo('counted', WRONGLY);
 	});

@@ -166,6 +166,9 @@ describe('By-hand e-invoice and e-way bill: the last cases', () => {
 			'ord_1',
 			expect.objectContaining({
 				number: '123456789012',
+				// From the first moment of the 20th to the last of the 21st, in India, on any computer.
+				generatedOn: '2026-11-19T18:30:00.000Z',
+				validUntil: '2026-11-21T18:29:59.999Z',
 				transporterName: null,
 				transporterId: null,
 				vehicleOrDocumentNo: null,

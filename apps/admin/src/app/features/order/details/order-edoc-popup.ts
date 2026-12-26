@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { firstMomentOf, lastMomentOf } from '@saha-textile/core-domain/days';
 import { firstValueFrom } from 'rxjs';
 
 import { orderProblem } from '@core/orders/order-refusal';
@@ -13,11 +14,6 @@ import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { indiaToday } from './order-status-popup';
 
 import type { EDocumentByHandReason, Order } from '@saha-textile/contracts';
-
-/** A date typed in the form (India) as the API takes it: the start of that day in India. */
-const indiaDayStart = (day: string): string => new Date(`${day}T00:00:00+05:30`).toISOString();
-/** An e-way bill is valid to the end of its last day, at midnight Indian time (Rule 138(10)). */
-const indiaDayEnd = (day: string): string => new Date(`${day}T23:59:59+05:30`).toISOString();
 
 /**
  * Raise e-invoice / Raise e-way bill, the manual fallback (owner 2026-11-20): until an integration
@@ -140,7 +136,7 @@ export class OrderEDocPopup {
 							this.gateway.setEInvoice(order.id, {
 								irn: this.irn().trim(),
 								ackNo: this.ackNo().trim(),
-								ackDate: indiaDayStart(this.ackDate()),
+								ackDate: firstMomentOf(this.ackDate()),
 								signedQr: this.signedQr().trim() || null,
 								revision: order.revision,
 							}),
@@ -148,8 +144,9 @@ export class OrderEDocPopup {
 					: await firstValueFrom(
 							this.gateway.setEWayBill(order.id, {
 								number: this.ewbNumber().replace(/\s+/g, ''),
-								generatedOn: indiaDayStart(this.generatedOn()),
-								validUntil: indiaDayEnd(this.validUntil()),
+								generatedOn: firstMomentOf(this.generatedOn()),
+								// An e-way bill is valid to the end of its last day, at midnight Indian time (Rule 138(10)).
+								validUntil: lastMomentOf(this.validUntil()),
 								transporterName: this.transporterName().trim() || null,
 								transporterId: this.transporterId().trim() || null,
 								vehicleOrDocumentNo: this.vehicleOrDocumentNo().trim() || null,

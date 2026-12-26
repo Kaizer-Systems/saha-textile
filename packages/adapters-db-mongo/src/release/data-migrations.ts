@@ -38,6 +38,7 @@ import { addPaymentVoucherTdsFields } from '../migrations/payment-voucher-tds-fi
 import { takePayPalShareOutOfPolicies } from '../migrations/paypal-refund-words';
 import { cancelVouchersOfReversedPayments } from '../migrations/payment-vouchers-of-reversed-payments';
 import { givePayrollExpenseRoles } from '../migrations/payroll-expense-roles';
+import { bringPfCeilingToPayrollRules } from '../migrations/pf-ceiling-sept-2026';
 import {
 	listPenaltyMonthsOnNamedShifts,
 	listSalaryPaymentsBookedAtOneLocation,
@@ -865,5 +866,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Refund & Returns and Shipping Policy (26 Dec 2026): their lines about orders paid through PayPal say what a customer gets back, and no longer name the 6% in PayPal prices. A cancel by choice still gives back the order’s price in rupees, and a cancel by the shop, or a fault of the shop or the courier, everything paid: no refund changes. Only a line that still reads as step 0019 wrote it is replaced, in English and in Bengali, so a page staff have edited keeps their words, and one that still names a 6% is named here for a person to read. The version replaced is kept. Safe to run twice: a line already replaced is not there to replace',
 		half: 'expand',
 		up: () => takePayPalShareOutOfPolicies(),
+	},
+	{
+		id: '0147-pf-ceiling-in-payroll-rules',
+		description:
+			'Payroll rules (26 Dec 2026): the Provident Fund’s wage ceiling is ₹25,000 a month from 17 September 2026 (S.O. 5109(E)), and at most ₹2,083 of the employer’s share goes to the pension scheme. The built-in rules have it, but the company’s own versions are copies made before it. This step adds a version from 17 September, a copy of the one in force that day with only the ceiling, the pension share’s most and the note changed, when that one still holds ₹15,000 and ₹1,250. A later version still on those figures is put right when no approved payroll has used it; one that was used, or that holds a lower ceiling somebody typed, is named for a person and never changed. Each change has its row in Governance › Audit. No payroll, payslip, voucher, return or month changes: a payroll already approved keeps the wages its PF was worked on, and a draft is prepared again before it is approved. Safe to run twice: a version already right is left alone',
+		half: 'expand',
+		up: () => bringPfCeilingToPayrollRules(),
 	},
 ];

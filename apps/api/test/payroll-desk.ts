@@ -6,7 +6,7 @@ import type {
 	TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.service';
+import { BUILT_IN_PAYROLL_RULES, rulesOf, type PayrollRulesService } from '../src/payroll/payroll-rules.service';
 import { PayrollService } from '../src/payroll/payroll.service';
 import { dateRulesOver } from './date-rules-memory';
 
@@ -206,12 +206,16 @@ export interface DeskOptions {
 	transactions?: TransactionManagerPort;
 	/** The services beside the first nine, in the constructor's order. */
 	more?: unknown[];
+	/** One set of rules for every month, */
 	rules?: ReturnType<typeof rulesOf>;
+	/** or the dated versions themselves. */
+	versions?: Pick<PayrollRulesService, 'forMonth' | 'usedBy'>;
 }
 
 /** One API copy's payroll over the stores and the books. */
-export function payrollDesk({ stores, books, transactions, more = [], rules }: DeskOptions): PayrollService {
+export function payrollDesk({ stores, books, transactions, more = [], rules, versions }: DeskOptions): PayrollService {
 	const inOrder = { withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }) };
+	const always = rules ?? rulesOf(BUILT_IN_PAYROLL_RULES);
 	// Last of all, the date rules: every desk judges a day as the app does.
 	const rest = [null, null, null, null, null, null, null, null, dateRulesOver()];
 	return new PayrollService(
@@ -222,7 +226,7 @@ export function payrollDesk({ stores, books, transactions, more = [], rules }: D
 			books.ledger,
 			transactions ?? inOrder,
 			{ append: async () => undefined },
-			{ forMonth: async () => rules ?? rulesOf(BUILT_IN_PAYROLL_RULES) },
+			versions ?? { forMonth: async () => always, usedBy: async () => always },
 			{
 				list: async () => [
 					{ id: 'loc_bar', stateCode: '19' },

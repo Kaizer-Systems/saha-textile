@@ -110,8 +110,15 @@ describe('payroll rule versions (S1)', () => {
 
 	it('lists every version oldest first with the built-in one, and uses the one in force on a month’s last day', async () => {
 		const { service } = rulesBuild({ stored: [version('2027-04-01'), version('2026-10-01')] });
-		expect((await service.list()).map((v) => v.id)).toEqual(['prs_built_in', 'prs_2026-10-01', 'prs_2027-04-01']);
-		expect((await service.forMonth('2026-09')).from).toBe('2026-04-01');
+		expect((await service.list()).map((v) => v.id)).toEqual([
+			'prs_built_in',
+			// The PF wage ceiling of 17 September 2026 (`PF_WAGE_CEILINGS`).
+			'prs_built_in_2026-09-17',
+			'prs_2026-10-01',
+			'prs_2027-04-01',
+		]);
+		expect((await service.forMonth('2026-08')).from).toBe('2026-04-01');
+		expect((await service.forMonth('2026-09')).from).toBe('2026-09-17');
 		expect((await service.forMonth('2026-10')).pay.esiGrossLimitPaise).toBe(25_000_00);
 		expect((await service.forMonth('2027-05')).from).toBe('2027-04-01');
 		// Before the built-in version began: the built-in rules as they stood then (audit V-07).

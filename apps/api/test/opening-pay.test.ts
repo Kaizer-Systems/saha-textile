@@ -120,7 +120,7 @@ function payrollOf(employee: Employee, runs: PayrollRun[]) {
 		{ chart: async () => ({ groups: [], ledgers: [] }), voucherByKey: async () => null } as never,
 		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({}) } as never,
 		{ append: async () => undefined } as never,
-		{ forMonth: async () => rules } as never,
+		{ forMonth: async () => rules, usedBy: async () => rules } as never,
 		{ list: async () => [{ id: 'loc_kolkata', stateCode: '19' }] } as never,
 		{ issue: async () => 'PS/26-27/000001' } as never,
 		{ getFeatures: async () => ({ on: { pf: true, esi: true, bonus: true, gratuity: true, lwf: true } }) } as never,

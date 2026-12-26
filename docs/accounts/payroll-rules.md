@@ -8,6 +8,7 @@ search_keywords: payroll rules version professional tax labour welfare fund stat
 source_of_truth:
     - packages/contracts/src/payroll.ts
     - packages/core-domain/src/payroll
+    - packages/core-domain/src/templates/pf-wage-ceilings.ts
     - packages/contracts/src/leave-requests.ts
     - apps/api/src/payroll
     - apps/admin/src/app/features/payroll
@@ -16,14 +17,21 @@ source_of_truth:
 # Payroll rules
 
 Settings › Payroll rules holds the rules as dated versions. A month uses the version in force on its last day, so a
-change in the law is a new version from the day it applies and never alters a month already approved. A new version
+change in the law is a new version from the day it applies and never alters a month already approved. Only the PF wage
+ceiling is read by the day, when it changes inside a month
+([Provident fund](../payroll/statutory-returns-and-tax.md#a-month-the-ceiling-changes-in)). A new version
 can't start on or before a month whose payroll is approved, posted or paid; it may start as far ahead as the law is
 known. Its first day is picked in the calendar and judged again by the API (`payrollRules.from`, see
 [Date rules](../admin/date-rules.md)); a minimum-wage notice's day may be any day. A holiday lies between the version's
 first day and the end of next year (`payrollRules.holiday`), so in December the whole list of the next year can be
-entered; a holiday some version already has for the State keeps its day in the copy. The built-in version stands only
+entered; a holiday some version already has for the State keeps its day in the copy. The built-in versions stand only
 until the company's own first version starts; a month before every version uses the built-in rules as they stood on its
-day (the same figures back to April 2025, with the bonus law of that day).
+day (the same figures back to April 2025, with the bonus law of that day). There are two: from 1 April 2026, and from
+17 September 2026, when the PF wage ceiling rose to ₹25,000 a month and the pension scheme's most to ₹2,083
+(S.O. 5109(E)). Each ceiling is an entry of `PF_WAGE_CEILINGS` with its first day and source, and the built-in rules
+take a version from each. The company's own versions hold their own figures; release step
+`0147-pf-ceiling-in-payroll-rules` brings the ceiling to those saved before it was known
+([Release steps](../deployment/release-steps.md)).
 
 The payroll area as a whole, from a day's attendance to the paid payslip and the filed return, is described under
 [Payroll and attendance](../payroll/overview.md).

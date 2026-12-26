@@ -31,6 +31,7 @@ import {
 	incomeTaxDeducted,
 	ifscBank,
 	payslipHeads,
+	pfBaseOf,
 	rupeesInWords,
 	schemeLines,
 	stateDue,
@@ -115,7 +116,7 @@ export class PayrollReturnsService {
 		@Inject(STATUTORY_FILING_REPOSITORY) private readonly filings: StatutoryFilingRepository,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'get'>,
 		@Inject(SHOP_DETAILS_REPOSITORY) private readonly shop: Pick<ShopDetailsRepository, 'get'>,
-		@Inject(PayrollRulesService) private readonly rules: Pick<PayrollRulesService, 'forMonth'>,
+		@Inject(PayrollRulesService) private readonly rules: Pick<PayrollRulesService, 'forMonth' | 'usedBy'>,
 		@Inject(PayrollAdvancesService) private readonly advances: Pick<PayrollAdvancesService, 'schedule'>,
 		@Inject(DocumentFormatsService)
 		private readonly formats: Pick<DocumentFormatsService, 'seller' | 'sellerOf' | 'renderActiveCopies'>,
@@ -256,7 +257,8 @@ export class PayrollReturnsService {
 		const row = run.rows.find((r) => r.employeeId === employeeId);
 		if (!row) throw new NotFoundException(accountsRefusal('payslip_not_found'));
 		const employee = (await this.employees.list()).find((e) => e.id === employeeId);
-		const { pay } = await this.rules.forMonth(month);
+		// As the run was worked out, whatever the rules of the month say since.
+		const { pay } = await this.rules.usedBy(run);
 		const days = daysInMonth(month);
 		const heads =
 			row.headsPaise ??
@@ -270,7 +272,7 @@ export class PayrollReturnsService {
 			{
 				key: 'pf' as const,
 				paise: row.pfEmployeePaise,
-				wagesPaise: Math.min(row.pfWagesPaise, pay.pfWageCapPaise),
+				wagesPaise: pfBaseOf(row, pay),
 				ratePct: pay.pfRatePct,
 				recovery: null,
 			},
@@ -499,7 +501,7 @@ export class PayrollReturnsService {
 		const run = await this.postedRun(period);
 		if (run.status !== 'posted' && run.status !== 'paid') throw refuse('payroll_not_posted');
 		if (kind === 'pf') {
-			const { pay } = await this.rules.forMonth(period);
+			const { pay } = await this.rules.usedBy(run);
 			const days = daysInMonth(period);
 			return {
 				fileName: `ECR-${period}.txt`,
@@ -507,7 +509,7 @@ export class PayrollReturnsService {
 					run.rows
 						.filter((r) => r.pfEmployeePaise > 0)
 						.map((r) => {
-							const wages = Math.min(r.pfWagesPaise, pay.pfWageCapPaise);
+							const wages = pfBaseOf(r, pay);
 							return {
 								uan: who(r)?.uan ?? '',
 								name: r.name,

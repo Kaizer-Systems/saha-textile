@@ -14835,6 +14835,8 @@
 	"atr_act_attendance_penalty_reject": "জরিমানা সংশোধন বাতিল",
 	"atr_act_payroll_payslip_edit": "পে-স্লিপ বদলানো হয়েছে",
 	"atr_act_payroll_rules_add": "বেতনের নিয়মের নতুন সংস্করণ",
+	"atr_act_payroll_rules_pf_ceiling": "বেতনের নিয়মে PF-এর মজুরির সীমা ঠিক করা হয়েছে",
+	"atr_act_payroll_rules_pf_ceiling_to_check": "বেতনের নিয়মে PF-এর মজুরির সীমা পুরোনো, দেখে নিন",
 	"atr_act_payroll_salary_revise": "বেতন সংশোধন হয়েছে",
 	"atr_act_payroll_opening_leave_accept": "জমা ছুটি মেনে নেওয়া হয়েছে",
 	"atr_act_payroll_employee_view_full": "আধার ও ব্যাংক নম্বর পুরো দেখা হয়েছে",

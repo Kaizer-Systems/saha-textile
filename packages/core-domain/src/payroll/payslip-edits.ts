@@ -19,6 +19,7 @@ import {
 	type SalaryStructure,
 	type WageHead,
 } from './payroll-rules';
+import { pfShares, type PfMonth } from './pf-shares';
 
 /** PE2: what a line added to a payslip is. */
 export type AddedLineKind =
@@ -182,13 +183,14 @@ export function keptLinesOf(
 }
 
 const HEADS: readonly WageHead[] = ['basic', 'da', 'hra', 'conveyance', 'special', 'other'];
-const rupee = (paise: number) => Math.round(paise / 100) * 100;
 const rupeeUp = (paise: number) => Math.ceil(paise / 100) * 100;
 
 export interface PayslipLines {
 	heads: Record<WageHead, number>;
 	grossPaise: number;
 	pfWagesPaise: number;
+	/** The PF wages within the ceiling, which PF is worked on by the rules; nothing with PF off. */
+	pfBasePaise: number;
 	pfEmployeePaise: number;
 	pfEmployerPaise: number;
 	epsPaise: number;
@@ -252,6 +254,8 @@ export interface PayslipInput {
 	pfOn: boolean;
 	esiOn: boolean;
 	rules: PayrollRules;
+	/** The month's PF ceilings when one starts inside it, as the run had them. */
+	pfMonth?: PfMonth;
 	ptFor: (grossPaise: number) => number;
 	/** The run's own TDS, kept while the pay is the rules'. */
 	tdsPaise: number;
@@ -287,7 +291,7 @@ function worked(input: PayslipInput, tdsPaise: number): PayslipLines {
 					!!counts?.pfWages,
 					!!counts?.halfPayAddBack,
 				) + kept.arrearsPfWagesPaise) + added(['arrears']);
-	const pfBase = Math.min(pfWagesPaise, r.pfWageCapPaise);
+	const pf = pfShares(input.pfOn ? pfWagesPaise : 0, r, input.pfMonth);
 	// As the run works them: commission is in the ESI wages and the professional tax gross only as the rules count it.
 	const esiBase = counts?.esi
 		? grossPaise
@@ -300,7 +304,7 @@ function worked(input: PayslipInput, tdsPaise: number): PayslipLines {
 			);
 	const ptGrossPaise = counts && !counts.pt ? grossPaise - commission : grossPaise;
 	const ruled = {
-		pf: input.pfOn ? rupee((pfBase * r.pfRatePct) / 100) : 0,
+		pf: pf.employeePaise,
 		esi:
 			input.esiOn && grossPaise > 0 && esiCovers(kept.monthSalaryPaise ?? ownPaise, r)
 				? rupeeUp((esiBase * r.esiEmployeePct) / 100)
@@ -327,9 +331,10 @@ function worked(input: PayslipInput, tdsPaise: number): PayslipLines {
 		heads,
 		grossPaise,
 		pfWagesPaise,
+		pfBasePaise: pf.basePaise,
 		pfEmployeePaise: take('pf'),
-		pfEmployerPaise: input.pfOn ? rupee((pfBase * r.pfRatePct) / 100) : 0,
-		epsPaise: input.pfOn ? Math.min(rupee((pfBase * r.epsRatePct) / 100), r.epsCapPaise) : 0,
+		pfEmployerPaise: pf.employerPaise,
+		epsPaise: pf.epsPaise,
 		esiEmployeePaise: take('esi'),
 		esiEmployerPaise: esiDue ? rupeeUp((esiBase * r.esiEmployerPct) / 100) : 0,
 		lawPfPaise: ruled.pf,

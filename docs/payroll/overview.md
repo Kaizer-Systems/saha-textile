@@ -178,7 +178,8 @@ Changes are written to the audit trail with who, when and why:
 | `payroll.salary.revise`                                                          | A pay revision is accepted                                          |
 | `payroll.payslip.edit`                                                           | A payslip is edited on a draft                                      |
 | `payroll.run.posting_undone`                                                     | A posted run's posting is undone                                    |
-| `payroll.rules.add`                                                              | A rules version is saved                                            |
+| `payroll.rules.add`                                                              | A rules version is saved, or added by a release                     |
+| `payroll.rules.pf_ceiling`, `.pf_ceiling_to_check`                               | A release puts a version's PF ceiling right, or names one to check  |
 | `payroll.opening_pay.saved`                                                      | Pay from before the books start is saved for a person               |
 | `payroll.opening_leave.accept`                                                   | Opening leave above a type's cap is accepted on the worklist        |
 | `attendance.day.change`, `.ask`, `.approve`, `.reject`, `.withdraw`, `.everyone` | A day is changed, asked for, answered, withdrawn, or marked for all |

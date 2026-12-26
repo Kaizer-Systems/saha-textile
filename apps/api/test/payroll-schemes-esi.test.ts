@@ -32,7 +32,10 @@ async function esi(people: Employee[]) {
 		unused,
 		unused,
 		unused,
-		{ forMonth: async () => rulesOf(BUILT_IN_PAYROLL_RULES) } as never,
+		{
+			forMonth: async () => rulesOf(BUILT_IN_PAYROLL_RULES),
+			usedBy: async () => rulesOf(BUILT_IN_PAYROLL_RULES),
+		} as never,
 		unused,
 		unused,
 	);

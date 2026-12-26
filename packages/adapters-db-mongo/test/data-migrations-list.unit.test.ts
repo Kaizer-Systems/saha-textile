@@ -110,6 +110,9 @@ vi.mock('../src/migrations/document-formats-signatures', () => ({
 vi.mock('../src/migrations/wallet-refund-policy', () => ({
 	updateWalletRefundPolicy: step('updateWalletRefundPolicy'),
 }));
+vi.mock('../src/migrations/pf-ceiling-sept-2026', () => ({
+	bringPfCeilingToPayrollRules: step('bringPfCeilingToPayrollRules'),
+}));
 vi.mock('../src/migrations/paypal-refund-words', () => ({
 	takePayPalShareOutOfPolicies: step('takePayPalShareOutOfPolicies'),
 }));
@@ -401,6 +404,7 @@ describe('the release data migrations list', () => {
 			'listAdvancesOffTheirEntries',
 			'readCounterPhonesAsNumbers',
 			'takePayPalShareOutOfPolicies',
+			'bringPfCeilingToPayrollRules',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

@@ -104,7 +104,7 @@ function build(person: Employee, options: { saveFails?: Error } = {}) {
 						? { ...STORE_STAFF, components: STORE_STAFF.components.filter((c) => c.how !== 'rest') }
 						: null,
 		} as never,
-		{ forMonth: async () => WB } as never,
+		{ forMonth: async () => WB, usedBy: async () => WB } as never,
 		{
 			list: async () => [paidRun('2026-09'), paidRun('2026-10'), paidRun('2026-11', 'draft'), paidRun('2026-08')],
 		} as never,

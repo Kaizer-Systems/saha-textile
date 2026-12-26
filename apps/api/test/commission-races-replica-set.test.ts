@@ -144,7 +144,10 @@ describe.runIf(hasMongoEnv())('sales commission raced on the replica set', () =>
 			{ chart: async () => ({ groups: [], ledgers: [] }) } as never,
 			new MongoTransactionManager(),
 			{ append: async () => undefined } as never,
-			{ forMonth: async () => rulesOf(BUILT_IN_PAYROLL_RULES) } as never,
+			{
+				forMonth: async () => rulesOf(BUILT_IN_PAYROLL_RULES),
+				usedBy: async () => rulesOf(BUILT_IN_PAYROLL_RULES),
+			} as never,
 			{ list: async () => [] } as never,
 			{ issue: async () => 'PS/26-27/000001' } as never,
 			null,

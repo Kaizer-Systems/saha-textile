@@ -11,6 +11,7 @@ import rateLimit from '@fastify/rate-limit';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { NestFactory } from '@nestjs/core';
 import { SwaggerModule } from '@nestjs/swagger';
+import { CASH_SHEET_REASON_HEADER } from '@saha-textile/contracts';
 
 import { AppModule, type AppModuleOptions } from './app.module';
 import { HttpExceptionFilter } from './common/http-exception.filter';
@@ -191,7 +192,14 @@ export async function createApp(config: AppConfig, options: AppModuleOptions = {
 		// carries it is no longer a simple request: the browser would send a preflight before each
 		// new address, and a read the CDN serves would cost a trip to this server. Send it only on
 		// requests that are preflighted anyway (writes), or on same-origin requests.
-		allowedHeaders: ['content-type', 'accept', config.cookies.csrfHeader, REQUEST_ID_HEADER, CLIENT_BUILD_HEADER],
+		allowedHeaders: [
+			'content-type',
+			'accept',
+			config.cookies.csrfHeader,
+			REQUEST_ID_HEADER,
+			CLIENT_BUILD_HEADER,
+			CASH_SHEET_REASON_HEADER,
+		],
 		exposedHeaders: [REQUEST_ID_HEADER],
 		maxAge: 600,
 	});

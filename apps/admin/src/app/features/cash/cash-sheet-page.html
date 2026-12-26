@@ -55,13 +55,42 @@
 					<span class="text-muted d-block">{{ 'cash_difference' | transloco }}</span>
 					<b
 						id="cash_difference_value"
-						[class.text-danger]="difference() < 0"
+						[class.text-danger]="atClose() < 0"
 					>
-						@if (difference() === 0) { — } @else { {{ (difference() < 0 ? 'cash_short' : 'cash_over') |
-						transloco: { amount: inr(difference() < 0 ? -difference() : difference()) } }} }
+						@if (atClose() === 0) { — } @else { {{ (atClose() < 0 ? 'cash_short' : 'cash_over') | transloco:
+						{ amount: inr(atClose()) } }} }
 					</b>
 				</div>
-				@if (v.sheet.settlement; as s) {
+				@if (v.explained.length) {
+				<div class="col-md-3 col-6">
+					<span class="text-muted d-block">{{ 'cash_left_to_settle' | transloco }}</span>
+					<b
+						id="cash_left"
+						[class.text-danger]="difference() < 0"
+					>
+						@if (difference() === 0) { {{ 'cash_left_nothing' | transloco }} } @else { {{ (difference() < 0
+						? 'cash_short' : 'cash_over') | transloco: { amount: inr(difference()) } }} }
+					</b>
+				</div>
+				<div
+					class="col-12"
+					id="cash_explained"
+				>
+					<span class="text-muted d-block">{{ 'cash_explained_by' | transloco }}</span>
+					@for (e of v.explained; track e.voucherId) {
+					<b class="d-block">
+						{{ (e.inPaise > e.outPaise ? 'cash_explained_in' : 'cash_explained_out') | transloco: { ref:
+						e.ref, amount: inr(e.inPaise - e.outPaise) } }}
+					</b>
+					<span class="d-block text-muted">
+						{{ e.what }} · {{ (e.byName ? 'cash_explained_entered' : 'cash_explained_entered_on') |
+						transloco: { day: day(e.enteredOn), name: e.byName } }}
+					</span>
+					@if (e.reason) {
+					<span class="d-block">{{ 'cash_explained_reason' | transloco: { reason: e.reason } }}</span>
+					} }
+				</div>
+				} @if (v.sheet.settlement; as s) {
 				<div class="col-12">
 					<span class="text-muted d-block">{{ 'cash_settled_as' | transloco }}</span>
 					<b>{{ 'cash_way_' + s.how | transloco: { date: day(v.sheet.date) } }}</b>
@@ -342,6 +371,10 @@
 										{{ rowWhat(row) }} @if (row.addedOnReview) {
 										<small class="d-block text-muted">
 											{{ 'cash_added_on_review' | transloco }}
+										</small>
+										} @if (row.enteredOn; as on) {
+										<small class="d-block text-muted">
+											{{ 'cash_row_late' | transloco: { day: day(on) } }}
 										</small>
 										}
 									</td>

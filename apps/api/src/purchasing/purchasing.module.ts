@@ -10,6 +10,7 @@ import { MediaModule } from '../media/media.module';
 import { BillRegisterModule } from './bill-register';
 import { InventorySettingsService } from './inventory-settings.service';
 import { ShopDetailsService } from './shop-details.service';
+import { CountAgainController, LateReceipts } from './late-receipts';
 import { OpeningStockBooks } from './opening-stock-books';
 import { OpeningStockService } from './opening-stock.service';
 import {
@@ -21,7 +22,9 @@ import { PurchaseEntriesService } from './purchase-entries.service';
 import { PurchaseEntryBuilder } from './purchase-entry-builder';
 import { PurchaseItemsService } from './purchase-items.service';
 import { PurchaseLocations } from './purchase-locations';
+import { PurchaseTwoPlacesReader } from './purchase-two-places';
 import { DocumentsModule } from '../documents/documents.module';
+import { GstModule } from '../gst/gst.module';
 import { LedgerModule } from '../ledger/ledger.module';
 import { LocationsModule } from '../locations/locations.module';
 import { OrdersSetupModule } from '../orders-setup/orders-setup.module';
@@ -81,6 +84,8 @@ import { SuppliersService } from './suppliers.service';
 		// The day opening stock stands on follows the books' start.
 		CompanyModule,
 		DateRulesModule,
+		// The return that claimed a bill's credit (`CreditReturns`).
+		GstModule,
 	],
 	controllers: [
 		SuppliersController,
@@ -96,6 +101,7 @@ import { SuppliersService } from './suppliers.service';
 		StockAdjustmentPagesController,
 		StockCountsController,
 		StockCountUndoController,
+		CountAgainController,
 		OpeningStockController,
 		StockReportsController,
 		InventorySettingsController,
@@ -108,6 +114,7 @@ import { SuppliersService } from './suppliers.service';
 		SuppliersService,
 		PurchaseItemsService,
 		PurchaseLocations,
+		PurchaseTwoPlacesReader,
 		SupplierBills,
 		PurchaseEntryBuilder,
 		PurchaseEntriesService,
@@ -122,6 +129,7 @@ import { SuppliersService } from './suppliers.service';
 		StockService,
 		StockCountsService,
 		StockCountUndoService,
+		LateReceipts,
 		StockApprovalsService,
 		OpeningStockService,
 		OpeningStockBooks,

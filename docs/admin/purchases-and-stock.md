@@ -272,6 +272,9 @@ Every purchase names one of the business's locations: a purchase order's **Deliv
 - **Records without a location.** Release migration `0022-purchases-at-a-location` gives every order, entry and return that names no location the default stock location, where its stock is counted, and sets the default delivery place to it when none is set.
 - **Supplier payments** post at the default stock location, on a day from the books' start to today; the bill's own day is never after today when the entry is posted ([The days a person gives the books](../accounts/general-ledger.md#the-days-a-person-gives-the-books)). A payment dated in a month shut for its part of the books follows the late-document rule: the refusal offers the first open day, the pay pop-up asks "Book it on _day_?" with the reason, and the payment is sent again with `bookOn`; the payment keeps its own day. Holders of Close and lock months post into a month closed for staff. A payment by transfer, UPI or cheque names the bank it leaves when the books have more than one (**Paid from**), and is booked to that bank; its bank shows on the entry's Payments tab, on its voucher and on the print. A supplier's refund on a return names the bank it arrived in the same way (**Received into**). A payment in cash names the cash it leaves where there are several, and above the day's limit for one person asks for an exception or "paid anyway" first ([Cash paid to one person](../accounts/cash.md#cash-paid-to-one-person)).
 - **A late entry's page.** A posted entry whose entry in the books is dated another day than the goods were received, or whose input tax waited for the first unfiled return, says so under its title (`PurchaseEntryRead.booked`, read from its vouchers each time the entry is read).
+- **Where a bill goes, in two lines.** Under **Goods received on**, and under a posted entry's title, `PurchaseTwoPlaces` is said in words: **Books**, the day the goods came, with that month's accounts open; **GST credit**, the month whose GSTR-3B claims it, with the reason when an earlier month's return is already filed. The form asks `GET /admin/purchases/entries/two-places` again at each day, supplier and location picked; nothing is stored.
+    - The books' line is left out when the day's month is shut to the person (posting offers the first open day) or before the books are set up. Once that month is shut, the line under a posted entry doesn't call it open.
+    - The credit's line is left out when there is none: a supplier who isn't registered as regular, a buying GSTIN under composition, or a bill whose last day to claim is over. A quarterly GSTIN's return is named by its quarter's last month. A bill a return has claimed names that return.
 
 ## Pieces moved between locations
 
@@ -574,9 +577,41 @@ A count's own entries are turned round only by the count, never one by one on th
   (`purchaseItcReversal`) in the first GST month from the year's end whose return for the location's GSTIN is not
   filed and whose purchases are open: dated the year's last day in its own month, that month's last day, or the count's
   own day. It names the count, and a filed month refuses it, so it never lands in a filed return.
-- **A late goods receipt**: `StockCountsService.countedSurplus(variantIds, receivedOn, locationId)`
-  lists the surplus posted counts found on the items from the receipt's day at its location (or every location): the
-  pieces a receipt dated on or before a count but entered after it would add a second time.
+
+## A bill entered after a stock count
+
+Goods can reach the shelf before their bill is entered. A count posted in between finds them **over**: pieces the books
+don't know. When the bill is posted, `LateReceipts` compares its good pieces, item by item, with the posted counts of its
+location and of every location, from the day the goods came (core `receiptAgainstCounts`). The day compared is the day the
+item's line was counted.
+
+| The count                                              | The bill's pieces                                                                                                                  |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Found some of them over                                | Take the place of those pieces: stock stays as counted, at the bill's cost, and the count's gain on them is turned back            |
+| Didn't see them, or not all of them                    | Come into stock. The item goes on **Items to count again** on Stock counts. Nothing is written off unless a person approves a loss |
+| Was on the very day the goods came and found some over | Posting asks **Were these counted?** The day alone can't say which was first. Without an answer it is refused `say_if_counted`     |
+
+- **Before posting.** `GET /admin/purchases/entries/:id/post-preview` gives `counts`: each count the goods meet, what it
+  found over, what the bill takes of it, what it didn't see and the gain turned back. `?counted=true` or `false` is the
+  answer for goods of the count's own day; `PurchasePost.counted` carries it to the posting.
+- **Stock.** The count's cost layer gives the pieces up on the count's own day, and the bill's layer holds them from the
+  day the goods came. Pieces sold in between went out at the count's cost: the bill's layer stands in for them from the
+  day of posting. A move of the same units with the reason count correction keeps the item's stock ledger true.
+- **What found pieces are valued at.** The item's newest known cost (core `latestKnownCostINR`), in the count's review and
+  in its posting. Pieces found before any cost was known stand at nothing, and give no cost to pieces found later.
+- **Books.** The count's gain is turned back on the count's day (a closing year's last day, while that year is open and
+  the person may post there), else on the first open day after it. The sold pieces' difference in cost goes to **Cost of
+  goods sold** on the day of posting. Both are entries of the purchase entry, one pair for each count.
+- **Kept on both papers.** The entry's `againstCounts` and the count line's `cameWith` name each other and say how many
+  pieces and what gain. The count's own figures stay as counted.
+- **Voiding the entry** gives the count its pieces and its gain back, dated the day of the void. **Reversing the count**
+  takes out only the pieces no bill has taken; a count whose pieces all came with bills is refused
+  `count_taken_by_bills`.
+- **Items to count again** (`GET /admin/stock-counts/again`) lists each item with the bill and the count that missed it.
+  **Count them** opens a count of just those items at that location. A count posted at the location, or of every location,
+  that has the item takes it off the list; reversing that count puts it back.
+- **One at a time.** Posting a bill that met a count and posting a count take turns, so neither goes by figures the other
+  is changing.
 
 ## Back in stock
 
@@ -639,4 +674,3 @@ On a local database, `pnpm --filter @saha-textile/api seed:local-opening-stock -
 
 - No rule covers a cut that would leave a scrap shorter than the shortest cut.
 - A self-invoice has no supplier bill number, and a petty cash payment with no GST bill names no supplier: neither is in the register beyond the bill photo. Each asks why when it looks like one already made ([Self-invoices](../accounts/self-invoices.md#self-invoice), [Petty expenses](../accounts/cash.md#petty-expenses-and-refills)).
-- A purchase entry does not read `countedSurplus`: a receipt dated on or before a posted count and entered after it adds its pieces in full.

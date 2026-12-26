@@ -5,6 +5,7 @@ import type {
 	GstReturnFiling,
 	JournalVoucher,
 	Ledger,
+	OldDaySignOff,
 	PeriodLock,
 	VoucherDraft,
 	VoucherKind,
@@ -96,8 +97,27 @@ export interface GeneralLedgerRepository {
 	): Promise<VoucherDraft | null>;
 	/** The vouchers a source posted (its own and their reversals), oldest first. */
 	vouchersOfSource(type: string, id: string, context?: TransactionContext): Promise<JournalVoucher[]>;
-	/** The vouchers these kinds of source posted between two days and that still stand: not reversed, and no reversal. */
-	standingFrom(types: readonly string[], from: string, to: string): Promise<JournalVoucher[]>;
+	/**
+	 * The vouchers these kinds of source posted between two days and that still stand: not reversed, and no reversal.
+	 * With `moved`, only those dated off their document's own day (`ownDate`), whose month was shut.
+	 */
+	standingFrom(
+		types: readonly string[],
+		from: string,
+		to: string,
+		only?: { moved: boolean },
+	): Promise<JournalVoucher[]>;
+	/** Every day a posted voucher is dated, as saved, once each. */
+	voucherDays(): Promise<string[]>;
+	/** The vouchers dated on these days that still stand: not reversed, no reversal, and at their latest version. */
+	standingOn(days: readonly string[]): Promise<JournalVoucher[]>;
+}
+
+/** Entries on a day the date rules refuse that can't be undone, signed off with a reason ("Days to put right"). */
+export interface OldDayRepository {
+	signOffs(): Promise<OldDaySignOff[]>;
+	/** Keeps a sign-off; false, with nothing written, when the entry is signed off already. */
+	sign(signOff: OldDaySignOff): Promise<boolean>;
 }
 
 export interface PeriodLockRepository {
@@ -237,6 +257,10 @@ export interface ExpenseBillRepository {
 		to?: string;
 	}): Promise<ExpenseBill[]>;
 	get(id: string): Promise<ExpenseBill | null>;
+	/** Every day a posted bill is dated, as saved, once each. */
+	postedDays(): Promise<string[]>;
+	/** The posted bills dated on these days. */
+	postedOn(days: readonly string[]): Promise<ExpenseBill[]>;
 	/** Refused with `expense_bill_changed` when the stored version isn't `expectedVersion` (null: a new bill). */
 	save(bill: ExpenseBill, expectedVersion: number | null, context?: TransactionContext): Promise<ExpenseBill>;
 }

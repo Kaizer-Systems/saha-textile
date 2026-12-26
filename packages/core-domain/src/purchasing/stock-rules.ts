@@ -183,6 +183,20 @@ export function onHandValue(layers: readonly CostLayerFact[], onHand: number): {
 	return { valueINR: paise / 100, uncosted: left };
 }
 
+/**
+ * The latest cost known for an item, per stock unit, which pieces found over are valued at; 0 while none is known.
+ * Pieces found before any cost was known stand at nought themselves. That is no cost to go by, also once a bill entered
+ * later has taken their place.
+ */
+export function latestKnownCostINR(
+	layers: readonly (Pick<CostLayerFact, 'receivedAt' | 'unitCostINR'> & { sourceType: string })[],
+): number {
+	const [latest] = layers
+		.filter((layer) => layer.unitCostINR > 0 || layer.sourceType !== 'manual_adjustment')
+		.sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
+	return latest?.unitCostINR ?? 0;
+}
+
 /** The age of the oldest piece still in stock, in days, or null with nothing in stock. */
 export function oldestPieceDays(layers: readonly CostLayerFact[], today: string): number | null {
 	const open = layers.filter((layer) => layer.quantityRemaining > 0);

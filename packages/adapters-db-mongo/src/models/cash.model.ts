@@ -144,3 +144,10 @@ const TdsChallanSchema = new Schema<AggregateDoc>(
 );
 TdsChallanSchema.index({ month: -1, code: 1 });
 export const TdsChallanModel = reuse('TdsChallan', TdsChallanSchema);
+
+/** A quarter's TDS return as filed, then its corrections; the quarter is the `_id`, so it is marked filed once. */
+const TdsFilingSchema = new Schema<AggregateDoc>(
+	{ _id: { type: String, required: true } },
+	{ ...loose, collection: COLLECTION_NAMES.TdsFiling },
+);
+export const TdsFilingModel = reuse('TdsFiling', TdsFilingSchema);

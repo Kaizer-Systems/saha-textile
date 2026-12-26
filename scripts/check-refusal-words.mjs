@@ -167,6 +167,9 @@ export const SCREENS = [
 	},
 	{ file: 'ledger/tds.service.ts', by: ['undoChallan'], prefix: 'undo_problem_' },
 	{ file: 'ledger/tds.service.ts', prefix: 'tds_problem_' },
+	{ file: 'ledger/tds-filing.service.ts', prefix: 'tds_problem_' },
+	// Signing off asks for its reason in the purchases' own window (`ReasonPopup`), which says why it was refused.
+	{ file: 'ledger/old-days.ts', prefix: 'pur_problem_' },
 	{ file: 'ledger/books-import.ts', prefix: 'import_problem_' },
 	{ file: 'ledger/year-close.ts', prefix: 'year_close_problem_' },
 	{ file: 'ledger/year-end-stock.ts', prefix: 'year_close_problem_' },
@@ -829,6 +832,8 @@ const BOOKS_NAMED = {
 	payment_needs_a_bank_ledger: 'books_payment_needs_a_bank_ledger',
 	payment_choose_bank_ledger: 'books_payment_choose_bank_ledger',
 	cash_box_below_zero: 'cash_problem_cash_box_below_zero',
+	cash_sheet_shut: 'books_cash_sheet_shut_out',
+	cash_sheet_shut_ask: 'books_cash_sheet_shut_ask_out',
 	number_already_issued: 'doc_numbering_err_number_already_issued',
 	number_year_unknown: 'doc_numbering_err_number_year_unknown',
 	numbering_settings_unreadable: 'doc_numbering_err_numbering_settings_unreadable',

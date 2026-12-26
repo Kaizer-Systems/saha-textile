@@ -8,15 +8,19 @@ import {
 	type CountReversalLine,
 	type CountReversalRefusal,
 	type InventoryCostLayerRepository,
+	type PurchaseEntryRepository,
 	type StockCountRepository,
 	type StockMovementPort,
 	StockMovementRefusedError,
 	type StockReadRepository,
 	type TransactionContext,
+	countGainKey,
 	countReversalLines,
 	countReversalRefusal,
 	describeUnits,
 	istDay,
+	roundMoney,
+	takenByBills,
 } from '@saha-textile/core-domain';
 
 import { Principal } from '../auth/ownership';
@@ -26,6 +30,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import {
 	ADJUSTMENT_REQUEST_REPOSITORY,
 	INVENTORY_COST_LAYER_REPOSITORY,
+	PURCHASE_ENTRY_REPOSITORY,
 	STOCK_COUNT_REPOSITORY,
 	STOCK_MOVEMENT,
 	STOCK_READ_REPOSITORY,
@@ -45,6 +50,8 @@ const REFUSED: Record<CountReversalRefusal, string> = {
 	count_not_posted: 'Only a posted count can be reversed.',
 	count_already_reversed: 'This count is already reversed.',
 	count_changed_nothing: 'This count found no difference, so there is nothing to reverse.',
+	count_taken_by_bills:
+		'Every piece this count found over came with a bill entered later, so there is nothing left to reverse.',
 };
 
 /** The key a count's one reversal is recorded under (`once-per.ts`: one stock adjustment record per request key). */
@@ -81,6 +88,12 @@ export class StockCountUndoService {
 		private readonly ledger: Pick<LedgerService, 'isSuperAdmin' | 'voucherByKey' | 'reverseForDocument'>,
 		/** Whether the closing year a count was booked to is still open. */
 		@Inject(YearEndStockService) private readonly years: Pick<YearEndStockService, 'nearestYearEnd'>,
+		/**
+		 * The items this count had taken off the list to count again. Not optional to the API (a missing provider stops
+		 * the start); a service built by hand without it keeps the list as it is.
+		 */
+		@Inject(PURCHASE_ENTRY_REPOSITORY)
+		private readonly entries: Pick<PurchaseEntryRepository, 'settleCountAgain'> | null = null,
 	) {}
 
 	private async load(id: string, context?: TransactionContext): Promise<StockCount> {
@@ -137,20 +150,30 @@ export class StockCountUndoService {
 							context,
 						);
 					const journalNumbers: string[] = [];
-					// Each item's entry, then the input tax a year-end count took back in an entry of its own.
-					const entries = lines.flatMap((line) => {
-						const key = `stockAdjustment:${count.id}:${line.variantId}`;
-						return [
-							{ key, inputTax: false },
-							{ key: `${key}:itc`, inputTax: true },
-						];
-					});
+					// Each item's entry, then the input tax a year-end count took back in an entry of its own. What later
+					// bills turned back of its gain goes round with them: one entry a bill for all its items, so every item's
+					// entry is turned round here, and what is left in the books is exactly what moves above.
+					const bills = new Set(
+						count.lines.flatMap((line) => (line.cameWith ?? []).map((bill) => bill.entryId)),
+					);
+					const entries = [
+						...count.lines
+							.filter((line) => line.difference)
+							.flatMap((line) => {
+								const key = `stockAdjustment:${count.id}:${line.variantId}`;
+								return [
+									{ key, inputTax: false },
+									{ key: `${key}:itc`, inputTax: true },
+								];
+							}),
+						...[...bills].map((entryId) => ({ key: countGainKey(entryId, count.id), inputTax: false })),
+					];
 					for (const { key, inputTax } of entries) {
 						const voucher = await this.ledger.voucherByKey(key, context);
 						// Nothing was posted under it, or the entry was already reversed on its own voucher page.
 						if (!voucher || voucher.reversedById) continue;
 						const from = on < voucher.date ? voucher.date : on;
-						const date = inputTax ? await this.books.inputTaxDay(from, today, locationId) : on;
+						const date = inputTax ? await this.books.inputTaxDay(from, today, locationId) : from;
 						const reversal = await this.ledger.reverseForDocument(
 							voucher.id,
 							{
@@ -162,7 +185,7 @@ export class StockCountUndoService {
 							actor,
 							mayPostWhenClosed(principal),
 							// The closing year is open (checked above): its last day takes this like the count's own entry.
-							{ yearEndStep: closingDay !== null && !inputTax },
+							{ yearEndStep: !inputTax && date === closingDay },
 						);
 						journalNumbers.push(reversal.number);
 					}
@@ -194,9 +217,16 @@ export class StockCountUndoService {
 						updatedBy: actor,
 					};
 					const version = await this.counts.save(next, count.version, context);
-					// What the count's own lines turned round, each in the unit it is sold by.
-					const turned = count.lines.flatMap(({ difference, soldBy }) =>
-						difference ? [{ units: Math.abs(difference), soldBy, back: difference < 0 }] : [],
+					await this.entries?.settleCountAgain({ reopen: count.id }, context);
+					// What was turned round, each in the unit it is sold by: what later bills took of a surplus stays theirs.
+					const turned = count.lines.flatMap(({ variantId, soldBy }) =>
+						lines
+							.filter((line) => line.variantId === variantId)
+							.map(({ quantityDelta }) => ({
+								units: Math.abs(quantityDelta),
+								soldBy,
+								back: quantityDelta > 0,
+							})),
 					);
 					const moved = [
 						{ rows: turned.filter((line) => line.back), what: 'put back' },
@@ -318,6 +348,13 @@ export class StockCountUndoService {
 		},
 	): AdjustmentRequest {
 		const { totals } = count;
+		// What later bills took of the pieces found over isn't turned round: the bills keep it.
+		const kept = { piece: 0, metre: 0, gainINR: 0 };
+		for (const line of count.lines) {
+			const { units, gainINR } = takenByBills(line);
+			kept[line.soldBy] += units;
+			kept.gainINR += gainINR;
+		}
 		return {
 			id: of.id,
 			kind: 'count',
@@ -328,21 +365,21 @@ export class StockCountUndoService {
 			imageUrl: null,
 			soldBy: 'piece',
 			action: null,
-			quantity: -totals.netPieces,
+			quantity: kept.piece - totals.netPieces,
 			reasonCode: 'manual_recount_correction',
 			holdId: null,
 			note: of.reason,
 			photoAssetIds: [],
-			valueAtCostINR: totals.netValueINR === null ? null : -totals.netValueINR,
+			valueAtCostINR: totals.netValueINR === null ? null : roundMoney(kept.gainINR - totals.netValueINR),
 			costBreakdown: null,
 			countId: count.id,
 			countNumber: count.number,
 			countSummary: {
 				skus: totals.skus,
 				differences: totals.differences,
-				missing: totals.foundPieces,
+				missing: totals.foundPieces - kept.piece,
 				found: totals.missingPieces,
-				missingTenths: totals.foundTenths,
+				missingTenths: totals.foundTenths - kept.metre,
 				foundTenths: totals.missingTenths,
 			},
 			status: 'applied',

@@ -302,7 +302,10 @@ function shop(options: Options = {}) {
 		ledger as never,
 		tx as never,
 		{ append: async () => undefined } as never,
-		{ forMonth: async () => rulesOf(BUILT_IN_PAYROLL_RULES) } as never,
+		{
+			forMonth: async () => rulesOf(BUILT_IN_PAYROLL_RULES),
+			usedBy: async () => rulesOf(BUILT_IN_PAYROLL_RULES),
+		} as never,
 		{ list: async () => [{ id: SHOP, stateCode: '19' }] } as never,
 		{ issue: async () => 'PS/26-27/000001' } as never,
 		null,

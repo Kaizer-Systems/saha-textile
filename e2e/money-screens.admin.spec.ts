@@ -14,6 +14,7 @@ import { withDatabase } from './database';
 import { calendar, dayCell, dayInWords, indianDay, openCalendar, pickDay, pickMonth, tamper, turnTo } from './date-box';
 import { moveOrder, packFromNotes, paidByCheque, placeOrder } from './order-steps';
 import { pastTheScreen } from './phone-width';
+import { copyProduct } from './product-copy';
 import { ADMIN, openDropdown } from './support';
 import { wordKeysOn } from './word-keys';
 
@@ -247,6 +248,77 @@ async function bought(
 	});
 	return { entryId: entry.id as string, variantId, billNumber, gstin };
 }
+
+/** A supplier's bill of one item, entered and its goods checked, every piece good; it waits to be posted. */
+async function billToPost(
+	api: AdminApi,
+	variantId: string,
+	pieces: number,
+	unitPriceINR: number,
+	came: string,
+	letters: string,
+): Promise<string> {
+	const supplier = await api.ok('POST', '/admin/suppliers', {
+		legalName: `Phulia Weavers ${letters} Pvt Ltd`,
+		shortName: `Phulia ${letters}`,
+		kind: 'regular',
+		gstin: gstinFor('19', letters),
+		pan: null,
+		stateCode: '19',
+		address: { line: 'Station Road', city: 'Phulia', pin: '741402' },
+		contactName: null,
+		phone: null,
+		email: null,
+		paymentTermsDays: 30,
+		usesItemCodes: false,
+		notes: '',
+		active: true,
+	});
+	const entry = await api.ok<Json & { lines: { lineId: string }[] }>('POST', '/admin/purchases/entries', {
+		supplierId: supplier.id,
+		billNumber: `${letters}-${run}`,
+		billDate: came,
+		goodsReceivedOn: came,
+		locationId: (await warehouse(api)).id,
+		lines: [{ variantId, quantity: pieces, unitPriceINR, gstRatePct: 5, hsnOnBill: null }],
+		printedTotalINR: pieces * unitPriceINR * 1.05,
+	});
+	await api.ok('POST', `/admin/purchases/entries/${entry.id}/goods-check`, {
+		lines: [
+			{
+				lineId: entry.lines[0]?.lineId,
+				accepted: pieces,
+				damaged: 0,
+				missing: 0,
+				damageReason: null,
+				damageNote: null,
+				damagePhotoAssetIds: [],
+			},
+		],
+	});
+	return entry.id as string;
+}
+
+/** A count at the warehouse, from its start to its posting: what is on the shelf of each item. */
+async function countedShelf(api: AdminApi, shelf: Record<string, number>): Promise<{ id: string; number: string }> {
+	const count = await api.ok<{ id: string; number: string }>('POST', '/admin/stock-counts', {
+		scope: { kind: 'skus', variantIds: Object.keys(shelf) },
+		locationId: (await warehouse(api)).id,
+		label: `Shelf ${run}`,
+	});
+	await api.ok('POST', `/admin/stock-counts/${count.id}/entries`, {
+		lines: Object.entries(shelf).map(([variantId, on]) => ({ variantId, counted: on })),
+	});
+	await api.ok('POST', `/admin/stock-counts/${count.id}/finish`, {});
+	await api.ok('POST', `/admin/stock-counts/${count.id}/post`, {});
+	return count;
+}
+
+/** The pieces an item has in stock, everywhere. */
+const inStock = (variantId: string): Promise<number> =>
+	withDatabase(async (db) =>
+		Number((await db.collection('productVariants').findOne({ _id: variantId as never }))?.['stock']?.quantity),
+	);
 
 /** What stands on each named ledger today, in rupees: owed to the company above nothing. The whole books come to nought. */
 async function standsOn(api: AdminApi, ...ledgers: string[]): Promise<number[]> {
@@ -722,6 +794,120 @@ test.describe('Money screens', () => {
 		});
 	});
 
+	test('cash of a day whose sheet is closed: what doesn’t fit asks for a reason, and the sheet says what explained it', async ({
+		page,
+		behind,
+	}) => {
+		const { id: locationId } = await warehouse(api);
+		const [till, bankName] = [`Late till ${run}`, `Late bank ${run}`];
+		const boxId = await dayTill(api, locationId, till);
+		const { ledgerId: bankId } = await api.ok<Json & { ledgerId: string }>('POST', '/admin/accounts/banks', {
+			kind: 'current',
+			ifsc: 'HDFC0001234',
+			bankName: 'HDFC Bank',
+			holder: 'K.R. Marketing',
+			number: `5021${Date.now()}`.slice(0, 14),
+			shortName: bankName,
+			locationIds: [locationId],
+		});
+		const { boxes } = await api.ok<{ boxes: Json[] }>('GET', '/admin/cash/settings');
+		const tillId = boxes.find((box) => box['id'] === boxId)?.['ledgerId'];
+
+		// Yesterday ₹2,000 lay in the till, and three ₹500 notes were counted at its close: ₹500 is short.
+		const yesterday = indianDay(-1);
+		await api.ok('POST', '/admin/accounts/vouchers', {
+			kind: 'contra',
+			date: yesterday,
+			narration: 'Taken out for the till',
+			idempotencyKey: `e2e-late-till-${run}`,
+			lines: [
+				{ ledgerId: tillId, locationId, debitPaise: 200_000, creditPaise: 0, narration: '' },
+				{ ledgerId: bankId, locationId, debitPaise: 0, creditPaise: 200_000, narration: '' },
+			],
+		});
+		const { sheet } = await api.ok<{ sheet: { id: string } }>('POST', '/admin/cash/sheets', {
+			boxId,
+			count: counted(4),
+		});
+		await api.ok('POST', `/admin/cash/sheets/${sheet.id}/count`, counted(3));
+		await api.ok('POST', `/admin/cash/sheets/${sheet.id}/count`, counted(3));
+		await api.ok('POST', `/admin/cash/sheets/${sheet.id}/submit-difference`, { confirm: true });
+		// The API opens a sheet for today only: this one is moved to the day it stands for.
+		await withDatabase((db) =>
+			db.collection('cashSheets').updateOne(
+				{ _id: sheet.id as never },
+				{
+					$set: {
+						date: yesterday,
+						openedAt: `${yesterday}T05:00:00.000Z`,
+						closedAt: `${yesterday}T15:00:00.000Z`,
+					},
+				},
+			),
+		);
+
+		const pick = async (field: Locator, name: string) => {
+			const option = field.locator('option', { hasText: name });
+			await expect(option).toHaveCount(1);
+			await field.selectOption(String(await option.getAttribute('value')));
+		};
+		const moved = async (from: string, to: string, amount: string, why: string) => {
+			await page.goto(`${ADMIN}/accounts/vouchers/new`);
+			await page.locator('#voucher_kind_contra').click();
+			await pick(page.locator('#contra_from'), from);
+			await pick(page.locator('#contra_to'), to);
+			await pickDay(page, page.locator('#voucher_date'), yesterday);
+			await page.locator('#contra_amount').fill(amount);
+			await page.locator('#contra_narration').fill(why);
+			await page.locator('#voucher_post').click();
+		};
+		const day = dayInWords(yesterday).replace(/^\w+, /, '');
+		const sent = page.waitForRequest(
+			(request) => request.method() === 'POST' && request.url().endsWith('/admin/accounts/vouchers'),
+		);
+
+		// ₹1,200 paid into the bank that day was forgotten: more than was short, so it is asked about.
+		await moved(till, bankName, '1200', 'Paid into the bank by the owner');
+		const asked = page.locator('.modal-content');
+		await expect(asked).toContainText(
+			`The cash sheet of ${day} closed ₹500 short. With this payment of ₹1,200 it would be ₹700 over.`,
+		);
+		await readsRight(page);
+		// Without a reason nothing is entered, by the page or by a script that sends the same.
+		await asked.getByRole('button', { name: 'Cancel' }).click();
+		await expect(page.locator('body')).toContainText(
+			`Not entered. The cash sheet of ${day} is closed, and this payment doesn't fit it.`,
+		);
+		const scripted = await api.try('POST', '/admin/accounts/vouchers', (await sent).postDataJSON());
+		expect([scripted.status, JSON.stringify(scripted.body)]).toEqual([
+			409,
+			expect.stringContaining('cash_sheet_shut'),
+		]);
+		await page.locator('#voucher_post').click();
+		await giveReason(page, 'The bank’s slip was in the drawer');
+		await expect(page).toHaveURL(/\/accounts\/vouchers\/(?!new)[^/]+$/);
+
+		await page.goto(`${ADMIN}/cash/sheets/${sheet.id}`);
+		await expect(page.locator('#cash_left')).toContainText('Over ₹700');
+		await expect(page.locator('#cash_difference_value')).toContainText('Short ₹500');
+		await expect(page.locator('#cash_explained')).toContainText('Paid into the bank by the owner');
+		await expect(page.locator('#cash_explained')).toContainText('The bank’s slip was in the drawer');
+		await expect(page.locator('#cash_sheet_rows')).toContainText('after the sheet was closed');
+		await readsRight(page);
+
+		// The ₹700 that had come from the bank is found too: it fits, so nothing is asked, and nothing is left.
+		await moved(bankName, till, '700', 'Change brought from the bank');
+		await expect(page).toHaveURL(/\/accounts\/vouchers\/(?!new)[^/]+$/);
+		await page.goto(`${ADMIN}/cash/sheets/${sheet.id}`);
+		await expect(page.locator('#cash_left')).toContainText('Nothing');
+		await expect(page.locator('#cash_explained')).toContainText('Change brought from the bank');
+		await readsRight(page);
+		expect(behind).toEqual({
+			errors: [],
+			refused: ['409 POST /admin/accounts/vouchers', '409 POST /admin/accounts/vouchers'],
+		});
+	});
+
 	test('a counter bill keeps its buyer’s phone: refused when it can’t be read, found by it, returned from its page', async ({
 		page,
 		behind,
@@ -924,6 +1110,78 @@ test.describe('Money screens', () => {
 		expect(await standsOn(api, 'Gateway bank e2e', 'staff_advance')).toEqual([bank, owed]);
 		const advance = await api.ok<{ leftPaise: number }>('GET', `/admin/payroll/advances/${employeeId}`);
 		expect(advance.leftPaise).toBe(0);
+		expect(behind).toEqual({ errors: [], refused: [] });
+	});
+
+	test('a bill entered after a stock count: its pieces are counted once, and what the count missed is counted again', async ({
+		page,
+		behind,
+	}) => {
+		const LOST = 'Stock lost, damaged and written off';
+		const [part, same] = [await copyProduct('late-bill', 0), await copyProduct('same-day', 0)];
+		// Two of each bought before, at ₹3,000; the shelf then holds three and four more, their bills not entered yet.
+		await bought(api, part.id, 2, 'LBPAA', indianDay(-2));
+		await bought(api, same.id, 2, 'LBSAA', indianDay(-2));
+		const [stock = 0, lost = 0] = await standsOn(api, 'Stock in hand', LOST);
+		const count = await countedShelf(api, { [part.variantId]: 5, [same.variantId]: 6 });
+		expect(await standsOn(api, 'Stock in hand', LOST)).toEqual([stock + 21_000, lost - 21_000]);
+
+		// Five came yesterday, before the count: it found three of them over and didn't see two.
+		const late = await billToPost(api, part.variantId, 5, 2_800, indianDay(-1), 'LBPAB');
+		await page.goto(`${ADMIN}/purchase-entries/${late}/check`);
+		await page.locator('#pe_post').click();
+		const popup = page.locator('.modal-content');
+		await expect(popup).toContainText('2 pieces across 1 SKU');
+		await expect(page.locator('#pc_already')).toHaveText('Not again: 3 pieces are in stock since the count');
+		await expect(popup.locator('.pc-count')).toContainText(`${count.number} of ${dayInWords(today)} found 3 over`);
+		await expect(page.locator('#pc_gain_back')).toContainText('₹9,000');
+		await expect(popup).toContainText(`${part.sku} goes on the list to count again.`);
+		await readsRight(page);
+		await page.locator('#post_confirm_yes').click();
+		await expect(page.locator('.pe-against-count')).toContainText(
+			`The stock count of ${dayInWords(today)} had found these 3 pieces over.`,
+		);
+		await readsRight(page);
+		expect(await inStock(part.variantId)).toBe(7);
+		// The bill's ₹14,000 in, the count's ₹9,000 on three of them out.
+		expect(await standsOn(api, 'Stock in hand', LOST)).toEqual([stock + 26_000, lost - 12_000]);
+
+		// Four came on the count's own day: the day can't say which was first, so the person does.
+		const own = await billToPost(api, same.variantId, 4, 3_000, today, 'LBSAB');
+		await page.goto(`${ADMIN}/purchase-entries/${own}/check`);
+		await page.locator('#pe_post').click();
+		await expect(popup).toContainText('Were these 4 pieces counted?');
+		await page.getByRole('button', { name: 'Yes, counted' }).click();
+		await expect(page.locator('#pc_already')).toHaveText('Not again: 4 pieces are in stock since the count');
+		await page.locator('#post_confirm_yes').click();
+		await expect(page.locator('.pe-against-count')).toBeVisible();
+		expect(await inStock(same.variantId)).toBe(6);
+		expect(await standsOn(api, 'Stock in hand', LOST)).toEqual([stock + 26_000, lost]);
+
+		// The count names the bills; only the item it missed two of is to be counted again, and then it is.
+		await page.goto(`${ADMIN}/stock-counts/${count.id}`);
+		await expect(page.locator('.count-came-with')).toHaveCount(2);
+		await readsRight(page);
+		await page.goto(`${ADMIN}/stock-counts`);
+		const again = page.locator('#count_again_list');
+		await expect(again).toContainText(part.sku);
+		await expect(again).not.toContainText(same.sku);
+		await readsRight(page);
+		await page.locator('#count_again_start').click();
+		await page.locator('#count_start').click();
+		await page.waitForURL(/\/stock-counts\/[^/]+$/);
+		const next = page.url().split('/').pop() as string;
+		const lines = (await api.ok<{ lines: { variantId: string }[] }>('GET', `/admin/stock-counts/${next}`)).lines;
+		expect(lines.map((line) => line.variantId)).toContain(part.variantId);
+		const shelf = await Promise.all(
+			lines.map(async ({ variantId }) => ({ variantId, counted: await inStock(variantId) })),
+		);
+		await api.ok('POST', `/admin/stock-counts/${next}/entries`, { lines: shelf });
+		await api.ok('POST', `/admin/stock-counts/${next}/finish`, {});
+		await api.ok('POST', `/admin/stock-counts/${next}/post`, {});
+		await page.goto(`${ADMIN}/stock-counts`);
+		await page.waitForLoadState('networkidle');
+		await expect(again).toHaveCount(0);
 		expect(behind).toEqual({ errors: [], refused: [] });
 	});
 });

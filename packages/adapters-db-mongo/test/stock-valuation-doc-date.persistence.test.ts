@@ -145,5 +145,84 @@ describe.skipIf(!hasMongoEnv() || !ownDatabase)(
 				expect([day, row?.units ?? 0, row?.valueINR ?? 0]).toEqual([day, units, units * COST]);
 			}
 		});
+
+		it('values a count’s layer drawn on by a bill entered later as the books do, on every day between', async () => {
+			await insertRaw(ProductVariantModel, {
+				_id: 'var_found',
+				productId: 'prod_silk',
+				sku: 'SILK-2',
+				optionSelectionHash: 'found',
+				stock: { quantity: 0, held: 0, reserved: 0, tracked: true },
+			});
+			const layer = (id: string, unitCostINR: number, day: string) =>
+				layers.createLayer(
+					{
+						id,
+						variantId: 'var_found',
+						purchaseInvoiceId: null,
+						sourceType: 'manual_adjustment',
+						unitCostINR,
+						quantityReceived: 5,
+						quantityRemaining: 5,
+						receivedAt: `${day}T06:30:00.000Z`,
+						createdAt: `${day}T06:30:00.000Z`,
+					} as never,
+					undefined,
+					day,
+				);
+			const found = (quantityDelta: number, on: string) =>
+				movement.move({
+					variantId: 'var_found',
+					productId: 'prod_silk',
+					quantityDelta,
+					heldDelta: 0,
+					source: 'stock_count',
+					reasonCode: null,
+					note: null,
+					referenceType: null,
+					referenceId: null,
+					referenceNumber: null,
+					actorUserId: null,
+					approverUserId: null,
+					at: `${on}T06:30:00.000Z`,
+					on,
+				});
+			// The count of 10 April found 5 over at ₹1,000; 2 of them were sold on the 12th.
+			await layer('lay_count', 1_000, '2026-04-10');
+			await found(5, '2026-04-10');
+			await movement.consumeLayer('lay_count', 2, undefined, '2026-04-12');
+			await found(-2, '2026-04-12');
+			// Their bill, goods of the 8th at ₹1,200, is entered on the 20th: the count gives up its 5 on its own day, and
+			// the bill's layer stands in for the 2 sold from the 20th on.
+			await layer('lay_bill', 1_200, '2026-04-08');
+			await found(5, '2026-04-08');
+			await layers.releaseFifo({
+				variantId: 'var_found',
+				allocations: [{ layerId: 'lay_count', quantity: 2 }],
+				on: '2026-04-20',
+			});
+			await movement.consumeLayer('lay_count', 5, undefined, '2026-04-10');
+			await movement.consumeLayer('lay_bill', 2, undefined, '2026-04-20');
+			await found(-5, '2026-04-10');
+			// The books: bill 6,000 on the 8th; gain 5,000 and its return on the 10th; 2,000 sold on the 12th at the count's
+			// cost; 400 more on the 20th, when those 2 are known to have cost ₹1,200.
+			const books: Array<[string, number, number]> = [
+				['2026-04-07', 0, 0],
+				['2026-04-08', 5, 6_000],
+				['2026-04-10', 5, 6_000],
+				['2026-04-12', 3, 4_000],
+				['2026-04-19', 3, 4_000],
+				['2026-04-20', 3, 3_600],
+			];
+			for (const [day, units, valueINR] of books) {
+				const row = (await read.valuationAsOf(endOf(day))).find((of) => of.variantId === 'var_found');
+				expect([day, row?.units ?? 0, row?.valueINR ?? 0, row?.uncostedUnits ?? 0]).toEqual([
+					day,
+					units,
+					valueINR,
+					0,
+				]);
+			}
+		});
 	},
 );

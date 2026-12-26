@@ -12,6 +12,7 @@ import {
 	COMMON_EXPENSE_LEDGERS,
 	DUE_DATES,
 	DUE_DATES_V2,
+	DUE_DATES_V3,
 	FIRM_SHARE_LEDGERS,
 	FIRM_SHARE_SOURCE,
 	KIND_PACKS,
@@ -35,6 +36,7 @@ import {
 	LABOUR_LAW,
 	LAW_YEARS,
 	LAW_YEARS_V2,
+	LAW_YEARS_V3,
 	LIMITS_V3,
 	STOCK_COUNT_DEFAULTS,
 	TDS_CHALLAN_LINES,
@@ -247,6 +249,27 @@ const RCM_ENTRIES_V3: TaxRuleEntry[] = [
 			: entry,
 	)
 	.map((entry) => (entry.key === 'goods_transport' ? { ...entry, alsoRoles: ['courier_charges'] } : entry));
+
+/** The day a company's own sponsorship service went back under its own GST (Notification 07/2025-CT(Rate)). */
+const SPONSOR_NOT_A_COMPANY = '2025-01-16';
+
+/**
+ * RS-RCM v4 (26 Dec 2026): v3's entries, with sponsorship split on 16 January 2025: from anyone until then, and since
+ * then only from a supplier that is not a body corporate. A body corporate charges the GST on its own bill.
+ */
+const RCM_ENTRIES_V4: TaxRuleEntry[] = RCM_ENTRIES_V3.flatMap((entry) =>
+	entry.key === 'sponsorship'
+		? [
+				{ ...entry, to: dayBefore(SPONSOR_NOT_A_COMPANY) },
+				{
+					...entry,
+					name: 'Sponsorship by a non-company',
+					from: SPONSOR_NOT_A_COMPANY,
+					source: `${RCM_SOURCE}; entry 4, a supplier that is a body corporate left out by Notification 07/2025-Central Tax (Rate)`,
+				},
+			]
+		: [entry],
+);
 
 /**
  * The starter templates (accounts templates T2, D4): the starting chart of every kind of business, split into what all
@@ -573,6 +596,12 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				'Adds the rent of a house or flat for the business and services from a supplier outside India, asks about a transporter’s bill on Courier charges too, and says a registered supplier’s supply takes a self-invoice too. Waits for the CA: which services, from whom, at what rate (round 4, Z1.7 and Z1.9) and which papers (round 2, D6.4).',
 				'2026-12-24',
 			),
+			version(
+				4,
+				{ kind: 'taxRules', list: 'reverseCharge', entries: RCM_ENTRIES_V4 },
+				'Sponsorship from 16 January 2025 only by a supplier that is not a body corporate (Notification 07/2025-Central Tax (Rate)); nothing else changes. To be confirmed by the CA.',
+				'2026-12-26',
+			),
 		]),
 		template('RS-TDS', 'taxRules', 'TDS sections', { all: true, kinds: [] }, [
 			version(1, TDS_SECTIONS, 'Income-tax Act 1961 and 2025; to be confirmed by the CA.', '2025-04-01'),
@@ -642,6 +671,12 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				DUE_DATES_V2,
 				'Adds IFF, PMT-06, CMP-08, GSTR-4 and GSTR-6; to be confirmed by the CA.',
 				'2026-11-25',
+			),
+			version(
+				3,
+				DUE_DATES_V3,
+				'GSTR-4 for 2024-25 and later years is due on 30 June, not 30 April (rule 62(1) proviso, Notification 12/2024-Central Tax); to be confirmed by the CA.',
+				'2026-12-26',
 			),
 		]),
 		// Owner lock 12 Dec 2026 (no law value in code): GST's law values, rates by HSN, stock-count defaults, CARO's
@@ -745,6 +780,12 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				LAW_YEARS_V2,
 				'Adds the days a request to reopen a closed year waits before it lapses (the company’s own rule; owner, 24 December 2026; audit C-10).',
 				'2026-12-24',
+			),
+			version(
+				3,
+				LAW_YEARS_V3,
+				'Adds how long a correction of a TDS return is taken: two years after the tax year in which the return was due (Income-tax Act 2025 s.397(3)(f)); to be confirmed by the CA.',
+				'2026-12-26',
 			),
 		]),
 		template('RS-LABOUR', 'taxRules', 'Labour law values', { all: true, kinds: [] }, [

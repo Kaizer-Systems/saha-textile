@@ -1389,6 +1389,27 @@ export const LAW_YEARS_V2: TaxRuleSetContent = {
 	],
 };
 
+/**
+ * RS-YEARS v3 (developer, 26 December 2026, the approved "TDS return filed"): how long a correction of a TDS return is
+ * taken, in years from the end of the income-tax year in which the return was due. Read by the quarter's last day: a
+ * quarter of the 1961 Act has no entry until its limit is confirmed, so no last day is shown for one.
+ */
+export const LAW_YEARS_V3: TaxRuleSetContent = {
+	kind: 'taxRules',
+	list: 'lawValues',
+	entries: [
+		...LAW_YEARS_V2.entries,
+		entry({
+			key: 'tds_correction_years',
+			name: 'A correction of a TDS return is taken for two years after the tax year in which the return was due',
+			count: { value: 2, unit: 'years' },
+			from: ACT_2025_FROM,
+			testedOn: 'document_date',
+			source: `Income-tax Act 2025 s.397(3)(f) (wm.incometaxindia.gov.in/w/section-397-6, read 25 Dec 2026); ${CA}`,
+		}),
+	],
+};
+
 /* ---------------------------------------------------------------------------------------------- */
 /* RS-GSTR1-DOCS v1: the row of GSTR-1 table 13 each numbered paper is reported in                   */
 /* ---------------------------------------------------------------------------------------------- */

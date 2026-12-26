@@ -4,6 +4,7 @@ import {
 	adjustmentRefusal,
 	ageingBandOf,
 	fifoDraw,
+	latestKnownCostINR,
 	layersValue,
 	oldestPieceDays,
 	onHandValue,
@@ -21,6 +22,25 @@ const layer = (id: string, receivedAt: string, quantityRemaining: number, unitCo
 	receivedAt,
 	quantityRemaining,
 	unitCostINR,
+});
+
+describe('what pieces found over are valued at', () => {
+	const from = (sourceType: string, day: string, unitCostINR: number) => ({
+		sourceType,
+		receivedAt: day,
+		unitCostINR,
+	});
+
+	it('takes the newest cost, and passes pieces found before any cost was known', () => {
+		const bill = from('purchase_invoice', '2026-05-12', 1_200);
+		const found = from('manual_adjustment', '2026-05-13', 0);
+		expect(latestKnownCostINR([bill, found])).toBe(1_200);
+		expect(latestKnownCostINR([bill, found, from('manual_adjustment', '2026-05-14', 1_250)])).toBe(1_250);
+		// Goods billed at nothing are known to have cost nothing.
+		expect(latestKnownCostINR([bill, from('purchase_invoice', '2026-05-20', 0)])).toBe(0);
+		expect(latestKnownCostINR([found])).toBe(0);
+		expect(latestKnownCostINR([])).toBe(0);
+	});
 });
 
 describe('stock adjustments: what is refused', () => {

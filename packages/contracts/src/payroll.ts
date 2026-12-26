@@ -837,6 +837,8 @@ export const PayslipByRules = z.object({
 	 */
 	pfWagesPaise: z.number().int().optional(),
 	epsPaise: z.number().int().optional(),
+	/** The wages PF was worked on, given back with them when the edits are undone. */
+	pfBasePaise: z.number().int().nonnegative().optional(),
 	/** The year's working by the rules, given back when the edits are undone. */
 	tax: PayrollRowTax.optional(),
 });
@@ -920,6 +922,13 @@ export const PayrollRow = z.object({
 	paidDays: z.number(),
 	grossPaise: z.number().int(),
 	pfWagesPaise: z.number().int(),
+	/**
+	 * The PF wages within the ceiling, which this row's PF was worked on: what the payslip, the PF return and the
+	 * employer's charges name. A copy of what the payroll rules gave when the draft was prepared, kept as issued on
+	 * purpose: a ceiling notified later, or rules put right after the month was approved, never change it. A row made
+	 * before it was kept has none and is read with the rules its run used (`rulesFrom`).
+	 */
+	pfBasePaise: z.number().int().nonnegative().optional(),
 	pfEmployeePaise: z.number().int(),
 	pfEmployerPaise: z.number().int(),
 	epsPaise: z.number().int(),

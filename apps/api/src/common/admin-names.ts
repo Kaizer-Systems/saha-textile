@@ -20,3 +20,21 @@ export async function adminNames(
 	);
 	return out;
 }
+
+/** The most people a sentence names, and the longest name: it stays one short line. */
+const NAMED = 3;
+const NAME_LENGTH = 36;
+
+/** Who to ask, in a sentence: up to three of these people by name, in order. Undefined when nobody can be named. */
+export async function namesToAsk(
+	admins: Pick<AdminUserRepository, 'findById'> | null | undefined,
+	ids: ReadonlyArray<string>,
+): Promise<string | undefined> {
+	const names = [...(await adminNames(admins, ids)).values()].sort((a, b) => a.localeCompare(b));
+	return (
+		names
+			.slice(0, NAMED)
+			.map((name) => name.slice(0, NAME_LENGTH))
+			.join(', ') || undefined
+	);
+}

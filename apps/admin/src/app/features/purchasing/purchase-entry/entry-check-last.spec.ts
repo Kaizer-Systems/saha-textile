@@ -53,7 +53,7 @@ function check(options: Options = {}) {
 	const modals = {
 		open: vi.fn(() => {
 			const next = results.shift();
-			const result = next ? Promise.resolve(next) : Promise.reject(new Error('closed'));
+			const result = next !== undefined ? Promise.resolve(next) : Promise.reject(new Error('closed'));
 			result.catch(() => undefined);
 			return { componentInstance: instance, result };
 		}),
@@ -61,7 +61,7 @@ function check(options: Options = {}) {
 	const gateway = {
 		entry: vi.fn(() => of(entry())),
 		checkGoods: vi.fn(() => of(entry({ status: 'checked', version: 3 }))),
-		postPreview: vi.fn(() => of({ warnings: [] })),
+		postPreview: vi.fn(() => of({ warnings: [], counts: [] as unknown[] })),
 		...options.gateway,
 	};
 	const router = { navigate: vi.fn() };
@@ -208,7 +208,11 @@ describe('Check goods (p08): the last cases', () => {
 		const { page, notifier, router, queries, gateway, instance } = check({ results: [undefined, posted] });
 		await settle();
 		await page.post();
-		expect(instance.start).toHaveBeenCalledWith(expect.objectContaining({ status: 'checked' }), { warnings: [] });
+		expect(instance.start).toHaveBeenCalledWith(
+			expect.objectContaining({ status: 'checked' }),
+			{ warnings: [], counts: [] },
+			null,
+		);
 		expect(router.navigate).not.toHaveBeenCalled();
 		await page.post();
 		expect(queries.invalidateQueries).toHaveBeenCalledTimes(5);
@@ -220,6 +224,62 @@ describe('Check goods (p08): the last cases', () => {
 		page.busy.set(true);
 		await page.post();
 		expect(gateway.checkGoods).toHaveBeenCalledTimes(3);
+	});
+
+	it('Post asks whether goods of a stock count’s own day were counted, and shows what the answer changes', async () => {
+		const met = (over: Record<string, unknown> = {}) => ({
+			soldBy: 'piece',
+			units: 10,
+			found: 7,
+			day: '2026-12-10',
+			number: 'SC-9',
+			asks: true,
+			...over,
+		});
+		const asking = (...counts: unknown[]) => vi.fn(() => of({ warnings: [], counts }));
+		const postPreview = asking(met(), met({ units: 5, found: 2 }), met({ number: 'SC-8', asks: false, found: 90 }));
+		// Closed without an answer: nothing is posted, and nothing more is asked.
+		const closed = check({ gateway: { postPreview } });
+		await settle();
+		await closed.page.post();
+		expect(postPreview).toHaveBeenCalledTimes(1);
+		expect(closed.instance.start).toHaveBeenCalledWith(
+			expect.objectContaining({
+				title: 'pc_same_day_title',
+				body: 'pc_same_day_body',
+				params: {
+					what: 'qty_pieces_other:{"count":"15"}',
+					day: '10 Dec 2026',
+					number: 'SC-9',
+					found: 9,
+					over: 'qty_pieces_other:{"count":"9"}',
+				},
+			}),
+		);
+		expect(closed.router.navigate).not.toHaveBeenCalled();
+
+		// Answered: the preview is read again with the answer, which goes on to the window.
+		const answered = check({ gateway: { postPreview }, results: [false] });
+		await settle();
+		await answered.page.post();
+		expect(postPreview).toHaveBeenLastCalledWith('pe_1', false);
+		expect(answered.instance.start).toHaveBeenLastCalledWith(
+			expect.objectContaining({ status: 'checked' }),
+			expect.objectContaining({ warnings: [] }),
+			false,
+		);
+
+		const metres = check({
+			gateway: { postPreview: asking(met({ soldBy: 'metre', units: 250, found: 125 })) },
+		});
+		await settle();
+		await metres.page.post();
+		expect(metres.instance.start).toHaveBeenCalledWith(
+			expect.objectContaining({
+				body: 'pc_same_day_body_qty',
+				params: expect.objectContaining({ over: 'unit_metres:{"value":"12.5"}' }),
+			}),
+		);
 	});
 
 	it('Post with an unfinished count stops before the preview; a posted entry with no number still says so', async () => {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { publishProblems, ruleSetProblems } from '../src/templates/rules';
 import { starterTemplates } from '../src/templates/starter';
-import { DUE_DATES, DUE_DATES_V2 } from '../src/templates/starter-packs';
+import { DUE_DATES, DUE_DATES_V2, DUE_DATES_V3 } from '../src/templates/starter-packs';
 
 import type { AccountsTemplate, TaxRuleEntry, TaxRuleList, TaxRuleSetContent } from '@saha-textile/contracts';
 
@@ -48,7 +48,7 @@ describe('the due-date rule set in the library', () => {
 			draft: null,
 		});
 		// v2 (25 Nov 2026) adds IFF, PMT-06, CMP-08, GSTR-4 and GSTR-6.
-		expect(due.versions).toHaveLength(2);
+		expect(due.versions).toHaveLength(3);
 		expect(due.versions[1]).toMatchObject({ version: 2, validFrom: '2026-11-25', content: DUE_DATES_V2 });
 		expect(DUE_DATES_V2.entries.map((e) => e.due?.returnType)).toEqual([
 			'GSTR-1',
@@ -73,8 +73,19 @@ describe('the due-date rule set in the library', () => {
 		expect(due.versions[0]?.source).toContain('to be confirmed by the CA');
 	});
 
+	it('gives GSTR-4 two entries in version 3, each for its own years, and changes nothing else', () => {
+		expect(due.versions[2]).toMatchObject({ version: 3, validFrom: '2026-12-26', content: DUE_DATES_V3 });
+		const changed = DUE_DATES_V3.entries.filter((e) => !DUE_DATES_V2.entries.includes(e));
+		expect(changed.map((e) => [e.key, e.from, e.to, e.due?.day, e.due?.monthsAfter])).toEqual([
+			['gstr4_annual', '2022-04-01', '2024-03-31', 30, 1],
+			['gstr4_annual', '2024-04-01', null, 30, 3],
+		]);
+		expect(DUE_DATES_V3.entries).toHaveLength(DUE_DATES_V2.entries.length + 1);
+	});
+
 	it('publishes as it stands, and with a month’s extension added', () => {
-		expect(ruleSetProblems(due, DUE_DATES, library)).toEqual([]);
+		for (const content of [DUE_DATES, DUE_DATES_V2, DUE_DATES_V3])
+			expect(ruleSetProblems(due, content, library)).toEqual([]);
 		const extended = { ...DUE_DATES, entries: [...DUE_DATES.entries, entry('ext_2026_12_wb', { due: dueOn })] };
 		expect(ruleSetProblems(due, extended, library)).toEqual([]);
 	});

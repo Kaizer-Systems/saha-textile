@@ -4,6 +4,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, Optional } 
 import {
 	gstStateName,
 	type PayrollRulesVersion,
+	type PayrollRun,
 	type PtYearCapView,
 	type PayrollRulesWrite,
 	type CommissionEarningCounts,
@@ -17,6 +18,8 @@ import {
 	PAYROLL_RULES_2026,
 	PAYROLL_SCHEMES_2026,
 	PAYROLL_STATES_2026,
+	PF_WAGE_CEILINGS,
+	pfCeilingParts,
 	ptYearMost,
 	RENT_CITIES_2026,
 	rulesInUse,
@@ -37,6 +40,7 @@ import {
 	type PayrollRulesRepository,
 	type PayrollRunRepository,
 	type PayrollSchemes,
+	type PfCeilingPart,
 	type ShopDetailsRepository,
 	type StateRules,
 } from '@saha-textile/core-domain';
@@ -72,7 +76,7 @@ export const BUILT_IN_INCOME_TAX: NonNullable<PayrollRulesVersion['incomeTax']> 
 	rentCities: [...RENT_CITIES_2026],
 };
 
-/** The built-in starting version: the 2026 pay rules and schemes, until a person adds a later one (S1). */
+/** The first built-in version: the 2026 pay rules and schemes, until a later one or the company's own (S1). */
 export const BUILT_IN_PAYROLL_RULES: PayrollRulesVersion = {
 	...PAYROLL_RULES_2026,
 	...PAYROLL_SCHEMES_2026,
@@ -102,16 +106,35 @@ export const BUILT_IN_PAYROLL_RULES: PayrollRulesVersion = {
 	createdAt: '2026-04-01T00:00:00.000Z',
 };
 
+/**
+ * Every built-in version, oldest first: the first one, and one from the day of each PF wage ceiling notified since
+ * (dated law data, each with its source), with the other figures of the version before it.
+ */
+export const BUILT_IN_VERSIONS: readonly PayrollRulesVersion[] = PF_WAGE_CEILINGS.reduce<PayrollRulesVersion[]>(
+	(versions, { source, ...ceiling }) => [
+		...versions,
+		{
+			...(versions.at(-1) as PayrollRulesVersion),
+			...ceiling,
+			note: source,
+			id: `prs_built_in_${ceiling.from}`,
+			createdAt: `${ceiling.from}T00:00:00.000Z`,
+		},
+	],
+	[BUILT_IN_PAYROLL_RULES],
+);
+
 /** The first day the built-in rules cover: the start of FY 2025-26 (audit V-07). */
 export const BUILT_IN_RULES_START = '2025-04-01';
 
 /**
- * Audit V-07: the built-in rules as they stood on a day. From 1 Apr 2026 the built-in version itself; before it the
+ * Audit V-07: the built-in rules as they stood on a day. From 1 Apr 2026 the built-in version in force; before it the
  * same figures (PF, ESI, PT and the Finance Act 2025 income tax did not change through FY 2025-26) with that day's
  * bonus law: the Payment of Bonus Act on basic and DA until 20 Nov 2025, the Code on Wages from 21 Nov 2025.
  */
 export function builtInRulesOn(day: string): PayrollRulesVersion {
-	if (day >= BUILT_IN_PAYROLL_RULES.from) return BUILT_IN_PAYROLL_RULES;
+	const inForce = BUILT_IN_VERSIONS.filter((v) => v.from <= day).at(-1);
+	if (inForce) return inForce;
 	const code = day >= CODE_ON_WAGES_FROM;
 	const from = code ? CODE_ON_WAGES_FROM : BUILT_IN_RULES_START;
 	return {
@@ -139,10 +162,13 @@ export function rulesOf(
 	/** Which parts of payroll each earning that isn't a salary head counts in (dated rule data, CA X1.2). */
 	earnings: { salesCommission: CommissionEarningCounts };
 	shifts: StoreShift[];
+	/** The month's PF ceilings when one starts inside it (`PayrollRulesService.forMonth`); none otherwise. */
+	pfCeilings: PfCeilingPart[];
 	from: string;
 } {
 	return {
 		from: v.from,
+		pfCeilings: [],
 		// Brief 26 AT1: each store's shift; a store without one works the default shift.
 		shifts: v.shifts ?? [],
 		states: stateRulesOf(v, homeState),
@@ -192,8 +218,9 @@ export function rulesOf(
 
 /**
  * Settings › Payroll rules (accounts brief S1). Each version is dated; a month uses the version in force on its last
- * day, so a law change never alters a month already approved. A new version can't start on or before a month whose
- * payroll is already approved, posted or paid.
+ * day, and only the PF wage ceiling is read by the day when it changes inside the month (`pfCeilings`). A new version
+ * can't start on or before a month whose payroll is already approved, posted or paid, and what such a month prints is
+ * read from its own rows and the version it used (`usedBy`), so a law change never alters it.
  */
 @Injectable()
 export class PayrollRulesService {
@@ -266,15 +293,14 @@ export class PayrollRulesService {
 	}
 
 	/**
-	 * Every version, oldest first. The built-in one stands only until the company's own first version (audit R-03): once
-	 * the company has a version starting on or before it, the built-in one is never in force and is left out, so it
-	 * can't take over from the company's own rules (and their leave types) on its date.
+	 * Every version, oldest first. The built-in ones stand only until the company's own first version (audit R-03): one
+	 * starting on or after that day is never in force and is left out, so it can't take over from the company's own
+	 * rules (and their leave types) on its date.
 	 */
 	async list(): Promise<PayrollRulesVersion[]> {
 		const stored = (await this.store.list()).sort((a, b) => a.from.localeCompare(b.from));
 		const [first] = stored;
-		const versions =
-			first && first.from <= BUILT_IN_PAYROLL_RULES.from ? stored : [BUILT_IN_PAYROLL_RULES, ...stored];
+		const versions = [...BUILT_IN_VERSIONS.filter((v) => !first || v.from < first.from), ...stored];
 		const home = await this.homeState();
 		// TX2: a version saved before income tax was part of the rules shows (and uses) the built-in rules; one saved
 		// before States were kept shows its figures as the home State's set (owner lock: never a fixed State).
@@ -287,12 +313,24 @@ export class PayrollRulesService {
 		}));
 	}
 
-	/** The rules in force on a month's last day; before every version, the built-in rules as they stood then (V-07). */
+	/**
+	 * The rules in force on a month's last day; before every version, the built-in rules as they stood then (V-07). With
+	 * them, the month's PF ceilings when a new one starts inside it: those of every version in force in the month.
+	 */
 	async forMonth(month: string): Promise<ReturnType<typeof rulesOf>> {
-		const end = monthEnd(month);
+		const [start, end] = [`${month}-01`, monthEnd(month)];
 		const versions = await this.list();
 		const inForce = versions.filter((v) => v.from <= end).at(-1) ?? builtInRulesOn(end);
-		return rulesOf(inForce);
+		const fromStart = versions.some((v) => v.from <= start) ? versions : [builtInRulesOn(start), ...versions];
+		return { ...rulesOf(inForce), pfCeilings: pfCeilingParts(month, fromStart) };
+	}
+
+	/**
+	 * The rules an approved month used, by the first day its run keeps (`rulesFrom`): what its payslips, its PF return
+	 * and its posting are read with, whatever is in force for the month since.
+	 */
+	async usedBy({ rulesFrom }: Pick<PayrollRun, 'rulesFrom'>): Promise<ReturnType<typeof rulesOf>> {
+		return rulesOf((await this.list()).find((v) => v.from === rulesFrom) ?? builtInRulesOn(rulesFrom));
 	}
 
 	/**

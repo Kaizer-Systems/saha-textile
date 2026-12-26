@@ -78,9 +78,15 @@ Each difference posts as a count correction with the counter's note, and the cou
 
 A line may say that pieces left or came into stock after it was counted. They are not part of the difference: they tell you why the shelf holds another figure at that moment.
 
+### Count items again
+
+**Stock › Stock counts** shows **Items to count again** on top when goods came before a count that didn't see them and their bill was entered after it. Each item names the bill and the count. Press **Count them**: a new count opens with those items and their location filled in. Post it as any other count; the items it counted leave the list.
+
+A count's own page says, under an item it had found over, when those pieces came with a bill entered later. They are counted once, and the count's gain on them is turned back.
+
 ### Reverse a posted count
 
-A count posted by mistake can be reversed by a super admin (the Administrator role). Open the count, press **Reverse** and give the reason. Every piece the count took out goes back at its own cost, every piece it added comes out, and its entries in the books are reversed. The count stays in the list, marked **Reversed**, and the reversal has a row of its own in **Stock › Approvals**. If pieces the count added have been sold or kept for orders since, it cannot be reversed: take a new count.
+A count posted by mistake can be reversed by a super admin (the Administrator role). Open the count, press **Reverse** and give the reason. Every piece the count took out goes back at its own cost, every piece it added comes out, and its entries in the books are reversed. The count stays in the list, marked **Reversed**, and the reversal has a row of its own in **Stock › Approvals**. If pieces the count added have been sold or kept for orders since, it cannot be reversed: take a new count. Pieces whose bill was entered after the count belong to that bill, and stay in stock.
 
 ## Write off, add or hold pieces
 

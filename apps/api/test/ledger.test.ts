@@ -766,6 +766,90 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 		).rejects.toBeInstanceOf(BadRequestException);
 	});
 
+	it('books a late bill and its credit each in its own first open month, once the day offered is taken', async () => {
+		vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-04-22T06:30:00.000Z') });
+		try {
+			// Goods of 27 February, ₹40,000 and 5% GST. February is locked; March is open, but its GSTR-3B is filed.
+			const { service, books, gst } = setup({
+				locks: [
+					{
+						month: '2027-02',
+						part: 'purchases',
+						state: 'locked',
+						reason: 'Closed',
+						by: 'adm_owner',
+						at: '2027-03-10T00:00:00.000Z',
+						reopenedOn: null,
+					},
+				],
+			});
+			gst.filings.push({ gstRegistrationId: 'reg_wb', returnType: 'GSTR-3B', month: '2027-03', months: [] });
+			const bill = (late?: { bookOn: string }) =>
+				service.post(
+					{
+						date: '2027-02-27',
+						narration: 'Bill RT/214 · Rang Tarang',
+						lines: [
+							{ ledger: { role: 'stock_in_hand' }, locationId: 'loc_bar', debitPaise: 40_000_00 },
+							{ ledger: { role: 'input_cgst' }, locationId: 'loc_bar', debitPaise: 1_000_00 },
+							{ ledger: { role: 'input_sgst' }, locationId: 'loc_bar', debitPaise: 1_000_00 },
+							{ ledger: { role: 'creditors_control' }, locationId: 'loc_bar', creditPaise: 42_000_00 },
+						],
+						source: { type: 'purchaseEntry', id: 'pe_1' },
+						idempotencyKey: 'purchaseEntry:pe_1',
+						...(late ? { late } : {}),
+					},
+					{} as never,
+				);
+			await expect(bill()).rejects.toMatchObject({
+				response: {
+					message: 'voucher_problem:period_locked',
+					issues: [expect.objectContaining({ params: { bookOn: '2027-03-01' } })],
+				},
+			});
+			await bill({ bookOn: '2027-03-01' });
+			const { ledgers } = await service.chart();
+			const rows = (voucher: JournalVoucher) =>
+				voucher.lines.map((line) => [
+					ledgers.find((one) => one.id === line.ledgerId)?.name,
+					(line.debitPaise - line.creditPaise) / 100,
+				]);
+			expect(books.vouchers.map(({ date, ownDate, narration }) => ({ date, ownDate, narration }))).toEqual([
+				{
+					date: '2027-03-01',
+					ownDate: '2027-02-27',
+					narration: 'Bill RT/214 · Rang Tarang · dated 2027-02-27, booked on the first open day',
+				},
+				{
+					date: '2027-04-01',
+					ownDate: undefined,
+					narration:
+						'Input tax claimed in the return for 2027-04 · Bill RT/214 · Rang Tarang (dated 2027-02-27)',
+				},
+			]);
+			// The year to 31 March has the goods and what is owed for them; the credit is April's.
+			expect(books.vouchers.map(rows)).toEqual([
+				[
+					['Stock in hand', 40_000],
+					['GST input awaiting claim', 1_000],
+					['GST input awaiting claim', 1_000],
+					['Suppliers', -42_000],
+				],
+				[
+					['Input CGST', 1_000],
+					['GST input awaiting claim', -1_000],
+					['Input SGST', 1_000],
+					['GST input awaiting claim', -1_000],
+				],
+			]);
+			// Pressed twice: the first answer, and nothing more in the books.
+			await bill({ bookOn: '2027-03-01' });
+			expect(books.vouchers).toHaveLength(2);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('lists and opens vouchers with their attachment links, and reads balances and statements within the person’s locations', async () => {
 		const { service, books } = setup();
 		const posted = await service.post(

@@ -55,7 +55,10 @@ function build(rows: PayrollRow[], commission: object | null) {
 		{} as never,
 		{ get: async () => null } as never,
 		{ get: async () => null } as never,
-		{ forMonth: async () => rulesOf(BUILT_IN_PAYROLL_RULES) } as never,
+		{
+			forMonth: async () => rulesOf(BUILT_IN_PAYROLL_RULES),
+			usedBy: async () => rulesOf(BUILT_IN_PAYROLL_RULES),
+		} as never,
 		{} as never,
 		{} as never,
 		null,

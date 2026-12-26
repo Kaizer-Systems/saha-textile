@@ -88,6 +88,8 @@ Every cash box has a sheet for each day. A sheet that the cashier closed with a 
 4. Open **Cash › Expense claims**. Open each claim that waits, choose **How** under **Pay it back** (a petty cash box, their next salary or a bank transfer) and press **Approve**, or press **Reject** and say why. Nobody but an Administrator decides their own claim. A claim approved to go with a salary waits for that person's next payroll; for someone who leaves before it, open the claim, choose another way and press **Pay back now**.
 5. Open **Cash › Petty expenses** to see the month's petty spending. A petty cash box of the kind **Fixed float, refilled** has a **Refill** button there: it shows what was spent since the last refill, and choosing **Refill from** a bank brings the box back to its float.
 
+When a receipt or a payment of a closed day turns up, enter it with its own day before you settle: the sheet then says what it explains and what is **Left to settle**. If it doesn't fit what was short or over, a person who may manage cash can enter it all the same and says why.
+
 What each of the ways of settling posts is in [Cash](../accounts/cash.md#settling-a-difference).
 
 ## Step 3: reconcile every bank account

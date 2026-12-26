@@ -16,6 +16,7 @@ import {
 	type TransactionContext,
 	defaultStockLocation,
 	fifoDraw,
+	latestKnownCostINR,
 } from '@saha-textile/core-domain';
 
 import {
@@ -241,8 +242,7 @@ export class StockWriter {
 			quantityDelta = change.quantity;
 			// Found pieces carry the latest cost we know for the item, so stock value stays honest.
 			const known = await this.stock.layersOf(change.variantId);
-			const latest = [...known].sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))[0];
-			const unitCostINR = change.unitCostINR ?? latest?.unitCostINR ?? 0;
+			const unitCostINR = change.unitCostINR ?? latestKnownCostINR(known);
 			const layerId = `lay_${randomUUID()}`;
 			await this.layers.createLayer(
 				{

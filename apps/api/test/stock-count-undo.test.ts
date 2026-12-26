@@ -1,6 +1,6 @@
 import type { AdjustmentRequest, StockCount } from '@saha-textile/contracts';
 import { Reflector } from '@nestjs/core';
-import { StockMovementRefusedError } from '@saha-textile/core-domain';
+import { StockMovementRefusedError, countGainKey } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
@@ -231,6 +231,38 @@ describe('the words of a reversal', () => {
 		]);
 		expect(texts[0]).toBe(
 			'Rina reversed count SC/26-27/000004 with SA/26-27/0009: 2 pieces and 1.5 m put back, 1 piece taken out. Reason: Counted twice.',
+		);
+	});
+});
+
+describe('a surplus that later bills took a part of', () => {
+	it('gives back only what is left of it, says so, and turns the bill’s part of the gain round with it', async () => {
+		// 3 were found over; a bill entered later brought 2 of them, so 1 is still the count's own.
+		const took = {
+			entryId: 'pe_1',
+			number: 'PE/26-27/000007',
+			units: 2,
+			gainINR: 620,
+			goodsOn: '2026-11-19',
+			enteredOn: '2026-11-22',
+		};
+		const posting = {
+			adjustmentNumber: 'SA/26-27/0002',
+			locationId: 'loc_main',
+			layers: [{ variantId: 'v1', layerId: 'lay_1', quantity: 3 }],
+		};
+		const { reverse, texts, moves, reversals } = build({
+			counts: [count({ lines: [line('v1', 3, { cameWith: [took] })], posting })],
+			vouchers: {
+				'stockAdjustment:sc_1:v1': { id: 'jv_1', date: '2026-11-20', reversedById: null },
+				[countGainKey('pe_1', 'sc_1')]: { id: 'jv_2', date: '2026-11-22', reversedById: null },
+			},
+		});
+		await reverse();
+		expect(moves.map((move) => [move.variantId, move.quantityDelta])).toEqual([['v1', -1]]);
+		expect(reversals.map(({ id }) => id)).toEqual(['jv_1', 'jv_2']);
+		expect(texts[0]).toBe(
+			'Rina reversed count SC/26-27/000004 with SA/26-27/0009: 1 piece taken out, JV/jv_1, JV/jv_2. Reason: Counted twice.',
 		);
 	});
 });

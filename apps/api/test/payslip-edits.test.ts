@@ -86,6 +86,7 @@ const ctx = {
 	e: PRIYA,
 	month: '2026-11',
 	rules: RULES.pay,
+	pfCeilings: [],
 	stateRules: RULES.states[0] ?? null,
 	off: NONE_OFF,
 	incomeTax: RULES.incomeTax,
@@ -139,7 +140,7 @@ function service(runOver: Partial<PayrollRun> = {}) {
 		ledger as never,
 		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({}) } as never,
 		{ append: async () => undefined } as never,
-		{ forMonth: async () => RULES } as never,
+		{ forMonth: async () => RULES, usedBy: async () => RULES } as never,
 		{ list: async () => [{ id: 'loc_kolkata', stateCode: '19' }] } as never,
 		{ issue: async () => 'PS/26-27/000001' } as never,
 	);
@@ -161,7 +162,7 @@ function service(runOver: Partial<PayrollRun> = {}) {
 				return e;
 			}),
 		} as never,
-		{ forMonth: async () => RULES } as never,
+		{ forMonth: async () => RULES, usedBy: async () => RULES } as never,
 		{ append: audit } as never,
 		revisions as never,
 	);

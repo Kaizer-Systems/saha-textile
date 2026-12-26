@@ -297,6 +297,38 @@ describe('Publish (PE1, PE3, PE4)', () => {
 		expect([asked.length, gateway.step.mock.calls.length]).toEqual([2, 2]);
 	});
 
+	it('says that a draft went out of date since the page was read, and for whom, before it asks or approves anything', async () => {
+		const { fixture, page, gateway, notifier, asked } = await opened(editedRun(), {
+			answers: [true, true],
+			words: {
+				payroll_problem_payroll_prepare_again: 'Prepare it again.',
+				payroll_run_out_of_date_people: 'It would change for {{names}}.',
+			},
+		});
+		const publish = el<HTMLButtonElement>(fixture, '#run_publish');
+		expect(publish?.disabled).toBe(false);
+		const asha = { employeeId: 'e1', name: 'Asha Das', netPaise: 18_070_00, netNowPaise: 17_790_00 };
+		gateway.run.mockReturnValue(of({ ...editedRun(), postHold: null, outOfDate: [asha] }) as never);
+		publish?.click();
+		await settle(fixture);
+		const m = page.money;
+		expect(notifier.showError.mock.calls).toEqual([
+			[`Prepare it again. It would change for Asha Das (${m(18_070_00)} → ${m(17_790_00)}).`],
+		]);
+		expect([asked, gateway.step.mock.calls, page.busy()]).toEqual([[], [], false]);
+		// Read again by then, the page holds the button itself.
+		expect(publish?.disabled).toBe(true);
+		// Nobody's pay differs, only the run's own figures: it names no one.
+		gateway.run.mockReturnValue(of({ ...editedRun(), postHold: null, outOfDate: [] }) as never);
+		await page.publish(asRun(editedRun()));
+		expect(notifier.showError).toHaveBeenLastCalledWith('Prepare it again.');
+		expect([asked, gateway.step.mock.calls]).toEqual([[], []]);
+		// Prepared again: both questions, then it goes through.
+		gateway.run.mockReturnValue(of({ ...editedRun(), postHold: null, outOfDate: null }) as never);
+		await page.publish(asRun(editedRun()));
+		expect([asked.length, gateway.step.mock.calls.length]).toEqual([2, 2]);
+	});
+
 	it('shows what changed first, and changes nothing when that is cancelled or the next question is closed', async () => {
 		for (const answers of [[false], ['dismissed'], [true, 'dismissed'], [true, null]]) {
 			const { page, gateway, asked } = await opened(editedRun(), { answers });

@@ -23,12 +23,22 @@ describe('purchases and stock lists follow the reader’s reach', () => {
 		expect(orders.create).toHaveBeenCalledWith({ supplierId: 'sup_1' }, 'adm_mad', principal);
 		expect(orders.update).toHaveBeenCalledWith('po_1', { supplierId: 'sup_1' }, null, null);
 
-		const entries = { list: vi.fn() };
-		await new PurchaseEntriesController(entries as never, places as never).list(
-			{ filter: 'all' } as never,
-			principal,
-		);
+		const entries = { list: vi.fn(), twoPlaces: vi.fn(), postPreview: vi.fn() };
+		const pe = new PurchaseEntriesController(entries as never, places as never);
+		await pe.list({ filter: 'all' } as never, principal);
 		expect(entries.list).toHaveBeenCalledWith({ filter: 'all' }, ['loc_mad']);
+		// Where a bill would go depends on who asks: a month closed for staff is open to an accountant.
+		pe.twoPlaces({ billDate: '2026-04-28' } as never, principal);
+		expect(entries.twoPlaces).toHaveBeenCalledWith({ billDate: '2026-04-28' }, principal);
+		// Whether goods of a stock count's own day were counted: nobody has said, they were, they weren't.
+		pe.postPreview('pe_1', principal);
+		pe.postPreview('pe_1', principal, { counted: 'true' });
+		pe.postPreview('pe_1', principal, { counted: 'false' });
+		expect(entries.postPreview.mock.calls).toEqual([
+			['pe_1', principal, null],
+			['pe_1', principal, true],
+			['pe_1', principal, false],
+		]);
 
 		const returns = { list: vi.fn(), create: vi.fn(), update: vi.fn(), send: vi.fn(), returnable: vi.fn() };
 		const pr = new PurchaseReturnsController(returns as never, places as never);

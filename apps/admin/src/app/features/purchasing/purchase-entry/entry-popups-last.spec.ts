@@ -77,7 +77,7 @@ describe('Post this entry: the confirmation (p09)', () => {
 	it('says nothing before it starts, then what goes into stock and each warning by its line', async () => {
 		const post = vi.fn(() => of({ id: 'pe_1', status: 'posted' }));
 		const { popup, close } = mount(PostConfirm, { post });
-		expect([popup.intoStock(), popup.warningLines()]).toEqual(['', []]);
+		expect([popup.intoStock(), popup.counts(), popup.warningLines()]).toEqual(['', [], []]);
 		await popup.post();
 		expect(post).not.toHaveBeenCalled();
 		popup.start(entry, preview as never);
@@ -97,6 +97,7 @@ describe('Post this entry: the confirmation (p09)', () => {
 			requestKey: expect.stringMatching(/^post-/),
 			version: 4,
 			bookOn: null,
+			counted: null,
 		});
 		expect(close).toHaveBeenCalledWith({ id: 'pe_1', status: 'posted' });
 	});

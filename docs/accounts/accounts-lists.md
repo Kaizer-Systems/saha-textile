@@ -72,7 +72,7 @@ A stock adjustment's value at cost and the input tax it reversed show only to pe
 | Self-invoices     | All · Drafts · Due soon · Unpaid · Paid                             | Self-invoices ([Self-invoices and payment vouchers](./self-invoices.md))                                                                                                               |
 | Stock adjustments | All · Waiting for approval · Posted · Reversed, and a reason filter | Numbered stock adjustments                                                                                                                                                             |
 
-A last tab, **Before the books** (`/accounts/vouchers/before-books`), is there while an entry dated before the books start still stands ([General ledger](./general-ledger.md#entries-dated-before-the-books-start)).
+A last tab, **Before the books** (`/accounts/vouchers/before-books`), is there while an entry dated before the books start still stands ([General ledger](./general-ledger.md#entries-dated-before-the-books-start)). Beside it, **Days to put right** (`/accounts/vouchers/days-to-put-right`) is there while an entry saved on a day the date rules refuse is neither undone nor signed off ([General ledger](./general-ledger.md#days-to-put-right)).
 
 Draft vouchers (journal, receipt, payment, contra) show in their kind's tab with the status Draft and no number. A voucher that was edited shows once, at its latest version ([General ledger](./general-ledger.md)).
 

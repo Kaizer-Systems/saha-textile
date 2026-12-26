@@ -626,6 +626,8 @@ test.describe('Money screens', () => {
 		await page.locator('label', { has: page.locator('#counter_on') }).click();
 		await page.locator('#order_add_customer').click();
 		const popup = page.locator('.modal-content');
+		// The pop-up's words come with its bindings: typed any earlier, a name would be emptied by them.
+		await expect(popup.locator('#counter_customer_title')).toHaveText('Add Customer');
 		await popup.locator('#counter_customer_name').fill('Shreya Ghosh');
 		await popup.locator('#counter_customer_phone').fill(phone.slice(0, -1));
 		await popup.getByRole('button', { name: 'Submit' }).click();

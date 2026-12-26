@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger, type OnModuleInit, Optional } from '@nestjs/common';
 import type { RefundVoucher, WorklistRow } from '@saha-textile/contracts';
 import {
+	byLongestUnasked,
 	daysWithoutAnswer,
 	istDay,
 	type OrderSettingsRepository,
@@ -10,6 +11,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { everyPage } from '../common/every-page';
 import { defineJob, ScheduledJobs } from '../infra/cluster/scheduled-jobs';
 import { ORDER_SETTINGS_REPOSITORY, REFUND_VOUCHER_REPOSITORY } from '../infra/tokens';
 import { listReach } from '../locations/location-reach.guard';
@@ -20,9 +22,6 @@ import { RefundVouchersService } from '../returns/refund-vouchers.service';
 export const REFUND_REASK_ROUND_MS = 5 * 60_000;
 /** The round's lease: one copy asks the gateways at a time; a copy that stops lets it lapse after this. */
 export const REFUND_REASK_LEASE_MS = 15 * 60_000;
-const PAGE = 100;
-/** At most this many pages of each status a round (the newest first); the rest wait for the next round. */
-const PAGES = 10;
 const DAY_MS = 24 * 60 * 60_000;
 
 /** "2,100" or "1,850.50": rupees with Indian grouping, English digits in every language (BN rules). */
@@ -78,18 +77,16 @@ export class RefundReask implements OnModuleInit {
 		);
 	}
 
-	/** Every gateway refund still owed an answer, newest first, up to the round's cap. */
+	/** Every gateway refund still owed an answer, the one left alone the longest first: none waits behind newer ones. */
 	private async waiting(now: Date): Promise<RefundVoucher[]> {
 		const found: RefundVoucher[] = [];
 		// Every voucher's day: from the start of time to tomorrow in India (a list range; it decides nothing).
 		const range = { from: istDay(new Date(0)), to: istDay(new Date(now.getTime() + DAY_MS)), search: '' };
-		for (const status of ['waiting_for_gateway', 'to_send'] as const)
-			for (let page = 1; page <= PAGES; page += 1) {
-				const { items } = await this.vouchers.list({ ...range, status, page, pageSize: PAGE });
-				found.push(...items.filter(waitsForGateway));
-				if (items.length < PAGE) break;
-			}
-		return found;
+		for (const status of ['waiting_for_gateway', 'to_send'] as const) {
+			const saved = await everyPage((page) => this.vouchers.list({ ...range, status, ...page }));
+			found.push(...saved.filter(waitsForGateway));
+		}
+		return found.sort(byLongestUnasked);
 	}
 
 	/**

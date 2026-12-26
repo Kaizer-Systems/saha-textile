@@ -6,6 +6,7 @@ import { AuthModule } from './auth/auth.module';
 import { BlogModule } from './blog/blog.module';
 import { LegalPagesModule } from './legal/legal-pages.module';
 import { PageBuilderModule } from './page-builder/page-builder.module';
+import { DateRulesModule } from './date-rules/date-rules.module';
 import { EventsModule } from './events/events.module';
 import { MailboxesModule } from './mailboxes/mailboxes.module';
 import { PurchasingModule } from './purchasing/purchasing.module';
@@ -123,6 +124,7 @@ export class AppModule {
 				BlogModule,
 				LegalPagesModule,
 				PageBuilderModule,
+				DateRulesModule,
 				EventsModule,
 				StoreLocationsModule,
 				ShippingModule,

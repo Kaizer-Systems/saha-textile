@@ -107,7 +107,6 @@ import {
 	monthTakes,
 	GST_INPUT_AWAITING_CLAIM,
 	INPUT_TAX_HEAD_ROLES,
-	type FiledGstMonth,
 	voucherSourceRule,
 	PROFIT_LEDGERS,
 	registrationOfLocation,
@@ -126,6 +125,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { AccessService } from '../access/access.service';
+import { filedGstMonths } from './filed-gst';
 import { accountsRefusal } from './accounts-refusal';
 import { addChartItems } from './chart-additions';
 import { EditLogService } from './edit-log';
@@ -205,16 +205,6 @@ export interface PostingRequest {
 	 */
 	late?: 'automatic' | 'never' | { bookOn: string };
 }
-
-/** Every month each filed return covers, with the sides of the books it shuts (contracts `GST_RETURN_LOCKS`). */
-const filedGstMonths = (filings: readonly GstReturnFiling[]): FiledGstMonth[] =>
-	filings.flatMap((f) =>
-		filingMonths(f).map((month) => ({
-			gstRegistrationId: f.gstRegistrationId,
-			month,
-			parts: GST_RETURN_LOCKS[f.returnType],
-		})),
-	);
 
 /** The key of the voucher that claims a late bill's parked input tax, beside the bill's own voucher. */
 export const claimKey = (documentKey: string): string => `${documentKey}:claim`;

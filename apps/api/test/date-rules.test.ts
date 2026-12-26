@@ -1,0 +1,510 @@
+import { ForbiddenException, HttpException, NotFoundException } from '@nestjs/common';
+import {
+	type DateBoundsQuery,
+	type DateFieldId,
+	DateRulesSettings,
+	DateWhy,
+	type GstReturnFiling,
+	type Order,
+	type PeriodLock,
+	type Shipment,
+} from '@saha-textile/contracts';
+import { DATE_FIELDS, type DateField, type DateProblem, type PlaceReach } from '@saha-textile/core-domain';
+import { describe, expect, it, vi } from 'vitest';
+
+import type { AuthenticatedPrincipal } from '../src/auth/session.guard';
+import { DateFactsReader } from '../src/date-rules/date-facts';
+import { datePersonOf } from '../src/date-rules/date-person';
+import { DateRecords } from '../src/date-rules/date-records';
+import { dateRefused } from '../src/date-rules/date-refusal';
+import { DateRulesController } from '../src/date-rules/date-rules.controller';
+import { DateRulesService } from '../src/date-rules/date-rules.service';
+import { stamped } from '../src/date-rules/date-stamp';
+import { deliveredOnFacts, OrderDateRecords, orderedOnFacts, shippedOnFacts } from '../src/date-rules/records-orders';
+import { SaleEventDateRecords } from '../src/date-rules/records-sale-events';
+
+/** 10:25 in the morning of 8 May 2026 in India. */
+const NOW = new Date('2026-05-08T04:55:13.000Z');
+const ORDER = { id: 'ord_1', createdAt: '2026-05-04T05:00:00.000Z', shipsFromLocationId: 'loc_k', lines: [] };
+const PARCELS = [
+	{ id: 'shp_1', shippedOn: '2026-05-05', status: 'delivered', deliveredOn: '2026-05-06' },
+	{ id: 'shp_2', shippedOn: '2026-05-07', status: 'shipped', deliveredOn: null },
+];
+const person = (...permissions: string[]): AuthenticatedPrincipal =>
+	({ userId: 'usr_1', sessionId: 's', audience: 'admin', role: 'staff', permissions }) as AuthenticatedPrincipal;
+const everywhere: PlaceReach = { see: { every: true, ids: [] }, act: { every: true, ids: [] } };
+const at = (...ids: string[]): PlaceReach => ({ see: { every: false, ids }, act: { every: false, ids: [] } });
+
+const filed = (month: string): Partial<GstReturnFiling> => ({
+	gstRegistrationId: 'gst_1',
+	returnType: 'GSTR-1',
+	month,
+	months: [],
+});
+
+/** One dated entry of a rule set, as the API reads it. */
+const entry = (key: string, over: object) => ({
+	key,
+	name: key,
+	code: '',
+	ratePercent: 0,
+	from: '2017-07-01',
+	to: null,
+	source: '',
+	...over,
+});
+const RECORDS_LAW = {
+	'RS-GST': [entry('records_keep_months', { count: { value: 72, unit: 'months' } })],
+	'RS-YEARS': [entry('gst_financial_year_start', { month: 4 })],
+	'RS-DUE': [
+		entry('gstr9_annual', {
+			due: { returnType: 'GSTR-9', scheme: null, day: 31, monthsAfter: 9, states: [], period: null },
+		}),
+	],
+};
+
+function setup(
+	over: {
+		booksStartOn?: string | null;
+		proposed?: string | null;
+		locks?: PeriodLock[];
+		filings?: Partial<GstReturnFiling>[];
+		years?: object[];
+		settings?: object;
+		law?: Record<string, object[]>;
+		holders?: Record<string, string[]>;
+		names?: Record<string, string>;
+	} = {},
+) {
+	const reads: string[] = [];
+	const read =
+		<T>(name: string, value: T) =>
+		async () => {
+			reads.push(name);
+			return value;
+		};
+	const facts = new DateFactsReader(
+		{ get: read('settings', DateRulesSettings.parse(over.settings ?? {})) },
+		{
+			getProfile: read('profile', {
+				financialYearStartMonth: 4,
+				booksStartOn: over.booksStartOn === undefined ? '2025-04-01' : over.booksStartOn,
+			}) as never,
+		},
+		{ booksStart: read('booksStart', { proposed: over.proposed ?? null }) as never },
+		{ list: read('locks', over.locks ?? []) },
+		{ list: read('filings', over.filings ?? []) as never },
+		{ list: read('years', over.years ?? []) as never },
+		{ ruleSetEntries: async (code: string) => (reads.push(code), (over.law?.[code] ?? []) as never) },
+	);
+	const records = new DateRecords(
+		new OrderDateRecords(
+			{ findById: async (id) => (id === ORDER.id ? (ORDER as unknown as Order) : null) },
+			{ listByOrder: async () => PARCELS as unknown as Shipment[] },
+			{ registrationIdAt: async (id) => (id === 'loc_k' ? 'gst_1' : 'gst_2') },
+		),
+		new SaleEventDateRecords({ findById: async (id) => (id === 'evt_1' ? ({ id } as never) : null) }),
+	);
+	const locate = vi.fn(async (id: string) => (id === ORDER.id ? ['loc_k'] : undefined));
+	const holders = over.holders ?? {};
+	const service = new DateRulesService(
+		facts,
+		records,
+		{ of: () => ({ locate, missing: () => 'That order does not exist' }) } as never,
+		{
+			holdersOf: async (code) =>
+				(holders[code] ?? []).map((userId) => ({ userId, administrator: false, roleLabel: null })),
+		},
+		{ findById: async (id) => ({ id, displayName: over.names?.[id] ?? id }) as never },
+	);
+	return { service, facts, reads };
+}
+
+/** The issue a refusal carries, as the admin reads it. */
+async function refusal(work: Promise<unknown>) {
+	const error = await work.then(
+		() => undefined,
+		(thrown: unknown) => thrown,
+	);
+	expect(error).toBeInstanceOf(HttpException);
+	const thrown = error as HttpException;
+	const body = thrown.getResponse() as { issues: Record<string, unknown>[] };
+	return { status: thrown.getStatus(), ...body.issues[0] } as Record<string, unknown>;
+}
+const lock = (month: string, part: PeriodLock['part'] = 'sales'): PeriodLock => ({
+	month,
+	part,
+	state: 'locked',
+	reason: '',
+	by: null,
+	at: null,
+	reopenedOn: null,
+});
+
+describe('the facts a date is judged by', () => {
+	const seller = datePersonOf(person('order.ship'));
+
+	it('are only those the field’s rule asks for', async () => {
+		for (const id of ['saleEvent.startsAt', 'order.shippedOn'] as const) {
+			const { facts, reads } = setup();
+			await facts.read(DATE_FIELDS[id], seller, NOW);
+			expect(reads).toEqual(['settings', 'profile']);
+		}
+	});
+
+	it('read the locks, the filed returns and the years for a day that goes into no shut month', async () => {
+		const { facts, reads } = setup({
+			locks: [lock('2026-04')],
+			filings: [filed('2026-03')],
+			years: [
+				{ year: '2024-25', closedAt: '2025-09-01T00:00:00.000Z', finalised: { on: '2025-10-01' } },
+				{ year: '2025-26', closedAt: null },
+			],
+		});
+		const read = await facts.read(DATE_FIELDS['order.orderedOn'], seller, NOW);
+		expect(reads).toEqual(['settings', 'profile', 'locks', 'filings', 'years']);
+		expect(read).toMatchObject({
+			booksStartOn: '2025-04-01',
+			locks: [{ month: '2026-04' }],
+			filedGst: [{ gstRegistrationId: 'gst_1', month: '2026-03' }],
+			years: [
+				{ from: '2024-04-01', to: '2025-03-31', standing: 'finalised' },
+				{ from: '2025-04-01', to: '2026-03-31', standing: 'open' },
+			],
+			accountant: false,
+			mayPostWhenClosed: false,
+		});
+	});
+
+	it('take the day the books themselves give when none is set, and none for empty books', async () => {
+		const event = DATE_FIELDS['order.shippedOn'];
+		const given = setup({ booksStartOn: null, proposed: '2025-11-01' });
+		expect((await given.facts.read(event, seller, NOW)).booksStartOn).toBe('2025-11-01');
+		const empty = setup({ booksStartOn: null });
+		expect((await empty.facts.read(event, seller, NOW)).booksStartOn).toBeNull();
+	});
+
+	it('work out how far back papers are kept from the law’s dated data', async () => {
+		const { facts, reads } = setup({ law: RECORDS_LAW });
+		const paper: DateField = { meaning: 'theirdoc', grain: 'day', shut: null };
+		expect((await facts.read(paper, seller, NOW)).recordsKeptFrom).toBe('2019-04-01');
+		expect(reads).toEqual(['settings', 'profile', 'RS-GST', 'RS-YEARS', 'RS-DUE']);
+	});
+
+	it('take a person’s rights from their permissions, not a role’s name, and a job has nobody’s', async () => {
+		expect(datePersonOf(person('accounts.post', 'accounts.lock'))).toEqual({
+			accountant: true,
+			mayPostWhenClosed: true,
+		});
+		expect(datePersonOf({ ...person('order.ship'), role: 'admin' })).toEqual({
+			accountant: false,
+			mayPostWhenClosed: false,
+		});
+		expect(datePersonOf(undefined)).toEqual({ accountant: false, mayPostWhenClosed: false });
+		const { facts } = setup();
+		expect(await facts.read(DATE_FIELDS['order.shippedOn'], null, NOW)).toMatchObject({
+			accountant: true,
+			mayPostWhenClosed: false,
+		});
+	});
+});
+
+describe('the read a calendar makes when it opens', () => {
+	const ask = (
+		query: DateBoundsQuery,
+		reach = everywhere,
+		who = person('order.ship', 'event.edit', 'order.create'),
+	) => setup().service.bounds(query, who, reach, NOW);
+
+	it('gives a parcel’s days from the order’s day to today', async () => {
+		expect(await ask({ field: 'order.shippedOn', record: ORDER.id })).toEqual({
+			field: 'order.shippedOn',
+			meaning: 'event',
+			grain: 'day',
+			asOf: NOW.toISOString(),
+			today: '2026-05-08',
+			first: { on: '2026-05-04', why: 'before_event', event: 'order' },
+			last: { on: '2026-05-08', why: 'after_today' },
+			shut: [],
+			posts: [],
+			horizonMonths: 12,
+			staffBackDays: 7,
+			opensOn: '2026-05-08',
+		});
+	});
+
+	it('follows the parcel still on its way, or the one named', async () => {
+		const first = async (row?: string) =>
+			(await ask({ field: 'order.deliveredOn', record: ORDER.id, ...(row ? { row } : {}) })).first;
+		expect(await first()).toEqual({ on: '2026-05-07', why: 'before_event', event: 'shipped' });
+		expect((await first('shp_1'))?.on).toBe('2026-05-05');
+		// A parcel that is not on this order: the order's own day still holds.
+		expect(await first('shp_9')).toEqual({ on: '2026-05-04', why: 'before_event', event: 'order' });
+	});
+
+	it('shuts an order’s day by the registration it is billed under: the order’s own place, or the one it is made at', async () => {
+		const { service } = setup({
+			filings: [filed('2026-04')],
+		});
+		const shut = async (query: Omit<DateBoundsQuery, 'field'>) =>
+			(await service.bounds({ field: 'order.orderedOn', ...query }, person('order.create'), everywhere, NOW))
+				.shut;
+		const april = [{ from: '2026-04-01', to: '2026-04-30', why: 'gst_filed' }];
+		expect(await shut({ location: 'loc_k' })).toEqual(april);
+		expect(await shut({ record: ORDER.id })).toEqual(april);
+		expect(await shut({ location: 'loc_d' })).toEqual([]);
+		expect(await shut({})).toEqual([]);
+		await expect(shut({ record: 'ord_9' })).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('gives a sale event’s limits for a new one, a saved one, and none for one that does not exist', async () => {
+		const start = await ask({ field: 'saleEvent.startsAt' });
+		expect(start.first).toEqual({
+			on: NOW.toISOString(),
+			why: 'before_now',
+			stillFrom: '2026-05-08T03:55:13.000Z',
+		});
+		expect(start.last?.why).toBe('beyond_horizon');
+		expect((await ask({ field: 'saleEvent.endsAt', record: 'evt_1' })).opensOn).toBe('2026-05-08');
+		await expect(ask({ field: 'saleEvent.endsAt', record: 'evt_9' })).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('answers nobody without a right to the field’s own screen', async () => {
+		await expect(
+			ask({ field: 'order.shippedOn', record: ORDER.id }, everywhere, person('event.edit')),
+		).rejects.toBeInstanceOf(ForbiddenException);
+	});
+
+	it('answers for a record elsewhere as if it did not exist, and for a missing one the same', async () => {
+		const query = { field: 'order.shippedOn', record: ORDER.id } as const;
+		expect((await ask(query, at('loc_k'))).first?.event).toBe('order');
+		await expect(ask(query, at('loc_d'))).rejects.toThrow('That order does not exist');
+		await expect(ask({ ...query, record: 'ord_9' }, at('loc_k'))).rejects.toThrow('That order does not exist');
+		await expect(ask({ ...query, record: 'ord_9' })).rejects.toThrow('That record does not exist');
+		await expect(ask({ field: 'order.shippedOn' })).rejects.toBeInstanceOf(NotFoundException);
+		await expect(ask({ field: 'order.deliveredOn' })).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('answers for a new record’s place only to somebody who may see it', async () => {
+		const query = { field: 'order.orderedOn', location: 'loc_k' } as const;
+		expect((await ask(query, at('loc_k'))).field).toBe('order.orderedOn');
+		await expect(ask(query, at('loc_d'))).rejects.toBeInstanceOf(ForbiddenException);
+		// Nothing of a place in it: the whole company's.
+		expect((await ask({ field: 'saleEvent.startsAt', record: 'evt_1' }, at('loc_d'))).field).toBe(
+			'saleEvent.startsAt',
+		);
+	});
+
+	it('is one route for every field', async () => {
+		const { service } = setup();
+		const bounds = vi.spyOn(service, 'bounds').mockResolvedValue({ field: 'order.shippedOn' } as never);
+		const who = person('order.ship');
+		const query = { field: 'order.shippedOn', record: ORDER.id } as const;
+		expect(await new DateRulesController(service).bounds(query, who, everywhere)).toEqual({
+			field: 'order.shippedOn',
+		});
+		expect(bounds).toHaveBeenCalledWith(query, who, everywhere);
+	});
+});
+
+describe('the check a write makes', () => {
+	const record = shippedOnFacts(ORDER);
+	const seller = datePersonOf(person('order.ship'));
+
+	it('takes a day that works and hands back its stamp for the audit row', async () => {
+		const { service } = setup();
+		const stamp = await service.check('order.shippedOn', '2026-05-05', { person: seller, record, now: NOW });
+		expect(stamp).toEqual({ date: '2026-05-05', keyedLate: 3, kind: 'delivery' });
+		const row = { parcel: 'P1', date: '2026-05-05', keyedLate: 3 };
+		expect(stamped({ parcel: 'P1' }, stamp)).toEqual({ ...row, lateKind: 'delivery' });
+		expect(stamped({ parcel: 'P1' }, stamp && { ...stamp, kind: null })).toEqual(row);
+		expect(stamped({ parcel: 'P1' }, null)).toEqual({ parcel: 'P1' });
+	});
+
+	it('takes an unchanged day whatever the limits say now, with no stamp: nothing was keyed', async () => {
+		const { service } = setup();
+		const how = { person: seller, record, saved: '2026-05-01', now: NOW };
+		expect(await service.check('order.shippedOn', '2026-05-01', how)).toBeNull();
+		expect(await service.check('order.shippedOn', '2026-05-06', how)).toMatchObject({ keyedLate: 2 });
+	});
+
+	it('refuses with the day sent, the limit crossed and the days that would work, by the older code', async () => {
+		const { service } = setup();
+		const check = service.check('order.shippedOn', '2026-05-02', {
+			person: seller,
+			record,
+			now: NOW,
+			path: 'shipped.shippedOn',
+		});
+		expect(await refusal(check)).toEqual({
+			status: 400,
+			code: 'shipped_on_before_order',
+			path: 'shipped.shippedOn',
+			message:
+				'2026-05-02 is before the day it follows (2026-05-04). Days that work: from 2026-05-04 to 2026-05-08.',
+			params: {
+				field: 'order.shippedOn',
+				sent: '2026-05-02',
+				boundary: '2026-05-04',
+				why: 'before_event',
+				event: 'order',
+				first: '2026-05-04',
+				last: '2026-05-08',
+				today: '2026-05-08',
+			},
+		});
+		expect(
+			await refusal(
+				service.check('order.deliveredOn', '2026-05-04', {
+					person: null,
+					record: deliveredOnFacts(ORDER, [{ shippedOn: '2026-05-05' }]),
+					now: NOW,
+				}),
+			),
+		).toMatchObject({ code: 'delivered_before_shipped', path: 'deliveredOn', params: { event: 'shipped' } });
+	});
+
+	it('goes by the clock of the server when no moment is given', async () => {
+		const { service } = setup();
+		expect(await refusal(service.check('order.shippedOn', '9999-01-01', { person: null }))).toMatchObject({
+			code: 'shipped_on_after_today',
+		});
+	});
+
+	it('a month locked while the calendar was open refuses the save: nothing is kept between the two', async () => {
+		const locks: PeriodLock[] = [];
+		const { service } = setup({ locks });
+		const how = { person: seller, record: orderedOnFacts('gst_1'), now: NOW };
+		expect(await service.check('order.orderedOn', '2026-04-20', how)).toMatchObject({ kind: null });
+		locks.push(lock('2026-04'));
+		expect(await refusal(service.check('order.orderedOn', '2026-04-20', how))).toMatchObject({
+			code: 'date_month_locked',
+			params: { boundary: '2026-04-30', first: '2026-05-01', last: '2026-05-08' },
+		});
+		// The day it leaves lies in the locked month: the saved day is the one that can't change.
+		expect(
+			await refusal(service.check('order.orderedOn', '2026-05-02', { ...how, saved: '2026-04-20' })),
+		).toMatchObject({ params: { sent: '2026-04-20', leaves: 1 } });
+	});
+
+	it('says why when no day works at all', async () => {
+		const { service } = setup({ booksStartOn: '2026-05-01', locks: [lock('2026-05')] });
+		expect(
+			await refusal(
+				service.check('order.orderedOn', '2026-05-06', {
+					person: seller,
+					record: orderedOnFacts(null),
+					now: NOW,
+				}),
+			),
+		).toEqual({
+			status: 400,
+			code: 'date_month_locked',
+			path: 'orderedOn',
+			message: '2026-05-06 is in a locked month (2026-05-31). No day works now: 2026-05-31 is in a locked month.',
+			params: {
+				field: 'order.orderedOn',
+				sent: '2026-05-06',
+				boundary: '2026-05-31',
+				none: 'month_locked',
+				noneOn: '2026-05-31',
+			},
+		});
+	});
+
+	it('a start of now passes while the form was open, an end before it does not', async () => {
+		const { service } = setup();
+		const ids = { from: 'saleEvent.startsAt', to: 'saleEvent.endsAt' } as const;
+		const range = (from: string | null, to: string | null, saved = {}) =>
+			service.checkRange(ids, { from, to }, { person: seller, now: NOW, saved, paths: { to: 'end' } });
+		await expect(range('2026-05-08T04:50:00.000Z', '2026-05-10T04:50:00.000Z')).resolves.toBeUndefined();
+		await expect(
+			range('2026-05-01T04:50:00.000Z', null, { from: '2026-05-01T04:50:00Z' }),
+		).resolves.toBeUndefined();
+		expect(await refusal(range('2026-05-08T03:50:00.000Z', null))).toMatchObject({
+			code: 'date_before_now',
+			path: 'startsAt',
+		});
+		expect(await refusal(range('2026-05-10T04:50:00.000Z', '2026-05-09T04:50:00.000Z'))).toMatchObject({
+			code: 'date_before_start',
+			path: 'end',
+		});
+		await expect(service.checkRange(ids, { from: null, to: null }, { person: null })).resolves.toBeUndefined();
+	});
+});
+
+describe('a refusal of the role’s limit names who may enter it', () => {
+	/** A field with the limit; none of the fields built so far has one. */
+	const limited = async (over: Parameters<typeof setup>[0]) => {
+		const field = DATE_FIELDS['order.orderedOn'] as { roleLimit: boolean };
+		const before = field.roleLimit;
+		field.roleLimit = true;
+		try {
+			return await refusal(
+				setup(over).service.check('order.orderedOn', '2026-04-30', {
+					person: datePersonOf(person('order.create')),
+					now: NOW,
+				}),
+			);
+		} finally {
+			field.roleLimit = before;
+		}
+	};
+
+	it('the people who hold the step’s right and post by hand too, three at most', async () => {
+		const holders = {
+			'accounts.post': ['u_ravi', 'u_moulik', 'u_long', 'u_sunita', 'u_books'],
+			'order.create': ['u_sunita', 'u_moulik', 'u_counter', 'u_long', 'u_ravi'],
+		};
+		const names = { u_ravi: 'Ravi', u_moulik: 'Moulik', u_sunita: 'Sunita', u_long: 'A'.repeat(60) };
+		expect(await limited({ holders, names })).toMatchObject({
+			code: 'date_past_role_limit',
+			params: { ask: `${'A'.repeat(36)}, Moulik, Ravi`, first: '2026-05-01', boundary: '2026-05-01' },
+		});
+	});
+
+	it('nobody is named when nobody holds both', async () => {
+		const refused = await limited({ holders: { 'accounts.post': ['u_books'], 'order.create': ['u_counter'] } });
+		expect(refused['code']).toBe('date_past_role_limit');
+		expect(refused['params']).not.toHaveProperty('ask');
+	});
+});
+
+describe('what a refusal carries', () => {
+	const problem = (over: object) =>
+		({ why: 'before_event', sent: '2026-05-01', boundary: '2026-05-04', event: 'order', ...over }) as DateProblem;
+
+	it('never more than the eight values the API’s answer lets through', () => {
+		const fields: DateFieldId[] = ['order.shippedOn', 'order.deliveredOn', 'order.orderedOn'];
+		const open = { works: { first: '2026-05-04', last: '2026-05-08' } };
+		const none = { works: null, none: { on: '2026-05-31', why: 'before_event', event: 'shipped' } };
+		for (const id of fields)
+			for (const why of DateWhy.options)
+				for (const rest of [open, none]) {
+					// Only a day that follows another names an event; only a shut month holds a saved day.
+					const event = why.endsWith('_event') ? 'order' : undefined;
+					const leaves = /month|year|gst|payroll/.test(why) ? true : undefined;
+					const { issues } = dateRefused(id, problem({ why, event, leaves, ...rest }), {
+						path: 'x',
+						today: '2026-05-08',
+						...(why === 'past_role_limit' ? { ask: 'Moulik' } : {}),
+					}).getResponse() as { issues: { params: object }[] };
+					expect(Object.keys(issues[0]?.params ?? {}).length).toBeLessThanOrEqual(8);
+				}
+	});
+
+	it('reads a limit on one side only, or on none', () => {
+		const said = (works: { first: string | null; last: string | null }) =>
+			(
+				dateRefused('order.orderedOn', problem({ why: 'not_a_day', boundary: null, event: undefined, works }), {
+					path: 'x',
+					today: '2026-05-08',
+				}).getResponse() as { issues: { message: string }[] }
+			).issues[0]?.message;
+		expect(said({ first: '2026-05-04', last: null })).toContain('Days that work: from 2026-05-04.');
+		expect(said({ first: null, last: '2026-05-08' })).toContain('Days that work: to 2026-05-08.');
+		expect(said({ first: null, last: null })).toBe(
+			'2026-05-01 is not a day the calendar has. Days that work: any.',
+		);
+	});
+});

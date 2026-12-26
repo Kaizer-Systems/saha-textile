@@ -173,6 +173,7 @@ import {
 	MongoCouponRepository,
 	MongoDocumentNumberingRepository,
 	MongoOrderSettingsRepository,
+	MongoDateRulesRepository,
 } from '@saha-textile/adapters-db-mongo';
 import { CloudflareCdnPurge } from '@saha-textile/adapters-cdn-cloudflare';
 import { BullMqDocumentRenderer, BullMqMediaJobQueue, BullMqQueueStats } from '@saha-textile/adapters-queue-bullmq';
@@ -287,6 +288,7 @@ import {
 	COUPON_REPOSITORY,
 	DOCUMENT_NUMBERING_REPOSITORY,
 	ORDER_SETTINGS_REPOSITORY,
+	DATE_RULES_REPOSITORY,
 	PURCHASE_RETURN_REPOSITORY,
 	STOCK_COUNT_REPOSITORY,
 	STOCK_HOLD_REPOSITORY,
@@ -704,6 +706,7 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: COUPON_REPOSITORY, useClass: MongoCouponRepository },
 		{ provide: DOCUMENT_NUMBERING_REPOSITORY, useClass: MongoDocumentNumberingRepository },
 		{ provide: ORDER_SETTINGS_REPOSITORY, useClass: MongoOrderSettingsRepository },
+		{ provide: DATE_RULES_REPOSITORY, useClass: MongoDateRulesRepository },
 		{ provide: SUPPLIER_ITEM_CODE_REPOSITORY, useClass: MongoSupplierItemCodeRepository },
 		{ provide: PURCHASE_ORDER_REPOSITORY, useClass: MongoPurchaseOrderRepository },
 		{ provide: PURCHASE_ENTRY_REPOSITORY, useClass: MongoPurchaseEntryRepository },
@@ -992,6 +995,7 @@ import { LanguageStore } from '../languages/language-store';
 		COUPON_REPOSITORY,
 		DOCUMENT_NUMBERING_REPOSITORY,
 		ORDER_SETTINGS_REPOSITORY,
+		DATE_RULES_REPOSITORY,
 		SUPPLIER_ITEM_CODE_REPOSITORY,
 		PURCHASE_ORDER_REPOSITORY,
 		PURCHASE_ENTRY_REPOSITORY,

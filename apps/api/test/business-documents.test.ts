@@ -35,7 +35,7 @@ function documents(rows: Record<string, unknown>[], found = true) {
 	const service = new BusinessDocuments(
 		{ findById: async () => (found ? business : null) } as never,
 		{
-			list: async (_id: string, side: string) => ({ rows: rows.filter((row) => row['side'] === side) }),
+			forDocument: async (id: string) => rows.filter((row) => row['documentId'] === id),
 			setOffsOf: async () => rows.filter((row) => row['kind'] === 'setOff' || row['kind'] === 'reversal'),
 		} as never,
 		{
@@ -128,6 +128,30 @@ describe('a business account’s documents as PDF', () => {
 			['Payable to Boutique Ltd', '', '₹520.00'],
 			['TDS payable', '₹20.00', ''],
 		]);
+	});
+
+	it('prints the customer side of a journal before the supplier side, whichever was written first', async () => {
+		const journal = {
+			documentType: 'journal',
+			kind: 'setOff',
+			documentId: 'jv_2',
+			documentNumber: 'JV/26-27/000010',
+		};
+		const { service, printed } = documents([
+			entry({ ...journal, id: 'led_1', side: 'payable', amountINR: 500 }),
+			entry({ ...journal, id: 'led_2' }),
+		]);
+		await service.pdf('biz_1', 'jv_2');
+		expect(printed[0]?.rows?.map((row) => row.cells['account'])).toEqual([
+			'Receivable from Boutique Ltd',
+			'Payable to Boutique Ltd',
+		]);
+	});
+
+	it('never prints another business’s document', async () => {
+		const { service, rendered } = documents([entry({ businessId: 'biz_2' })]);
+		await expect(service.pdf('biz_1', 'doc_1')).rejects.toBeInstanceOf(NotFoundException);
+		expect(rendered).toEqual([]);
 	});
 
 	it('refuses an unknown business, an unknown document, and an entry that prints with its order', async () => {

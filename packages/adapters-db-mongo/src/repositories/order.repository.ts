@@ -1,6 +1,7 @@
 import { LEGACY_ORDER_STATUS, type Order, OrderStatus, PURCHASED_STORED_ORDER_STATUSES } from '@saha-textile/contracts';
 import {
 	leftOutOf,
+	lineTrail,
 	type OrderRepository,
 	type PaidOrderLine,
 	type PaidSaleLine,
@@ -151,12 +152,14 @@ export class MongoOrderRepository implements OrderRepository {
 			return order.lines.flatMap((line): PaidSaleLine[] => {
 				const { pricing } = line;
 				if (pricing?.saleEventId !== saleEventId) return [];
+				// Without what a stock-out note left out, as the order page splits the line.
+				const went = lineTrail({ lines: [line] }).find((row) => row.part === 'going');
 				return [
 					{
 						orderId: order.id,
 						...itemOf(line),
 						soldBy: line.soldBy ?? 'piece',
-						lineTotalINR: line.lineTotalINR,
+						sold: { quantity: went?.quantity ?? 0, totalINR: went?.totalINR ?? 0 },
 						regularUnitINR: pricing.regularUnitINR,
 						// The sale price stands on every line that names its sale.
 						saleUnitINR: pricing.saleUnitINR as number,

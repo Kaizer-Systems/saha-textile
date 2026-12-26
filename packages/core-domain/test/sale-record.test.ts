@@ -3,8 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { saleRecordOf } from '../src/events/sale-record';
 import type { PaidSaleLine } from '../src/ports/order.repository';
 
-/** A saree of ₹2,000 at ₹1,600 in the sale, one sold. */
-const line = (over: Partial<PaidSaleLine> = {}): PaidSaleLine => ({
+/** A saree of ₹2,000 at ₹1,600 in the sale, one ordered and sent. `lineTotalINR` is what all that was ordered came to. */
+const line = ({
+	lineTotalINR = 1_600,
+	...over
+}: Partial<PaidSaleLine> & { lineTotalINR?: number } = {}): PaidSaleLine => ({
 	orderId: 'o1',
 	lineId: 'l1',
 	productId: 'p_saree',
@@ -12,7 +15,7 @@ const line = (over: Partial<PaidSaleLine> = {}): PaidSaleLine => ({
 	sku: 'SAR',
 	soldBy: 'piece',
 	quantity: 1,
-	lineTotalINR: 1_600,
+	sold: { quantity: over.quantity ?? 1, totalINR: lineTotalINR },
 	regularUnitINR: 2_000,
 	saleUnitINR: 1_600,
 	set: null,
@@ -144,6 +147,60 @@ describe('what a sale sold', () => {
 				discountINR: 300,
 			},
 		]);
+	});
+
+	it('takes off what a stock-out note left out: it was never sold', () => {
+		const silk = {
+			productId: 'p_silk',
+			sku: 'SLK',
+			soldBy: 'metre' as const,
+			regularUnitINR: 200,
+			saleUnitINR: 160,
+		};
+		const prices = [price('p_saree', 'SAR', 2_000, 1_600), price('p_silk', 'SLK', 200, 160)];
+		const record = saleRecordOf(prices, [
+			// One saree of three stayed behind, stained; of 2.3 m of silk 1.5 m went, still one cut.
+			line({ quantity: 3, sold: { quantity: 2, totalINR: 3_200 } }),
+			line({ ...silk, lineId: 'l2', quantity: 23, sold: { quantity: 15, totalINR: 240 } }),
+			// Nothing of this order could go.
+			line({ orderId: 'o2', sold: { quantity: 0, totalINR: 0 } }),
+		]);
+		expect(record.rows).toEqual([
+			{ ...prices[0], unitsSold: 2, revenueINR: 3_200, discountINR: 800 },
+			{ ...prices[1], unitsSold: 1, revenueINR: 240, discountINR: 60 },
+		]);
+		expect(record).toMatchObject({ orders: 1, unitsSold: 3, revenueINR: 3_440, discountINR: 860 });
+	});
+
+	it('counts a set by its pieces that went, and keeps the price it was sold at', () => {
+		const set = { lineId: 's1', productId: 'p_set', title: 'Puja set', sku: 'SET', quantity: 3 };
+		// Three sets of ₹3,000 at ₹2,700: `sarees` and `shawls` of them could go.
+		const pieces = (sarees: number, shawls: number) => [
+			line({
+				set,
+				quantity: 3,
+				regularUnitINR: 1_714.29,
+				saleUnitINR: 1_542.86,
+				sold: { quantity: sarees, totalINR: 1_542.86 * sarees },
+			}),
+			line({
+				set,
+				lineId: 'l2',
+				productId: 'p_shawl',
+				sku: 'SHL',
+				quantity: 3,
+				regularUnitINR: 1_285.71,
+				saleUnitINR: 1_157.14,
+				sold: { quantity: shawls, totalINR: 1_157.14 * shawls },
+			}),
+		];
+		const setRow = (sarees: number, shawls: number) => saleRecordOf([], pieces(sarees, shawls)).rows;
+		const sold = { productId: 'p_set', productTitle: 'Puja set', sku: 'SET', normalINR: 3_000, saleINR: 2_700 };
+		// Two sarees and one shawl went: two sets, one of them short of its shawl.
+		expect(setRow(2, 1)).toEqual([{ ...sold, unitsSold: 2, revenueINR: 4_243, discountINR: 471 }]);
+		expect(setRow(1, 0)).toEqual([{ ...sold, unitsSold: 1, revenueINR: 1_543, discountINR: 171 }]);
+		// None went: the set is taken out of the sale since, and sold nothing in it.
+		expect(setRow(0, 0)).toEqual([]);
 	});
 
 	it('is empty for a sale that reached nothing', () => {

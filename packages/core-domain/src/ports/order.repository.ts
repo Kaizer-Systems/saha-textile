@@ -35,9 +35,10 @@ export interface PaidSaleLine {
 	title: string;
 	sku: string;
 	soldBy: 'piece' | 'metre';
-	/** Pieces, or tenths of a metre for cloth sold by the metre. */
+	/** Ordered: pieces, or tenths of a metre for cloth sold by the metre. */
 	quantity: number;
-	lineTotalINR: number;
+	/** What of it was sold, and for how much: pieces a stock-out note left out are neither sent nor charged for. */
+	sold: { quantity: number; totalINR: number };
 	/** For one piece or metre: before the sale, and in it. */
 	regularUnitINR: number;
 	saleUnitINR: number;

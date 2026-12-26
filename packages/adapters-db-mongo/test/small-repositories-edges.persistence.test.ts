@@ -163,13 +163,34 @@ describe.runIf(hasMongoEnv())('small repositories: the remaining reads and write
 			line('own', { parentLineId: 'held', lineTotalINR: 1_771.43, ...inSale(1_885.71, 1_771.43) }),
 		]);
 		await order('unpaid', 'pending_payment', [line('alone', inSale(2_000, 1_600))]);
+		// A stock-out note left one of three out, and the whole of another line.
+		const leftOut = (quantity: number) => ({
+			leftOut: [{ quantity, reason: 'stained', noteNumber: 'SON/1', at: '2026-12-20T05:00:00.000Z', by: null }],
+		});
+		await order('short', 'delivered', [
+			line('two-of-three', { quantity: 3, lineTotalINR: 4_800.01, ...inSale(2_000, 1_600), ...leftOut(1) }),
+			line('none', { quantity: 2, lineTotalINR: 3_200, ...inSale(2_000, 1_600), ...leftOut(2) }),
+		]);
 
 		const listed = await new MongoOrderRepository().listPaidLinesInSale(sale);
-		expect(listed.map((row) => [row.lineId, row.soldBy, row.quantity, row.lineTotalINR, row.set?.sku])).toEqual([
-			['alone', 'piece', 2, 3_200, undefined],
-			['cut', 'metre', 23, 368, undefined],
-			['piece', 'piece', 3, 4_628.58, 'SET'],
-			['own', 'piece', 1, 1_771.43, undefined],
+		listed.sort((a, b) => b.orderId.localeCompare(a.orderId));
+		expect(
+			listed.map(({ lineId, soldBy, quantity, sold, set }) => [
+				lineId,
+				soldBy,
+				quantity,
+				sold.quantity,
+				sold.totalINR,
+				set?.sku,
+			]),
+		).toEqual([
+			['alone', 'piece', 2, 2, 3_200, undefined],
+			['cut', 'metre', 23, 23, 368, undefined],
+			['piece', 'piece', 3, 3, 4_628.58, 'SET'],
+			['own', 'piece', 1, 1, 1_771.43, undefined],
+			// The order page's own split of ₹4,800.01: ₹1,600 left out, the rest goes.
+			['two-of-three', 'piece', 3, 2, 3_200.01, undefined],
+			['none', 'piece', 2, 0, 0, undefined],
 		]);
 		expect(listed[2]).toEqual({
 			orderId: `${P}sold`,
@@ -179,7 +200,7 @@ describe.runIf(hasMongoEnv())('small repositories: the remaining reads and write
 			sku: 'PIECE',
 			soldBy: 'piece',
 			quantity: 3,
-			lineTotalINR: 4_628.58,
+			sold: { quantity: 3, totalINR: 4_628.58 },
 			regularUnitINR: 1_714.29,
 			saleUnitINR: 1_542.86,
 			set: { lineId: 'set', productId: `${P}saree`, title: 'set', sku: 'SET', quantity: 3 },

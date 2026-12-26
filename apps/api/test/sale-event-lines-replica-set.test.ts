@@ -36,6 +36,8 @@ import {
 	type SaleRule,
 	ShippingSettings,
 	ShopEvent,
+	type StockOutNote,
+	StockOutRowWrite,
 } from '@saha-textile/contracts';
 import { istDay, partOfInvoiceLine } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -57,6 +59,8 @@ import { MoneyLandingService } from '../src/ledger/money-landing';
 import { PayrollService } from '../src/payroll/payroll.service';
 import { OpeningStockService } from '../src/purchasing/opening-stock.service';
 import { ShopCheckoutService } from '../src/shop-checkout/shop-checkout.service';
+import { NoteInvoiceService } from '../src/stock-out-notes/note-invoice.service';
+import { StockOutNotesService } from '../src/stock-out-notes/stock-out-notes.service';
 import { WalletService } from '../src/wallet/wallet.service';
 import { bootOn, canRun, count, key, owner, OWNER_ID, service, shutDown } from './accuracy/boot';
 import { oneStore } from './accuracy/one-store';
@@ -339,6 +343,49 @@ describe.skipIf(!canRun())('the sale event on a sold line', { timeout: 120_000 }
 		{ productId: 'p_saree', quantity: 2 },
 		{ productId: 'p_shawl', quantity: 1 },
 	];
+	/** The same goods bought on the shop, from the bag to the paid order. */
+	const shopOrder = async (items: Item[]): Promise<Order> => {
+		const shopper = {
+			userId: 'cus_1',
+			sessionId: 's',
+			audience: 'storefront',
+			role: null,
+			permissions: [],
+		} as never;
+		const bag = service(app, CartLinesService);
+		for (const item of items)
+			await bag.add({ ...item, variationId: null, addons: [] } as never, { principal: shopper });
+		// The wallet pays the whole order, so no gateway is needed to place it.
+		await service(app, WalletService).move(
+			{
+				customerId: 'cus_1',
+				kind: 'refund',
+				amountINR: 50_000,
+				order: { id: 'ord_before', number: 'ST-0' },
+				document: { type: 'refundVoucher', id: 'rv_1', number: null },
+				by: null,
+			} as never,
+			new Date(),
+		);
+		const checkout = service(app, ShopCheckoutService);
+		const paid = await payAsShown(
+			checkout,
+			{
+				...CheckoutRequest.parse({
+					buyer: { kind: 'personal' },
+					delivery: { kind: 'new', address, saveAs: null },
+					billing: null,
+					currency: 'INR',
+					couponCodes: [],
+					useWallet: true,
+				}),
+				idempotencyKey: key(),
+			} as never,
+			shopper,
+			'en',
+		);
+		return (await OrderModel.findOne({ orderNumber: paid.orderNumber }).lean()) as unknown as Order;
+	};
 
 	it('is named by a counter bill, and by the bill of an exchange over the counter', async () => {
 		await runSale('evt_puja', { p_saree: off(20) });
@@ -393,47 +440,7 @@ describe.skipIf(!canRun())('the sale event on a sold line', { timeout: 120_000 }
 
 	it('is named by the shop’s checkout, from the bag to the order', async () => {
 		await runSale('evt_puja', { p_saree: off(20) });
-		const shopper = {
-			userId: 'cus_1',
-			sessionId: 's',
-			audience: 'storefront',
-			role: null,
-			permissions: [],
-		} as never;
-		const bag = service(app, CartLinesService);
-		for (const item of both)
-			await bag.add({ ...item, variationId: null, addons: [] } as never, { principal: shopper });
-		// The wallet pays the whole order, so no gateway is needed to place it.
-		await service(app, WalletService).move(
-			{
-				customerId: 'cus_1',
-				kind: 'refund',
-				amountINR: 50_000,
-				order: { id: 'ord_before', number: 'ST-0' },
-				document: { type: 'refundVoucher', id: 'rv_1', number: null },
-				by: null,
-			} as never,
-			new Date(),
-		);
-		const checkout = service(app, ShopCheckoutService);
-		const paid = await payAsShown(
-			checkout,
-			{
-				...CheckoutRequest.parse({
-					buyer: { kind: 'personal' },
-					delivery: { kind: 'new', address, saveAs: null },
-					billing: null,
-					currency: 'INR',
-					couponCodes: [],
-					useWallet: true,
-				}),
-				idempotencyKey: key(),
-			} as never,
-			shopper,
-			'en',
-		);
-		const made = (await OrderModel.findOne({ orderNumber: paid.orderNumber }).lean()) as unknown as Order;
-		expect(priced(made.lines)).toEqual({
+		expect(priced((await shopOrder(both)).lines)).toEqual({
 			'SKU-p_saree': PUJA,
 			'SKU-p_shawl': { regularUnitINR: 1_500, ...NO_SALE },
 		});
@@ -667,6 +674,42 @@ describe.skipIf(!canRun())('the sale event on a sold line', { timeout: 120_000 }
 			['SKU-p_set', 1, 2_700, 300],
 		]);
 		expect(record).toMatchObject({ orders: 3, unitsSold: 5, revenueINR: 8_039, discountINR: 1_306 });
+	});
+
+	it('counts nothing for the pieces a stock-out note left out of the invoice, in the record as in Insights', async () => {
+		await OrderModel.deleteMany({});
+		const event = await runSale('evt_puja', { p_saree: off(20), p_set: off(10) }, { includeSets: true });
+		const made = await shopOrder([
+			{ productId: 'p_saree', quantity: 3 },
+			{ productId: 'p_set', quantity: 1 },
+		]);
+		const id = String((made as unknown as { _id: string })._id);
+		// One saree of the three is stained and the set's shawl is missing: neither is invoiced or sent.
+		const desk = service(app, StockOutNotesService);
+		let [note] = (await desk.list(id, owner)) as StockOutNote[];
+		const saree = made.lines.find((line) => line.sku === 'SKU-p_saree' && !line.parentLineId)?.lineId;
+		const shawl = made.lines.find((line) => line.sku === 'SKU-p_shawl')?.lineId;
+		const stained = note?.rows.find((row) => row.lineId === saree)?.rowId;
+		for (const row of note?.rows ?? []) {
+			const out = row.rowId === stained ? 'stained' : row.lineId === shawl ? 'missing' : null;
+			const mark = StockOutRowWrite.parse({
+				check: out ? 'cant_go' : 'good',
+				reason: out,
+				revision: note?.revision,
+			});
+			note = await desk.check(id, note?.id ?? '', row.rowId, mark, owner);
+		}
+		const left = { revision: note?.revision ?? 0, moneyLeft: 'hold' as const };
+		await service(app, NoteInvoiceService).invoice(id, note?.id ?? '', left, owner);
+
+		await service(app, EventClock).end(event);
+		const record = (await events.findById(event.id))?.saleRecord;
+		// Two sarees at ₹1,600, and of the set of ₹2,700 its saree: ₹1,542.86, for ₹171.43 less than usual.
+		expect(record?.rows.map((row) => [row.sku, row.unitsSold, row.revenueINR, row.discountINR])).toEqual([
+			['SKU-p_saree', 2, 3_200, 800],
+			['SKU-p_set', 1, 1_543, 171],
+		]);
+		expect(record).toMatchObject({ orders: 1, unitsSold: 3, revenueINR: 4_743, discountINR: 971 });
 	});
 
 	it('takes back a length of cloth at the counter for what its line came to, to the paisa', async () => {

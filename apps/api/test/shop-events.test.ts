@@ -104,7 +104,10 @@ class MemoryEvents implements ShopEventRepository {
 }
 
 /** Two cottons of ₹2,000 at ₹1,600 in the sale, on a paid order. */
-const soldInSale = (over: Partial<PaidSaleLine>): PaidSaleLine => ({
+const soldInSale = ({
+	lineTotalINR = 3_200,
+	...over
+}: Partial<PaidSaleLine> & { lineTotalINR?: number }): PaidSaleLine => ({
 	orderId: 'o1',
 	lineId: 'l1',
 	productId: 'p3',
@@ -112,7 +115,7 @@ const soldInSale = (over: Partial<PaidSaleLine>): PaidSaleLine => ({
 	sku: 'P3-A',
 	soldBy: 'piece',
 	quantity: 2,
-	lineTotalINR: 3_200,
+	sold: { quantity: over.quantity ?? 2, totalINR: lineTotalINR },
 	regularUnitINR: 2_000,
 	saleUnitINR: 1_600,
 	set: null,

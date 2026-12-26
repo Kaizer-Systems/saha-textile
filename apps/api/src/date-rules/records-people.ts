@@ -137,7 +137,7 @@ export class PeopleDateRecords {
 				path: 'joinedOn',
 				record: {
 					...near.joinedOn,
-					precedes: [...(near.joinedOn.precedes ?? []), ...(paid?.precedes ?? [])],
+					precedes: [near.joinedOn, paid].flatMap((from) => from?.precedes ?? []),
 				},
 			},
 			{

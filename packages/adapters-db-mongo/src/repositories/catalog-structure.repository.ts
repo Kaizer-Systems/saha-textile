@@ -62,12 +62,16 @@ export class MongoCategoryPlacementRepository implements CategoryPlacementReposi
 	}
 
 	async listForCategory(categoryId: string): Promise<CategoryPlacement[]> {
-		const docs = await CategoryPlacementModel.find({ categoryId }).lean<CategoryPlacementDoc[]>().exec();
+		const docs = await CategoryPlacementModel.find({ categoryId })
+			.session(sessionFrom() ?? null)
+			.lean<CategoryPlacementDoc[]>()
+			.exec();
 		return docs.map(toPlacement);
 	}
 
 	async findCanonical(categoryId: string): Promise<CategoryPlacement | null> {
 		const doc = await CategoryPlacementModel.findOne({ categoryId, isCanonical: true })
+			.session(sessionFrom() ?? null)
 			.lean<CategoryPlacementDoc>()
 			.exec();
 		return doc ? toPlacement(doc) : null;
@@ -107,9 +111,16 @@ export class MongoCategoryPlacementRepository implements CategoryPlacementReposi
 		return docs.map((doc) => doc.pathKey);
 	}
 
-	/** Everything under a placement, found by ancestor id rather than by walking levels. */
+	/**
+	 * Everything under a placement, found by ancestor id rather than by walking levels. Like the two reads above, it
+	 * reads inside the running step, so a rename after a move in the same save starts from the moved rows.
+	 */
 	async listSubtree(rootPlacementId: string, audience: CatalogAudience = 'public'): Promise<CategoryPlacement[]> {
-		const root = await CategoryPlacementModel.findById(rootPlacementId).lean<CategoryPlacementDoc>().exec();
+		const session = sessionFrom() ?? null;
+		const root = await CategoryPlacementModel.findById(rootPlacementId)
+			.session(session)
+			.lean<CategoryPlacementDoc>()
+			.exec();
 		if (!root) return [];
 
 		const docs = await CategoryPlacementModel.find({
@@ -117,6 +128,7 @@ export class MongoCategoryPlacementRepository implements CategoryPlacementReposi
 			...statusClause(audience),
 		})
 			.sort({ depth: 1, displayOrder: 1 })
+			.session(session)
 			.lean<CategoryPlacementDoc[]>()
 			.exec();
 		return docs.map(toPlacement);

@@ -89,12 +89,6 @@ export class DateRulesService {
 		};
 	}
 
-	/** The limits of a day that belongs to no record and that nobody's rights shorten: what the shop offers its buyers. */
-	async limits(id: DateFieldId, now: Date): Promise<DateBounds> {
-		const field: DateField = DATE_FIELDS[id];
-		return dateBounds(field, await this.facts.read(field, null, now));
-	}
-
 	/**
 	 * Refuses a day that may not be saved, in the words of its field; every write route that takes the day calls it.
 	 * Answers the stamp of a day newly keyed, for the route's own audit row (`stamped`); null for an unchanged day and
@@ -117,7 +111,10 @@ export class DateRulesService {
 		return dateProblem(value, await this.limits(id, how), how.saved);
 	}
 
-	/** The limits a check goes by, for a screen whose own calendar draws them (attendance): read them with the days. */
+	/**
+	 * The limits a check goes by, for a screen whose own calendar draws them (attendance): read them with the days. With
+	 * no person, the ones nobody's rights shorten: what the shop offers its buyers.
+	 */
 	async limits(id: DateFieldId, how: Pick<DateCheck, 'person' | 'record' | 'now'>): Promise<DateBounds> {
 		const field: DateField = DATE_FIELDS[id];
 		return dateBounds(field, await this.facts.read(field, how.person, how.now ?? new Date()), how.record);

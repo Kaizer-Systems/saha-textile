@@ -167,7 +167,7 @@ export class GiftCardCatalogueService {
 			this.settings(),
 			this.store.listOccasions(),
 			this.store.list(),
-			this.dates.limits('giftCard.sendAt', now),
+			this.dates.limits('giftCard.sendAt', { person: null, now }),
 		]);
 		const groups = shopOccasions(
 			occasions,

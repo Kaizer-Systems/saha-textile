@@ -1394,6 +1394,7 @@ export class AttendanceDaysService {
 		principal: AuthenticatedPrincipal | undefined,
 		month: string,
 		locationId: string,
+		now = new Date(),
 	): Promise<PenaltyMonthView> {
 		const penalties = this.need();
 		await this.inScope(principal, locationId);
@@ -1419,14 +1420,16 @@ export class AttendanceDaysService {
 			month,
 			locationId,
 			lockedAt: (await this.months.get(month))?.lockedAt ?? null,
+			addUntil: (await this.openDays('attendance.month', principal, null, now)).last,
 			leaveTypes: context.leaveTypes(locationId).map((t) => ({ key: t.key, name: t.name })),
 			people: rows,
 		};
 	}
 
 	/**
-	 * PN3, PN-D2: correct a month's penalties: add one, change one's days, or cancel one, with a reason. With
-	 * "attendance.edit" it applies at once; otherwise it waits on the worklist of someone who approves attendance.
+	 * PN3, PN-D2: correct a month's penalties: add one (in a month the person worked in, this one at the latest), change
+	 * one's days, or cancel one, with a reason. With "attendance.edit" it applies at once; otherwise it waits on the
+	 * worklist of someone who approves attendance.
 	 */
 	async correctPenalty(
 		principal: AuthenticatedPrincipal | undefined,
@@ -1439,6 +1442,7 @@ export class AttendanceDaysService {
 		const e = (await this.employees.list()).find((x) => x.id === employeeId);
 		if (!e) throw new NotFoundException(accountsRefusal('employee_not_found'));
 		const who = await this.inScope(principal, e.locationId);
+		if (write.kind === 'add') await this.judge('attendance.month', principal, e, month, now, 'month');
 		const locked = await this.lockedFor(who, month);
 		if (write.kind !== 'add') {
 			const { fired } = await penalties.fired(e, month);

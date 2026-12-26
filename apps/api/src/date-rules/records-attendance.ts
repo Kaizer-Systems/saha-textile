@@ -34,6 +34,7 @@ export class AttendanceDateRecords {
 			'attendance.changedDay': others,
 			'attendance.leaveDayFor': others,
 			'attendance.calendarDay': { ...mine, ask: ['attendance.edit'] },
+			'attendance.month': others,
 		};
 	}
 }

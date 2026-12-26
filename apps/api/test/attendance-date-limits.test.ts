@@ -1,4 +1,11 @@
-import type { AttendanceDay, CalendarDay, DayChange, Employee } from '@saha-textile/contracts';
+import type {
+	AttendanceDay,
+	CalendarDay,
+	DayChange,
+	Employee,
+	PenaltyCorrectionWrite,
+	PenaltyMonth,
+} from '@saha-textile/contracts';
 import { LeaveRequestWrite, PersonCalendarQuery } from '@saha-textile/contracts';
 import { WEST_BENGAL_LEAVE } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
@@ -10,7 +17,8 @@ import { dateRulesOver, refusedDay } from './date-rules-memory';
 
 /**
  * Which days of attendance and leave may be entered, whoever sends them (Settings › Date rules): staff go 7 days back,
- * managers 30, an accountant as far as the person was employed; ahead goes leave only, up to 12 months.
+ * managers 30, an accountant as far as the person was employed; ahead goes leave only, up to 12 months. A penalty is
+ * added to a month that has come.
  */
 
 /** Wed 2 Dec 2026, 11:05 in India. */
@@ -37,7 +45,7 @@ const person = (id: string, over: Partial<Employee> = {}) =>
 /** Rina of old, Gopal who joined on 28 November, and Mita who leaves on 10 December. */
 const PEOPLE = [person('rina'), person('gopal', { joinedOn: '2026-11-28' }), person('mita', { leftOn: '2026-12-10' })];
 
-function build() {
+function build(penalties: unknown = null) {
 	const store = new Map<string, AttendanceDay>();
 	const days = {
 		get: async (employeeId: string, day: string) => store.get(`${employeeId}_${day}`) ?? null,
@@ -77,7 +85,7 @@ function build() {
 		months as never,
 		runs as never,
 		null,
-		null,
+		penalties as never,
 		marked as never,
 		null,
 		dateRulesOver(),
@@ -275,6 +283,72 @@ describe('days of a whole location (date rules)', () => {
 		});
 		expect(marked.save).not.toHaveBeenCalled();
 		expect([await close('2027-12-02'), await close('2026-08-14')]).toEqual(['taken', 'taken']);
+	});
+});
+
+describe('the month a penalty is added to (date rules)', () => {
+	const given = { id: 'late_2026-10-20', on: '2026-10-20', action: { kind: 'without_pay', days: 1 } };
+	const penalties = () => {
+		const kept = new Map<string, PenaltyMonth>();
+		return {
+			fired: async () => ({ set: null, fired: [given] }),
+			taken: async () => ({ record: null, leaveByType: {}, withoutPay: 0 }),
+			store: {
+				get: async (employeeId: string, month: string) => kept.get(`${employeeId}_${month}`) ?? null,
+				range: async () => [],
+				save: vi.fn(async (m: PenaltyMonth) => {
+					kept.set(m.id, m);
+					return m;
+				}),
+			},
+		};
+	};
+	const add: PenaltyCorrectionWrite = { kind: 'add', leaveKey: null, days: 1, reason: 'Left the till open' };
+
+	it('is this month at the latest and never before the person joined, whoever adds it', async () => {
+		const rules = penalties();
+		const { attendance } = build(rules);
+		const into = (who: never, employeeId: string, month: string, write = add, now = NOW) =>
+			refusedDay(attendance.correctPenalty(who, employeeId, month, write, now));
+		for (const who of [manager, accountant])
+			expect(await into(who, 'rina', '2027-01')).toEqual({
+				code: 'date_after_today',
+				path: 'month',
+				field: 'attendance.month',
+				sent: '2027-01',
+				first: '2019-03',
+				last: '2026-12',
+			});
+		expect(await into(manager, 'gopal', '2026-10')).toMatchObject({
+			code: 'date_before_event',
+			first: '2026-11',
+			last: '2026-12',
+		});
+		expect(await into(manager, 'mita', '2027-01', add, new Date('2027-01-20T05:35:00.000Z'))).toMatchObject({
+			code: 'date_after_event',
+			last: '2026-12',
+		});
+		expect(rules.store.save).not.toHaveBeenCalled();
+		// 00:10 on 1 January in India, still December in UTC: January has begun.
+		expect(await into(manager, 'rina', '2027-01', add, new Date('2026-12-31T18:40:00.000Z'))).toBe('taken');
+		expect([await into(manager, 'rina', '2026-12'), await into(manager, 'gopal', '2026-11')]).toEqual([
+			'taken',
+			'taken',
+		]);
+	});
+
+	it('one the rules gave is taken back in any month: a joining day put right later doesn’t keep it', async () => {
+		const { attendance } = build(penalties());
+		const cancel = { kind: 'cancel', penaltyId: given.id, reason: 'Joined in November' } as const;
+		expect(await refusedDay(attendance.correctPenalty(manager, 'gopal', '2026-10', cancel, NOW))).toBe('taken');
+	});
+
+	it('the month’s view says how far a penalty may be added', async () => {
+		const { attendance } = build(penalties());
+		const until = async (now: Date) =>
+			(await attendance.penaltyView(manager, '2027-01', 'loc_gariahat', now)).addUntil;
+		expect(await until(NOW)).toBe('2026-12');
+		expect(await until(new Date('2026-12-31T18:40:00.000Z'))).toBe('2027-01');
 	});
 });
 

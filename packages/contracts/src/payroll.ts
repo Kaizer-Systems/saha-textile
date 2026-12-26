@@ -2174,6 +2174,8 @@ export const PenaltyMonthView = z.object({
 	month: YearMonth,
 	locationId: Id,
 	lockedAt: IsoDateTime.nullable(),
+	/** The last month a penalty may be added to by hand (date rules). */
+	addUntil: YearMonth.nullable(),
 	leaveTypes: z.array(z.object({ key: z.string(), name: z.string() })),
 	people: z.array(
 		z.object({

@@ -183,6 +183,7 @@ export const PAY_CHANGE_DATE_FIELDS = ['payChange.from', 'payChange.joinedBefore
 /**
  * A person's attendance: a past day they ask to have put right, one somebody else changes, leave asked for oneself and
  * for another, and a day marked for a whole location (closed, or worked as an extra day). Their own calendars draw them.
+ * And the month of attendance a penalty is added to by hand.
  */
 export const ATTENDANCE_DATE_FIELDS = [
 	'attendance.askedDay',
@@ -190,6 +191,7 @@ export const ATTENDANCE_DATE_FIELDS = [
 	'attendance.leaveDay',
 	'attendance.leaveDayFor',
 	'attendance.calendarDay',
+	'attendance.month',
 ] as const;
 /** When something of the shop runs: a coupon, a rule of a price zone, a banner, and the days a set is sold on. */
 export const SHOP_PLAN_DATE_FIELDS = [

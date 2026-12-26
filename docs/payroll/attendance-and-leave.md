@@ -331,7 +331,7 @@ After a penalty the count starts again when the rule says so; otherwise each fur
 
 - **Reduce**: take other days instead (`reduce`, with the days).
 - **Cancel it** (`cancel`).
-- **Add a penalty** by hand (`add`): days of a leave type, or without pay.
+- **Add a penalty** by hand (`add`): days of a leave type, or without pay. It goes into a month the person worked in, the running one at the latest (`date_after_today`, `date_before_event`, `date_after_event`); the view sends the last month that takes one as `addUntil`, and offers the button up to it.
 
 With `attendance.edit` a correction applies at once. Without it the correction waits (`waiting`) on the worklist as a `penalty_correction` row, and someone with `attendance.approve` who did not ask for it approves it or turns it down. A warning cannot be corrected (`penalty_not_found`).
 

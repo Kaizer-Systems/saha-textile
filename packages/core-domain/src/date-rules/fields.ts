@@ -248,7 +248,7 @@ const PAY_CHANGE_FIELDS = {
 
 /**
  * Attendance posts nothing; the month's own lock and its payroll run shut it, and each route asks them. Leave may lie
- * ahead, or be asked for after it was taken; a day of work never lies ahead.
+ * ahead, or be asked for after it was taken; a day of work never lies ahead, nor does a month of it.
  */
 const ATTENDANCE_FIELDS = {
 	'attendance.askedDay': {
@@ -268,6 +268,7 @@ const ATTENDANCE_FIELDS = {
 	'attendance.leaveDay': { meaning: 'plan', grain: 'day', floor: null, roleLimit: 'attendanceStaffBackDays' },
 	'attendance.leaveDayFor': { meaning: 'plan', grain: 'day', floor: null, roleLimit: 'attendanceManagerBackDays' },
 	'attendance.calendarDay': { meaning: 'plan', grain: 'day', floor: null },
+	'attendance.month': { meaning: 'event', grain: 'month', floor: null, shut: null, roleLimit: false },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
 /** What runs from a moment until another, from now on; a set is sold on whole days, today among them. */

@@ -349,6 +349,28 @@ describe('the latest start and the earliest end win', () => {
 		expect(last('attendance.calendarDay')).toEqual({ on: '2027-05-08', why: 'beyond_horizon' });
 	});
 
+	it('a penalty goes into a month the person worked in, this one at the latest, whoever adds it', () => {
+		const worked = {
+			follows: [{ event: 'joining', on: '2026-02-16' }],
+			precedes: [{ event: 'leaving', on: null }],
+		} as const;
+		const month = (person: Parameters<typeof dateBounds>[2]) =>
+			dateBounds(DATE_FIELDS['attendance.month'], facts({ accountant: false }), person);
+		expect(month(worked)).toMatchObject({
+			first: { on: '2026-02', why: 'before_event', event: 'joining' },
+			last: { on: '2026-05', why: 'after_today' },
+			shut: [],
+		});
+		expect(dateProblem('2026-06', month(worked))).toMatchObject({ why: 'after_today', boundary: '2026-05' });
+		expect(dateProblem('2026-01', month(worked))).toMatchObject({ why: 'before_event', event: 'joining' });
+		expect(['2026-02', '2026-05'].map((one) => dateProblem(one, month(worked)))).toEqual([null, null]);
+		expect(month({ precedes: [{ event: 'leaving', on: '2026-03-10' }] }).last).toEqual({
+			on: '2026-03',
+			why: 'after_event',
+			event: 'leaving',
+		});
+	});
+
 	it('an agreement is as old as it is: signed up to today, and over whenever it says', () => {
 		const signed = dateBounds(DATE_FIELDS['businessAgreement.signedOn'], facts({ accountant: false }));
 		expect(signed).toMatchObject({ first: null, last: { on: '2026-05-08', why: 'after_today' }, shut: [] });

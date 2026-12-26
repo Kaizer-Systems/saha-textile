@@ -19563,6 +19563,7 @@
 	"date_field_attendance_leaveDay": "The day of leave",
 	"date_field_attendance_leaveDayFor": "The day of leave",
 	"date_field_attendance_calendarDay": "The day marked",
+	"date_field_attendance_month": "The month",
 	"date_event_payMonth": "the first day of the pay month",
 	"date_event_bonusYear": "the first day of the bonus year",
 	"date_event_returnStart": "the first day of the return's month",

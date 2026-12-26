@@ -64,7 +64,7 @@
 					{{ (line.person.setName ? 'pnc_none' : 'pnc_no_rules') | transloco }}
 				</td>
 				<td class="text-end">
-					@if (mayCorrect()) {
+					@if (mayAdd()) {
 					<button
 						type="button"
 						class="btn btn-sm btn-outline"

@@ -17,11 +17,12 @@ export const DATE_NAMED: Readonly<Record<string, string>> = {
 	shipped_on_before_order: 'date_refused_before_event',
 	shipped_on_after_today: 'date_refused_after_today',
 	delivered_before_shipped: 'date_refused_delivered',
+	revision_not_after_last: 'date_refused_before_event',
+	revision_after_leaving: 'date_refused_after_event',
+	gift_card_expiry_past: 'date_refused_before_now',
 	paid_in_future: 'date_refused_after_today',
 	depreciation_before_books: 'date_refused_before_books',
 	statutory_paid_before_period: 'date_refused_before_event',
-	revision_not_after_last: 'date_refused_before_event',
-	revision_after_leaving: 'date_refused_after_event',
 };
 const DELIVERED = DATE_NAMED['delivered_before_shipped'];
 

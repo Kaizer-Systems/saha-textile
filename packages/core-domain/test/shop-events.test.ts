@@ -291,7 +291,7 @@ describe('the clock', () => {
 		const start = new Date('2027-09-20T04:30:00.000Z');
 		expect(dueTransition(sale({ status: 'scheduled' }), new Date(start.getTime() - 1))).toBeNull();
 		expect(dueTransition(sale({ status: 'scheduled' }), start)).toBe('start');
-		expect(dueTransition(sale({ status: 'live' }), new Date('2027-09-27T18:29:00.000Z'))).toBe('end');
+		expect(dueTransition(sale({ status: 'live' }), new Date('2027-09-27T18:30:00.000Z'))).toBe('end');
 		expect(dueTransition(sale({ status: 'draft' }), new Date('2030-01-01'))).toBeNull();
 	});
 
@@ -299,7 +299,7 @@ describe('the clock', () => {
 		const during = new Date('2027-09-21T00:00:00.000Z');
 		expect(saleRunsAt(sale({ status: 'scheduled' }), during)).toBe(true);
 		expect(saleRunsAt(sale({ status: 'draft' }), during)).toBe(false);
-		expect(saleRunsAt(sale({ status: 'live' }), new Date('2027-09-27T18:29:00.000Z'))).toBe(false);
+		expect(saleRunsAt(sale({ status: 'live' }), new Date('2027-09-27T18:30:00.000Z'))).toBe(false);
 	});
 
 	it('finds overlapping windows', () => {
@@ -318,7 +318,7 @@ describe('publicShopEvent', () => {
 			title: 'পুজোর সেল',
 		});
 		const during = publicShopEvent(sale({ status: 'live' }), 'en', new Date('2027-09-21'), []);
-		expect(during).toMatchObject({ phase: 'running', countdownTo: '2027-09-27T18:29:00.000Z' });
+		expect(during).toMatchObject({ phase: 'running', countdownTo: '2027-09-27T18:30:00.000Z' });
 		expect(publicShopEvent(sale({ status: 'live' }), 'en', new Date('2027-09-28'), [])).toBeNull();
 	});
 
@@ -405,7 +405,7 @@ describe('event rule edges', () => {
 
 	it('knows the next moment the clock acts on', () => {
 		expect(nextBoundary(sale({ status: 'scheduled' }))).toBe('2027-09-20T04:30:00.000Z');
-		expect(nextBoundary(sale({ status: 'live' }))).toBe('2027-09-27T18:29:00.000Z');
+		expect(nextBoundary(sale({ status: 'live' }))).toBe('2027-09-27T18:30:00.000Z');
 		expect(nextBoundary(sale({ status: 'live', type: 'launch' }))).toBeNull();
 		expect(nextBoundary(sale({ status: 'draft' }))).toBeNull();
 		expect(saleRunsAt(sale({ status: 'live', endsAt: null }), new Date('2027-09-21T00:00:00.000Z'))).toBe(false);

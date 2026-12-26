@@ -66,6 +66,37 @@ export function istDayBounds(from: string, to: string): [firstMoment: string, af
 	return [firstMomentOf(from), firstMomentAfter(to)];
 }
 
+/* ------------------------------------------------------------ an end typed by a person */
+
+const MINUTE_MS = 60_000;
+/** Whether a clock in India reads 59 minutes past the hour. */
+const lastMinute = (ms: number): boolean => Math.floor((ms + INDIA_OFFSET_MS) / MINUTE_MS) % 60 === 59;
+const minuteStart = (ms: number): number => Math.floor(ms / MINUTE_MS) * MINUTE_MS;
+
+/**
+ * The first moment a sale, a coupon or anything else with an end no longer counts. An end is kept as it was typed, to
+ * the minute. "11:59 pm" (any end at 59 minutes past) is how people write the end of the hour, so the whole of that
+ * minute still counts and it ends at midnight; any other time ("6:00 pm"), and an end the program set itself to the
+ * millisecond ("End now"), is the moment itself. Something counts while `now < endMoment(end)`; every place that reads
+ * an end asks this, so the price, the cart, the order, the countdown and the lists all stop together.
+ */
+export function endMoment(end: Date | string): Date {
+	const at = new Date(end).getTime();
+	const second = at % MINUTE_MS;
+	// `23:59:59` is how some forms kept the same end.
+	const typed = lastMinute(at) && (second === 0 || second === 59_000);
+	return new Date(typed ? minuteStart(at) + MINUTE_MS : at);
+}
+
+/**
+ * The same rule for a database query over ends typed by people: an end counts at `now` when it is at or after this
+ * moment (`$gte`), and is over when it is before it (`$lt`).
+ */
+export function earliestOpenEnd(now: Date): Date {
+	const at = now.getTime();
+	return new Date(lastMinute(at) ? minuteStart(at) : at + 1);
+}
+
 /* ------------------------------------------------------------ counting in days */
 
 /** Adds whole days to a calendar day. */

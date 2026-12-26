@@ -1,5 +1,6 @@
 import { ProductTag, type ProductTagOption, type ProductTagUse } from '@saha-textile/contracts';
 import {
+	earliestOpenEnd,
 	productTagKey,
 	type Paginated,
 	type ProductTagFilter,
@@ -183,7 +184,7 @@ export class MongoProductTagRepository implements ProductTagRepository {
 			{
 				deletedAt: null,
 				'scope.tagIds': { $in: [...asked] },
-				$or: [{ validUntil: null }, { validUntil: { $gte: now.toISOString() } }],
+				$or: [{ validUntil: null }, { validUntil: { $gte: earliestOpenEnd(now).toISOString() } }],
 			},
 			{ code: 1, scope: 1 },
 			{ session },

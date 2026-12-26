@@ -29,16 +29,6 @@ import {
 } from '@saha-textile/contracts';
 import {
 	mayGoLivePage,
-	type AdminUserRoleAssignmentRepository,
-	type BlogPostRepository,
-	type CategoryPlacementRepository,
-	type LayoutProblem,
-	type OrderRepository,
-	type PageLayoutRepository,
-	type ProductRepository,
-	type RoleRepository,
-	type SavedBlockRepository,
-	type SiteSettingsRepository,
 	budgetLines,
 	budgetProblems,
 	designNotes,
@@ -60,6 +50,17 @@ import {
 	shopPath,
 	shopPathTarget,
 	withLinkedBlocks,
+	endMoment,
+	type AdminUserRoleAssignmentRepository,
+	type BlogPostRepository,
+	type CategoryPlacementRepository,
+	type LayoutProblem,
+	type OrderRepository,
+	type PageLayoutRepository,
+	type ProductRepository,
+	type RoleRepository,
+	type SavedBlockRepository,
+	type SiteSettingsRepository,
 } from '@saha-textile/core-domain';
 
 import {
@@ -389,7 +390,7 @@ export class PageGoLiveService {
 						{
 							revisionId: handBack.revisionId,
 							layoutId: handBack.layoutId,
-							from: entry.until,
+							from: endMoment(entry.until).toISOString(),
 							until: null,
 							by: entry.by,
 						},
@@ -442,7 +443,7 @@ export class PageGoLiveService {
 					continue;
 				}
 				const from = Date.parse(row.entry.from) < now.getTime() ? now.toISOString() : row.entry.from;
-				if (row.entry.until && Date.parse(row.entry.until) <= Date.parse(from)) {
+				if (row.entry.until && endMoment(row.entry.until) <= new Date(from)) {
 					await this.builder.record(null, 'page_layout.go_live_dropped', row.entry.layoutId, { ended: true });
 					continue;
 				}

@@ -37,12 +37,6 @@ import {
 	WARM_AFTER_MS,
 	switchesWithin,
 	mayDraftPage,
-	type AdminUserRepository,
-	type AuditLogRepository,
-	type MediaAssetRepository,
-	type HeldLock,
-	type PageLayoutRepository,
-	type PictureFacts,
 	comingUp,
 	pageSettingsGaps,
 	pageSettingsToSave,
@@ -51,9 +45,7 @@ import {
 	layoutStatus,
 	wordsMap,
 	wordsProblems,
-	type MediaJobQueuePort,
 	previousLiveEntry,
-	type LayoutProblem,
 	nextContentChangeAt,
 	liveEntry,
 	nextSwitchAt,
@@ -62,9 +54,18 @@ import {
 	HOME_TEMPLATES,
 	isHomeTemplate,
 	templateSections,
-	type ContentBlockRepository,
 	resolveImage,
 	shopSections,
+	endMoment,
+	type AdminUserRepository,
+	type AuditLogRepository,
+	type MediaAssetRepository,
+	type HeldLock,
+	type PageLayoutRepository,
+	type PictureFacts,
+	type MediaJobQueuePort,
+	type LayoutProblem,
+	type ContentBlockRepository,
 	type SiteSettingsRepository,
 	type StoragePort,
 } from '@saha-textile/core-domain';
@@ -260,7 +261,7 @@ export class PageBuilderService {
 		);
 		const moment = (row: ComingUpResponse['rows'][number]) =>
 			// comingUp lists a switch showing now only while it has an end, as core's own sort reads it.
-			Date.parse(row.state === 'showing' ? (row.until as string) : row.from);
+			row.state === 'showing' ? endMoment(row.until as string).getTime() : Date.parse(row.from);
 		return { rows: rows.flat().sort((a, b) => moment(a) - moment(b)) };
 	}
 

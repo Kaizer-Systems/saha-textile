@@ -1,5 +1,7 @@
 import type { BundlePriceMethod, ProductBundle, ProductRelation, ProductVariant } from '@saha-textile/contracts';
 import {
+	earliestOpenEnd,
+	resolveProductStatusFilter,
 	type BundlePriceMethodRepository,
 	type CatalogAudience,
 	type Paginated,
@@ -9,7 +11,6 @@ import {
 	type RelationFilter,
 	type TransactionContext,
 	type VariantFilter,
-	resolveProductStatusFilter,
 } from '@saha-textile/core-domain';
 
 import {
@@ -388,7 +389,7 @@ export class MongoProductRelationRepository implements ProductRelationRepository
 		const now = new Date();
 		query.$and = [
 			{ $or: [{ startsAt: null }, { startsAt: { $lte: now } }] },
-			{ $or: [{ endsAt: null }, { endsAt: { $gt: now } }] },
+			{ $or: [{ endsAt: null }, { endsAt: { $gte: earliestOpenEnd(now) } }] },
 		];
 
 		const docs = await ProductRelationModel.find(query)

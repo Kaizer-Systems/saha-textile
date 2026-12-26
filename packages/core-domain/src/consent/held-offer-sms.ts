@@ -1,5 +1,7 @@
 import type { HeldOfferSmsDrop, ShopEvent } from '@saha-textile/contracts';
 
+import { endMoment } from '../days/days';
+
 /**
  * Offer SMS batched for each person's own sending window (owner, 23 Dec 2026: "Offer SMS for a sale published outside
  * 9am–9pm are skipped, not held until morning. Holding them would be a small extra build. - do it."; 24 Dec 2026:
@@ -21,6 +23,6 @@ export const offerSmsKey = (eventId: string, consentRecordId: string): string =>
 export function heldOfferSmsEventCheck(event: ShopEvent | null, now: Date): HeldOfferSmsDrop | null {
 	if (!event || event.status === 'draft') return 'event_not_published';
 	if (event.status === 'ended' || event.status === 'cancelled') return 'event_ended';
-	if (event.endsAt && Date.parse(event.endsAt) <= now.getTime()) return 'event_ended';
+	if (event.endsAt && endMoment(event.endsAt) <= now) return 'event_ended';
 	return null;
 }

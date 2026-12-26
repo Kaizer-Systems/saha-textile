@@ -290,6 +290,12 @@ describe('a bundle as the reader works it out', () => {
 		).toBe(true);
 		expect(service.buyable(await at({ from: '2026-12-01T00:00:00.000Z', to: null }), stock, true, now)).toBe(false);
 		expect(service.buyable(await at({ from: null, to: '2026-11-01T00:00:00.000Z' }), stock, true, now)).toBe(false);
+		// The last day, 24 November, sells to midnight in India: also a window kept to 23:59:59 by an older form.
+		for (const to of ['2026-11-24T18:29:00.000Z', '2026-11-24T18:29:59.000Z']) {
+			const last = await at({ from: null, to });
+			const sells = (iso: string) => service.buyable(last, stock, true, new Date(iso));
+			expect([sells('2026-11-24T18:29:59.999Z'), sells('2026-11-24T18:30:00.000Z')]).toEqual([true, false]);
+		}
 		expect(service.buyable(await at(null, []), stock, true, now)).toBe(false);
 	});
 });

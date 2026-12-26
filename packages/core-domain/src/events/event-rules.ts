@@ -7,6 +7,7 @@ import type {
 } from '@saha-textile/contracts';
 
 import { articleText } from '../blog/sanitize-html';
+import { endMoment } from '../days/days';
 import { saleRuleProblem } from './sale-pricing';
 
 const DAY_MS = 86_400_000;
@@ -85,7 +86,7 @@ export function shopEventPublishProblems(event: ShopEvent, locales: readonly str
 /** The next moment the clock must act on this event, or null when it never will again. */
 export function nextBoundary(event: ShopEvent): string | null {
 	if (event.status === 'scheduled') return event.startsAt;
-	if (event.status === 'live' && event.type === 'sale') return event.endsAt;
+	if (event.status === 'live' && event.type === 'sale') return event.endsAt && endMoment(event.endsAt).toISOString();
 	return null;
 }
 
@@ -93,7 +94,7 @@ export function nextBoundary(event: ShopEvent): string | null {
 export function dueTransition(event: ShopEvent, now: Date): 'start' | 'end' | null {
 	const at = now.getTime();
 	if (event.status === 'scheduled' && event.startsAt && Date.parse(event.startsAt) <= at) return 'start';
-	if (event.status === 'live' && event.type === 'sale' && event.endsAt && Date.parse(event.endsAt) <= at) {
+	if (event.status === 'live' && event.type === 'sale' && event.endsAt && endMoment(event.endsAt).getTime() <= at) {
 		return 'end';
 	}
 	return null;
@@ -104,7 +105,7 @@ export function saleRunsAt(event: ShopEvent, now: Date): boolean {
 	if (event.type !== 'sale' || !event.startsAt || !event.endsAt) return false;
 	if (event.status !== 'scheduled' && event.status !== 'live') return false;
 	const at = now.getTime();
-	return Date.parse(event.startsAt) <= at && at < Date.parse(event.endsAt);
+	return Date.parse(event.startsAt) <= at && at < endMoment(event.endsAt).getTime();
 }
 
 /**
@@ -129,11 +130,12 @@ export function publicShopEvent(
 	let stripUntil: string | null;
 	let popupUntil: string | null;
 	if (event.type === 'sale') {
-		if (!event.endsAt || Date.parse(event.endsAt) <= at) return null;
+		const end = event.endsAt && endMoment(event.endsAt);
+		if (!end || end.getTime() <= at) return null;
 		phase = start > at ? 'upcoming' : 'running';
-		countdownTo = phase === 'upcoming' ? event.startsAt : event.endsAt;
-		stripUntil = event.endsAt;
-		popupUntil = event.endsAt;
+		countdownTo = phase === 'upcoming' ? event.startsAt : end.toISOString();
+		stripUntil = end.toISOString();
+		popupUntil = end.toISOString();
 	} else {
 		phase = start > at ? 'upcoming' : 'launched';
 		countdownTo = phase === 'upcoming' ? event.startsAt : null;

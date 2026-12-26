@@ -1,14 +1,15 @@
 import { Logger } from '@nestjs/common';
 import type { Category, PriceSale, Product, ProductVariant, SetSaleRule, ShopEvent } from '@saha-textile/contracts';
 import {
+	endMoment,
+	resolveSaleRule,
+	salePriceINR,
+	sellingPriceINR,
 	type CategoryRepository,
 	type ProductRepository,
 	type SaleCandidate,
 	type SaleGroups,
 	type ShopEventRepository,
-	resolveSaleRule,
-	salePriceINR,
-	sellingPriceINR,
 } from '@saha-textile/core-domain';
 
 import { type ChangeSignals, type SignalledCache, SignalledValue } from '../infra/cluster/change-signals';
@@ -157,7 +158,7 @@ export class SalePriceBook {
 			const entry: BookEntry = {
 				eventId: event.id,
 				startsAt: Date.parse(event.startsAt as string),
-				endsAt: Date.parse(event.endsAt as string),
+				endsAt: endMoment(event.endsAt as string).getTime(),
 				candidates: resolution.candidates,
 				includeSets: event.sale.includeSets,
 			};

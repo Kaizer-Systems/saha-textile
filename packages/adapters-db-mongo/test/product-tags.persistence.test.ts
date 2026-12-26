@@ -174,7 +174,9 @@ describe.skipIf(!hasMongoEnv())('product tags (integration, rs0)', () => {
 		await put(
 			CouponModel,
 			coupon('puja10', { scope: { tagIds: ['t2', 't1'] } }),
-			coupon('today', { validUntil: NOW }),
+			// Over at its end itself; one that ends a moment later still counts.
+			coupon('now', { validUntil: NOW }),
+			coupon('today', { validUntil: new Date(Date.parse(NOW) + 1).toISOString() }),
 			coupon('over', { validUntil: '2026-12-24T05:59:59.000Z' }),
 			coupon('binned', { deletedAt: AT }),
 		);

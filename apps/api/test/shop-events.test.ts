@@ -7,7 +7,13 @@ import {
 	ShopEvent,
 	type ShopEventWrite,
 } from '@saha-textile/contracts';
-import type { PaidSaleLine, ShopEventRepository } from '@saha-textile/core-domain';
+import {
+	dayAfter,
+	firstMomentAfter,
+	istDay,
+	type PaidSaleLine,
+	type ShopEventRepository,
+} from '@saha-textile/core-domain';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AdminEventsController } from '../src/events/admin-events.controller';
@@ -290,6 +296,20 @@ describe('sale prices', () => {
 		expect((await repo.listForProduct('p1', 'admin'))[0]?.salePriceINR).toBeNull();
 		await repo.save(row);
 		expect(h.variantRepo.save).toHaveBeenCalledWith(row, undefined);
+	});
+
+	it('keeps the sale price through the whole of 11:59 pm, and the page counts down to midnight', async () => {
+		const midnight = Date.parse(firstMomentAfter(dayAfter(istDay(new Date(h.now)))));
+		const created = await h.admin.create(saleBody(midnight - 5 * HOUR, midnight - 60_000), 'admin_1');
+		await h.events.save({ ...created, status: 'live' });
+		await h.book.refresh();
+		const priceAt = (at: number) => h.book.priceFor(variant('p1', 'P1-A', 5_000), new Date(at))?.saleINR ?? null;
+		expect([midnight - 60_000, midnight - 1, midnight].map(priceAt)).toEqual([4_000, 4_000, null]);
+		expect(h.book.endsAtFor('p1', new Date(midnight - HOUR))).toBe(new Date(midnight).toISOString());
+		await h.clock.sweep(new Date(midnight - 1));
+		expect(h.events.rows.get(created.id)?.status).toBe('live');
+		await h.clock.sweep(new Date(midnight));
+		expect(h.events.rows.get(created.id)?.status).toBe('ended');
 	});
 
 	it('holds a product back and gives the lower price across categories', async () => {

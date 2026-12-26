@@ -1,6 +1,7 @@
 import type { SaleRule, SaleSetup } from '@saha-textile/contracts';
 
 import { applySaleRule } from '../bundle/sale-rule';
+import { endMoment } from '../days/days';
 
 // The one sale-rule sum lives with the set engine, which is also built on its own for the apps.
 export { applySaleRule };
@@ -121,7 +122,7 @@ export function windowsOverlap(
 ): boolean {
 	const aStart = Date.parse(a.startsAt);
 	const bStart = Date.parse(b.startsAt);
-	const aEnd = a.endsAt ? Date.parse(a.endsAt) : Number.POSITIVE_INFINITY;
-	const bEnd = b.endsAt ? Date.parse(b.endsAt) : Number.POSITIVE_INFINITY;
+	const aEnd = a.endsAt ? endMoment(a.endsAt).getTime() : Number.POSITIVE_INFINITY;
+	const bEnd = b.endsAt ? endMoment(b.endsAt).getTime() : Number.POSITIVE_INFINITY;
 	return aStart < bEnd && bStart < aEnd;
 }

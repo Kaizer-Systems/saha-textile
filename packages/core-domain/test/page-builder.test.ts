@@ -108,7 +108,7 @@ describe('the schedule is data (FX-6)', () => {
 			'2026-11-30T18:30:00.000Z',
 		);
 		expect(nextSwitchAt(schedule, new Date('2026-12-10T00:00:00Z'))?.toISOString()).toBe(
-			'2027-02-15T18:29:00.000Z',
+			'2027-02-15T18:30:00.000Z',
 		);
 		expect(nextSwitchAt(schedule, new Date('2027-03-01T00:00:00Z'))).toBeNull();
 	});

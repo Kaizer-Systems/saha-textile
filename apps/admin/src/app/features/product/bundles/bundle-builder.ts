@@ -5,7 +5,7 @@ import { DomSanitizer, type SafeResourceUrl } from '@angular/platform-browser';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { istDay } from '@saha-textile/core-domain/purchasing';
+import { indiaMoment, istDay } from '@saha-textile/core-domain/days';
 import { Editor, NgxEditorModule } from 'ngx-editor';
 import { firstValueFrom } from 'rxjs';
 
@@ -518,9 +518,8 @@ export class BundleBuilder {
 	setWindow(which: 'from' | 'to', day: string): void {
 		this.change((draft) => {
 			const window = { from: draft.saleWindow?.from ?? null, to: draft.saleWindow?.to ?? null };
-			window[which] = day
-				? new Date(`${day}T${which === 'from' ? '00:00:00' : '23:59:59'}+05:30`).toISOString()
-				: null;
+			// The last day's end is kept as 11:59 pm, which counts to midnight (`endMoment`).
+			window[which] = day ? indiaMoment(day, which === 'from' ? '00:00' : '23:59') : null;
 			return { ...draft, saleWindow: window.from || window.to ? window : null };
 		});
 	}

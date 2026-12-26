@@ -302,6 +302,11 @@ describe('promotions', () => {
 			build({ startsAt: '2000-01-01', endsAt: '2099-01-01' }).validateCoupon(' x '),
 		).resolves.toBeDefined();
 		await expect(build({}).validateCoupon('x')).resolves.toBeDefined();
+		vi.useFakeTimers({ now: new Date('2027-03-31T18:29:59.999Z') });
+		await expect(build({ endsAt: '2027-03-31T18:29:00Z' }).validateCoupon('x')).resolves.toBeDefined();
+		vi.setSystemTime(new Date('2027-03-31T18:30:00.000Z'));
+		await expect(build({ endsAt: '2027-03-31T18:29:00Z' }).validateCoupon('x')).rejects.toThrow('not currently');
+		vi.useRealTimers();
 	});
 
 	it('serves the controller', async () => {

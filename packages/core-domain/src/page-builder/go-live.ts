@@ -9,6 +9,8 @@ import type {
 	SectionType,
 } from '@saha-textile/contracts';
 
+import { endMoment } from '../days/days';
+
 import type { LayoutProblem } from './checks';
 import type { PageTypeRules } from './registry';
 
@@ -389,7 +391,7 @@ export function scheduleWithGoLive(input: {
 		next.push({
 			revisionId: input.handBack.revisionId,
 			layoutId: input.handBack.layoutId,
-			from: entry.until,
+			from: endMoment(entry.until).toISOString(),
 			until: null,
 			by: entry.by,
 		});

@@ -443,6 +443,20 @@ describe.runIf(hasMongoEnv())('orders repositories: the remaining reads and writ
 		expect((await coupons.findByCode(` ${TAG.toLowerCase()}on `))?.id).toBe(`${P}on`);
 		expect(await coupons.findByCode('NO-SUCH-CODE')).toBeNull();
 		expect((await coupons.listUsable('shop', new Date())).map((row) => row.id)).toContain(`${P}on`);
+		// One that ends at 11:59 pm on 31 March is on, and usable, through that minute, and over at midnight in India.
+		await coupons.save(coupon('year', { validUntil: '2027-03-31T18:29:00.000Z' }), null);
+		const yearAt = async (iso: string) => {
+			const now = new Date(iso);
+			const { items } = await coupons.list(
+				{ q: `${TAG}YEAR`, filter: 'on', page: 1, pageSize: 10 } as never,
+				now,
+			);
+			const row = (await coupons.list({ q: `${TAG}YEAR`, page: 1, pageSize: 10 } as never, now)).items[0];
+			const usable = (await coupons.listUsable('shop', now)).some((c) => c.id === `${P}year`);
+			return { on: items.length === 1, expired: row?.expired, usable };
+		};
+		expect(await yearAt('2027-03-31T18:29:59.999Z')).toEqual({ on: true, expired: false, usable: true });
+		expect(await yearAt('2027-03-31T18:30:00.000Z')).toEqual({ on: false, expired: true, usable: false });
 		expect(await coupons.usedOnOrders(`${P}on`)).toBe(false);
 		await coupons.recordUse(`${P}on`, 'buyer', `${P}placed`);
 		expect(await coupons.usedOnOrders(`${P}on`)).toBe(true);

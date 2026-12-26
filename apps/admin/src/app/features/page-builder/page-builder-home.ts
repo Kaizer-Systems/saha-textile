@@ -5,6 +5,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ToastrService } from '@damjantonkli/ngx-toastr';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { endMoment } from '@saha-textile/core-domain/days';
 import { languageName } from '@saha-textile/core-domain/languages';
 import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { lastValueFrom } from 'rxjs';
@@ -119,9 +120,9 @@ export class PageBuilderHome {
 					cancel: { revisionId: entry.revisionId, from: entry.from },
 					waitingLayoutId: null,
 				});
-			if (entry.until && Date.parse(entry.until) > now && live && entry.layoutId !== live.layoutId) {
+			if (entry.until && endMoment(entry.until).getTime() > now && live && entry.layoutId !== live.layoutId) {
 				rows.push({
-					from: entry.until,
+					from: endMoment(entry.until).toISOString(),
 					name: names.get(live.layoutId) ?? '',
 					back: true,
 					status: 'scheduled',

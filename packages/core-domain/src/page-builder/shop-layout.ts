@@ -7,11 +7,14 @@ import type {
 	ScheduleEntry,
 } from '@saha-textile/contracts';
 
+import { endMoment } from '../days/days';
+
 const at = (iso: string): number => Date.parse(iso);
+const endAt = (iso: string): number => endMoment(iso).getTime();
 
 /** Showing at `now`: started (or no start) and not ended. */
 const showing = (item: { from: string | null; until: string | null }, time: number): boolean =>
-	(item.from === null || at(item.from) <= time) && (item.until === null || time < at(item.until));
+	(item.from === null || at(item.from) <= time) && (item.until === null || time < endAt(item.until));
 
 /** A word in the page's language; English when that language is empty (Go Live makes that rare). */
 const word = (text: Record<string, string> | undefined, locale: string): string | null =>
@@ -148,18 +151,18 @@ function shopPicture(
 export function nextContentChangeAt(sections: readonly PageSection[], now: Date): Date | null {
 	const time = now.getTime();
 	const moments: number[] = [];
-	const add = (iso: string | null) => {
-		if (iso && at(iso) > time) moments.push(at(iso));
+	const add = (moment: number | null) => {
+		if (moment !== null && moment > time) moments.push(moment);
+	};
+	const window = (item: { from: string | null; until: string | null }) => {
+		add(item.from === null ? null : at(item.from));
+		add(item.until === null ? null : endAt(item.until));
 	};
 	for (const section of sections) {
-		add(section.from);
-		add(section.until);
+		window(section);
 		if ('pieces' in section) {
 			for (const piece of section.pieces) {
-				for (const picture of piece.pictures) {
-					add(picture.from);
-					add(picture.until);
-				}
+				piece.pictures.forEach(window);
 			}
 		}
 	}

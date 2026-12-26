@@ -35,6 +35,7 @@ import {
 	normalizeForSearch,
 	orderSettingsInUse,
 	supplierSideMissing,
+	earliestOpenEnd,
 	type AdminOrderRepository,
 	type BusinessRepository,
 	type CouponRepository,
@@ -1592,15 +1593,15 @@ const useIdOf = (couponId: string, orderId: string): string => `${couponId}:${or
 
 export class MongoCouponRepository implements CouponRepository {
 	async list(query: CouponListQuery, now: Date): Promise<CouponListResponse> {
-		const nowIso = now.toISOString();
+		const open = earliestOpenEnd(now).toISOString();
 		const base: FilterQuery<OrdersBuildDoc> = { deletedAt: null };
 		if (query.q) {
 			const pattern = new RegExp(escapeRegex(query.q), 'i');
 			base.$or = [{ code: pattern }, { title: pattern }];
 		}
 		if (query.welcome) base.newsletterWelcome = true;
-		const expired = { validUntil: { $ne: null, $lt: nowIso } };
-		const notExpired = { $or: [{ validUntil: null }, { validUntil: { $gte: nowIso } }] };
+		const expired = { validUntil: { $ne: null, $lt: open } };
+		const notExpired = { $or: [{ validUntil: null }, { validUntil: { $gte: open } }] };
 		const byFilter = (name: string): FilterQuery<OrdersBuildDoc> => {
 			if (name === 'on') return { $and: [base, { enabled: true }, notExpired] };
 			if (name === 'off') return { $and: [base, { enabled: false }] };
@@ -1635,7 +1636,7 @@ export class MongoCouponRepository implements CouponRepository {
 					validUntil: coupon.validUntil,
 					newsletterWelcome: coupon.newsletterWelcome,
 					appliesTo: coupon.scope.kind,
-					expired: !!coupon.validUntil && coupon.validUntil < nowIso,
+					expired: !!coupon.validUntil && coupon.validUntil < open,
 				};
 			}),
 			total,
@@ -1663,7 +1664,7 @@ export class MongoCouponRepository implements CouponRepository {
 			[`channels.${channel}`]: true,
 			$and: [
 				{ $or: [{ validFrom: null }, { validFrom: { $lte: nowIso } }] },
-				{ $or: [{ validUntil: null }, { validUntil: { $gte: nowIso } }] },
+				{ $or: [{ validUntil: null }, { validUntil: { $gte: earliestOpenEnd(now).toISOString() } }] },
 			],
 		})
 			.sort({ code: 1 })

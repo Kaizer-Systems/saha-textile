@@ -773,6 +773,13 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 		it('lists what is active now or at a given time', async () => {
 			expect((await repo.listActive()).map((row) => row.id)).toContain(`${P}dated`);
 			expect((await repo.listActive('2019-01-01T00:00:00.000Z')).map((row) => row.id)).not.toContain(`${P}dated`);
+			await repo.save(promotion('year', { endsAt: '2027-03-31T18:29:00.000Z' }));
+			const at = async (iso: string) => (await repo.listActive(iso)).some((row) => row.id === `${P}year`);
+			// 11:59 pm in India counts to the end of that minute.
+			expect(await Promise.all([at('2027-03-31T18:29:59.999Z'), at('2027-03-31T18:30:00.000Z')])).toEqual([
+				true,
+				false,
+			]);
 		});
 	});
 

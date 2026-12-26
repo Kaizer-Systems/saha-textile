@@ -22,13 +22,14 @@ import {
 	type ShopEventWrite,
 } from '@saha-textile/contracts';
 import {
+	endMoment,
+	sanitizeArticleHtml,
+	shopEventPublishProblems,
+	shopEventSaveProblems,
 	type AuditLogRepository,
 	type ProductTagRepository,
 	type ShopEventRepository,
 	type TransactionManagerPort,
-	sanitizeArticleHtml,
-	shopEventPublishProblems,
-	shopEventSaveProblems,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
@@ -198,7 +199,7 @@ export class EventsAdminService {
 				if (blocking.length) throw refusal(blocking);
 			}
 		} else if (current.status === 'live' && current.type === 'sale') {
-			if (!body.endsAt || Date.parse(body.endsAt) <= Date.now()) {
+			if (!body.endsAt || endMoment(body.endsAt) <= new Date()) {
 				throw refusal([{ code: 'end_before_start', target: 'endsAt', locale: null, gaps: [], detail: '' }]);
 			}
 			patch = {

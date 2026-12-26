@@ -242,7 +242,8 @@ describe('the schedule behind Go Live, Put back and Cancel', () => {
 		expect(next).toEqual([
 			today,
 			winter,
-			{ ...entry('rev_everyday', winter.until as string), layoutId: 'lay_everyday' },
+			// The switch ends at 11:59 pm, so the other layout takes over at midnight in India.
+			{ ...entry('rev_everyday', '2027-02-15T18:30:00.000Z'), layoutId: 'lay_everyday' },
 		]);
 		expect(scheduleWithGoLive({ schedule: [today], entry: winter, handBack: null, now })).toEqual([today, winter]);
 	});

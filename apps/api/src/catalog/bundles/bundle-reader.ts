@@ -18,6 +18,7 @@ import {
 	priceRange,
 	productGallery,
 	quoteBundle,
+	endMoment,
 	type BundlePriceMethodRepository,
 	type ProductRepository,
 	type ProductVariantRepository,
@@ -294,8 +295,7 @@ export class BundleReader {
 		const window = resolved.bundle.saleWindow;
 		const inWindow =
 			!window ||
-			((!window.from || Date.parse(window.from) <= now.getTime()) &&
-				(!window.to || now.getTime() < Date.parse(window.to)));
+			((!window.from || Date.parse(window.from) <= now.getTime()) && (!window.to || now < endMoment(window.to)));
 		return productLive && stock.setsPossible > 0 && inWindow && resolved.levels.length > 0;
 	}
 

@@ -380,7 +380,7 @@ describe('the bundle builder: details, sale window, checks and saving (A05, A07)
 		expect(page.windowDay('from')).toBe('2026-12-01');
 		expect(page.draft()?.saleWindow?.from).toBe('2026-11-30T18:30:00.000Z');
 		page.setWindow('to', '2026-12-10');
-		expect(page.draft()?.saleWindow?.to).toBe('2026-12-10T18:29:59.000Z');
+		expect(page.draft()?.saleWindow?.to).toBe('2026-12-10T18:29:00.000Z');
 		expect(page.windowDay('to')).toBe('2026-12-10');
 		page.setWindow('from', '');
 		expect(page.windowDay('from')).toBe('');

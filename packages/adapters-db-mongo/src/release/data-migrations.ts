@@ -91,6 +91,7 @@ import { keepOrderChildNumbersOnce } from '../migrations/order-child-number-keys
 import { moveStatementsIntoFormats } from '../migrations/statement-formats';
 import { stampLinesWithTheirRegistration } from '../migrations/line-registration-stamps';
 import { keepOnlyWaitingStockAlerts } from '../migrations/stock-alerts-waiting-only';
+import { readCounterPhonesAsNumbers } from '../migrations/counter-phones-as-numbers';
 import { listAdvancesOffTheirEntries } from '../migrations/staff-advances-off-their-entries';
 import { tieChallansToTheirLines } from '../migrations/tds-challans-by-line';
 import { tieTdsDeductions } from '../migrations/tds-deductions-tied';
@@ -849,5 +850,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Staff advances (26 Dec 2026): the entry of an advance could be reversed or edited on Accounts › Vouchers while payroll went on taking the advance back from the salary. An advance is undone on Payroll › Advances and loans now, record and books together, and its entry is refused on the voucher page. Each advance that stands and whose entry was reversed, or stands at another amount, is named by the entry’s number, day and amount, never by whose it is. It changes nothing: no advance, voucher, amount or payroll. Safe to run twice: it only reads',
 		half: 'expand',
 		up: () => listAdvancesOffTheirEntries(),
+	},
+	{
+		id: '0140-counter-phones-as-numbers',
+		description:
+			'Counter bills (26 Dec 2026): the till saved the buyer’s phone as the text that was typed, where an order keeps the country’s code and the number, so the bill’s order page stopped drawing, a search found it by the word "undefined" and not by its phone, and its e-invoice left the phone out. The till saves the number now. This step reads the phone of each bill saved before the same way and puts its search words right. A phone that can’t be read as a number stays as typed, and its bill is named by its order number for a person to look at. Nothing else of an order changes: no amount, invoice, voucher, customer or month. Nothing is sent. Safe to run twice: a phone kept as a number is left alone',
+		half: 'expand',
+		up: () => readCounterPhonesAsNumbers(),
 	},
 ];

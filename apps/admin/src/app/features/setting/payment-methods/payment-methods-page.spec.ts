@@ -517,6 +517,7 @@ describe('the side card (F2)', () => {
 		quiet.page.patch({ nameEn: 'x' });
 		quiet.page.setTaken('counter', false);
 		quiet.page.setCharge('upi', 'percent', 1);
+		expect(quiet.page.dayWaits()).toBe(false);
 		await quiet.page.save();
 		quiet.page.addMethod();
 		await quiet.page.save();

@@ -2,9 +2,11 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { getMongoose, MongoEmployeeRepository } from '@saha-textile/adapters-db-mongo';
 import {
 	AdvanceGive,
+	BonusPay,
 	EmployeeWrite,
 	JournalVoucherWrite,
 	OverpaymentSettle,
+	PayrollRulesWrite,
 	StatutoryFiling,
 	StatutoryPaymentWrite,
 } from '@saha-textile/contracts';
@@ -15,6 +17,7 @@ import { LedgerService } from '../src/ledger/ledger.service';
 import { AttendanceDaysService } from '../src/payroll/attendance-days';
 import { PayrollAdvancesService } from '../src/payroll/payroll-advances.service';
 import { PayrollReturnsService } from '../src/payroll/payroll-returns.service';
+import { PayrollRulesService } from '../src/payroll/payroll-rules.service';
 import { PayrollService } from '../src/payroll/payroll.service';
 import { StatutoryPaymentsService } from '../src/payroll/statutory-payments';
 import { bootOn, canRun, key, owner, rs, service, shutDown } from './accuracy/boot';
@@ -88,7 +91,11 @@ describe.skipIf(!canRun())('the days payroll’s money leaves on', { timeout: 90
 		vi.useFakeTimers({ toFake: ['Date'] });
 		shop = new TwoAccounts(app);
 		await shop.setUp(START, TODAY);
-		await shop.switches({ tax_invoices: true, business_accounts: true, payroll: true });
+		await shop.switches({ tax_invoices: true, business_accounts: true, payroll: true, bonus: true });
+		// The company pays the bonus from its first person on, not from the twentieth.
+		const rules = service(app, PayrollRulesService);
+		const [builtIn] = (await rules.list()).slice(-1);
+		await rules.add(PayrollRulesWrite.parse({ ...builtIn, from: '2026-04-01', bonusHeadcount: 1 }), owner);
 		asha = await hire('Asha Das');
 		const { ledgers } = await service(app, LedgerService).chart();
 		const capital = ledgers.find((row) => /capital/i.test(row.name))?.id ?? '';
@@ -146,6 +153,30 @@ describe.skipIf(!canRun())('the days payroll’s money leaves on', { timeout: 90
 		expect(await payroll().getRun('2026-11')).toMatchObject({ status: 'paid', paidOn: '2026-11-30' });
 	});
 
+	it('the year’s bonus: from the day the books began to today, once', async () => {
+		const held = await hdfc();
+		const { restPaise } = await payroll().bonusYear('2026-27');
+		// Asha's basic is ₹10,000, counted up to ₹7,000 a month: 8.33% of that is ₹583.10.
+		expect(restPaise).toBe(58_310);
+		const pay = (paidOn: string) =>
+			payroll().payBonus(
+				'2026-27',
+				BonusPay.parse({ requestKey: key(), bankLedgerId: shop.bankId, paidOn, restPaise }),
+				owner,
+			);
+		await refuses(pay, {
+			field: 'payroll.bonusPaidOn',
+			path: 'paidOn',
+			first: START,
+			days: { '2026-12-02': 'paid_in_future', '2027-10-10': 'paid_in_future', '2026-10-31': 'date_before_books' },
+		});
+		// Two copies pay it at the same moment, each from a form of its own.
+		expect((await raceAtOnce(2, () => pay(TODAY))).filter((one) => one.ok)).toHaveLength(1);
+		expect(await hdfc()).toBeCloseTo(held - 583.1, 2);
+		expect((await shop.trial(TODAY))['Bonus payable']).toBeUndefined();
+		expect(await payroll().bonusYear('2026-27')).toMatchObject({ paidPaise: 58_310, restPaise: 0 });
+	});
+
 	it('professional tax: filed from the month’s last day, paid from its first, neither on a day to come', async () => {
 		const held = await hdfc();
 		const file = (filedOn: string) =>
@@ -187,7 +218,7 @@ describe.skipIf(!canRun())('the days payroll’s money leaves on', { timeout: 90
 		expect((await shop.trial(TODAY))['Professional tax payable']).toBeUndefined();
 	});
 
-	it('an advance: from the joining day to today, and paid back the same', async () => {
+	it('an advance: from the joining day to today, and paid back from the day it was given', async () => {
 		const held = await hdfc();
 		const bina = await hire('Bina Roy', { joinedOn: '2026-11-10' });
 		const give = async (id: string, givenOn: string) => {
@@ -218,19 +249,19 @@ describe.skipIf(!canRun())('the days payroll’s money leaves on', { timeout: 90
 			first: START,
 			days: { '2027-11-28': 'paid_in_future' },
 		});
-		await give(bina, '2026-11-10');
+		await give(bina, '2026-11-12');
 		expect([await hdfc(), (await person(bina))?.advanceDueINR]).toEqual([held - 3_000, 3_000]);
-		// Bina left on 30 November and pays the ₹3,000 back.
+		// Bina left on 30 November and pays the ₹3,000 back: ₹1,000 on the very day it was given, ₹2,000 today.
 		await getMongoose()
 			.connection.collection('employees')
 			.updateOne({ _id: bina as never }, { $set: { leftOn: '2026-11-30' } });
-		const settle = async (on: string) => {
+		const settle = async (on: string, amountINR = 3_000) => {
 			const { version = 0 } = (await person(bina)) ?? {};
 			return advances().settleOverpayment(
 				bina,
 				OverpaymentSettle.parse({
 					how: 'collected',
-					amountINR: 3_000,
+					amountINR,
 					on,
 					ledgerId: shop.bankId,
 					reason: 'Paid back on leaving',
@@ -242,10 +273,12 @@ describe.skipIf(!canRun())('the days payroll’s money leaves on', { timeout: 90
 		await refuses(settle, {
 			field: 'payroll.advanceSettledOn',
 			path: 'on',
-			first: '2026-11-10',
-			days: { '2026-12-02': 'paid_in_future', '2026-11-09': 'date_before_event' },
+			first: '2026-11-12',
+			days: { '2026-12-02': 'paid_in_future', '2026-11-11': 'date_before_event' },
 		});
-		await settle(TODAY);
+		await settle('2026-11-12', 1_000);
+		expect([await hdfc(), (await person(bina))?.advanceDueINR]).toEqual([held - 2_000, 2_000]);
+		await settle(TODAY, 2_000);
 		expect([await hdfc(), (await person(bina))?.advanceDueINR]).toEqual([held, 0]);
 		expect((await shop.trial(TODAY))['staff_advance']).toBeUndefined();
 	});

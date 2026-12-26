@@ -1,11 +1,12 @@
 import { Module } from '@nestjs/common';
+import { MongoPayrollAdvanceRepository } from '@saha-textile/adapters-db-mongo';
 
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { AuthModule } from '../auth/auth.module';
 import { CompanyModule } from '../company/company.module';
 import { APP_CONFIG } from '../config/app-config';
 import { GstModule } from '../gst/gst.module';
-import { EMPLOYEE_REPOSITORY } from '../infra/tokens';
+import { EMPLOYEE_REPOSITORY, PAYROLL_ADVANCE_REPOSITORY } from '../infra/tokens';
 import { LocationsModule } from '../locations/locations.module';
 import { employeeStoreFor } from '../payroll/employee-store';
 import { DateFactsReader } from './date-facts';
@@ -39,6 +40,7 @@ import { SaleEventDateRecords } from './records-sale-events';
 		MoneyDateRecords,
 		PayrollDateRecords,
 		{ provide: EMPLOYEE_REPOSITORY, inject: [APP_CONFIG], useFactory: employeeStoreFor },
+		{ provide: PAYROLL_ADVANCE_REPOSITORY, useClass: MongoPayrollAdvanceRepository },
 	],
 	exports: [DateRulesService],
 })

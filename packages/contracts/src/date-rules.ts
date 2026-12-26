@@ -103,6 +103,8 @@ export const DateEvent = z.enum([
 	'returnStart',
 	'returnEnd',
 	'joining',
+	/** The day the oldest staff advance still owed was given. */
+	'advance',
 ]);
 export type DateEvent = z.infer<typeof DateEvent>;
 

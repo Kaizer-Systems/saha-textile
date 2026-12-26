@@ -40,7 +40,7 @@ import {
 import { CashPayments } from '../cash/cash-payments';
 import { datePersonOf } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
-import { staffMoneyFacts } from '../date-rules/records-payroll';
+import { staffMoneyFacts, staffRepaidFacts } from '../date-rules/records-payroll';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { cashPaymentsOf, isCashOrBank, movesAsCash } from './money-ledger';
@@ -298,7 +298,7 @@ export class PayrollAdvancesService {
 			throw refuse('payroll_overpayment_over_due');
 		await this.dates?.check('payroll.advanceSettledOn', write.on, {
 			person: datePersonOf(principal),
-			record: staffMoneyFacts(employee),
+			record: staffRepaidFacts(employee, await this.advances.list(employeeId)),
 			now,
 			path: 'on',
 		});

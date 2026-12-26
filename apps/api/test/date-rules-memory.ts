@@ -49,7 +49,7 @@ export function dateRulesOver(
 			),
 			new BooksDateRecords({ getVoucher: async () => null }, { sheet: async () => null }),
 			new BusinessDateRecords(),
-			new PayrollDateRecords({ get: async () => null }),
+			new PayrollDateRecords({ get: async () => null }, { list: async () => [] }),
 		),
 		{ of: () => ({ locate: async () => undefined, missing: () => 'That record does not exist' }) } as never,
 		{

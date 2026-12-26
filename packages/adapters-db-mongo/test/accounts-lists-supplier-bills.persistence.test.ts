@@ -54,7 +54,7 @@ describe.skipIf(!hasMongoEnv())('payment vouchers list, Supplier bills (integrat
 	});
 
 	it('lists payments of purchase bills and expense bills under Supplier bills, and counts both', async () => {
-		const bills = await reader.list('paymentVouchers', query('supplier_bills'), '2098-11-24');
+		const bills = await reader.list('paymentVouchers', query('supplier_bills'), null);
 		expect(bills.items.map((row) => [row.number, row.extra['againstKind']])).toEqual([
 			['PV/98-99/own_gst', 'expenseBill'],
 			['PV/98-99/expense', 'expenseBill'],
@@ -65,12 +65,12 @@ describe.skipIf(!hasMongoEnv())('payment vouchers list, Supplier bills (integrat
 	});
 
 	it('lists the payments we pay the GST on under their own chip, and every payment under All', async () => {
-		const rcm = await reader.list('paymentVouchers', query('reverse_charge'), '2098-11-24');
+		const rcm = await reader.list('paymentVouchers', query('reverse_charge'), null);
 		expect(rcm.items.map((row) => [row.number, row.extra['reverseChargeTaxINR']])).toEqual([
 			['PV/98-99/rcm', 180],
 			['PV/98-99/own_gst', 50],
 		]);
-		const all = await reader.list('paymentVouchers', query('all'), '2098-11-24');
+		const all = await reader.list('paymentVouchers', query('all'), null);
 		expect(all.items.map((row) => row.number)).toEqual([
 			'PV/98-99/rcm',
 			'PV/98-99/own_gst',

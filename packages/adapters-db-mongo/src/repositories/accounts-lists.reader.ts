@@ -647,11 +647,15 @@ const SOURCES: readonly Source[] = [
 ];
 
 export class MongoAccountsListsReader implements AccountsListsReader {
-	async list(tab: AccountsListTab, query: AccountsListQuery, today: string): Promise<AccountsListPage> {
+	async list(
+		tab: AccountsListTab,
+		query: AccountsListQuery,
+		dueSoon: { from: string; to: string } | null,
+	): Promise<AccountsListPage> {
 		const sources = SOURCES.filter((source) => source.tab === tab);
 		const chips = ACCOUNTS_LIST_CHIPS[tab];
 		const filterFor = (source: Source, chip: string): Filter | null => {
-			const chosen = chip === 'due_soon' ? this.dueSoon(today) : source.chips[chip];
+			const chosen = chip === 'due_soon' ? this.dueSoon(dueSoon) : source.chips[chip];
 			if (!chosen) return null;
 			const parts = [source.match(query.from, query.to), chosen, this.searchOf(source, query.search)];
 			if (tab === 'stockAdjustments' && query.reason) parts.push({ reasonCode: query.reason });
@@ -695,11 +699,9 @@ export class MongoAccountsListsReader implements AccountsListsReader {
 		return { ...page, total: counts[query.chip] ?? 0, counts, totals: {} };
 	}
 
-	/** Self-invoices waiting to be issued with five days or less of their 30 left (A7, Rule 47A). */
-	private dueSoon(today: string): Filter {
-		const by = new Date(`${today}T00:00:00Z`);
-		by.setUTCDate(by.getUTCDate() - 25);
-		return { status: 'draft', receivedOn: { $lte: by.toISOString().slice(0, 10) } };
+	/** Self-invoices waiting to be issued with few of their days left, or none (A7, Rule 47A); no days, none are due. */
+	private dueSoon(days: { from: string; to: string } | null): Filter {
+		return { status: 'draft', receivedOn: days ? { $gte: days.from, $lte: days.to } : { $in: [] } };
 	}
 
 	private searchOf(source: Source, search: string): Filter {

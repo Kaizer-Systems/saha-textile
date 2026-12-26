@@ -2,7 +2,7 @@ import type { RcmChoice, SelfInvoice, TaxRuleEntry } from '@saha-textile/contrac
 
 import { addDays, daysBetween } from '../purchasing/fiscal-year';
 import { reverseChargeCovers, supplierBillStandsIn } from '../templates/reverse-charge-rules';
-import { entryInForce } from '../templates/rule-lookup';
+import { entryInForce, entryTestedOn } from '../templates/rule-lookup';
 
 const paise = (rupees: number): number => Math.round(rupees * 100);
 const rupees = (p: number): number => p / 100;
@@ -14,6 +14,21 @@ const rupees = (p: number): number => p / 100;
  */
 export function selfInvoiceDeadline(receivedOn: string, days: number | null): string | null {
 	return days === null ? null : addDays(receivedOn, days);
+}
+
+/** Days left at which a draft counts as due soon: our own choice for the list and the overview, not the law's. */
+const DUE_SOON_LEFT = 5;
+
+/**
+ * The days received whose drafts are due soon today, or late already: from the day Rule 47A's limit began to the one
+ * whose last day is five days away. Null while no limit is in force: nothing is due.
+ */
+export function selfInvoicesDueSoon(
+	rules: readonly TaxRuleEntry[],
+	today: string,
+): { from: string; to: string } | null {
+	const entry = entryTestedOn(rules, 'self_invoice_days', { date: 'document_date', day: today });
+	return entry?.days ? { from: entry.from, to: addDays(today, DUE_SOON_LEFT - entry.days) } : null;
 }
 
 /** "Made on day 20 of 30": the days since the supply was received (D3). */

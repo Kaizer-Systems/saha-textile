@@ -18,6 +18,8 @@ import {
 	UNSETTLED_AFTER_DAYS,
 	UNSETTLED_LOOKBACK_DAYS,
 	stillWaiting,
+	GST_LAW_SET,
+	selfInvoicesDueSoon,
 	type AccountsListsReader,
 	type BankStatementRepository,
 	type CashRepository,
@@ -238,12 +240,15 @@ export class AccountsOverviewService {
 
 	/** Each waiting kind's count over every day the books have had, left out when nothing waits. */
 	private async waiting(today: string): Promise<OverviewWaiting[]> {
+		const dueSoon = this.templates
+			? selfInvoicesDueSoon(await this.templates.ruleSetEntries(GST_LAW_SET), today)
+			: null;
 		const counted = await Promise.all(
 			WAITING.map(async (entry) => {
 				const page = await this.reader.list(
 					entry.tab,
 					AccountsListQuery.parse({ from: EVERY_DAY_FROM, to: today, chip: entry.chip, pageSize: 1 }),
-					today,
+					dueSoon,
 				);
 				return { kind: entry.kind, count: page.total };
 			}),

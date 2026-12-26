@@ -1,4 +1,4 @@
-import type { RcmChoice } from '@saha-textile/contracts';
+import type { RcmChoice, TaxRuleEntry } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -8,6 +8,7 @@ import {
 	selfInvoiceDeadline,
 	selfInvoicePosting,
 	selfInvoiceProblems,
+	selfInvoicesDueSoon,
 	selfInvoiceTax,
 	supplierPaymentPosting,
 } from '../src/invoicing/self-invoice-rules';
@@ -32,6 +33,26 @@ describe('self-invoices (D2, D3)', () => {
 		expect(selfInvoiceDeadline('2026-11-01', 30)).toBe('2026-12-01');
 		expect(selfInvoiceDeadline('2024-10-20', null)).toBeNull();
 		expect(selfInvoiceDay('2026-11-01', '2026-11-21')).toBe(20);
+	});
+
+	it('counts a draft as due soon from five days before Rule 47A’s last day, by the rule in force', () => {
+		const rule = (over: Partial<TaxRuleEntry>) =>
+			({
+				key: 'self_invoice_days',
+				testedOn: 'document_date',
+				days: 30,
+				from: '2024-11-01',
+				to: null,
+				...over,
+			}) as TaxRuleEntry;
+		// Received on 5 November: day 30 is 5 December, five days after 30 November.
+		expect(selfInvoicesDueSoon([rule({})], '2026-11-30')).toEqual({ from: '2024-11-01', to: '2026-11-05' });
+		// Over a leap year's February: 30 days after 4 February 2028 is 5 March.
+		expect(selfInvoicesDueSoon([rule({})], '2028-02-29')).toEqual({ from: '2024-11-01', to: '2028-02-04' });
+		// A change of the law is a change of data; before the limit began nothing is due.
+		expect(selfInvoicesDueSoon([rule({ days: 60 })], '2026-11-30')?.to).toBe('2026-10-06');
+		expect(selfInvoicesDueSoon([rule({})], '2024-10-31')).toBeNull();
+		expect(selfInvoicesDueSoon([], '2026-11-30')).toBeNull();
 	});
 
 	it('works the tax out at half the rate each within the State, or IGST from another State', () => {

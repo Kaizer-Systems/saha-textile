@@ -39,7 +39,6 @@ describe.skipIf(!hasMongoEnv())('accounts lists and the Day book (integration, r
 	const reader = new MongoAccountsListsReader();
 	const nov = (over: Partial<AccountsListQuery> = {}) =>
 		AccountsListQuery.parse({ from: '2026-11-01', to: '2026-11-30', ...over });
-	const today = '2026-11-24';
 	const raw = (model: unknown, doc: Record<string, unknown>) => insertRaw(model as never, doc);
 	const payment = (id: string, over: Record<string, unknown>) =>
 		raw(PaymentModel, {
@@ -556,7 +555,7 @@ describe.skipIf(!hasMongoEnv())('accounts lists and the Day book (integration, r
 	});
 
 	it('lists receipts from orders, business accounts and by hand, with their chips', async () => {
-		const page = await reader.list('receipts', nov(), today);
+		const page = await reader.list('receipts', nov(), null);
 		expect(page.counts).toEqual({ all: 7, against_orders: 3, on_account: 3, refunded: 2 });
 		expect(page.items.map((row) => row.number)).toEqual([
 			// Two of one day: the later number first, whatever their ids are.
@@ -587,14 +586,14 @@ describe.skipIf(!hasMongoEnv())('accounts lists and the Day book (integration, r
 		});
 		expect(gone).toMatchObject({ party: null, against: null, status: 'part_refunded' });
 		expect(hand).toMatchObject({ moneyInINR: 500, moneyOutINR: null, detail: 'receipt', against: null });
-		expect((await reader.list('receipts', nov({ chip: 'refunded' }), today)).items).toHaveLength(2);
-		const searched = await reader.list('receipts', nov({ search: 'RC/26-27/000016' }), today);
+		expect((await reader.list('receipts', nov({ chip: 'refunded' }), null)).items).toHaveLength(2);
+		const searched = await reader.list('receipts', nov({ search: 'RC/26-27/000016' }), null);
 		expect(searched.items.map((row) => [row.number, row.against])).toEqual([['RC/26-27/000016', null]]);
-		expect((await reader.list('receipts', nov({ search: '4021' }), today)).total).toBe(1);
+		expect((await reader.list('receipts', nov({ search: '4021' }), null)).total).toBe(1);
 	});
 
 	it('lists payment vouchers, contra and journal vouchers (set-offs, reversals, input tax reversed)', async () => {
-		const pay = await reader.list('paymentVouchers', nov(), today);
+		const pay = await reader.list('paymentVouchers', nov(), null);
 		expect(pay.counts).toEqual({ all: 3, reverse_charge: 1, supplier_bills: 1, cancelled: 1 });
 		expect(pay.items[0]).toMatchObject({
 			number: 'PV/26-27/000007',
@@ -602,13 +601,13 @@ describe.skipIf(!hasMongoEnv())('accounts lists and the Day book (integration, r
 			extra: { reverseChargeTaxINR: 10_800, againstKind: 'selfInvoice' },
 		});
 		expect(pay.items.find((row) => row.id === 'jv_p')).toMatchObject({ moneyOutINR: 100, detail: 'payment' });
-		const contra = await reader.list('contra', nov(), today);
+		const contra = await reader.list('contra', nov(), null);
 		expect(contra.items.map((row) => [row.id, row.number, row.status, row.amountINR])).toEqual([
 			['vd_2', null, 'draft', 0],
 			['jv_c', 'JV/26-27/000022', 'posted', 4412],
 		]);
 		expect(contra.items[1]).toMatchObject({ moneyInINR: null, moneyOutINR: null });
-		const journal = await reader.list('journal', nov(), today);
+		const journal = await reader.list('journal', nov(), null);
 		expect(journal.counts).toEqual({ all: 6, set_offs: 1, reversals: 2, itc_reversed: 1 });
 		expect(journal.items.find((row) => row.id === 'vd_1')).toMatchObject({
 			number: null,
@@ -655,7 +654,7 @@ describe.skipIf(!hasMongoEnv())('accounts lists and the Day book (integration, r
 			waits('cn_undone', 'ord_paid', { debitNoteId: 'dn_9' }),
 		]);
 		const august = nov({ from: '2026-08-01', to: '2026-08-31' });
-		const all = await reader.list('creditNotes', august, today);
+		const all = await reader.list('creditNotes', august, null);
 		expect(all.counts).toMatchObject({ all: 4, waiting_for_buyer: 2, issued: 4 });
 		expect(Object.fromEntries(all.items.map((row) => [row.id, row.status]))).toEqual({
 			cn_lowered: 'issued',
@@ -663,13 +662,13 @@ describe.skipIf(!hasMongoEnv())('accounts lists and the Day book (integration, r
 			cn_before: 'waiting_for_buyer',
 			cn_undone: 'issued',
 		});
-		const waiting = await reader.list('creditNotes', { ...august, chip: 'waiting_for_buyer' }, today);
+		const waiting = await reader.list('creditNotes', { ...august, chip: 'waiting_for_buyer' }, null);
 		expect(waiting.items.map((row) => row.id).sort()).toEqual(['cn_before', 'cn_owed']);
 		expect(waiting.total).toBe(2);
 	});
 
 	it('lists credit notes with the period’s totals, debit notes and refund vouchers', async () => {
-		const notes = await reader.list('creditNotes', nov(), today);
+		const notes = await reader.list('creditNotes', nov(), null);
 		expect(notes.counts).toEqual({ all: 5, drafts: 1, waiting_for_buyer: 1, issued: 3, cancelled: 1 });
 		expect(notes.totals).toEqual({ taxableINR: 5557.14, taxINR: 277.86, count: 3 });
 		const byId = new Map(notes.items.map((row) => [row.id, row]));
@@ -682,10 +681,12 @@ describe.skipIf(!hasMongoEnv())('accounts lists and the Day book (integration, r
 		expect(byId.get('cn_2')).toMatchObject({ stock: null, by: 'adm_2', status: 'waiting_for_buyer' });
 		expect(byId.get('cn_3')).toMatchObject({ number: null, status: 'draft', stock: null });
 		expect(byId.get('cn_5')).toMatchObject({ stock: null });
-		expect((await reader.list('creditNotes', nov({ from: '2025-11-01', to: '2025-11-30' }), today)).totals).toEqual(
-			{ taxableINR: 0, taxINR: 0, count: 0 },
-		);
-		const debit = await reader.list('debitNotes', nov(), today);
+		expect((await reader.list('creditNotes', nov({ from: '2025-11-01', to: '2025-11-30' }), null)).totals).toEqual({
+			taxableINR: 0,
+			taxINR: 0,
+			count: 0,
+		});
+		const debit = await reader.list('debitNotes', nov(), null);
 		expect(debit.items).toEqual([
 			expect.objectContaining({
 				number: 'DN/26-27/000001',
@@ -694,13 +695,13 @@ describe.skipIf(!hasMongoEnv())('accounts lists and the Day book (integration, r
 				moneyInINR: 500,
 			}),
 		]);
-		expect(await reader.list('debitNotes', nov({ chip: 'nope' }), today)).toEqual({
+		expect(await reader.list('debitNotes', nov({ chip: 'nope' }), null)).toEqual({
 			items: [],
 			total: 0,
 			counts: { all: 1 },
 			totals: {},
 		});
-		const refunds = await reader.list('refundVouchers', nov(), today);
+		const refunds = await reader.list('refundVouchers', nov(), null);
 		expect(refunds.counts).toEqual({ all: 3, refunded: 1, waiting_for_gateway: 1, failed: 1 });
 		expect(refunds.items[0]).toMatchObject({
 			party: 'Priya Sharma',
@@ -711,9 +712,14 @@ describe.skipIf(!hasMongoEnv())('accounts lists and the Day book (integration, r
 		});
 	});
 
-	it('lists self-invoices (due soon from today) and stock adjustments by reason', async () => {
-		// Five days or less of the 30 left on 30 Nov: the draft received on 3 Nov.
-		const self = await reader.list('selfInvoices', nov(), '2026-11-30');
+	it('lists self-invoices (due soon by the days the law gives) and stock adjustments by reason', async () => {
+		// The draft received on 3 Nov is due soon on 30 Nov, not before the limit began, nor while there is none.
+		const dueSoon = async (days: { from: string; to: string } | null) =>
+			(await reader.list('selfInvoices', nov(), days)).counts['due_soon'];
+		expect(await dueSoon({ from: '2026-11-04', to: '2026-11-05' })).toBe(0);
+		expect(await dueSoon({ from: '2024-11-01', to: '2026-11-02' })).toBe(0);
+		expect(await dueSoon(null)).toBe(0);
+		const self = await reader.list('selfInvoices', nov(), { from: '2024-11-01', to: '2026-11-05' });
 		expect(self.counts).toEqual({ all: 3, drafts: 1, due_soon: 1, unpaid: 1, paid: 1 });
 		expect(self.items.find((row) => row.id === 'si_2')).toMatchObject({
 			date: '2026-11-03',
@@ -726,7 +732,7 @@ describe.skipIf(!hasMongoEnv())('accounts lists and the Day book (integration, r
 			by: 'adm_1',
 			extra: { paidINR: 70_800 },
 		});
-		const adjustments = await reader.list('stockAdjustments', nov(), today);
+		const adjustments = await reader.list('stockAdjustments', nov(), null);
 		expect(adjustments.counts).toEqual({ all: 4, waiting: 1, posted: 2, reversed: 1 });
 		const byId = new Map(adjustments.items.map((row) => [row.id, row]));
 		expect(byId.get('sa_1')).toMatchObject({
@@ -744,11 +750,11 @@ describe.skipIf(!hasMongoEnv())('accounts lists and the Day book (integration, r
 		});
 		expect(byId.get('sa_3')).toMatchObject({ date: '2026-11-20', number: null, status: 'pending' });
 		expect(byId.get('sa_4')).toMatchObject({ status: 'reversed' });
-		expect((await reader.list('stockAdjustments', nov({ reason: 'damage' }), today)).total).toBe(2);
+		expect((await reader.list('stockAdjustments', nov({ reason: 'damage' }), null)).total).toBe(2);
 	});
 
 	it('lists tax invoices by channel, business and location, credited or not, and posted purchase bills', async () => {
-		const sales = await reader.list('taxInvoices', nov(), today);
+		const sales = await reader.list('taxInvoices', nov(), null);
 		expect(sales.counts).toEqual({ all: 4, counter: 0, online: 1, staff_orders: 1, business: 1 });
 		const byId = new Map(sales.items.map((row) => [row.id, row]));
 		expect(byId.get('ti_1')).toMatchObject({
@@ -763,11 +769,11 @@ describe.skipIf(!hasMongoEnv())('accounts lists and the Day book (integration, r
 		});
 		expect(byId.get('ti_3')).toMatchObject({ status: 'cancelled', detail: null });
 		expect(byId.get('ti_4')).toMatchObject({ status: 'issued', by: null });
-		expect((await reader.list('taxInvoices', nov({ location: 'loc_gar' }), today)).total).toBe(3);
-		expect((await reader.list('taxInvoices', nov({ chip: 'business' }), today)).items.map((row) => row.id)).toEqual(
-			['ti_2'],
-		);
-		const bills = await reader.list('purchaseBills', nov(), today);
+		expect((await reader.list('taxInvoices', nov({ location: 'loc_gar' }), null)).total).toBe(3);
+		expect((await reader.list('taxInvoices', nov({ chip: 'business' }), null)).items.map((row) => row.id)).toEqual([
+			'ti_2',
+		]);
+		const bills = await reader.list('purchaseBills', nov(), null);
 		expect(bills.counts).toEqual({ all: 2, posted: 1, void: 1 });
 		expect(bills.items).toEqual([
 			expect.objectContaining({

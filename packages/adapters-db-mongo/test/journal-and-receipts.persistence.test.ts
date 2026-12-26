@@ -166,7 +166,7 @@ describe.skipIf(!hasMongoEnv())('the journal, drafts, invoices and receipts (int
 				paymentRow('p3', 'o_gone', 100, { method: 'onAccount', receiptNumber: 'RC/r1' }),
 				paymentRow('p4', 'o_gone', 100, { method: 'onAccount', receiptNumber: 'RC/r3' }),
 			);
-			const page = await reader.list('receipts', december({ chip: 'on_account' }), '2026-12-24');
+			const page = await reader.list('receipts', december({ chip: 'on_account' }), null);
 			expect(
 				page.items.map((row) => [row.number, row.date, row.party, row.against, row.reference, row.moneyInINR]),
 			).toEqual([
@@ -181,8 +181,8 @@ describe.skipIf(!hasMongoEnv())('the journal, drafts, invoices and receipts (int
 			await put(OrderModel, orderRow('o1'));
 			await put(PaymentModel, paymentRow('p1', 'o1', 500));
 			await journal('jv1', lines);
-			expect((await reader.list('receipts', december(), '2026-12-24')).total).toBe(1);
-			const receipts = await reader.list('receipts', december({ chip: 'nothing_like_it' }), '2026-12-24');
+			expect((await reader.list('receipts', december(), null)).total).toBe(1);
+			const receipts = await reader.list('receipts', december({ chip: 'nothing_like_it' }), null);
 			expect([receipts.items, receipts.total, receipts.counts.all]).toEqual([[], 0, 1]);
 			const day = await reader.dayBook(december({ chip: 'nothing_like_it' }));
 			expect([day.items, day.total, day.counts.all]).toEqual([[], 0, 2]);

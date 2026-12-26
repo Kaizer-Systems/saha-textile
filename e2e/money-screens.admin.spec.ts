@@ -148,12 +148,18 @@ async function bonusForAll(api: AdminApi): Promise<void> {
 	});
 }
 
-/** Someone on the payroll at the warehouse, on ₹18,000 a month. */
-const employed = async (api: AdminApi, name: string, joinedOn: string, userId: string | null = null): Promise<string> =>
+/** Someone on the payroll at the warehouse, or at `locationId`, on ₹18,000 a month. */
+const employed = async (
+	api: AdminApi,
+	name: string,
+	joinedOn: string,
+	userId: string | null = null,
+	locationId?: string,
+): Promise<string> =>
 	(
 		await api.ok('POST', '/admin/payroll/employees', {
 			name,
-			locationId: (await warehouse(api)).id,
+			locationId: locationId ?? (await warehouse(api)).id,
 			joinedOn,
 			userId,
 			pfOn: false,
@@ -996,6 +1002,91 @@ test.describe('Money screens', () => {
 		await page.locator('#ret_start_open').click();
 		await expect(popup).toBeVisible();
 		await readsRight(page);
+		expect(behind).toEqual({ errors: [], refused: [] });
+	});
+
+	test('a sale written in a paper book is entered from its missing leaf, at the leaf’s own day and price', async ({
+		page,
+		behind,
+	}) => {
+		const productId = 'prd_1018';
+		await giveHsnAndCost([productId], `paper-${run}`);
+		const sku = await withDatabase(async (db) =>
+			String((await db.collection('productVariants').findOne({ productId }))?.['sku']),
+		);
+		const registration = listOf(
+			await api.ok<Json[] | { items: Json[] }>('GET', '/admin/company/registrations'),
+		)[0] as Json & { id: string };
+		const letters = run.slice(-3).toUpperCase();
+		const shop = await api.ok<Json & { id: string }>('POST', '/admin/locations', {
+			name: `Paper shop ${run}`,
+			shortCode: `P${letters}`,
+			warehouse: true,
+			store: true,
+			shipsOnline: false,
+			address: '4 Shobhabazar Street',
+			city: 'Kolkata',
+			pin: '700005',
+			stateCode: String(registration['gstin']).slice(0, 2),
+			gstRegistrationId: registration.id,
+		});
+		// Its till has no sheet today, and the shop has no piece on its list: the sale was made while the system was down.
+		await dayTill(api, shop.id, `Paper till ${run}`);
+		await employed(api, `Mitali ${run}`, `${lastMonth}-01`, null, shop.id);
+		const prefix = `P${letters}/`;
+		const book = await api.ok<Json & { id: string }>('POST', '/admin/paper-books', {
+			locationId: shop.id,
+			prefix,
+			first: '0001',
+			last: '0100',
+		});
+		expect(
+			(await api.try('POST', `/admin/paper-books/${book.id}/leaves/2/cancel`, { reason: 'Torn out' })).status,
+		).toBe(204);
+		const day = indianDay(-1);
+		const shortDay = dayInWords(day).split(', ')[1] as string;
+
+		await page.goto(`${ADMIN}/setting/document-numbering/paper-book/${book.id}`);
+		await page.locator('#pbl_tab_missing').click();
+		await page.getByRole('link', { name: 'Enter this leaf' }).click();
+		await expect(page.locator('#cp_leaf')).toHaveValue('1');
+		await expect(page.locator('#cp_card')).toContainText(`Invoice ${prefix}0001`);
+		await pickDay(page, page.locator('#cp_day'), day);
+		await choose(page, page.locator('#counter_sold_by'), `Mitali ${run}`);
+		await page.locator('#order_search').fill(sku);
+		await page.locator('#order_search').press('Enter');
+		const take = page.locator('#counter_take_payment');
+		const price = page.locator('[id^="cp_price_"]');
+		await expect(price).toHaveValue('');
+		await expect(take).toBeDisabled();
+		await price.fill('5250');
+		await expect(take).toHaveText(/Enter how it was paid · ₹5,250/);
+		await expect(take).toBeEnabled();
+		await readsRight(page);
+		await take.click();
+		const popup = page.locator('.modal-content');
+		await expect(popup).toContainText(`How leaf ${prefix}0001 was paid`);
+		await expect(popup).toContainText(`Counts on ${shortDay}, not today`);
+		await expect(popup).toContainText('No new number is given and nothing is printed.');
+		await readsRight(page);
+		await popup.getByRole('button', { name: `Enter leaf ${prefix}0001` }).click();
+		await expect(popup).toHaveCount(0);
+		await expect(page.locator('#cp_leaf')).toHaveValue('');
+
+		await page.goto(`${ADMIN}/setting/document-numbering/paper-book/${book.id}`);
+		const used = page.locator('table tbody tr', { hasText: `${prefix}0001` });
+		await expect(used).toContainText(shortDay);
+		await expect(used).toContainText('₹5,250');
+		// The leaf is used: a script that enters it again is refused, before anything is sold.
+		const again = await api.try('POST', '/admin/counter/quote', {
+			locationId: shop.id,
+			lines: [],
+			paper: { bookId: book.id, leaf: '1', day },
+		});
+		expect(again.status).toBe(409);
+		expect(JSON.stringify(again.body)).toContain('leaf_used');
+		// Another spec counts the shop's locations: this one closes.
+		await api.ok('POST', `/admin/locations/${shop.id}/active`, { active: false });
 		expect(behind).toEqual({ errors: [], refused: [] });
 	});
 

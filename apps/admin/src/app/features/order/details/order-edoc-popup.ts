@@ -5,8 +5,8 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
+import { orderProblem } from '@core/orders/order-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 
@@ -159,7 +159,7 @@ export class OrderEDocPopup {
 						);
 			this.modal.close(saved);
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.error.set(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

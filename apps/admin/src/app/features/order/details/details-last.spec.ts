@@ -8,6 +8,7 @@ import { BehaviorSubject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { InvoicesGateway } from '@core/accounts/invoices.gateway';
+import { ORDER_REFUSALS, saysRefusals } from '@core/orders/order-refusals.testing';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -164,7 +165,10 @@ function render(options: { lang?: string; popups?: unknown[]; permissions?: stri
 			{ provide: AuthStore, useValue: { permissions: signal(options.permissions ?? ['order.update']) } },
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: NgbModal, useValue: modals },
-			{ provide: TranslocoService, useValue: { translate: t, getActiveLang: () => options.lang ?? 'en' } },
+			{
+				provide: TranslocoService,
+				useValue: { translate: saysRefusals(t), getActiveLang: () => options.lang ?? 'en' },
+			},
 			{
 				provide: ActivatedRoute,
 				useValue: { paramMap: new BehaviorSubject(convertToParamMap({ id: 'ord_1' })) },
@@ -1025,10 +1029,12 @@ describe('the order page: actions', () => {
 			throwError(() => ({ status: 409, error: { issues: [{ code: 'payment_dispute_no_hold', message: '' }] } })),
 		);
 		await expect(page.onDisputeAction({ kind: 'letGo', dispute: draft as never })).rejects.toThrow(
-			'ret_problem_payment_dispute_no_hold',
+			ORDER_REFUSALS.en['ret_problem_payment_dispute_no_hold'],
 		);
 		gateway.letDisputeHoldGo.mockReturnValueOnce(throwError(() => ({ status: 0 })));
-		await expect(page.onDisputeAction({ kind: 'letGo', dispute: draft as never })).rejects.toEqual({ status: 0 });
+		await expect(page.onDisputeAction({ kind: 'letGo', dispute: draft as never })).rejects.toThrow(
+			'ord_action_failed',
+		);
 		// Every piece has left: the server names no hold, so nothing of it is said and a lost case has no alert.
 		data.set(detail({ disputeHolds: holds }));
 		expect([page.heldByDisputes(), page.disputeAlerts().map((alert) => alert.text)]).toEqual([
@@ -1243,10 +1249,14 @@ describe('the order page: actions', () => {
 		await page.markPacked();
 		expect(notifier.showSuccess).toHaveBeenCalledWith('ord_status_saved');
 		gateway.changeStatus.mockReturnValueOnce(
-			throwError(() => ({ error: { issues: [{ code: 'x', message: 'invoice_problem:no_hsn:ST-1' }] } })) as never,
+			throwError(() => ({
+				error: { issues: [{ code: 'x', message: 'invoice_problem:hsn_missing:ST-1' }] },
+			})) as never,
 		);
 		await page.markPacked();
-		expect(notifier.showError).toHaveBeenCalledWith('inv_problem_no_hsn(ST-1)');
+		expect(notifier.showError).toHaveBeenCalledWith(
+			'ST-1 has no HSN code. Add it in Products before its tax invoice is made.',
+		);
 		gateway.changeStatus.mockReturnValueOnce(
 			throwError(() => ({ error: { issues: [{ code: 'x', message: 'Not now' }] } })) as never,
 		);

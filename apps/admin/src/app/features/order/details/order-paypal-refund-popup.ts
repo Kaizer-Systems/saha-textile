@@ -8,8 +8,9 @@ import { firstValueFrom } from 'rxjs';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { ReturnsGateway } from '@core/accounts/returns.gateway';
 import { money } from '@core/orders/order-format';
+import { orderProblem } from '@core/orders/order-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
-import { apiIssues, apiProblem, rupees } from '@core/purchasing/purchasing-format';
+import { rupees } from '@core/purchasing/purchasing-format';
 import { cashAndBankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
@@ -174,12 +175,7 @@ export class OrderPaypalRefundPopup {
 			);
 			this.modal.close(record);
 		} catch (error) {
-			const code = apiIssues(error)[0]?.code ?? '';
-			this.error.set(
-				code.startsWith('paypal_refund_') || code.startsWith('credit_note_')
-					? this.transloco.translate(`ret_problem_${code}`)
-					: apiProblem(error, this.transloco.translate('ord_action_failed')),
-			);
+			this.error.set(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

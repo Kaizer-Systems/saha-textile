@@ -6,8 +6,9 @@ import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { currencySymbol, money } from '@core/orders/order-format';
+import { orderProblem } from '@core/orders/order-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
-import { RupeesPipe, apiIssues, apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
+import { RupeesPipe, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { askConfirm } from '@features/purchasing/shared/popups';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -18,15 +19,8 @@ import type { Order, PaymentRequest, PaymentRequestPreview } from '@saha-textile
 /** How long a request may stay open; the store's own setting is added when it isn't one of these. */
 const VALID_DAYS = [1, 3, 7, 14, 30] as const;
 
-/** Why "Switch to ₹" was refused, for the codes with words of their own (`ord_rupees_problem_…`). */
-const SWITCH_PROBLEMS: readonly string[] = [
-	'order_not_waiting',
-	'order_has_gift_cards',
-	'order_has_money',
-	'coupon_used_up',
-	'out_of_stock',
-	'stale_revision',
-];
+/** Where the words of a refused payment request are: the ones the pop-up shows before anything is sent. */
+const REQUEST = 'ord_request_problem_';
 
 /** ₹ per unit of the other currency, before the markup (`rateFromINR` is units per ₹). */
 export function rupeesPerUnit(rateFromINR: number | null | undefined): number | null {
@@ -136,12 +130,7 @@ export class OrderRequestPopup {
 			this.remade.set({ from: order.orderNumber, order: made.order });
 			await this.start(made.order, null, 0);
 		} catch (error) {
-			const code = apiIssues(error)[0]?.code ?? '';
-			this.error.set(
-				SWITCH_PROBLEMS.includes(code)
-					? this.transloco.translate(`ord_rupees_problem_${code}`)
-					: apiProblem(error, this.transloco.translate('ord_action_failed')),
-			);
+			this.error.set(orderProblem(error, this.transloco, 'ord_rupees_problem_'));
 		} finally {
 			this.busy.set(false);
 		}
@@ -169,7 +158,7 @@ export class OrderRequestPopup {
 			);
 			this.modal.close(created);
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.error.set(orderProblem(error, this.transloco, REQUEST));
 		} finally {
 			this.busy.set(false);
 		}
@@ -196,7 +185,7 @@ export class OrderRequestPopup {
 			}
 			this.error.set(null);
 		} catch (error) {
-			if (asked === this.asked) this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			if (asked === this.asked) this.error.set(orderProblem(error, this.transloco, REQUEST));
 		} finally {
 			if (asked === this.asked) this.loading.set(false);
 		}

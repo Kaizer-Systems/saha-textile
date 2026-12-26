@@ -9,6 +9,7 @@ import { booksWords } from '@core/accounts/books-refusal';
 import { cashRefusalKey } from '@core/cash/cash-refusal';
 import { counterRefusalKey } from '@core/counter/counter-refusal';
 import { giftCardRefusal } from '@core/gift-cards/gift-card-refusal';
+import { orderCallWords } from '@core/orders/order-refusal';
 import { billSeenKey } from '@core/purchasing/bill-seen';
 import { purchaseCallWords } from '@core/purchasing/purchase-refusal';
 import { apiIssueParams, apiIssues } from '@core/purchasing/purchasing-format';
@@ -89,7 +90,10 @@ export class ErrorService {
 		// The cash pages, the counter and a supplier's bill that is already in the books send codes with words of their own.
 		const own = cashRefusalKey(message, values) ?? counterRefusalKey(message, values) ?? billSeenKey(message);
 		if (own) return transloco.translate(own.key, own.params);
-		const itsPages = giftCardRefusal(error, transloco) ?? purchaseCallWords(error, transloco);
+		const itsPages =
+			giftCardRefusal(error, transloco) ??
+			purchaseCallWords(error, transloco) ??
+			orderCallWords(error, transloco);
 		if (itsPages) return itsPages;
 		// A step the books refused carries a code, shown in words (Postings and Convert brief AP2).
 		return booksWords(message, (key, params) => transloco.translate(key, params), values);

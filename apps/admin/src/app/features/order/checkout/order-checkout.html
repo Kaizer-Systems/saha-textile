@@ -533,7 +533,7 @@
 											{{ 'ord_cannot_ship_line' | transloco: { title: lineTitle(row.lineId) } }}
 										</p>
 										} } @else if (quote.isError()) {
-										<p class="small text-danger mb-0">{{ 'ord_quote_failed' | transloco }}</p>
+										<p class="small text-danger mb-0">{{ unpriced() }}</p>
 										} @else {
 										<p class="small text-muted mb-0">
 											{{ 'ord_choose_delivery_first' | transloco }}

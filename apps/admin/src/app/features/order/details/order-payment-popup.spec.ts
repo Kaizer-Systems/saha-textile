@@ -31,6 +31,8 @@ function setup(options: { prefill?: 'fails'; save?: unknown; methods?: unknown; 
 				langs: {
 					en: {
 						books_no_bank_received_by_bank: 'Set a bank account in Where money lands, then save again.',
+						ord_problem_stale_revision: 'Someone else changed the order just now.',
+						ord_problem_payment_over_balance: 'Only {{due}} is left to take on this order.',
 					},
 				},
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
@@ -155,7 +157,7 @@ describe('Record payment on an order', () => {
 		expect(popup.canSave()).toBe(false);
 	});
 
-	it('shows why the books refused the payment in words, and any other refusal as it came', async () => {
+	it('shows why the books refused the payment in words, and any other refusal in the order’s own', async () => {
 		const refused = (message: string) => ({ error: { error: { issues: [{ code: message, message }] } } });
 		const books = setup({ save: refused('money_lands_not_set:received_by_bank') });
 		await books.popup.start(order);
@@ -167,7 +169,20 @@ describe('Record payment on an order', () => {
 		await other.popup.start(order);
 		other.popup.reference.set('UTR 1');
 		await other.popup.save();
-		expect(other.popup.error()).toBe('order_changed');
+		expect(other.popup.error()).toBe('Someone else changed the order just now.');
+		// A code nobody has worded is never shown; the server's sentence beside one is.
+		const over = { code: 'payment_over_balance', message: 'x', params: { dueINR: 1_550 } };
+		for (const [issue, words] of [
+			[over, 'Only ₹1,550 is left to take on this order.'],
+			[{ code: 'brand_new', message: 'brand_new' }, 'ord_action_failed'],
+			[{ code: 'brand_new', message: 'Not today' }, 'Not today'],
+		] as const) {
+			const next = setup({ save: { error: { error: { issues: [issue] } } } });
+			await next.popup.start(order);
+			next.popup.reference.set('UTR 1');
+			await next.popup.save();
+			expect(next.popup.error()).toBe(words);
+		}
 	});
 });
 

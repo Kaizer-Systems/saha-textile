@@ -1,4 +1,4 @@
-import { refusalWords } from '@core/accounts/books-refusal';
+import { apiSentence, refusalWords } from '@core/accounts/books-refusal';
 import { placeRefusalKey } from '@shared/util/place-refusal';
 
 import { billSeenKey } from './bill-seen';
@@ -45,7 +45,7 @@ export function purchaseWords(error: unknown, transloco: Words, own: string | nu
 
 /** `purchaseWords`, else the API's own sentence for a code this admin doesn't know, else "that didn't work". */
 export function purchaseRefusal(error: unknown, transloco: Words, own: string | null = null): string {
-	return purchaseWords(error, transloco, own) ?? apiProblem(error, transloco.translate('purchasing_action_failed'));
+	return purchaseWords(error, transloco, own) ?? apiSentence(error, transloco.translate('purchasing_action_failed'));
 }
 
 /** The addresses whose refusals are these: elsewhere the same code can be about another thing (`already_reversed`). */

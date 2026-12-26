@@ -7,6 +7,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { GeoGateway } from '@core/geo/geo.gateway';
+import { ORDER_REFUSALS, saysRefusals } from '@core/orders/order-refusals.testing';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 
 import { OrderClosePopup } from './order-close-popup';
@@ -96,7 +97,7 @@ function setup(gateway: Record<string, unknown>, geo: Record<string, unknown> = 
 			{ provide: GeoGateway, useValue: geo },
 			{
 				provide: TranslocoService,
-				useValue: { translate: (key: string) => key, getActiveLang: () => 'en' },
+				useValue: { translate: saysRefusals(), getActiveLang: () => 'en' },
 			},
 		],
 	});
@@ -241,8 +242,16 @@ describe('Switch to ₹ on the request popup (owner, 25 Dec 2026)', () => {
 	});
 
 	it.each([
-		[{ code: 'order_has_money', message: 'Money has come in' }, 'ord_rupees_problem_order_has_money'],
-		[{ code: 'location_out_of_scope', message: 'Not your location' }, 'Not your location'],
+		[
+			{ code: 'order_has_money', message: 'Money has come in' },
+			ORDER_REFUSALS.en['ord_rupees_problem_order_has_money'],
+		],
+		[
+			{ code: 'location_out_of_scope', message: 'Not your location' },
+			ORDER_REFUSALS.en['location_problem_location_out_of_scope'],
+		],
+		[{ code: 'stale_revision', message: 'x' }, ORDER_REFUSALS.en['ord_rupees_problem_stale_revision']],
+		[{ code: 'brand_new', message: 'Not today' }, 'Not today'],
 	])('says why it was refused: %o', async (issue, words) => {
 		const { popup } = await started(refusedWith(issue));
 		await popup.switchToRupees();

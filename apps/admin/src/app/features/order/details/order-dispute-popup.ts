@@ -5,12 +5,12 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
-import { booksWords } from '@core/accounts/books-refusal';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { ReturnsGateway } from '@core/accounts/returns.gateway';
 import { money } from '@core/orders/order-format';
+import { orderProblem } from '@core/orders/order-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
-import { apiIssueParams, apiIssues, apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
+import { rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { cashAndBankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
@@ -323,21 +323,8 @@ export class OrderDisputePopup {
 		try {
 			this.preview.set(await firstValueFrom(this.orders.lostPreview(dispute.id, this.creditNoteId() || null)));
 		} catch (error) {
-			this.error.set(this.problem(error));
+			this.error.set(orderProblem(error, this.transloco));
 		}
-	}
-
-	/** A dispute refusal in its own words (ret_problem_payment_dispute_*), else the server's sentence. */
-	private problem(error: unknown): string {
-		const code = apiIssues(error)[0]?.code ?? '';
-		return code.startsWith('payment_dispute_') || code.startsWith('credit_note_')
-			? this.t(`ret_problem_${code}`)
-			: // Money paid back in cash at the limit on cash from one person, or a step the books refused.
-				booksWords(
-					apiProblem(error, this.t('ord_action_failed')),
-					(key, params) => this.transloco.translate(key, params),
-					apiIssueParams(error),
-				);
 	}
 
 	private async loadLedgers(): Promise<void> {
@@ -425,7 +412,7 @@ export class OrderDisputePopup {
 			);
 			this.modal.close(saved);
 		} catch (error) {
-			this.error.set(this.problem(error));
+			this.error.set(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

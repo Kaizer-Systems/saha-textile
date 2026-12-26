@@ -7,8 +7,6 @@ import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
-import { cashShortWords } from '@core/accounts/books-refusal';
-import { invoiceProblemKey } from '@core/accounts/invoices.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { giftCardBound, type RefundRowChoice, rupeeChosen } from '@core/accounts/refund-choice';
 import {
@@ -21,14 +19,14 @@ import {
 	type HappenedRow,
 } from '@core/accounts/refund-result';
 import { promoHappened, refundTableOf, tableWays } from '@core/accounts/refund-table';
-import { RefundVouchersGateway, refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
+import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
 import { invoicesAfter, planSetOff, type SetOffPlan } from '@core/accounts/set-off';
 import { dayMonth } from '@core/gift-cards/gift-card-words';
 import { money } from '@core/orders/order-format';
-import { orderRefusal } from '@core/orders/order-refusal';
+import { orderProblem, orderRefusal } from '@core/orders/order-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { mayChangeFeatures } from '@core/orders/tax-invoices-off';
-import { apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
+import { rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
@@ -89,13 +87,6 @@ export const indiaToday = (): string => new Date(Date.now() + 330 * 60_000).toIS
 
 /** The status step refuses a cancel once the tax invoice is made; Cancel and refund does it with the credit note. */
 const CREDIT_NOTE = 'cancelNeedsCreditNote';
-/** Refusals of a status step the pop-up words itself (`ord_problem_…`), besides the parcels' own. */
-const STEP_PROBLEMS: readonly string[] = [
-	'shipped_on_after_today',
-	'shipped_on_before_order',
-	'status_step_not_allowed',
-	'gift_card_kept_on_cancel',
-];
 /** The server's two refusals of a step asked from a status the order, or the parcel, has left (owner, 23 Dec 2026). */
 const MOVED_ON: readonly string[] = ['order_status_changed', 'parcel_status_changed'];
 /** The order was saved by someone else while its status stayed: read again, the pick kept. */
@@ -1234,11 +1225,10 @@ export class OrderStatusPopup {
 		try {
 			await work();
 		} catch (error) {
-			const { code, params } = orderRefusal(error);
+			const { code } = orderRefusal(error);
 			// Owner, 23 Dec 2026: the order (or the parcel) moved on since this pop-up read it: said by name, read again.
 			if (MOVED_ON.includes(code)) {
-				const status = this.t(`ord_status_${params['status']}`);
-				await this.readAgain(true, this.t(`ord_problem_${code}`, { status }));
+				await this.readAgain(true, orderProblem(error, this.transloco));
 				return;
 			}
 			// Someone else saved the order and left its status where it was: read again, the pick kept.
@@ -1246,21 +1236,7 @@ export class OrderStatusPopup {
 				await this.readAgain(false, this.t('ships_from_changed'));
 				return;
 			}
-			// OD11: a parcel refusal in the admin's own words.
-			if (code.startsWith('parcel_') || STEP_PROBLEMS.includes(code)) {
-				this.error.set(this.t(`ord_problem_${code}`, params));
-				return;
-			}
-			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
-			const problem = invoiceProblemKey(message);
-			const refusal = refundProblemKey(message);
-			this.error.set(
-				problem
-					? this.transloco.translate(problem.key, problem.params)
-					: refusal
-						? this.transloco.translate(refusal)
-						: (cashShortWords(error, (key, values) => this.transloco.translate(key, values)) ?? message),
-			);
+			this.error.set(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

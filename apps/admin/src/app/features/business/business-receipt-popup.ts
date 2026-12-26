@@ -4,9 +4,9 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
-import { booksWords } from '@core/accounts/books-refusal';
 import { BusinessesGateway } from '@core/business/businesses.gateway';
-import { RupeesPipe, apiIssueParams, apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
+import { orderProblem } from '@core/orders/order-refusal';
+import { RupeesPipe, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { BookOnDeclined, sendOrBookOn } from '@features/accounts/book-on';
 import { indiaToday } from '@features/order/details/order-status-popup';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
@@ -355,7 +355,7 @@ export class BusinessReceiptPopup {
 			this.openOrders.set(await firstValueFrom(this.gateway.openOrders(business.id)));
 			this.shares.set(oldestFirst(this.openOrders(), this.amountValue() ?? 0));
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.error.set(orderProblem(error, this.transloco));
 		} finally {
 			this.loaded.set(true);
 		}
@@ -422,12 +422,8 @@ export class BusinessReceiptPopup {
 			this.error.set(
 				error instanceof BookOnDeclined
 					? this.transloco.translate(error.message)
-					: // A receipt the books or the limit on cash refused says why in words.
-						booksWords(
-							apiProblem(error, this.transloco.translate('ord_action_failed')),
-							(key, params) => this.transloco.translate(key, params),
-							apiIssueParams(error),
-						),
+					: // A receipt the books or the limit on cash refused, or a split that doesn't fit, says why in words.
+						orderProblem(error, this.transloco),
 			);
 		} finally {
 			this.busy.set(false);

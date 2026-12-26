@@ -6,12 +6,11 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { cashShortWords } from '@core/accounts/books-refusal';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { type OwnWay, ownChoice, type RefundRowChoice } from '@core/accounts/refund-choice';
 import { refundTableOf, tableWays } from '@core/accounts/refund-table';
-import { refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { orderWords } from '@core/orders/order-refusal';
 import { ORDERS_KEY, OrdersGateway } from '@core/orders/orders.gateway';
 import { apiIssues, rupees } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
@@ -167,9 +166,7 @@ export class OrderGiveBack {
 			this.modal.close(true);
 		} catch (error) {
 			const code = apiIssues(error)[0]?.code ?? '';
-			const words =
-				cashShortWords(error, (key, values) => this.t(key, values)) ??
-				this.t(refundProblemKey(code) ?? 'gb_failed');
+			const words = orderWords(error, this.transloco) ?? this.t('gb_failed');
 			const now = STALE.includes(code) ? await this.readAgain(detail.order.id) : null;
 			this.saving.set(false);
 			if (now === 'none') {

@@ -109,6 +109,15 @@ export function refusalCode(error: unknown): string {
 }
 
 /**
+ * The API's own sentence for a refusal this admin has no words for: the English beside the code (a server newer than the
+ * page). `failed` when it sent none, or only the code: a code is never shown.
+ */
+export function apiSentence(error: unknown, failed: string): string {
+	const message = apiProblem(error, failed);
+	return CODE.test(message) ? failed : message;
+}
+
+/**
  * A refused step in the reader's words: the screen's own (`<prefix><code>`, or the key `named` gives the code), else the
  * books' (a locked month, no ledger for a role, cash that is not there), else `failed`. The values a refusal carries
  * are written as the screens write theirs (`refusalValues`). A code is never shown: `pnpm check:refusal-words` keeps the

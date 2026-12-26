@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CASH_SHORT } from '@core/accounts/cash-short.testing';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { setDateLanguage } from '@core/i18n/date-language';
+import { ORDER_REFUSALS, saysRefusals } from '@core/orders/order-refusals.testing';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -220,7 +221,7 @@ describe('the "Give back" pop-up', () => {
 				{ provide: AuthStore, useValue: { permissions: signal(['order.index', 'refund.action']) } },
 				{ provide: OrdersGateway, useValue: { detail: vi.fn(fresh) } },
 				{ provide: NotificationService, useValue: notifier },
-				{ provide: TranslocoService, useValue: { translate: t } },
+				{ provide: TranslocoService, useValue: { translate: saysRefusals(t) } },
 			],
 		});
 		TestBed.overrideComponent(OrderGiveBack, { set: { imports: [], template: '' } });
@@ -310,8 +311,8 @@ describe('the "Give back" pop-up', () => {
 			// The order changed meanwhile: it is read again, and the pop-up goes on from its new revision (OA-05).
 			[{ error: { error: { issues: [{ code: 'order_changed' }] } } }, 'ships_from_changed'],
 			[
-				{ error: { error: { issues: [{ code: 'refund_way_not_allowed' }] } } },
-				'rf_problem_refund_way_not_allowed',
+				{ error: { error: { issues: [{ code: 'refund_upi_needs_bank' }] } } },
+				ORDER_REFUSALS.en['rf_problem_refund_upi_needs_bank'],
 			],
 			[{ error: { error: { issues: [{ code: 'something_else' }] } } }, 'gb_failed'],
 			[new Error('down'), 'gb_failed'],

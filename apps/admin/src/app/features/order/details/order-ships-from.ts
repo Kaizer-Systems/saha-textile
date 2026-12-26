@@ -8,7 +8,7 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
-import { orderRefusal } from '@core/orders/order-refusal';
+import { orderRefusal, orderWords } from '@core/orders/order-refusal';
 import { ORDERS_KEY } from '@core/orders/orders.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -194,15 +194,18 @@ export class OrderShipsFromCard {
 			this.modal?.close();
 		} catch (error) {
 			const { code, params } = orderRefusal(error);
-			let words = ERRORS[code] ?? 'ships_from_failed';
+			const own = ERRORS[code];
+			let words =
+				(own ? this.transloco.translate(own, params) : orderWords(error, this.transloco)) ??
+				this.transloco.translate('ships_from_failed');
 			if (STALE.includes(code)) {
 				// The pop-up starts from what the card now says; an order that closed meanwhile shuts it.
 				const fresh = await this.readAgain();
-				if (!fresh) words = 'ord_changed_unread';
+				if (!fresh) words = this.transloco.translate('ord_changed_unread');
 				else if (fresh.open) this.seed(fresh);
 				else this.modal?.close();
 			}
-			this.notifier.showError(this.transloco.translate(words, params));
+			this.notifier.showError(words);
 		} finally {
 			this.saving.set(false);
 		}

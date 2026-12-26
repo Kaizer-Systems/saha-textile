@@ -10,6 +10,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
+import { orderWords } from '@core/orders/order-refusal';
 import { ORDERS_KEY } from '@core/orders/orders.gateway';
 import { FEATURES_PAGE, mayChangeFeatures } from '@core/orders/tax-invoices-off';
 import { apiIssues, openPdf, RupeesPipe, StockQuantityPipe } from '@core/purchasing/purchasing-format';
@@ -170,7 +171,11 @@ export class OrderStockOutNotes {
 			if (noteId) this.revisions.delete(noteId);
 			await this.refresh();
 		}
-		this.notifier.showError(this.transloco.translate(NOTE_ERRORS[code] ?? fallback));
+		const own = NOTE_ERRORS[code];
+		this.notifier.showError(
+			(own ? this.transloco.translate(own) : orderWords(error, this.transloco)) ??
+				this.transloco.translate(fallback),
+		);
 	}
 
 	private noteOf(noteId: string): StockOutNoteView | undefined {

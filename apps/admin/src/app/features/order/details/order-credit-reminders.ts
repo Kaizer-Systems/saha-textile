@@ -4,7 +4,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { firstValueFrom } from 'rxjs';
 
 import { dateLanguage, dateWords } from '@core/i18n/date-language';
-import { orderRefusal } from '@core/orders/order-refusal';
+import { orderProblem, orderRefusal } from '@core/orders/order-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
@@ -13,20 +13,6 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 import type { AdminOrderDetail } from '@saha-textile/contracts';
 
 type Unpaid = NonNullable<NonNullable<AdminOrderDetail['credit']>['unpaid']>;
-
-/** Refusals of "Send a reminder now" this card words itself (`ord_problem_…`). */
-const REFUSALS: readonly string[] = [
-	'reminder_already_sent',
-	'reminder_switched_off',
-	'reminder_template_off',
-	'reminder_cannot',
-	'reminder_no_email',
-	'reminder_no_file',
-	'reminder_failed',
-	'reminder_nothing_due',
-	'reminder_invoice_missing',
-	'reminder_invoice_not_sent',
-];
 
 /**
  * Order to Invoice brief, picture 18, with the schedule of 24 Dec 2026: under the Credit card's rows, the next days the
@@ -118,9 +104,7 @@ export class OrderCreditReminders {
 			this.sent.emit();
 		} catch (error) {
 			const { code } = orderRefusal(error);
-			this.notifier.showError(
-				this.transloco.translate(REFUSALS.includes(code) ? `ord_problem_${code}` : 'ord_action_failed'),
-			);
+			this.notifier.showError(orderProblem(error, this.transloco));
 			// Someone else sent today's, or the invoice was paid meanwhile: the page shows it as it is now.
 			if (code === 'reminder_already_sent' || code === 'reminder_nothing_due') this.sent.emit();
 		} finally {

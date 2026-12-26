@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { ReturnsGateway } from '@core/accounts/returns.gateway';
+import { ORDER_REFUSALS, saysRefusals } from '@core/orders/order-refusals.testing';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 
 import { OrderDisputePopup } from './order-dispute-popup';
@@ -83,7 +84,10 @@ function setup(options: { fail?: unknown; previewFail?: boolean; lang?: string }
 			{ provide: OrdersGateway, useValue: orders },
 			{ provide: ReturnsGateway, useValue: { view: () => of({ documents }) } },
 			{ provide: LedgerGateway, useValue: { chart } },
-			{ provide: TranslocoService, useValue: { translate: t, getActiveLang: () => options.lang ?? 'en' } },
+			{
+				provide: TranslocoService,
+				useValue: { translate: saysRefusals(t), getActiveLang: () => options.lang ?? 'en' },
+			},
 		],
 	});
 	TestBed.overrideComponent(OrderDisputePopup, { set: { imports: [], template: '' } });
@@ -350,7 +354,7 @@ describe('the dispute popups (wallet brief W14, W16, W18)', () => {
 		await refused.popup.start('confirm', detail(), dispute({ status: 'draft' }));
 		refused.popup.held.set('10291');
 		await refused.popup.save();
-		expect(refused.popup.error()).toBe('ret_problem_payment_dispute_changed');
+		expect(refused.popup.error()).toBe(ORDER_REFUSALS.en['ret_problem_payment_dispute_changed']);
 		const down = setup({ fail: { status: 0 } });
 		await down.popup.start('confirm', detail(), dispute({ status: 'draft' }));
 		down.popup.held.set('10291');

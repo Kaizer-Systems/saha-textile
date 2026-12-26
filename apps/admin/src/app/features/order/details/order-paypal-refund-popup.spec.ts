@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { ReturnsGateway } from '@core/accounts/returns.gateway';
+import { ORDER_REFUSALS } from '@core/orders/order-refusals.testing';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 
 import { OrderPaypalRefundPopup } from './order-paypal-refund-popup';
@@ -48,7 +49,14 @@ function setup(fail: unknown = null, docs: unknown[] = documents) {
 	);
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
-		imports: [OrderPaypalRefundPopup, TranslocoTestingModule.forRoot({ langs: { en: {} } })],
+		imports: [
+			OrderPaypalRefundPopup,
+			TranslocoTestingModule.forRoot({
+				langs: { en: ORDER_REFUSALS.en },
+				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+				preloadLangs: true,
+			}),
+		],
 		providers: [
 			{ provide: NgbActiveModal, useValue: { close, dismiss: vi.fn() } },
 			{ provide: OrdersGateway, useValue: orders },
@@ -162,13 +170,13 @@ describe('Record a refund made in PayPal (wallet brief W11)', () => {
 		await refused.popup.start(detail());
 		fill(refused.popup);
 		await refused.popup.save();
-		expect(refused.popup.error()).toContain('ret_problem_paypal_refund_recorded');
+		expect(refused.popup.error()).toBe(ORDER_REFUSALS.en['ret_problem_paypal_refund_recorded']);
 		const down = setup({ status: 0 });
 		await down.popup.start(detail());
 		fill(down.popup);
 		down.popup.takenFrom.set('paypal_balance');
 		await down.popup.save();
-		expect(down.popup.error()).toContain('ord_action_failed');
+		expect(down.popup.error()).toBe(ORDER_REFUSALS.en['ord_action_failed']);
 		expect(down.popup.busy()).toBe(false);
 	});
 });

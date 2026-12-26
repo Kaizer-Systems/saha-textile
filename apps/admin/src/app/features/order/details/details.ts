@@ -10,16 +10,16 @@ import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectQueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
-import { INVOICE_KEYS, invoiceProblemKey } from '@core/accounts/invoices.gateway';
+import { INVOICE_KEYS } from '@core/accounts/invoices.gateway';
 import { giftCardBound, paidFromOf, rupeeChosen } from '@core/accounts/refund-choice';
 import { refundToast } from '@core/accounts/refund-result';
 import { edocRefusal } from '@core/edocs/edoc-refusal';
 import { ORDER_STATUS_PILL, money, shippingReason } from '@core/orders/order-format';
-import { orderRefusal } from '@core/orders/order-refusal';
+import { inOrderWords, orderProblem, orderRefusal, refusedAs } from '@core/orders/order-refusal';
 import { ORDERS_KEY, OrdersGateway, injectAdminOrderQuery, injectOrderMoneyQuery } from '@core/orders/orders.gateway';
 import { paidViaKey } from '@core/orders/paid-via';
 import { roundOffWords } from '@core/orders/round-off';
-import { RupeesPipe, apiProblem, rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
+import { RupeesPipe, rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { GATEWAY_NAMES } from '@features/accounts/banks/gateway-names';
@@ -1177,19 +1177,11 @@ export class Details {
 						}),
 					);
 				} catch (error) {
-					const { code, params } = orderRefusal(error);
-					if (!code.startsWith('parcel_') && code !== 'stale_revision') throw error;
+					// The page behind reads the order again, so one changed meanwhile is not told to be reloaded.
+					const { code } = orderRefusal(error);
 					const words =
-						code === 'stale_revision'
-							? this.t('ships_from_changed')
-							: this.t(`ord_problem_${code}`, {
-									...params,
-									status: this.t(
-										`ord_status_${String(params['status'] ?? this.parcelStatus(parcel))}`,
-									),
-								});
-					// The reason pop-up shows a refusal's first issue: the same words, in the page's language.
-					throw Object.assign(new Error(words), { error: { issues: [{ code, message: words }] } });
+						code === 'stale_revision' ? this.t('ships_from_changed') : orderProblem(error, this.transloco);
+					throw refusedAs(words);
 				}
 			},
 		});
@@ -1205,7 +1197,10 @@ export class Details {
 			label: 'ord_comment',
 			help: 'ord_comment_help',
 			confirm: 'ord_add_comment',
-			act: (comment) => firstValueFrom(this.gateway.comment(order.id, { comment, revision: order.revision })),
+			act: (comment) =>
+				inOrderWords(this.transloco, () =>
+					firstValueFrom(this.gateway.comment(order.id, { comment, revision: order.revision })),
+				),
 		});
 		if (done) await this.refresh('ord_comment_saved');
 	}
@@ -1257,7 +1252,7 @@ export class Details {
 			);
 			await this.refresh('dsp_approved');
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.t('ord_action_failed')));
+			this.notifier.showError(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(null);
 		}
@@ -1271,17 +1266,10 @@ export class Details {
 			params: { what: this.t(`dsp_what_${dispute.kind}`), caseId: dispute.caseId },
 			label: 'dsp_let_go_why',
 			confirm: 'dsp_let_go_button',
-			act: async (reason) => {
-				try {
-					return await firstValueFrom(this.gateway.letDisputeHoldGo(dispute.id, { reason }));
-				} catch (error) {
-					const { code } = orderRefusal(error);
-					if (!code.startsWith('payment_dispute_')) throw error;
-					// The reason pop-up shows a refusal's first issue: the same words, in the page's language.
-					const words = this.t(`ret_problem_${code}`);
-					throw Object.assign(new Error(words), { error: { issues: [{ code, message: words }] } });
-				}
-			},
+			act: (reason) =>
+				inOrderWords(this.transloco, () =>
+					firstValueFrom(this.gateway.letDisputeHoldGo(dispute.id, { reason })),
+				),
 		});
 		if (done) await this.refresh('dsp_let_go_done');
 		else await this.queryClient.invalidateQueries({ queryKey: [...ORDERS_KEY] });
@@ -1626,14 +1614,16 @@ export class Details {
 			confirm: 'ord_mark_received',
 			// A-21, A-22: today's month shut for receipts: "Book it on <day>?" is asked, as on Record payment.
 			act: (reference) =>
-				sendOrBookOnInWords(this.modals, this.transloco, (bookOn) =>
-					firstValueFrom(
-						this.gateway.markReceived(order.id, payment.id, {
-							reference,
-							receivedOn: new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10),
-							bookOn,
-							revision: order.revision,
-						}),
+				inOrderWords(this.transloco, () =>
+					sendOrBookOnInWords(this.modals, this.transloco, (bookOn) =>
+						firstValueFrom(
+							this.gateway.markReceived(order.id, payment.id, {
+								reference,
+								receivedOn: new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10),
+								bookOn,
+								revision: order.revision,
+							}),
+						),
 					),
 				),
 		});
@@ -1743,9 +1733,7 @@ export class Details {
 		try {
 			await work();
 		} catch (error) {
-			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
-			const problem = invoiceProblemKey(message);
-			this.notifier.showError(problem ? this.transloco.translate(problem.key, problem.params) : message);
+			this.notifier.showError(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(null);
 		}

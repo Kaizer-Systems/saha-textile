@@ -6,10 +6,10 @@ import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { rupeesCredited } from '@saha-textile/core-domain/shipping';
 import { firstValueFrom } from 'rxjs';
 
-import { booksWords } from '@core/accounts/books-refusal';
 import { currencyDisplayName } from '@core/fx/fx.gateway';
+import { orderProblem } from '@core/orders/order-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
-import { RupeesPipe, apiIssueParams, apiProblem, rupees } from '@core/purchasing/purchasing-format';
+import { RupeesPipe, rupees } from '@core/purchasing/purchasing-format';
 import { BookOnDeclined, sendOrBookOn } from '@features/accounts/book-on';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
@@ -287,11 +287,7 @@ export class OrderPaymentPopup {
 			this.error.set(
 				error instanceof BookOnDeclined
 					? this.transloco.translate(error.message)
-					: booksWords(
-							apiProblem(error, this.transloco.translate('ord_action_failed')),
-							(key, params) => this.transloco.translate(key, params),
-							apiIssueParams(error),
-						),
+					: orderProblem(error, this.transloco),
 			);
 		} finally {
 			this.busy.set(false);

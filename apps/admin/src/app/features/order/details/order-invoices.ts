@@ -8,9 +8,9 @@ import { firstValueFrom } from 'rxjs';
 
 import { INVOICE_KEYS, INVOICE_PRINTS, type InvoicePrint, InvoicesGateway } from '@core/accounts/invoices.gateway';
 import { dateWords } from '@core/i18n/date-language';
-import { orderRefusal } from '@core/orders/order-refusal';
+import { orderProblem } from '@core/orders/order-refusal';
 import { ORDERS_KEY, OrdersGateway } from '@core/orders/orders.gateway';
-import { RupeesPipe, apiProblem, openPdf, saveBlob, shortDateTime } from '@core/purchasing/purchasing-format';
+import { RupeesPipe, openPdf, saveBlob, shortDateTime } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
@@ -19,18 +19,6 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 import { InvoiceExportPopup } from './invoice-export-popup';
 
 import type { OrderTaxInvoice, TaxInvoice } from '@saha-textile/contracts';
-
-/** Refusals of "Send tax invoice" this card words itself (`ord_problem_…`). */
-const SEND_REFUSALS: readonly string[] = [
-	'invoice_send_already_today',
-	'invoice_send_switched_off',
-	'invoice_send_template_off',
-	'invoice_send_cannot',
-	'invoice_send_no_email',
-	'invoice_send_no_file',
-	'invoice_send_failed',
-	'invoice_send_missing',
-];
 
 /** One time the invoice itself was emailed to its buyer. */
 interface InvoiceMail {
@@ -132,10 +120,7 @@ export class OrderInvoicesCard {
 			await firstValueFrom(this.orders.sendTaxInvoice(this.orderId(), invoice.id));
 			this.notifier.showSuccess(this.transloco.translate('inv_send_done', { number: invoice.number }));
 		} catch (error) {
-			const { code } = orderRefusal(error);
-			this.notifier.showError(
-				this.transloco.translate(SEND_REFUSALS.includes(code) ? `ord_problem_${code}` : 'ord_action_failed'),
-			);
+			this.notifier.showError(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(null);
 			// Sent, or refused because it went or changed meanwhile: the order, its invoices and its Credit card are
@@ -151,7 +136,7 @@ export class OrderInvoicesCard {
 			if (save) saveBlob(`${invoice.number.replace(/\//g, '-')} ${copy}.pdf`, blob);
 			else openPdf(blob);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(null);
 		}

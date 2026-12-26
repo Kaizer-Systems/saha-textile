@@ -5,7 +5,8 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { CouponsGateway } from '@core/coupons/coupons.gateway';
-import { apiProblem, rupees } from '@core/purchasing/purchasing-format';
+import { orderProblem } from '@core/orders/order-refusal';
+import { rupees } from '@core/purchasing/purchasing-format';
 
 import type { AdminOrderCreate, CouponOption } from '@saha-textile/contracts';
 
@@ -120,7 +121,7 @@ export class OrderCouponPopup {
 		try {
 			this.options.set(await firstValueFrom(this.gateway.checkoutOptions(body)));
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.error.set(orderProblem(error, this.transloco));
 		}
 	}
 

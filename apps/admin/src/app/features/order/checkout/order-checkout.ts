@@ -10,10 +10,10 @@ import { PAYMENT_KIND_ICON } from '@core/accounts/payment-methods.gateway';
 import { injectGeoCountryQuery } from '@core/geo/geo.gateway';
 import { OrderDraftStore } from '@core/orders/order-draft.store';
 import { couponWhy, money, shippingReason } from '@core/orders/order-format';
-import { orderRefusal } from '@core/orders/order-refusal';
+import { orderProblem, orderRefusal } from '@core/orders/order-refusal';
 import { ORDERS_KEY, OrdersGateway } from '@core/orders/orders.gateway';
 import { roundOffWords } from '@core/orders/round-off';
-import { RupeesPipe, apiProblem, rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
+import { RupeesPipe, rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { buyerLabel } from '@features/order/create-order/order-buyer-card';
 import { indiaToday } from '@features/order/details/order-status-popup';
@@ -669,6 +669,9 @@ export class OrderCheckout {
 		this.typedINR.set(parseRupees(text));
 	}
 
+	/** Why the order can't be priced: the server's refusal in words, or the general line when it gave none. */
+	readonly unpriced = computed(() => orderProblem(this.quote.error(), this.transloco, null, 'ord_quote_failed'));
+
 	/**
 	 * A refusal about the held money, at the quote or at Place order: the draft lets go of it (the quote then prices the
 	 * order without it), and the page says what happened. True when the refusal was one of these.
@@ -822,7 +825,9 @@ export class OrderCheckout {
 					toast = 'ord_order_placed_request_sent';
 				} catch (error) {
 					// The order is saved; the request can be sent again from the order page.
-					this.notifier.showError(apiProblem(error, this.transloco.translate('ord_request_not_sent')));
+					this.notifier.showError(
+						orderProblem(error, this.transloco, 'ord_request_problem_', 'ord_request_not_sent'),
+					);
 				}
 			}
 			this.draft.clear();
@@ -855,7 +860,7 @@ export class OrderCheckout {
 				);
 				this.amount.set('');
 				void this.quote.refetch();
-			} else this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			} else this.error.set(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

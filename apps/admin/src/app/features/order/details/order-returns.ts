@@ -9,7 +9,6 @@ import { documentUnitPrice, partOfInvoiceLine, returnTaken } from '@saha-textile
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { cashShortWords } from '@core/accounts/books-refusal';
 import {
 	buyerAskedWrite,
 	originalChoice,
@@ -18,10 +17,11 @@ import {
 	wayPlan,
 } from '@core/accounts/refund-choice';
 import { refundTableOf, tableWays } from '@core/accounts/refund-table';
-import { REFUND_DESTINATIONS, RETURN_KEYS, ReturnsGateway, returnProblemKey } from '@core/accounts/returns.gateway';
+import { REFUND_DESTINATIONS, RETURN_KEYS, ReturnsGateway } from '@core/accounts/returns.gateway';
 import { dateWords } from '@core/i18n/date-language';
 import { countryName } from '@core/orders/order-format';
-import { apiProblem, StockQuantityPipe } from '@core/purchasing/purchasing-format';
+import { orderProblem } from '@core/orders/order-refusal';
+import { StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
@@ -392,13 +392,7 @@ export class OrderReturnsCard {
 			await work();
 			this.modal?.close();
 		} catch (error) {
-			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
-			const problem = returnProblemKey(message);
-			this.notifier.showError(
-				problem
-					? this.transloco.translate(problem.key, problem.params)
-					: (cashShortWords(error, (key, values) => this.transloco.translate(key, values)) ?? message),
-			);
+			this.notifier.showError(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

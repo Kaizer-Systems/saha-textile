@@ -9,7 +9,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { invoiceProblemKey } from '@core/accounts/invoices.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
-import { orderRefusal } from '@core/orders/order-refusal';
+import { orderRefusal, orderWords } from '@core/orders/order-refusal';
 import { ORDERS_KEY, OrdersGateway } from '@core/orders/orders.gateway';
 import { paidViaKey } from '@core/orders/paid-via';
 import { RupeesPipe, StockQuantityPipe } from '@core/purchasing/purchasing-format';
@@ -127,7 +127,7 @@ export class OrderMakeInvoice {
 	});
 
 	/** A refusal in words, with the page that puts it right when the server's reason names one. */
-	private refusal(code: string, params: Readonly<Record<string, string | number>>): InvoiceRefusal {
+	private refusal(code: string, error: unknown): InvoiceRefusal {
 		const problem = invoiceProblemKey(code);
 		if (problem) {
 			const sku = problem.params.sku;
@@ -146,7 +146,11 @@ export class OrderMakeInvoice {
 				message: this.t('mi_invoices_off'),
 				fix: { label: this.t('mi_fix_features'), link: '/setting/features' },
 			};
-		return { message: this.t(ERRORS[code] ?? NOTE_ERRORS[code] ?? 'mi_failed', params), fix: null };
+		const own = ERRORS[code] ?? NOTE_ERRORS[code];
+		return {
+			message: (own ? this.t(own) : orderWords(error, this.transloco)) ?? this.t('mi_failed'),
+			fix: null,
+		};
 	}
 
 	/**
@@ -201,8 +205,8 @@ export class OrderMakeInvoice {
 			this.saving.set(false);
 			this.modal.close(write.moneyLeft);
 		} catch (error) {
-			const { code, params } = orderRefusal(error);
-			let refusal = this.refusal(code, params);
+			const { code } = orderRefusal(error);
+			let refusal = this.refusal(code, error);
 			if (NOTE_STALE.includes(code) || code === 'stock_out_nothing_to_invoice') {
 				const now = await this.readAgain(note, detail);
 				if (now === 'unread') refusal = { message: this.t('ord_changed_unread'), fix: null };

@@ -43,6 +43,11 @@ describe.each(['en', 'bn'] as const)('a refused step on a transfer, in %s', (lan
 				),
 			),
 		).toMatch(/Barasat.*ST-KAT-0901|ST-KAT-0901.*Barasat/);
+		// Fabric sold by the metre is counted in metres.
+		const fabric = { place: 'Barasat', soldBy: 'metre', freeQty: 25, onHandQty: 25, heldQty: 0, reservedQty: 0 };
+		expect(
+			sentence(refusedStep('transfer_not_enough_stock:ST-FAB-01', fabric, 'transfer_not_enough_stock:ST-FAB-01')),
+		).toContain(said(lang, 'unit_metres', { value: '2.5' }));
 	});
 
 	it('prints nothing for a transfer that hasn’t left, and says so', async () => {

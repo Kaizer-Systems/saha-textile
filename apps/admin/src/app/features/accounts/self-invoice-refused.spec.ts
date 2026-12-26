@@ -13,7 +13,7 @@ import { LocationsGateway } from '@core/locations/locations.gateway';
 import { ErrorService } from '@data-access/services/error.service';
 
 import { PaymentVoucherPage } from './payment-voucher-page';
-import { PaymentVouchersList } from './payment-vouchers-list';
+import { PaymentVouchersListPage } from './payment-vouchers-list';
 import { SelfInvoiceFormPage } from './self-invoice-form';
 import { SelfInvoicePage } from './self-invoice-page';
 
@@ -70,7 +70,7 @@ describe.each(['en', 'bn'] as const)('a refused step on a self-invoice, in %s', 
 	it('a voucher’s print, from its page and from the list', async () => {
 		const page = screen(PaymentVoucherPage, 'payment_voucher_not_found');
 		await page.page.print();
-		const list = screen(PaymentVouchersList, 'payment_voucher_not_found');
+		const list = screen(PaymentVouchersListPage, 'payment_voucher_not_found');
 		await list.page.print({ id: 'pv_1' } as never);
 		expect([...page.notices, ...list.notices]).toEqual(
 			Array(2).fill(said(lang, 'si_problem_payment_voucher_not_found')),

@@ -73,7 +73,14 @@ function setup(
 	};
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
-		imports: [PaymentVoucherPage, TranslocoTestingModule.forRoot({ langs: { en: REFUSED } })],
+		imports: [
+			PaymentVoucherPage,
+			TranslocoTestingModule.forRoot({
+				langs: { en: REFUSED },
+				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+				preloadLangs: true,
+			}),
+		],
 		providers: [
 			provideRouter([]),
 			provideTanStackQuery(new QueryClient()),

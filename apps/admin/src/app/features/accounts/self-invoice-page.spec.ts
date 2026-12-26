@@ -115,7 +115,14 @@ function setup(
 	};
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
-		imports: [SelfInvoicePage, TranslocoTestingModule.forRoot({ langs: { en: REFUSED } })],
+		imports: [
+			SelfInvoicePage,
+			TranslocoTestingModule.forRoot({
+				langs: { en: REFUSED },
+				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+				preloadLangs: true,
+			}),
+		],
 		providers: [
 			provideRouter([]),
 			provideTanStackQuery(new QueryClient()),

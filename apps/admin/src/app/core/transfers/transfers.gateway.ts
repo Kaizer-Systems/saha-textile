@@ -212,8 +212,9 @@ function ownWords(
 	values: Readonly<Record<string, string>>,
 ): { key: string; params: Record<string, string> } | null {
 	const [code, what = ''] = message.split(':');
-	const named = TRANSFER_NAMED[message] ?? TRANSFER_NAMED[code];
-	if (named) return { key: named, params: what ? { what } : {} };
+	const whole = TRANSFER_NAMED[message];
+	if (whole) return { key: whole, params: {} };
+	if (TRANSFER_NAMED[code]) return { key: TRANSFER_NAMED[code], params: { what } };
 	if (!TRANSFER_CODES.has(code)) return null;
 	const params = what ? { ...values, sku: what } : {};
 	// How many are free at the sender now, where the API counted them.

@@ -893,7 +893,7 @@ describe('a transfer’s page (N4–N6)', () => {
 		expect(page.stepAt(short as never, 'in_transit')).toBeNull();
 		expect([page.text(null, 'piece'), page.date(null)]).toEqual(['—', '—']);
 		await page.print(done as never);
-		expect(page.problem()).toEqual({ key: 'cash_failed', params: { code: 'transfer_not_dispatched' } });
+		expect(page.problem()).toEqual({ key: 'tr_problem_transfer_not_dispatched', params: {} });
 		// Revision 6, C1: a sent transfer's first step, a branch invoice's tax rows and what was lost on the way.
 		const sent = view({
 			status: 'received_short',

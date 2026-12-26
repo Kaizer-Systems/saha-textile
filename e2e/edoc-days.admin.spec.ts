@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { AdminApi, type Json } from './business-setup';
+import { AdminApi, ensureShopDetails, gstinFor, type Json } from './business-setup';
 import { indianDay, pickDay, tamper } from './date-box';
 import { ADMIN, ADMIN_STATE } from './support';
 
@@ -43,6 +43,8 @@ test.describe('The day e-invoices start', () => {
 		const api = new AdminApi(page.request);
 		// A day ahead turns nothing on for the other specs.
 		const [picked, never] = [indianDay(2), indianDay(400)];
+		// The page has no such day before the shop has its GSTIN.
+		await ensureShopDetails(api, gstinFor('19', 'AAPFS'));
 		await page.goto(`${ADMIN}/setting/edocs`);
 		const box = page.locator('#edoc_enabled_from');
 		await box.focus();

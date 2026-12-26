@@ -1,0 +1,741 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
+import { Component, signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
+import { By } from '@angular/platform-browser';
+
+import { TranslocoTestingModule } from '@jsverse/transloco';
+import { NgbDatepicker } from '@ng-bootstrap/ng-bootstrap';
+import { Subject } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
+import { setDateLanguage } from '@core/i18n/date-language';
+
+import { DateBox, type DateRowNote } from './date-box';
+import { DateBoxI18n } from './date-box-i18n';
+import bn from '../../../../../public/assets/i18n/bn.json';
+import en from '../../../../../public/assets/i18n/en.json';
+
+import type { DateBoundsView, DateFieldId, DateGrain, DateLimit } from '@saha-textile/contracts';
+
+/**
+ * No field of today's list is a month or a year; the accounts' and payroll's own will be. One is lent the grain, so the
+ * box is tried with it.
+ */
+const lent = vi.hoisted((): { grain: DateGrain | null } => ({ grain: null }));
+vi.mock('@saha-textile/core-domain/date-rules', async (original) => {
+	const real = await original<typeof import('@saha-textile/core-domain/date-rules')>();
+	return {
+		...real,
+		dateFieldOf: (id: DateFieldId) => ({ ...real.dateFieldOf(id), ...(lent.grain ? { grain: lent.grain } : {}) }),
+	};
+});
+
+/** Friday 8 May 2026, 10:25 in India. */
+const NOW = new Date('2026-05-08T04:55:00.000Z');
+
+/** What the API answers for "Shipped on" of an order placed on Monday 4 May. */
+const shippedOn = (over: Partial<DateBoundsView> = {}): DateBoundsView => ({
+	field: 'order.shippedOn',
+	meaning: 'event',
+	grain: 'day',
+	first: { on: '2026-05-04', why: 'before_event', event: 'order' },
+	last: { on: '2026-05-08', why: 'after_today' },
+	shut: [],
+	posts: [],
+	asOf: NOW.toISOString(),
+	today: '2026-05-08',
+	horizonMonths: 12,
+	staffBackDays: null,
+	opensOn: '2026-05-08',
+	...over,
+});
+const planned = (over: Partial<DateBoundsView> = {}): DateBoundsView =>
+	shippedOn({
+		field: 'saleEvent.startsAt',
+		meaning: 'plan',
+		grain: 'moment',
+		first: { on: NOW.toISOString(), why: 'before_now', stillFrom: '2026-05-08T03:55:00.000Z' },
+		last: { on: '2027-05-08T18:29:59.999Z', why: 'beyond_horizon' },
+		...over,
+	});
+
+let answers: Subject<DateBoundsView>[];
+let asked: unknown[];
+
+beforeEach(() => {
+	vi.useFakeTimers({ now: NOW });
+	answers = [];
+	asked = [];
+});
+afterEach(() => {
+	TestBed.resetTestingModule();
+	setDateLanguage('en');
+	lent.grain = null;
+	vi.useRealTimers();
+});
+
+const testing = (imports: unknown[] = [], language: 'en' | 'bn' = 'en') => {
+	TestBed.resetTestingModule();
+	TestBed.configureTestingModule({
+		imports: [
+			DateBox,
+			TranslocoTestingModule.forRoot({
+				langs: { en, bn },
+				translocoConfig: { availableLangs: ['en', 'bn'], defaultLang: language },
+				preloadLangs: true,
+			}),
+			...(imports as []),
+		],
+		providers: [
+			{
+				provide: DateRulesGateway,
+				useValue: {
+					bounds: (query: unknown) => {
+						asked.push(query);
+						const answer = new Subject<DateBoundsView>();
+						answers.push(answer);
+						return answer;
+					},
+				},
+			},
+		],
+	});
+};
+
+function setup(inputs: Record<string, unknown> = {}, language: 'en' | 'bn' = 'en') {
+	testing([], language);
+	setDateLanguage(language);
+	const fixture = TestBed.createComponent(DateBox);
+	for (const [key, value] of Object.entries({ field: 'order.shippedOn', boxId: 'ship_on', ...inputs }))
+		fixture.componentRef.setInput(key, value);
+	document.body.append(fixture.nativeElement);
+	fixture.detectChanges();
+	const root = fixture.nativeElement as HTMLElement;
+	const box = root.querySelector('input') as HTMLInputElement;
+	const menu = () => document.querySelector('[ngbdropdownmenu]') as HTMLElement;
+	const draw = () => fixture.detectChanges();
+	const click = (target: Element | null | undefined) => {
+		(target as HTMLElement).click();
+		draw();
+	};
+	return {
+		fixture,
+		root,
+		box,
+		menu,
+		draw,
+		click,
+		value: () => fixture.componentInstance.value(),
+		opener: () => root.querySelector('button[title="Open the calendar"]') as HTMLButtonElement,
+		answer: (view: DateBoundsView, index = answers.length - 1) => {
+			answers[index]?.next(view);
+			draw();
+		},
+		key: (key: string, on: HTMLElement = box) => {
+			const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+			on.dispatchEvent(event);
+			draw();
+			TestBed.tick();
+			return event;
+		},
+		note: () => root.querySelector('[id$="_note"]')?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+		quick: () =>
+			[...menu().querySelectorAll('[ngbdropdownitem]')].map((row) =>
+				(row.textContent as string).replace(/\s+/g, ' ').trim(),
+			),
+		line: () => menu().querySelector('.help-text')?.textContent?.replace(/\s+/g, ' ').trim(),
+		day: (label: string) =>
+			[...menu().querySelectorAll<HTMLElement>('.ngb-dp-day')].find((cell) =>
+				cell.getAttribute('aria-label')?.startsWith(label),
+			) as HTMLElement,
+	};
+}
+
+describe('a day in a form', () => {
+	it('is a text box until it is opened: nothing is asked and no calendar is drawn', () => {
+		const { box, menu, root } = setup({
+			value: '2026-05-08',
+			saved: '2026-05-08',
+			required: true,
+		});
+		expect(box.value).toBe('Fri, 8 May 2026');
+		expect(box.id).toBe('ship_on');
+		expect(asked).toEqual([]);
+		expect(menu().querySelector('ngb-datepicker')).toBeNull();
+		// A date that must be there has nothing to clear it with.
+		expect(root.querySelector('[title="Clear"]')).toBeNull();
+	});
+
+	it('opens on the limits: the quick days, one line, and grey days that say why', () => {
+		const { opener, click, answer, quick, line, day, menu } = setup({ record: 'ord_1' });
+		click(opener());
+		expect(asked).toEqual([{ field: 'order.shippedOn', record: 'ord_1' }]);
+		// Until the answer no day can be taken.
+		expect(line()).toBe('Checking which days can be chosen…');
+		expect(day('Fri, 8 May 2026').classList).toContain('disabled');
+		answer(shippedOn());
+		expect(quick()).toEqual(['Today Fri, 8 May', 'Order day Mon, 4 May']);
+		expect(line()).toBe('4 May – 8 May 2026: from the order day to today.');
+		expect(day('Fri, 8 May 2026').classList).not.toContain('disabled');
+		// The calendar goes no further than the days that work, so a shut one here is a locked month's.
+		expect(menu().querySelector('ngb-datepicker')).not.toBeNull();
+	});
+
+	it('takes a day from the calendar or a quick row, and closes', () => {
+		const { opener, click, answer, day, menu, value, box, root } = setup();
+		expect(box.placeholder).toBe('Pick a date');
+		click(opener());
+		answer(shippedOn());
+		click(day('Tue, 5 May 2026').querySelector('.custom-day'));
+		expect(value()).toBe('2026-05-05');
+		expect(box.value).toBe('Tue, 5 May 2026');
+		expect(menu().querySelector('ngb-datepicker')).toBeNull();
+		expect(document.activeElement).toBe(opener());
+
+		click(box);
+		answer(shippedOn());
+		expect(day('Tue, 5 May 2026').querySelector('.range')).not.toBeNull();
+		expect((menu().querySelector('input') as HTMLInputElement).value).toBe('2026-05-05');
+		// The same day again only closes it.
+		click(day('Tue, 5 May 2026').querySelector('.custom-day'));
+		expect(value()).toBe('2026-05-05');
+		click(box);
+		answer(shippedOn());
+		click(menu().querySelectorAll('[ngbdropdownitem]')[1]);
+		expect(value()).toBe('2026-05-04');
+		click(root.querySelector('[title="Clear"]'));
+		expect(value()).toBe('');
+		expect(root.querySelector('[title="Clear"]')).toBeNull();
+	});
+
+	it('tells a shut day’s reason on hover, read out, and in the line when it is tapped', () => {
+		const locked = shippedOn({
+			first: { on: '2026-04-01', why: 'before_books' },
+			shut: [{ from: '2026-04-20', to: '2026-04-30', why: 'month_locked' }],
+			opensOn: '2026-04-10',
+		});
+		const { opener, click, answer, day, line } = setup({ field: 'order.orderedOn' });
+		click(opener());
+		answer(locked);
+		const shut = day('Tue, 21 Apr 2026');
+		expect(shut.getAttribute('aria-label')).toBe('Tue, 21 Apr 2026, April 2026 is locked');
+		const reason = shut.querySelector('[title]') as HTMLElement;
+		expect(reason.title).toBe('April 2026 is locked');
+		click(reason);
+		expect(line()).toBe('April 2026 is locked');
+	});
+
+	it('sets the day by a pick alone: changing the page’s HTML changes nothing', () => {
+		const { opener, click, answer, day, menu, value, box, draw } = setup({
+			value: '2026-05-05',
+			saved: '2026-05-05',
+		});
+		const tamper = (field: HTMLInputElement) => {
+			field.removeAttribute('readonly');
+			field.setAttribute('min', '2020-01-01');
+			field.setAttribute('max', '2030-01-01');
+			field.value = '2027-05-05';
+			for (const type of ['input', 'change', 'blur']) field.dispatchEvent(new Event(type, { bubbles: true }));
+			draw();
+		};
+		expect(box.readOnly).toBe(true);
+		tamper(box);
+		expect(value()).toBe('2026-05-05');
+		click(opener());
+		answer(shippedOn({ shut: [{ from: '2026-05-06', to: '2026-05-06', why: 'month_locked' }] }));
+		const line = menu().querySelector('input') as HTMLInputElement;
+		expect(line.readOnly).toBe(true);
+		tamper(line);
+		expect(value()).toBe('2026-05-05');
+		// A shut day made to look open is still shut.
+		const shut = day('Wed, 6 May 2026');
+		shut.classList.remove('disabled');
+		shut.click();
+		draw();
+		expect(value()).toBe('2026-05-05');
+	});
+
+	it('refuses a day the form put here with the brief’s sentence, as soon as the limits are read', () => {
+		const { answer, note, value, box, root } = setup({ label: 'Shipped on', value: '2026-05-02', record: 'ord_1' });
+		// Not saved, not picked here: asked about at once, though nobody opened it.
+		expect(asked).toEqual([{ field: 'order.shippedOn', record: 'ord_1' }]);
+		expect(note()).toBe('');
+		answer(shippedOn());
+		expect(value()).toBe('2026-05-02');
+		expect(note()).toBe(
+			'Shipped on 2 May 2026 is before this order was placed (4 May 2026). Choose a day from 4 May 2026 to today, 8 May 2026.',
+		);
+		expect(box.getAttribute('aria-describedby')).toBe('ship_on_note');
+		expect(box.getAttribute('aria-label')).toBe('Shipped on');
+		expect(root.querySelector('.is-invalid')).not.toBeNull();
+	});
+
+	it('goes by India’s day from the API, not this computer’s clock', () => {
+		// This computer's clock is a day ahead.
+		vi.setSystemTime(new Date(NOW.getTime() + 24 * 3600_000));
+		const wrong = setup({ value: '2026-05-09' });
+		wrong.answer(shippedOn());
+		expect(wrong.note()).toBe(
+			'Shipped on 9 May 2026 is after today. Choose a day from 4 May 2026 to today, 8 May 2026.',
+		);
+		const filled = setup({ filled: true });
+		expect(filled.value()).toBe('');
+		filled.answer(shippedOn());
+		expect(filled.value()).toBe('2026-05-08');
+		filled.click(filled.opener());
+		filled.answer(shippedOn());
+		expect(filled.quick()[0]).toBe('Today Fri, 8 May');
+		// Cleared by hand, it stays cleared.
+		filled.click(filled.root.querySelector('[title="Clear"]'));
+		filled.click(filled.opener());
+		filled.answer(shippedOn());
+		expect(filled.value()).toBe('');
+	});
+
+	it('fills a new entry’s day in only where that day works and nothing is held yet', () => {
+		const shut = setup({ filled: true });
+		shut.answer(shippedOn({ shut: [{ from: '2026-05-01', to: '2026-05-31', why: 'month_locked' }] }));
+		expect(shut.value()).toBe('');
+		const late = setup({ filled: true });
+		late.fixture.componentInstance.writeValue('2026-05-04');
+		late.answer(shippedOn());
+		expect(late.value()).toBe('2026-05-04');
+		expect(setup({ filled: true, disabled: true }).value()).toBe('');
+	});
+
+	it('refuses a picked day once midnight has passed it by, though the calendar is shut', () => {
+		const plan = (today: string) =>
+			shippedOn({ today, asOf: new Date().toISOString(), first: { on: today, why: 'before_now' }, last: null });
+		const { opener, click, answer, day, note } = setup();
+		click(opener());
+		answer(plan('2026-05-08'));
+		click(day('Fri, 8 May 2026').querySelector('.custom-day'));
+		expect(note()).toBe('');
+		vi.advanceTimersByTime(13 * 3600_000 + 34 * 60_000);
+		expect(asked).toHaveLength(1);
+		vi.advanceTimersByTime(2 * 60_000);
+		expect(asked).toHaveLength(2);
+		answer(plan('2026-05-09'));
+		expect(note()).toContain('Shipped on 8 May 2026 has already passed.');
+	});
+
+	it('works from the keyboard: Down, Enter or Space goes into the calendar, Tab leaves', () => {
+		const { key, menu, answer, box, opener, click } = setup();
+		for (const opening of ['ArrowDown', 'Enter', ' ']) {
+			expect(key(opening).defaultPrevented).toBe(true);
+			answer(shippedOn());
+			expect(document.activeElement?.closest('ngb-datepicker')).not.toBeNull();
+			key('Tab');
+			expect(menu().querySelector('ngb-datepicker')).toBeNull();
+		}
+		expect(key('x').defaultPrevented).toBe(false);
+		// The box itself opens it on a click, and the button shuts it again.
+		click(box);
+		expect(menu().querySelector('ngb-datepicker')).not.toBeNull();
+		click(opener());
+		expect(menu().querySelector('ngb-datepicker')).toBeNull();
+		// By mouse the calendar opens and the focus stays at the box.
+		opener().dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+		expect(document.activeElement?.closest('ngb-datepicker')).toBeNull();
+	});
+
+	it('locked, it shows its day and opens nothing', () => {
+		const { box, key, menu, opener, click, root } = setup({ value: '2026-05-05', disabled: true });
+		expect(box.disabled).toBe(true);
+		expect(box.value).toBe('Tue, 5 May 2026');
+		expect(root.querySelector('[title="Clear"]')).toBeNull();
+		expect(opener().disabled).toBe(true);
+		key('ArrowDown');
+		click(box);
+		box.dispatchEvent(new Event('click'));
+		opener().disabled = false;
+		click(opener());
+		expect(menu().querySelector('ngb-datepicker')).toBeNull();
+		expect(asked).toEqual([]);
+	});
+
+	it('works without the limits when they can’t be read', () => {
+		const { opener, click, draw, line, day, value } = setup();
+		click(opener());
+		answers[0]?.error(new Error('offline'));
+		draw();
+		expect(line()).toContain('could not be read');
+		click(day('Fri, 1 May 2026').querySelector('.custom-day'));
+		expect(value()).toBe('2026-05-01');
+	});
+
+	it('forgets an answer that was overtaken, and limits of another record', () => {
+		const { fixture, opener, click, answer, line, draw } = setup({ record: 'ord_1' });
+		click(opener());
+		click(opener());
+		click(opener());
+		answer(shippedOn({ today: '2020-01-01' }), 0);
+		expect(line()).toBe('Checking which days can be chosen…');
+		answers[0]?.error(new Error('late'));
+		draw();
+		expect(line()).toBe('Checking which days can be chosen…');
+		answer(shippedOn());
+		expect(line()).toContain('4 May – 8 May 2026');
+		fixture.componentRef.setInput('record', 'ord_2');
+		draw();
+		expect(line()).toBe('');
+	});
+
+	it('reads again as India’s day turns while the calendar is open, and not after it is shut', () => {
+		const { opener, click, answer } = setup();
+		click(opener());
+		answer(shippedOn());
+		vi.advanceTimersByTime(13 * 3600_000 + 34 * 60_000);
+		expect(asked).toHaveLength(1);
+		vi.advanceTimersByTime(2 * 60_000);
+		expect(asked).toHaveLength(2);
+		answer(shippedOn({ today: '2026-05-09', last: { on: '2026-05-09', why: 'after_today' } }));
+		expect(document.querySelector('[ngbdropdownitem]')?.textContent).toContain('Sat, 9 May');
+		click(opener());
+		vi.advanceTimersByTime(48 * 3600_000);
+		expect(asked).toHaveLength(2);
+	});
+
+	it('where no day works it says why and offers nothing', () => {
+		const { opener, click, answer, line, quick, menu } = setup({ field: 'order.orderedOn' });
+		click(opener());
+		answer(
+			shippedOn({
+				first: { on: '2026-05-01', why: 'past_role_limit' },
+				shut: [{ from: '2026-05-01', to: '2026-05-31', why: 'month_locked' }],
+			}),
+		);
+		expect(line()).toBe('No day can be chosen now: May 2026 is locked.');
+		expect(quick()).toEqual([]);
+		expect(menu().querySelector('ngb-datepicker')).toBeNull();
+	});
+
+	it('keeps a saved day outside today’s limits, and marks it', () => {
+		const { opener, click, answer, note, day, fixture, draw } = setup({ value: '2026-04-02', saved: '2026-04-02' });
+		expect(note()).toBe('');
+		click(opener());
+		answer(shippedOn());
+		expect(note()).toBe('Saved earlier. It stays as long as you do not change it.');
+		expect(day('Thu, 2 Apr 2026').classList).not.toContain('disabled');
+		expect(day('Fri, 3 Apr 2026').classList).toContain('disabled');
+		fixture.componentRef.setInput('saved', null);
+		draw();
+		expect(note()).toContain('Shipped on 2 Apr 2026 is before this order was placed');
+	});
+
+	it('a saved day in a locked month can’t be left: every other day says why', () => {
+		const { opener, click, answer, day } = setup({
+			field: 'order.orderedOn',
+			value: '2026-04-20',
+			saved: '2026-04-20',
+		});
+		click(opener());
+		answer(
+			shippedOn({
+				first: { on: '2026-04-01', why: 'before_books' },
+				shut: [{ from: '2026-04-01', to: '2026-04-20', why: 'month_locked' }],
+			}),
+		);
+		expect(day('Mon, 20 Apr 2026').classList).not.toContain('disabled');
+		expect(day('Tue, 21 Apr 2026').getAttribute('aria-label')).toBe('Tue, 21 Apr 2026, April 2026 is locked');
+	});
+
+	it('says what the books do with a day in a shut month', () => {
+		const posts: DateBoundsView['posts'] = [
+			{
+				from: '2026-04-01',
+				to: '2026-04-30',
+				why: 'month_locked',
+				how: 'moved',
+				postOn: '2026-05-01',
+				claimMonth: null,
+			},
+		];
+		const { answer, note, fixture, draw } = setup({ value: '2026-04-10' });
+		answer(shippedOn({ first: { on: '2026-04-01', why: 'before_books' }, posts }));
+		expect(note()).toBe('April 2026 is locked, so the books take it on 1 May 2026.');
+		fixture.componentRef.setInput('value', '2026-05-04');
+		draw();
+		expect(note()).toBe('');
+	});
+
+	it('follows the other boxes of its form before the server has seen them', () => {
+		const { fixture, draw, note } = setup({
+			field: 'order.deliveredOn',
+			value: '2026-05-05',
+			follows: [{ event: 'shipped', on: '2026-05-06' }],
+			precedes: [{ event: 'order', on: '' }],
+		});
+		expect(note()).toBe('Delivered on cannot be before the day it shipped (6 May 2026) or after today.');
+		fixture.componentRef.setInput('follows', [{ event: 'shipped', on: '2026-05-05' }]);
+		draw();
+		expect(note()).toBe('');
+	});
+
+	it('speaks Bengali throughout: months, weekdays, reasons and the calendar itself', () => {
+		const { box, root, click, answer, line, menu } = setup({ value: '2026-05-08' }, 'bn');
+		expect(box.value).toBe('শুক্র, 8 মে 2026');
+		click(root.querySelectorAll('button')[1]);
+		answer(shippedOn());
+		expect(line()).toBe('4 মে – 8 মে 2026: অর্ডারের দিন থেকে আজ পর্যন্ত।');
+		expect(menu().querySelector('.ngb-dp-weekday')?.textContent?.trim()).toMatch(/[ঀ-৿]/);
+		expect(menu().querySelector('select option')?.textContent).toMatch(/[ঀ-৿]/);
+	});
+});
+
+describe('a day and time in a form', () => {
+	const start = (inputs: Record<string, unknown> = {}) =>
+		setup({ field: 'saleEvent.startsAt', boxId: 'starts_at', ...inputs });
+	const times = (menu: HTMLElement) => [...menu.querySelectorAll<HTMLOptionElement>('#starts_at_time option')];
+
+	it('shows India’s time, and a day chosen gets the first time that works', () => {
+		const { opener, click, answer, day, value, menu, box, line, quick, draw } = start();
+		click(opener());
+		answer(planned());
+		expect(line()).toBe('From now to 8 May 2027 (your planning horizon: 12 months).');
+		expect(quick()).toEqual(['Now Fri, 8 May, 10:25 am']);
+		expect(menu().querySelector('select[id$=_time]')).toBeNull();
+		click(day('Fri, 8 May 2026').querySelector('.custom-day'));
+		expect(value()).toBe('2026-05-08T10:30');
+		expect(box.value).toBe('Fri, 8 May 2026 · 10:30 am');
+		// It stays open for the time: quarter hours, the past ones shut, and the day's last minute.
+		const list = times(menu());
+		expect(list).toHaveLength(97);
+		const shown = (at: string) => list.find((option) => option.value === at) as HTMLOptionElement;
+		expect(shown('10:15').disabled).toBe(true);
+		expect(shown('10:15').textContent?.trim()).toBe('10:15 am · before now');
+		expect(shown('10:45').disabled).toBe(false);
+		expect(shown('23:59').textContent?.trim()).toBe('End of the day (11:59 pm)');
+		const select = menu().querySelector('#starts_at_time') as HTMLSelectElement;
+		select.value = '11:00';
+		select.dispatchEvent(new Event('change'));
+		draw();
+		expect(value()).toBe('2026-05-08T11:00');
+		// Another day keeps the time.
+		click(day('Sat, 9 May 2026').querySelector('.custom-day'));
+		expect(value()).toBe('2026-05-09T11:00');
+	});
+
+	it('takes now to the minute, and holds a saved time off the quarter hour', () => {
+		const { opener, click, answer, menu, value, fixture, draw } = start();
+		click(opener());
+		answer(planned());
+		click(menu().querySelector('[ngbdropdownitem]'));
+		expect(value()).toBe('2026-05-08T10:25');
+		expect(menu().querySelector('ngb-datepicker')).toBeNull();
+		fixture.componentRef.setInput('saved', '2026-05-08T09:07');
+		click(opener());
+		draw();
+		const values = times(menu()).map((option) => option.value);
+		expect(values).toContain('10:25');
+		expect(values).toContain('09:07');
+	});
+
+	it('an end is a day’s last minute, and its times begin after the start', () => {
+		const { opener, click, answer, day, value, menu, quick } = start({
+			field: 'saleEvent.endsAt',
+			start: '2026-05-10T11:00',
+		});
+		click(opener());
+		answer(planned({ field: 'saleEvent.endsAt' }));
+		expect(quick()).toEqual([]);
+		click(day('Sun, 10 May 2026').querySelector('.custom-day'));
+		expect(value()).toBe('2026-05-10T23:59');
+		const list = times(menu());
+		const shown = (at: string) => list.find((option) => option.value === at) as HTMLOptionElement;
+		expect(shown('11:00').textContent?.trim()).toBe('11:00 am · not after the start');
+		expect(shown('11:15').disabled).toBe(false);
+	});
+
+	it('takes a time from its own list, whatever the page’s list was changed to', () => {
+		const { opener, click, answer, day, value, menu, draw } = start();
+		click(opener());
+		answer(planned());
+		click(day('Fri, 8 May 2026').querySelector('.custom-day'));
+		const select = menu().querySelector('#starts_at_time') as HTMLSelectElement;
+		const past = select.options[0] as HTMLOptionElement;
+		past.disabled = false;
+		past.selected = true;
+		select.dispatchEvent(new Event('change'));
+		draw();
+		expect(value()).toBe('2026-05-08T10:30');
+		expect(select.value).toBe('10:30');
+	});
+
+	it('greys a time past the last moment of the plan, with no word of its own', () => {
+		const { opener, click, answer, day, menu } = start({ value: '2026-05-08T16:00', saved: '2026-05-08T16:00' });
+		click(opener());
+		answer(planned({ last: { on: '2026-05-09T06:30:00.000Z', why: 'beyond_horizon' } }));
+		click(day('Sat, 9 May 2026').querySelector('.custom-day'));
+		const at = times(menu()).find((option) => option.value === '12:15') as HTMLOptionElement;
+		expect(at.disabled).toBe(true);
+		expect(at.textContent?.trim()).toBe('12:15 pm');
+	});
+
+	it('a start of now is good for its hour, and refused after it', () => {
+		const { opener, click, answer, menu, note } = start();
+		click(opener());
+		answer(planned());
+		click(menu().querySelector('[ngbdropdownitem]'));
+		vi.advanceTimersByTime(59 * 60_000);
+		expect(asked).toHaveLength(1);
+		vi.advanceTimersByTime(2 * 60_000);
+		expect(asked).toHaveLength(2);
+		const now = new Date();
+		const stillFrom = new Date(now.getTime() - 3600_000).toISOString();
+		answer(planned({ asOf: now.toISOString(), first: { on: now.toISOString(), why: 'before_now', stillFrom } }));
+		expect(note()).toContain('Start 8 May 2026, 10:25 am has already passed.');
+	});
+
+	it('a day with no time left takes its last minute, and a new entry’s own time is the first to come', () => {
+		const { opener, click, answer, day, value } = start({ start: '2026-05-08T23:50', field: 'saleEvent.endsAt' });
+		click(opener());
+		answer(planned({ field: 'saleEvent.endsAt' }));
+		click(day('Fri, 8 May 2026').querySelector('.custom-day'));
+		expect(value()).toBe('2026-05-08T23:59');
+		const filled = start({ filled: true });
+		filled.answer(planned({ opensOn: NOW.toISOString() }));
+		expect(filled.value()).toBe('2026-05-08T10:30');
+		const eve = start();
+		eve.click(eve.opener());
+		const on = '2026-05-08T18:20:00.000Z';
+		eve.answer(planned({ asOf: on, first: { on, why: 'before_now' } }));
+		eve.click(eve.day('Fri, 8 May 2026').querySelector('.custom-day'));
+		expect(eve.value()).toBe('2026-05-08T23:59');
+	});
+});
+
+describe('a month or a year in a form', () => {
+	const own = (value: string): DateRowNote | null =>
+		value === '2026-04' ? { text: 'ready to post', good: true } : null;
+
+	it('lists the months newest first, each with its reason or the screen’s own note', () => {
+		lent.grain = 'month';
+		const { opener, click, answer, quick, menu, value, box } = setup({ notes: own });
+		click(opener());
+		expect(quick()).toEqual([]);
+		const last: DateLimit = { on: '2026-04', why: 'not_ended' };
+		answer(shippedOn({ meaning: 'period', grain: 'month', first: { on: '2026-02', why: 'before_books' }, last }));
+		expect(quick()).toEqual(['May 2026 opens on 1 Jun', 'April 2026 ready to post', 'March 2026', 'February 2026']);
+		expect(menu().querySelector('.theme-color')?.textContent).toBe('ready to post');
+		click(menu().querySelectorAll('[ngbdropdownitem]')[1]);
+		expect(value()).toBe('2026-04');
+		expect(box.value).toBe('April 2026');
+		// A shut month made to look open is still shut.
+		click(box);
+		const shut = menu().querySelector('[ngbdropdownitem]') as HTMLButtonElement;
+		shut.classList.remove('disabled');
+		click(shut);
+		expect(value()).toBe('2026-04');
+	});
+
+	it('waits with an empty list, and without the limits lists the last two years’ months', () => {
+		lent.grain = 'month';
+		const { opener, click, quick, draw, value, key } = setup({ saved: '2026-01' });
+		click(opener());
+		expect(quick()).toEqual([]);
+		answers[0]?.error(new Error('offline'));
+		draw();
+		expect(quick()).toHaveLength(24);
+		expect(quick()[0]).toBe('May 2026');
+		expect(value()).toBe('');
+		click(opener());
+		// Down waits for the answer, then goes to the first month that can be chosen.
+		key('ArrowDown');
+		answers[1]?.next(shippedOn({ grain: 'month', first: null, last: { on: '2026-05', why: 'after_today' } }));
+		draw();
+		TestBed.tick();
+		expect(document.activeElement?.textContent).toContain('May 2026');
+	});
+
+	it('lists the years', () => {
+		lent.grain = 'year';
+		const { opener, click, answer, quick, menu, value, box, draw, key } = setup();
+		click(opener());
+		const first: DateLimit = { on: '2024-25', why: 'before_books' };
+		answer(shippedOn({ meaning: 'period', grain: 'year', first, last: null, opensOn: '2026-27' }));
+		expect(quick()).toEqual(['2026-27', '2025-26', '2024-25']);
+		click(menu().querySelectorAll('[ngbdropdownitem]')[1]);
+		expect(value()).toBe('2025-26');
+		expect(box.value).toBe('2025-26');
+		click(opener());
+		answers[1]?.error(new Error('offline'));
+		draw();
+		// Which year runs is the company's own; without the answer there is none to offer.
+		expect(quick()).toEqual([]);
+		expect(() => key('ArrowDown')).not.toThrow();
+		key('Tab');
+		click(opener());
+		answer(
+			shippedOn({
+				grain: 'year',
+				first,
+				last: { on: '2025-26', why: 'not_ended' },
+				shut: [{ from: '2024-25', to: '2025-26', why: 'year_closed' }],
+			}),
+		);
+		expect(menu().querySelector('ngb-datepicker, [ngbdropdownitem]')).toBeNull();
+	});
+});
+
+@Component({
+	imports: [DateBox, ReactiveFormsModule],
+	template: `
+		<app-date-box
+			field="order.shippedOn"
+			[record]="record()"
+			[formControl]="control"
+		/>
+	`,
+})
+class Form {
+	readonly record = signal('ord_1');
+	readonly control = new FormControl('', Validators.required);
+}
+
+describe('in a reactive form', () => {
+	it('is the form’s control: value, validity, touched and locked; and no change is told that nobody made', () => {
+		testing([Form]);
+		const fixture = TestBed.createComponent(Form);
+		const { control } = fixture.componentInstance;
+		const told: (string | null)[] = [];
+		control.valueChanges.subscribe((value) => told.push(value));
+		control.setValue('2026-05-05', { emitEvent: false });
+		fixture.detectChanges();
+		const box = fixture.nativeElement.querySelector('input') as HTMLInputElement;
+		expect(box.value).toBe('Tue, 5 May 2026');
+		expect(told).toEqual([]);
+		answers[0]?.next(shippedOn());
+		fixture.detectChanges();
+		expect(control.valid).toBe(true);
+		(fixture.nativeElement.querySelector('[title="Open the calendar"]') as HTMLElement).click();
+		fixture.detectChanges();
+		// The order day moved on: the form learns that the day it holds doesn't stand.
+		answers[1]?.next(shippedOn({ first: { on: '2026-05-06', why: 'before_event', event: 'order' } }));
+		fixture.detectChanges();
+		expect(control.errors).toEqual({ date: true });
+		expect(told).toHaveLength(1);
+		box.dispatchEvent(new Event('blur'));
+		expect(control.touched).toBe(true);
+		control.setValue(null);
+		fixture.detectChanges();
+		expect(box.value).toBe('');
+		expect(control.errors).toEqual({ required: true });
+		control.disable();
+		fixture.detectChanges();
+		expect(box.disabled).toBe(true);
+	});
+});
+
+it('two boxes on one page keep their own calendar words', () => {
+	testing();
+	const [one, two] = [TestBed.createComponent(DateBox), TestBed.createComponent(DateBox)];
+	expect(one.debugElement.injector.get(DateBoxI18n)).not.toBe(two.debugElement.injector.get(DateBoxI18n));
+	expect(one.debugElement.query(By.directive(NgbDatepicker))).toBeNull();
+	// The words alone, before any box gave its reasons.
+	const words = TestBed.runInInjectionContext(() => new DateBoxI18n());
+	expect(words.getDayAriaLabel({ year: 2026, month: 5, day: 8 })).toBe('Fri, 8 May 2026');
+});

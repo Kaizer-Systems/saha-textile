@@ -19542,9 +19542,9 @@
 	"date_end_of_day": "End of the day ({{time}})",
 	"date_open": "Open the calendar",
 	"date_clear": "Clear",
-	"date_type_day": "8 May 2026 or 08/05/2026",
-	"date_type_month": "May 2026 or 05/2026",
-	"date_type_year": "the year 2026-27",
-	"date_typed_unread": "This is not a date. Type it like {{like}}.",
-	"date_line_is": "the limit is {{reason}}."
+	"date_line_is": "the limit is {{reason}}.",
+	"date_pick_day": "Pick a date",
+	"date_pick_moment": "Pick a date and time",
+	"date_pick_month": "Pick a month",
+	"date_pick_year": "Pick a year"
 }

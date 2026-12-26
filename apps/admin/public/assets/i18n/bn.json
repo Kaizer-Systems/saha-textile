@@ -19542,9 +19542,9 @@
 	"date_end_of_day": "দিনের শেষ ({{time}})",
 	"date_open": "ক্যালেন্ডার খুলুন",
 	"date_clear": "মুছুন",
-	"date_type_day": "8 মে 2026 বা 08/05/2026",
-	"date_type_month": "মে 2026 বা 05/2026",
-	"date_type_year": "বছর 2026-27",
-	"date_typed_unread": "এটা কোনো তারিখ নয়। এভাবে লিখুন: {{like}}।",
-	"date_line_is": "সীমা হলো {{reason}}।"
+	"date_line_is": "সীমা হলো {{reason}}।",
+	"date_pick_day": "তারিখ বেছে নিন",
+	"date_pick_moment": "তারিখ ও সময় বেছে নিন",
+	"date_pick_month": "মাস বেছে নিন",
+	"date_pick_year": "বছর বেছে নিন"
 }

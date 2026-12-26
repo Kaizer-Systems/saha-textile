@@ -2,43 +2,22 @@
 	"about": "Places in shipping source that read a day, a month or an hour outside the shared helpers, and why each may (scripts/check-days.mjs). The line number is for reading only; matching uses path, kind and line text.",
 	"entries": [
 		{
-			"path": "apps/admin/src/app/features/accounts/banks/transfer-popup.ts",
-			"line": 17,
-			"kind": "copy",
-			"text": "const indiaToday = (now = new Date()) => new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "apps/admin/src/app/features/accounts/banks/transfer-popup.ts",
-			"line": 17,
-			"kind": "cut",
-			"text": "const indiaToday = (now = new Date()) => new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "apps/admin/src/app/features/accounts/banks/transfer-popup.ts",
-			"line": 17,
-			"kind": "offset",
-			"text": "const indiaToday = (now = new Date()) => new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
 			"path": "apps/admin/src/app/features/insights/ins-card/ins-card.ts",
-			"line": 92,
+			"line": 95,
 			"kind": "clock",
 			"text": "return `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;",
 			"reason": "a chart's time axis reads a bare day as the computer's own midnight, so the day under the pointer is read back by the same clock, from the middle of the day"
 		},
 		{
 			"path": "apps/admin/src/app/features/product/bundles/bundle-builder.ts",
-			"line": 544,
+			"line": 551,
 			"kind": "last",
 			"text": "window[which] = day ? indiaMoment(day, which === 'from' ? '00:00' : '23:59') : null;",
 			"reason": "an end is kept to the minute as a person writes it, and 11:59 pm counts to midnight (`endMoment`)"
 		},
 		{
 			"path": "apps/admin/src/app/shared/ui/date-box/date-box.ts",
-			"line": 92,
+			"line": 93,
 			"kind": "last",
 			"text": "const LAST_MINUTE = '23:59';",
 			"reason": "an end is kept to the minute as a person writes it, and 11:59 pm counts to midnight (`endMoment`)"
@@ -51,81 +30,11 @@
 			"reason": "a machine's name for a run on a computer, in UTC like the release folders"
 		},
 		{
-			"path": "apps/api/src/assets/assets.service.ts",
-			"line": 107,
-			"kind": "copy",
-			"text": "const monthEnd = (month: string) => {",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "apps/api/src/assets/assets.service.ts",
-			"line": 109,
-			"kind": "cut",
-			"text": "return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "apps/api/src/assets/assets.service.ts",
-			"line": 113,
-			"kind": "copy",
-			"text": "const dayBefore = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "apps/api/src/assets/assets.service.ts",
-			"line": 113,
-			"kind": "cut",
-			"text": "const dayBefore = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
 			"path": "apps/api/src/catalog/product-builder.service.ts",
 			"line": 310,
 			"kind": "last",
 			"text": "return sent && { from: from && firstMomentOf(from), to: to && indiaMoment(to, '23:59') };",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "apps/api/src/gst/gst-returns.service.ts",
-			"line": 92,
-			"kind": "copy",
-			"text": "const monthEnd = (month: string) => {",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "apps/api/src/gst/gst-returns.service.ts",
-			"line": 94,
-			"kind": "cut",
-			"text": "return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "apps/api/src/gst/gst-returns.service.ts",
-			"line": 96,
-			"kind": "copy",
-			"text": "const addMonths = (month: string, n: number) => {",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "apps/api/src/gst/gst-returns.service.ts",
-			"line": 99,
-			"kind": "cut",
-			"text": "return at.toISOString().slice(0, 7);",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "apps/api/src/ledger/year-close.ts",
-			"line": 127,
-			"kind": "copy",
-			"text": "const dayAfter = (day: string, days: number) =>",
-			"reason": "STILL TO MOVE to the shared helpers"
-		},
-		{
-			"path": "apps/api/src/ledger/year-close.ts",
-			"line": 128,
-			"kind": "cut",
-			"text": "new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);",
-			"reason": "STILL TO MOVE to the shared helpers"
+			"reason": "an end is kept to the minute as a person writes it, and 11:59 pm counts to midnight (`endMoment`)"
 		},
 		{
 			"path": "apps/release-console-agent/src/backlog.ts",
@@ -230,7 +139,7 @@
 			"line": 167,
 			"kind": "copy",
 			"text": "function daysBetween(from: string, to: string): number {",
-			"reason": "STILL TO MOVE to the shared helpers"
+			"reason": "the contracts can't import core, and this counts the first day and the last"
 		},
 		{
 			"path": "packages/core-domain/src/payroll/biometric.ts",

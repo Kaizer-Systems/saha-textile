@@ -763,8 +763,39 @@ export type PurchaseEntry = z.infer<typeof PurchaseEntry>;
 export const PurchaseEntryBooked = z.object({ on: IsoDate, inputTaxClaimedOn: IsoDate.nullable() });
 export type PurchaseEntryBooked = z.infer<typeof PurchaseEntryBooked>;
 
-/** One entry as its page reads it: the entry, and where a late one was booked. */
-export const PurchaseEntryRead = PurchaseEntry.extend({ booked: PurchaseEntryBooked.nullable().default(null) });
+/** A month in a purchase's answer, `YYYY-MM`: worked out here and never sent in, so a person is never refused by it. */
+const Month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+
+/**
+ * The two places a supplier's bill goes, which a late one can part (developer, 26 Dec 2026): its day in the books and the
+ * return its GST credit is claimed in. Worked out each time it is read, never kept.
+ */
+export const PurchaseTwoPlaces = z.object({
+	/** The day the goods came, while the books take it there; null when they don't, and before they are set up. */
+	booksOn: IsoDate.nullable(),
+	/** Whether that day's month still takes purchases (a posted bill's month may have been shut since). */
+	booksOpen: z.boolean(),
+	/** The return its credit is claimed in (a quarter by its last month); null with no credit, or none left to claim. */
+	creditIn: Month.nullable(),
+	/** The return its credit would have been in, filed already; null when it goes there. */
+	filedMonth: Month.nullable(),
+});
+export type PurchaseTwoPlaces = z.infer<typeof PurchaseTwoPlaces>;
+
+/** The two days of a bill being entered; the credit needs its supplier and the place its goods came to as well. */
+export const PurchaseTwoPlacesQuery = z.object({
+	billDate: IsoDate,
+	goodsReceivedOn: IsoDate,
+	supplierId: Id.optional(),
+	locationId: Id.optional(),
+});
+export type PurchaseTwoPlacesQuery = z.infer<typeof PurchaseTwoPlacesQuery>;
+
+/** One entry as its page reads it: the entry, where a late one was booked, and a posted one's two places. */
+export const PurchaseEntryRead = PurchaseEntry.extend({
+	booked: PurchaseEntryBooked.nullable().default(null),
+	twoPlaces: PurchaseTwoPlaces.nullable().default(null),
+});
 export type PurchaseEntryRead = z.infer<typeof PurchaseEntryRead>;
 
 export const PurchaseEntryLineWrite = z.object({

@@ -37,6 +37,7 @@ import { PaymentPopup } from '../shared/payment-popup';
 import { askReason } from '../shared/popups';
 import { injectPurchasePlaces } from '../shared/purchase-places';
 import { returnNumberWords, returnStatus, returnWhy } from '../shared/purchasing-labels';
+import { TwoPlaces } from '../shared/two-places';
 
 import type { PurchaseEntry, SupplierPayment } from '@saha-textile/contracts';
 
@@ -62,6 +63,7 @@ export type EntryTab = 'lines' | 'payments' | 'returns' | 'activity';
 		ShortDateTimePipe,
 		StockQuantityPipe,
 		TranslocoModule,
+		TwoPlaces,
 	],
 })
 export class EntryView {

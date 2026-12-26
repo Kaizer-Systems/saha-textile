@@ -354,7 +354,7 @@ Every caller of `LedgerService.post` says what it is. A person's document passes
 
 ### A late document
 
-A document dated in a month that is shut, or whose return is filed, is placed by one rule, `lateDocumentPlan`: the books keep its true day while the month is open for its part; input tax caught by a filed return waits on **GST input awaiting claim** until the first month whose return is not filed; and only when the month itself is shut does the voucher post on the first open day, which a person accepts by sending `bookOn` back. See [Late documents](./periods-and-locks.md#late-documents).
+A document dated in a month that is shut, or whose return is filed, is placed by one rule, `lateDocumentPlan`: the books keep its true day while the month is open for its part; input tax caught by a filed return waits on **GST input awaiting claim** until the first month whose return is not filed; and only when the month itself is shut does the voucher post on the first open day, which a person accepts by sending `bookOn` back (its input tax waits from there when that month's return is filed too). See [Late documents](./periods-and-locks.md#late-documents).
 
 Every change to the books (vouchers posted or reversed, ledgers, groups and month locks) is kept in the audit log for eight years, in its own `books` tier.
 

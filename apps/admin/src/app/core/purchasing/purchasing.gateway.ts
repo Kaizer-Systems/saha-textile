@@ -5,6 +5,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, Observable } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { NO_PAGE_COVER } from '@core/interceptors/loader.interceptor';
 import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 
 import type {
@@ -39,6 +40,8 @@ import type {
 	PurchaseReturnWrite,
 	PurchaseReturnWriteOffChecks,
 	PurchaseReturnWriteOffWrite,
+	PurchaseTwoPlaces,
+	PurchaseTwoPlacesQuery,
 	PurchaseWarning,
 	ReturnableLine,
 	ReturnCreditNoteQuery,
@@ -240,6 +243,14 @@ export class PurchasingGateway {
 	}
 	checkGoods(id: string, body: PurchaseGoodsCheck): Observable<PurchaseEntry> {
 		return this.http.post<PurchaseEntry>(this.api(`purchases/entries/${this.id(id)}/goods-check`), body, QUIET);
+	}
+	/** Where a bill of these days would go; null for a day that may not be entered. */
+	twoPlaces(query: PurchaseTwoPlacesQuery): Observable<PurchaseTwoPlaces | null> {
+		return this.http.get<PurchaseTwoPlaces | null>(this.api('purchases/entries/two-places'), {
+			params: queryParams(query),
+			// Asked at every pick: it neither covers the form nor says that it failed.
+			context: new HttpContext().set(QUIET_ERRORS, true).set(NO_PAGE_COVER, true),
+		});
 	}
 	postPreview(id: string): Observable<PostPreview> {
 		return this.http.get<PostPreview>(this.api(`purchases/entries/${this.id(id)}/post-preview`), QUIET);

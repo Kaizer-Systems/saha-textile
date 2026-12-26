@@ -12,6 +12,7 @@ import type {
 	PurchasePost,
 	PurchaseStep,
 	PurchaseReturn,
+	PurchaseTwoPlacesQuery,
 	PurchaseVoid,
 	PurchaseWarning,
 	SupplierPayment,
@@ -100,6 +101,7 @@ import {
 	refuseProblem,
 } from './purchasing-support';
 import { PurchaseLocations } from './purchase-locations';
+import { PurchaseTwoPlacesReader } from './purchase-two-places';
 import { SupplierBills } from './supplier-bills';
 import { SupplierDues } from './supplier-dues';
 
@@ -196,6 +198,9 @@ export class PurchaseEntriesService {
 		@Inject(SupplierDues) private readonly supplierDues: Pick<SupplierDues, 'open'> | null = null,
 		/** The date rules: neither a supplier's bill nor its payment is dated after today. */
 		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
+		/** A bill's day in the books and its credit's return, read only: a service built by hand shows neither. */
+		@Inject(PurchaseTwoPlacesReader)
+		private readonly bothPlaces: Pick<PurchaseTwoPlacesReader, 'before' | 'after'> | null = null,
 	) {}
 
 	private get dues(): Pick<SupplierDues, 'open'> {
@@ -254,7 +259,23 @@ export class PurchaseEntriesService {
 
 	async get(id: string, principal: AuthenticatedPrincipal | undefined): Promise<PurchaseEntryRead> {
 		const entry = await this.load(id);
-		return { ...entryView(entry, canSeeCost(principal)), booked: await this.bookedLate(entry) };
+		const postedOn = await this.postedOn(entry);
+		return {
+			...entryView(entry, canSeeCost(principal)),
+			booked: await this.bookedLate(entry, postedOn),
+			twoPlaces: postedOn && this.bothPlaces ? await this.bothPlaces.after(entry, postedOn, principal) : null,
+		};
+	}
+
+	/** Where a bill of these days would go, said while it is entered. */
+	async twoPlaces(query: PurchaseTwoPlacesQuery, principal: AuthenticatedPrincipal | undefined) {
+		return this.bothPlaces ? this.bothPlaces.before(query, principal) : null;
+	}
+
+	/** The day a posted entry's voucher is dated; null for a draft or a void one, and one posted before the books. */
+	private async postedOn(entry: PurchaseEntry): Promise<string | null> {
+		if (entry.status !== 'posted' || !this.ledger) return null;
+		return (await this.ledger.voucherByKey(`purchaseEntry:${entry.id}`))?.date ?? null;
 	}
 
 	/**
@@ -262,14 +283,11 @@ export class PurchaseEntriesService {
 	 * entry: the day its entry in the books is dated when that is not the day the goods were received (its month was
 	 * shut), and the day its input tax was claimed when the tax waited for the first unfiled return.
 	 */
-	private async bookedLate(entry: PurchaseEntry): Promise<PurchaseEntryBooked | null> {
-		if (entry.status !== 'posted' || !this.ledger) return null;
-		const key = `purchaseEntry:${entry.id}`;
-		const voucher = await this.ledger.voucherByKey(key);
-		const claim = await this.ledger.voucherByKey(claimKey(key));
-		const moved = !!voucher && voucher.date !== entry.goodsReceivedOn;
+	private async bookedLate(entry: PurchaseEntry, postedOn: string | null): Promise<PurchaseEntryBooked | null> {
+		if (!postedOn || !this.ledger) return null;
+		const claim = await this.ledger.voucherByKey(claimKey(`purchaseEntry:${entry.id}`));
 		const claimed = claim && !claim.reversedById ? claim.date : null;
-		return voucher && (moved || claimed) ? { on: voucher.date, inputTaxClaimedOn: claimed } : null;
+		return postedOn !== entry.goodsReceivedOn || claimed ? { on: postedOn, inputTaxClaimedOn: claimed } : null;
 	}
 
 	private async stale(entry: PurchaseEntry, version: number | undefined): Promise<void> {

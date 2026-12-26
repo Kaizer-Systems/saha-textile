@@ -102,7 +102,13 @@
 				</button>
 				}
 			</div>
-			@if (current.booked; as booked) {
+			@if (current.twoPlaces; as places) {
+			<app-two-places
+				class="d-block mb-2"
+				id="pe_two_places"
+				[places]="places"
+			/>
+			} @if (current.booked; as booked) {
 			<!-- A-21: an entry booked late says where it sits in the books; its own dates stay as they are. -->
 			<small
 				class="d-block text-muted mb-2"

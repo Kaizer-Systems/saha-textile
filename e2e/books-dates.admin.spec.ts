@@ -328,30 +328,37 @@ test.describe('The days of the books', () => {
 			});
 
 		// A script takes the draft through its goods check, and is refused where the books would take it.
+		const checkAndPost = async (
+			entry: { id: string; lines: { lineId: string }[] },
+			between: () => Promise<void> = async () => undefined,
+		) => {
+			await api.ok('POST', `/admin/purchases/entries/${entry.id}/goods-check`, {
+				lines: [
+					{
+						lineId: entry.lines[0]?.lineId,
+						accepted: 2,
+						damaged: 0,
+						missing: 0,
+						damageReason: null,
+						damageNote: '',
+						damagePhotoAssetIds: [],
+					},
+				],
+			});
+			await between();
+			return api.try('POST', `/admin/purchases/entries/${entry.id}/post`, {
+				acceptWarningCodes: [],
+				requestKey: `books-dates-${entry.id}`,
+			});
+		};
 		const scripted = await draft('SC');
-		await api.ok('POST', `/admin/purchases/entries/${scripted.id}/goods-check`, {
-			lines: [
-				{
-					lineId: scripted.lines[0]?.lineId,
-					accepted: 2,
-					damaged: 0,
-					missing: 0,
-					damageReason: null,
-					damageNote: '',
-					damagePhotoAssetIds: [],
-				},
-			],
-		});
-		await holdsTomorrow(scripted.id);
-		const post = await api.try('POST', `/admin/purchases/entries/${scripted.id}/post`, {
-			acceptWarningCodes: [],
-			requestKey: `books-dates-${run}`,
-		});
+		const post = await checkAndPost(scripted, () => holdsTomorrow(scripted.id));
 		expect(post.status).toBe(400);
 		expect(JSON.stringify(post.body)).toContain('received_in_future');
 
 		// On its form the day is marked, and one that has come is picked instead.
-		const { id } = await draft('FM');
+		const typed = await draft('FM');
+		const { id } = typed;
 		await holdsTomorrow(id);
 		await page.goto(`${ADMIN}/purchase-entries/${id}/edit`);
 		const box = page.locator('#pe_received');
@@ -360,12 +367,25 @@ test.describe('The days of the books', () => {
 		await openCalendar(page, box);
 		await expectShut(page, indianDay(2));
 		await shutCalendar(page);
+		// Under the box: where the bill goes in the books and in the returns, once its day can be one.
+		const places = page.locator('app-two-places p');
+		await expect(places).toHaveCount(0);
 		await pickDay(page, box, yesterday);
+		const month = monthInWords(yesterday.slice(0, 7));
+		const said = [
+			`Books: ${dayInWords(yesterday)}, the day the goods came (${month}'s accounts are open).`,
+			`GST credit: ${month}'s GSTR-3B.`,
+		];
+		await expect(places).toHaveText(said);
 		await tamper(page, '#pe_received', tomorrow);
 		await page.locator('#pe_save').click();
 		await expect
 			.poll(async () => (await api.ok<Json>('GET', `/admin/purchases/entries/${id}`))['goodsReceivedOn'])
 			.toBe(yesterday);
+		// Posted, its own page says the same two.
+		expect((await checkAndPost(typed)).status).toBeLessThan(300);
+		await page.goto(`${ADMIN}/purchase-entries/${id}`);
+		await expect(places).toHaveText(said);
 	});
 
 	test('A month of GSTR-2B: one that has ended is picked from the list, and a file of the running one is refused', async ({

@@ -11,6 +11,8 @@ import {
 	PurchaseItemSearchQuery,
 	PurchaseItemsByVariantQuery,
 	PurchasePost,
+	PurchaseTwoPlaces,
+	PurchaseTwoPlacesQuery,
 	PurchaseVoid,
 	SupplierPaymentReverse,
 	SupplierPaymentWrite,
@@ -191,6 +193,23 @@ export class PurchaseEntriesController {
 	})
 	differences(@Query(new ZodValidationPipe(PurchaseDifferenceQuery)) query: PurchaseDifferenceQuery) {
 		return this.entries.differences(query);
+	}
+
+	@PlaceNamed('see', 'query', 'locationId', { required: false })
+	@Get('two-places')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('purchase.create')
+	@Returns(PurchaseTwoPlaces.nullable())
+	@ApiOperation({
+		operationId: 'purchaseTwoPlaces',
+		summary:
+			'Where a bill of these days would go: its day in the books and the return its GST credit is claimed in',
+	})
+	twoPlaces(
+		@Query(new ZodValidationPipe(PurchaseTwoPlacesQuery)) query: PurchaseTwoPlacesQuery,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+	) {
+		return this.entries.twoPlaces(query, principal);
 	}
 
 	@AtPlace('purchaseEntry', 'see')

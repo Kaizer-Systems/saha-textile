@@ -29,6 +29,8 @@ const h = vi.hoisted(() => ({
 	suppliers: undefined as unknown,
 	orders: undefined as unknown,
 	settings: undefined as unknown,
+	/** Where the bill would go, as the API answers it. */
+	twoPlaces: undefined as unknown,
 	supplierQuery: null as null | (() => unknown),
 	queries: [] as Array<() => { queryKey: unknown[]; queryFn: () => unknown; enabled: boolean }>,
 	/** RS-HSN-RATES of the bill's date as the API answers it (owner lock 12 Dec 2026): silk (chapter 50) at 5%. */
@@ -59,7 +61,12 @@ vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	...(await original<typeof import('@tanstack/angular-query-experimental')>()),
 	injectQuery: (options: () => { queryKey: unknown[]; queryFn: () => unknown; enabled: boolean }) => {
 		h.queries.push(options);
-		return { data: () => (options().queryKey[0] === 'gst-hsn-rates' ? h.hsnRates : h.orders) };
+		return {
+			data: () => {
+				const [first, second] = options().queryKey;
+				return first === 'gst-hsn-rates' ? h.hsnRates : second === 'two-places' ? h.twoPlaces : h.orders;
+			},
+		};
 	},
 }));
 
@@ -187,6 +194,7 @@ function setup(options: Options = {}) {
 	const gateway = {
 		gstRates: vi.fn((_on: string) => of({ rates: [0, 5, 18, 40] })),
 		hsnRates: vi.fn((_on: string) => of({ entries: [] })),
+		twoPlaces: vi.fn((_days: unknown) => of(null)),
 		supplier: vi.fn((id: string) =>
 			id === 'sup_gone' ? throwError(() => new Error('gone')) : of(supplier({ id })),
 		),
@@ -276,6 +284,7 @@ afterEach(() => {
 	h.suppliers = undefined;
 	h.orders = undefined;
 	h.settings = undefined;
+	h.twoPlaces = undefined;
 	h.supplierQuery = null;
 	h.queries = [];
 	vi.useRealTimers();
@@ -615,6 +624,32 @@ describe('a purchase entry’s form: the last cases', () => {
 		page.billDate.set('');
 		expect(rates().enabled).toBe(false);
 		expect(page.rates()).toEqual([]);
+	});
+
+	it('asks where the bill would go for the days, the supplier and the place picked so far', async () => {
+		const { page, gateway } = setup();
+		const asked = h.queries[3] as () => { queryKey: unknown[]; queryFn: () => unknown; enabled: boolean };
+		page.billDate.set('2026-04-28');
+		page.goodsReceivedOn.set('2026-04-29');
+		page.supplierId.set('');
+		page.locationId.set('');
+		const days = { billDate: '2026-04-28', goodsReceivedOn: '2026-04-29' };
+		expect([asked().queryKey, asked().enabled]).toEqual([['purchase-entries', 'two-places', days], true]);
+		page.supplierId.set('sup_1');
+		page.locationId.set('loc_mad');
+		await asked().queryFn();
+		expect(gateway.twoPlaces).toHaveBeenCalledWith({ ...days, supplierId: 'sup_1', locationId: 'loc_mad' });
+		expect(page.twoPlaces()).toBeNull();
+		h.twoPlaces = { booksOn: '2026-04-29' };
+		page.goodsReceivedOn.set('2026-04-30');
+		expect(page.twoPlaces()).toEqual({ booksOn: '2026-04-29' });
+		// A day taken out again: nothing is asked, and the lines go.
+		for (const day of [page.billDate, page.goodsReceivedOn]) {
+			const picked = day();
+			day.set('');
+			expect([asked().enabled, page.twoPlaces()]).toEqual([false, null]);
+			day.set(picked);
+		}
 	});
 
 	it('asks the API for RS-HSN-RATES of the bill’s date, and gives a new line its HSN’s rate there (owner lock)', async () => {

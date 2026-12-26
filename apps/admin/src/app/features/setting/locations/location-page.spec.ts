@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ReportsGateway } from '@core/accounts/reports.gateway';
 import { CashGateway } from '@core/cash/cash.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { LocationPageView } from './location-page';
@@ -129,6 +130,10 @@ function setup(page: LocationPage | Error = pageOf(), params: Record<string, str
 			{ provide: CashGateway, useValue: cash },
 			{ provide: ReportsGateway, useValue: reports },
 			{ provide: NotificationService, useValue: notifier },
+			{
+				provide: AuthStore,
+				useValue: { permissions: () => ['stock.cost', 'cash.index', 'accounts.index', 'location.edit'] },
+			},
 		],
 	});
 	const fixture = TestBed.createComponent(LocationPageView);
@@ -174,6 +179,28 @@ describe('a location’s page (K3)', () => {
 		expect(view.subline(office)).toBe('GRH · Office');
 	});
 
+	it('lists every cash sheet of the month, however many pages they take', async () => {
+		const { fixture, view, cash } = setup();
+		const sheet = (id: string, date: string) => ({
+			id,
+			date,
+			boxName: 'Counter',
+			status: 'closed',
+			countedPaise: 500_000,
+		});
+		cash.sheets
+			.mockReturnValueOnce(of({ items: [sheet('cs_2', '2026-12-02')], total: 2, counts: {} }))
+			.mockReturnValueOnce(of({ items: [sheet('cs_1', '2026-12-01')], total: 2, counts: {} }));
+		view.tab.set('cash');
+		await settle(fixture);
+		const days = [...(fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr td:first-child')].slice(
+			0,
+			2,
+		);
+		expect(days.map((cell) => cell.textContent?.trim())).toEqual(['2 Dec 2026', '1 Dec 2026']);
+		expect(cash.sheets).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, pageSize: 100 }));
+	});
+
 	it('reads the cash sheets and this location’s column of the P&L only when their tabs open', async () => {
 		const { fixture, view, cash, reports } = setup();
 		await settle(fixture);
@@ -185,6 +212,7 @@ describe('a location’s page (K3)', () => {
 		expect((fixture.nativeElement as HTMLElement).querySelector('tbody td')?.textContent?.trim()).toBe(
 			'1 Dec 2026',
 		);
+		expect(cash.sheets).toHaveBeenCalledTimes(1);
 		view.tab.set('pl');
 		await settle(fixture);
 		expect(reports.plByLocation).toHaveBeenCalled();

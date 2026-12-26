@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
 import { AdminApi, ensureShopMakesTaxInvoices, giveHsnAndCost } from './business-setup';
 import { withDatabase } from './database';
@@ -18,10 +18,11 @@ const BUYER = { customerId: 'cus_seed_061', address: 'addr_seed_061' };
 const SOLD = 'prd_1301';
 const ON_SALE = 'prd_1302';
 
+/** Every refusal leaves the API in one envelope; the first of its issues is the day's own. */
 interface Refusal {
-	issues: { code: string; path: (string | number)[]; params: Record<string, unknown> }[];
+	error: { issues: { code: string; path: (string | number)[]; params: Record<string, unknown> }[] };
 }
-const issueOf = ({ body }: { body: unknown }) => (body as Refusal).issues[0];
+const issueOf = ({ body }: { body: unknown }) => (body as Refusal).error.issues[0];
 
 test.describe('Date rules', () => {
 	test.describe.configure({ mode: 'serial' });
@@ -77,6 +78,10 @@ test.describe('Date rules', () => {
 			await expect(shut).toHaveClass(/disabled/);
 			await expect(shut).toHaveAttribute('aria-label', why);
 			await shut.click({ force: true });
+			// The day's own reason stands in the calendar's line, in place of the limits.
+			const reason = await shut.locator('[title]').getAttribute('title');
+			expect(reason).toMatch(why);
+			await expect(calendar(page).locator('p[aria-live="polite"]')).toHaveText(reason as string);
 			await expect(shipped).toHaveValue(dayInWords(indianDay()));
 		}
 		// Esc shuts the calendar and leaves the pop-up open.
@@ -86,6 +91,7 @@ test.describe('Date rules', () => {
 
 		// Neither the keyboard nor a changed page puts another day in what is sent.
 		await shipped.pressSequentially('01012030');
+		await expect(shipped).toHaveValue(dayInWords(indianDay()));
 		await tamper(page, '#ship_on', indianDay(400));
 		const yesterday = indianDay(-1);
 		await pickDay(page, shipped, yesterday);
@@ -178,8 +184,11 @@ test.describe('Date rules', () => {
 			// Save, then Publish from Review.
 			await page.locator('#event_btn').click();
 			await expect
-				.poll(async () => (await api.ok<{ startsAt: string }>('GET', `/admin/events/${id}`)).startsAt)
-				.toBe(`${indianDay(1)}T05:30:00.000Z`);
+				.poll(async () => {
+					const kept = await api.ok<{ startsAt: string; endsAt: string }>('GET', `/admin/events/${id}`);
+					return [kept.startsAt, kept.endsAt];
+				})
+				.toEqual([`${indianDay(1)}T05:30:00.000Z`, `${indianDay(3)}T10:45:00.000Z`]);
 			const published = await api.ok<{ published: boolean; problems: unknown[] }>(
 				'POST',
 				`/admin/events/${id}/publish`,

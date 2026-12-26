@@ -45,14 +45,17 @@ export async function dayCell(page: Page, day: string): Promise<Locator> {
 
 /** Picks a day in the box's calendar, and a time where it has one ("4:15 pm"). */
 export async function pickDay(page: Page, box: Locator, day: string, time?: string): Promise<void> {
+	const picked = time ? `${dayInWords(day)} · ${time}` : dayInWords(day);
 	await openCalendar(page, box);
 	await (await dayCell(page, day)).locator('.custom-day').click();
 	if (time) {
 		await calendar(page).locator('select2 .select2-selection').click();
 		await page.locator('.select2-results__option', { hasText: new RegExp(`^\\s*${time}`) }).click();
+		// The list hands its choice over just after the click: Esc in that same instant would shut it with the choice unsaid.
+		await expect(box).toHaveValue(picked);
 		await page.keyboard.press('Escape');
 	}
-	await expect(box).toHaveValue(time ? `${dayInWords(day)} · ${time}` : dayInWords(day));
+	await expect(box).toHaveValue(picked);
 	await expect(calendar(page)).toHaveCount(0);
 }
 

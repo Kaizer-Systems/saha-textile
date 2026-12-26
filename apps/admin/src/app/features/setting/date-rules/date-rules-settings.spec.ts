@@ -106,6 +106,8 @@ async function open(over: { view?: DateRulesView; fails?: unknown; read?: unknow
 	};
 	const press = async () => {
 		await fixture.componentInstance.save();
+		// The query hands what was saved to the page a moment after the save itself has ended (TanStack's own timer).
+		await new Promise((done) => setTimeout(done));
 		await settle();
 	};
 	const text = () => host.textContent.replace(/\s+/g, ' ');

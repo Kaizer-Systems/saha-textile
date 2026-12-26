@@ -25,6 +25,7 @@ const SCREENS = [
 	'/product',
 	'/product/create',
 	'/product/edit/prd_906',
+	'/product/bundle/prd_936',
 	'/category',
 	'/attribute',
 	'/measurement',

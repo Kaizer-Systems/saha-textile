@@ -43,8 +43,8 @@
 				parcelWindows()) { {{ 'ret_window_each_parcel' | transloco }} {{ parcelWindows() }} } @else if
 				(!v.deliveredOn) { {{ 'ret_window_not_delivered' | transloco }} } @else if (v.windowOpen) { {{
 				'ret_window_open' | transloco: { date: day(v.windowEnds) } }} } @else { {{ 'ret_window_closed' |
-				transloco: { date: day(v.windowEnds) } }} } {{ 'ret_deadline' | transloco: { invoice: v.invoiceNumber,
-				date: day(v.deadline) } }}
+				transloco: { date: day(v.windowEnds) } }} } {{ (v.deadlinePassed ? 'ret_deadline_passed' :
+				'ret_deadline') | transloco: { invoice: v.invoiceNumber, date: day(v.deadline) } }}
 			</div>
 		</div>
 		@if (split()) {
@@ -152,7 +152,7 @@
 					</tr>
 					} @for (n of v.creditNotes; track n.id) {
 					<tr>
-						<td>{{ 'cn_kind_' + n.kind | transloco }}</td>
+						<td>{{ 'cn_kind_' + n.kind + (n.commercial ? '_commercial' : '') | transloco }}</td>
 						<td>
 							<a [routerLink]="['/accounts/credit-notes', n.id]">
 								{{ n.number ?? ('cn_status_draft' | transloco) }}
@@ -163,7 +163,7 @@
 					</tr>
 					} @for (d of v.debitNotes; track d.id) {
 					<tr>
-						<td>{{ 'cn_debit_note' | transloco }}</td>
+						<td>{{ (d.commercial ? 'doc_kind_commercialDebitNote' : 'cn_debit_note') | transloco }}</td>
 						<td>
 							<a [routerLink]="['/accounts/credit-notes', d.creditNoteId]">{{ d.number }}</a>
 						</td>

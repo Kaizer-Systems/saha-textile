@@ -2121,7 +2121,10 @@ export class AdminOrdersService implements OnModuleInit {
 		);
 	}
 
-	/** The day an order's money came in, or its certificate was made: the same limits its calendar shows, whoever sends it. */
+	/**
+	 * The day an order's money came in, or its certificate was made: the same limits its calendar shows, whoever sends it.
+	 * Answers the day's stamp, which the money's own voucher carries into the edit log.
+	 */
 	private async checkMoneyDay(
 		field: 'payment.receivedOn' | 'payment.firaDate',
 		day: string,

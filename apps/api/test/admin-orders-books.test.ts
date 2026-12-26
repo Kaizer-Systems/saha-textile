@@ -268,8 +268,14 @@ function harness(options: Options = {}) {
 
 const actor = { id: 'adm_1', name: 'Staff' };
 const nobody = { id: null, name: null };
-/** How a payment typed by hand is posted: as a customer's payment of its own, on its own day, in an open month. */
-const POSTED = { keepCustomerPayment: true, mayPostWhenClosed: undefined, bookOn: undefined };
+/** How a payment typed by hand is posted: as a customer's payment of its own, on its own day, in an open month, saying who paid. */
+const POSTED = {
+	keepCustomerPayment: true,
+	mayPostWhenClosed: undefined,
+	bookOn: undefined,
+	stamp: null,
+	party: 'Ananya Das',
+};
 const step = {
 	comment: null,
 	shipped: null,
@@ -1123,6 +1129,23 @@ describe('payments typed by hand, posted to the books', () => {
 		const waiting = harness({ books: { refuse: 'money_lands_not_set:received_by_bank' } });
 		await waiting.service.recordPayment('ord_1', { ...manual, received: false }, actor, NOW);
 		expect(waiting.payments[0]).toMatchObject({ state: 'pending', receivedOn: null, receiptNumber: null });
+	});
+
+	it('gives the books how late the day was keyed, judged as for anybody when the person has no rights of their own', async () => {
+		const late = { date: '2026-11-20', keyedLate: 3, kind: 'money' as const };
+		const check = vi.fn(async () => late);
+		const { service, books } = harness({ books: {} });
+		Object.assign(service, { dates: { check } });
+		await service.recordPayment('ord_1', manual, actor, NOW);
+		expect(check).toHaveBeenCalledExactlyOnceWith(
+			'payment.receivedOn',
+			'2026-11-20',
+			expect.objectContaining({ person: null }),
+		);
+		expect(books.paymentReceived).toHaveBeenCalledWith(expect.anything(), expect.anything(), { tx: 1 }, 'adm_1', {
+			...POSTED,
+			stamp: late,
+		});
 	});
 
 	it('refuses the whole step, in the books’ words, when the books can’t take the payment (AP2)', async () => {

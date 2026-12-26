@@ -502,7 +502,7 @@ export class AdminOrderCreateService {
 		const createdAt = orderedOn ? firstMomentOf(orderedOn) : at;
 		const orderDay = orderedOn ?? istDay(now);
 		// One still on its way has no day yet: "Mark received" gives it one.
-		const receivedStamp = typed?.received
+		const moneyStamp = typed?.received
 			? await this.dates?.check('payment.receivedOn', typed.receivedOn, {
 					person: actor.dates ?? null,
 					record: paymentFacts({ createdAt }),
@@ -857,13 +857,15 @@ export class AdminOrderCreateService {
 						await this.payments.save(payment, context);
 						if (payment.method === 'wallet') await this.spend(saved, payment, actor.id, now, context);
 						// In a month shut for receipts the books offer their first open day, taken once the person sends it back
-						// (`bookOn`). It is the typed payment's alone: the wallet's share and held money are of today.
+						// (`bookOn`). It is the typed payment's alone, and so is its day: the wallet's share and held money are of
+						// today.
+						const own = payment.method === typed?.method;
 						await this.books?.paymentReceived(payment, saved, context, actor.id, {
 							keepCustomerPayment: true,
 							mayPostWhenClosed: actor.mayPostWhenClosed,
-							...(payment.method === typed?.method
-								? { bookOn: typed.bookOn, stamp: receivedStamp, party: saved.buyer?.name ?? null }
-								: {}),
+							bookOn: own ? typed.bookOn : null,
+							stamp: own ? moneyStamp : null,
+							party: saved.buyer?.name ?? null,
 						});
 					}
 					await takeCouponUses(this.couponRepo, saved, context);

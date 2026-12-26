@@ -84,6 +84,39 @@ describe('the order’s returns card (B1, B2, B10, B11)', () => {
 		expect(card.rupees(4680)).toBe('₹4,680.00');
 	});
 
+	it('says once the last day to lower GST has passed, and names the commercial notes (date rules, QG)', async () => {
+		const notes = [
+			{ id: 'cn_1', kind: 'goods_returned', status: 'issued', number: 'CN/1', totalINR: 100, commercial: false },
+			{ id: 'cn_2', kind: 'goods_returned', status: 'issued', number: 'CC/1', totalINR: 100, commercial: true },
+		];
+		const undoing = [
+			{ id: 'dn_1', creditNoteId: 'cn_1', number: 'DN/1', totalINR: 100, commercial: false },
+			{ id: 'dn_2', creditNoteId: 'cn_2', number: 'CD/1', totalINR: 100, commercial: true },
+		];
+		const words = async (shown: unknown) => {
+			const { fixture, card } = setup(false, shown);
+			fixture.detectChanges();
+			await vi.waitFor(() => expect(card.view.data()).toBeTruthy());
+			fixture.detectChanges();
+			const page = fixture.nativeElement as HTMLElement;
+			return {
+				info: page.querySelector('.alert-info')?.textContent ?? '',
+				rows: [...page.querySelectorAll('tbody tr')].map((row) => row.querySelector('td')?.textContent?.trim()),
+			};
+		};
+		const late = await words({ ...view, deadlinePassed: true, creditNotes: notes, debitNotes: undoing });
+		expect(late.info).toContain('ret_deadline_passed');
+		expect(late.rows).toEqual([
+			'en.cn_kind_goods_returned',
+			'en.cn_kind_goods_returned_commercial',
+			'en.cn_debit_note',
+			'en.doc_kind_commercialDebitNote',
+		]);
+		const open = await words({ ...view, deadlinePassed: false });
+		expect(open.info).toContain('ret_deadline');
+		expect(open.info).not.toContain('ret_deadline_passed');
+	});
+
 	it('starts a return with the pieces chosen and opens it', async () => {
 		const { card, gateway, navigate, close } = setup();
 		card.open({} as never);

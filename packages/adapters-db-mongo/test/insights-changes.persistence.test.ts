@@ -264,6 +264,15 @@ describe.skipIf(!hasMongoEnv())('the list of changed orders (integration)', () =
 		expect(await rowsOf('credits', 'o1')).toHaveLength(0);
 	});
 
+	it('a commercial credit note gives the money back and lowers no GST, so the shop bears it', async () => {
+		await seedOrder('o1');
+		await notes.insert({ ...creditNote('cc1', 'o1'), commercial: true });
+		await refresh('all');
+		expect((await rowsOf('credits', 'o1')).map((row) => row.metrics)).toEqual([
+			{ credited: 5250, gst: 0, cost: 2600, claims: 0, delivery: 0 },
+		]);
+	});
+
 	it('a write saved after a refresh has already run is caught by the next one, whatever the clocks say', async () => {
 		await seedOrder('o1');
 		await refresh('all');

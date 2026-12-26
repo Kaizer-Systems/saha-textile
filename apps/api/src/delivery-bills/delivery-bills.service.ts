@@ -69,6 +69,8 @@ const rupees = (amount: number) => amount / 100;
 const refuse = (code: string) => new ConflictException(accountsRefusal(code));
 /** How many invoices one page of the month's read takes. */
 const INVOICE_PAGE = 500;
+/** What was charged for delivery counts every note, the commercial ones too, which no GST return reads (QG). */
+const EVERY_NOTE = { commercial: true } as const;
 
 /**
  * Split-charge brief DB1–DB3 and MS1 (approved 30 Nov): a delivery partner's posted bill linked to our parcels (by
@@ -388,10 +390,11 @@ export class DeliveryBillsService {
 		const invoices = await this.monthInvoices(from, to);
 		// A split's extra charge billed on a debit note against an earlier invoice (Q1, case B) is delivery charged too;
 		// delivery given back on a credit note (a defect, a lost parcel) comes off, and a debit note undoing one puts it back.
+		// A commercial note gives the delivery back too, but its GST stays charged and paid (date rules, QG).
 		const registrations = await this.company.listRegistrations();
 		const [debitNotes, creditNotes] = await Promise.all([
-			Promise.all(registrations.map((r) => this.debitNotes.listForGstin(r.gstin, from, to))),
-			Promise.all(registrations.map((r) => this.creditNotes.listForGstin(r.gstin, from, to))),
+			Promise.all(registrations.map((r) => this.debitNotes.listForGstin(r.gstin, from, to, EVERY_NOTE))),
+			Promise.all(registrations.map((r) => this.creditNotes.listForGstin(r.gstin, from, to, EVERY_NOTE))),
 		]);
 		let chargedTaxable = 0;
 		let chargedGst = 0;
@@ -416,13 +419,13 @@ export class DeliveryBillsService {
 						}
 					: noteDelivery(note.lines);
 			chargedTaxable += delivery.taxablePaise;
-			chargedGst += delivery.gstPaise;
+			if (!note.commercial) chargedGst += delivery.gstPaise;
 		}
 		for (const note of creditNotes.flat()) {
 			if (note.status !== 'issued') continue;
 			const delivery = noteDelivery(note.lines);
 			chargedTaxable -= delivery.taxablePaise;
-			chargedGst -= delivery.gstPaise;
+			if (!note.commercial) chargedGst -= delivery.gstPaise;
 		}
 
 		// Partners' posted bills dated in the month.

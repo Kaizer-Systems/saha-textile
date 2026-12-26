@@ -38,9 +38,13 @@ function fieldName(field: string, t: Translate): string {
 function posted(metadata: Record<string, unknown>, t: Translate, inr: (value: number) => string): string {
 	const stock = (metadata['stock'] as { sku: string; quantity: number }[]).map((s) => `+${s.quantity} ${s.sku}`);
 	const inputTax = Number(metadata['inputTaxINR']);
+	// Date rules, QG: a commercial note lowers no output tax; it names the GST we bear instead.
+	const borne = metadata['gstBorneINR'];
 	return [
 		...(stock.length ? [t('log_posted_stock', { items: stock.join(', ') })] : []),
-		t('log_posted_tax', { amount: inr(Number(metadata['outputTaxINR'])) }),
+		borne === undefined
+			? t('log_posted_tax', { amount: inr(Number(metadata['outputTaxINR'])) })
+			: t('log_posted_gst_borne', { amount: inr(Number(borne)) }),
 		...(inputTax > 0 ? [t('log_posted_input_tax', { amount: inr(inputTax) })] : []),
 		t(`log_posted_refund_${String(metadata['refund'])}`, { amount: inr(Number(metadata['totalINR'])) }),
 	].join(' · ');

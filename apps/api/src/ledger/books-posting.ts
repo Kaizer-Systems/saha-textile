@@ -744,7 +744,8 @@ export class BooksPostingService {
 		by: string | null,
 		/**
 		 * "Post them" wants every failure back, to list it. A payment a person typed in also says who is waiting on
-		 * it: their right to post into a month closed for staff, and the first open day they accepted (`bookOn`).
+		 * it: their right to post into a month closed for staff, the first open day they accepted (`bookOn`), and how late
+		 * they keyed its day (`stamp`).
 		 */
 		options: {
 			keepCustomerPayment: boolean;
@@ -906,7 +907,10 @@ export class BooksPostingService {
 			Partial<Pick<BusinessReceiptWrite, 'tdsDeducted'>>,
 		context: TransactionContext,
 		by: string | null,
-		/** A-21, A-22: the person's right to post into a month closed for staff, and the first open day they accepted. */
+		/**
+		 * A-21, A-22: the person's right to post into a month closed for staff, the first open day they accepted, and how
+		 * late they keyed its day.
+		 */
 		how: { mayPostWhenClosed?: boolean; bookOn?: string | null; stamp?: DateStamp | null } = {},
 	) {
 		if (!(await this.templates.booksSetUp())) return null;

@@ -667,6 +667,26 @@ describe.skipIf(!hasMongoEnv())('accounts lists and the Day book (integration, r
 		expect(waiting.total).toBe(2);
 	});
 
+	it('says which notes are commercial, and counts no tax of theirs in the period’s total', async () => {
+		const money = { taxableINR: 5000, cgstINR: 125, sgstINR: 125, igstINR: 0, totalINR: 5250 };
+		const note = { status: 'issued', date: '2026-06-10', lines: [], ...money };
+		await Promise.all([
+			raw(CreditNoteModel, { _id: 'cn_june', number: 'CN/26-27/000003', ...note }),
+			raw(CreditNoteModel, { _id: 'cc_june', number: 'CC/26-27/000001', commercial: true, ...note }),
+			raw(DebitNoteModel, { _id: 'cd_june', number: 'CD/26-27/000001', commercial: true, ...note }),
+		]);
+		const june = nov({ from: '2026-06-01', to: '2026-06-30' });
+		const notes = await reader.list('creditNotes', june, null);
+		expect(Object.fromEntries(notes.items.map((row) => [row.number, row.extra['commercial']]))).toEqual({
+			'CN/26-27/000003': null,
+			'CC/26-27/000001': 'yes',
+		});
+		// Both gave ₹5,000 of sale back; only the first took its ₹250 of GST off.
+		expect(notes.totals).toEqual({ taxableINR: 10_000, taxINR: 250, count: 2 });
+		const debit = await reader.list('debitNotes', june, null);
+		expect(debit.items.map((row) => [row.number, row.extra['commercial']])).toEqual([['CD/26-27/000001', 'yes']]);
+	});
+
 	it('lists credit notes with the period’s totals, debit notes and refund vouchers', async () => {
 		const notes = await reader.list('creditNotes', nov(), null);
 		expect(notes.counts).toEqual({ all: 5, drafts: 1, waiting_for_buyer: 1, issued: 3, cancelled: 1 });

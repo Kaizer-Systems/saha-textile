@@ -66,7 +66,10 @@ import {
 	creditNotePosting,
 	creditNoteProblems,
 	creditNoteStands,
+	CREDIT_NOTE_GST_BORNE,
 	invoiceLeft,
+	isCommercialNote,
+	noteGstINR,
 	type CreditNoteRepository,
 	CUSTOMER_WALLET_LEDGER_NAME,
 	debitNotePosting,
@@ -222,6 +225,7 @@ const row = (
 	amountINR,
 	status: status === 'issued' ? null : status,
 	creditNoteId: null,
+	commercial: false,
 });
 
 /**
@@ -403,6 +407,19 @@ export class ReturnsService {
 		return creditNoteDeadline(invoice.date, law, (year && annual.get(year.label)) ?? null);
 	}
 
+	/**
+	 * Date rules, QG: the last day a note on this invoice can lower GST, as read now, and whether one issued on `day` is
+	 * a commercial note. `kept` is the draft's own deadline, for books whose rule set gives none any more.
+	 */
+	private async kindOn<Kept extends string | null>(
+		invoice: Pick<TaxInvoice, 'date' | 'gstRegistrationId'>,
+		day: string,
+		kept: Kept,
+	): Promise<{ deadline: string | Kept; commercial: boolean }> {
+		const deadline: string | Kept = (await this.noteDeadline(invoice)) ?? kept;
+		return { deadline, commercial: isCommercialNote(deadline, day) };
+	}
+
 	async returnSettings(): Promise<ReturnSettings> {
 		return ReturnSettings.parse((await this.settings.get('accounts.returns')) ?? {});
 	}
@@ -421,6 +438,16 @@ export class ReturnsService {
 		const homeCountry = await homeCountryOf(this.shippingRules);
 		const deliveryCountry = countryAbroad(order.addresses?.delivery, homeCountry);
 		return deliveryCountry ? { deliveryCountry, homeCountry } : undefined;
+	}
+
+	/** B1: the invoice's credit note deadline, and whether it has passed (QG): a note made now is a commercial one. */
+	private async deadlineShown(
+		invoice: TaxInvoice | null,
+		today: string,
+	): Promise<Pick<OrderReturnsView, 'deadline' | 'deadlinePassed'>> {
+		if (!invoice) return { deadline: null, deadlinePassed: false };
+		const { deadline, commercial } = await this.kindOn(invoice, today, null);
+		return { deadline, deadlinePassed: commercial };
 	}
 
 	private async order(id: string): Promise<Order> {
@@ -476,7 +503,7 @@ export class ReturnsService {
 			windowEnds: window.ends,
 			windowOpen: window.open,
 			...(noReturnFromAbroad ? { noReturnFromAbroad } : {}),
-			deadline: invoice ? await this.noteDeadline(invoice) : null,
+			...(await this.deadlineShown(invoice, today)),
 			returnable: invoices.flatMap((inv) =>
 				inv.lines.map((line) => {
 					const orderLine = order.lines.find((l) => l.lineId === line.lineId);
@@ -539,7 +566,11 @@ export class ReturnsService {
 						r.status,
 					),
 				),
-				...creditNotes.map((n) => row('creditNote', n.id, n.number, n.date, n.totalINR, n.status)),
+				...creditNotes.map((n) => ({
+					...row('creditNote', n.id, n.number, n.date, n.totalINR, n.status),
+					// A draft's kind is decided when it is issued, so only an issued note is named by it (QG).
+					commercial: n.commercial && n.status !== 'draft',
+				})),
 				// Picture 17: an extra charge's debit note prints as the supplementary invoice it is.
 				...debitNotes.map((d) =>
 					d.kind === 'extra_charge'
@@ -547,6 +578,7 @@ export class ReturnsService {
 						: {
 								...row('debitNote', d.id, d.number, d.date, d.totalINR, null),
 								creditNoteId: d.creditNoteId,
+								commercial: d.commercial,
 							},
 				),
 				...refunds.map((r) =>
@@ -783,7 +815,10 @@ export class ReturnsService {
 		return invoice;
 	}
 
-	/** A draft from its invoice (B4): goods or price lines, the ₹0 delivery share, totals and the s.34 deadline. */
+	/**
+	 * A draft from its invoice (B4): goods or price lines, the ₹0 delivery share, totals and the s.34 deadline, with the
+	 * kind it would be if it were issued today (QG). Issue decides both again.
+	 */
 	private async draft(
 		invoice: TaxInvoice,
 		input: Pick<CreditNote, 'kind' | 'reason' | 'refundTo' | 'returnId' | 'shipmentId'> &
@@ -799,11 +834,12 @@ export class ReturnsService {
 				: [...lines, deliveryShareLine(invoice)];
 		// OS-15 (audit verdict, 23 Dec 2026): a note that takes everything its invoice has left takes exactly that.
 		const before = await this.credited(invoice.id, null);
+		const date = istDay(now);
 		return CreditNote.parse({
 			id: `cn_${randomUUID()}`,
 			status: 'draft',
 			...input,
-			date: istDay(now),
+			date,
 			invoiceId: invoice.id,
 			invoiceNumber: invoice.number,
 			invoiceDate: invoice.date,
@@ -817,7 +853,7 @@ export class ReturnsService {
 			interState: invoice.interState,
 			lines: all,
 			...noteTotals(all, invoiceLeft(invoice, before.notes)),
-			deadline: await this.noteDeadline(invoice),
+			...(await this.kindOn(invoice, date, null)),
 			ratesPendingCa: invoice.ratesPendingCa,
 			createdAt: now.toISOString(),
 			createdBy: actorId,
@@ -828,7 +864,6 @@ export class ReturnsService {
 		note: CreditNote,
 		invoice: TaxInvoice,
 		credited: { pieces: Map<string, number>; money: number; notes: readonly CreditNote[] },
-		today: string,
 	) {
 		const [problem] = creditNoteProblems({
 			lines: note.lines,
@@ -841,8 +876,6 @@ export class ReturnsService {
 			),
 			creditedPieces: credited.pieces,
 			kind: note.kind,
-			deadline: note.deadline,
-			today,
 		});
 		if (problem) throw new BadRequestException(accountsRefusal(`credit_note_problem:${problem}`));
 	}
@@ -884,7 +917,7 @@ export class ReturnsService {
 			actorId,
 			now,
 		);
-		this.refuseIfProblems(note, invoice, credited, istDay(now));
+		this.refuseIfProblems(note, invoice, credited);
 		// B-13: the draft and the return's link to it are one transaction over the return as it was read, so of two
 		// presses one makes the draft and the other's draft is undone with its refusal.
 		await this.tx.withTransaction(async (context) => {
@@ -932,7 +965,7 @@ export class ReturnsService {
 			actorId,
 			now,
 		);
-		this.refuseIfProblems(note, invoice, before, istDay(now));
+		this.refuseIfProblems(note, invoice, before);
 		await this.notes.insert(note);
 		await this.log(actorId, 'creditNote.draft', 'creditNote', note.id, {
 			kind: 'price_adjustment',
@@ -1009,7 +1042,7 @@ export class ReturnsService {
 			actorId,
 			now,
 		);
-		this.refuseIfProblems(note, invoice, credited, istDay(now));
+		this.refuseIfProblems(note, invoice, credited);
 		await this.notes.insert(note);
 		await this.log(actorId, 'creditNote.draft', 'creditNote', note.id, { kind: 'not_sent' });
 		return note;
@@ -1190,7 +1223,7 @@ export class ReturnsService {
 				// (a parcel whose note was undone gets the next one), so a second insert meets the first and is answered with it.
 				id: `cn_parcel_${shipmentId}_${invoice.id}_${parcelNotes.length}`,
 			};
-			this.refuseIfProblems(note, invoice, credited, istDay(now));
+			this.refuseIfProblems(note, invoice, credited);
 			await this.notes.insert(note, context);
 			await this.log(
 				actorId,
@@ -1363,7 +1396,7 @@ export class ReturnsService {
 			...noteTotals(lines, invoiceLeft(invoice, credited.notes)),
 			reason: write.reason ?? note.reason,
 		});
-		this.refuseIfProblems(next, invoice, credited, next.date);
+		this.refuseIfProblems(next, invoice, credited);
 		const saved = await this.saveNote(next, write.version);
 		const diffs = [
 			...note.lines
@@ -1542,8 +1575,41 @@ export class ReturnsService {
 		return rows.map((row) => ({ ledger: { role: row.role }, locationId, ...row }));
 	}
 
-	/** B4 Issue: the number, stock, the posting and the return's step in one transaction. */
-	async issue(id: string, version: number, actorId: string | null, now = new Date()): Promise<CreditNote> {
+	/**
+	 * QG: the number of a credit note or of the debit note undoing one. A commercial one counts in the company's own
+	 * series, never in the GST registration's (rule 53's papers, GSTR-1 table 13).
+	 */
+	private noteNumber(
+		paper: 'creditNote' | 'debitNote',
+		note: Pick<CreditNote, 'commercial' | 'gstRegistrationId'>,
+		holder: string,
+		now: Date,
+		by: string | null,
+		context: TransactionContext,
+	): Promise<string> {
+		const on = { date: now, holder: { kind: paper, id: holder }, by };
+		if (note.commercial)
+			return this.numbers.issue(
+				paper === 'creditNote' ? 'commercialCreditNote' : 'commercialDebitNote',
+				on,
+				context,
+			);
+		return this.numbers.issue(paper, { ...on, gstRegistrationId: note.gstRegistrationId }, context);
+	}
+
+	/**
+	 * B4 Issue: the number, stock, the posting and the return's step in one transaction. Which kind of note it is, a GST
+	 * credit note or a commercial one, is decided here, from the deadline as it is today (QG): `seen` is the kind the
+	 * person's screen showed, and a note that has changed kind since is not issued unseen. What issues a note by itself
+	 * (a cancel, an exchange) shows none.
+	 */
+	async issue(
+		id: string,
+		version: number,
+		actorId: string | null,
+		now = new Date(),
+		seen?: boolean,
+	): Promise<CreditNote> {
 		const at = now.toISOString();
 		const date = istDay(now);
 		const issued = await this.tx.withTransaction(async (context) => {
@@ -1553,17 +1619,26 @@ export class ReturnsService {
 			if (note.version !== version) throw new ConflictException(accountsRefusal('credit_note_changed'));
 			const invoice = await this.invoice(note.invoiceId);
 			const credited = await this.credited(invoice.id, note.id, context);
-			this.refuseIfProblems(note, invoice, credited, date);
-			const number = await this.numbers.issue(
+			this.refuseIfProblems(note, invoice, credited);
+			const kind = await this.kindOn(invoice, date, note.deadline);
+			if (seen !== undefined && seen !== kind.commercial)
+				throw new ConflictException(accountsRefusal('credit_note_kind_changed'));
+			const number = await this.noteNumber(
 				'creditNote',
-				{
-					date: now,
-					gstRegistrationId: note.gstRegistrationId,
-					holder: { kind: 'creditNote', id },
-					by: actorId,
-				},
+				{ ...kind, gstRegistrationId: note.gstRegistrationId },
+				id,
+				now,
+				actorId,
 				context,
 			);
+			// QG: the GST the shop gives back and still pays has its own ledger, made the first time.
+			if (kind.commercial)
+				await this.ledger.ensureRoleLedger(
+					CREDIT_NOTE_GST_BORNE.role,
+					CREDIT_NOTE_GST_BORNE.name,
+					CREDIT_NOTE_GST_BORNE.groupKey,
+					actorId,
+				);
 			const order = await this.order(note.orderId);
 			const lines: CreditNoteLine[] = [];
 			for (const line of note.lines)
@@ -1576,9 +1651,15 @@ export class ReturnsService {
 			const voucher = await this.ledger.post(
 				{
 					date,
-					narration: `Credit note ${number} · invoice ${note.invoiceNumber}`,
+					narration: kind.commercial
+						? `Commercial credit note ${number} · invoice ${note.invoiceNumber} · GST not reduced`
+						: `Credit note ${number} · invoice ${note.invoiceNumber}`,
 					lines: this.posting(
-						creditNotePosting({ totals, restockCostINR: restockCost(lines) }),
+						creditNotePosting({
+							totals,
+							restockCostINR: restockCost(lines),
+							commercial: kind.commercial,
+						}),
 						note.locationId,
 					),
 					source: { type: 'creditNote', id: note.id, number },
@@ -1595,6 +1676,7 @@ export class ReturnsService {
 			const inForceNow = await this.saveNote(
 				CreditNote.parse({
 					...note,
+					...kind,
 					number,
 					date,
 					status: 'issued',
@@ -1642,7 +1724,8 @@ export class ReturnsService {
 				id,
 				{
 					stock: lines.filter(backInStock).map((l) => ({ sku: l.sku, quantity: l.quantity })),
-					outputTaxINR: round2(totals.cgstINR + totals.sgstINR + totals.igstINR),
+					outputTaxINR: noteGstINR({ ...totals, commercial: kind.commercial }).taxINR,
+					...(kind.commercial ? { gstBorneINR: noteGstINR({ ...totals, commercial: false }).taxINR } : {}),
 					inputTaxINR: writeOffInputTax(lines),
 					refund: refundStatus,
 					totalINR: totals.totalINR,
@@ -1717,7 +1800,11 @@ export class ReturnsService {
 					date: note.date,
 					narration: `Credit note ${note.number} cancelled: ${write.reason}`,
 					lines: this.posting(
-						debitNotePosting({ totals: note, restockCostINR: restockCost(note.lines) }),
+						debitNotePosting({
+							totals: note,
+							restockCostINR: restockCost(note.lines),
+							commercial: note.commercial,
+						}),
 						note.locationId,
 					),
 					source: { type: 'creditNoteCancel', id: note.id, number: note.number },
@@ -2166,7 +2253,10 @@ export class ReturnsService {
 		});
 	}
 
-	/** B5, B9: a debit note undoes an issued note in the current month: the opposite posting, pieces out again. */
+	/**
+	 * B5, B9: a debit note undoes an issued note in the current month: the opposite posting, pieces out again. A
+	 * commercial credit note is undone by a commercial debit note, which puts no GST back (QG).
+	 */
 	async debitNote(id: string, write: DebitNoteWrite, actorId: string | null, now = new Date()): Promise<DebitNote> {
 		const at = now.toISOString();
 		const date = istDay(now);
@@ -2176,24 +2266,19 @@ export class ReturnsService {
 				throw new ConflictException(accountsRefusal('credit_note_not_undoable'));
 			refuseWhileRefundIsSent(note);
 			const debitId = `dn_${randomUUID()}`;
-			const number = await this.numbers.issue(
-				'debitNote',
-				{
-					date: now,
-					gstRegistrationId: note.gstRegistrationId,
-					holder: { kind: 'debitNote', id: debitId },
-					by: actorId,
-				},
-				context,
-			);
+			const number = await this.noteNumber('debitNote', note, debitId, now, actorId, context);
 			const order = await this.order(note.orderId);
 			await this.takeOut(note, number, `${number} undoes ${note.number}`, order, actorId, at, date, context);
 			const voucher = await this.ledger.post(
 				{
 					date,
-					narration: `Debit note ${number} · undoes ${note.number}`,
+					narration: `${note.commercial ? 'Commercial debit note' : 'Debit note'} ${number} · undoes ${note.number}`,
 					lines: this.posting(
-						debitNotePosting({ totals: note, restockCostINR: restockCost(note.lines) }),
+						debitNotePosting({
+							totals: note,
+							restockCostINR: restockCost(note.lines),
+							commercial: note.commercial,
+						}),
 						note.locationId,
 					),
 					source: { type: 'debitNote', id: debitId, number },
@@ -2219,6 +2304,7 @@ export class ReturnsService {
 				placeOfSupply: note.placeOfSupply,
 				interState: note.interState,
 				reason: write.reason,
+				commercial: note.commercial,
 				lines: note.lines,
 				taxableINR: note.taxableINR,
 				cgstINR: note.cgstINR,
@@ -2252,12 +2338,18 @@ export class ReturnsService {
 	}
 
 	/** One credit note as its page opens it: what its refund may give back now, or what it gave back. */
-	async creditNoteView(id: string): Promise<CreditNoteView> {
+	async creditNoteView(id: string, now = new Date()): Promise<CreditNoteView> {
 		const note = await this.creditNote(id);
 		const open = inForce(note) && (await this.refundOpen(note));
 		const settled = !open && !!note.refund && note.refund.status !== 'due';
+		// QG: a draft says what it would be if it were issued now, not on the day it was written.
+		const kind =
+			note.status === 'draft'
+				? await this.kindOn(await this.invoice(note.invoiceId), istDay(now), note.deadline)
+				: null;
 		return {
 			...note,
+			...kind,
 			refundableINR: open ? await this.refundableINR(note) : 0,
 			refundedINR: settled ? noteMovedINR(note) : 0,
 		};

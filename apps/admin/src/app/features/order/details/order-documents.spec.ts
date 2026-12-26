@@ -23,6 +23,7 @@ const doc = (kind: OrderDocumentRow['kind'], patch: Partial<OrderDocumentRow> = 
 	amountINR: 9_360,
 	status: null,
 	creditNoteId: null,
+	commercial: false,
 	...patch,
 });
 
@@ -82,6 +83,18 @@ describe('the order’s Documents card (B1)', () => {
 		expect(card.printable(doc('creditNote', { status: 'cancelled' }))).toBe(true);
 		expect(card.day('2026-11-18')).toBe('18 Nov 2026');
 		expect(card.inr(9360)).toBe('₹9,360.00');
+	});
+
+	it('names a credit or debit note that lowers no GST as a commercial one (date rules, QG)', () => {
+		const { card, fixture } = setup();
+		expect([
+			card.kindKey(doc('creditNote')),
+			card.kindKey(doc('creditNote', { commercial: true })),
+			card.kindKey(doc('debitNote', { commercial: true })),
+		]).toEqual(['doc_kind_creditNote', 'doc_kind_commercialCreditNote', 'doc_kind_commercialDebitNote']);
+		fixture.componentRef.setInput('documents', [doc('creditNote', { commercial: true })]);
+		fixture.detectChanges();
+		expect(fixture.nativeElement.querySelector('tbody td').textContent).toBe('en.doc_kind_commercialCreditNote');
 	});
 
 	it('reads a refund voucher the gateway refused in red, every other status in grey (B7-RF3)', () => {

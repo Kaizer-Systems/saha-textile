@@ -661,6 +661,7 @@ describe('placing the order', () => {
 		await svc.create(input(typed(true)), actor, rights, NOW);
 		expect(books.paymentReceived).toHaveBeenCalledWith(payments[0], created[0], { tx: 1 }, 'adm_1', {
 			keepCustomerPayment: true,
+			party: created[0]?.buyer?.name,
 		});
 		const waiting = harness({ books: true });
 		await waiting.svc.create(input(typed(false)), actor, rights, NOW);
@@ -679,11 +680,11 @@ describe('placing the order', () => {
 			NOW,
 		);
 		expect(h.payments.map(({ method }) => method)).toEqual(['upi', 'wallet']);
-		const how = { keepCustomerPayment: true, mayPostWhenClosed: true };
+		const how = { keepCustomerPayment: true, mayPostWhenClosed: true, party: h.created[0]?.buyer?.name };
 		expect(h.books.paymentReceived.mock.calls.map((call) => (call as unknown[])[4])).toEqual([
 			{ ...how, bookOn: '2026-11-18' },
-			// The wallet's own entry is of today.
-			{ ...how, bookOn: null },
+			// The wallet's own entry is of today, and so never keyed late.
+			{ ...how, bookOn: null, stamp: null },
 		]);
 	});
 

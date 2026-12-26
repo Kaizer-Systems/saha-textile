@@ -12,6 +12,7 @@ import {
 import {
 	VoucherKind,
 	type AuditLogEntry,
+	type CreditNote,
 	type ReportCatalogue,
 	type ReportDataset,
 	type ReportDefinition,
@@ -29,6 +30,7 @@ import {
 	INSIGHT_REPORT_DATASETS,
 	istDay,
 	monthEnd,
+	noteGstINR,
 	REPORT_DATASETS,
 	resolveRole,
 	runReport,
@@ -145,6 +147,21 @@ export function auditTemplates(now: Date): ReportDefinition[] {
 	}));
 }
 
+/** A credit note in a report: a commercial one is a kind of its own, so it can be told apart and left out. */
+const noteKind = (note: Pick<CreditNote, 'commercial'>): string =>
+	note.commercial ? 'commercialCreditNote' : 'creditNote';
+
+/** The GST a document or its line adds (or takes off, `sign` -1): none on a commercial credit note. */
+const taxOf = (money: Pick<CreditNote, 'cgstINR' | 'sgstINR' | 'igstINR'>, sign: number, commercial: boolean) => {
+	const gst = noteGstINR({ ...money, commercial });
+	return {
+		cgst: sign * paise(gst.cgstINR),
+		sgst: sign * paise(gst.sgstINR),
+		igst: sign * paise(gst.igstINR),
+		tax: sign * paise(gst.taxINR),
+	};
+};
+
 /**
  * The custom report builder (accounts brief V1, V2). Rows of the chosen data are read for the period, only at the
  * locations the person may see, and worked into the table by core `runReport`. Saved reports keep the choices; who may
@@ -233,13 +250,16 @@ export class ReportBuilderService {
 		return rows;
 	}
 
-	/** Issued tax invoices (not cancelled) and issued credit notes of every GSTIN in the period, at visible locations. */
+	/**
+	 * Issued tax invoices (not cancelled) and issued credit notes of every GSTIN in the period, at visible locations. The
+	 * commercial notes are among them, as their own kind of document, with no GST taken off (date rules, QG).
+	 */
 	private async documents(from: string, to: string, places: Map<string, string>) {
 		const registrations = await this.company.listRegistrations();
 		const lists = await Promise.all(
 			registrations.map(async (r) => ({
 				invoices: await this.invoices.listForGstin(r.gstin, from, to),
-				notes: await this.creditNotes.listForGstin(r.gstin, from, to),
+				notes: await this.creditNotes.listForGstin(r.gstin, from, to, { commercial: true }),
 			})),
 		);
 		return {
@@ -253,10 +273,16 @@ export class ReportBuilderService {
 	private async invoiceLines(from: string, to: string, places: Map<string, string>): Promise<ReportRow[]> {
 		const { invoices, notes } = await this.documents(from, to, places);
 		const docs = [
-			...invoices.map((doc) => ({ doc, kind: 'invoice', number: doc.number, sign: 1 })),
-			...notes.map((doc) => ({ doc, kind: 'creditNote', number: doc.number ?? '', sign: -1 })),
+			...invoices.map((doc) => ({ doc, kind: 'invoice', number: doc.number, sign: 1, commercial: false })),
+			...notes.map((doc) => ({
+				doc,
+				kind: noteKind(doc),
+				number: doc.number ?? '',
+				sign: -1,
+				commercial: doc.commercial,
+			})),
 		];
-		return docs.flatMap(({ doc, kind, number, sign }) =>
+		return docs.flatMap(({ doc, kind, number, sign, commercial }) =>
 			doc.lines.map((line) => ({
 				date: doc.date,
 				month: doc.date.slice(0, 7),
@@ -274,10 +300,7 @@ export class ReportBuilderService {
 				quantity: sign * line.quantity,
 				ratePercent: line.ratePercent,
 				taxable: sign * paise(line.taxableINR),
-				cgst: sign * paise(line.cgstINR),
-				sgst: sign * paise(line.sgstINR),
-				igst: sign * paise(line.igstINR),
-				tax: sign * paise(line.cgstINR + line.sgstINR + line.igstINR),
+				...taxOf(line, sign, commercial),
 				total: sign * paise(line.totalINR),
 			})),
 		);
@@ -301,11 +324,25 @@ export class ReportBuilderService {
 				.reduce((sum, l) => sum + l.debitPaise - l.creditPaise, 0);
 		};
 		const docs = [
-			...invoices.map((doc) => ({ doc, kind: 'invoice', number: doc.number, sign: 1, order: doc.orderNumber })),
-			...notes.map((doc) => ({ doc, kind: 'creditNote', number: doc.number ?? '', sign: -1, order: '' })),
+			...invoices.map((doc) => ({
+				doc,
+				kind: 'invoice',
+				number: doc.number,
+				sign: 1,
+				order: doc.orderNumber,
+				commercial: false,
+			})),
+			...notes.map((doc) => ({
+				doc,
+				kind: noteKind(doc),
+				number: doc.number ?? '',
+				sign: -1,
+				order: '',
+				commercial: doc.commercial,
+			})),
 		];
 		return Promise.all(
-			docs.map(async ({ doc, kind, number, sign, order }) => {
+			docs.map(async ({ doc, kind, number, sign, order, commercial }) => {
 				const taxable = sign * paise(doc.taxableINR);
 				const cost = await costOf(doc.voucherId);
 				return {
@@ -320,7 +357,7 @@ export class ReportBuilderService {
 					state: doc.buyer.stateCode,
 					order,
 					taxable,
-					tax: sign * paise(doc.cgstINR + doc.sgstINR + doc.igstINR),
+					tax: taxOf(doc, sign, commercial).tax,
 					total: sign * paise(doc.totalINR),
 					cost,
 					margin: taxable - cost,

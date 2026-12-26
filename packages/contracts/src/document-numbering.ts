@@ -59,6 +59,12 @@ export const NumberedDocumentType = z.enum([
 	 * `paymentVoucher` is the GST payment voucher (s.31(3)(g), rule 52).
 	 */
 	'supplierPayment',
+	/**
+	 * A credit note issued after the last day section 34(2) gives to declare one (date rules, QG): it lowers what the
+	 * buyer owes and no GST, so it is an ordinary paper beside `creditNote`; and the paper that undoes one.
+	 */
+	'commercialCreditNote',
+	'commercialDebitNote',
 ]);
 export type NumberedDocumentType = z.infer<typeof NumberedDocumentType>;
 
@@ -147,7 +153,8 @@ export type OrderNumberFormat = z.infer<typeof OrderNumberFormat>;
  * orders, purchase entries and stock counts count in six digits like every other series (numbering review, 23 Dec
  * 2026; they always printed six, from the purchase settings' own formats, which are no longer read). The purchase
  * return note (PR, owner 23 Dec 2026: "Their own series") counts in six too; money receipts (MR) and supplier
- * payments (SP) are the ordinary papers split from the GST receipt and payment vouchers (N4).
+ * payments (SP) are the ordinary papers split from the GST receipt and payment vouchers (N4). Commercial credit notes
+ * (CC) and the debit notes undoing them (CD) came with the date rules (QG, 26 Dec 2026).
  */
 export const DEFAULT_SERIES: Record<NumberedDocumentType, z.infer<typeof SeriesFormat>> = {
 	taxInvoice: { prefix: 'TI', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
@@ -174,6 +181,8 @@ export const DEFAULT_SERIES: Record<NumberedDocumentType, z.infer<typeof SeriesF
 	stockOutNote: { prefix: 'SN', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
 	moneyReceipt: { prefix: 'MR', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
 	supplierPayment: { prefix: 'SP', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
+	commercialCreditNote: { prefix: 'CC', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
+	commercialDebitNote: { prefix: 'CD', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
 };
 
 export const DocumentNumberingSettings = z.object({

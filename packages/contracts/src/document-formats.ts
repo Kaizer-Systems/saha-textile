@@ -19,6 +19,11 @@ export const DocumentKind = z.enum([
 	 * (its DN number, series and entries); only the paper is its own.
 	 */
 	'supplementaryInvoice',
+	/**
+	 * Date rules, QG (developer, 26 Dec 2026): a credit note issued after the last day it can lower GST, and the debit note
+	 * undoing one. Neither is a note under section 34, so neither prints on the GST formats above.
+	 */
+	'commercialNote',
 	'receipt',
 	'refundVoucher',
 	'deliveryChallan',

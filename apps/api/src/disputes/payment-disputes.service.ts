@@ -15,11 +15,11 @@ import {
 	type ChargebackRecoveryWrite,
 	type ChargebackWriteOffApprove,
 	type ChargebackWriteOffWrite,
-	type DateStamp,
 	type DisputeHoldReleaseWrite,
 	type CreditNote,
 	type CustomerOwedRow,
 	type CreditNoteRefund,
+	type DateStamp,
 	type DisputeLostPreview,
 	type Order,
 	type OrderDisputesView,
@@ -384,7 +384,7 @@ export class PaymentDisputesService {
 		if (record.status !== 'open' || record.heldINR === null) throw refuse('payment_dispute_not_open');
 		const stamp = await this.checkStep('dispute.closedOn', write.on, record, now);
 		const order = await this.order(record.orderId);
-		const keyed = { stamp, party: order.buyer?.name };
+		const party = order.buyer?.name;
 		const held = record.heldINR;
 		const money = await this.moneyOf(record, record.gateway, actorId);
 		const at = now.toISOString();
@@ -398,7 +398,7 @@ export class PaymentDisputesService {
 					disputeWonPosting({ heldINR: held, money, ...write }),
 					actorId,
 					context,
-					keyed,
+					{ stamp, party },
 				);
 				if (customerId) await this.wallet.release(customerId, record.walletHeldINR, context);
 				await this.noteOnOrder(
@@ -448,7 +448,7 @@ export class PaymentDisputesService {
 				disputeLostPosting({ heldINR: held, split, walletLedger }),
 				actorId,
 				context,
-				keyed,
+				{ stamp, party },
 			);
 			await this.noteOnOrder(
 				order,
@@ -567,8 +567,7 @@ export class PaymentDisputesService {
 				chargebackRecoveryPosting(write.amountINR, { id: landed.ledgerId }),
 				actorId,
 				context,
-				{ stamp, party: buyer?.name },
-				'chargebackRecovery',
+				{ type: 'chargebackRecovery', stamp, party: buyer?.name },
 			);
 			if (landed.used.length) await this.methods.markUsed(landed.used, context);
 			// Accounts chat, 1 Dec: the RC series, numbered when it is entered, as Record payment's are, so the series runs
@@ -909,7 +908,7 @@ export class PaymentDisputesService {
 		on: string,
 		by: string | null,
 		at: string,
-		/** The day a super admin typed; one approved as it is asked is dated today. */
+		/** The day a super admin typed; written off as it is asked, it is today's and has none. */
 		stamp: DateStamp | null = null,
 	) {
 		const writeOff = record.writeOff as NonNullable<PaymentDispute['writeOff']>;
@@ -922,8 +921,7 @@ export class PaymentDisputesService {
 				chargebackWriteOffPosting(writeOff.amountINR),
 				by,
 				context,
-				{ stamp, party: order.buyer?.name },
-				'chargebackWriteOff',
+				{ type: 'chargebackWriteOff', stamp, party: order.buyer?.name },
 			);
 			await this.noteOnOrder(order, record, 'writtenOff', { amountINR: writeOff.amountINR }, by, at, context);
 			await this.log.append(by, 'paymentDispute.writeOff', 'order', record.orderId, [], {
@@ -1058,9 +1056,12 @@ export class PaymentDisputesService {
 		lines: { ledger: Ref; debitPaise?: number; creditPaise?: number }[],
 		actorId: string | null,
 		context: TransactionContext,
-		/** The day typed and how late, and whose payment it is, for Accounts › Keyed late. */
-		keyed: { stamp: DateStamp | null; party: string | undefined },
-		type: VoucherSourceType = 'paymentDispute',
+		/** `stamp`: the day typed and how late, with whose payment it is, for Accounts › Keyed late. */
+		{
+			type = 'paymentDispute',
+			stamp = null,
+			party,
+		}: { type?: VoucherSourceType; stamp?: DateStamp | null; party?: string } = {},
 	): Promise<string> {
 		const voucher = await this.ledger.post(
 			{
@@ -1071,8 +1072,8 @@ export class PaymentDisputesService {
 				idempotencyKey: `paymentDispute:${record.id}:${step}`,
 				// No person is waiting on this posting: when its month is shut it moves to the first open day by itself.
 				late: 'automatic',
-				stamp: keyed.stamp,
-				about: { party: keyed.party },
+				stamp,
+				about: { party },
 			},
 			context,
 			actorId,
@@ -1092,19 +1093,15 @@ export class PaymentDisputesService {
 
 	/*
 	 * The days of a dispute, checked before anything of a step is written. Whoever records them posts by hand already, so
-	 * nobody's rights change them.
+	 * nobody's rights change them. Each answers its day's stamp, for the edit log's line of the step.
 	 */
 	private async checkOpened(
 		openedOn: string,
 		payment: OrderPayment | undefined,
 		now: Date,
 	): Promise<DateStamp | null> {
-		if (!this.dates) return null;
-		return this.dates.check('dispute.openedOn', openedOn, {
-			person: null,
-			record: afterPaymentFacts(payment),
-			now,
-		});
+		const record = afterPaymentFacts(payment);
+		return (await this.dates?.check('dispute.openedOn', openedOn, { person: null, record, now })) ?? null;
 	}
 
 	private async checkStep(
@@ -1113,8 +1110,8 @@ export class PaymentDisputesService {
 		record: PaymentDispute,
 		now: Date,
 	): Promise<DateStamp | null> {
-		if (!this.dates) return null;
-		return this.dates.check(field, on, { person: null, record: disputeStepFacts(record), now, path: 'on' });
+		const facts = disputeStepFacts(record);
+		return (await this.dates?.check(field, on, { person: null, record: facts, now, path: 'on' })) ?? null;
 	}
 
 	private async gatewayPayment(order: Order): Promise<OrderPayment> {

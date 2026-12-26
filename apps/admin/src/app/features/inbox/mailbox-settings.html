@@ -257,7 +257,7 @@
 			<app-date-box
 				boxId="inbox_vacation_first"
 				field="vacation.startTime"
-				[value]="istDay(v.startTime)"
+				[value]="firstDay(v.startTime)"
 				[saved]="keptDay(v, 'startTime')"
 				[end]="lastDay(v.endTime)"
 				(valueChange)="setDay('startTime', $event)"
@@ -275,7 +275,7 @@
 				field="vacation.endTime"
 				[value]="lastDay(v.endTime)"
 				[saved]="keptDay(v, 'endTime')"
-				[start]="istDay(v.startTime)"
+				[start]="firstDay(v.startTime)"
 				(valueChange)="setDay('endTime', $event)"
 			/>
 		</div>

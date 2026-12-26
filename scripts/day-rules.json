@@ -25,7 +25,8 @@
 		"stockReport.month": "The stock reports are read by it, in their address. No writing route sends it.",
 		"payrollRules.triedJoiningOn": "Only the box asks for it: a try, or a filter, that stays on the screen. No writing route sends it.",
 		"commissionRule.triedOn": "Only the box asks for it: the day of a sale tried on the screen, which may be any (\"free: try\").",
-		"commissionRule.soldOn": "Only the box asks for it: a condition may name any day of a sale (\"free: condition\")."
+		"commissionRule.soldOn": "Only the box asks for it: a condition may name any day of a sale (\"free: condition\").",
+		"govCorrection.quarter": "The quarter is a number beside its year (`period.quarter`), which is no day: the service judges the quarter's last month with it."
 	},
 	"routes": {
 		"POST /admin/accounts/templates/import": {
@@ -325,7 +326,8 @@
 			"date": "voucherReversal.date"
 		},
 		"POST /admin/accounts/tds/challans": {
-			"paidOn": "tdsChallan.paidOn"
+			"paidOn": "tdsChallan.paidOn",
+			"month": "tdsChallan.month"
 		},
 		"POST /admin/locations": {
 			"biometricColumns.day": "free: column"
@@ -802,12 +804,14 @@
 		"POST /admin/accounts/gov-corrections": {
 			"period.month": "govCorrection.month",
 			"order.date": "govCorrection.orderDate",
-			"appeal.filedOn": "govCorrection.appealOn"
+			"appeal.filedOn": "govCorrection.appealOn",
+			"period.year": "govCorrection.year or govCorrection.quarterYear"
 		},
 		"PUT /admin/accounts/gov-corrections/:id": {
 			"period.month": "govCorrection.month",
 			"order.date": "govCorrection.orderDate",
-			"appeal.filedOn": "govCorrection.appealOn"
+			"appeal.filedOn": "govCorrection.appealOn",
+			"period.year": "govCorrection.year or govCorrection.quarterYear"
 		},
 		"POST /admin/accounts/gov-corrections/:id/payments": {
 			"paidOn": "govCorrection.paidOn"
@@ -845,39 +849,62 @@
 		"PUT /admin/accounts/self-invoices/:id": {
 			"forMonth": "selfInvoice.forMonth",
 			"receivedOn": "selfInvoice.receivedOn"
+		},
+		"POST /admin/accounts/gst/annual/notes": {
+			"year": "refused: gst_period_not_begun"
+		},
+		"POST /admin/accounts/gst/returns": {
+			"month": "refused: gst_period_not_begun"
+		},
+		"POST /admin/accounts/periods": {
+			"months[]": "bookPeriod.month"
+		},
+		"POST /admin/accounts/tds/receivable/:id/26as": {
+			"on": "tdsReceivable.in26asOn"
+		},
+		"POST /admin/settings/inventory": {
+			"booksClosedUpTo": "inventory.booksClosedUpTo"
+		},
+		"PUT /admin/company/turnover": {
+			"financialYear": "yearTurnover.financialYear"
+		},
+		"POST /admin/company/registrations": {
+			"terms.from": "gstRegistration.from",
+			"lut.validTill": "gstRegistration.lutValidTill"
+		},
+		"PUT /admin/company/registrations/:id": {
+			"terms.from": "gstRegistration.from",
+			"lut.validTill": "gstRegistration.lutValidTill"
+		},
+		"POST /admin/payments/routing": {
+			"paysInto.ccavenue[].from": "gatewayBank.from",
+			"paysInto.razorpay[].from": "gatewayBank.from",
+			"paysInto.paypal[].from": "gatewayBank.from"
+		},
+		"POST /admin/company/convert": {
+			"lastDay": "companyConversion.month"
+		},
+		"POST /admin/payment-methods": {
+			"firstBank.from": "paymentMethod.bankFrom"
+		},
+		"POST /admin/payment-methods/:id": {
+			"firstBank.from": "free: unused",
+			"movesOn": "paymentMethod.movesOn"
+		},
+		"POST /admin/payment-methods/:id/bank": {
+			"from": "paymentMethod.bankFrom"
 		}
 	},
 	"toDo": {
 		"books": {
 			"work": "The books, purchases, suppliers, tax returns, assets and stock",
 			"routes": {
-				"POST /admin/accounts/gov-corrections": ["period.year"],
-				"PUT /admin/accounts/gov-corrections/:id": ["period.year"],
-				"POST /admin/accounts/gst/annual/notes": ["year"],
-				"POST /admin/accounts/gst/returns": ["month"],
-				"POST /admin/accounts/periods": ["months[]"],
-				"POST /admin/accounts/tds/challans": ["month"],
-				"POST /admin/accounts/tds/receivable/:id/26as": ["on"],
-				"POST /admin/opening-stock": ["rows[].receivedOn"],
-				"POST /admin/settings/inventory": ["booksClosedUpTo"]
+				"POST /admin/opening-stock": ["rows[].receivedOn"]
 			}
 		},
 		"people": {
 			"work": "Payroll and attendance, the company, marketing, the pages of the shop, and Insights",
-			"routes": {
-				"PUT /admin/company/turnover": ["financialYear"],
-				"POST /admin/company/registrations": ["terms.from", "lut.validTill"],
-				"PUT /admin/company/registrations/:id": ["terms.from", "lut.validTill"],
-				"POST /admin/payments/routing": [
-					"paysInto.ccavenue[].from",
-					"paysInto.razorpay[].from",
-					"paysInto.paypal[].from"
-				],
-				"POST /admin/company/convert": ["lastDay"],
-				"POST /admin/payment-methods": ["firstBank.from"],
-				"POST /admin/payment-methods/:id": ["firstBank.from", "movesOn"],
-				"POST /admin/payment-methods/:id/bank": ["from"]
-			}
+			"routes": {}
 		}
 	}
 }

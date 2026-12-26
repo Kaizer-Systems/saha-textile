@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { I18nString, Id, IsoDateTime } from './common';
 import { OrderChannel } from './order';
+import { INSIGHT_SEASON_MAX_DAYS } from './values';
 
 /**
  * Business Insights (Admin › Insights): the shapes of the summaries, charts, boards, notes and settings
@@ -996,9 +997,6 @@ export const InsightSearchMissesResponse = InsightFrame.extend({
 export type InsightSearchMissesResponse = z.infer<typeof InsightSearchMissesResponse>;
 
 /* ---------------------------------------------------------------- settings ---- */
-
-/** How long one season can be: a year, with the day a leap year has more. */
-export const INSIGHT_SEASON_MAX_DAYS = 366;
 
 export const InsightSeason = z.object({ id: Id, name: I18nString, from: InsightDay, to: InsightDay });
 export type InsightSeason = z.infer<typeof InsightSeason>;

@@ -6,7 +6,7 @@ import { provideRouter } from '@angular/router';
 
 import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { istDay, todayInIndia } from '@saha-textile/core-domain/days';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { NEVER, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -256,7 +256,7 @@ describe('Accounts › Periods and locks', () => {
 		]).toEqual([again, null, null]);
 	});
 
-	it('opens Lock a month on a chosen month, this month, the first, or none', async () => {
+	it('opens Lock a month on the month chosen, or leaves its box to fill in the last one that is over', async () => {
 		const { fixture, page, opened } = setup();
 		page.open(template);
 		expect(page.lockMonth()).toBe('');
@@ -269,11 +269,7 @@ describe('Accounts › Periods and locks', () => {
 		await Promise.resolve();
 		expect(page.modalOpen()).toBe(false);
 		page.open(template);
-		const current = todayInIndia().slice(0, 7);
-		expect(page.lockMonth()).toBe(months.slice(12).includes(current) ? current : '2026-04');
-		page.year.set('last');
-		page.open(template);
-		expect(page.lockMonth()).toBe('2025-04');
+		expect(page.lockMonth()).toBe('');
 		const locked = setup({ permissions: [], dialog: 'open' });
 		locked.fixture.detectChanges();
 		locked.page.open(template, '2026-06');
@@ -312,6 +308,23 @@ describe('Accounts › Periods and locks', () => {
 		expect(opened[0]?.close).toHaveBeenCalled();
 		for (const [fail, words] of [
 			[{ error: { error: { message: 'reopen_super_admin_only' } } }, 'accounts_reopen_super_admin'],
+			[
+				{
+					error: {
+						error: {
+							message: 'Validation failed',
+							issues: [
+								{
+									path: 'months',
+									code: 'date_not_ended',
+									params: { field: 'bookPeriod.month', sent: '2026-12', why: 'not_ended' },
+								},
+							],
+						},
+					},
+				},
+				'date_refused_not_ended',
+			],
 			[new Error('down'), 'accounts_period_failed'],
 		] as const) {
 			const failing = setup({ fail });

@@ -1,4 +1,4 @@
-import { Component, computed, inject, Injector, signal } from '@angular/core';
+import { Component, computed, inject, Injector, signal, viewChildren } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -14,12 +14,15 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
+import { dateRefusal } from '@core/date-rules/date-refusal';
+import { apiProblem } from '@core/purchasing/purchasing-format';
 import { SHIPPING_KEY, ShippingGateway } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
 interface Draft {
@@ -27,6 +30,7 @@ interface Draft {
 	gstin: string;
 	legalName: string;
 	tradeName: string;
+	/** Empty until its box fills in today, by the server's clock. */
 	from: string;
 	kind: GstTaxpayerKind;
 	scheme: GstReturnScheme;
@@ -36,6 +40,8 @@ interface Draft {
 	/** Decision 7: the LUT for exports, typed only while export is on. */
 	lutArn: string;
 	lutValidTill: string;
+	/** The LUT's last day as saved: it may stay. */
+	lutSaved: string | null;
 }
 
 /**
@@ -46,7 +52,7 @@ interface Draft {
  */
 @Component({
 	selector: 'app-gst-registrations',
-	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, FormsModule, TitleCaseDirective],
+	imports: [DateBox, WholeNumbersPipe, PageWrapper, TranslocoModule, FormsModule, TitleCaseDirective],
 	templateUrl: './gst-registrations.html',
 })
 export class GstRegistrationsSettings {
@@ -105,6 +111,12 @@ export class GstRegistrationsSettings {
 		return draft.lutValidTill ? null : 'till';
 	});
 	readonly stateLabel = gstStateName;
+	private readonly dayBoxes = viewChildren(DateBox);
+	/** A day that can't be saved yet: none is picked, or it is one its box refuses. */
+	readonly dayWaits = computed(() => !this.draft()?.from || this.dayBoxes().some((box) => box.invalid()));
+
+	/** The box fills in a form's first day once: a form opened in place of another keeps the day it shows, judged again. */
+	private readonly firstDay = () => this.draft()?.from ?? '';
 
 	add(): void {
 		this.draft.set({
@@ -112,7 +124,7 @@ export class GstRegistrationsSettings {
 			gstin: '',
 			legalName: '',
 			tradeName: '',
-			from: todayInIndia(),
+			from: this.firstDay(),
 			kind: 'regular',
 			scheme: 'monthly',
 			compositionRatePercent: null,
@@ -120,6 +132,7 @@ export class GstRegistrationsSettings {
 			active: true,
 			lutArn: '',
 			lutValidTill: '',
+			lutSaved: null,
 		});
 		this.revealForm();
 	}
@@ -132,7 +145,7 @@ export class GstRegistrationsSettings {
 			gstin: registration.gstin,
 			legalName: registration.legalName,
 			tradeName: registration.tradeName,
-			from: todayInIndia(),
+			from: this.firstDay(),
 			kind: terms.kind,
 			scheme: terms.scheme,
 			compositionRatePercent: terms.compositionRatePercent,
@@ -140,6 +153,7 @@ export class GstRegistrationsSettings {
 			active: registration.active,
 			lutArn: registration.lut?.arn ?? '',
 			lutValidTill: registration.lut?.validTill ?? '',
+			lutSaved: registration.lut?.validTill ?? null,
 		});
 		this.revealForm();
 	}
@@ -176,6 +190,7 @@ export class GstRegistrationsSettings {
 	async save(): Promise<void> {
 		const draft = this.draft();
 		if (!draft || !this.canEdit() || this.gstinCheck() || this.problems().length || this.lutProblem()) return;
+		if (this.dayWaits()) return;
 		this.saving.set(true);
 		const body = {
 			gstin: draft.gstin.replace(/\s+/g, '').toUpperCase(),
@@ -199,8 +214,13 @@ export class GstRegistrationsSettings {
 			this.draft.set(null);
 			await this.queryClient.invalidateQueries({ queryKey: COMPANY_KEYS.registrations });
 			this.notifier.showSuccess(this.transloco.translate('gst_registration_saved'));
-		} catch {
-			this.notifier.showError(this.transloco.translate('gst_registration_save_failed'));
+		} catch (error) {
+			const say = (key: string, params = {}) => this.transloco.translate(key, params);
+			const changed = apiProblem(error, '') === 'gst_registration_changed';
+			this.notifier.showError(
+				dateRefusal(error, say) ??
+					say(changed ? 'co_problem_gst_registration_changed' : 'gst_registration_save_failed'),
+			);
 		} finally {
 			this.saving.set(false);
 		}

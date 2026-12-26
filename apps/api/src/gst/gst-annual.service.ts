@@ -7,6 +7,7 @@ import {
 	addDays,
 	annualRows,
 	fyMonths,
+	gstPeriodProblem,
 	gstYearOf,
 	istDay,
 	tablesTotal,
@@ -47,7 +48,7 @@ export class GstAnnualService {
 	constructor(
 		@Inject(GstReturnsService) private readonly returns: Pick<GstReturnsService, 'gstr1Between'>,
 		@Inject(Gstr3bInputs) private readonly inputs: Pick<Gstr3bInputs, 'reversedFor' | 'creditTaken'>,
-		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'getRegistration'>,
+		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'getRegistration' | 'getProfile'>,
 		@Inject(GST_RETURN_DRAFT_REPOSITORY)
 		private readonly drafts: Pick<GstReturnDraftRepository, 'listForRegistration'>,
 		@Inject(GST_RETURN_REPOSITORY) private readonly filings: Pick<GstReturnRepository, 'list'>,
@@ -89,11 +90,17 @@ export class GstAnnualService {
 		return { current, past };
 	}
 
-	async view(query: GstAnnualQuery): Promise<GstAnnual> {
+	/** The GSTIN and the twelve months of the year asked for: refused when either is not one the books know. */
+	private async asked(query: GstAnnualQuery) {
 		const registration = await this.company.getRegistration(query.gstRegistrationId);
 		if (!registration) throw new NotFoundException(accountsRefusal('gst_registration_unknown'));
 		const months = fyMonths(query.year, await gstLaw(this.templates));
 		if (months.length !== 12) throw new BadRequestException(accountsRefusal('gst_year_not_in_rules'));
+		return { registration, months };
+	}
+
+	async view(query: GstAnnualQuery): Promise<GstAnnual> {
+		const { registration, months } = await this.asked(query);
 		const from = `${months[0]}-01`;
 		const to = monthEnd(months[11] as string);
 		const [drafts, filings, saved, credit, reversed, booksYear] = await Promise.all([
@@ -149,8 +156,17 @@ export class GstAnnualService {
 		};
 	}
 
-	/** G9 "Explained": why a table differs from the books. */
-	async note(write: GstAnnualNoteWrite): Promise<GstAnnual> {
+	/** G9 "Explained": why a table differs from the books, for a year both the GSTIN and the books know. */
+	async note(write: GstAnnualNoteWrite, now = new Date()): Promise<GstAnnual> {
+		const { registration, months } = await this.asked(write);
+		const problem = gstPeriodProblem({
+			from: months[0] as string,
+			to: months[11] as string,
+			today: istDay(now),
+			terms: registration.terms,
+			booksStartMonth: (await this.company.getProfile())?.booksStartOn?.slice(0, 7) ?? null,
+		});
+		if (problem) throw new BadRequestException(accountsRefusal(problem));
 		const saved = await this.notes.get(write.gstRegistrationId, write.year);
 		if ((saved?.version ?? 0) !== write.version) throw new ConflictException(accountsRefusal('gst_annual_changed'));
 		try {

@@ -4,6 +4,7 @@ import type { PaymentMethodNode, PaymentMethodRowView, PaymentMethodWrite } from
 import { describe, expect, it, vi } from 'vitest';
 
 import { EVERYONE_SETS_UP, PaymentMethodsService, shownToStore } from '../src/payment-methods/payment-methods.service';
+import { dayChecks, dayRefusal } from './day-checks';
 
 /** Brief 26 revision 11 (approved 30 Nov): payment methods by location; and revision 10, H9's fee settings. */
 
@@ -105,6 +106,8 @@ function setup(
 		scope?: { all: boolean; ids: string[]; current: string | null };
 		noScopes?: boolean;
 		noSuppliers?: boolean;
+		/** With the date rules: the last day the row took a payment. */
+		taken?: string;
 	} = {},
 ) {
 	let rows = ROWS.map((r) => ({ ...r }));
@@ -120,6 +123,7 @@ function setup(
 		remove: vi.fn(async (id: string) => {
 			rows = rows.filter((r) => r.id !== id);
 		}),
+		lastTaken: vi.fn(async () => options.taken ?? null),
 	};
 	const scopes = {
 		chip: vi.fn(async () => options.chip ?? { maySeeAll: true, choices: [] }),
@@ -135,6 +139,8 @@ function setup(
 		audit as never,
 		(options.noScopes ? null : scopes) as never,
 		(options.noSuppliers ? null : { findById: async (id: string) => SUPPLIERS[id] ?? null }) as never,
+		null,
+		options.taken ? dayChecks() : null,
 	);
 	// The set-up rows are already there, so no seeding happens.
 	vi.spyOn(service, 'rows').mockImplementation(async () => rows.map((r) => ({ ...r })));
@@ -359,6 +365,33 @@ describe('defaults and moves (Q-d, Q-e)', () => {
 			placesBefore: [{ usedAt: at('loc_b'), until: '2026-12-15' }],
 			defaultAt: ['loc_g'],
 		});
+		// Its payments of 29 November were taken at the old store, so it moves on the 30th at the earliest.
+		const ruled = setup({ taken: '2026-11-29' });
+		const move = (movesOn: string) =>
+			ruled.service.edit(
+				'pm_p2',
+				{
+					...add({
+						parentId: 'pm_pine',
+						name: { en: 'Plutus 2', bn: '' },
+						terminalId: '8813',
+						usedAt: at('loc_g'),
+					}),
+					version: 3,
+					movesOn,
+				},
+				null,
+				NOW,
+			);
+		await expect(move('2026-11-29')).rejects.toMatchObject(dayRefusal('date_before_event'));
+		expect(ruled.repo.save).not.toHaveBeenCalled();
+		await move('2026-11-30');
+		expect(
+			ruled
+				.current()
+				.find((r) => r.id === 'pm_p2')
+				?.placesBefore?.at(-1)?.until,
+		).toBe('2026-11-30');
 		// Saving a method moves nothing and keeps no default.
 		await service.edit(
 			'pm_card',

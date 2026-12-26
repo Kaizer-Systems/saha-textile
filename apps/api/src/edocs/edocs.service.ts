@@ -40,6 +40,7 @@ import {
 	ORDER_SETTINGS_REPOSITORY,
 	SHOP_DETAILS_REPOSITORY,
 } from '../infra/tokens';
+import { accountsRefusal, savedMeanwhile } from '../ledger/accounts-refusal';
 import { type AnyEDocGateway, EDocGatewayFactory } from './edoc-gateways';
 
 const PATH_KIND: Record<AutomaticEDocPath, 'eInvoice' | 'eWayBill'> = {
@@ -166,7 +167,7 @@ export class EDocsService {
 
 	private async requireGstin(): Promise<string> {
 		const gstin = await this.gstin();
-		if (!gstin) throw new BadRequestException('edoc_shop_gstin_needed');
+		if (!gstin) throw new BadRequestException(accountsRefusal('edoc_shop_gstin_needed'));
 		return gstin;
 	}
 
@@ -181,7 +182,7 @@ export class EDocsService {
 		// An automatic path switches on only when its keys passed Test (AE1).
 		for (const path of [write.eInvoicePath, write.eWayBillPath])
 			if (path !== 'manual' && !current.keys.find((k) => k.path === path)?.testOk)
-				throw new BadRequestException(`edoc_path_needs_tested_keys:${path}`);
+				throw new BadRequestException(accountsRefusal(`edoc_path_needs_tested_keys:${path}`));
 		if (write.eInvoiceEnabledFrom)
 			await checkDay(this.dates, 'edocs.eInvoiceEnabledFrom', write.eInvoiceEnabledFrom, principal, {
 				saved: current.eInvoiceEnabledFrom,
@@ -194,7 +195,7 @@ export class EDocsService {
 			updatedAt: new Date().toISOString(),
 			updatedBy: by,
 		});
-		await this.repo.saveSettings(next, expectedUpdatedAt);
+		await this.repo.saveSettings(next, expectedUpdatedAt).catch(savedMeanwhile('edoc_settings_changed'));
 		// Rule 138's limit is the law's (RS-GST, `eWayBillLimit`): a threshold typed on the page decides nothing.
 		return this.view();
 	}
@@ -214,12 +215,12 @@ export class EDocsService {
 			revision: current.revision + 1,
 			updatedAt: new Date().toISOString(),
 		});
-		await this.repo.saveSettings(next, current.updatedAt);
+		await this.repo.saveSettings(next, current.updatedAt).catch(savedMeanwhile('edoc_settings_changed'));
 	}
 
 	/** Save a path's keys (AE6): a blank secret keeps the stored one; the path must pass Test again. */
 	async saveKeys(write: EDocKeysWrite, by: string | null): Promise<EDocSettingsView> {
-		if (!this.keys.available) throw new BadRequestException('edoc_keys_key_missing');
+		if (!this.keys.available) throw new BadRequestException(accountsRefusal('edoc_keys_key_missing'));
 		const gstin = await this.requireGstin();
 		const stored = await this.keys.get(gstin, write.path);
 		const secrets: EDocSecrets = {
@@ -234,7 +235,7 @@ export class EDocsService {
 			!secrets.clientSecret ||
 			(NEEDS_PUBLIC_KEY.has(write.path) && !secrets.publicKeyPem)
 		)
-			throw new BadRequestException('edoc_keys_incomplete');
+			throw new BadRequestException(accountsRefusal('edoc_keys_incomplete'));
 		await this.keys.put(gstin, write.path, secrets);
 		const previous = (await this.settingsFor(gstin)).keys.find((k) => k.path === write.path);
 		await this.replaceKeysView(gstin, write.path, {
@@ -278,7 +279,7 @@ export class EDocsService {
 	async test(path: AutomaticEDocPath, by: string | null): Promise<EDocSettingsView> {
 		const gstin = await this.requireGstin();
 		const found = await this.gatewayFor(gstin, path);
-		if (!found) throw new NotFoundException('edoc_keys_needed');
+		if (!found) throw new NotFoundException(accountsRefusal('edoc_keys_needed'));
 		const built = found.gateway;
 		const started = Date.now();
 		let ok = true;

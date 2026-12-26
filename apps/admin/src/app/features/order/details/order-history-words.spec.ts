@@ -94,6 +94,9 @@ describe('the words of the order’s steps in History', () => {
 
 	it('leaves every other kind to its own plain words', () => {
 		expect(words('comment')).toBeNull();
-		for (const [kind, key] of Object.entries(HISTORY_WORDS)) expect(key).toBe(`ord_history_${kind}`);
+		// The day asked for is named as on the order's own page.
+		const { shipOnOrAfter, ...others } = HISTORY_WORDS;
+		expect(shipOnOrAfter).toBe('ord_ship_after');
+		for (const [kind, key] of Object.entries(others)) expect(key).toBe(`ord_history_${kind}`);
 	});
 });

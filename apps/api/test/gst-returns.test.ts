@@ -52,8 +52,8 @@ const terms = (from: string, over: Record<string, unknown> = {}) => ({
 });
 const REGISTRATIONS: Record<string, unknown> = {
 	reg_wb: { id: 'reg_wb', gstin: GSTIN, stateCode: '19', legalName: 'K.R. Marketing', terms: [terms('2026-04-01')] },
-	// Registered from December: November has no terms of its own.
-	reg_late: { id: 'reg_late', gstin: '19AABCG1234A1Z5', stateCode: '19', terms: [terms('2026-12-01')] },
+	// Registered in the middle of November: that month's first day has no terms of its own.
+	reg_late: { id: 'reg_late', gstin: '19AABCG1234A1Z5', stateCode: '19', terms: [terms('2026-11-15')] },
 	// Monthly from January, then QRMP from July with no annual return.
 	reg_qrmp: {
 		id: 'reg_qrmp',
@@ -334,6 +334,24 @@ describe('preparing GSTR-1 from the books (G4)', () => {
 		await expect(unknown).rejects.toBeInstanceOf(NotFoundException);
 		await expect(unknown).rejects.toMatchObject(refusal('gst_registration_unknown'));
 		await expect(service.prepare(prepare(), accountant, now)).rejects.toMatchObject(refusal('gst_return_filed'));
+	});
+
+	it('refuses a month still to come, or before the GSTIN was registered; a running quarter can be looked at', async () => {
+		const { service, drafts } = build();
+		const months = [
+			[{ month: '2026-12' }, 'gst_period_not_begun:2026-12'],
+			[{ month: '2031-05', returnType: 'GSTR-3B' }, 'gst_period_not_begun:2031-05'],
+			[{ month: '2026-03' }, 'gst_period_before_registration:2026-04'],
+			// A quarterly return is named by its last month: January to March have not begun.
+			[{ gstRegistrationId: 'reg_qrmp', month: '2027-03' }, 'gst_period_not_begun:2027-01'],
+		] as const;
+		for (const [over, code] of months)
+			await expect(service.prepare(prepare(over), accountant, now)).rejects.toMatchObject(refusal(code));
+		expect(drafts.save).not.toHaveBeenCalled();
+		// November on the 28th, and the October to December quarter.
+		await service.prepare(prepare(), accountant, now);
+		await service.prepare(prepare({ gstRegistrationId: 'reg_qrmp', month: '2026-12' }), accountant, now);
+		expect(drafts.save).toHaveBeenCalledTimes(2);
 	});
 
 	it('refuses again once the draft is approved or filed', async () => {

@@ -3,7 +3,7 @@ import { Component, computed, effect, inject, signal, untracked, viewChildren } 
 import { toSignal } from '@angular/core/rxjs-interop';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { INSIGHT_SEASON_MAX_DAYS } from '@saha-textile/contracts';
+import { INSIGHT_SEASON_MAX_DAYS } from '@saha-textile/contracts/values';
 import { addDays } from '@saha-textile/core-domain/purchasing';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';

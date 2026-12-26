@@ -1,4 +1,10 @@
-import type { FeeInvoice, Settlement, SettlementKind, SettlementListQuery } from '@saha-textile/contracts';
+import type {
+	FeeInvoice,
+	PaymentGatewayId,
+	Settlement,
+	SettlementKind,
+	SettlementListQuery,
+} from '@saha-textile/contracts';
 
 import type { PaidByPayout } from '../settlements/payout-paid';
 
@@ -39,6 +45,8 @@ export interface SettlementRepository {
 		holds: readonly string[],
 		context?: TransactionContext,
 	): Promise<{ id: string; provider: string; date: string; holds: string[] }[]>;
+	/** The day of the last standing payout of a gateway into a bank account; null when there is none. */
+	lastPaidInto(gateway: PaymentGatewayId, bankAccountId: string): Promise<string | null>;
 	/** Which of these order payments some standing payout has paid. */
 	settledPaymentIds(paymentIds: readonly string[]): Promise<Set<string>>;
 	/**

@@ -4,18 +4,20 @@ import { Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { istDay, monthEnd, monthPlus } from '@saha-textile/core-domain/days';
+import { monthEnd } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { booksWords } from '@core/accounts/books-refusal';
 import { ConvertGateway } from '@core/accounts/convert.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
+import { dateRefusal } from '@core/date-rules/date-refusal';
 import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { drCr } from '@features/accounts/ledger-helpers';
 import { askConfirm } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import type { BusinessKind, ConvertPreview, ConvertTarget } from '@saha-textile/contracts';
 
@@ -27,11 +29,6 @@ export const KINDS: readonly BusinessKind[] = [
 	'private_limited',
 ];
 
-/** The last day of the month before today, in India: the usual last day of the old books. */
-export function lastMonthEnd(now = new Date()): string {
-	return monthEnd(monthPlus(istDay(now), -1));
-}
-
 /** A choice in a row's "Goes to": a ledger, a ledger of the new kind's chart by key, or a new one named here. */
 const NEW = 'new';
 
@@ -42,7 +39,7 @@ const NEW = 'new';
  */
 @Component({
 	selector: 'app-convert-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, RouterLink],
 	templateUrl: './convert-page.html',
 })
 export class ConvertPage {
@@ -60,7 +57,8 @@ export class ConvertPage {
 	}));
 	readonly kinds = computed(() => KINDS.filter((kind) => kind !== this.profile.data()?.kind));
 	readonly kind = signal<BusinessKind | ''>('');
-	readonly lastDay = signal(lastMonthEnd());
+	/** The old books end with this month; its box fills in the last one that is over. */
+	readonly lastMonth = signal('');
 	readonly preview = signal<ConvertPreview | null>(null);
 	/** The opening voucher's day in words, "1 Dec 2026" (browser check, 2 Dec). */
 	readonly day = shortDate;
@@ -106,10 +104,10 @@ export class ConvertPage {
 
 	async load(): Promise<void> {
 		const kind = this.kind();
-		if (!kind) return;
+		if (!kind || !this.lastMonth()) return;
 		this.busy.set(true);
 		try {
-			this.preview.set(await firstValueFrom(this.gateway.preview(kind, this.lastDay())));
+			this.preview.set(await firstValueFrom(this.gateway.preview(kind, monthEnd(this.lastMonth()))));
 			this.choice.set({});
 			this.names.set({});
 		} catch (error) {
@@ -151,7 +149,7 @@ export class ConvertPage {
 			this.notifier.showSuccess(this.t('cv_done', { months: String(done.months) }));
 			await this.router.navigate(['/setting/company']);
 		} catch (error) {
-			this.notifier.showError(this.words(apiProblem(error, '')));
+			this.notifier.showError(dateRefusal(error, this.t) ?? this.words(apiProblem(error, '')));
 		} finally {
 			this.busy.set(false);
 		}

@@ -191,9 +191,9 @@ describe('exporting the books (W4)', () => {
 		expect(file).toEqual({
 			fileName: 'edit-log-2026-11-01-to-2026-11-30.csv',
 			text: [
-				'When,Who,What,Record,Change',
-				'2026-11-11T06:00:00.000Z,,accounts.period.lock,,',
-				'2026-11-10T06:00:00.000Z,Rina Das,accounts.voucher.update,journalVoucher jv_1,narration: a → b',
+				'When (India time),Who,What,Record,Change',
+				'2026-11-11 11:30:00,,accounts.period.lock,,',
+				'2026-11-10 11:30:00,Rina Das,accounts.voucher.update,journalVoucher jv_1,narration: a → b',
 			].join('\n'),
 		});
 		const long = build({ tooManyChanges: true });

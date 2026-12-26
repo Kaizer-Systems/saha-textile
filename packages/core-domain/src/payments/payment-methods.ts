@@ -123,6 +123,18 @@ export function bankHolder<T extends Pick<Node, 'id' | 'parentId' | 'paysInto'>>
 	return chainOf(rows, id).find((row) => row.paysInto.length > 0) ?? null;
 }
 
+/** A row and the rows below it that take something from it: every one down to a row with its `own`. */
+export function rowsTaking<T extends Pick<Node, 'id' | 'parentId'>>(
+	rows: readonly T[],
+	id: string,
+	own: (row: T) => boolean,
+): string[] {
+	return [
+		id,
+		...rows.filter((row) => row.parentId === id && !own(row)).flatMap((row) => rowsTaking(rows, row.id, own)),
+	];
+}
+
 /** The bank account a row pays into on a day (the holder's last bank from that day or before). */
 export function bankOn(
 	rows: readonly Pick<Node, 'id' | 'parentId' | 'paysInto'>[],
@@ -267,9 +279,9 @@ export function payoutProviders<T extends Node & { merchantId: string | null; te
  * The providers whose payout file is a gateway's: every online gateway's row (one switched off, or with no bank yet,
  * still pays out what it took), then the UPI providers.
  */
-export function gatewayPayers<
-	T extends Node & { merchantId: string | null; terminalId: string | null },
->(rows: readonly T[]): { row: T; path: string[]; machines: T[] }[] {
+export function gatewayPayers<T extends Node & { merchantId: string | null; terminalId: string | null }>(
+	rows: readonly T[],
+): { row: T; path: string[]; machines: T[] }[] {
 	return [
 		...rows
 			.filter((row) => row.gateway)

@@ -3,7 +3,7 @@ title: Storefront data and search
 description: How the storefront's catalogue data, search, old addresses, stock alerts and product relations fit together.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - packages/adapters-db-mongo/src/seed/seed-demo-catalogue.ts
     - packages/adapters-db-mongo/src/seed/legacy-addresses.ts
@@ -51,4 +51,4 @@ The storefront resolves an old address in one hop, with the rules in `packages/c
 
 ## Content and relations
 
-FAQ entries and product questions use the admin FAQ and questions screens. Related and upsell products are saved from the product form. Cross-sell and bought-together relations are written by the weekly insight job on the worker, which also assigns the bestseller and trending badges. It runs on Mondays at 04:00 IST and replaces the rows of the same week, so a re-run changes nothing; with no orders it clears the badges.
+FAQ entries and product questions use the admin FAQ and questions screens. Related and upsell products are saved from the product form. Cross-sell and bought-together relations are written by the weekly insight job on the worker, which also assigns the bestseller and trending badges. It runs on Mondays at 04:00 IST, or at the worker's next start when every worker was off at that hour. It replaces the rows of the same week, so a re-run changes nothing; with no orders it clears the badges.

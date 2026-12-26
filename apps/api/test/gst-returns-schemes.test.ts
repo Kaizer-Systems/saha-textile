@@ -135,7 +135,7 @@ describe('the other kinds of return', () => {
 			['reg_isd', 'GSTR-3B'],
 		] as const)
 			await expect(
-				service.prepare(prepare(registration, returnType, '2026-12'), accountant, new Date(at)),
+				service.prepare(prepare(registration, returnType, '2026-11'), accountant, new Date(at)),
 			).rejects.toMatchObject({ response: { message: 'gst_return_not_for_this_gstin' } });
 		expect(
 			[schemes.quarterGstr1, schemes.quarterGstr3b, schemes.work, drafts.save].map((f) => f.mock.calls.length),

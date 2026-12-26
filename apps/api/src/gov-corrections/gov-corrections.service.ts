@@ -9,6 +9,7 @@ import {
 	NotFoundException,
 } from '@nestjs/common';
 import {
+	type DateFieldId,
 	GovCorrection,
 	type GovCorrectionDecision,
 	type GovCorrectionDecisionWrite,
@@ -119,6 +120,13 @@ const FIELDS: [string, (c: Fields) => unknown][] = [
 	['locationId', (c) => c.locationId],
 ];
 
+/** The date rule each kind of period goes by. */
+const PERIOD_RULE = {
+	year: 'govCorrection.year',
+	quarter: 'govCorrection.quarterYear',
+	month: 'govCorrection.month',
+} as const satisfies Record<GovCorrection['period']['kind'], DateFieldId>;
+
 /**
  * Accounts › Government corrections (brief "Refunds, fees and draft entries" round 3, E7/E7b/E9/E10, approved 19 Dec
  * 2026). Recording a correction numbers it from its own series (GC/); Add a payment posts in the open year on the
@@ -144,7 +152,7 @@ export class GovCorrectionsService {
 		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
-	/** The month, the order's day and the appeal's day as written; one already saved stays. */
+	/** The period, the order's day and the appeal's day as written; one already saved stays. */
 	private async checkDays(
 		write: Pick<GovCorrection, 'period' | 'order' | 'appeal'>,
 		before: GovCorrection | null,
@@ -152,18 +160,28 @@ export class GovCorrectionsService {
 		now: Date,
 	): Promise<void> {
 		const { period, order, appeal } = write;
-		if (period.kind === 'month')
-			await checkDay(this.dates, 'govCorrection.month', period.month, principal, {
+		const startMonth = yearStartMonthOf(await this.company.getProfile());
+		const saved = before?.period.kind === period.kind ? before.period : null;
+		const named = (of: GovCorrection['period']) => (of.kind === 'month' ? of.month : of.year);
+		await checkDay(this.dates, PERIOD_RULE[period.kind], named(period), principal, {
+			now,
+			saved: saved && named(saved),
+			path: period.kind === 'month' ? 'period.month' : 'period.year',
+		});
+		// A quarter goes by its last month: it is over once that one is.
+		const lastMonth = (of: GovCorrection['period']) => periodEnd(of, startMonth).slice(0, 7);
+		if (period.kind === 'quarter')
+			await checkDay(this.dates, 'govCorrection.quarter', lastMonth(period), principal, {
 				now,
-				saved: before?.period.kind === 'month' ? before.period.month : null,
-				path: 'period.month',
+				saved: saved && lastMonth(saved),
+				path: 'period.quarter',
 			});
 		// Only an order can be appealed (`gc_appeal_needs_order`).
 		if (!order) return;
 		await checkDay(this.dates, 'govCorrection.orderDate', order.date, principal, {
 			now,
 			saved: before?.order?.date,
-			record: orderedFacts(periodEnd(period, yearStartMonthOf(await this.company.getProfile()))),
+			record: orderedFacts(periodEnd(period, startMonth)),
 			path: 'order.date',
 		});
 		if (appeal)

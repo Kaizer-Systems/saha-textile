@@ -7,16 +7,27 @@ import {
 	type OrderPayment,
 	type Shipment,
 } from '@saha-textile/contracts';
-import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL, GST_LAW, LAW_YEARS } from '@saha-textile/core-domain';
+import {
+	addDays,
+	addMonths,
+	GST_LAW,
+	gstYearOf,
+	istDay,
+	LAW_YEARS,
+	NOT_CONNECTED_EINVOICE,
+	NOT_CONNECTED_EWAYBILL,
+} from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
 import { CompanyService } from '../src/company/company.service';
+import type { DayChecks } from '../src/date-rules/check-day';
 import { taxInvoiceData } from '../src/documents/tax-invoice-print';
 import { GstReturnsService } from '../src/gst/gst-returns.service';
 import { InvoicesService } from '../src/invoicing/invoices.service';
 import { BooksPostingService } from '../src/ledger/books-posting';
 import { hsnRateTemplates } from './hsn-rates-memory';
+import { dayChecks, dayRefusal } from './day-checks';
 import { refusalsInWords } from './refusals-in-words';
 
 refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
@@ -591,7 +602,7 @@ describe('the LUT on a GST registration', () => {
 		reconciliationStatement: false,
 		hsnDigits: 6 as const,
 	};
-	function company() {
+	function company(dates: DayChecks | null = null) {
 		const regs = new Map<string, GstRegistration>();
 		const repo = {
 			getRegistration: async (id: string) => regs.get(id) ?? null,
@@ -601,10 +612,16 @@ describe('the LUT on a GST registration', () => {
 		const service = new CompanyService(
 			repo as never,
 			{} as never,
-			{ ruleSetEntries: async () => [] } as never,
+			{ ruleSetEntries: async (code: string) => (code === 'RS-YEARS' ? LAW_YEARS.entries : []) } as never,
 			{
 				append: async (row: unknown) => row,
 			} as never,
+			null,
+			null,
+			null,
+			null,
+			null,
+			dates,
 		);
 		const save = (id: string | null, lut?: typeof LUT | null) =>
 			service.saveRegistration(
@@ -629,5 +646,16 @@ describe('the LUT on a GST registration', () => {
 		expect((await save('reg_1', LUT)).lut).toEqual(LUT);
 		expect((await save('reg_1')).lut).toEqual(LUT);
 		expect((await save('reg_1', null)).lut).toBeNull();
+	});
+
+	it('runs to the last day of this GST year or of the next, and to no other day', async () => {
+		const { save } = company(dayChecks());
+		const year = String(gstYearOf(LAW_YEARS.entries, istDay(new Date()))?.to);
+		const next = addMonths(year, 12);
+		await save(null);
+		const till = (validTill: string) => save('reg_1', { ...LUT, validTill });
+		for (const day of [addDays(year, -1), addDays(year, 1), addDays(next, 1), addMonths(next, 12)])
+			await expect(till(day)).rejects.toMatchObject(dayRefusal('date_not_year_end'));
+		for (const day of [year, next]) expect((await till(day)).lut?.validTill).toBe(day);
 	});
 });

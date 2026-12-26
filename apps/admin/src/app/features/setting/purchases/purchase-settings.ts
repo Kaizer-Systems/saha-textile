@@ -3,7 +3,6 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -17,6 +16,7 @@ import { askConfirm } from '@features/purchasing/shared/popups';
 import { injectPurchasePlaces } from '@features/purchasing/shared/purchase-places';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 
 import type { InventorySettingsView, InventorySettingsWrite, PurchaseStep } from '@saha-textile/contracts';
@@ -99,7 +99,15 @@ export function reopensBooks(before: string | null, after: string | null): boole
 @Component({
 	selector: 'app-purchase-settings',
 	templateUrl: './purchase-settings.html',
-	imports: [FormFields, FormsModule, HasPermissionDirective, PageWrapper, ShortDateTimePipe, TranslocoModule],
+	imports: [
+		DateBox,
+		FormFields,
+		FormsModule,
+		HasPermissionDirective,
+		PageWrapper,
+		ShortDateTimePipe,
+		TranslocoModule,
+	],
 })
 export class PurchaseSettings {
 	private readonly gateway = inject(StockGateway);
@@ -112,9 +120,6 @@ export class PurchaseSettings {
 
 	readonly steps = PURCHASE_STEPS;
 	readonly limits = NUMBER_LIMITS;
-	get today(): string {
-		return todayInIndia();
-	}
 
 	readonly query = injectQuery(() => ({
 		queryKey: STOCK_KEYS.settings,
@@ -181,11 +186,6 @@ export class PurchaseSettings {
 		);
 	});
 
-	readonly booksInFuture = computed(() => {
-		const date = this.form()?.booksClosedUpTo ?? null;
-		return !!date && date > this.today;
-	});
-
 	setRole(step: PurchaseStep, roleId: string): void {
 		this.form.update((form) =>
 			form ? { ...form, stepRules: { ...form.stepRules, [`${step}RoleId`]: roleId || null } } : form,
@@ -221,7 +221,7 @@ export class PurchaseSettings {
 	async save(): Promise<void> {
 		const form = this.form();
 		const saved = this.query.data();
-		if (!form || !saved || this.busy() || this.invalid().length || this.booksInFuture()) return;
+		if (!form || !saved || this.busy() || this.invalid().length) return;
 		const before = saved.booksClosedUpTo ?? null;
 		const after = form.booksClosedUpTo ?? null;
 		if (this.canChangeSteps() && reopensBooks(before, after)) {

@@ -334,7 +334,7 @@ describe.skipIf(!canRun())('a shop’s days around a set-off', { timeout: 90_000
 		);
 		const year = await shop.trial('2027-03-31');
 		expect(await refusal(shop.record(biz, 100, { on: '2027-03-31' }))).toBe('date_month_locked');
-		expect(await refusal(shop.undo(biz, row, '2027-03-31'))).toContain('period_locked');
+		expect(await refusal(shop.undo(biz, row, '2027-03-31'))).toBe('date_month_locked');
 		await shop.undo(biz, row, '2027-04-05');
 		await shop.record(biz, 680, { on: '2027-04-01' });
 		expect(await shop.trial('2027-03-31')).toEqual(year);

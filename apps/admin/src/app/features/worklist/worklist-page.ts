@@ -284,6 +284,7 @@ export class WorklistPage {
 		return {
 			fileName: 'worklist',
 			title: t('wl_title'),
+			narrowedBy: 'filters',
 			header: [t('wl_col_needs'), t('wl_col_from'), t('wl_col_what'), t('wl_col_asked_by'), t('wl_col_since')],
 			rows: this.rows().map((r) => [
 				t(`wl_needs_${r.needs}`),

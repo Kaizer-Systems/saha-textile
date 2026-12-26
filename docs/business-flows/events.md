@@ -62,7 +62,7 @@ An event is written whole once, when it is made. Every later change is one condi
 Events live in the `shopEvents` collection. Each document holds:
 
 - `name` (admin only), and the `title` and `message` per language. The message is rich-editor markup, cut down on every save by the blog's `sanitizeArticleHtml` allowlist.
-- `startsAt` and `endsAt` in UTC. The admin enters India time; a launch's `endsAt` is always null.
+- `startsAt` and `endsAt` in UTC. The admin enters India time; a launch's `endsAt` is always null. An end of 11:59 pm counts to midnight: the price, the countdown and the event's end are worked out with `endMoment`.
 - `linkHref`: a shop path the top bar line, the popup button and the message lead to.
 - `showCountdown`, `showPopup`, `nowLiveDays` (how long a launch keeps its "Now live" line, 0 to 60 days).
 - `popupAssetIds`: up to five media library pictures (`MAX_POPUP_PICTURES`), in slide order, and `popupImageSide` (`right` or `left`). Pictures are optional.

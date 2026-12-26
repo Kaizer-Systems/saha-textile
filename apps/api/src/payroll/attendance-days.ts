@@ -61,6 +61,7 @@ import {
 	leaveLeft,
 	leaveYearOn,
 	markedDay,
+	monthEnd,
 	monthFromDays,
 	personShift,
 	readDay,
@@ -335,15 +336,16 @@ export class AttendanceDaysService {
 		const days = await this.days.range(e.id, e.joinedOn, FAR);
 		// PN3: leave taken by penalties in months already locked (the month being counted again left out).
 		const penalised = (await this.penalties?.store.range(e.id, monthOf(e.joinedOn), monthOf(FAR))) ?? [];
+		// A month's penalties count on its last day: a leave year that starts within a month never shares them with the one before.
+		const within = (month: string, from: string, to: string) =>
+			month !== exceptMonth && monthEnd(month) >= from && monthEnd(month) <= to;
 		const byPenalty = (key: string, from: string, to: string) =>
 			penalised
-				.filter((m) => m.month !== exceptMonth && m.month >= monthOf(from) && m.month <= monthOf(to))
+				.filter((m) => within(m.month, from, to))
 				// N6: compensatory days off earned on extra working days count against the leave taken.
 				.reduce((sum, m) => sum + (m.taken?.leaveByType[key] ?? 0) - (m.credited[key] ?? 0), 0);
 		const credited = (key: string, from: string, to: string) =>
-			penalised
-				.filter((m) => m.month !== exceptMonth && m.month >= monthOf(from) && m.month <= monthOf(to))
-				.reduce((sum, m) => sum + (m.credited[key] ?? 0), 0);
+			penalised.filter((m) => within(m.month, from, to)).reduce((sum, m) => sum + (m.credited[key] ?? 0), 0);
 		const taken = (key: string, waiting: boolean) => (from: string, to: string) =>
 			days
 				.filter((d) => d.day >= from && d.day <= to)

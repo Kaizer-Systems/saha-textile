@@ -1,42 +1,63 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type {
-	BOOKS_DATE_FIELDS,
-	CashSheet,
-	ExpenseBill,
-	FixedAsset,
-	GovCorrection,
-	JournalVoucher,
-	PermissionCode,
-	PurchaseEntry,
-	PurchaseReturn,
-	SelfInvoice,
+import {
+	type BOOKS_DATE_FIELDS,
+	type CashSheet,
+	type ExpenseBill,
+	filingMonths,
+	type FixedAsset,
+	type GovCorrection,
+	type GstReturnFiling,
+	type JournalVoucher,
+	PaymentGatewayId,
+	PaymentRoutingSettings,
+	type PermissionCode,
+	type PurchaseEntry,
+	type PurchaseReturn,
+	type SelfInvoice,
+	type TaxRuleEntry,
+	type TdsReceivable,
 } from '@saha-textile/contracts';
 import {
+	addDays,
 	booksEve,
 	type CashRepository,
 	type DateRecordFacts,
 	dayAfter,
 	type ExpenseBillRepository,
 	type GeneralLedgerRepository,
+	GST_YEAR_SET,
+	type GstReturnRepository,
+	gstYearOf,
 	istDay,
 	monthEnd,
 	monthPlus,
 	type PartyOpeningRepository,
+	type PaymentMethodRepository,
 	type PurchaseEntryRepository,
 	type PurchaseReturnRepository,
 	type SelfInvoiceRepository,
+	type SettlementRepository,
+	type SiteSettingsRepository,
+	type TdsRepository,
 } from '@saha-textile/core-domain';
 
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import {
 	CASH_REPOSITORY,
 	EXPENSE_BILL_REPOSITORY,
 	GENERAL_LEDGER_REPOSITORY,
+	GST_RETURN_REPOSITORY,
 	PARTY_OPENING_REPOSITORY,
+	PAYMENT_METHOD_REPOSITORY,
 	PURCHASE_ENTRY_REPOSITORY,
 	PURCHASE_RETURN_REPOSITORY,
 	SELF_INVOICE_REPOSITORY,
+	SETTLEMENT_REPOSITORY,
+	SITE_SETTINGS_REPOSITORY,
+	TDS_REPOSITORY,
 } from '../infra/tokens';
 import type { PlaceKind } from '../locations/place.decorator';
+import { gatewayBankFacts, methodBankFacts, methodPlaceFacts } from './bank-switch';
 import type { DateReader } from './date-records';
 
 /** A reversal is dated on or after its voucher: up to today, or on the voucher's own day when that lies ahead. */
@@ -75,6 +96,11 @@ export const taxPaidFacts = (month: string): DateRecordFacts => ({
 	follows: [{ event: 'tax_month', on: `${month}-01` }],
 });
 
+/** A deduction shows in our 26AS on or after the day the customer deducted it. */
+export const deductedFacts = (row: Pick<TdsReceivable, 'date'>): DateRecordFacts => ({
+	follows: [{ event: 'deducted', on: row.date }],
+});
+
 /** An asset leaves the register, or is moved out as a mistake, on or after the day it was put to use. */
 export const inUseFacts = (asset: Pick<FixedAsset, 'putToUseOn'>): DateRecordFacts => ({
 	follows: [{ event: 'put_to_use', on: asset.putToUseOn }],
@@ -85,6 +111,9 @@ export const soldFacts = (soldOn: string): DateRecordFacts => ({ follows: [{ eve
 
 /** A department's order comes after the period it is about. */
 export const orderedFacts = (periodLastDay: string): DateRecordFacts => periodOverFacts(periodLastDay);
+
+/** The day in India of the moment a calendar is asked for, the present one when none is said. */
+const dayAt = (now = new Date()): string => istDay(now);
 
 /** An appeal is filed on or after the day of the order it is against. */
 export const appealFacts = (orderOn: string | null): DateRecordFacts => ({
@@ -186,6 +215,32 @@ export const supplyPaidFacts = (invoice: Pick<SelfInvoice, 'receivedOn'>): DateR
 	follows: [{ event: 'supplied', on: invoice.receivedOn }],
 });
 
+/** New terms never start in a month whose return the GSTIN has filed: it was worked out by the terms of then. */
+export const termsFacts = (
+	filings: readonly Pick<GstReturnFiling, 'gstRegistrationId' | 'month' | 'months'>[],
+	registrationId: string | undefined,
+): DateRecordFacts => ({
+	shut: [...new Set(filings.filter((f) => f.gstRegistrationId === registrationId).flatMap(filingMonths))]
+		.sort()
+		.map((month) => ({ from: `${month}-01`, to: monthEnd(month), why: 'gst_filed' })),
+});
+
+/**
+ * A letter for exports (LUT) covers a GST year: it runs to the last day of this one, or of the next when it is furnished
+ * early. `years`: RS-YEARS as the company has it; with no year in force there is nothing to go by.
+ */
+export function lutFacts(years: readonly TaxRuleEntry[], today: string): DateRecordFacts {
+	const year = gstYearOf(years, today);
+	if (!year) return {};
+	const next = gstYearOf(years, dayAfter(year.to))?.to ?? year.to;
+	const between = { from: dayAfter(year.to), to: addDays(next, -1), why: 'not_year_end' as const };
+	return {
+		first: [{ on: year.to, why: 'not_year_end' }],
+		last: [{ on: next, why: 'not_year_end' }],
+		shut: between.from <= between.to ? [between] : [],
+	};
+}
+
 /** The days of the books: vouchers, suppliers' bills, and money paid, moved or owed. */
 @Injectable()
 export class BooksDateRecords {
@@ -199,6 +254,12 @@ export class BooksDateRecords {
 		@Inject(PURCHASE_RETURN_REPOSITORY) returns: Pick<PurchaseReturnRepository, 'findById'>,
 		@Inject(PURCHASE_ENTRY_REPOSITORY) entries: Pick<PurchaseEntryRepository, 'findById'>,
 		@Inject(PARTY_OPENING_REPOSITORY) openings: Pick<PartyOpeningRepository, 'get'>,
+		@Inject(TDS_REPOSITORY) tds: Pick<TdsRepository, 'receivable'>,
+		@Inject(GST_RETURN_REPOSITORY) filings: Pick<GstReturnRepository, 'list'>,
+		@Inject(AccountsTemplatesService) templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
+		@Inject(PAYMENT_METHOD_REPOSITORY) methods: Pick<PaymentMethodRepository, 'list' | 'lastTaken'>,
+		@Inject(SETTLEMENT_REPOSITORY) payouts: Pick<SettlementRepository, 'lastPaidInto'>,
+		@Inject(SITE_SETTINGS_REPOSITORY) settings: Pick<SiteSettingsRepository, 'get'>,
 	) {
 		/** A field its record says nothing about: what limits it beside the rules stands in the same form. */
 		const plain = (enter: PermissionCode, place: PlaceKind | null = null, ask = [enter]): DateReader => ({
@@ -307,14 +368,32 @@ export class BooksDateRecords {
 				// `about`: somebody else, whom a manager claims for; the claimant's own limit isn't the manager's.
 				read: async ({ about }) => ({ forAnother: !!about }),
 			},
+			'tdsChallan.month': plain('accounts.edit'),
 			'tdsChallan.paidOn': plain('accounts.edit'),
+			'tdsReceivable.in26asOn': {
+				...plain('accounts.edit'),
+				read: ({ record }) => by(record, (id) => tds.receivable(id), deductedFacts),
+			},
 			// The month or year each is for comes from the page it is on.
 			'gstFiling.filedOn': plain('accounts.lock'),
 			'gstOpening.lastPeriod': plain('accounts.edit'),
 			'gstr2b.month': plain('accounts.index'),
+			'bookPeriod.month': plain('accounts.lock'),
 			'yearClose.finalisedOn': plain('accounts.lock'),
+			'companyConversion.month': plain('accounts_template.edit'),
+			'gstRegistration.from': {
+				...plain('company.edit'),
+				read: async ({ record }) => termsFacts(record ? await filings.list() : [], record),
+			},
+			'gstRegistration.lutValidTill': {
+				...plain('company.edit'),
+				read: async (_asked, now) => lutFacts(await templates.ruleSetEntries(GST_YEAR_SET), dayAt(now)),
+			},
 			// The period, the order and the appeal stand in the same form, or on the page it opens from.
 			'govCorrection.month': plain('accounts.post'),
+			'govCorrection.year': plain('accounts.post'),
+			'govCorrection.quarterYear': plain('accounts.post'),
+			'govCorrection.quarter': plain('accounts.post'),
 			'govCorrection.orderDate': plain('accounts.post'),
 			'govCorrection.appealOn': plain('accounts.post'),
 			'govCorrection.paidOn': plain('accounts.post'),
@@ -328,9 +407,40 @@ export class BooksDateRecords {
 			'assetFirstMonth.from': plain('company.edit'),
 			'recurring.startOn': plain('accounts.edit'),
 			'recurring.endOn': plain('accounts.edit'),
+			'yearTurnover.financialYear': plain('company.edit'),
 			'booksImport.startOn': plain('accounts.post'),
 			'booksView.asAt': { ...plain('accounts.index'), read: () => viewedBooks(books) },
 			'feeInvoiceList.month': plain('accounts.index'),
+			'inventory.booksClosedUpTo': plain('setting.edit', null, ['setting.index']),
+			// The record is the gateway.
+			'gatewayBank.from': {
+				...plain('setting.edit'),
+				read: async ({ record }, now) => {
+					const gateway = PaymentGatewayId.safeParse(record);
+					if (!gateway.success) return null;
+					const { paysInto } = PaymentRoutingSettings.parse((await settings.get('payments.routing')) ?? {});
+					return gatewayBankFacts(payouts, gateway.data, paysInto[gateway.data], dayAt(now));
+				},
+			},
+			// A new row has no record yet, and no bank before its first.
+			'paymentMethod.bankFrom': {
+				...plain('setting.edit'),
+				read: async ({ record }, now) => {
+					if (!record) return {};
+					const rows = await methods.list();
+					return rows.some(({ id }) => id === record)
+						? methodBankFacts(methods, rows, record, dayAt(now))
+						: null;
+				},
+			},
+			'paymentMethod.movesOn': {
+				...plain('setting.edit'),
+				read: async ({ record }) => {
+					const rows = await methods.list();
+					const row = rows.find(({ id }) => id === record);
+					return row ? methodPlaceFacts(methods, rows, row) : null;
+				},
+			},
 			'stockReport.asOn': plain('stock_report.index'),
 			'stockReport.month': plain('stock_report.index'),
 			'ruleData.validFrom': rules,

@@ -1025,6 +1025,57 @@ describe('e-invoice and e-way bill', () => {
 			id: 'inv_1',
 		});
 	});
+
+	it('judges the days on an order’s papers with no rights of their own when nobody is named', async () => {
+		const dates = { check: vi.fn(async () => null), checkRange: vi.fn(async () => null) };
+		const nobodys = expect.objectContaining({ person: null });
+		const papers = harness({ edocs: true });
+		Object.assign(papers.service, { dates });
+		await papers.service.setEInvoice('ord_1', { ...record, revision: 0 }, nobody, NOW);
+		expect(dates.check).toHaveBeenLastCalledWith('eInvoice.ackDate', '2026-11-20', nobodys);
+		const bill = {
+			number: '331001234567',
+			generatedOn: '2026-11-20T06:10:00.000Z',
+			validUntil: '2026-11-21T06:10:00.000Z',
+			transporterName: null,
+			transporterId: null,
+			vehicleOrDocumentNo: null,
+			distanceKm: 12,
+		};
+		await papers.service.setEWayBill('ord_1', { ...bill, revision: 1 }, nobody, NOW);
+		expect(dates.checkRange).toHaveBeenCalledWith(
+			{ from: 'eWayBill.generatedOn', to: 'eWayBill.validUntil' },
+			{ from: '2026-11-20', to: '2026-11-21' },
+			nobodys,
+		);
+
+		const abroad = harness({
+			order: makeOrder({ status: 'packed', paymentStatus: 'paid', lines: [{ ...line, held: true }] }),
+			invoices: {},
+		});
+		Object.assign(abroad.service, { dates });
+		await abroad.service.changeStatus(
+			'ord_1',
+			{
+				...step,
+				to: 'shipped',
+				shipped: {
+					mode: 'manual',
+					courierName: 'DHL',
+					trackingNumber: 'D2',
+					trackingUrl: 'https://track.example/D2',
+					shippedOn: '2026-11-20',
+					extraDeliveryINR: 0,
+					lineIds: ['l1'],
+					export: { shippingBillNumber: '5512309', shippingBillDate: '2026-11-19', portCode: 'INCCU4' },
+				},
+			},
+			nobody,
+			NOW,
+		);
+		expect(dates.check).toHaveBeenCalledWith('shippingBill.date', '2026-11-19', nobodys);
+		expect(dates.check).toHaveBeenLastCalledWith('order.shippedOn', '2026-11-20', nobodys);
+	});
 });
 
 describe('payments typed by hand, posted to the books', () => {

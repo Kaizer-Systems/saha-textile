@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { GATEWAY_CLEARING, expectedSettlement, gatewayBankOn, gatewayReady } from '../src/ledger/gateway-clearing';
+import {
+	bankChanges,
+	expectedSettlement,
+	GATEWAY_CLEARING,
+	gatewayBankOn,
+	gatewayReady,
+} from '../src/ledger/gateway-clearing';
 import { FIRST_USE_ROLES } from '../src/templates/first-use-roles';
 
 /** Brief 26 revision 8: each gateway's own clearing and bank, and what each payment should bring into a payout. */
@@ -157,6 +163,23 @@ describe('what a payment should bring into a payout (R8-D2, E3)', () => {
 		// RS-HSN-RATES gives SAC 997158 18%: ₹23.60 of charges carry ₹4.25.
 		expect(expectedSettlement(payment, { ccavenue: unset }, 'card', 18)?.gstPaise).toBe(425);
 		expect(expectedSettlement(payment, { ccavenue: unset }, 'card', null)?.gstPaise).toBe(0);
+	});
+
+	it('tells the banks a save takes out of a gateway’s list from those it adds', () => {
+		const [a, b, c] = [
+			{ bankAccountId: 'bank_a', from: '2026-04-01' },
+			{ bankAccountId: 'bank_b', from: '2026-05-01' },
+			{ bankAccountId: 'bank_c', from: '2026-06-01' },
+		] as const;
+		expect(bankChanges([a, b], [a, b])).toEqual({ gone: [], added: [] });
+		expect(bankChanges([], [a])).toEqual({ gone: [], added: [a] });
+		expect(bankChanges([a], [a, b, c])).toEqual({ gone: [], added: [b, c] });
+		// The last one put right on its own day, a day changed, one left out.
+		const right = { ...b, bankAccountId: 'bank_c' };
+		expect(bankChanges([a, b], [a, right])).toEqual({ gone: [b], added: [right] });
+		const later = { ...a, from: '2026-04-02' };
+		expect(bankChanges([a, b], [later, b])).toEqual({ gone: [a, b], added: [later, b] });
+		expect(bankChanges([a, b], [a])).toEqual({ gone: [b], added: [] });
 	});
 
 	it('has nothing to expect without a gateway, or without agreed charges where the record gives none', () => {

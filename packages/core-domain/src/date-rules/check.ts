@@ -189,7 +189,8 @@ export function dateProblem(value: string, bounds: DateBounds, saved?: string | 
 	const before = saved ? comparable(saved, grain) : null;
 	if (sent === before) return null;
 	const held = before === null ? undefined : stretchOf(bounds, before);
-	if (before !== null && held)
+	// A day that is no year's end is a slip that shut nothing: it can be put right.
+	if (before !== null && held && held.why !== 'not_year_end')
 		return { why: held.why, sent: before, boundary: held.to, leaves: true, ...instead(bounds, sent) };
 	const crossed = (limit: DateLimit): DateProblem => ({
 		why: limit.why,

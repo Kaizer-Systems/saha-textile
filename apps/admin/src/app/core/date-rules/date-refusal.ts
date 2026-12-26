@@ -33,6 +33,7 @@ export const DATE_NAMED: Readonly<Record<string, string>> = {
 	settled_before_sent: 'date_refused_before_event',
 	settled_in_future: 'date_refused_after_today',
 	note_date_in_future: 'date_refused_after_today',
+	gc_period_running: 'date_refused_gc_period_running',
 	gc_order_in_future: 'date_refused_after_today',
 	gc_appeal_before_order: 'date_refused_before_event',
 	gc_appeal_in_future: 'date_refused_after_today',

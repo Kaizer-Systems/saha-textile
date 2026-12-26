@@ -10,14 +10,14 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { ACCOUNTS_TEMPLATE_KEYS, AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
-import { apiIssues, shortDate } from '@core/purchasing/purchasing-format';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
-import { templateWords } from './accounts-templates-page';
+import { templateRefusals } from './accounts-templates-page';
 import { newKey } from './template-builder';
 import { rupees } from '../../accounts/ledger-helpers';
 
@@ -208,12 +208,6 @@ export class ReportBuilderPage {
 		await this.queryClient.invalidateQueries({ queryKey: ['accounts-templates'] });
 	}
 
-	private say(error: unknown): string[] {
-		const t = (key: string) => this.transloco.translate(key);
-		const codes = apiIssues(error).map((issue) => issue.message);
-		return codes.length ? codes.map((code) => templateWords(code, t)) : [t('at_action_failed')];
-	}
-
 	async show(): Promise<void> {
 		const template = this.template.data();
 		if (!template || this.dirty()) return;
@@ -222,7 +216,7 @@ export class ReportBuilderPage {
 			this.preview.set(await firstValueFrom(this.gateway.preview(template.code, this.asAt() || null)));
 			this.problems.set([]);
 		} catch (error) {
-			this.problems.set(this.say(error));
+			this.problems.set(templateRefusals(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
@@ -248,7 +242,7 @@ export class ReportBuilderPage {
 			await this.refresh();
 			this.notifier.showSuccess(this.transloco.translate('tb_saved'));
 		} catch (error) {
-			this.problems.set(this.say(error));
+			this.problems.set(templateRefusals(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
@@ -264,7 +258,7 @@ export class ReportBuilderPage {
 			await this.refresh();
 			this.notifier.showSuccess(this.transloco.translate('rb_published'));
 		} catch (error) {
-			this.problems.set(this.say(error));
+			this.problems.set(templateRefusals(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

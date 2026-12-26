@@ -242,17 +242,17 @@ A March bill posted in April is therefore in the 31 March value, as it is in the
 
 `GET` and `POST /admin/settings/inventory`. A save carries the `updatedAt` it was read with (`expectedUpdatedAt`) and is refused `stale_version`, naming who saved first and when, once someone else has saved. Every change is a sentence in the audit log. The page holds:
 
-| Setting                | Who may change it | Notes                                                                                                                                            |
-| ---------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Who may do each step   | Super admin only  | Make the draft, check goods, post, record payment: anyone with the step's permission, or one role holding it                                     |
-| Second person per step | Super admin only  | Check, post and payment can each need a person other than the one before                                                                         |
-| Books closed up to     | Super admin only  | Nothing may be dated on or before it; moving it earlier asks first. Opening stock is dated its own posting day                                   |
-| Price-change warning   | `setting.edit`    | % above the last bill                                                                                                                            |
-| Margin floor           | `setting.edit`    | % after GST; lines under it warn                                                                                                                 |
-| Held stock reminder    | `setting.edit`    | Days before a held row turns yellow and reaches the bell                                                                                         |
-| Unpaid bill alert      | `setting.edit`    | Days after the bill date                                                                                                                         |
-| Default payment terms  | `setting.edit`    | For a new supplier                                                                                                                               |
-| Default delivery place | `setting.edit`    | The location a new purchase order delivers to, and where reorder-list orders go (`defaultDeliverToLocationId`; none: the default stock location) |
+| Setting                | Who may change it | Notes                                                                                                                                                                     |
+| ---------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Who may do each step   | Super admin only  | Make the draft, check goods, post, record payment: anyone with the step's permission, or one role holding it                                                              |
+| Second person per step | Super admin only  | Check, post and payment can each need a person other than the one before                                                                                                  |
+| Books closed up to     | Super admin only  | Nothing may be dated on or before it; moving it earlier asks first. The latest is the last day of the last month that is over. Opening stock is dated its own posting day |
+| Price-change warning   | `setting.edit`    | % above the last bill                                                                                                                                                     |
+| Margin floor           | `setting.edit`    | % after GST; lines under it warn                                                                                                                                          |
+| Held stock reminder    | `setting.edit`    | Days before a held row turns yellow and reaches the bell                                                                                                                  |
+| Unpaid bill alert      | `setting.edit`    | Days after the bill date                                                                                                                                                  |
+| Default payment terms  | `setting.edit`    | For a new supplier                                                                                                                                                        |
+| Default delivery place | `setting.edit`    | The location a new purchase order delivers to, and where reorder-list orders go (`defaultDeliverToLocationId`; none: the default stock location)                          |
 
 "Super admin" is the `admin` operator tier. A change to the step rules or the books-closed date from anyone else is refused (403) and written to the audit log. A step role must hold the step's permission. A step whose role was deleted is closed until the super admin chooses again, so a deleted role never opens a step to everyone.
 

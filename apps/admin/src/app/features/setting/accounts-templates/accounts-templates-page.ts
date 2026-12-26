@@ -10,7 +10,8 @@ import { firstValueFrom } from 'rxjs';
 
 import { ACCOUNTS_TEMPLATE_KEYS, AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { dateRefusal } from '@core/date-rules/date-refusal';
+import { apiIssues, apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -29,6 +30,20 @@ export function templateWords(code: string, translate: (key: string) => string):
 	return /^(template_|duplicate_template_code|law_updates_changed|books_not_set_up)/.test(code)
 		? translate(`at_problem_${code.split(':')[0]}`)
 		: translate('at_action_failed');
+}
+
+type Words = Pick<TranslocoService, 'translate'>;
+
+const dayWords = (error: unknown, words: Words): string | null =>
+	dateRefusal(error, (key, params) => words.translate(key, params));
+
+/** Everything a template's save or publishing was refused for, a sentence each; a day's own sentence says it all. */
+export function templateRefusals(error: unknown, words: Words): string[] {
+	const day = dayWords(error, words);
+	if (day) return [day];
+	const codes = apiIssues(error).map((issue) => issue.message);
+	const say = (key: string) => words.translate(key);
+	return codes.length ? codes.map((code) => templateWords(code, say)) : [say('at_action_failed')];
 }
 
 const blank = (): TemplateNew => ({
@@ -133,7 +148,10 @@ export class AccountsTemplatesPage {
 	}
 
 	private words(error: unknown): string {
-		return templateWords(apiProblem(error, ''), (key) => this.transloco.translate(key));
+		return (
+			dayWords(error, this.transloco) ??
+			templateWords(apiProblem(error, ''), (key) => this.transloco.translate(key))
+		);
 	}
 
 	async create(): Promise<void> {

@@ -66,6 +66,8 @@ A shared-limit client passes `{ enableOfflineQueue: false, maxRetriesPerRequest:
 
 The media queue's 19 recurring jobs are listed once in `MEDIA_SCHEDULES` (scheduler name, job, and a cron time in India time or an interval). The worker registers them at start with `upsertJobScheduler`, which is idempotent.
 
+A job at a clock time whose hour passes while every worker is off, or busy with other work, runs as soon as one is free, once, however many nights it missed. `registerSchedules` leaves such a waiting run in the queue: BullMQ drops it when the same schedule is put in again, and names the next night, or the next Monday for a weekly job. A job with a changed time starts from its new time.
+
 BullMQ queues a scheduler's next run the moment the current one starts, and a worker takes two jobs at a time, so a run longer than its interval, or two worker copies, could otherwise run the same job twice at once. `leaseScheduledHandlers` runs every recurring job's handler under its own lease, `worker-<scheduler>` (for example `worker-media-gc`), in the `jobLeases` collection on the database's clock:
 
 - a run whose lease another run holds never runs beside it. A job whose next run is close (every 30 s, 1 minute or 2 minutes) ends at once and returns `{ skipped: 'running-elsewhere' }`;
@@ -88,7 +90,7 @@ The Business Insights summaries are refreshed by a page that finds them older th
 
 Redis can lose jobs: a failover drops the last moment of writes, a wiped Redis drops everything, an enqueue fails while Redis is away, and a worker stopped mid-job leaves its photo held. The record in MongoDB still says the work waits. The worker's timed job `worker-safety-net` (the cluster's scheduled jobs: one copy at a time, every 5 minutes) does two things:
 
-1. It registers every recurring job again, so a scheduler lost with Redis comes back (the search change queue, Insights, stock alerts and the rest).
+1. It registers every recurring job again, so a scheduler lost with Redis comes back (the search change queue, Insights, stock alerts and the rest); a run already due keeps its place.
 2. It runs `reconcileMediaJobs`, which looks at records unchanged for 2 minutes and queues their job again under its own key, so it is never doubled. A lost job is queued again within about 7 minutes.
 
 | Record says                        | Queue holds                                       | The safety net                                                                                                                                                                    |

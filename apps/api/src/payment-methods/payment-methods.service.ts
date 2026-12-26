@@ -49,6 +49,7 @@ import {
 	usedAtOf,
 	type AuditLogRepository,
 	type BankRepository,
+	type DateRecordFacts,
 	type LocationRepository,
 	type MoneyLandingRepository,
 	type PaymentMethodRepository,
@@ -65,6 +66,9 @@ import {
 	SUPPLIER_REPOSITORY,
 } from '../infra/tokens';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
+import { methodBankFacts, methodPlaceFacts } from '../date-rules/bank-switch';
+import type { DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { LocationsService } from '../locations/locations.service';
@@ -278,6 +282,7 @@ export class PaymentMethodsService {
 		@Optional()
 		@Inject(AccountsTemplatesService)
 		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	/** The GST rate on a provider's charge with no agreed rate, on a payment's day (`paymentFeeGstRate`). */
@@ -543,6 +548,7 @@ export class PaymentMethodsService {
 		if (refusal) throw refuse(refusal);
 		const at = now.toISOString();
 		const { firstBank, isDefault, ...fields } = input;
+		if (firstBank) await this.judge('paymentMethod.bankFrom', firstBank.from, {}, 'firstBank.from', now);
 		const id = `pm_${randomUUID()}`;
 		const defaults = defaultsAfter(rows, input.parentId ?? id, !!isDefault, input.usedAt?.locationIds ?? []);
 		const row = PaymentMethodNode.parse({
@@ -591,6 +597,14 @@ export class PaymentMethodsService {
 		const { version, firstBank: _ignored, isDefault, movesOn, ...fields } = input;
 		const move = current.parentId ? placeMove(current, fields.usedAt, movesOn) : null;
 		if (typeof move === 'string') throw refuse(move);
+		if (move)
+			await this.judge(
+				'paymentMethod.movesOn',
+				String(movesOn),
+				await methodPlaceFacts(this.methods, rows, current),
+				'movesOn',
+				now,
+			);
 		const moved = fields.parentId !== current.parentId;
 		const defaults = defaultsAfter(rows, id, !!isDefault, fields.usedAt?.locationIds ?? []);
 		const { defaultAt: _before, ...kept } = current;
@@ -740,6 +754,8 @@ export class PaymentMethodsService {
 		if (!account || !account.active) throw refuse('pay_bank_unknown');
 		const last = current.paysInto.at(-1);
 		if (last && input.from <= last.from) throw refuse('pay_bank_dates_order');
+		const before = await methodBankFacts(this.methods, rows, id, istDay(now));
+		await this.judge('paymentMethod.bankFrom', input.from, before, 'from', now);
 		const next = { ...current, paysInto: [...current.paysInto, { bankAccountId: account.id, from: input.from }] };
 		await this.save({ ...next, updatedAt: now.toISOString(), updatedBy: by }, input.version);
 		await this.record(by, 'paymentMethod.bank', id, { bankAccountId: account.id, from: input.from });
@@ -780,6 +796,17 @@ export class PaymentMethodsService {
 			path: chainOf(rows, id).map((r) => r.name.en),
 		});
 		return this.view(now, who);
+	}
+
+	/** A day of a row's bank or place, by what money already did (`date-rules/bank-switch.ts`). Nobody's rights change it. */
+	private async judge(
+		field: 'paymentMethod.bankFrom' | 'paymentMethod.movesOn',
+		day: string,
+		record: DateRecordFacts,
+		path: string,
+		now: Date,
+	): Promise<void> {
+		await this.dates?.check(field, day, { person: null, record, path, now });
 	}
 
 	private found(rows: readonly PaymentMethodNode[], id: string): PaymentMethodNode {

@@ -194,6 +194,8 @@ describe.skipIf(!hasMongoEnv())('revisions 10 and 11 (integration, rs0)', () => 
 		await tx.withTransaction((context) => tds.insertReceivable(receivable('t1'), context));
 		await tds.insertReceivable(receivable('t2', { date: '2026-10-01' }));
 		expect((await tds.receivables('2026-11-01', '2026-11-30')).map((r) => r.id)).toEqual(['t1']);
+		expect(await tds.receivable('t2')).toMatchObject({ id: 't2', date: '2026-10-01' });
+		expect(await tds.receivable('nope')).toBeNull();
 		expect(await tds.markIn26as('t1', true, '2026-12-02')).toMatchObject({ in26as: true, in26asOn: '2026-12-02' });
 		expect(await tds.markIn26as('t1', false, '2026-12-02')).toMatchObject({ in26as: false, in26asOn: null });
 		await expect(tds.markIn26as('nope', true, null)).rejects.toThrow('tds_receivable_unknown');

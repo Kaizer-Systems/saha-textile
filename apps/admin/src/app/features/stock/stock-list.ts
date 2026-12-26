@@ -351,7 +351,8 @@ export class StockList {
 	readonly exportListSource = async (): Promise<ExportSource | null> => {
 		let out: ExportSource | null = null;
 		await this.exportList((fileName, header, rows) => {
-			out = { fileName, title: this.transloco.translate('all_stock'), header, rows, area: 'other' };
+			const title = this.transloco.translate('all_stock');
+			out = { fileName, title, header, rows, area: 'other', narrowedBy: 'filters' };
 		});
 		return out;
 	};

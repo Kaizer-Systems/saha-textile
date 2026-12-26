@@ -11,6 +11,7 @@ import { firstValueFrom, type Observable } from 'rxjs';
 import { dateRefusal } from '@core/date-rules/date-refusal';
 import { EDOC_KEYS, EDocsGateway } from '@core/edocs/edocs.gateway';
 import { dateWords } from '@core/i18n/date-language';
+import { istInputToUtc, utcToIstInput } from '@core/i18n/ist-time';
 import { apiIssues } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
@@ -48,12 +49,12 @@ export function ewbWhen(iso: string | null | undefined): string {
 
 /** A date and time typed in India time (`2026-12-05T23:59`) as the instant the server keeps. */
 export function istInstant(local: string): string | undefined {
-	return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local) ? new Date(`${local}:00+05:30`).toISOString() : undefined;
+	return istInputToUtc(local) ?? undefined;
 }
 
 /** The other way: a kept instant as the India date and time a date-and-time field shows (EW6B). */
 export function istLocal(iso: string | null | undefined): string {
-	return iso ? new Date(Date.parse(iso) + 330 * 60_000).toISOString().slice(0, 16) : '';
+	return iso ? utcToIstInput(iso) : '';
 }
 
 /**

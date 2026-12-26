@@ -4,26 +4,35 @@ import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
-import { dayAfter, monthEnd, todayInIndia } from '@saha-textile/core-domain/days';
+import { dayAfter, monthEnd, monthPlus } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
+import { dateRefusal } from '@core/date-rules/date-refusal';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
+import { wordsOfDay } from '@core/i18n/date-language';
 import { apiIssueParams, apiProblem } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
-import { DateBox } from '@shared/ui/date-box/date-box';
+import { DateBox, type DateRowNote } from '@shared/ui/date-box/date-box';
 
 import { CatchUpCard } from './catch-up-card';
 import { gstProblem, gstProblemWords } from './gst/gst-returns-page';
 import { askTakeBackFiling } from './gst/mark-filed-popup';
 
-import type { BookPart, GstRegistration, PeriodLock, PeriodState, VoucherAttachment } from '@saha-textile/contracts';
+import type {
+	BookPart,
+	GstRegistration,
+	PeriodHeld,
+	PeriodLock,
+	PeriodState,
+	VoucherAttachment,
+} from '@saha-textile/contracts';
 import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
 /** T1's columns: "Cash and bank" is one column over the two parts. */
@@ -110,10 +119,83 @@ export class PeriodsPage {
 	}));
 	readonly everything = signal(true);
 	readonly chosen = signal<ReadonlySet<BookPart>>(new Set());
+	/** What the person picked; `giving` is what the month is given. */
 	readonly lockState = signal<PeriodState>('locked');
 	readonly reason = signal('');
 	readonly busy = signal(false);
 	private modal: NgbModalRef | null = null;
+
+	/** The parts the pop-up changes. */
+	private readonly picked = computed((): BookPart[] => (this.everything() ? this.allParts : [...this.chosen()]));
+	private readonly heldIn = (month: string) => (this.grid.data()?.held ?? []).find((row) => row.month === month);
+	/** The months a GST return was filed for say so in the month's list. */
+	readonly monthNote = (month: string): DateRowNote | null =>
+		this.heldIn(month)?.returns.length ? { text: this.transloco.translate('accounts_month_gst_filed') } : null;
+	/**
+	 * What holds the month shut for the parts picked, in the words of the one that lasts longest, or null. While
+	 * something does, "Staff only" and "Reopen" can't be picked: the API refuses both.
+	 */
+	readonly held = computed((): string | null => {
+		const month = this.heldIn(this.lockMonth());
+		if (!month) return null;
+		const say = (key: string, params: Record<string, string> = {}) =>
+			this.transloco.translate<string>(key, { month: this.monthWords(month.month), year: month.year, ...params });
+		if (month.yearStanding === 'finalised') return say('accounts_reopen_year_finalised');
+		const parts = this.picked().filter((part) => month.parts.includes(part));
+		const returns = this.returnsFiled(month.returns);
+		if (month.yearStanding === 'closed')
+			return parts.length ? say('accounts_held_filed_closed', { returns }) : say('accounts_reopen_year_closed');
+		if (!parts.length) return null;
+		const lang = this.transloco.getActiveLang();
+		const names = new Intl.ListFormat(lang === 'en' ? 'en-IN' : lang, { type: 'conjunction' }).format(
+			parts.map((part) => say(`accounts_part_${part}`).toLowerCase()),
+		);
+		const others = parts.length < this.picked().length ? ` ${say('accounts_held_others')}` : '';
+		return `${say('accounts_held_filed', { returns, parts: names })}${others}`;
+	});
+	/** "GSTR-1 on 11 Apr, GSTR-3B on 20 Apr 2026": the year is said once where they share it. */
+	private returnsFiled(returns: PeriodHeld['returns']): string {
+		return returns
+			.map(({ returnType, filedOn }, at) => {
+				const sameYear = returns[at + 1]?.filedOn.slice(0, 4) === filedOn.slice(0, 4);
+				return this.transloco.translate<string>('accounts_held_return', {
+					name: returnType,
+					day: wordsOfDay(filedOn, {
+						day: 'numeric',
+						month: 'short',
+						...(sameYear ? {} : { year: 'numeric' }),
+					}),
+				});
+			})
+			.join(', ');
+	}
+	/** The state the month is given: never a looser one while something holds it shut. */
+	readonly giving = computed((): PeriodState => (this.held() ? 'locked' : this.lockState()));
+	/**
+	 * Months are closed and locked oldest first: the months before the one picked, from the books' first, with a picked
+	 * part still open. They are said and never stop the lock.
+	 */
+	private readonly earlierOpen = computed((): string[] => {
+		const grid = this.grid.data();
+		const from = grid?.booksStartMonth ?? grid?.months[0];
+		if (!grid || !from || this.giving() === 'open') return [];
+		const open: string[] = [];
+		for (let month = from; month < this.lockMonth(); month = monthPlus(month, 1)) {
+			const held = this.heldIn(month);
+			if (held && held.yearStanding !== 'open') continue;
+			if (this.picked().some((part) => !held?.parts.includes(part) && this.state(month, [part]) === 'open'))
+				open.push(month);
+		}
+		return open;
+	});
+	readonly earlier = computed((): string | null => {
+		const open = this.earlierOpen();
+		if (!open[0]) return null;
+		return this.transloco.translate<string>(
+			open.length > 1 ? 'accounts_earlier_open_more' : 'accounts_earlier_open',
+			{ month: this.monthWords(open[0]), count: open.length },
+		);
+	});
 
 	private readonly company = inject(CompanyGateway);
 	readonly registrations = injectQuery(() => ({
@@ -231,8 +313,8 @@ export class PeriodsPage {
 	}
 
 	open(template: TemplateRef<unknown>, month?: string): void {
-		const currentMonth = todayInIndia().slice(0, 7);
-		this.lockMonth.set(month ?? this.months().find((m) => m === currentMonth) ?? this.months()[0] ?? '');
+		// With no month named, its box fills in the last one that is over.
+		this.lockMonth.set(month ?? '');
 		this.everything.set(true);
 		this.chosen.set(new Set());
 		this.lockState.set('locked');
@@ -255,8 +337,8 @@ export class PeriodsPage {
 			await firstValueFrom(
 				this.gateway.lock({
 					months: [this.lockMonth()],
-					parts: this.everything() ? this.allParts : [...this.chosen()],
-					state: this.lockState(),
+					parts: this.picked(),
+					state: this.giving(),
 					reason: this.reason(),
 				}),
 			);
@@ -268,12 +350,14 @@ export class PeriodsPage {
 			const code = apiProblem(error, '');
 			const params = apiIssueParams(error);
 			const key = LOCK_REFUSALS[code] ?? 'accounts_period_failed';
+			const day = dateRefusal(error, (word, values) => this.transloco.translate(word, values));
 			this.notifier.showError(
-				this.transloco.translate(key, {
-					...params,
-					month: typeof params['month'] === 'string' ? this.monthWords(params['month']) : '',
-					part: this.transloco.translate(`accounts_part_${params['part'] ?? ''}`),
-				}),
+				day ??
+					this.transloco.translate(key, {
+						...params,
+						month: typeof params['month'] === 'string' ? this.monthWords(params['month']) : '',
+						part: this.transloco.translate(`accounts_part_${params['part'] ?? ''}`),
+					}),
 			);
 			// Someone else changed a lock: the grid reads again, so the next change is made on what stands.
 			if (code === 'period_lock_changed')

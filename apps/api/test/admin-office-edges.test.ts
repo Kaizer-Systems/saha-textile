@@ -330,9 +330,10 @@ describe('page layouts and an admin who is gone', () => {
 	});
 
 	it('gives safe mode to nobody where no one can say who is an Administrator', async () => {
-		await expect(harness().goLive.safeMode('adm_1', 'home', true)).rejects.toThrow(
-			'Only super admins use safe mode',
-		);
+		expect(await issue(harness().goLive.safeMode('adm_1', 'home', true))).toMatchObject({
+			code: 'safe_mode_super_admin_only',
+			message: 'Only super admins use safe mode',
+		});
 	});
 });
 

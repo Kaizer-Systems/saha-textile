@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 
 import { CompanyModule } from '../src/company/company.module';
 import { CompanyService } from '../src/company/company.service';
+import { dayChecks, dayRefusal } from './day-checks';
 
 class MemoryCompany implements CompanyRepository {
 	profile: CompanyProfile | null = null;
@@ -142,6 +143,30 @@ describe('Settings › Company (accounts brief J, CT, G1–G2)', () => {
 				() => added.id,
 			),
 		).rejects.toMatchObject({ response: { message: 'qrmp_over_limit' } });
+	});
+
+	it('starts no terms inside a month whose return the GSTIN filed, and keeps the same terms sent again', async () => {
+		const filings = [{ gstRegistrationId: 'gst_1', returnType: 'GSTR-1', month: '2026-04', months: [] }];
+		const repo = new MemoryCompany();
+		const over = [null, null, null, null, null, dayChecks(), { list: async () => filings as never }] as const;
+		const service = new CompanyService(repo, shop(null), books(false), edits(), ...over);
+		const save = (id: string | null, change: object = {}, tradeName = '') =>
+			service.saveRegistration(
+				id,
+				{ gstin: GSTIN, legalName: '', tradeName, terms: { ...terms, ...change }, active: true },
+				true,
+				() => 'gst_1',
+			);
+		// A new GSTIN filed nothing here, whatever another one did.
+		await save(null);
+		for (const change of [{ scheme: 'qrmp' }, { from: '2026-04-30' }])
+			await expect(save('gst_1', change)).rejects.toMatchObject(dayRefusal('date_gst_filed'));
+		await expect(save('gst_1', { from: '2031-04-01' })).rejects.toMatchObject(dayRefusal('date_beyond_horizon'));
+		expect(await save('gst_1', {}, 'Saha Textile')).toMatchObject({ tradeName: 'Saha Textile' });
+		expect((await save('gst_1', { from: '2026-05-01', scheme: 'qrmp' })).terms.map((t) => t.from)).toEqual([
+			'2026-05-01',
+			'2026-04-01',
+		]);
 	});
 
 	it('switches features with their needs, and refuses switching off one in use', async () => {

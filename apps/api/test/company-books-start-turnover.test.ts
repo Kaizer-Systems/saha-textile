@@ -453,6 +453,47 @@ describe('last year’s turnover for the whole PAN (MC-01)', () => {
 	});
 });
 
+describe('the year a turnover is confirmed for', () => {
+	const NOW = new Date('2026-12-26T06:00:00.000Z');
+	const write = (financialYear: string) => ({
+		financialYear,
+		businessINR: 9_500_000,
+		professionINR: 0,
+		note: '',
+		expectedUpdatedAt: '2026-12-01T00:00:00.000Z',
+	});
+
+	it('is one that is over, one before the books start included', async () => {
+		for (const year of ['2025-26', '2024-25']) {
+			const { service } = setup([], { booksStartOn: '2026-04-01' });
+			expect(await service.confirmTurnover(write(year), 'usr_m', true, NOW)).toHaveLength(1);
+		}
+	});
+
+	it('is never the running year, one still to come, or no year at all, and nothing is saved then', async () => {
+		const { service, repo, rows } = setup([], { booksStartOn: '2026-04-01' });
+		for (const [year, code] of [
+			['2026-27', 'date_not_ended'],
+			['2031-32', 'date_not_ended'],
+			['2026-05', 'date_not_a_day'],
+		] as const)
+			await expect(service.confirmTurnover(write(year), 'usr_m', true, NOW), year).rejects.toMatchObject({
+				response: { issues: [expect.objectContaining({ code, path: 'financialYear' })] },
+			});
+		expect(repo.profile?.yearTurnovers).toBeUndefined();
+		expect(rows).toEqual([]);
+	});
+
+	it('is over from India’s 1 April on', async () => {
+		const last = new Date('2027-03-31T18:29:00.000Z');
+		await expect(setup().service.confirmTurnover(write('2026-27'), 'usr_m', true, last)).rejects.toMatchObject(
+			dayRefusal('date_not_ended'),
+		);
+		const first = new Date('2027-03-31T18:30:00.000Z');
+		expect(await setup().service.confirmTurnover(write('2026-27'), 'usr_m', true, first)).toHaveLength(1);
+	});
+});
+
 describe('the routes (Settings › Company)', () => {
 	const owner = { userId: 'usr_m', permissions: ['company.edit'] } as never;
 	it('reads and confirms the books start and the turnover', async () => {

@@ -285,7 +285,11 @@ const BOOKS_FIELDS = {
 	// Paid from the till today, whatever day is on the bill; a claim is booked on the day it is approved.
 	'petty.billDate': { ...THEIR_BILL, shut: null },
 	'expenseClaim.spentOn': { meaning: 'event', grain: 'day', claim: true, roleLimit: false, shut: null },
+	// Tax is paid for the running month too, from its first day on.
+	'tdsChallan.month': { meaning: 'period', grain: 'month', ceiling: 'now' },
 	'tdsChallan.paidOn': { ...PAID, part: 'journal' },
+	// The day the tax department's statement was seen to show it: it posts nothing.
+	'tdsReceivable.in26asOn': { meaning: 'theirdoc', grain: 'day', floor: null, shut: null },
 	'gstSetOff.paidOn': { meaning: 'event', grain: 'day', late: 'money', part: 'journal', roleLimit: false },
 	// What the portal and the auditor say: true whatever is shut in the books.
 	'gstFiling.filedOn': {
@@ -299,14 +303,36 @@ const BOOKS_FIELDS = {
 	'gstOpening.lastPeriod': { meaning: 'period', grain: 'month', floor: null },
 	// A bill of before the books whose goods came after them stands in an earlier month's 2B, so the books set no first.
 	'gstr2b.month': { meaning: 'period', grain: 'month', floor: null },
+	// The running month still takes sales, so only one that is over is closed or locked.
+	'bookPeriod.month': { meaning: 'period', grain: 'month' },
 	'yearClose.finalisedOn': {
 		meaning: 'event',
 		grain: 'day',
 		shut: null,
 		codes: { before_event: 'finalised_day_inside_year', after_today: 'finalised_day_in_future' },
 	},
+	// The old kind's books end with a month that is over; the new kind's open the next day (`convertProblems`).
+	'companyConversion.month': { meaning: 'period', grain: 'month' },
+	// The true day a GSTIN was registered, however long ago, or a change still to come; its filed months stay as they were.
+	'gstRegistration.from': { meaning: 'validity', grain: 'day', ceiling: 'horizon' },
+	'gstRegistration.lutValidTill': { meaning: 'validity', grain: 'day' },
 	// A demand can be about a time before these books: they record it, and the old year stays as it was.
 	'govCorrection.month': { meaning: 'period', grain: 'month', floor: null },
+	// A whole year or quarter is over; a notice about part of a running one names its month, which the refusal says.
+	'govCorrection.year': {
+		meaning: 'period',
+		grain: 'year',
+		floor: null,
+		codes: { not_ended: 'gc_period_running' },
+	},
+	// The year a quarter lies in may still run: the quarter itself, by its last month, may not.
+	'govCorrection.quarterYear': { meaning: 'period', grain: 'year', floor: null, ceiling: 'now' },
+	'govCorrection.quarter': {
+		meaning: 'period',
+		grain: 'month',
+		floor: null,
+		codes: { not_ended: 'gc_period_running' },
+	},
 	'govCorrection.orderDate': {
 		meaning: 'theirdoc',
 		grain: 'day',
@@ -371,11 +397,19 @@ const BOOKS_FIELDS = {
 	'recurring.startOn': { meaning: 'plan', grain: 'day' },
 	// An end may be set to a day gone by: the entry has then stopped.
 	'recurring.endOn': { meaning: 'plan', grain: 'day', floor: null },
+	// The turnover of a year that is over; one from before the books decides the first year's TDS duty.
+	'yearTurnover.financialYear': { meaning: 'period', grain: 'year', floor: null },
 	// What stands in the books already says how far it can move (`booksStartMoveProblem`).
 	'booksImport.startOn': { meaning: 'identity', grain: 'day' },
 	// Balances looked at on a day.
 	'booksView.asAt': { meaning: 'view', grain: 'day' },
 	'feeInvoiceList.month': { meaning: 'view', grain: 'month' },
+	// Purchases and stock shut together, up to the end of a month that is over; an early day shuts nothing.
+	'inventory.booksClosedUpTo': { meaning: 'period', grain: 'day', floor: null },
+	// Often after today, but also the day it truly was: what money already did says how far back it goes.
+	'gatewayBank.from': { meaning: 'plan', grain: 'day', floor: 'books' },
+	'paymentMethod.bankFrom': { meaning: 'plan', grain: 'day', floor: 'books' },
+	'paymentMethod.movesOn': { meaning: 'plan', grain: 'day', floor: 'books' },
 	// Stock can have been kept here before the books: a day with none yet shows none.
 	'stockReport.asOn': { meaning: 'view', grain: 'day', floor: null, codes: { after_today: 'report_day_in_future' } },
 	'stockReport.month': { meaning: 'view', grain: 'month', floor: null },

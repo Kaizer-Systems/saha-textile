@@ -94,6 +94,15 @@ describe('the feature switches drawn (J3)', () => {
 		expect(notifier.showSuccess).toHaveBeenCalledWith('features_saved');
 	});
 
+	it('says that somebody changed the switches meanwhile, and keeps what was picked', async () => {
+		const issues = [{ message: 'features_changed', code: 'features_changed' }];
+		const { page, notifier } = mount({ saveFeatures: vi.fn(() => throwError(() => ({ error: { issues } }))) });
+		page.toggle('locations', true);
+		await page.save();
+		expect(notifier.showError).toHaveBeenCalledWith('co_problem_features_changed');
+		expect([page.saving(), page.dirty()]).toEqual([false, true]);
+	});
+
 	it('saves over no known copy before the switches are read, and says when the save fails', async () => {
 		const { page, calls, notifier } = mount({
 			features: vi.fn(() => NEVER),

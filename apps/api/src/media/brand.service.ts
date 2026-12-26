@@ -10,6 +10,7 @@ import {
 	LOADER_FILE_MAX_BYTES,
 	type BrandImage,
 	type BrandLogoSet,
+	type PaymentLogo,
 	type ResolvedBrandLogos,
 	type ResolvedImage,
 	type StorefrontBrand,
@@ -28,6 +29,7 @@ import {
 
 import { ChangeSignals, type SignalledCache, SignalledValue } from '../infra/cluster/change-signals';
 import { MEDIA_ASSET_REPOSITORY, MEDIA_ROLE_REPOSITORY, SITE_SETTINGS_REPOSITORY, STORAGE_PORT } from '../infra/tokens';
+import { StorageNotConfiguredError } from '../infra/unconfigured-storage.adapter';
 import { paymentLogos } from './payment-logos';
 
 /** The profiles a Brand Kit picture comes from: the logos and seals, and the browser icon (R4-2, D17). */
@@ -216,9 +218,22 @@ export class BrandService {
 			themeColor: value.themeColor ?? EMPTY.themeColor,
 			adminThemeColor: value.adminThemeColor ?? EMPTY.adminThemeColor,
 			loaders: this.activeLoaders(value),
-			paymentLogos: paymentLogos((key) => this.storage.getUrl(key)),
+			paymentLogos: this.paymentLogos(),
 		};
 		return brand;
+	}
+
+	/**
+	 * The payment logos stand only in object storage. A server started without its keys (`MAY_DEPLOY_BLANK`) shows none of
+	 * them and still answers with the rest of the brand; any other failure stays one.
+	 */
+	private paymentLogos(): PaymentLogo[] {
+		try {
+			return paymentLogos((key) => this.storage.getUrl(key));
+		} catch (error) {
+			if (error instanceof StorageNotConfiguredError) return [];
+			throw error;
+		}
 	}
 
 	/** The loaders the shop may play, with their files' CDN addresses; inactive ones stay in the kit only. */

@@ -187,7 +187,7 @@ describe('the role page as it opens', () => {
 		expect([c.name(), c.description(), c.level()]).toEqual(['Manager', 'Runs one shop', 'staff']);
 		expect(c.ticked()).toEqual(['tag.index', 'tag.create', 'cash.count']);
 		expect([c.missing(), c.system(), c.readOnly()]).toEqual([false, false, false]);
-		expect(users.people).toHaveBeenCalledWith({ roleId: 'manager', page: 1, pageSize: 50 });
+		expect(users.people).toHaveBeenCalledWith({ roleId: 'manager', page: 1, pageSize: 100 });
 		expect(c.holders().map((h) => h.name)).toEqual(['Test Person', 'Second', 'third@example.test', 'u4']);
 		expect(c.holderCount()).toBe(4);
 		expect(c.counts()).toEqual({ permissions: 3, modules: 2 });

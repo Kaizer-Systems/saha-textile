@@ -14,7 +14,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LedgerModule } from '../src/ledger/ledger.module';
 import { LedgerService } from '../src/ledger/ledger.service';
 
-import { dayChecks } from './day-checks';
+import { dayChecks, dayRefusal } from './day-checks';
 import { templatesFor } from './accounts-templates-memory';
 
 class MemoryBooks {
@@ -536,6 +536,27 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 		const grid = await service.periodGrid('2026-11-23');
 		expect(grid.months[0]).toBe('2025-04');
 		expect(grid.months).toHaveLength(24);
+	});
+
+	it('a month is locked by hand once it is over, and one shut before that is opened again', async () => {
+		const { service, getLocks } = setup();
+		const now = new Date('2026-11-30T18:29:00.000Z');
+		const write = (month: string, state: 'locked' | 'closed_for_staff' | 'open') =>
+			service.lockByHand({ months: [month], parts: ['stock'], state, reason: 'November counted' }, owner, now);
+		for (const state of ['locked', 'closed_for_staff'] as const)
+			await expect(write('2026-11', state)).rejects.toMatchObject(dayRefusal('date_not_ended'));
+		expect(getLocks()).toEqual([]);
+		await write('2026-10', 'locked');
+		// Shut while it still ran, before the rule: it can be opened.
+		await service.lockPeriods(
+			{ months: ['2026-11'], parts: ['stock'], state: 'locked', reason: 'Too early' },
+			owner,
+		);
+		await write('2026-11', 'open');
+		expect(getLocks().map((lock) => [lock.month, lock.state])).toEqual([
+			['2026-10', 'locked'],
+			['2026-11', 'open'],
+		]);
 	});
 
 	it('holds a document for one person and names them to others', async () => {

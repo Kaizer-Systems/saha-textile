@@ -34,9 +34,11 @@ import {
 import {
 	billCreditFiled,
 	cmp08FiledOutside,
+	coveredMonths,
 	creditNotAsFiled,
 	dueFromRules,
 	filingHeldBy,
+	gstPeriodProblem,
 	gstRatesOn,
 	financialYear,
 	HSN_RATE_SET,
@@ -47,6 +49,8 @@ import {
 	gstr3bFiledOutside,
 	istDay,
 	markFiledProblem,
+	monthEnd,
+	monthPlus,
 	quarterOf,
 	reclaimBalance,
 	reversalGrounds,
@@ -88,16 +92,6 @@ import { sameReturnFigures } from './return-figures';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 
-/** The last day of a `YYYY-MM` month. */
-const monthEnd = (month: string) => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-};
-const addMonths = (month: string, n: number) => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	const at = new Date(Date.UTC(y, m - 1 + n, 1));
-	return at.toISOString().slice(0, 7);
-};
 /** GSTR-1's portal lists that carry a document's own number, and the table each is (copy check 6, round 4 G4a). */
 const PORTAL_TABLES: ReadonlyArray<readonly [string, string]> = [
 	['b2b', '4A'],
@@ -419,6 +413,17 @@ export class GstReturnsService {
 	/** G4, G6 Prepare: the return worked out from the books now; a draft not yet approved is replaced. */
 	async prepare(write: GstReturnPrepare, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
 		const registration = await this.registration(write.gstRegistrationId);
+		// A draft can be worked out while its month or quarter still runs; one still to come has no figures.
+		const scheme = termsOn(registration, `${write.month}-01`)?.scheme ?? null;
+		const covered = coveredMonths(write.returnType, write.month, scheme);
+		const problem = gstPeriodProblem({
+			from: covered[0] ?? write.month,
+			to: covered.at(-1) ?? write.month,
+			today: istDay(now),
+			terms: registration.terms,
+			booksStartMonth: null,
+		});
+		if (problem) throw refuse(problem);
 		if (await this.filed(registration.id, write.returnType, write.month)) throw refuse('gst_return_filed');
 		const existing = await this.drafts.find(registration.id, write.returnType, write.month);
 		if (existing && !(await this.replaceable(existing))) throw refuse('gst_return_approved');
@@ -500,6 +505,7 @@ export class GstReturnsService {
 			month,
 			today,
 			booksStartMonth: profile?.booksStartOn?.slice(0, 7) ?? null,
+			terms: registration.terms,
 			termsOn: (m) => termsOn(registration, `${m}-01`),
 			filings: done,
 		});
@@ -663,6 +669,7 @@ export class GstReturnsService {
 						month: draft.month,
 						today,
 						booksStartMonth: profile?.booksStartOn?.slice(0, 7) ?? null,
+						terms: registration.terms,
 						termsOn: (month) => termsOn(registration, `${month}-01`),
 						filings: own,
 					}) ?? (figuresNeeded && draft.status !== 'approved' ? 'gst_return_not_approved' : null),
@@ -850,7 +857,7 @@ export class GstReturnsService {
 		const rows: GstCalendarRow[] = [];
 		const years = new Map<string, { label: string; lastMonth: string }>();
 		for (let back = CALENDAR_MONTHS; back >= 1; back--) {
-			const month = addMonths(thisMonth, -back);
+			const month = monthPlus(thisMonth, -back);
 			const terms = termsOn(registration, `${month}-01`);
 			if (!terms) continue;
 			for (const returnType of returnsFor(terms.kind, terms.scheme)) {

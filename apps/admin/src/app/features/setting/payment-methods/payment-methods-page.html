@@ -524,12 +524,14 @@
 					>
 						{{ 'pm_moves_on' | transloco }}
 					</label>
-					<input
-						class="form-control mb-1"
-						id="pm_form_moves_on"
-						type="date"
-						[ngModel]="f.movesOn"
-						(ngModelChange)="patch({ movesOn: $event })"
+					<app-date-box
+						boxId="pm_form_moves_on"
+						field="paymentMethod.movesOn"
+						[record]="f.id"
+						[required]="true"
+						[filled]="true"
+						[value]="f.movesOn"
+						(valueChange)="patch({ movesOn: $event })"
 					/>
 					<small class="help-text d-block mb-3">{{ 'pm_moves_help' | transloco }}</small>
 					} } @if (needsBank(f.kind)) {
@@ -555,13 +557,14 @@
 							}
 						</select>
 						@if (f.bankId) {
-						<input
-							class="form-control w-auto"
-							type="date"
-							id="pm_form_bank_from"
-							[attr.aria-label]="'pay_pays_into_from' | transloco"
-							[ngModel]="f.bankFrom"
-							(ngModelChange)="patch({ bankFrom: $event })"
+						<app-date-box
+							boxId="pm_form_bank_from"
+							field="paymentMethod.bankFrom"
+							[label]="'pay_pays_into_from' | transloco"
+							[required]="true"
+							[filled]="true"
+							[value]="f.bankFrom"
+							(valueChange)="patch({ bankFrom: $event })"
 						/>
 						}
 					</div>
@@ -585,19 +588,21 @@
 							<option [value]="a.id">{{ a.shortName }}</option>
 							}
 						</select>
-						<input
-							class="form-control w-auto"
-							type="date"
-							id="pm_form_bank_from"
-							[attr.aria-label]="'pay_pays_into_from' | transloco"
-							[ngModel]="choice.from"
-							(ngModelChange)="newBank.set({ bankId: choice.bankId, from: $event })"
+						<app-date-box
+							boxId="pm_form_bank_from"
+							field="paymentMethod.bankFrom"
+							[record]="f.id"
+							[label]="'pay_pays_into_from' | transloco"
+							[required]="true"
+							[filled]="true"
+							[value]="choice.from"
+							(valueChange)="newBank.set({ bankId: choice.bankId, from: $event })"
 						/>
 						<button
 							type="button"
 							class="btn btn-theme btn-sm"
 							id="pm_form_bank_save"
-							[disabled]="busy() || !choice.bankId || !choice.from"
+							[disabled]="busy() || bankWaits()"
 							(click)="saveBank()"
 						>
 							{{ 'save' | transloco }}
@@ -727,7 +732,7 @@
 							type="button"
 							class="btn btn-theme"
 							id="pm_form_save"
-							[disabled]="busy() || f.nameEn.trim().length < 1"
+							[disabled]="busy() || f.nameEn.trim().length < 1 || dayWaits()"
 							(click)="save()"
 						>
 							{{ 'save' | transloco }}

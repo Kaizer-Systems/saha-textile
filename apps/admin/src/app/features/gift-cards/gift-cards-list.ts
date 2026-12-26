@@ -123,6 +123,7 @@ export class GiftCardsList {
 			fileName: `gift-cards_${filter}`,
 			title: t('gift_cards'),
 			area: 'other',
+			narrowedBy: 'filters',
 			header: [
 				t('gc_col_card'),
 				t('gc_col_kind'),

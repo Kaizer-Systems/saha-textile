@@ -13,6 +13,7 @@ import {
 	AUDIT_LOG_REPOSITORY,
 	COMPANY_REPOSITORY,
 	GENERAL_LEDGER_REPOSITORY,
+	GST_RETURN_REPOSITORY,
 	LAW_UPDATES_REPOSITORY,
 	PERIOD_LOCK_REPOSITORY,
 	ROLE_REPOSITORY,
@@ -22,8 +23,9 @@ import {
 
 /**
  * F-01, DT-03, RI: the rule-set, template installs and company services as Nest builds them. Their optional parameters
- * (period locks, the rule-use registry, the audit log, the people, the ledger, the roles, the date rules) each name their
- * token, so Nest passes the real provider, never a silent null (memory: nest-pick-injection-and-boot-check).
+ * (period locks, the rule-use registry, the audit log, the people, the ledger, the roles, the date rules, the GST returns
+ * filed) each name their token, so Nest passes the real provider, never a silent null (memory:
+ * nest-pick-injection-and-boot-check).
  */
 describe('the rule-set and company services as Nest builds them', () => {
 	it('gets every optional provider it names', async () => {
@@ -41,6 +43,7 @@ describe('the rule-set and company services as Nest builds them', () => {
 				{ provide: SHOP_DETAILS_REPOSITORY, useValue: value('shop') },
 				{ provide: AUDIT_LOG_REPOSITORY, useValue: value('audit') },
 				{ provide: GENERAL_LEDGER_REPOSITORY, useValue: value('ledger') },
+				{ provide: GST_RETURN_REPOSITORY, useValue: value('gstReturns') },
 				{ provide: ROLE_REPOSITORY, useValue: value('roles') },
 				{ provide: ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY, useValue: value('assignments') },
 				{ provide: ADMIN_USER_REPOSITORY, useValue: value('admins') },
@@ -61,11 +64,11 @@ describe('the rule-set and company services as Nest builds them', () => {
 		]);
 		const company = moduleRef.get(CompanyService) as unknown as Record<string, unknown>;
 		expect(company['templates']).toBe(moduleRef.get(AccountsTemplatesService));
-		expect([company['books'], company['roles'], company['assignments'], company['dates']]).toEqual([
+		expect([company['books'], company['roles'], company['assignments']]).toEqual([
 			value('ledger'),
 			value('roles'),
 			value('assignments'),
-			value('dates'),
 		]);
+		expect([company['dates'], company['gstReturns']]).toEqual([value('dates'), value('gstReturns')]);
 	});
 });

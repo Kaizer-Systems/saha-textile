@@ -186,12 +186,14 @@
 							>
 								{{ 'pay_pays_into_from' | transloco }}
 							</label>
-							<input
-								class="form-control w-auto"
-								type="date"
-								[id]="'pay_bank_from_' + id"
-								[ngModel]="fromOf(id)"
-								(ngModelChange)="setBankFrom(id, $event)"
+							<app-date-box
+								[boxId]="'pay_bank_from_' + id"
+								field="gatewayBank.from"
+								[record]="id"
+								[required]="true"
+								[filled]="true"
+								[value]="bankFrom()[id] ?? ''"
+								(valueChange)="setBankFrom(id, $event)"
 							/>
 							}
 						</div>

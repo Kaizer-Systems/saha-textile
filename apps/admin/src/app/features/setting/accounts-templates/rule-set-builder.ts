@@ -9,14 +9,14 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { ACCOUNTS_TEMPLATE_KEYS, AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
-import { apiIssues, rupees, shortDate } from '@core/purchasing/purchasing-format';
+import { rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
-import { templateWords } from './accounts-templates-page';
+import { templateRefusals } from './accounts-templates-page';
 import { newKey } from './template-builder';
 
 import type { BusinessKind, TaxRuleEntry, TaxRuleList, TaxRuleSetContent } from '@saha-textile/contracts';
@@ -267,12 +267,6 @@ export class RuleSetBuilderPage {
 		await this.queryClient.invalidateQueries({ queryKey: ['accounts-templates'] });
 	}
 
-	private say(error: unknown): string[] {
-		const t = (key: string) => this.transloco.translate(key);
-		const codes = apiIssues(error).map((issue) => issue.message);
-		return codes.length ? codes.map((code) => templateWords(code, t)) : [t('at_action_failed')];
-	}
-
 	async saveDraft(): Promise<void> {
 		const template = this.template.data();
 		const content = this.content();
@@ -293,7 +287,7 @@ export class RuleSetBuilderPage {
 			await this.refresh();
 			this.notifier.showSuccess(this.transloco.translate('tb_saved'));
 		} catch (error) {
-			this.problems.set(this.say(error));
+			this.problems.set(templateRefusals(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
@@ -311,7 +305,7 @@ export class RuleSetBuilderPage {
 				this.transloco.translate('tb_published', { version: String(this.nextVersion()) }),
 			);
 		} catch (error) {
-			this.problems.set(this.say(error));
+			this.problems.set(templateRefusals(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

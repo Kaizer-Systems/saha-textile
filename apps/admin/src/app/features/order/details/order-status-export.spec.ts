@@ -118,10 +118,13 @@ describe('Shipped › Export', () => {
 		popup.billNumber.set('5512310');
 		popup.portCode.set('INCCU4');
 		expect(popup.exporting()).toBe(true);
+		// The shipping bill's day is picked, like the day it was sent.
+		expect(popup.canSave()).toBe(false);
+		popup.billDate.set('2026-12-05');
 		expect(popup.canSave()).toBe(true);
 		await popup.save();
 		expect(orders.addParcel.mock.calls[0]?.[1].shipped).toMatchObject({
-			export: { shippingBillNumber: '5512310' },
+			export: { shippingBillNumber: '5512310', shippingBillDate: '2026-12-05', portCode: 'INCCU4' },
 		});
 	});
 });

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { InventorySettingsService } from '../src/purchasing/inventory-settings.service';
 import { ShopDetailsService } from '../src/purchasing/shop-details.service';
+import { dayChecks, dayRefusal } from './day-checks';
 import { refusalsInWords } from './refusals-in-words';
 
 refusalsInWords('pur_problem_');
@@ -14,7 +15,7 @@ const MH = valid('27AAPFS4821K1ZM');
 const wrongDigit = (gstin: string) => gstin.slice(0, 14) + (gstin[14] === 'A' ? 'B' : 'A');
 
 describe('inventory settings, edges', () => {
-	function build(before: Record<string, unknown> = {}, roles: Record<string, unknown> = {}) {
+	function build(before: Record<string, unknown> = {}, roles: Record<string, unknown> = {}, now?: string) {
 		const settings = InventorySettings.parse(before);
 		const repository = { get: async () => settings, save: vi.fn(async (_next: unknown) => undefined) };
 		const support = {
@@ -25,7 +26,12 @@ describe('inventory settings, edges', () => {
 			staleConflict: async ({ current }: { current: unknown }) => ({ stale: current }),
 			guardStale: async (work: () => Promise<void>) => work(),
 		};
-		const service = new InventorySettingsService(repository as never, support as never);
+		const service = new InventorySettingsService(
+			repository as never,
+			support as never,
+			null,
+			dayChecks(now ? { now } : {}),
+		);
 		return { service, settings, support, repository, saved: repository.save };
 	}
 	const write = (settings: InventorySettings, over: Record<string, unknown> = {}) =>
@@ -43,6 +49,22 @@ describe('inventory settings, edges', () => {
 			},
 		);
 		expect(support.record).toHaveBeenCalledTimes(2);
+	});
+
+	it('closes the books up to the end of a month that is over, and keeps a day set before the rule', async () => {
+		const superAdmin = { superAdmin: true };
+		const { service, settings, saved } = build({ booksClosedUpTo: null }, {}, '2026-11-30T18:29:00.000Z');
+		const upTo = (day: string | null) =>
+			service.update(write(settings, { booksClosedUpTo: day }), 'adm_1', superAdmin);
+		for (const day of ['2026-11-01', '2026-11-30', '2027-10-31'])
+			await expect(upTo(day)).rejects.toMatchObject(dayRefusal('date_not_ended'));
+		expect(saved).not.toHaveBeenCalled();
+		for (const day of ['2026-10-31', '2026-10-15', null]) await upTo(day);
+		expect(saved).toHaveBeenCalledTimes(3);
+		// Saved while the page still took today: the other figures can be changed beside it.
+		const early = build({ booksClosedUpTo: '2026-11-20' }, {}, '2026-11-25T06:00:00.000Z');
+		await early.service.update(write(early.settings, { heldReminderDays: 21 }), 'adm_1', superAdmin);
+		expect(early.saved.mock.lastCall?.[0]).toMatchObject({ booksClosedUpTo: '2026-11-20', heldReminderDays: 21 });
 	});
 
 	it('leaves the year-end count’s distance to Settings › Date rules unless the save names it', async () => {

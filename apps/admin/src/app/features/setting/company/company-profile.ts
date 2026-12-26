@@ -96,9 +96,7 @@ export class CompanyProfileSettings {
 		return booksStartDays({ current: booksStartOn, superAdmin, earliestEntryOn, openingBalancesOn });
 	});
 	/** Each director's first day as saved. */
-	readonly savedSince = computed(
-		() => new Map((this.query.data()?.directors ?? []).map(({ id, since }) => [id, since])),
-	);
+	readonly savedSince = computed(() => new Map(this.query.data()?.directors.map(({ id, since }) => [id, since])));
 	private readonly dateBoxes = viewChildren(DateBox);
 	/** A day that can't be used says so under its box, and nothing is saved until it is right. */
 	readonly dayRefused = computed(() => this.dateBoxes().some((box) => box.invalid()));

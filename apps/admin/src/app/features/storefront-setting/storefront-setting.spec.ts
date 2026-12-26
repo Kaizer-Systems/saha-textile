@@ -6,12 +6,12 @@ import { describe, expect, it } from 'vitest';
 
 import { SHARE_APPS } from './storefront-setting';
 
-/** Every non-test TypeScript file under a folder. */
+/** Every TypeScript file under a folder that ships: no test, and no helper only tests read (`*.testing.ts`). */
 function sources(folder: string): string[] {
 	return readdirSync(folder).flatMap((name) => {
 		const path = join(folder, name);
 		if (statSync(path).isDirectory()) return sources(path);
-		return name.endsWith('.ts') && !name.endsWith('.spec.ts') ? [path] : [];
+		return /(?<!\.spec|\.testing)\.ts$/.test(name) ? [path] : [];
 	});
 }
 
@@ -43,5 +43,13 @@ describe('imports from @saha-textile/contracts and @saha-textile/core-domain', (
 			.flatMap((folder) => sources(join(apps, folder)))
 			.flatMap((file) => valueImports(readFileSync(file, 'utf8')).map((name) => `${file}: ${name}`));
 		expect(offenders).toEqual([]);
+	});
+
+	it('nothing that ships takes anything from a helper only tests read', () => {
+		const apps = resolve(__dirname, '../../../../..');
+		const readers = ['admin/src', 'storefront/src']
+			.flatMap((folder) => sources(join(apps, folder)))
+			.filter((file) => /from\s+'[^']*\.testing'/.test(readFileSync(file, 'utf8')));
+		expect(readers).toEqual([]);
 	});
 });

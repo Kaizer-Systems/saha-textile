@@ -468,6 +468,21 @@ export const AccountStatementSearch = z.object({
 		.default([]),
 });
 
+/**
+ * What holds a month shut, for Lock a month to say before it is saved: the parts a filed GST return shuts for good, with
+ * the returns that do, and its financial year once that is closed or finalised (core `lockChangeRefusal` refuses the
+ * same). A month nothing holds has none.
+ */
+export const PeriodHeld = z.object({
+	month: YearMonth,
+	parts: z.array(BookPart),
+	returns: z.array(z.object({ returnType: z.string(), filedOn: IsoDate })),
+	/** The company's own financial year the month is in ("2025-26"), and how it stands. */
+	year: z.string(),
+	yearStanding: z.enum(['open', 'closed', 'finalised']),
+});
+export type PeriodHeld = z.infer<typeof PeriodHeld>;
+
 export const PeriodGrid = z.object({
 	months: z.array(YearMonth),
 	locks: z.array(PeriodLock),
@@ -483,6 +498,9 @@ export const PeriodGrid = z.object({
 	reopened: z
 		.array(z.object({ month: YearMonth, part: BookPart, byName: z.string(), reopenedOn: IsoDate }))
 		.default([]),
+	held: z.array(PeriodHeld).default([]),
+	/** The month the books start in; null while it is not set. A month before it is never open. */
+	booksStartMonth: YearMonth.nullable().default(null),
 });
 export type PeriodGrid = z.infer<typeof PeriodGrid>;
 

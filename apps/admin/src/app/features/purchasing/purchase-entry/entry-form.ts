@@ -4,7 +4,7 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { istDay } from '@saha-textile/core-domain/purchasing';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2SearchEvent, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
@@ -108,7 +108,10 @@ export class EntryForm {
 	private readonly queryClient = inject(QueryClient);
 	private readonly auth = inject(AuthStore);
 
-	readonly today = istDay(new Date());
+	/** Read when it is used: the page may stay open past midnight. */
+	get today(): string {
+		return todayInIndia();
+	}
 	readonly entry = signal<PurchaseEntry | null>(null);
 	readonly canSeeCost = computed(() => this.auth.permissions().includes('stock.cost'));
 	/** A draft product needs both purchase and product rights (the API checks both). */

@@ -4,19 +4,23 @@ import { BadRequestException, Inject, Injectable, Optional } from '@nestjs/commo
 import {
 	type AdminPaymentRouting,
 	type AuditLog,
+	type GatewayBank,
 	type PaymentGatewayId,
 	PaymentRoutingSettings,
 	type PaymentRoutingWrite,
 } from '@saha-textile/contracts';
 import {
+	bankChanges,
 	GATEWAY_CLEARING,
 	gatewayReady,
+	istDay,
 	rolesOf,
 	type AdminUserRepository,
 	type AuditLogRepository,
 	type BankRepository,
 	type GatewayRouting,
 	type GeneralLedgerRepository,
+	type SettlementRepository,
 	type SiteSettingsRepository,
 } from '@saha-textile/core-domain';
 
@@ -24,6 +28,9 @@ import { AccountsTemplatesService } from '../accounts-templates/accounts-templat
 import { adminNames } from '../common/admin-names';
 import { staleSaveRefusal } from '../common/coded-refusal';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
+import { gatewayBankFacts, paidInto } from '../date-rules/bank-switch';
+import type { DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import { payPalConfigOf } from '../infra/payment-gateway-factory';
 import { paymentFeeGstRate } from '../payment-methods/fee-gst-rate';
 import {
@@ -31,6 +38,7 @@ import {
 	AUDIT_LOG_REPOSITORY,
 	BANK_REPOSITORY,
 	GENERAL_LEDGER_REPOSITORY,
+	SETTLEMENT_REPOSITORY,
 	SITE_SETTINGS_REPOSITORY,
 } from '../infra/tokens';
 
@@ -78,6 +86,10 @@ export class PaymentRoutingService {
 		@Optional()
 		@Inject(AccountsTemplatesService)
 		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
+		@Optional()
+		@Inject(SETTLEMENT_REPOSITORY)
+		private readonly payouts: Pick<SettlementRepository, 'lastPaidInto'> | null = null,
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	async current(): Promise<PaymentRoutingSettings> {
@@ -131,7 +143,7 @@ export class PaymentRoutingService {
 		return gatewayReady(this.keys()[id], (await this.current()).paysInto[id]);
 	}
 
-	async save(input: PaymentRoutingWrite, actor: string | null): Promise<AdminPaymentRouting> {
+	async save(input: PaymentRoutingWrite, actor: string | null, now = new Date()): Promise<AdminPaymentRouting> {
 		const current = await this.current();
 		if (input.revision !== current.revision) {
 			const by = current.updatedBy;
@@ -165,7 +177,8 @@ export class PaymentRoutingService {
 			}
 		}
 		if (issues.length) throw new BadRequestException({ issues });
-		const at = new Date().toISOString();
+		for (const id of GATEWAYS) await this.judgeBanks(id, current.paysInto[id], input.paysInto[id], now);
+		const at = now.toISOString();
 		await this.settings.set('payments.routing', {
 			...input,
 			revision: current.revision + 1,
@@ -181,6 +194,28 @@ export class PaymentRoutingService {
 			expectedCharges: { from: current.expectedCharges, to: input.expectedCharges },
 		});
 		return this.view();
+	}
+
+	/** A bank the gateway already paid into stays in its list, and the next one takes over from a day the rules allow. */
+	private async judgeBanks(
+		id: PaymentGatewayId,
+		saved: readonly GatewayBank[],
+		wanted: readonly GatewayBank[],
+		now: Date,
+	): Promise<void> {
+		const { gone, added } = bankChanges(saved, wanted);
+		if (!this.payouts || !(gone.length + added.length)) return;
+		const path = `paysInto.${id}`;
+		const record = await gatewayBankFacts(this.payouts, id, saved, istDay(now));
+		for (const { from } of added)
+			await this.dates?.check('gatewayBank.from', from, { person: null, record, path, now });
+		for (const bank of gone)
+			if (await paidInto(this.payouts, id, bank))
+				throw new BadRequestException({
+					issues: [
+						{ path, message: 'Money already went into that bank, so it stays', code: 'pay_bank_paid_into' },
+					],
+				});
 	}
 
 	private async record(actorUserId: string | null, metadata: Record<string, unknown>) {

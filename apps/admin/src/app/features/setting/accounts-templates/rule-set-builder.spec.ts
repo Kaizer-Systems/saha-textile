@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
 import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRefused } from '@core/date-rules/day-refused.testing';
 import { dayRules } from '@core/date-rules/day-rules.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -223,6 +224,10 @@ describe('the rule set builder (AT5)', () => {
 		const lost = await loaded({ fail: new Error('offline') });
 		await lost.page.saveDraft();
 		expect(lost.page.problems()).toEqual(['at_action_failed']);
+		// A day of an entry that may not be used: its own sentence, not "that didn't work".
+		const day = await loaded({ fail: dayRefused('ruleData.from', 'date_not_a_day') });
+		await day.page.saveDraft();
+		expect(day.page.problems()).toEqual([expect.stringMatching(/^date_refused_/)]);
 		expect(lost.page.busy()).toBe(false);
 		const readOnly = await loaded({ permissions: [] });
 		expect(readOnly.page.canEdit()).toBe(false);

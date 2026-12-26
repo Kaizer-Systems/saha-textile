@@ -105,12 +105,14 @@ describe('AdminCustomersService', () => {
 
 		it('pages, and dates an undated order when no filter applies', async () => {
 			h.orders.listByUser.mockResolvedValue({
-				items: [order({ createdAt: undefined }), order({ id: 'o2' })],
+				items: [order({ createdAt: undefined }), order({ id: 'o2', orderedOn: '2026-11-01' })],
 				total: 2,
 			});
 			const page = await h.service.listOrders('cus_1', query({ page: 2, pageSize: 1 }));
 			expect(page.meta).toMatchObject({ total: 2, totalPages: 2, hasNext: false, hasPrev: true });
 			expect(page.items[0]?.createdAt).toEqual(expect.any(String));
+			// One keyed later says so, for its day is shown without a time.
+			expect(page.items.map((row) => row.orderedOn)).toEqual([undefined, '2026-11-01']);
 			expect((await h.service.listOrders('cus_1', query({ page: 1, pageSize: 1 }))).meta.hasNext).toBe(true);
 		});
 	});

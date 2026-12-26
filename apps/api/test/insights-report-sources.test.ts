@@ -66,7 +66,8 @@ const SALES: InsightSummaryLine[] = [
 			fabric: null,
 			stateName: null,
 			supplierId: null,
-			hour: 14,
+			// Keyed after the day it was taken: nobody knows its time.
+			hour: null,
 			weekday: 6,
 		},
 		{ sales: 500 },
@@ -198,7 +199,7 @@ describe('order lines, orders, customers and returns', () => {
 		});
 		expect(rows[1]).toMatchObject({
 			weekday: 'Sun',
-			hour: '14',
+			hour: null,
 			product: 'unlabelled',
 			kind: null,
 			category: null,

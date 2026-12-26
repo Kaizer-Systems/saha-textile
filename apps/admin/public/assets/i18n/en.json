@@ -8091,6 +8091,7 @@
 	"ord_method_off_creditOnHold_since": "Credit on hold since {{date}}",
 	"ord_upi_ref_help": "12 digits, from the customer’s payment screen",
 	"ord_paid_on": "Paid on",
+	"ord_prices_are_todays": "Prices, offers and the delivery charge are today’s.",
 	"ord_proof_note": "Proof note",
 	"ord_amount": "Amount",
 	"ord_utr_placeholder": "From the customer or the bank statement",

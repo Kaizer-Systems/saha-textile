@@ -676,6 +676,17 @@ export const Order = z.object({
 		.optional(),
 	/** Raised on every change; a save with an older revision is refused. */
 	revision: z.number().int().nonnegative().default(0),
+	/**
+	 * Date rules (Part 9): the day of an order keyed after it was taken, as staff chose it at the last step. `createdAt`
+	 * is then that day's first moment in India, so everything that follows the order's day follows this one; its time is
+	 * not known, so none is shown or counted. The moment it was keyed stays in its history and the audit log. Left out:
+	 * the order was keyed as it was taken. Set once, never changed.
+	 */
+	orderedOn: z
+		.string()
+		.regex(/^\d{4}-\d{2}-\d{2}$/)
+		.refine(isCalendarDate, 'must be a calendar date')
+		.optional(),
 	createdAt: IsoDateTime.optional(),
 	updatedAt: IsoDateTime.optional(),
 });

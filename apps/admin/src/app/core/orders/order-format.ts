@@ -29,6 +29,10 @@ export const ORDER_STATUS_PILL: Readonly<Record<OrderStatus, string>> = {
 	cancelled: 'cancelled',
 };
 
+/** When an order was made: its day and time, or its day alone when it was keyed later (the time isn't known). */
+export const orderMoment = ({ createdAt, orderedOn }: { createdAt?: string; orderedOn?: string }): string =>
+	orderedOn ? shortDate(orderedOn) : shortDateTime(createdAt);
+
 export const PAYMENT_STATUS_PILL: Readonly<Record<OrderPaymentStatus, string>> = {
 	unpaid: 'pending',
 	request_sent: 'pending',
@@ -202,7 +206,7 @@ export function toOrderTableRow(row: OrderListRow, t: Translate, locale: string,
 		...(invoiceNeeded ? { rowTone: 'danger' as const } : {}),
 		// oo01: "Admin · open" under the number of an open order.
 		number: `<b>${escapeHtml(row.orderNumber)}</b><div class="small text-muted">${escapeHtml(t(`ord_channel_${row.channel}`))}${row.open ? ` · ${escapeHtml(t('ord_channel_open'))}` : ''}</div>`,
-		date: escapeHtml(shortDateTime(row.createdAt)),
+		date: escapeHtml(orderMoment(row)),
 		buyer: `${nameLines(row.buyerName)}${businessChip}`,
 		deliversTo: escapeHtml(countryName(row.deliveryCountry, locale)),
 		total: foreign

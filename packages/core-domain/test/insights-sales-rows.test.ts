@@ -80,6 +80,15 @@ describe('price bands', () => {
 });
 
 describe('buildSalesRows', () => {
+	it('counts an order keyed later on its own day and in no hour, for nobody knows its time', () => {
+		const [row] = buildSalesRows(
+			order({ orderedOn: '2026-11-28' }),
+			ctx({ placedAt: new Date('2026-11-27T18:30:00Z') }), // the first moment of 28 November in India
+		);
+		expect(row?.date).toBe('2026-11-28');
+		expect(row?.dims).toMatchObject({ hour: null, weekday: 5, month: '2026-11' });
+	});
+
 	it('carries the day, every grouping and the summed parts of a line', () => {
 		const [row] = buildSalesRows(order(), ctx());
 		expect(row).toMatchObject({

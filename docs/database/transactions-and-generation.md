@@ -175,7 +175,7 @@ Moving a kind of money to another paper is a change of its one entry in that tab
 
 ### Order numbers and other identifiers
 
-- Order numbers use `ST-YYMM-NNNNNN` by default: the IST year and month, then random digits. Random-group and sequenced formats exist too; a sequenced format takes its count and its register line as a series does, in the company's books year.
+- Order numbers use `ST-YYMM-NNNNNN` by default: the IST year and month of the order's date, then random digits. Random-group and sequenced formats exist too; a sequenced format takes its count and its register line as a series does, in the company's books year of that date.
 - Uniqueness is the order's unique index, and for a sequenced format also the register of issued numbers. When either refuses a number (`isOrderNumberClash`), the shop's checkout, the admin's order creation and a counter sale save again under another number, up to five tries: a random format draws new digits, and a sequenced format first moves its counter past the refused count (`skipOrderNumber`, port method `skip`, outside the undone transaction) so the next try takes the following number. An order number is not a GST series, so it may skip one; no GST series is ever skipped. Two copies that skip the same clash move the counter one count.
 - Parcel, return and payment-request numbers are children of the order number.
 - Identifiers that are not series keep their own once-only rule, each listed in `once-per.ts`:

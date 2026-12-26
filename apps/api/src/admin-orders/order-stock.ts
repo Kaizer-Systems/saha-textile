@@ -149,14 +149,20 @@ export class OrderStock {
 	 * Inside a transaction, give it its `context`: the free stock is then read there, at the moment `reserve` judges it.
 	 * Read outside, a sale that lands between the two sends the order to a place just emptied, and `reserve` turns the
 	 * buyer away although another place has the piece.
+	 *
+	 * `day` is the one whose tax scheme composition tax is judged by: the order's own, or today for an order keyed after
+	 * the day it was taken, whose tax invoice is made from today on.
 	 */
-	async route(order: Order, context?: TransactionContext): Promise<Order> {
+	async route(
+		order: Order,
+		context?: TransactionContext,
+		day = istDay(order.createdAt ?? new Date()),
+	): Promise<Order> {
 		if (!this.locations) return withPlan(order, null);
 		const locations = await this.locations.list();
 		const assign = this.routing
 			? (await this.plan(order, locations, await this.routing.get(), context)).assign
 			: null;
-		const day = istDay(order.createdAt ?? new Date());
 		for (const place of assign?.places ?? [defaultStockLocation(locations)])
 			await this.refuseOutsideComposition(order, place, day, locations);
 		return withPlan(order, assign);

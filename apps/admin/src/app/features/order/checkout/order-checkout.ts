@@ -206,7 +206,13 @@ export class OrderCheckout {
 	readonly reference = signal('');
 	readonly receivedOn = signal('');
 	/** The UPI's or the card's date box: a day that can't be used keeps the order from being placed. */
-	private readonly dayBox = viewChild(DateBox);
+	private readonly dayBox = viewChild<DateBox>('paidOn');
+	/**
+	 * Date rules (Part 9): the day the order was taken; today, unless it is keyed later. The money typed here follows it.
+	 * Empty only when its limits couldn't be read and nobody chose a day: the order is then dated as it is placed.
+	 */
+	readonly orderedOn = signal('');
+	private readonly orderDay = viewChild<DateBox>('orderDay');
 	readonly received = signal(true);
 	readonly transferType = signal<'NEFT' | 'RTGS' | 'IMPS'>('NEFT');
 	readonly note = signal('');
@@ -385,6 +391,7 @@ export class OrderCheckout {
 			payment: this.payment(),
 			// ck05: the cash-on-delivery note goes on the order's first history line.
 			comment: this.method() === 'cashOnDelivery' && this.note().trim() ? this.note().trim() : null,
+			...(this.orderedOn() ? { orderedOn: this.orderedOn() } : {}),
 			idempotencyKey: this.key,
 			useWallet: this.useWallet(),
 			// Order to Invoice brief, picture 4: money held on another order of this buyer (set by "Use it for another item").
@@ -399,7 +406,8 @@ export class OrderCheckout {
 	 * The quote ignores the payment details typed by hand, so typing a UTR or an amount doesn't ask
 	 * again. The amount sent is a fixed ₹1 the server never uses: the typed one opens at the quote's
 	 * total, so an empty box (UPI chosen before the first quote came back, or cleared to retype)
-	 * would otherwise be refused and leave the summary empty for good.
+	 * would otherwise be refused and leave the summary empty for good. The order's day changes only the day an
+	 * order on account falls due: prices are those of today.
 	 */
 	private readonly quoteBody = computed(() => {
 		const body = this.body();
@@ -408,6 +416,7 @@ export class OrderCheckout {
 		return {
 			...body,
 			comment: null,
+			orderedOn: method === 'onAccount' ? body.orderedOn : undefined,
 			expected: body.useWallet || body.heldFrom ? { total: 0, walletTakes: 0, heldTakes: 0 } : null,
 			payment: LISTED_KINDS.includes(method)
 				? ({
@@ -624,7 +633,7 @@ export class OrderCheckout {
 		const quote = this.quote.data();
 		const method = this.method();
 		if (this.busy() || !this.body() || !quote || this.quote.isFetching()) return false;
-		if (quote.shipping.cannotShip.length) return false;
+		if (quote.shipping.cannotShip.length || this.orderDay()?.invalid()) return false;
 		if (this.paidAhead()) return true;
 		const off = this.methodOff().get(method);
 		if (off && !(method === 'onAccount' && off === 'overLimit' && this.overrideAllowed())) return false;

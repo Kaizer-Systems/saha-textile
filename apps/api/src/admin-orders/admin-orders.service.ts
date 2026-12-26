@@ -877,6 +877,7 @@ export class AdminOrdersService implements OnModuleInit {
 			id: order.id,
 			orderNumber: order.orderNumber,
 			createdAt: order.createdAt ?? now.toISOString(),
+			...(order.orderedOn ? { orderedOn: order.orderedOn } : {}),
 			channel: order.channel,
 			buyerName: order.buyer?.name ?? '',
 			buyerKind: order.buyer?.kind ?? 'person',

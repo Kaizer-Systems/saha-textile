@@ -8091,6 +8091,7 @@
 	"ord_method_off_creditOnHold_since": "{{date}} থেকে ক্রেডিট আটকে আছে",
 	"ord_upi_ref_help": "12 সংখ্যা, কাস্টমারের পেমেন্ট স্ক্রিন থেকে",
 	"ord_paid_on": "পেমেন্টের তারিখ",
+	"ord_prices_are_todays": "দাম, অফার আর ডেলিভারি চার্জ আজকের।",
 	"ord_proof_note": "প্রমাণের নোট",
 	"ord_amount": "টাকা",
 	"ord_utr_placeholder": "কাস্টমার বা ব্যাংক স্টেটমেন্ট থেকে",

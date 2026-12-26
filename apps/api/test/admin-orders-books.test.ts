@@ -447,7 +447,7 @@ describe('the order page service', () => {
 				orders: [
 					open,
 					paid,
-					makeOrder({ id: 'ord_3', addresses: undefined }),
+					makeOrder({ id: 'ord_3', addresses: undefined, orderedOn: '2026-11-14' }),
 					makeOrder({ id: 'ord_4', status: 'open', openedAt: '2026-11-19T10:00:00.000Z' }),
 				],
 				total: 4,
@@ -473,6 +473,8 @@ describe('the order page service', () => {
 		});
 		expect(result.items[1]).toMatchObject({ deliveryCountry: 'IN', open: null, buyerName: 'Ananya Das' });
 		expect(result.items[2]?.deliveryCountry).toBeNull();
+		// Keyed after the day it was taken: the list shows that day, without a time.
+		expect(result.items.map((row) => row.orderedOn)).toEqual([undefined, undefined, '2026-11-14', undefined]);
 		expect(result.items[3]?.open).toMatchObject({ goodsINR: 6_000, dueINR: 6_000 });
 	});
 

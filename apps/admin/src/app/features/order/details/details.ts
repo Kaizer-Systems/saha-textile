@@ -15,7 +15,7 @@ import { giftCardBound, paidFromOf, rupeeChosen } from '@core/accounts/refund-ch
 import { refundToast } from '@core/accounts/refund-result';
 import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { edocRefusal } from '@core/edocs/edoc-refusal';
-import { ORDER_STATUS_PILL, money, shippingReason } from '@core/orders/order-format';
+import { ORDER_STATUS_PILL, money, orderMoment, shippingReason } from '@core/orders/order-format';
 import { inOrderWords, orderProblem, orderRefusal, refusedAs } from '@core/orders/order-refusal';
 import { ORDERS_KEY, OrdersGateway, injectAdminOrderQuery, injectOrderMoneyQuery } from '@core/orders/orders.gateway';
 import { paidViaKey } from '@core/orders/paid-via';
@@ -482,7 +482,7 @@ export class Details {
 	 * The page's heading in parts: the words before the order's day, the day, its time, and the words after. The
 	 * template draws the time by itself, in small letters ("12:10 am"), where the heading's style would write "Am".
 	 */
-	titleOf(order: Pick<Order, 'status' | 'channel' | 'orderNumber' | 'createdAt'>): {
+	titleOf(order: Pick<Order, 'status' | 'channel' | 'orderNumber' | 'createdAt' | 'orderedOn'>): {
 		before: string;
 		day: string;
 		time: string;
@@ -501,7 +501,7 @@ export class Details {
 		if (at < 0) return { before: text, day: '', time: '', after: '' };
 		const before = text.slice(0, at);
 		const after = text.slice(at + mark.length);
-		const when = this.when(order.createdAt);
+		const when = orderMoment(order);
 		const cut = when.lastIndexOf(', ');
 		return cut < 0
 			? { before, day: when, time: '', after }

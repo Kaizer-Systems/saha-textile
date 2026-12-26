@@ -2,12 +2,15 @@ import { resolve } from 'node:path';
 
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
+	AuditLogModel,
 	CategoryModel,
 	CustomerModel,
 	JournalVoucherModel,
+	LocationModel,
 	LocationStockModel,
 	MongoAdminOrderRepository,
 	MongoCreditNoteRepository,
+	MongoGstReturnRepository,
 	MongoOrderPaymentRepository,
 	MongoProductRepository,
 	MongoProductVariantRepository,
@@ -25,10 +28,13 @@ import {
 	CreditNoteRefundUndoWrite,
 	EInvoiceWrite,
 	EWayBillWrite,
+	GstReturnFiling,
+	GstReturnPrepare,
 	type JournalVoucher,
 	ManualPaymentWrite,
 	MarkPaymentReceivedWrite,
 	Order,
+	OrderListQuery,
 	OrderPayment,
 	type PaymentDispute,
 	PaymentDisputeCloseWrite,
@@ -49,6 +55,7 @@ import type { AuthenticatedPrincipal } from '../src/auth/session.guard';
 import { CounterController } from '../src/counter/counter.controller';
 import { PaymentDisputesController } from '../src/disputes/payment-disputes.controller';
 import { PaymentDisputesService } from '../src/disputes/payment-disputes.service';
+import { GstReturnsController } from '../src/gst/gst-returns.controller';
 import { LedgerService } from '../src/ledger/ledger.service';
 import { DEFAULT_SHIPPING_SETTINGS } from '../src/shipping/shipping-admin.service';
 import { PaypalRefundsController } from '../src/returns/paypal-refunds.controller';
@@ -183,6 +190,37 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 			status: 'active',
 		} as never);
 	};
+	/** Create order's last step, as its screen sends it: one saree for Priya, at home. */
+	const create = (over: Record<string, unknown>) => {
+		const home = { kind: 'new', address: HOME };
+		return at(AdminOrdersController).create(
+			AdminOrderCreate.parse({
+				cart: {
+					buyer: { kind: 'person', customerId: 'cus_1' },
+					currency: 'INR',
+					lines: [{ productId: 'p_1', variationId: 'v_1', quantity: 1 }],
+				},
+				delivery: home,
+				billing: home,
+				couponCodes: [],
+				payment: { method: 'paymentLink' },
+				idempotencyKey: key(),
+				...over,
+			}),
+			owner,
+		);
+	};
+	/** …paid by a bank transfer of a day. */
+	const transfer = (receivedOn: string) => ({
+		method: 'manual',
+		payment: {
+			method: 'bankTransfer',
+			amountINR: 2_100,
+			reference: `UTR ${key().slice(0, 8)}`,
+			receivedOn,
+			revision: 0,
+		},
+	});
 	/** An order of ₹2,100 made on 4 November, the day after which everything else happens. */
 	const placed = async (over: Record<string, unknown> = {}) => {
 		made += 1;
@@ -383,39 +421,14 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 			},
 		},
 		{
-			// The order is made now, and its money may have come in before it was keyed: a transfer of the evening before.
+			// The order was taken on 4 November and is keyed now, with the money that came for it.
 			name: 'a payment typed at Create order',
-			first: null,
-			event: null,
+			first: ORDERED,
+			event: 'order',
 			source: 'orderPayment',
 			ready: async () => {
 				shop.today(TODAY);
-				const home = { kind: 'new', address: HOME };
-				return (receivedOn) =>
-					at(AdminOrdersController).create(
-						AdminOrderCreate.parse({
-							cart: {
-								buyer: { kind: 'person', customerId: 'cus_1' },
-								currency: 'INR',
-								lines: [{ productId: 'p_1', variationId: 'v_1', quantity: 1 }],
-							},
-							delivery: home,
-							billing: home,
-							couponCodes: [],
-							payment: {
-								method: 'manual',
-								payment: {
-									method: 'bankTransfer',
-									amountINR: 2_100,
-									reference: `UTR ${key().slice(0, 8)}`,
-									receivedOn,
-									revision: 0,
-								},
-							},
-							idempotencyKey: key(),
-						}),
-						owner,
-					);
+				return (receivedOn) => create({ orderedOn: ORDERED, payment: transfer(receivedOn) });
 			},
 		},
 		{
@@ -882,6 +895,124 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 		expect([await owed(GIVEN), await owed('2027-01-06'), await owed(NOTED), await owed(KEYED)]).toEqual([
 			50_000, 50_000, 0, 0,
 		]);
+	});
+
+	describe('an order keyed after the day it was taken', () => {
+		it('is dated that day everywhere, with its number; its history and the audit log say when it was keyed', async () => {
+			shop.today(TODAY);
+			const { order } = await create({ orderedOn: ORDERED, payment: transfer(PAID) });
+			expect(order).toMatchObject({
+				orderedOn: ORDERED,
+				createdAt: '2026-11-03T18:30:00.000Z',
+				status: 'placed',
+			});
+			expect(order.orderNumber).toMatch(/^ST-2611-/);
+			expect(order.history[0]?.at.slice(0, 10)).toBe(TODAY);
+			// Read back from the database, and on the order list.
+			expect(await orders.findById(order.id)).toMatchObject({ orderedOn: ORDERED, createdAt: order.createdAt });
+			const listed = await at(AdminOrdersController).list(
+				OrderListQuery.parse({ q: order.orderNumber }) as never,
+				owner,
+			);
+			expect(listed.items).toMatchObject([{ id: order.id, orderedOn: ORDERED, createdAt: order.createdAt }]);
+			const rows = await AuditLogModel.find({ action: 'order.ordered_on', entityId: order.id }).lean();
+			expect(rows.map(({ metadata }) => metadata)).toEqual([
+				{ orderNumber: order.orderNumber, date: ORDERED, keyedLate: 6 },
+			]);
+			// Its tax invoice is of the day it is made, never of the order's.
+			await shop.invoice(order.id);
+			const sold = await JournalVoucherModel.find({ 'source.type': 'invoice' }).sort({ createdAt: -1 }).lean();
+			expect(sold[0]?.date).toBe(TODAY);
+			await shop.trial(TODAY);
+		});
+
+		it('is one order when Place order is pressed twice', async () => {
+			shop.today(TODAY);
+			const body = { orderedOn: ORDERED, idempotencyKey: key() };
+			const [first, second] = [await create(body), await create(body)];
+			expect(second.order.id).toBe(first.order.id);
+			expect(await AuditLogModel.countDocuments({ action: 'order.ordered_on', entityId: first.order.id })).toBe(
+				1,
+			);
+		});
+
+		it('is an order of now, with its time, when today is picked or no day is sent', async () => {
+			shop.today(TODAY);
+			for (const over of [{ orderedOn: TODAY }, {}]) {
+				const { order } = await create(over);
+				expect(order.createdAt?.slice(0, 13)).toBe(`${TODAY}T06`);
+				expect(order).not.toHaveProperty('orderedOn');
+			}
+		});
+
+		it('is never dated after today, a year on by a slip, or before the books', async () => {
+			shop.today(TODAY);
+			for (const day of [TOMORROW, YEAR_ON])
+				expect(await refused(create({ orderedOn: day }))).toMatchObject({
+					code: 'date_after_today',
+					params: { field: 'order.orderedOn', sent: day, last: TODAY },
+				});
+			expect(await refused(create({ orderedOn: '2026-03-31' }))).toMatchObject({
+				code: 'date_before_books',
+				params: { boundary: '2026-04-01' },
+			});
+		});
+
+		it('is taken into a month that is locked and filed, and moves nothing of that month', async () => {
+			// 28 November, keyed on 3 December, when November is locked and its GSTR-1 filed.
+			const [TAKEN, KEYED] = ['2026-11-28', '2026-12-03'];
+			// November has a sale of its own, so its figures could move.
+			shop.today(TODAY);
+			await shop.invoice((await create({ payment: transfer(TODAY) })).order.id);
+			shop.today(KEYED);
+			const { gstRegistrationId } = (await LocationModel.findById(shop.storeId).lean()) as unknown as {
+				gstRegistrationId: string;
+			};
+			const returns = at(GstReturnsController);
+			const worked = await returns.prepare(
+				GstReturnPrepare.parse({ gstRegistrationId, returnType: 'GSTR-1', month: '2026-11' }),
+				owner,
+			);
+			expect(worked.summary.some(({ taxable }) => taxable > 0)).toBe(true);
+			const books = async () => at(LedgerService).balances('2026-11-30', owner);
+			const novembersBooks = await books();
+			const november = (state: 'locked' | 'open') =>
+				at(LedgerService).lockPeriods(
+					PeriodLockWrite.parse({
+						months: ['2026-11'],
+						parts: [...BookPart.options],
+						state,
+						reason: 'November is done',
+					}),
+					owner,
+				);
+			const filings = new MongoGstReturnRepository();
+			const filing = GstReturnFiling.parse({
+				gstRegistrationId,
+				gstin: ONE_STORE_GSTIN,
+				returnType: 'GSTR-1',
+				month: '2026-11',
+				arn: 'AA1911262345678',
+				filedOn: KEYED,
+				at: `${KEYED}T05:00:00.000Z`,
+			});
+			await november('locked');
+			await filings.insert(filing);
+			try {
+				const { order } = await create({ orderedOn: TAKEN });
+				expect(await orders.findById(order.id)).toMatchObject({
+					orderedOn: TAKEN,
+					createdAt: '2026-11-27T18:30:00.000Z',
+				});
+				// November is as it was: its books, and its GSTR-1 worked out again.
+				expect(await books()).toEqual(novembersBooks);
+				expect(await returns.changes(worked.id)).toEqual({ changed: false, documents: [] });
+				await shop.trial(KEYED);
+			} finally {
+				await filings.remove(filing);
+				await november('open');
+			}
+		});
 	});
 
 	it('the courier’s money of a shut month is booked on the first open day, and keeps the day it came', async () => {

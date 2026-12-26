@@ -38,8 +38,8 @@ import {
 } from '@core/admin-customers/admin-customers.gateway';
 import { CustomerAddressBookGateway } from '@core/admin-customers/customer-address-book.gateway';
 import { injectCountryList } from '@core/geo/geo.gateway';
-import { ORDER_STATUS_PILL } from '@core/orders/order-format';
-import { escapeHtml, pill, rupees, shortDateTime } from '@core/purchasing/purchasing-format';
+import { ORDER_STATUS_PILL, orderMoment } from '@core/orders/order-format';
+import { escapeHtml, pill, rupees } from '@core/purchasing/purchasing-format';
 import { tablePage } from '@core/purchasing/purchasing.gateway';
 import { Params } from '@data-access/interfaces/core.interface';
 import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
@@ -839,13 +839,14 @@ export class FormCustomer {
 		status: string;
 		totalAmount: number;
 		createdAt: string;
+		orderedOn?: string;
 	}) {
 		const status = order.status as OrderStatus;
 		const known = status in ORDER_STATUS_PILL;
 		return {
 			id: order.id,
 			number: `<b>${escapeHtml(order.orderNumber)}</b>`,
-			date: escapeHtml(shortDateTime(order.createdAt)),
+			date: escapeHtml(orderMoment(order)),
 			status: known
 				? pill(ORDER_STATUS_PILL[status], this.transloco.translate(`ord_status_${status}`))
 				: escapeHtml(order.status),

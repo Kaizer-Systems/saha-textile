@@ -77,8 +77,11 @@ export function globeFormat(w: Words): AtlasFormat {
 		count,
 		amount: inr,
 		day,
-		// `2 Dec, 10:25 pm`: the day without its year, and the time in India.
-		when: (iso) => `${dayLabel(INDIA_DAY.format(new Date(iso)), w)}, ${INDIA_CLOCK.format(new Date(iso))}`,
+		// `2 Dec, 10:25 pm`: the day without its year, and the time in India. An order keyed later has a day alone.
+		when: (iso) =>
+			iso.length === 10
+				? dayLabel(iso, w)
+				: `${dayLabel(INDIA_DAY.format(new Date(iso)), w)}, ${INDIA_CLOCK.format(new Date(iso))}`,
 	};
 }
 
@@ -130,7 +133,7 @@ export function globeSource(
 				rows: answer.orders.map((order) => ({
 					id: order.id,
 					no: order.orderNumber,
-					when: order.createdAt,
+					when: order.orderedOn ?? order.createdAt,
 					who: order.buyerName || words.walkIn(),
 					amount: order.totalINR,
 					status: words.status(order.status),

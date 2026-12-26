@@ -48,7 +48,7 @@ source_of_truth:
 - **Status chips** with counts: All, Needs attention, Open orders, Awaiting payment, Placed, Processing, Packed, Shipped, Part shipped, Part delivered, Delivered, Not delivered, Cancelled. Not delivered lists orders none of whose parcels reached the buyer: each came back or was lost. Part shipped lists shipped orders with pieces still at the shop; Part delivered lists shipped orders with a parcel delivered and the rest on the way or at the shop. Both also show under Shipped.
 - **Payment**: Any payment, Unpaid, Link sent, Pending at the bank, Paid, Part paid, Paid ahead, Due on delivery, On account, Refunded, Part refunded.
 - **Buyer**: All buyers, Shop customers, Businesses. **Channel**: Shop and admin, From the shop, Made in admin.
-- **A date range** on the order date, in India days, both ends included.
+- **A date range** on the order date, in India days, both ends included. An [order keyed later](./create-order.md#the-order-date) is found by the day it was taken, and its Date column shows that day without a time.
 - **Search** looks through order numbers (with or without hyphens, as a number reads in an SMS), buyer names, emails, phone numbers, tracking numbers and payment references. It matches the start of each and searches every page.
 
 15 orders show to a page (`pageSize` up to 100).

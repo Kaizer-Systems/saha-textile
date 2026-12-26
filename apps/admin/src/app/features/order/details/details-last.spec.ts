@@ -203,6 +203,23 @@ afterEach(() => {
 });
 
 describe('the order page before its order loads', () => {
+	it('heads the page with when the order was made; the day alone of one keyed later, whose time nobody knows', () => {
+		const { page } = render();
+		const made = {
+			status: 'placed',
+			channel: 'admin',
+			orderNumber: 'ST-1',
+			createdAt: '2026-11-19T10:00:00.000Z',
+		} as const;
+		expect(page.titleOf(made)).toMatchObject({ day: '19 Nov 2026', time: '3:30 pm' });
+		expect(page.titleOf({ ...made, createdAt: '2026-11-13T18:30:00.000Z', orderedOn: '2026-11-14' })).toMatchObject(
+			{
+				day: '14 Nov 2026',
+				time: '',
+			},
+		);
+	});
+
 	it('reads empty, and every action waits for the order', async () => {
 		const { page, modals, gateway } = render();
 		expect([page.totalWords(), page.stepAt(), page.statusPill(), page.foreign()]).toEqual([

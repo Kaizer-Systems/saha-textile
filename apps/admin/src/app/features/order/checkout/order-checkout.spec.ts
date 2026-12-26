@@ -188,6 +188,29 @@ describe('admin checkout (ck01–ck08, ad07)', () => {
 		);
 	});
 
+	it('sends the day the order was taken, or none when the box holds none, so the order is dated as it is placed', async () => {
+		addresses.set([home]);
+		quote.set(priced());
+		const { page, fixture, gateway } = render();
+		fixture.detectChanges();
+		expect(page.body()).not.toHaveProperty('orderedOn');
+		page.orderedOn.set('2026-12-16');
+		expect(page.body()?.orderedOn).toBe('2026-12-16');
+		await page.place();
+		expect(gateway.create).toHaveBeenCalledWith(expect.objectContaining({ orderedOn: '2026-12-16' }));
+	});
+
+	it('asks for the prices again by the order’s day only on account, whose due day counts from it', () => {
+		addresses.set([home]);
+		const { page, fixture } = render();
+		fixture.detectChanges();
+		const asked = () => (page as unknown as { quoteBody: () => { orderedOn?: string } }).quoteBody().orderedOn;
+		page.orderedOn.set('2026-12-16');
+		expect(asked()).toBeUndefined();
+		page.method.set('onAccount');
+		expect(asked()).toBe('2026-12-16');
+	});
+
 	it('asks for a quote the server accepts while the amount box is empty or changing (UPI chosen early)', () => {
 		addresses.set([home]);
 		const { page, fixture } = render();

@@ -1,4 +1,5 @@
 import { DateRulesSettings, type PeriodLock } from '@saha-textile/contracts';
+import type { YearCloseRecord } from '@saha-textile/core-domain';
 
 import { DateFactsReader } from '../src/date-rules/date-facts';
 import { DateRecords } from '../src/date-rules/date-records';
@@ -15,7 +16,12 @@ import { SaleEventDateRecords } from '../src/date-rules/records-sale-events';
  * and its refusal are the real ones. The books start on 1 April 2020 unless a test says otherwise.
  */
 export function dateRulesOver(
-	over: { booksStartOn?: string | null; locks?: PeriodLock[]; mayEnter?: Record<string, string> } = {},
+	over: {
+		booksStartOn?: string | null;
+		locks?: PeriodLock[];
+		years?: YearCloseRecord[];
+		mayEnter?: Record<string, string>;
+	} = {},
 ): DateRulesService {
 	const nothing = { findById: async () => null };
 	const noParcels = { listByOrder: async () => [] };
@@ -33,7 +39,7 @@ export function dateRulesOver(
 			{ booksStart: async () => ({ proposed: null }) as never },
 			{ list: async () => over.locks ?? [] },
 			{ list: async () => [] },
-			{ list: async () => [] },
+			{ list: async () => over.years ?? [] },
 			{ ruleSetEntries: async () => [] },
 		),
 		new DateRecords(

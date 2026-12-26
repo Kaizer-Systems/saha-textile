@@ -114,6 +114,7 @@ describe.runIf(hasMongoEnv())('order globe (MongoDB)', () => {
 		await order('k1', '2034-03-02T05:00:00Z', { buyer: undefined, totalINR: undefined });
 		await order('k2', '2034-03-09T04:00:00Z');
 		await order('k3', '2034-03-09T04:00:00Z');
+		await order('d1', '2034-03-04T18:30:00Z', { orderedOn: '2034-03-05' });
 	});
 
 	afterAll(async () => {
@@ -169,6 +170,10 @@ describe.runIf(hasMongoEnv())('order globe (MongoDB)', () => {
 			totalINR: 0,
 			status: 'delivered',
 		});
+		// An order keyed later answers with its own day, which is shown without a time.
+		expect((await globe.globeOrders(MARCH, { country: 'AE' }, 5)).orders).toMatchObject([
+			{ orderNumber: 'GLB-d1', createdAt: '2034-03-04T18:30:00.000Z', orderedOn: '2034-03-05' },
+		]);
 		expect((await globe.globeOrders(MARCH, { continent: 'Asia' }, 1)).countries).toEqual(['AE', 'IN']);
 		expect(await globe.globeOrders(MARCH, { country: 'ZZ' }, 5)).toEqual({ total: 0, orders: [], countries: [] });
 	});

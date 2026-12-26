@@ -237,6 +237,8 @@ interface MoneyForm {
 	day: (body: never) => string;
 	/** The tab for money from abroad has a Save of its own. */
 	abroad?: true;
+	/** Left empty it is saved as today, by the API's own clock. */
+	mayBeEmpty?: true;
 }
 const paid = ({ payment }: { payment: { payment: { receivedOn: string } } }) => payment.payment.receivedOn;
 const disputeForm = (page: OrderDisputePopup, mode: 'close' | 'recovery', over: object) =>
@@ -307,9 +309,21 @@ const FORMS: MoneyForm[] = [
 		open: (page: OrderCheckout) => {
 			page.method.set(method);
 			page.reference.set('UTR 1');
+			// Taken before the day it was paid: money never comes in before its order.
+			page.orderedOn.set('2026-11-04');
 		},
 		day: paid,
 	})),
+	{
+		what: 'Create order, the day the order was taken',
+		box: 'ordered_on',
+		field: 'order.orderedOn',
+		about: {},
+		component: OrderCheckout,
+		open: (page: OrderCheckout) => page.method.set('paymentLink'),
+		day: ({ orderedOn }: { orderedOn: string }) => orderedOn,
+		mayBeEmpty: true,
+	},
 	{
 		what: 'A receipt on a business’s account',
 		box: 'receipt_on',
@@ -628,6 +642,7 @@ describe('a day that can’t be used', () => {
 					delivered_on: 'deliveredOn',
 					edoc_ack_date: 'ackDate',
 					edoc_generated: 'generatedOn',
+					ordered_on: 'orderedOn',
 				}[form.box] ?? 'receivedOn'
 			];
 			value?.set(NEXT);
@@ -635,8 +650,24 @@ describe('a day that can’t be used', () => {
 			expect([form.what, ready(), box().classList.contains('is-invalid')]).toEqual([form.what, false, true]);
 			value?.set('');
 			await turn();
-			expect([form.what, ready()]).toEqual([form.what, false]);
+			expect([form.what, ready()]).toEqual([form.what, !!form.mayBeEmpty]);
 		}
+	});
+
+	it('is a payment’s before the day of the order it is typed with: the order’s day is the first that works', async () => {
+		const form = FORMS.find(
+			({ what, component }) => component === OrderCheckout && what.endsWith('paid by upi'),
+		) as MoneyForm;
+		const { page, box, day, click, turn, ready, send } = await openForm(form);
+		const checkout = page as unknown as OrderCheckout;
+		checkout.receivedOn.set(PICKED);
+		checkout.orderedOn.set('2026-11-09');
+		await turn();
+		expect([ready(), box().classList.contains('is-invalid')]).toEqual([false, true]);
+		expect(await send()).toBe(NOT_YET);
+		click(day('Mon, 9 Nov 2026'));
+		expect(ready()).toBe(true);
+		expect(await send()).toBe('2026-11-09');
 	});
 });
 

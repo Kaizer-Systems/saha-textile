@@ -105,6 +105,8 @@ export const OrderListRow = z.object({
 	id: Id,
 	orderNumber: z.string(),
 	createdAt: IsoDateTime,
+	/** The day of an order keyed later (`Order.orderedOn`): shown without a time. */
+	orderedOn: IsoDate.optional(),
 	channel: OrderChannel,
 	buyerName: z.string(),
 	buyerKind: z.enum(['person', 'business']),
@@ -483,6 +485,8 @@ export const AdminOrderCreate = z
 		couponCodes: z.array(z.string().trim().min(1).max(24)).max(5).default([]),
 		payment: AdminCheckoutPayment,
 		comment: z.string().trim().max(1000).nullable().default(null),
+		/** Date rules (Part 9): the day the order was taken, when it is keyed later. Left out, or today: now. */
+		orderedOn: IsoDate.optional(),
 		/** Sent by the screen so a double click can't create two orders. */
 		idempotencyKey: z.string().min(16).max(80),
 		/** Owner, 29 Nov: take the customer's wallet balance off this order (ticked; staff may untick). */

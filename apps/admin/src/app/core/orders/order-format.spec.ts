@@ -51,6 +51,12 @@ describe('orders list rows (ol02–ol04, oo01)', () => {
 		expect(out.rowTone).toBeUndefined();
 	});
 
+	it('writes when an order was made; the day alone of one keyed later, whose time nobody knows', () => {
+		expect(toOrderTableRow(row(), t, 'en-IN').date).toBe('20 Nov 2026, 4:10 pm');
+		const later = row({ createdAt: '2026-11-13T18:30:00.000Z', orderedOn: '2026-11-14' });
+		expect(toOrderTableRow(later, t, 'en-IN').date).toBe('14 Nov 2026');
+	});
+
 	it('an order waiting for its invoice address is red, with the red badge under its status', () => {
 		const out = toOrderTableRow(row({ attention: ['invoiceAddressNeeded'] }), t, 'en-IN');
 		expect(out.rowTone).toBe('danger');

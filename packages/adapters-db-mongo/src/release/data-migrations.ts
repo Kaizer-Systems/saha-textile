@@ -94,6 +94,7 @@ import { moveStatementsIntoFormats } from '../migrations/statement-formats';
 import { stampLinesWithTheirRegistration } from '../migrations/line-registration-stamps';
 import { keepOnlyWaitingStockAlerts } from '../migrations/stock-alerts-waiting-only';
 import { readCounterPhonesAsNumbers } from '../migrations/counter-phones-as-numbers';
+import { reportChallansInNoReturn } from '../migrations/challans-in-no-return';
 import { listAdvancesOffTheirEntries } from '../migrations/staff-advances-off-their-entries';
 import { tieChallansToTheirLines } from '../migrations/tds-challans-by-line';
 import { tieTdsDeductions } from '../migrations/tds-deductions-tied';
@@ -873,5 +874,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Payroll rules (26 Dec 2026): the Provident Fund’s wage ceiling is ₹25,000 a month from 17 September 2026 (S.O. 5109(E)), and at most ₹2,083 of the employer’s share goes to the pension scheme. The built-in rules have it, but the company’s own versions are copies made before it. This step adds a version from 17 September, a copy of the one in force that day with only the ceiling, the pension share’s most and the note changed, when that one still holds ₹15,000 and ₹1,250. A later version still on those figures is put right when no approved payroll has used it; one that was used, or that holds a lower ceiling somebody typed, is named for a person and never changed. Each change has its row in Governance › Audit. No payroll, payslip, voucher, return or month changes: a payroll already approved keeps the wages its PF was worked on, and a draft is prepared again before it is approved. Safe to run twice: a version already right is left alone',
 		half: 'expand',
 		up: () => bringPfCeilingToPayrollRules(),
+	},
+	{
+		id: '0148-challans-in-no-return',
+		description:
+			'Delivery challans of parcels (26 Dec 2026): a challan is dated the day its parcel left, so one whose parcel was keyed after that month’s GSTR-1 was closed stood in a table 13 already filed and in no later one. A challan is told its return as it is issued now. This step tells the ones issued before: each goes into the first GSTR-1 of its GSTIN that is still open, and is named with that month. One goes into none when the last day for a paper entered late has passed, and is named for the accountant. No challan, number, parcel, order, voucher or return changes: a draft that gets one says that its figures changed and is prepared again. Safe to run twice: a challan told its return is left alone',
+		half: 'expand',
+		up: () => reportChallansInNoReturn(),
 	},
 ];

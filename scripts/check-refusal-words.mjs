@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Every refusal the accounts, banks, cash, gift card, GST, opening balance, orders, payroll, purchases, set-off, stock
- * and TDS services can send has words in the admin (in the shop, where a shopper reads it), in both languages.
+ * Every refusal the accounts, banks, cash, date rule, gift card, GST, opening balance, orders, payroll, purchases, set-off,
+ * stock and TDS services can send has words in the admin (in the shop, where a shopper reads it), in both languages.
  *
  * These services refuse a step with a code (`accountsRefusal('bank_account_off')`), never a sentence; the screen turns
  * the code into a word key (`bank_problem_bank_account_off`). A code with no words reaches the person raw, or as
@@ -49,6 +49,7 @@ export const FOLDERS = [
 	'banks',
 	'business-set-off',
 	'cash',
+	'date-rules',
 	'gift-cards',
 	'gst',
 	'ledger',
@@ -89,6 +90,12 @@ export const SCREENS = [
 		file: 'admin-orders/',
 		prefix: 'ord_problem_',
 		named: [`${ADMIN}/core/orders/order-refusal.ts`, 'ORDER_NAMED'],
+	},
+	{
+		file: 'date-rules/',
+		prefix: 'date_refused_',
+		strip: /^date_/,
+		named: [`${ADMIN}/core/date-rules/date-refusal.ts`, 'DATE_NAMED'],
 	},
 	{ file: 'banks/settlements.service.ts', by: ['undo', 'refuseFeeInvoiced', 'get'], prefix: 'undo_problem_' },
 	{

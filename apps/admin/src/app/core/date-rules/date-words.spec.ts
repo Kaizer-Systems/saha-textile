@@ -1,0 +1,331 @@
+import { HttpErrorResponse } from '@angular/common/http';
+
+import { DATE_FIELD_IDS, DateEvent, DateGrain, DateWhy } from '@saha-textile/contracts';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { setDateLanguage } from '@core/i18n/date-language';
+
+import { DATE_NAMED, dateRefusal, problemText } from './date-refusal';
+import { dateText, monthText, spanText, timeText, weekdayText, yearText } from './date-text';
+import { limitReason, limitsLine, postingText, reasonText, rowNote, type Say } from './date-words';
+import bn from '../../../../public/assets/i18n/bn.json';
+import en from '../../../../public/assets/i18n/en.json';
+
+import type { DateBounds, DateLimit } from '@saha-textile/contracts';
+import type { DateProblem } from '@saha-textile/core-domain/date-rules';
+
+const sayIn =
+	(words: Record<string, string>): Say =>
+	(key, params = {}) =>
+		(words[key] ?? key).replace(/\{\{(\w+)\}\}/g, (_, name: string) => params[name] ?? '');
+const say = sayIn(en);
+/** The admin in Bengali: its words, and its month and weekday names. */
+const inBengali = <T>(said: (say: Say) => T): T => {
+	setDateLanguage('bn');
+	try {
+		return said(sayIn(bn));
+	} finally {
+		setDateLanguage('en');
+	}
+};
+afterEach(() => setDateLanguage('en'));
+
+describe('every date has its words', () => {
+	it('in English and in Bengali: each field, reason and thing a day follows', () => {
+		const keys = [
+			...DATE_FIELD_IDS.map((id) => `date_field_${id.replace('.', '_')}`),
+			...DateWhy.options.flatMap((why) => [`date_why_${why}`, `date_refused_${why}`]),
+			...DateEvent.options.flatMap((event) => [
+				`date_event_${event}`,
+				`date_quick_${event}`,
+				`date_happened_${event}`,
+			]),
+			...DateGrain.options.map((grain) => `date_what_${grain}`),
+			...Object.values(DATE_NAMED),
+		];
+		for (const words of [en, bn] as Record<string, string>[]) expect(keys.filter((key) => !words[key])).toEqual([]);
+		// "{{event}}ের আগে" reads right only behind a word that ends in দিন.
+		for (const event of DateEvent.options)
+			expect((bn as Record<string, string>)[`date_event_${event}`]).toMatch(/দিন$/);
+	});
+});
+
+describe('how dates are written', () => {
+	it('each grain in its own words, with Bengali month names and English digits', () => {
+		expect(dateText('2026-05-08')).toBe('8 May 2026');
+		expect(dateText('2026-05-08T04:55:13.000Z')).toBe('8 May 2026, 10:25 am');
+		expect(dateText('2026-05')).toBe('May 2026');
+		expect(dateText('2026-27')).toBe('2026-27');
+		expect(dateText('31/02')).toBe('31/02');
+		expect(timeText('2026-05-07T18:30:00.000Z')).toBe('12:00 am');
+		expect(weekdayText('2026-05-04')).toBe('Mon, 4 May 2026');
+		expect(weekdayText('2026-05-04', false)).toBe('Mon, 4 May');
+		expect(monthText('2026-05-31T20:00:00.000Z')).toBe('June 2026');
+		expect(monthText('2025-26')).toBe('2025-26');
+		expect(inBengali(() => [weekdayText('2026-05-04'), monthText('2026-05')])).toEqual([
+			'সোম, 4 মে 2026',
+			'মে 2026',
+		]);
+	});
+
+	it('a span names the year once', () => {
+		expect(spanText('2026-05-04', '2026-05-08')).toBe('4 May – 8 May 2026');
+		expect(spanText('2025-03-31', '2026-05-08')).toBe('31 Mar 2025 – 8 May 2026');
+		expect(spanText('2025-26', '2025-26')).toBe('2025-26 – 2025-26');
+	});
+
+	it('a financial year by the day it ends on', () => {
+		expect(yearText('2026-03-10', '2026-03-31')).toBe('2025-26');
+		expect(yearText('2026-03', '2026-03')).toBe('2025-26');
+		expect(yearText('2026-03-10T05:00:00.000Z', '2026-03-31T18:29:59.999Z')).toBe('2025-26');
+		// A company whose year is the calendar's.
+		expect(yearText('2026-03-10', '2026-12-31')).toBe('2026');
+		expect(yearText('2025-26', '2025-26')).toBe('2025-26');
+		expect(yearText('2026-03-10', '2025-26')).toBe('2026-03-10');
+	});
+});
+
+const bounds = (over: Partial<DateBounds> = {}): DateBounds => ({
+	meaning: 'event',
+	grain: 'day',
+	first: { on: '2026-05-04', why: 'before_event', event: 'order' },
+	last: { on: '2026-05-08', why: 'after_today' },
+	shut: [],
+	posts: [],
+	...over,
+});
+const view = { today: '2026-05-08', horizonMonths: 12 };
+
+describe('why a day is grey', () => {
+	it('names the day of the thing it follows with its weekday', () => {
+		const limit = bounds().first as DateLimit;
+		expect(reasonText(limitReason(limit, bounds(), '2026-05-02'), say)).toBe(
+			'Before the order day (Mon, 4 May 2026)',
+		);
+		expect(inBengali((bangla) => reasonText(limitReason(limit, bounds(), '2026-05-02'), bangla))).toBe(
+			'অর্ডারের দিনের (সোম, 4 মে 2026) আগে',
+		);
+		const moment: DateLimit = { ...limit, on: '2026-05-04T05:00:00.000Z' };
+		expect(reasonText(limitReason(moment, bounds(), 'x'), say)).toBe('Before the order day (4 May 2026, 10:30 am)');
+	});
+
+	it('names the month or the year that is shut', () => {
+		const shut = (why: DateWhy, on: string, about: string) => reasonText({ why, on, about }, say);
+		expect(shut('month_locked', '2026-04-30', '2026-04-10')).toBe('April 2026 is locked');
+		expect(shut('gst_filed', '2026-04', '2026-04')).toBe('The GST return for April 2026 is filed');
+		expect(shut('year_closed', '2026-03-31', '2025-06-10')).toBe('2025-26 is closed');
+		expect(reasonText({ why: 'year_closed', on: '2026-03-31' }, say)).toBe('2025-26 is closed');
+	});
+
+	it('names the books’ start, not the eve a list may go back to', () => {
+		const books: DateLimit = { on: '2025-03-31', why: 'before_books' };
+		const list = bounds({ meaning: 'view', first: books });
+		expect(reasonText(limitReason(books, list, '2025-03-01'), say)).toBe('Before the books start (1 Apr 2025)');
+		expect(reasonText(limitReason({ ...books, on: '2025-04-01' }, bounds(), 'x'), say)).toBe(
+			'Before the books start (1 Apr 2025)',
+		);
+	});
+
+	it('gives the limit’s day alone for a reason a newer API has and this page doesn’t', () => {
+		expect(reasonText({ why: 'moon_phase' as DateWhy, on: '2026-05-04' }, say)).toBe('4 May 2026');
+	});
+
+	it('a running month says when it opens', () => {
+		const note = (limit: DateLimit | null, about = '2026-05') =>
+			rowNote({ why: 'not_ended', on: about, about }, limit, say);
+		const last: DateLimit = { on: '2026-04', why: 'not_ended' };
+		expect(note(last)).toBe('opens on 1 Jun');
+		expect(note({ ...last, onLastDay: true })).toBe('opens on 31 May');
+		expect(note(null)).toBe('May 2026 is not over yet');
+		expect(note(last, '2026-27')).toBe('2026-27 is not over yet');
+		expect(rowNote({ why: 'year_closed', on: '2026-03', about: '2026-03' }, last, say)).toBe('2025-26 is closed');
+	});
+});
+
+describe('the one line of limits', () => {
+	const line = (over: Partial<DateBounds>, words = say) => {
+		const said = limitsLine(bounds(over), view, words);
+		return said && `${said.strong} ${said.rest}`;
+	};
+
+	it('says from what to what, in both languages', () => {
+		expect(line({})).toBe('4 May – 8 May 2026: from the order day to today.');
+		expect(inBengali((bangla) => line({}, bangla))).toBe('4 মে – 8 মে 2026: অর্ডারের দিন থেকে আজ পর্যন্ত।');
+		expect(line({ last: { on: '2026-05-08', why: 'after_event', event: 'delivered' } })).toBe(
+			'4 May – 8 May 2026: from the order day to the day it was delivered.',
+		);
+	});
+
+	it('says how far a plan may go', () => {
+		const last: DateLimit = { on: '2027-05-08', why: 'beyond_horizon' };
+		expect(line({ first: { on: '2026-05-08', why: 'before_now' }, last })).toBe(
+			'From now to 8 May 2027 (your planning horizon: 12 months).',
+		);
+		expect(line({ first: { on: '2026-05-10', why: 'before_start' }, last })).toBe(
+			'From the start to 8 May 2027 (your planning horizon: 12 months).',
+		);
+		expect(line({ last })).toBe('4 May 2026 – 8 May 2027: from the order day to your planning horizon.');
+	});
+
+	it('says which day a list starts on, and an entry’s own day ahead', () => {
+		const books: DateLimit = { on: '2025-03-31', why: 'before_books' };
+		expect(line({ meaning: 'view', first: books })).toBe(
+			"31 Mar 2025 – 8 May 2026: from the books start's eve (the opening balances) to today.",
+		);
+		expect(line({ first: { ...books, on: '2025-04-01' }, last: { on: '2026-05-20', why: 'after_today' } })).toBe(
+			"1 Apr 2025 – 20 May 2026: from the day the books start to the entry's own day.",
+		);
+	});
+
+	it('says a limit on one side only, and nothing where there is none', () => {
+		expect(line({ last: null })).toBe('From 4 May 2026: the limit is the order day.');
+		expect(line({ first: null })).toBe('Up to 8 May 2026: the limit is today.');
+		expect(line({ first: null, last: null })).toBeNull();
+	});
+});
+
+describe('what the books do with a day whose month is shut', () => {
+	it('moved, claimed or nowhere', () => {
+		const row = {
+			from: '2026-04-01',
+			to: '2026-04-30',
+			why: 'month_locked' as const,
+			how: 'moved' as const,
+			postOn: '2026-05-01',
+			claimMonth: null,
+		};
+		expect(postingText(row, '2026-04-10', say)).toBe('April 2026 is locked, so the books take it on 1 May 2026.');
+		expect(
+			postingText(
+				{ ...row, why: 'gst_filed', how: 'claimed', postOn: null, claimMonth: '2026-05' },
+				'2026-04-10',
+				say,
+			),
+		).toBe('The GST return for April 2026 is filed, so its input tax goes into the return for May 2026.');
+		expect(postingText({ ...row, how: 'nowhere', postOn: null }, '2026-04-10', say)).toBe(
+			'April 2026 is locked, and no open month can take it yet.',
+		);
+	});
+});
+
+/** A refusal as it reaches the screen. */
+const refused = (code: string, params: Record<string, string | number>) =>
+	new HttpErrorResponse({
+		status: 400,
+		error: { error: { message: 'Validation failed', issues: [{ path: 'x', code, message: '', params }] } },
+	});
+const shipped = {
+	field: 'order.shippedOn',
+	sent: '2026-05-02',
+	why: 'before_event',
+	event: 'order',
+	boundary: '2026-05-04',
+	first: '2026-05-04',
+	last: '2026-05-08',
+	today: '2026-05-08',
+};
+
+describe('a refusal in words', () => {
+	it('says the brief’s sentences, word for word', () => {
+		const early = refused('shipped_on_before_order', shipped);
+		expect(dateRefusal(early, say)).toBe(
+			'Shipped on 2 May 2026 is before this order was placed (4 May 2026). Choose a day from 4 May 2026 to today, 8 May 2026.',
+		);
+		expect(inBengali((bangla) => dateRefusal(early, bangla))).toBe(
+			'পাঠানোর তারিখ 2 মে 2026, কিন্তু অর্ডারটি হয়েছে 4 মে 2026-এ। 4 মে 2026 থেকে আজ, 8 মে 2026-এর মধ্যে একটি দিন বেছে নিন।',
+		);
+		const delivered = refused('delivered_before_shipped', {
+			...shipped,
+			field: 'order.deliveredOn',
+			event: 'shipped',
+		});
+		expect(dateRefusal(delivered, say)).toBe(
+			'Delivered on cannot be before the day it shipped (4 May 2026) or after today.',
+		);
+		expect(inBengali((bangla) => dateRefusal(delivered, bangla))).toBe(
+			'ডেলিভারির তারিখ পাঠানোর দিনের (4 মে 2026) আগে বা আজকের পরে হতে পারে না।',
+		);
+	});
+
+	it('a delivered day that only the order limits is said as such', () => {
+		expect(dateRefusal(refused('delivered_before_shipped', { ...shipped, field: 'order.deliveredOn' }), say)).toBe(
+			'Delivered on 2 May 2026 is before this order was placed (4 May 2026). Choose a day from 4 May 2026 to today, 8 May 2026.',
+		);
+	});
+
+	it('names who can enter an older day', () => {
+		const limit = { field: 'order.orderedOn', sent: '2026-10-02', boundary: '2026-10-21', first: '2026-10-21' };
+		expect(dateRefusal(refused('date_past_role_limit', { ...limit, ask: 'Moulik, Ravi' }), say)).toBe(
+			'You can date this back to 21 Oct 2026. For an earlier day, ask Moulik, Ravi.',
+		);
+		expect(dateRefusal(refused('date_past_role_limit', limit), say)).toBe(
+			'You can date this back to 21 Oct 2026. For an earlier day, ask an administrator.',
+		);
+	});
+
+	it('says which month is shut, why a saved day can’t be left, and that no day works', () => {
+		const locked = { field: 'order.orderedOn', sent: '2026-04-20', boundary: '2026-04-30' };
+		const said = (params: Record<string, string | number>) =>
+			dateRefusal(refused('date_month_locked', { ...locked, ...params }), say);
+		const sentence = 'Order date 20 Apr 2026 falls in April 2026, which is locked.';
+		expect(said({ first: '2026-05-01', last: '2026-05-07' })).toBe(
+			`${sentence} Choose a day from 1 May 2026 to 7 May 2026.`,
+		);
+		expect(said({ leaves: 1 })).toBe('The saved day, 20 Apr 2026, cannot be changed: April 2026 is locked.');
+		expect(said({ none: 'month_locked', noneOn: '2026-05-31' })).toBe(
+			`${sentence} No day can be chosen now: May 2026 is locked.`,
+		);
+	});
+
+	it('offers what there is: one side, a single day, or nothing', () => {
+		const start = { field: 'saleEvent.startsAt', sent: '2026-05-08T03:00:00.000Z' };
+		const said = (params: Record<string, string>) =>
+			dateRefusal(refused('date_before_now', { ...start, ...params }), say);
+		const passed = 'Start 8 May 2026, 8:30 am has already passed.';
+		expect(said({ first: '2026-05-08T04:55:00.000Z' })).toBe(
+			`${passed} Choose a time from 8 May 2026, 10:25 am on.`,
+		);
+		expect(said({ last: '2026-05-08' })).toBe(`${passed} Choose a day up to 8 May 2026.`);
+		expect(said({ first: '2026-05-08', last: '2026-05-08' })).toBe(`${passed} Only 8 May 2026 can be chosen.`);
+		expect(said({})).toBe(passed);
+	});
+
+	it('reads a reason it has no words for (a newer API) as plainly as it can', () => {
+		expect(dateRefusal(refused('date_moon_phase', { ...shipped, why: 'moon_phase' }), say)).toBe(
+			'Shipped on 2 May 2026 cannot be used. Choose a day from 4 May 2026 to today, 8 May 2026.',
+		);
+	});
+
+	it('leaves every other refusal, and an older API’s, to the screen’s own words', () => {
+		expect(dateRefusal(refused('shipped_on_before_order', {}), say)).toBeNull();
+		expect(dateRefusal(refused('courier_needed', { field: 'x', sent: 'y' }), say)).toBeNull();
+		expect(dateRefusal(new HttpErrorResponse({ status: 0 }), say)).toBeNull();
+	});
+
+	it('says a problem the browser found with the same sentence', () => {
+		const problem: DateProblem = {
+			why: 'before_event',
+			sent: '2026-05-02',
+			boundary: '2026-05-04',
+			event: 'order',
+			works: { first: '2026-05-04', last: '2026-05-08' },
+		};
+		expect(problemText('order.shippedOn', problem, '2026-05-08', say)).toBe(
+			dateRefusal(refused('shipped_on_before_order', shipped), say),
+		);
+		const unreal = { why: 'not_a_day', sent: '2026-02-31', boundary: null } as const;
+		expect(
+			problemText(
+				'order.shippedOn',
+				{ ...unreal, works: null, none: { on: '2026-05-04', why: 'before_event', event: 'order' } },
+				'2026-05-08',
+				say,
+			),
+		).toBe(
+			'Shipped on: 2026-02-31 is not a day in the calendar. No day can be chosen now: Before the order day (Mon, 4 May 2026).',
+		);
+		expect(
+			problemText('order.shippedOn', { ...unreal, works: { first: null, last: null } }, '2026-05-08', say),
+		).toBe('Shipped on: 2026-02-31 is not a day in the calendar.');
+	});
+});

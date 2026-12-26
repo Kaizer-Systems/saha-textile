@@ -24,8 +24,8 @@ const VALID_SCHEMA_COLLECTION_STATES = new Set(['existing', 'planned']);
 const VALID_SCHEMA_TARGET_ACTIONS = new Set(['refactor', 'add']);
 const VALID_COMMAND_TARGET_SOURCES = new Set(['journey-pages', 'decision-gates', 'document-status']);
 const SCHEMA_NEBULA_ROUTE = '/database/schema-nebula';
-const SCHEMA_NEBULA_NODE_COUNT = 237;
-const SCHEMA_NEBULA_EXISTING_MODEL_COUNT = 221;
+const SCHEMA_NEBULA_NODE_COUNT = 239;
+const SCHEMA_NEBULA_EXISTING_MODEL_COUNT = 223;
 const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['govCorrections', 'gov-corrections.model.ts'],
 	['categoryPlacements', 'catalog-structure.model.ts'],
@@ -232,6 +232,8 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['jobRuns', 'cluster.model.ts'],
 	['changeSignals', 'cluster.model.ts'],
 	['stockOutNotes', 'stock-out-note.model.ts'],
+	['paperBooks', 'paper-book.model.ts'],
+	['paperLeaves', 'paper-book.model.ts'],
 	['issuedNumbers', 'issued-number.model.ts'],
 	['serverWatches', 'server-watch.model.ts'],
 	['sharedCertificates', 'shared-certificate.model.ts'],

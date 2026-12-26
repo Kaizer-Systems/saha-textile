@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { setDateLanguage } from '@core/i18n/date-language';
 
 import { monthLabel, monthShortLabel, payrollRefusal, periodLabel, splitReturns } from './payroll-format';
 
@@ -63,7 +65,22 @@ describe('payroll’s months and returns in words', () => {
 	});
 });
 
+/** The three sentences below, as a person reads them. */
+const DAYS = {
+	en: [
+		'Paid on 30 Nov 2027 is after today. Choose a day from 1 Nov 2026 to today, 1 Dec 2026.',
+		"Paid on 31 Oct 2026 is before the return's month begins (1 Nov 2026). Choose a day from 1 Nov 2026 to today, 1 Dec 2026.",
+		'Given on 31 Oct 2026 is before the person joined (1 Nov 2026). Choose a day from 1 Nov 2026 to today, 1 Dec 2026.',
+	],
+	bn: [
+		'দেওয়ার তারিখ 30 নভেঃ 2027, যা আজকের পরে। 1 নভেঃ 2026 থেকে আজ, 1 ডিসেঃ 2026-এর মধ্যে একটি দিন বেছে নিন।',
+		'দেওয়ার তারিখ 31 অক্টোঃ 2026, কিন্তু রিটার্নের মাস শুরু 1 নভেঃ 2026-এ। 1 নভেঃ 2026 থেকে আজ, 1 ডিসেঃ 2026-এর মধ্যে একটি দিন বেছে নিন।',
+		'দেওয়ার তারিখ 31 অক্টোঃ 2026, কিন্তু কর্মী যোগ দিয়েছেন 1 নভেঃ 2026-এ। 1 নভেঃ 2026 থেকে আজ, 1 ডিসেঃ 2026-এর মধ্যে একটি দিন বেছে নিন।',
+	],
+};
+
 describe('a refusal is never a key on the screen', () => {
+	afterEach(() => setDateLanguage('en'));
 	for (const [lang, failed, locked, staff] of [
 		['en', "That didn't go through. Try again.", 'That month is locked.', 'That month is closed for staff.'],
 		['bn', 'হলো না। আবার চেষ্টা করুন।', 'ওই মাস লক করা।', 'ওই মাস'],
@@ -91,6 +108,38 @@ describe('a refusal is never a key on the screen', () => {
 				payrollRefusal(new Error('offline'), transloco),
 				payrollRefusal('failed', transloco),
 			]).toEqual([failed, failed, failed, failed, failed]);
+			// A day the date rules refuse: the day sent, why, and the days that would have worked.
+			const refused = (code: string, params: object) =>
+				payrollRefusal(
+					{ error: { error: { issues: [{ path: 'paidOn', code, message: '', params }] } } },
+					transloco,
+				);
+			setDateLanguage(lang);
+			const works = { first: '2026-11-01', last: '2026-12-01', today: '2026-12-01' };
+			expect([
+				refused('paid_in_future', {
+					field: 'payroll.paidOn',
+					sent: '2027-11-30',
+					boundary: '2026-12-01',
+					why: 'after_today',
+					...works,
+				}),
+				refused('statutory_paid_before_period', {
+					field: 'payroll.statutoryPaidOn',
+					sent: '2026-10-31',
+					boundary: '2026-11-01',
+					why: 'before_event',
+					event: 'returnStart',
+					...works,
+				}),
+				refused('date_before_event', {
+					field: 'payroll.advanceGivenOn',
+					sent: '2026-10-31',
+					boundary: '2026-11-01',
+					event: 'joining',
+					...works,
+				}),
+			]).toEqual(DAYS[lang]);
 			// The code one row of several was refused with, and the column a machine's report lacks.
 			expect(payrollRefusal('employee_changed', transloco)).toBe(words['payroll_problem_employee_changed']);
 			expect(said('biometric_column_missing:Out Time')).toContain('Out Time');

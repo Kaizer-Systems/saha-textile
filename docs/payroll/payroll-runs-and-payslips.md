@@ -279,7 +279,7 @@ The example payslip above, for a business of one employee below the gratuity and
 
 A payment voucher on the day paid, narration "Salaries paid for" and the month, key `payrollPay:<month>`. For each location with net pay, Salary payable is debited and the ledger paid from is credited with that location's net pay, both lines at that location. Post credited Salary payable location by location with the same amounts, so the payable of every location comes to nothing.
 
-The ledger paid from must be a bank or overdraft account or cash in hand, found by the role its group plays; any other ledger is refused with `pay_from_cash_or_bank`. A day after today is refused with `paid_in_future`. Both are checked before anything is posted. The page offers the bank and cash ledgers.
+The ledger paid from must be a bank or overdraft account or cash in hand, found by the role its group plays; any other ledger is refused with `pay_from_cash_or_bank`. The day paid is one from the first of the pay month (`date_before_event`; pay can go out before the month is over) to today in India (`paid_in_future`), and somebody without the Post vouchers permission (`accounts.post`) may date it back only as many days as the date rules give staff, and the refusal (`date_past_role_limit`) names who may enter an older one. All of it is checked before anything is posted. The page offers the bank and cash ledgers.
 
 Salaries paid in cash leave a cash box at a location the person paying works at (`location_out_of_scope`). Each person's net pay counts with their other cash of the day: when someone passes the income-tax limit the page asks once what the payment is, for everyone above it, and each payslip's row keeps the answer ([Cash paid to one person](../accounts/cash.md#cash-paid-to-one-person)).
 
@@ -348,6 +348,8 @@ Every route is under `/admin/payroll`, admin audience, not tied to a location.
 | `payroll_bank_needed`              | Mark paid needs the ledger and the day                                                                                                         |
 | `pay_from_cash_or_bank`            | The ledger paid from is neither a bank or overdraft account nor cash in hand                                                                   |
 | `paid_in_future`                   | The day paid is after today                                                                                                                    |
+| `date_before_event`                | The day paid is before the pay month begins                                                                                                    |
+| `date_past_role_limit`             | The day paid is further back than the person may date an entry; the message names who may                                                      |
 | `books_not_set_up`                 | The chart lacks a group or role the posting needs                                                                                              |
 | `payroll_row_not_found` (404)      | That person is not on the run                                                                                                                  |
 | `payroll_run_not_published`        | Figures are kept only from a run that is approved or further                                                                                   |

@@ -95,6 +95,14 @@ export const DateEvent = z.enum([
 	'taken',
 	/** The day a written agreement was signed. */
 	'agreementSigned',
+	/** The first day of the month a salary is for. */
+	'payMonth',
+	/** The first day of the year a bonus is for. */
+	'bonusYear',
+	/** The first and the last day a statutory return covers. */
+	'returnStart',
+	'returnEnd',
+	'joining',
 ]);
 export type DateEvent = z.infer<typeof DateEvent>;
 
@@ -142,12 +150,22 @@ export const BOOKS_DATE_FIELDS = [
 ] as const;
 /** The written agreement a business's set-offs stand on: the day it was signed, and the last day it holds. */
 export const AGREEMENT_DATE_FIELDS = ['businessAgreement.signedOn', 'businessAgreement.validUntil'] as const;
+/** Payroll's money: what was paid to people and to the PF, ESI and tax offices, and the day a return was filed. */
+export const PAYROLL_MONEY_DATE_FIELDS = [
+	'payroll.paidOn',
+	'payroll.bonusPaidOn',
+	'payroll.statutoryPaidOn',
+	'payroll.statutoryFiledOn',
+	'payroll.advanceGivenOn',
+	'payroll.advanceSettledOn',
+] as const;
 export const DATE_FIELD_IDS = [
 	...ORDER_DATE_FIELDS,
 	...SALE_EVENT_DATE_FIELDS,
 	...MONEY_DATE_FIELDS,
 	...BOOKS_DATE_FIELDS,
 	...AGREEMENT_DATE_FIELDS,
+	...PAYROLL_MONEY_DATE_FIELDS,
 ] as const;
 export const DateFieldId = z.enum(DATE_FIELD_IDS);
 export type DateFieldId = z.infer<typeof DateFieldId>;

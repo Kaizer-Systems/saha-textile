@@ -38,6 +38,7 @@ import {
 import { AccountsTemplatesModule } from '../src/accounts-templates/accounts-templates.module';
 import { MoneyHeldModule } from '../src/admin-orders/money-held.module';
 import { CatalogModule } from '../src/catalog/catalog.module';
+import { DateRulesModule } from '../src/date-rules/date-rules.module';
 import { DocumentsModule } from '../src/documents/documents.module';
 import { GstModule } from '../src/gst/gst.module';
 import { LedgerModule } from '../src/ledger/ledger.module';
@@ -178,6 +179,7 @@ describe('the payroll module', () => {
 			AccountsTemplatesModule,
 			MoneyHeldModule,
 			CatalogModule,
+			DateRulesModule,
 		]);
 		expect(Reflect.getMetadata('controllers', PayrollModule)).toEqual([
 			PayrollController,

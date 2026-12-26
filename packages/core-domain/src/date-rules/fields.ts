@@ -201,6 +201,24 @@ const AGREEMENT_FIELDS = {
 	'businessAgreement.validUntil': { meaning: 'validity', grain: 'day' },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
+/** Money that left for a person or an office, on the day it left. */
+const PAYROLL_PAYMENT = { meaning: 'event', grain: 'day', late: 'money', part: 'payroll' } as const;
+const PAID_AFTER_TODAY = { after_today: 'paid_in_future' } as const;
+
+/** Payroll's money (salaries with the Sales commission in them, bonus, statutory payments, staff advances). */
+const PAYROLL_MONEY_FIELDS = {
+	'payroll.paidOn': { ...PAYROLL_PAYMENT, codes: PAID_AFTER_TODAY },
+	'payroll.bonusPaidOn': { ...PAYROLL_PAYMENT, codes: PAID_AFTER_TODAY },
+	'payroll.statutoryPaidOn': {
+		...PAYROLL_PAYMENT,
+		codes: { ...PAID_AFTER_TODAY, before_event: 'statutory_paid_before_period' },
+	},
+	// Marking a return filed posts nothing. Its day stands for the day PF and ESI reached the fund where none was recorded.
+	'payroll.statutoryFiledOn': { meaning: 'event', grain: 'day', shut: null },
+	'payroll.advanceGivenOn': { ...PAYROLL_PAYMENT, codes: PAID_AFTER_TODAY },
+	'payroll.advanceSettledOn': { ...PAYROLL_PAYMENT, codes: PAID_AFTER_TODAY },
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
 /** Every date field and its rule. A field id with no rule here does not compile. */
 export const DATE_FIELDS = {
 	...ORDER_FIELDS,
@@ -208,6 +226,7 @@ export const DATE_FIELDS = {
 	...MONEY_FIELDS,
 	...BOOKS_FIELDS,
 	...AGREEMENT_FIELDS,
+	...PAYROLL_MONEY_FIELDS,
 } as const satisfies Record<DateFieldId, DateField>;
 
 /** What a box has to know of its field before it asks for the limits: its grain, and whether it ends a range. */

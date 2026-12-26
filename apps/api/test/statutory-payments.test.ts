@@ -11,6 +11,7 @@ import {
 	StatutoryPaymentsController,
 	StatutoryPaymentsService,
 } from '../src/payroll/statutory-payments';
+import { dateRulesOver, refusedDay } from './date-rules-memory';
 
 /**
  * Audit fixes F-19, V-06 and V-20 (12 Dec 2026): paying PF, ESI, professional tax and the welfare fund clears their
@@ -19,7 +20,10 @@ import {
  */
 
 const code = (error: unknown) => (error as { response?: { message?: string } }).response?.message;
-const ca = { userId: 'adm_ca', permissions: ['accounts.post'] } as never;
+/** An accountant: a challan paid more than a week ago is theirs to enter. */
+const ca = { userId: 'adm_ca', permissions: ['payroll.post', 'accounts.post'] } as never;
+/** The owner, who may also post in a month whose books are closed. */
+const owner = { userId: 'adm_owner', permissions: ['payroll.post', 'accounts.post', 'accounts.lock'] } as never;
 const NOW = new Date('2027-01-20T06:00:00.000Z');
 
 const ret = (over: Partial<StatutoryReturn>): StatutoryReturn => ({
@@ -53,13 +57,30 @@ const RETURNS: StatutoryReturn[] = [
 	ret({ kind: 'tds', period: '2026-10', periodTo: '2026-12', due: '2027-01-31', amountPaise: 7_000 }),
 ];
 
-function build(options: { returns?: StatutoryReturn[]; locations?: unknown[]; fails?: unknown } = {}) {
+interface Options {
+	returns?: StatutoryReturn[];
+	locations?: unknown[];
+	fails?: unknown;
+	/** Payments recorded already. */
+	payments?: unknown[];
+	/** Posting keys that hold an entry, with the entry that turned it round when one did. */
+	vouchers?: Record<string, { reversedById: string | null }>;
+	/** Why an undo is held; null when nothing holds it. */
+	hold?: string | null;
+	/** Someone undid it at the same moment. */
+	takenAlready?: boolean;
+	/** The posting left no entry to turn round. */
+	noReversal?: boolean;
+}
+
+function build(options: Options = {}) {
 	const filings = {
 		list: vi.fn(async () => []),
 		insert: vi.fn(async (_filing: unknown, _context?: unknown) => {
 			if (options.fails === 'filed') throw new Error('statutory_already_filed');
 		}),
-		payments: vi.fn(async () => []),
+		payments: vi.fn(async () => options.payments ?? []),
+		undoPayment: vi.fn(async (..._args: unknown[]) => !options.takenAlready),
 		insertPayment: vi.fn(async (_payment: unknown, _context?: unknown) => {
 			if (options.fails !== undefined && options.fails !== 'filed') throw options.fails;
 		}),
@@ -82,6 +103,9 @@ function build(options: { returns?: StatutoryReturn[]; locations?: unknown[]; fa
 		saveLedger: vi.fn(),
 		addLedger: vi.fn(async () => ({ id: 'led_made' })),
 		ensureRoleLedger: vi.fn(async (role: string) => `led_role_${role}`),
+		voucherByKey: vi.fn(async (key: string) => options.vouchers?.[key] ?? null),
+		undoHold: vi.fn(async (..._args: unknown[]) => options.hold ?? null),
+		undoByKeys: vi.fn(async (..._args: unknown[]) => (options.noReversal ? null : { id: 'jv_back' })),
 	};
 	const runs = [
 		{
@@ -109,6 +133,7 @@ function build(options: { returns?: StatutoryReturn[]; locations?: unknown[]; fa
 				],
 		} as never,
 		log as never,
+		dateRulesOver(),
 	);
 	return { service, filings, ledger, log };
 }
@@ -156,6 +181,7 @@ describe('paying a monthly return (F-19)', () => {
 				],
 				source: { type: 'statutoryPayment', id: 'pf:2026-11:TRRN-1112', number: 'TRRN-1112' },
 				idempotencyKey: 'statutoryPayment:pf:2026-11:TRRN-1112',
+				mayPostWhenClosed: false,
 			},
 			{ session: 'tx' },
 			'adm_ca',
@@ -206,7 +232,8 @@ describe('paying a monthly return (F-19)', () => {
 			'2026-11',
 			write({ paidOn: '2026-12-12', amountINR: 765 }),
 			undefined,
-			NOW,
+			// Paid today, 12 December: an older day is an accountant's to enter.
+			new Date('2026-12-12T06:00:00.000Z'),
 		);
 		expect(paid).toMatchObject({ filedOn: '2026-12-10', reference: 'ESIC-1', paidLate: false });
 		expect(filings.insert).not.toHaveBeenCalled();
@@ -263,12 +290,22 @@ describe('paying a monthly return (F-19)', () => {
 		expect(code(await refused(build().service.pay('pf', '2026-11', write({ amountINR: 6_422.01 }), ca, NOW)))).toBe(
 			'statutory_payment_over_due',
 		);
-		expect(
-			code(await refused(build().service.pay('pf', '2026-11', write({ paidOn: '2027-01-21' }), ca, NOW))),
-		).toBe('paid_in_future');
-		expect(
-			code(await refused(build().service.pay('pf', '2026-11', write({ paidOn: '2026-10-31' }), ca, NOW))),
-		).toBe('statutory_paid_before_period');
+		// It is 20 January 2027: November's PF was paid on a day from 1 November to today.
+		for (const [paidOn, why] of [
+			['2027-01-21', 'paid_in_future'],
+			['2026-10-31', 'statutory_paid_before_period'],
+		] as const) {
+			const { service, filings, ledger } = build();
+			expect(await refusedDay(service.pay('pf', '2026-11', write({ paidOn }), ca, NOW))).toEqual({
+				code: why,
+				path: 'paidOn',
+				field: 'payroll.statutoryPaidOn',
+				sent: paidOn,
+				first: '2026-11-01',
+				last: '2027-01-20',
+			});
+			expect([ledger.post, filings.insertPayment].map((step) => step.mock.calls.length)).toEqual([0, 0]);
+		}
 		expect(
 			code(await refused(build().service.pay('pf', '2026-11', write({ paidFromLedgerId: 'led_cash' }), ca, NOW))),
 		).toBe('cash_move_needs_bank');
@@ -315,6 +352,124 @@ describe('paying a monthly return (F-19)', () => {
 		await expect(build({ fails: full }).service.pay('pf', '2026-11', write(), ca, NOW)).rejects.toBe(full);
 		const odd = { code: 'not an error' };
 		await expect(build({ fails: odd }).service.pay('pf', '2026-11', write(), ca, NOW)).rejects.toBe(odd);
+	});
+});
+
+describe('a challan recorded again after an undo (NB-01)', () => {
+	it('posts under a key of its own, past every undone entry of the same challan', async () => {
+		const base = 'statutoryPayment:pf:2026-11:TRRN-1112';
+		const once = build({ vouchers: { [base]: { reversedById: 'jv_back' } } });
+		await once.service.pay('pf', '2026-11', write(), owner, NOW);
+		expect(once.ledger.post.mock.calls[0]?.[0]).toMatchObject({
+			idempotencyKey: `${base}:1`,
+			mayPostWhenClosed: true,
+		});
+		const twice = build({
+			vouchers: { [base]: { reversedById: 'jv_back' }, [`${base}:1`]: { reversedById: 'jv_back2' } },
+		});
+		await twice.service.pay('pf', '2026-11', write(), ca, NOW);
+		expect(twice.ledger.post.mock.calls[0]?.[0]).toMatchObject({ idempotencyKey: `${base}:2` });
+		// The same press sent twice, its entry standing: the same key, so nothing is posted a second time.
+		const again = build({ vouchers: { [base]: { reversedById: null } } });
+		await again.service.pay('pf', '2026-11', write(), ca, NOW);
+		expect(again.ledger.post.mock.calls[0]?.[0]).toMatchObject({ idempotencyKey: base });
+	});
+});
+
+describe('undoing a payment recorded wrongly (NB-01)', () => {
+	const recorded = (over: Record<string, unknown> = {}) => ({
+		kind: 'pt',
+		period: '2026-11',
+		stateCode: '19',
+		paidOn: '2027-01-10',
+		reference: 'PT-77',
+		amountPaise: 28_000,
+		interestPaise: 0,
+		damagesPaise: 0,
+		paidFromLedgerId: 'led_hdfc',
+		voucherId: 'jv_pt',
+		paidBy: 'adm_ca',
+		paidAt: NOW.toISOString(),
+		...over,
+	});
+	const undo = (over: Record<string, unknown> = {}) =>
+		({ reason: 'Wrong bank', on: null, reference: 'PT-77', stateCode: null, ...over }) as never;
+	const west = recorded();
+	const tripura = recorded({ stateCode: '16', amountPaise: 20_800, voucherId: 'jv_pt16' });
+
+	it('turns its entry round and takes it off the payments that count, in one transaction, and logs why', async () => {
+		const { service, filings, ledger, log } = build({ payments: [recorded({ kind: 'esi' }), west, tripura] });
+		expect(await service.undoPayment('pt', '2026-11', undo(), ca, NOW)).toEqual({ undone: true });
+		const key = 'statutoryPayment:pt:2026-11:19:PT-77';
+		// With no day named it is undone today.
+		expect(ledger.undoHold).toHaveBeenCalledWith([key], '2027-01-20', '2027-01-20');
+		expect(ledger.undoByKeys).toHaveBeenCalledWith(
+			[key],
+			{ on: '2027-01-20', reason: 'Professional tax payment PT-77 undone: Wrong bank' },
+			{ session: 'tx' },
+			'adm_ca',
+			false,
+		);
+		expect(filings.undoPayment).toHaveBeenCalledWith(
+			west,
+			{ on: '2027-01-20', reason: 'Wrong bank', at: NOW.toISOString(), by: 'adm_ca', voucherId: 'jv_back' },
+			{ session: 'tx' },
+		);
+		expect(log.append).toHaveBeenCalledWith('adm_ca', 'statutory.payment.undo', 'statutoryPayment', key, [], {
+			reason: 'Wrong bank',
+			on: '2027-01-20',
+			amountPaise: 28_000,
+			voucherId: 'jv_pt',
+		});
+	});
+
+	it('undoes the State’s payment named, on the day named, past an earlier undo of the same challan', async () => {
+		const key = 'statutoryPayment:pt:2026-11:16:PT-77';
+		const { service, filings, ledger } = build({
+			payments: [west, tripura],
+			vouchers: { [key]: { reversedById: 'jv_before' } },
+			noReversal: true,
+		});
+		await service.undoPayment('pt', '2026-11', undo({ stateCode: '16', on: '2027-01-15' }), owner, NOW);
+		expect(ledger.undoHold).toHaveBeenCalledWith([`${key}:1`], '2027-01-15', '2027-01-20');
+		// The owner may undo it in a month whose books are closed; nobody signed in may not.
+		expect(ledger.undoByKeys.mock.calls[0]?.slice(3)).toEqual(['adm_owner', true]);
+		expect(filings.undoPayment.mock.calls[0]).toEqual([
+			tripura,
+			expect.objectContaining({ on: '2027-01-15', voucherId: null }),
+			{ session: 'tx' },
+		]);
+		const nobody = build({ payments: [recorded({ kind: 'pf', stateCode: null })] });
+		await nobody.service.undoPayment('pf', '2026-11', undo(), undefined);
+		expect(nobody.ledger.undoByKeys.mock.calls[0]?.slice(3)).toEqual([null, false]);
+		expect(nobody.log.append.mock.calls[0]?.slice(0, 4)).toEqual([
+			null,
+			'statutory.payment.undo',
+			'statutoryPayment',
+			'statutoryPayment:pf:2026-11:PT-77',
+		]);
+	});
+
+	it('refuses a payment not there, one a bank line is matched to, and one undone at the same moment', async () => {
+		const attempt = (options: Options, over: Record<string, unknown> = {}, period = '2026-11') =>
+			build({ payments: [west], ...options })
+				.service.undoPayment('pt', period, undo(over), ca, NOW)
+				.catch((error: unknown) => error);
+		for (const missing of [
+			await attempt({}, { reference: 'PT-78' }),
+			await attempt({}, { stateCode: '16' }),
+			await attempt({}, {}, '2026-10'),
+		])
+			expect([missing instanceof NotFoundException, code(missing)]).toEqual([
+				true,
+				'statutory_payment_not_found',
+			]);
+		const matched = await attempt({ hold: 'undo_bank_matched' });
+		expect([matched instanceof BadRequestException, code(matched)]).toEqual([true, 'undo_bank_matched']);
+		const raced = build({ payments: [west], takenAlready: true });
+		const lost = await raced.service.undoPayment('pt', '2026-11', undo(), ca, NOW).catch((error: unknown) => error);
+		expect([lost instanceof ConflictException, code(lost)]).toEqual([true, 'statutory_payment_not_found']);
+		expect(raced.log.append).not.toHaveBeenCalled();
 	});
 });
 
@@ -481,11 +636,14 @@ describe('the statutory dues (V-20, V-06)', () => {
 });
 
 describe('the routes', () => {
-	it('hand each call on, behind accounts.post to pay and accounts.index to read', () => {
-		const payments = { pay: vi.fn(() => 'paid'), late: vi.fn(() => 'late') };
+	it('hand each call on, behind Post payroll to pay or undo, See payroll and See the books to read', () => {
+		const payments = { pay: vi.fn(() => 'paid'), late: vi.fn(() => 'late'), undoPayment: vi.fn(() => 'undone') };
 		const c = new StatutoryPaymentsController(payments as never);
 		expect(c.pay('pf', '2026-11', write(), ca)).toBe('paid');
 		expect(payments.pay).toHaveBeenCalledWith('pf', '2026-11', write(), ca);
+		const body = { reason: 'Wrong bank', on: null, reference: 'TRRN-1112', stateCode: null } as never;
+		expect(c.undoPayment('pf', '2026-11', body, ca)).toBe('undone');
+		expect(payments.undoPayment).toHaveBeenCalledWith('pf', '2026-11', body, ca);
 		expect(c.late({ year: '2026-27' })).toBe('late');
 		expect(payments.late).toHaveBeenCalledWith('2026-27');
 		const service = { dues: vi.fn(() => 'dues') };
@@ -494,8 +652,9 @@ describe('the routes', () => {
 		const reflector = new Reflector();
 		expect([
 			reflector.get(PERMISSIONS_KEY, StatutoryPaymentsController.prototype.pay),
+			reflector.get(PERMISSIONS_KEY, StatutoryPaymentsController.prototype.undoPayment),
 			reflector.get(PERMISSIONS_KEY, StatutoryPaymentsController.prototype.late),
 			reflector.get(PERMISSIONS_KEY, StatutoryDuesController.prototype.dues),
-		]).toEqual([['accounts.post'], ['accounts.index'], ['accounts.index']]);
+		]).toEqual([['payroll.post'], ['payroll.post'], ['payroll.index'], ['accounts.index']]);
 	});
 });

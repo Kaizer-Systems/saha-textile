@@ -1,4 +1,5 @@
 import { booksRefusalKey, refusalCode } from '@core/accounts/books-refusal';
+import { dateRefusal } from '@core/date-rules/date-refusal';
 import { apiIssueParams, rupees } from '@core/purchasing/purchasing-format';
 import { monthName } from '@features/accounts/accounts-overview';
 
@@ -29,7 +30,8 @@ export function periodLabel(r: Pick<StatutoryReturn, 'period' | 'periodTo'>, lan
 
 /**
  * Why a payroll step was refused, in words, with the figures the answer names: an amount in rupees, a month by name. A
- * refusal of the books themselves (cash that is not there, the day's cash limit, a locked month) keeps their words. An
+ * day the date rules refuse is said as every other date is, with the days that would work, and a refusal of the books
+ * themselves (cash that is not there, the day's cash limit, a locked month) keeps their words. An
  * answer with no words here (a field check's sentence, a code of a newer server) says that it didn't go through: a key
  * is never shown. `error`: what the API answered, or the code it gives one row of several.
  */
@@ -37,6 +39,8 @@ export function payrollRefusal(
 	error: unknown,
 	transloco: Pick<TranslocoService, 'translate' | 'getActiveLang'>,
 ): string {
+	const dated = dateRefusal(error, (key, params) => transloco.translate(key, params));
+	if (dated) return dated;
 	const refused = typeof error === 'string' ? error : refusalCode(error);
 	const values = apiIssueParams(error);
 	// What follows a colon is a value: the column a machine's report lacks.

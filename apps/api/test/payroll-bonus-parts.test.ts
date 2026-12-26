@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Form16Service } from '../src/payroll/form16';
 import { PayrollReturnsService } from '../src/payroll/payroll-returns.service';
 import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.service';
+import { refusedDay } from './date-rules-memory';
 import { HEAD, countedBooks, memoryStores, payrollDesk, person, sheetOf, step } from './payroll-desk';
 
 /**
@@ -48,6 +49,20 @@ describe('a year’s bonus paid in parts', () => {
 		const { run, pay, view, books, payroll } = await desk(YEAR.slice(0, 7));
 		const puja = await view();
 		expect(puja).toMatchObject({ lastMonthOpen: '2027-03', paidPaise: 0, restPaise: puja.duePaise, toPay: true });
+		// Paid on a day from the year's first to today (20 April 2027), or nothing is posted.
+		for (const [paidOn, refused] of [
+			['2027-04-21', 'paid_in_future'],
+			['2026-03-31', 'date_before_event'],
+		] as const)
+			expect(await refusedDay(pay(puja, 'puja-form-0', paidOn))).toEqual({
+				code: refused,
+				path: 'paidOn',
+				field: 'payroll.bonusPaidOn',
+				sent: paidOn,
+				first: '2026-04-01',
+				last: '2027-04-20',
+			});
+		expect(books.balance('led_bank')).toBe(0);
 		const after = await pay(puja, 'puja-form-1', '2026-10-10');
 		expect(after).toMatchObject({ paidPaise: puja.duePaise, restPaise: 0, toPay: false });
 		// The same press again, and another with nothing left.

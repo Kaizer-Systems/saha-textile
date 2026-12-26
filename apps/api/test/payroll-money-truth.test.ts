@@ -7,6 +7,7 @@ import { PayrollAdvancesService } from '../src/payroll/payroll-advances.service'
 import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.service';
 import { PayrollService, yearToDate } from '../src/payroll/payroll.service';
 import { PayslipEditsService } from '../src/payroll/payslip-edits';
+import { dateRulesOver, refusedDay } from './date-rules-memory';
 
 /**
  * Payroll money, amount by amount: what a payslip edited on a draft deducts against what the run deducts for the same
@@ -403,10 +404,12 @@ describe('Mark paid clears Salary payable at each location by what Post credited
 			null,
 			// The box is at a place they work at, and nobody passes the day's limit (payroll-cash-limit.test.ts).
 			{ leaves: async (id: string) => ({ id }), answersFor: async () => [] } as never,
+			dateRulesOver(),
 		);
 		return { payroll, posted, store, ledger };
 	}
-	const boss = { userId: 'adm_ca', permissions: ['payroll.approve', 'payroll.post'] } as never;
+	// An accountant: pay that left more than a week ago is theirs to enter.
+	const boss = { userId: 'adm_ca', permissions: ['payroll.approve', 'payroll.post', 'accounts.post'] } as never;
 	const toPosted = async (payroll: PayrollService) => {
 		const draft = await payroll.prepare('2026-11', now);
 		const approved = await payroll.step('2026-11', { to: 'approved', version: draft.version } as never, boss, now);
@@ -438,15 +441,24 @@ describe('Mark paid clears Salary payable at each location by what Post credited
 		expect(Object.values(balanceAt([payment], 'led_bank')).reduce((s, v) => s + v, 0)).toBe(-4_363_000);
 	});
 
-	it('refuses a ledger that holds no money and a day after today, posting nothing', async () => {
+	it('refuses a ledger that holds no money, a day after today and one before the pay month, posting nothing', async () => {
 		const { payroll, posted } = shop();
 		const run = await toPosted(payroll);
 		await expect(pay(payroll, run.version, { bankLedgerId: 'led_customer' })).rejects.toMatchObject({
 			response: { message: 'pay_from_cash_or_bank' },
 		});
-		await expect(pay(payroll, run.version, { paidOn: '2026-12-02' })).rejects.toMatchObject({
-			response: { message: 'paid_in_future' },
-		});
+		// It is 1 December: November's pay left on a day from 1 November to today.
+		const works = { path: 'paidOn', field: 'payroll.paidOn', first: '2026-11-01', last: '2026-12-01' };
+		for (const [paidOn, refused] of [
+			['2026-12-02', 'paid_in_future'],
+			['2027-11-30', 'paid_in_future'],
+			['2026-10-31', 'date_before_event'],
+		] as const)
+			expect(await refusedDay(pay(payroll, run.version, { paidOn }))).toEqual({
+				code: refused,
+				sent: paidOn,
+				...works,
+			});
 		expect(posted).toHaveLength(1);
 		// Cash in hand pays as a bank does.
 		await pay(payroll, run.version, { bankLedgerId: 'led_cash' });
@@ -494,10 +506,12 @@ describe('an advance is given from cash or bank, on a day that has come, once', 
 			{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({}) } as never,
 			// The box is at a place the giver works at, and the payment within the day's limit (payroll-cash-limit.test.ts).
 			{ leaves: async (id: string) => ({ id }), answerFor: async () => null } as never,
+			dateRulesOver({ mayEnter: { usr_anita: 'Anita Sen' } }),
 		);
 		return { service, posted, given, person: () => saved };
 	}
 	const clerk = { userId: 'adm_clerk', permissions: ['payroll.post'] } as never;
+	const accountant = { userId: 'adm_ca', permissions: ['payroll.post', 'accounts.post'] } as never;
 	const form = (over: object = {}) => ({
 		amountINR: 5_000,
 		givenOn: '2026-12-01',
@@ -515,8 +529,26 @@ describe('an advance is given from cash or bank, on a day that has come, once', 
 		{ ledgerId: 'led_salaries', givenOn: '2026-12-01', refused: 'pay_from_cash_or_bank' },
 		{ ledgerId: 'led_advance', givenOn: '2026-12-01', refused: 'pay_from_cash_or_bank' },
 		{ ledgerId: 'led_nowhere', givenOn: '2026-12-01', refused: 'pay_from_cash_or_bank' },
-		{ ledgerId: 'led_cash', givenOn: '2026-12-02', refused: 'paid_in_future' },
 	];
+	/** Priya joined on 1 April 2025; the clerk who gives it may date an entry back seven days. */
+	const days = [
+		{ givenOn: '2026-12-02', who: clerk, refused: 'paid_in_future', first: '2026-11-24' },
+		{ givenOn: '2026-11-23', who: clerk, refused: 'date_past_role_limit', first: '2026-11-24' },
+		{ givenOn: '2025-03-31', who: accountant, refused: 'date_before_event', first: '2025-04-01' },
+	];
+	for (const { givenOn, who, refused, first } of days)
+		it(`given on ${givenOn}: ${refused}, and nothing is posted or owed`, async () => {
+			const { service, posted, given, person } = desk();
+			expect(await refusedDay(service.give(PRIYA.id, form({ givenOn }), who, now))).toEqual({
+				code: refused,
+				path: 'givenOn',
+				field: 'payroll.advanceGivenOn',
+				sent: givenOn,
+				first,
+				last: '2026-12-01',
+			});
+			expect([posted, given, person().advanceDueINR]).toEqual([[], [], 0]);
+		});
 	for (const row of table)
 		it(`${row.ledgerId} on ${row.givenOn}: ${row.refused ?? '₹5,000 leaves it and is owed by the person'}`, async () => {
 			const { service, posted, given, person } = desk();

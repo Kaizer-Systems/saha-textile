@@ -3,8 +3,11 @@ import { Module } from '@nestjs/common';
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { AuthModule } from '../auth/auth.module';
 import { CompanyModule } from '../company/company.module';
+import { APP_CONFIG } from '../config/app-config';
 import { GstModule } from '../gst/gst.module';
+import { EMPLOYEE_REPOSITORY } from '../infra/tokens';
 import { LocationsModule } from '../locations/locations.module';
+import { employeeStoreFor } from '../payroll/employee-store';
 import { DateFactsReader } from './date-facts';
 import { DateRecords } from './date-records';
 import { DateRulesController, DateRulesSettingsController } from './date-rules.controller';
@@ -14,6 +17,7 @@ import { BooksDateRecords } from './records-books';
 import { BusinessDateRecords } from './records-business';
 import { MoneyDateRecords } from './records-money';
 import { OrderDateRecords } from './records-orders';
+import { PayrollDateRecords } from './records-payroll';
 import { SaleEventDateRecords } from './records-sale-events';
 
 /**
@@ -33,6 +37,8 @@ import { SaleEventDateRecords } from './records-sale-events';
 		OrderDateRecords,
 		SaleEventDateRecords,
 		MoneyDateRecords,
+		PayrollDateRecords,
+		{ provide: EMPLOYEE_REPOSITORY, inject: [APP_CONFIG], useFactory: employeeStoreFor },
 	],
 	exports: [DateRulesService],
 })

@@ -132,6 +132,7 @@ export class EntryForm {
 	readonly touched = signal(false);
 	readonly conflict = signal<string | null>(null);
 	readonly duplicate = signal<{ message: string; id: string | null } | null>(null);
+	/** Why the save was refused, by the box or the line (its place on the bill) it is about; gone at the next change. */
 	readonly fieldErrors = signal<Record<string, string>>({});
 
 	/* supplier picker */
@@ -413,6 +414,7 @@ export class EntryForm {
 			}
 			this.lines.set(lines);
 			this.dirty.set(true);
+			this.fieldErrors.set({});
 		} catch (error) {
 			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		}
@@ -453,6 +455,7 @@ export class EntryForm {
 		this.fillRates();
 		this.dirty.set(true);
 		this.duplicate.set(null);
+		this.fieldErrors.set({});
 	}
 
 	/**

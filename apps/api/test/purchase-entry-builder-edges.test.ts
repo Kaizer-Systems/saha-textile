@@ -393,14 +393,14 @@ describe('purchase entry builder: refusals', () => {
 				null,
 				null,
 			),
-		).rejects.toMatchObject({ response: { issues: [{ path: ['order_line_mismatch', 'pel_1'] }] } });
+		).rejects.toMatchObject({ response: { issues: [{ path: ['order_line_mismatch', '0'] }] } });
 		await expect(
 			build({ order: order({ lines: [orderLine({ variantId: 'v2' })] }) }).builder.build(
 				write({ purchaseOrderId: 'po_1', lines: [line('pol_1')] }) as never,
 				null,
 				null,
 			),
-		).rejects.toMatchObject({ response: { issues: [{ path: ['order_line_mismatch'] }] } });
+		).rejects.toMatchObject({ response: { issues: [{ path: ['order_line_mismatch', '0'] }] } });
 	});
 });
 

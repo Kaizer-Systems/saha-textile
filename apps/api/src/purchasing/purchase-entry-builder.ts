@@ -178,10 +178,10 @@ export class PurchaseEntryBuilder {
 		// Purchase order lines (po04b): a line names its order line, or matches one by item.
 		const orderLines = new Map((order?.lines ?? []).map((line) => [line.lineId, line]));
 		const previousLines = new Map((existing?.lines ?? []).map((line) => [line.lineId, line]));
-		const prepared = write.lines.map((line) => {
+		const prepared = write.lines.map((line, index) => {
 			let orderLine = line.purchaseOrderLineId ? (orderLines.get(line.purchaseOrderLineId) ?? null) : null;
 			if (line.purchaseOrderLineId && (!orderLine || orderLine.variantId !== line.variantId)) {
-				throw refuse('order_line_mismatch', 'That line is not on the purchase order.', line.lineId ?? null);
+				throw refuse('order_line_mismatch', 'That line is not on the purchase order.', String(index));
 			}
 			if (!orderLine && order)
 				orderLine = order.lines.find((candidate) => candidate.variantId === line.variantId) ?? null;

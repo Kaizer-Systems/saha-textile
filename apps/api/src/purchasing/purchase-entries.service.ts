@@ -222,7 +222,8 @@ export class PurchaseEntriesService {
 		const law = await gstLaw(this.templates);
 		// Owner lock (12 Dec 2026): the freight's rate too; the contract keeps only a technical bound.
 		const rates = [
-			...entry.lines.map((line) => ({ ratePct: line.gstRatePct, on: line.lineId })),
+			// By its place on the bill, as the builder names a line: a new line has no id the form knows.
+			...entry.lines.map((line, index) => ({ ratePct: line.gstRatePct, on: String(index) })),
 			{ ratePct: entry.freightGstRatePct, on: 'freight' },
 		];
 		const issues = rates.flatMap(({ ratePct, on }) => {

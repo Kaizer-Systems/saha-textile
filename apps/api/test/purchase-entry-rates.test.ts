@@ -34,7 +34,7 @@ describe('a purchase line’s GST rate on the bill date', () => {
 				message: 'gst_rate_not_in_force',
 				issues: [
 					{
-						path: ['gst_rate_not_in_force', 'l1'],
+						path: ['gst_rate_not_in_force', '1'],
 						code: 'gst_rate_not_in_force',
 						message: expect.stringContaining("12% isn't a GST rate on 2025-09-22"),
 						params: { rate: 12, dayOn: '2025-09-22', rates: expect.stringContaining('5%, ') },

@@ -11,6 +11,7 @@ import {
 	NOT_CONNECTED_EWAYBILL,
 	StaleRevisionError,
 } from '../src/ports/orders-build.port';
+import { PaperLeafOutsideError, PaperLeafTakenError, PaperPrefixTakenError } from '../src/ports/paper-book.repository';
 import { StaleVersionError, StockMovementRefusedError } from '../src/ports/purchasing.repository';
 
 describe('the errors ports raise', () => {
@@ -68,6 +69,26 @@ describe('the errors ports raise', () => {
 			orderId: 'ord_1',
 			lineId: 'line_1',
 			message: 'Order ord_1 line line_1 already has its gift card',
+		});
+	});
+
+	it('name the paper book’s prefix, and the leaf that is taken or outside the book', () => {
+		expect(new PaperPrefixTakenError('HB/')).toMatchObject({
+			name: 'PaperPrefixTakenError',
+			prefix: 'HB/',
+			message: 'The prefix HB/ belongs to another paper book',
+		});
+		const line = { state: 'cancelled', number: 'HB/0042' } as never;
+		expect(new PaperLeafTakenError(line)).toMatchObject({
+			name: 'PaperLeafTakenError',
+			line,
+			message: 'Leaf HB/0042 is already cancelled',
+		});
+		expect(new PaperLeafOutsideError('pb_hb', 101)).toMatchObject({
+			name: 'PaperLeafOutsideError',
+			bookId: 'pb_hb',
+			leaf: 101,
+			message: 'Leaf 101 is outside the paper book pb_hb',
 		});
 	});
 

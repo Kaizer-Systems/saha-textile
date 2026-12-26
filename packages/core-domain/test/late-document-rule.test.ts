@@ -149,6 +149,7 @@ describe('the late-document rule', () => {
 		mayPostWhenClosed?: boolean;
 		today?: string;
 		sourceType?: string;
+		alongside?: BookPart;
 	}) =>
 		lateDocumentPlan({
 			day: '2026-04-25',
@@ -160,7 +161,19 @@ describe('the late-document rule', () => {
 			filedGst: over.filedGst ?? [],
 			mayPostWhenClosed: over.mayPostWhenClosed ?? false,
 			sourceType: over.sourceType ?? 'expenseBill',
+			alongside: over.alongside ?? null,
 		});
+
+	it('a voucher that must carry the same day as another one waits for a month that takes both', () => {
+		const sale = { lines: INVOICE, part: 'sales', sourceType: 'taxInvoice', alongside: 'stock' } as const;
+		expect(plan(sale)).toEqual({ postOn: '2026-04-25', moved: false, claimMonth: null });
+		// April's stock is shut and its sales are open: the sale goes with the pieces found for it.
+		const locks = [lock('2026-04', 'stock', 'locked'), lock('2026-05', 'stock', 'closed_for_staff')];
+		expect(plan({ ...sale, locks })).toEqual({ postOn: '2026-06-01', moved: true, claimMonth: null });
+		expect(plan({ ...sale, locks, mayPostWhenClosed: true })?.postOn).toBe('2026-05-01');
+		// Without another voucher beside it, the stock's locks are none of a sale's business.
+		expect(plan({ ...sale, alongside: undefined, locks })?.postOn).toBe('2026-04-25');
+	});
 
 	it('an open month with no return filed keeps the true day', () => {
 		expect(plan({})).toEqual({ postOn: '2026-04-25', moved: false, claimMonth: null });

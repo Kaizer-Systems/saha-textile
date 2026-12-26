@@ -17,6 +17,7 @@ import {
 } from './models/guarded-indexes';
 import { CONSENT_CUSTOMER_KEY, CONSENT_GUEST_KEY, CONSENT_REQUEST_KEY } from './models/marketing-consent.model';
 import { WELCOME_COUPON_KEY } from './models/orders-build.model';
+import { PAPER_BOOK_PREFIX_KEY, PAPER_LEAF_KEY } from './models/paper-book.model';
 import { PARTY_OPENING_KEY } from './models/party-openings.model';
 import { LIVE_EXTRA_KEY } from './models/rbac.model';
 import { REFUND_VOUCHER_EVENT_KEY, REFUND_VOUCHER_NUMBER_KEY } from './models/returns.model';
@@ -79,6 +80,16 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		rule: 'one issued document number per series, scope, year and count (numbering review, 23 Dec 2026)',
 		collection: COLLECTION_NAMES.IssuedNumber,
 		key: ISSUED_NUMBER_KEY.key,
+	},
+	{
+		rule: 'one paper invoice book per prefix, its slash or dash left out (date rules, version 2, 26 Dec 2026)',
+		collection: COLLECTION_NAMES.PaperBook,
+		key: PAPER_BOOK_PREFIX_KEY.key,
+	},
+	{
+		rule: 'one line per leaf of a paper invoice book: entered or cancelled, once (date rules, version 2, 26 Dec 2026)',
+		collection: COLLECTION_NAMES.PaperLeaf,
+		key: PAPER_LEAF_KEY.key,
 	},
 	{
 		rule: 'one parcel per order and parcel number (numbering review, 23 Dec 2026, N8)',

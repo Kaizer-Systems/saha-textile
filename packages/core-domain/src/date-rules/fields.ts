@@ -485,6 +485,9 @@ const ORDER_PAPER_FIELDS = {
 	'shippingBill.date': PORTAL_PAPER,
 	'refundUndo.cameBackOn': { ...MONEY, shut: 'refuses' },
 	'counterSummary.date': { meaning: 'view', grain: 'day' },
+	// The day on the paper the customer holds: true whatever is shut by now (the counter's own note says where the books
+	// and the return take it), and the cashier who enters the leaf is nobody to be held to a number of days.
+	'paperLeaf.day': { meaning: 'event', grain: 'day', roleLimit: false, shut: null },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
 /**

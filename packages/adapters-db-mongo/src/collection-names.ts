@@ -307,6 +307,9 @@ export const COLLECTION_NAMES = {
 	Sequence: 'sequences',
 	/** The register of issued numbers (numbering review, 23 Dec 2026): one line per document number given out. */
 	IssuedNumber: 'issuedNumbers',
+	/** Paper invoice books for sales while the system is down, and one line per leaf entered or cancelled. */
+	PaperBook: 'paperBooks',
+	PaperLeaf: 'paperLeaves',
 	// --- Content -------------------------------------------------------------
 	FaqEntry: 'faqEntries',
 	ProductQuestion: 'productQuestions',

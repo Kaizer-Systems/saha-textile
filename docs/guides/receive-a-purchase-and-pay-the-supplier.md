@@ -81,7 +81,7 @@ When the goods arrive, open the order and press **Receive goods**. A purchase en
     | **Supplier**            | The supplier. The line under it shows their GSTIN, State and the tax their bills carry.                                                                     |
     | **Their bill no.**      | The number printed on the supplier's bill. A number already entered for this supplier, on a purchase entry, an expense bill or a petty cash bill, is named. |
     | **Bill date**           | The date printed on the bill.                                                                                                                               |
-    | **Goods received on**   | The day the goods arrived. Stock and cost start from this date.                                                                                             |
+    | **Goods received on**   | The day the goods arrived. Stock and cost start from this date, and the bill's GST is claimed from the later of it and the bill date.                       |
     | **Received at**         | The location the goods came in at. The stock goes there.                                                                                                    |
     | **Prices on the bill**  | **Before GST (tax added below)** or **Including GST**, as the bill prints them.                                                                             |
     | **Freight on the bill** | Any freight charged. It is shared across the lines by value and becomes part of each piece's cost.                                                          |

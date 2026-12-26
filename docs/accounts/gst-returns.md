@@ -185,6 +185,9 @@ earlier; the last return that can claim it is the last period over before that d
 the July–September quarter under QRMP. How far back bills are read comes from the same rule. Bills are matched by
 supplier, number and GST financial year, since a supplier's numbers need only be unique within a year.
 
+A bill counts from the month its credit opens
+([below](#when-a-bills-credit-opens)).
+
 A month's match is worked out from every 2B imported up to it, in order (core `match2b`), so a bill's credit counts once,
 in the month a line of it was accepted:
 
@@ -193,6 +196,7 @@ in the month a line of it was accepted:
 | Accepted (recorded so, or matched and accepted by default)                                         | Its bill is not looked for again, except by an amendment.                                                                                                                                                                                                        |
 | Recorded as kept pending                                                                           | Its bill is looked for: the portal lists the line again once it is accepted there.                                                                                                                                                                               |
 | Rejected (recorded so, or by default because 2B marks its credit not available)                    | Its bill is looked for: the supplier amends the line.                                                                                                                                                                                                            |
+| Its bill's credit opens in a later month                                                           | The line is carried to that month, whose return claims it.                                                                                                                                                                                                       |
 | Nothing recorded, and not accepted by itself: the amounts differ, or the bill was not in the books | The line is carried here ("From GSTR-2B of …"), since the portal takes it as accepted and never lists it again. It is carried from month to month until something is recorded for it, its bill is entered, the supplier amends it, or its time to claim is over. |
 
 **Amendments.** An amended invoice (2B's B2BA section) is matched to our bill by its own number or by the number it
@@ -229,13 +233,35 @@ cancels are one event, so the credit claimed on the bill goes back once:
   credit list. A bill voided later gives back what the note left on it.
 - A note on several bills is answered **None of these bills**, with how much it takes back: nothing for a voided entry.
 
+### When a bill's credit opens
+
+Section 16(2) gives credit once the bill is held and what it bills is received, so
+each bill carries the later of the two days (`BooksBill.creditFrom`, core `creditFromDay`), and every reader takes the
+month from it:
+
+| Document                    | Its credit opens on the later of                                                          |
+| --------------------------- | ----------------------------------------------------------------------------------------- |
+| Purchase entry              | The bill date and **Goods received on** (for goods in lots, the day of the last lot)      |
+| Branch invoice              | The invoice's date and the day its goods arrived                                          |
+| Bill paid from petty cash   | The bill's date and the day it was paid                                                   |
+| Expense bill, fee invoice   | One day only: the bill's own date                                                         |
+| A bill under reverse charge | None here: its credit is the self-invoice's ([below](#a-bill-under-reverse-charge-in-2b)) |
+
+A bill of 28 March for ₹40,000 with ₹2,000 GST, its goods received on 3 April, is April's credit. In March its line in 2B
+finds the bill and stays **Pending**, also when it was accepted on the portal, and April's return claims it by itself.
+Accepting it in March is refused (`gstr2b_goods_later`); it can be rejected. Until its month comes the bill is not listed
+under **Only in our books**. The limit of section 16(4) and rule 37's 180 days are still counted from the bill's date, and
+a bill an approved return claimed stays claimed there.
+
 ### What books input tax
 
-One list feeds the 2B match, 4(A)(5), GSTR-9's table 6 and the lost-credit list (`InputTaxDocuments`):
+One list feeds the 2B match, 4(A)(5), GSTR-9's table 6 and the lost-credit list (`InputTaxDocuments`). The books take each
+document's credit on one day, which table 6 counts it on; a return claims it from
+[the month its credit opens](#when-a-bills-credit-opens):
 
-| Document                                                      | Counted on                | Notes                                                                                                                                                                                               |
+| Document                                                      | In the books on           | Notes                                                                                                                                                                                               |
 | ------------------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Purchase entry                                                | The bill's date           | Where its goods were received                                                                                                                                                                       |
+| Purchase entry                                                | The day its goods came    | Where its goods were received                                                                                                                                                                       |
 | Expense bill                                                  | The bill's date           | Its claimable tax; credit notes on their own dates                                                                                                                                                  |
 | Fee invoice of a gateway, a card machine, a courier or a bank | The invoice's date        | Once it is matched ([Settlements](./settlements.md#fee-invoices)), under the provider's GSTIN and number. The expense bill it makes for charges still to be paid is part of it, never a second bill |
 | Bill paid from petty cash, with our GSTIN                     | The day it was paid       | Under the supplier's GSTIN and number, while its entry stands ([Cash](./cash.md#petty-expenses-and-refills))                                                                                        |
@@ -382,8 +408,9 @@ and each year's total. A claim is read from the returns' own lists
 
 `POST /admin/accounts/gst/lapsed-credit` writes one bill's lost credit off, once (a second call gives the same
 journal): debit "Input tax not claimable (time-barred)" (role `input_tax_time_barred`, indirect expenses), credit the
-Input IGST, CGST and SGST heads at the bill's location, dated the day the credit was lost when that month is open for
-input tax, else the first day of the first open month after it. Refusals: `gst_lapse_unknown` (the bill's credit is not
+Input IGST, CGST and SGST heads at the bill's location, dated the day the credit was lost (the day after its claim ended,
+or the day the goods came when that is later) when that month is open for input tax, else the first day of the first open
+month after it. Refusals: `gst_lapse_unknown` (the bill's credit is not
 lost), `gst_lapse_no_open_month`. The write-off always goes to that expense ledger; a purchase's lost credit is not
 added to the stock's cost. Cancelling the bill, voiding the entry, or undoing the fee invoice's match reverses its write-off
 in the same transaction, so its credit leaves the input ledgers once.
@@ -518,6 +545,8 @@ A filing stores the months it covers (`months`), so a quarterly return locks all
 - The opening credit recorded for the first GSTR-3B is not posted, so the Input ledgers can differ from the portal by the
   last outside month's set-off.
 - 2B's ISD, import and e-commerce sections are counted, not matched.
+- A bill whose goods come in a later month is left out of the return until then. Showing it in 4(A)(5) and taking it back
+  in 4(B)(2) meanwhile, as Circular 170/02/2022-GST describes, is not prepared.
 - GSTR-1's amendment tables (9A, 9C, 10) and GSTR-1A are not prepared. A sale corrected on the portal through either
   makes the portal's GSTR-1 and GSTR-3B differ from the app's.
 - A bill posted after its last claim month (section 16(4)) still books its input tax; the lost-credit list finds it

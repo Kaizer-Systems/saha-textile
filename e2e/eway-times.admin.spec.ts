@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { AdminApi, ensureShopMakesTaxInvoices, giveHsnAndCost, type Json } from './business-setup';
+import { AdminApi, ensureLocation, ensureShopMakesTaxInvoices, giveHsnAndCost, type Json } from './business-setup';
 import { withDatabase } from './database';
 import { calendar, dayCell, dayInWords, indianDay, openCalendar, pickDay, tamper } from './date-box';
 import { ADMIN, ADMIN_STATE } from './support';
@@ -92,7 +92,7 @@ test.describe('The times of an e-way bill', () => {
 			const from = (Array.isArray(rows) ? rows : rows.items).find(
 				(row) => row['warehouse'] && row['shipsOnline'],
 			);
-			const to = await api.ok('POST', '/admin/locations', {
+			const to = await ensureLocation(api, {
 				name: 'Behala e2e',
 				shortCode: 'BHE2E',
 				warehouse: true,
@@ -104,7 +104,7 @@ test.describe('The times of an e-way bill', () => {
 				stateCode: '19',
 				gstRegistrationId: from?.['gstRegistrationId'],
 			});
-			places = { from: String(from?.id), to: String(to.id), variantId: String(variant?._id) };
+			places = { from: String(from?.id), to, variantId: String(variant?._id) };
 		} finally {
 			await context.close();
 		}

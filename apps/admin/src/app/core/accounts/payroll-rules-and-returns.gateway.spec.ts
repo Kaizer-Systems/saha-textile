@@ -2,9 +2,11 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
+import { type Observable } from 'rxjs';
 import { describe, expect, it } from 'vitest';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 
 import { PAYROLL_KEYS, PayrollGateway } from './payroll.gateway';
 
@@ -53,5 +55,29 @@ describe('the payroll gateway: rules, structures, payslips, returns and advances
 			request.flush({});
 		}
 		http.verify();
+	});
+
+	it('leaves the words for a save that failed to its page', () => {
+		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		const gateway = TestBed.inject(PayrollGateway);
+		const http = TestBed.inject(HttpTestingController);
+		const body = {} as never;
+		const saves: Observable<unknown>[] = [
+			gateway.createEmployee(body),
+			gateway.updateEmployee('e1', body),
+			gateway.reviseSalary('e1', body),
+			gateway.saveIncrementPlan(body),
+			gateway.acceptIncrements(body),
+			gateway.keepFigures('2026-11', ['e1']),
+			gateway.addRules(body),
+			gateway.createStructure(body),
+			gateway.updateStructure('s1', body),
+			gateway.markFiled('pf', '2026-11', body),
+			gateway.giveAdvance('e1', body),
+		];
+		for (const save of saves) save.subscribe();
+		const sent = http.match(() => true).map(({ request }) => request);
+		expect(sent).toHaveLength(saves.length);
+		expect(sent.filter(({ context }) => !context.get(QUIET_ERRORS)).map(({ url }) => url)).toEqual([]);
 	});
 });

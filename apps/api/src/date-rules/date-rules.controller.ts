@@ -1,14 +1,15 @@
-import { Controller, Get, Header, Query } from '@nestjs/common';
+import { Body, Controller, Get, Header, Put, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { DateBoundsQuery, DateBoundsView } from '@saha-textile/contracts';
+import { DateBoundsQuery, DateBoundsView, DateRulesView, DateRulesWrite } from '@saha-textile/contracts';
 import type { PlaceReach } from '@saha-textile/core-domain';
 
 import { Principal } from '../auth/ownership';
-import { Audience, type AuthenticatedPrincipal, ResolvePermissions } from '../auth/session.guard';
+import { Audience, type AuthenticatedPrincipal, RequirePermissions, ResolvePermissions } from '../auth/session.guard';
 import { Returns } from '../common/returns.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { Reach, WithinReach } from '../locations/place.decorator';
+import { NotPlaceBound, Reach, WithinReach } from '../locations/place.decorator';
 import { API_TAGS } from '../openapi-tags';
+import { DateRulesSettingsService } from './date-rules-settings.service';
 import { DateRulesService } from './date-rules.service';
 
 /**
@@ -33,5 +34,34 @@ export class DateRulesController {
 		@Reach() reach: PlaceReach,
 	): Promise<DateBoundsView> {
 		return this.rules.bounds(query, principal, reach);
+	}
+}
+
+/** Settings › Date rules (Q12): the company's own numbers, with what the law and the books fix shown beside them. */
+@ApiTags(API_TAGS.settings)
+@Audience('admin')
+@NotPlaceBound('the date rules are settings of the whole company')
+@Controller('admin/settings/date-rules')
+export class DateRulesSettingsController {
+	constructor(private readonly settings: DateRulesSettingsService) {}
+
+	@Get()
+	@RequirePermissions('setting.index')
+	@Header('Cache-Control', 'no-store')
+	@Returns(DateRulesView)
+	@ApiOperation({ operationId: 'getDateRules', summary: 'The date rules of the company, and those the law fixes' })
+	get(): Promise<DateRulesView> {
+		return this.settings.view();
+	}
+
+	@Put()
+	@RequirePermissions('setting.edit')
+	@Returns(DateRulesView)
+	@ApiOperation({ operationId: 'saveDateRules', summary: 'Save the date rules of the company' })
+	save(
+		@Body(new ZodValidationPipe(DateRulesWrite)) body: DateRulesWrite,
+		@Principal() principal: AuthenticatedPrincipal,
+	): Promise<DateRulesView> {
+		return this.settings.save(body, principal.userId);
 	}
 }

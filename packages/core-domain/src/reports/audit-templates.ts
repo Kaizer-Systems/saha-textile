@@ -186,6 +186,7 @@ export const AUDIT_REPORT_TEMPLATES: readonly AuditReportTemplate[] = [
 		'any',
 		actionIn(
 			'purchase.settings.update',
+			'date_rules.settings.update',
 			'shipping_settings.save',
 			'shipping_rule_set.activate',
 			'cash.settings.save',

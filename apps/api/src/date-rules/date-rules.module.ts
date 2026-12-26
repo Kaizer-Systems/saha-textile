@@ -7,7 +7,8 @@ import { GstModule } from '../gst/gst.module';
 import { LocationsModule } from '../locations/locations.module';
 import { DateFactsReader } from './date-facts';
 import { DateRecords } from './date-records';
-import { DateRulesController } from './date-rules.controller';
+import { DateRulesController, DateRulesSettingsController } from './date-rules.controller';
+import { DateRulesSettingsService } from './date-rules-settings.service';
 import { DateRulesService } from './date-rules.service';
 import { OrderDateRecords } from './records-orders';
 import { SaleEventDateRecords } from './records-sale-events';
@@ -18,8 +19,15 @@ import { SaleEventDateRecords } from './records-sale-events';
  */
 @Module({
 	imports: [AuthModule, AccountsTemplatesModule, CompanyModule, GstModule, LocationsModule],
-	controllers: [DateRulesController],
-	providers: [DateFactsReader, DateRecords, DateRulesService, OrderDateRecords, SaleEventDateRecords],
+	controllers: [DateRulesController, DateRulesSettingsController],
+	providers: [
+		DateFactsReader,
+		DateRecords,
+		DateRulesService,
+		DateRulesSettingsService,
+		OrderDateRecords,
+		SaleEventDateRecords,
+	],
 	exports: [DateRulesService],
 })
 export class DateRulesModule {}

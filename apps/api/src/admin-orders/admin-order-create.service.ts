@@ -49,6 +49,7 @@ import {
 	CouponUsedUpError,
 	DuplicateOrderKeyError,
 	isPlaceable,
+	istDay,
 	type LedgerRepository,
 	lineFrom,
 	onAccountDueDate,
@@ -112,7 +113,6 @@ import { OrderStock } from './order-stock';
 
 /** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
 const round2 = (amount: number): number => roundMoney(amount);
-const istDay = (at: Date): string => new Date(at.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 
 /** Who may do what at checkout, from the person's permissions. */
 export interface CheckoutRights {

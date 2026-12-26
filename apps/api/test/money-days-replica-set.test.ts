@@ -16,6 +16,7 @@ import {
 } from '@saha-textile/adapters-db-mongo';
 import {
 	AdminOrderCreate,
+	BookPart,
 	BusinessReceiptWrite,
 	ChargebackRecoveryWrite,
 	ChargebackWriteOffApprove,
@@ -34,6 +35,7 @@ import {
 	PaymentDisputeConfirmWrite,
 	PaymentDisputeOpenWrite,
 	PaypalRefundWrite,
+	PeriodLockWrite,
 	PriceAdjustmentWrite,
 	Product,
 	ProductVariant,
@@ -47,6 +49,7 @@ import type { AuthenticatedPrincipal } from '../src/auth/session.guard';
 import { CounterController } from '../src/counter/counter.controller';
 import { PaymentDisputesController } from '../src/disputes/payment-disputes.controller';
 import { PaymentDisputesService } from '../src/disputes/payment-disputes.service';
+import { LedgerService } from '../src/ledger/ledger.service';
 import { DEFAULT_SHIPPING_SETTINGS } from '../src/shipping/shipping-admin.service';
 import { PaypalRefundsController } from '../src/returns/paypal-refunds.controller';
 import { CreditNotesController, ReturnsController } from '../src/returns/returns.controller';
@@ -334,6 +337,34 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 	 * Each route: what it works on, the day it follows, the event its refusal names, and the voucher source whose entry
 	 * carries the day.
 	 */
+	/** An order whose parcel, sent on the 6th, the courier lost, with its credit note issued; the order's id. */
+	const lostParcel = async (): Promise<string> => {
+		const id = await placed();
+		await new MongoShipmentRepository().save(
+			Shipment.parse({
+				id: `shp_${id}`,
+				orderId: id,
+				number: `ST-${id}/P1`,
+				lineIds: [`${id}_1`],
+				mode: 'manual',
+				courierName: 'Hand delivery',
+				trackingNumber: 'HD 1',
+				shippedOn: SENT,
+				createdAt: `${SENT}T06:00:00.000Z`,
+				createdBy: null,
+			}),
+		);
+		await credited(id, { kind: 'lost_in_transit', shipmentId: `shp_${id}`, reason: 'Lost' });
+		return id;
+	};
+	/** What the courier paid for it, into our bank. */
+	const claimed = (id: string, more: { receivedOn: string; bookOn?: string }) =>
+		at(CreditNotesController).courierClaim(
+			`cn_${id}`,
+			CourierClaimWrite.parse({ amountINR: 900, ledgerId: shop.bankId, reference: 'NEFT 12345', ...more }),
+			owner,
+		);
+
 	const ROUTES: {
 		name: string;
 		first: string | null;
@@ -546,33 +577,8 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 			event: 'shipped',
 			source: 'courierClaim',
 			ready: async () => {
-				const id = await placed();
-				await new MongoShipmentRepository().save(
-					Shipment.parse({
-						id: `shp_${id}`,
-						orderId: id,
-						number: `ST-${id}/P1`,
-						lineIds: [`${id}_1`],
-						mode: 'manual',
-						courierName: 'Hand delivery',
-						trackingNumber: 'HD 1',
-						shippedOn: SENT,
-						createdAt: `${SENT}T06:00:00.000Z`,
-						createdBy: null,
-					}),
-				);
-				await credited(id, { kind: 'lost_in_transit', shipmentId: `shp_${id}`, reason: 'Lost' });
-				return (receivedOn) =>
-					at(CreditNotesController).courierClaim(
-						`cn_${id}`,
-						CourierClaimWrite.parse({
-							amountINR: 900,
-							receivedOn,
-							ledgerId: shop.bankId,
-							reference: 'NEFT 12345',
-						}),
-						owner,
-					);
+				const id = await lostParcel();
+				return (receivedOn) => claimed(id, { receivedOn });
 			},
 		},
 		{
@@ -876,6 +882,39 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 		expect([await owed(GIVEN), await owed('2027-01-06'), await owed(NOTED), await owed(KEYED)]).toEqual([
 			50_000, 50_000, 0, 0,
 		]);
+	});
+
+	it('the courier’s money of a shut month is booked on the first open day, and keeps the day it came', async () => {
+		const id = await lostParcel();
+		const november = (state: 'locked' | 'open') =>
+			at(LedgerService).lockPeriods(
+				PeriodLockWrite.parse({
+					months: ['2026-11'],
+					parts: [...BookPart.options],
+					state,
+					reason: 'November is done',
+				}),
+				owner,
+			);
+		// The bank had it on 10 November; it is 3 December, and November is shut.
+		shop.today('2026-12-03');
+		await november('locked');
+		try {
+			await expect(claimed(id, { receivedOn: TODAY })).rejects.toMatchObject({
+				response: { message: 'voucher_problem:period_locked', issues: [{ params: { bookOn: '2026-12-01' } }] },
+			});
+			const note = await claimed(id, { receivedOn: TODAY, bookOn: '2026-12-01' });
+			expect(note.courierClaim).toMatchObject({ receivedOn: TODAY, amountINR: 900 });
+			expect(note.courierClaim).not.toHaveProperty('bookOn');
+			const posted = await JournalVoucherModel.find({
+				'source.type': 'courierClaim',
+				'source.id': note.id,
+			}).lean();
+			expect(posted.map(({ date }) => date)).toEqual(['2026-12-01']);
+			await shop.trial('2026-12-03');
+		} finally {
+			await november('open');
+		}
 	});
 
 	it('is judged by India’s day, not by the server’s or the sender’s clock', async () => {

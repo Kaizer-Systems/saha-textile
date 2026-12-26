@@ -1843,7 +1843,8 @@ export class MongoInsightsRepository implements InsightsRepository {
 				orderId: item.orderId,
 				shippedOn: item.shippedOn,
 				deliveredOn: item.deliveredOn,
-				days: Math.max(0, daysBetween(item.shippedOn, item.deliveredOn)),
+				// As found: a parcel kept as delivered before it left has a wrong day, which a minus shows and a 0 would hide.
+				days: daysBetween(item.shippedOn, item.deliveredOn),
 				country: delivery?.countryCode ?? order?.shipping?.deliveryCountry ?? null,
 				state: delivery?.subdivisionCode ?? delivery?.state ?? null,
 				city: delivery?.city ?? null,

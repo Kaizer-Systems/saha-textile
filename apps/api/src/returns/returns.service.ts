@@ -1165,11 +1165,12 @@ export class ReturnsService {
 
 	/**
 	 * D14.2 (a): the courier's compensation for a lost or damaged parcel, once it lands: Other income (outside GST)
-	 * against the cash or bank ledger it came into. Recorded once per note; the buyer's refund is untouched.
+	 * against the cash or bank ledger it came into. Recorded once per note; the buyer's refund is untouched. Money that
+	 * came in a shut month goes into the books on the first open day, once the person accepts it, as other money does.
 	 */
 	async courierClaim(
 		id: string,
-		write: CourierClaimWrite,
+		{ bookOn, ...write }: CourierClaimWrite,
 		actorId: string | null,
 		now = new Date(),
 		/** A-22: the signed-in person may post into a month closed for staff (from the session, never from the id). */
@@ -1204,6 +1205,7 @@ export class ReturnsService {
 					source: { type: 'courierClaim', id: note.id, number: note.number },
 					idempotencyKey: `courierClaim:${note.id}`,
 					mayPostWhenClosed,
+					...(bookOn ? { late: { bookOn } } : {}),
 				},
 				context,
 				actorId,

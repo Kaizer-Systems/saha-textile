@@ -354,6 +354,13 @@ export const CourierClaimWrite = CourierClaim.pick({
 	receivedOn: true,
 	ledgerId: true,
 	reference: true,
+}).extend({
+	/**
+	 * A-21, A-22: the first open day the person accepted ("Book it on <day>?") when the money came in a month shut for
+	 * receipts. The claim keeps the day it came; only its entry in the books takes this one. Left out, a shut month
+	 * refuses it with the day to offer.
+	 */
+	bookOn: IsoDate.nullable().optional(),
 });
 export type CourierClaimWrite = z.infer<typeof CourierClaimWrite>;
 

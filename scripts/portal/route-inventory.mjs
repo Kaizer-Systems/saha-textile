@@ -119,6 +119,24 @@ const needsOf = (decorators) =>
 		),
 	);
 
+/** The pipe that validates one thing a route takes: its contract's name, written there or in a `const` of the file. */
+function contractIn(argument, source) {
+	const pipe = /new\s+ZodValidationPipe\(\s*([A-Za-z_$][\w$]*)/;
+	const named = /(?:^|,)\s*([A-Za-z_$][\w$]*)\s*,?\s*$/.exec(argument)?.[1];
+	const declared = named && new RegExp(`const\\s+${named.replace(/\$/g, '\\$')}\\s*=\\s*([^;]+);`).exec(source)?.[1];
+	return (pipe.exec(argument) ?? pipe.exec(declared || ''))?.[1] ?? null;
+}
+
+/** What a route takes: each `@Body`, `@Query` and `@Param`, the one part it names, and the contract that validates it. */
+const takenIn = (signature, source) =>
+	decoratorsBetween(signature, 0, signature.length)
+		.filter(({ name }) => name === 'Body' || name === 'Query' || name === 'Param')
+		.map(({ name, argument }) => ({
+			from: name,
+			part: leadingString(argument),
+			contract: contractIn(argument, source),
+		}));
+
 const lineAt = (source, index) => source.slice(0, index).split('\n').length;
 
 /**
@@ -143,7 +161,8 @@ export function routesInSource(text, file) {
 		}
 		const body = source.slice(classAt, end);
 		const opening = body.indexOf('{') + 1;
-		for (const match of body.matchAll(/@(Get|Post|Put|Patch|Delete)\(/g)) {
+		const methods = [...body.matchAll(/@(Get|Post|Put|Patch|Delete)\(/g)];
+		for (const [at, match] of methods.entries()) {
 			// A route's decorators start after the blank line or closing brace that ends the member before it.
 			const chainStart = Math.max(
 				body.lastIndexOf('\n\n', match.index),
@@ -181,6 +200,7 @@ export function routesInSource(text, file) {
 				permissions: ownNeeds.length ? ownNeeds : needsOf(inherited('RequirePermissions')),
 				resolvesPermissions: either('ResolvePermissions').length > 0,
 				audience: (own('Audience')[0] ?? inherited('Audience')[0])?.argument.replace(/['"\s]/g, '') ?? '',
+				takes: takenIn(body.slice(match.index, methods[at + 1]?.index), source),
 			});
 		}
 	});

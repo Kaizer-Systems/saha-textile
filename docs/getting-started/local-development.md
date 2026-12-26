@@ -81,6 +81,7 @@ pnpm turbo run lint typecheck test
 | `check:query-fields`        | A database query that filters on a field its model's schema does not declare                                                                |
 | `check:refusal-words`       | A refusal of the accounts, banks, cash, date rule, gift card, GST, order, payroll, purchases, stock or TDS services with no words on screen |
 | `check:date-boxes`          | A browser date, month or time box, which takes typing, in the admin, the shop or the Release Console                                        |
+| `check:day-rules`           | A day a writing route takes, with no date rule that judges it and no reason written down                                                    |
 | `check:infisical-names`     | API settings that differ from the Infisical name inventory                                                                                  |
 | `check:e2e-types`           | Type errors in the Playwright specs and their helpers                                                                                       |
 

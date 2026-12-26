@@ -18,10 +18,9 @@ import {
 } from '@core/accounts/refund-choice';
 import { refundTableOf, tableWays } from '@core/accounts/refund-table';
 import { REFUND_DESTINATIONS, RETURN_KEYS, ReturnsGateway } from '@core/accounts/returns.gateway';
-import { dateWords } from '@core/i18n/date-language';
 import { countryName } from '@core/orders/order-format';
 import { orderProblem } from '@core/orders/order-refusal';
-import { StockQuantityPipe } from '@core/purchasing/purchasing-format';
+import { shortDate, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
@@ -257,15 +256,7 @@ export class OrderReturnsCard {
 	private modal: NgbModalRef | null = null;
 
 	day(iso: string | null): string {
-		return iso
-			? dateWords(
-					new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', {
-						day: 'numeric',
-						month: 'short',
-						year: 'numeric',
-					}),
-				)
-			: '';
+		return iso ? shortDate(iso) : '';
 	}
 
 	rupees(value: number): string {

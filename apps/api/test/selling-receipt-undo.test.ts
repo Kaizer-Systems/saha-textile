@@ -22,6 +22,7 @@ import { ReceiptUndoService } from '../src/admin-orders/receipt-undo.service';
 const NOON = new Date('2026-11-20T06:30:00.000Z'); // 12:00 in India
 const ACTOR = { id: 'adm_1', name: 'Rina' };
 const NOBODY = { id: null, name: null };
+const BOOKS_START = '2026-04-01';
 const STAFF = { userId: 'adm_1', permissions: ['business.settle'] } as never;
 const LOCKER = { userId: 'adm_1', permissions: ['business.settle', 'accounts.lock'] } as never;
 
@@ -29,6 +30,7 @@ interface Voucher {
 	id: string;
 	date: string;
 	lines: { ledgerId: string; locationId: string; debitPaise: number; creditPaise: number }[];
+	totalPaise?: number;
 	reversedById?: string;
 }
 
@@ -41,6 +43,7 @@ const line = (ledgerId: string, debitPaise: number, creditPaise: number) => ({
 const RECEIPT_ENTRY: Voucher = {
 	id: 'jv_1',
 	date: '2026-11-10',
+	totalPaise: 20_000_00,
 	lines: [line('led_bank', 19_000_00, 0), line('led_tds', 1_000_00, 0), line('led_debtors', 0, 20_000_00)],
 };
 const receiptRow = (over: object = {}) =>
@@ -106,7 +109,8 @@ function harness(options: Options = {}) {
 		kept: [] as { orderId: string; amountINR: number; receiptNumber: string | null; receivedOn: string }[],
 		reopened: [] as string[],
 		tdsReversed: [] as string[],
-		posted: [] as Record<string, unknown>[],
+		/** What the bounce leaves on the customer, as the books are asked for it. */
+		left: [] as { entry: string; receipt: unknown; what: unknown; on: unknown }[],
 		reversed: [] as { key: string; date: string; reason: string; by: string | null; mayPost: boolean }[],
 		owedAgain: [] as unknown[][],
 		usedAsked: [] as number[],
@@ -168,12 +172,7 @@ function harness(options: Options = {}) {
 					{ id: 'led_old', systemKey: null, roles: [], handPosting: true, active: false },
 				],
 			}),
-			post: async (write: { idempotencyKey: string; date: string }) => {
-				calls.posted.push(write);
-				const voucher = { id: `jv_p${++count}`, date: write.date, lines: [] };
-				vouchers.set(write.idempotencyKey, voucher);
-				return voucher;
-			},
+			beforeBooks: async (day: string) => day < BOOKS_START,
 			undoHold: async () => options.hold ?? null,
 			reverseByKey: async (
 				key: string,
@@ -209,7 +208,14 @@ function harness(options: Options = {}) {
 				}
 			},
 		} as never,
-		{ owedAgain: async (...args: unknown[]) => void calls.owedAgain.push(args) } as never,
+		{
+			owedAgain: async (...args: unknown[]) => void calls.owedAgain.push(args),
+			takesDay: async (day: string) => day >= BOOKS_START,
+			bouncedTds: async (receipt: unknown, what: number, on: unknown) =>
+				void calls.left.push({ entry: 'tds', receipt, what, on }),
+			bounceCharge: async (receipt: unknown, what: object, on: unknown) =>
+				void calls.left.push({ entry: 'charge', receipt, what, on }),
+		} as never,
 		{
 			settledBy: async () => options.openings ?? [],
 			settle: async (...args: unknown[]) => void calls.settledOpenings.push(args.slice(0, 3)),
@@ -545,19 +551,14 @@ describe('a cheque on a business’s account that bounced', () => {
 				reason: 'Cheque bounced on 2026-11-18, receipt RC/10: Funds insufficient',
 			}),
 		]);
-		// TDS receivable is debited again and Customers credited: 1,000 each way, on the same day.
-		expect(calls.posted).toEqual([
-			expect.objectContaining({
-				kind: 'journal',
-				date: '2026-11-18',
-				idempotencyKey: 'businessReceipt:rcpt_1:bounced:tds',
-				lines: [
-					{ ledger: { id: 'led_tds' }, locationId: 'loc_1', debitPaise: 1_000_00 },
-					{ ledger: { id: 'led_debtors' }, locationId: 'loc_1', creditPaise: 1_000_00 },
-				],
-				mayPostWhenClosed: false,
-				late: 'never',
-			}),
+		// The receipt's own entry held the TDS, which went back with it: booked again on the same day, at the same place.
+		expect(calls.left).toEqual([
+			{
+				entry: 'tds',
+				receipt: { id: 'rcpt_1', number: 'RC/10' },
+				what: 1_000,
+				on: { locationId: 'loc_1', mayPostWhenClosed: false, date: '2026-11-18', late: 'never' },
+			},
 		]);
 		expect(calls.kept).toEqual([
 			{ orderId: 'ord_a', amountINR: 1_000, receiptNumber: 'RC/10', receivedOn: '2026-11-10' },
@@ -609,13 +610,11 @@ describe('a cheque on a business’s account that bounced', () => {
 		const { service, calls, added } = harness();
 		const charge = { amountINR: 354, ledgerId: 'led_charges' };
 		await service.receiptBounced('biz_1', 'rcpt_1', bounced({ charge }), LOCKER, ACTOR);
-		expect(calls.posted[1]).toMatchObject({
-			idempotencyKey: 'businessReceipt:rcpt_1:bounced:charge',
-			lines: [
-				{ ledger: { id: 'led_debtors' }, locationId: 'loc_1', debitPaise: 354_00 },
-				{ ledger: { id: 'led_charges' }, locationId: 'loc_1', creditPaise: 354_00 },
-			],
-			mayPostWhenClosed: true,
+		expect(calls.left[1]).toEqual({
+			entry: 'charge',
+			receipt: { id: 'rcpt_1', number: 'RC/10' },
+			what: { ...charge, returnedOn: '2026-11-18' },
+			on: { locationId: 'loc_1', mayPostWhenClosed: true, date: '2026-11-18', late: 'never' },
 		});
 		expect(added()[1]).toMatchObject({
 			id: 'led_rcpt_1_bounce_charge',
@@ -623,6 +622,8 @@ describe('a cheque on a business’s account that bounced', () => {
 			amountINR: 354,
 			note: "Bank's charge, cheque returned on 2026-11-18",
 			reversalOf: null,
+			// "Post them" books it by these when the books don't take it now.
+			charge: { ledgerId: 'led_charges', returnedOn: '2026-11-18', postOn: '2026-11-18' },
 		});
 	});
 
@@ -691,7 +692,7 @@ describe('a cheque on a business’s account that bounced', () => {
 			voucherId: null,
 			orderIds: [],
 		});
-		expect(calls.posted).toEqual([]);
+		expect(calls.left).toEqual([]);
 		expect(added()).toEqual([expect.objectContaining({ kind: 'receiptBounced', by: 'system' })]);
 		// It has no number, so the day it was taken is read from its row: before that day nothing bounces.
 		const early = harness({ rows: [receiptRow()], entries: {} });

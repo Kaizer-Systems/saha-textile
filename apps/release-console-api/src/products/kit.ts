@@ -21,6 +21,7 @@ import type {
 	Repository,
 	Tone,
 } from '@saha-textile/release-console-contracts';
+import { indiaIso } from '@saha-textile/release-console-contracts';
 
 import type { CheckHistory } from '../families/check-history.js';
 import type { OpsKind } from '../projects/vendor-reads.service.js';
@@ -394,8 +395,8 @@ export const usd = (n: number): string => `$${n.toFixed(2)}`;
  * moment with its zone, stays as it is.
  */
 export function india(iso: string): string {
-	const at = /T.*(Z|[+-]\d\d:\d\d)$/.test(iso) ? Date.parse(iso) : NaN;
-	return Number.isNaN(at) ? iso : new Date(at + 330 * 60_000).toISOString();
+	const moment = /T.*(Z|[+-]\d\d:\d\d)$/.test(iso) && !Number.isNaN(Date.parse(iso));
+	return moment ? indiaIso(iso) : iso;
 }
 export function ago(iso: string | null | undefined): string {
 	if (!iso) return '—';

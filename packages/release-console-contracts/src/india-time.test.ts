@@ -7,8 +7,10 @@ import {
 	indiaDay,
 	indiaDayEnd,
 	indiaDayStart,
+	indiaIso,
 	indiaWords,
 	isRealDay,
+	todayInIndia,
 } from './india-time.js';
 import * as shop from '../../core-domain/src/days/days';
 
@@ -33,6 +35,8 @@ describe('the console’s clock', () => {
 			expect(INDIA_TIME_ZONE).toBe(shop.INDIA_TIME_ZONE);
 			for (const at of MOMENTS) {
 				expect(indiaDay(at)).toBe(shop.istDay(at));
+				expect(todayInIndia(new Date(at))).toBe(shop.todayInIndia(new Date(at)));
+				expect(indiaIso(at).slice(0, 19).replace('T', ' ')).toBe(shop.indiaStampOf(at));
 				expect(indiaClock(at)).toBe(shop.indiaClockOf(at));
 				expect(indiaDayStart(indiaDay(at))).toBe(shop.firstMomentOf(shop.istDay(at)));
 				expect(Date.parse(indiaDayEnd(indiaDay(at))) + 1000).toBe(
@@ -76,5 +80,11 @@ describe('the console’s clock', () => {
 
 	it('writes a dash for what is no time', () => {
 		expect([indiaDay('soon'), indiaClock('soon'), indiaClock('soon', true)]).toEqual(['—', '—', '—']);
+	});
+
+	it('says today by the clock now when no time is given', () => {
+		vi.useFakeTimers({ now: new Date('2026-12-02T19:00:00Z') });
+		expect(todayInIndia()).toBe('2026-12-03');
+		vi.useRealTimers();
 	});
 });

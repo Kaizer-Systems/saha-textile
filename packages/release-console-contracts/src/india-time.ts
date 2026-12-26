@@ -20,8 +20,14 @@ function written(at: Moment): string {
 	return Number.isNaN(t) ? '—' : new Date(t + AHEAD_MS).toISOString();
 }
 
+/** India's calendar and clock at a moment as ISO text (`2026-12-07T09:30:05.000Z` reads half past nine). */
+export const indiaIso = (at: Moment): string => written(at);
+
 /** The day in India at a moment: `2026-12-07`. */
 export const indiaDay = (at: Moment): string => written(at).slice(0, 10);
+
+/** Today in India. Read it when it is needed: one kept in a field is yesterday's after midnight. */
+export const todayInIndia = (now: Date = new Date()): string => indiaDay(now);
 
 /** India's clock at a moment: `09:30`, or `09:30:05` with its seconds. */
 export const indiaClock = (at: Moment, seconds = false): string => {

@@ -44,7 +44,7 @@ function buyerOf(order: Order, addressLimit: number | null) {
 	const buyer = order.buyer;
 	const typed = buyerAddressNeeded(buyer?.gstin, order.totalINR, addressLimit);
 	return {
-		phone: phoneOf(buyer?.mobile),
+		phone: phoneOf(buyer),
 		name: buyer?.name && buyer.name !== 'Counter sale' ? buyer.name : '',
 		address: typed ? (order.addresses?.billing?.line1 ?? '') : '',
 		gstin: buyer?.gstin ?? '',
@@ -236,6 +236,7 @@ export class CounterExchangeService {
 					now,
 					note.id,
 					fromCredit,
+					order.buyer ?? null,
 				);
 			}
 			// The credit note is paid back in cash from the till, after the new sale has put its cash in: the credit note's

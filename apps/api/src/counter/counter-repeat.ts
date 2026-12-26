@@ -1,12 +1,20 @@
-import type { CounterExchangeWrite, CounterSaleWrite, Order, OrderPayment } from '@saha-textile/contracts';
+import {
+	type CounterExchangeWrite,
+	type CounterSaleWrite,
+	formatPhoneNumber,
+	normalisePhone,
+	type Order,
+	type OrderBuyer,
+	type OrderPayment,
+} from '@saha-textile/contracts';
+import { buyerPhoneFrom } from '@saha-textile/core-domain';
 
 /** The order key of a counter bill: the key its screen made (`FormKey`), unique among orders (`ONCE_PER`). */
 export const counterSaleKey = (requestKey: string): string => `counter:${requestKey}`;
 
-/** A buyer's mobile as typed at the counter, or as a number with its country code. */
-export function phoneOf(mobile: string | { countryCallingCode: string; number: string } | null | undefined): string {
-	if (!mobile) return '';
-	return typeof mobile === 'string' ? mobile : `+${mobile.countryCallingCode} ${mobile.number}`;
+/** A counter bill's phone as a person reads it: the number with its country's code, or the text that can't be read as one. */
+export function phoneOf(buyer: Pick<OrderBuyer, 'mobile' | 'mobileAsTyped'> | null | undefined): string {
+	return buyer?.mobile ? formatPhoneNumber(buyer.mobile) : (buyer?.mobileAsTyped ?? '');
 }
 
 /** A list as text whatever its order, to compare two of them. */
@@ -26,7 +34,7 @@ export function isSameSale(write: CounterSaleWrite, order: Order, payments: read
 		Math.abs(order.totalINR - write.expectedTotalINR) <= 0.005 &&
 		order.salesman?.employeeId === write.salesmanEmployeeId &&
 		(order.buyer?.gstin ?? '') === write.buyer.gstin &&
-		phoneOf(order.buyer?.mobile) === write.buyer.phone &&
+		phoneOf(order.buyer) === phoneOf(buyerPhoneFrom(write.buyer.phone, normalisePhone)) &&
 		(!write.buyer.name || order.buyer?.name === write.buyer.name) &&
 		// A set's own pieces are rows under it (`parentLineId`): the write names the set.
 		listed(order.lines.filter((l) => !l.parentLineId).map((l) => [l.productId, l.variationId, l.quantity])) ===

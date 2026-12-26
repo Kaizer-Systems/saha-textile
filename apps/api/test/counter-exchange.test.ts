@@ -17,7 +17,7 @@ const ORDERS: Record<string, unknown> = {
 		channel: 'counter',
 		shipsFromLocationId: 'loc_gar',
 		totalINR: 1900,
-		buyer: { name: 'Shreya Ghosh', mobile: '+91 98311 22334', gstin: null },
+		buyer: { name: 'Shreya Ghosh', mobile: { countryCallingCode: '91', number: '9831122334' }, gstin: null },
 		addresses: { billing: { line1: 'Kolkata' }, invoice: { needed: false } },
 	},
 	ord_gst: {
@@ -58,7 +58,7 @@ const ORDERS: Record<string, unknown> = {
 		shipsFromLocationId: 'loc_gar',
 		totalINR: 1900,
 		createdAt: '2026-11-09T20:00:00.000Z',
-		buyer: { name: 'Rina Sen', mobile: '+91 98300 00001', gstin: null },
+		buyer: { name: 'Rina Sen', mobile: null, mobileAsTyped: '98300 0001', gstin: null },
 		addresses: { billing: { line1: '9 Hindustan Park' }, invoice: { needed: false } },
 	},
 	ord_shop: { id: 'ord_shop', channel: 'shop', shipsFromLocationId: 'loc_gar' },
@@ -163,13 +163,14 @@ describe('an exchange at the counter (P3)', () => {
 				locationId: 'loc_gar',
 				payments: [{ method: 'cash', amountINR: 650, reference: '' }],
 				cashHandedINR: 650,
-				buyer: { phone: '+91 98311 22334', name: 'Shreya Ghosh', address: '', gstin: '' },
+				buyer: { phone: '+91 9831122334', name: 'Shreya Ghosh', address: '', gstin: '' },
 				expectedTotalINR: 650,
 			}),
 			principal,
 			NOW,
 			'cn_1',
 			650,
+			expect.objectContaining({ name: 'Shreya Ghosh' }),
 		);
 	});
 
@@ -212,6 +213,7 @@ describe('an exchange at the counter (P3)', () => {
 			NOW,
 			'cn_1',
 			650,
+			expect.objectContaining({ name: 'Bose Textiles' }),
 		);
 		// Even money by card: nothing is owed, so the credit's cash pays it all.
 		const even = setup({ backINR: 1250 });
@@ -222,6 +224,7 @@ describe('an exchange at the counter (P3)', () => {
 			NOW,
 			'cn_1',
 			1250,
+			expect.objectContaining({ name: 'Shreya Ghosh' }),
 		);
 	});
 
@@ -232,11 +235,15 @@ describe('an exchange at the counter (P3)', () => {
 		await service.exchange('ord_dated', write({ expectedOutINR: 1250 }), principal, NOW);
 		expect(sales.buyerAddressLimit).toHaveBeenCalledWith('2026-11-10');
 		expect(sales.sell).toHaveBeenCalledWith(
-			expect.objectContaining({ buyer: expect.objectContaining({ address: '9 Hindustan Park' }) }),
+			// Its phone can't be read as a number, and goes over as it was typed.
+			expect.objectContaining({
+				buyer: expect.objectContaining({ address: '9 Hindustan Park', phone: '98300 0001' }),
+			}),
 			principal,
 			NOW,
 			'cn_1',
 			1250,
+			expect.objectContaining({ name: 'Rina Sen' }),
 		);
 		// A bill with no day of its own reads today's limit.
 		await service.bill('ord_c', principal, NOW);
@@ -289,7 +296,7 @@ describe('a counter bill for the exchange page', () => {
 			orderNumber: 'ST-2611-000009',
 			locationId: 'loc_gar',
 			buyerName: 'Shreya Ghosh',
-			buyerPhone: '+91 98311 22334',
+			buyerPhone: '+91 9831122334',
 			invoiceNumber: 'TI/26-27/000153',
 			deliveredOn: '2026-11-23',
 			windowOpen: true,
@@ -300,6 +307,7 @@ describe('a counter bill for the exchange page', () => {
 		expect(returns.view).toHaveBeenCalledWith('ord_c', '2026-11-24');
 		expect((await service.bill('ord_anon', principal, NOW)).buyerName).toBe('');
 		expect((await service.bill('ord_nobuyer', principal)).buyerPhone).toBe('');
+		expect((await service.bill('ord_dated', principal)).buyerPhone).toBe('98300 0001');
 		expect(phoneOf(null)).toBe('');
 	});
 });

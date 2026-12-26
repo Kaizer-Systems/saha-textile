@@ -114,6 +114,12 @@ function setup(
 		{
 			findByPhone: async () =>
 				options.customer ? { id: 'cus_1', displayName: 'Shreya Ghosh', email: 's@example.test' } : null,
+			findById: async (id: string) => ({
+				id,
+				displayName: 'Shreya Ghosh',
+				email: 's@example.test',
+				status: id === 'cus_gone' ? 'deleted' : 'active',
+			}),
 		} as never,
 		{ list: async () => [STORE, { ...STORE, id: 'loc_old', active: false }] } as never,
 		{
@@ -192,6 +198,39 @@ describe('a counter sale (P2)', () => {
 		orders.create = async (o: never) => (created.push(o), create(o));
 		await service.sell(sale(), principal, NOW, 'cn_1');
 		expect(created[0]?.history[0]?.detail).toEqual({ counter: 'exchange', creditNoteId: 'cn_1' });
+	});
+
+	/** The buyer on the order a sale creates. */
+	const buyerOf = async (patch: Record<string, unknown>, firstBuyer?: Record<string, unknown> | null) => {
+		const created: { buyer: Record<string, unknown> }[] = [];
+		const { service } = setup();
+		const orders = (service as unknown as { orders: { create: (o: never) => Promise<unknown> } }).orders;
+		const create = orders.create;
+		orders.create = async (o: never) => (created.push(o), create(o));
+		const buyer = { phone: '', name: 'Shreya Ghosh', address: '5 Lake Rd', gstin: '', ...patch };
+		await service.sell(sale({ buyer }), principal, NOW, firstBuyer ? 'cn_1' : null, 0, firstBuyer as never);
+		return created[0]?.buyer;
+	};
+
+	it('keeps the phone as a number with its country’s code', async () => {
+		expect(await buyerOf({ phone: '98311 22334' })).toMatchObject({
+			customerId: null,
+			mobile: { countryCallingCode: '91', number: '9831122334' },
+		});
+	});
+
+	it('refuses a phone it can’t read, unless it came from a business’s record or an exchange’s first bill', async () => {
+		await expect(buyerOf({ phone: '98311 2233' })).rejects.toMatchObject({
+			response: { issues: [{ code: 'counter_phone_unreadable', params: { phone: '98311 2233' } }] },
+		});
+		const kept = { mobile: null, mobileAsTyped: '98311 2233' };
+		expect(await buyerOf({ phone: '98311 2233', gstin: '19AAAAA0000A1Z5' })).toMatchObject(kept);
+		expect(await buyerOf({ phone: '98311 2233' }, { customerId: null })).toMatchObject(kept);
+	});
+
+	it('keeps the first bill’s account on an exchange’s bill, while the account is there', async () => {
+		expect(await buyerOf({}, { customerId: 'cus_9' })).toMatchObject({ customerId: 'cus_9' });
+		expect(await buyerOf({}, { customerId: 'cus_gone' })).toMatchObject({ customerId: null, email: null });
 	});
 
 	it('sells for UPI only with no open sheet, and with no phone or name', async () => {

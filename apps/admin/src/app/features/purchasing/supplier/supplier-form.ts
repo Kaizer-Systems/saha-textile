@@ -10,7 +10,8 @@ import { Subject, catchError, debounceTime, distinctUntilChanged, firstValueFrom
 
 import { injectCountryList } from '@core/geo/geo.gateway';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
-import { apiIssues, apiProblem } from '@core/purchasing/purchasing-format';
+import { issueRefusal, purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { apiIssues } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { injectInventorySettingsQuery, injectShopDetailsQuery } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -245,7 +246,7 @@ export class SupplierForm {
 			const supplier = await firstValueFrom(this.gateway.supplier(id));
 			this.fill(supplier);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		}
 	}
 
@@ -438,10 +439,10 @@ export class SupplierForm {
 			const errors: Record<string, string> = {};
 			for (const issue of apiIssues(error)) {
 				const field = issue.code.startsWith('gstin') ? 'gstin' : (issue.target ?? issue.code);
-				errors[field] = issue.message;
+				errors[field] = issueRefusal(issue, this.transloco);
 			}
 			this.serverErrors.set(errors);
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		} finally {
 			this.saving.set(false);
 		}

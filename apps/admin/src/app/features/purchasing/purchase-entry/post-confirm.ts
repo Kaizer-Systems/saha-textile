@@ -4,14 +4,8 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
-import { billSeenKey } from '@core/purchasing/bill-seen';
-import {
-	RupeesPipe,
-	ShortDatePipe,
-	apiProblem,
-	purchaseWarningKey,
-	requestKey,
-} from '@core/purchasing/purchasing-format';
+import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { RupeesPipe, ShortDatePipe, purchaseWarningKey, requestKey } from '@core/purchasing/purchasing-format';
 import { PurchasingGateway, type PostPreview } from '@core/purchasing/purchasing.gateway';
 import { askBookOn, bookOnOffer } from '@features/accounts/book-on';
 import { PluralPipe, translateCount } from '@shared/pipes/language.pipes';
@@ -42,13 +36,6 @@ export class PostConfirm {
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
 	private readonly key = requestKey('post');
-
-	/** A refusal in words: the bill already standing as another document, or the message as it came. */
-	private problem(error: unknown): string {
-		const message = apiProblem(error, this.transloco.translate('purchasing_action_failed'));
-		const seen = billSeenKey(message);
-		return seen ? this.transloco.translate(seen.key, seen.params) : message;
-	}
 
 	readonly intoStock = computed(() => {
 		const entry = this.entry();
@@ -106,11 +93,15 @@ export class PostConfirm {
 					this.modal.close(await send(day));
 					return;
 				} catch (again) {
-					this.error.set(this.problem(again));
+					this.error.set(purchaseRefusal(again, this.transloco));
 					return;
 				}
 			}
-			this.error.set(offer ? this.transloco.translate(`book_on_declined_${offer.why}`) : this.problem(error));
+			this.error.set(
+				offer
+					? this.transloco.translate(`book_on_declined_${offer.why}`)
+					: purchaseRefusal(error, this.transloco),
+			);
 		} finally {
 			this.busy.set(false);
 		}

@@ -7,12 +7,12 @@ import { daysBetween, istDay } from '@saha-textile/core-domain/purchasing';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
 import {
 	RupeesPipe,
 	ShortDatePipe,
 	ShortDateTimePipe,
 	StockQuantityPipe,
-	apiProblem,
 	saveBlob,
 } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
@@ -193,7 +193,7 @@ export class OrderView {
 		try {
 			saveBlob(`${order.number.replace(/\//g, '-')}.pdf`, await firstValueFrom(this.gateway.orderPdf(order.id)));
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		}
 	}
 
@@ -240,7 +240,7 @@ export class OrderView {
 			this.refresh();
 			void this.router.navigate(['/purchase-orders', draft.id, 'edit']);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		}
 	}
 

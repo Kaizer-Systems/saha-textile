@@ -6,7 +6,8 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { RupeesPipe, ShortDateTimePipe, StockQuantityPipe, apiProblem } from '@core/purchasing/purchasing-format';
+import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { RupeesPipe, ShortDateTimePipe, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { STOCK_KEYS, StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -91,7 +92,7 @@ export class Approvals {
 			this.notifier.showSuccess(this.transloco.translate('request_approved'));
 			this.refresh();
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(null);
 		}

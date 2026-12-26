@@ -8,14 +8,8 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import {
-	RupeesPipe,
-	ShortDatePipe,
-	StockQuantityPipe,
-	apiIssues,
-	apiProblem,
-	openPdf,
-} from '@core/purchasing/purchasing-format';
+import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { RupeesPipe, ShortDatePipe, StockQuantityPipe, openPdf } from '@core/purchasing/purchasing-format';
 import { STOCK_KEYS, StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -32,14 +26,6 @@ import { countQuantity } from './count-quantity';
 import { injectStockPlaces } from './stock-places';
 
 import type { StockCount, StockCountLine } from '@saha-textile/contracts';
-
-/** Why Reverse is refused, each with words of its own (`count_problem_<code>`). */
-const COUNT_REVERSE_PROBLEMS = new Set([
-	'reverse_super_admin_only',
-	'count_already_reversed',
-	'count_changed_nothing',
-	'stock_moved_meanwhile',
-]);
 
 /** A typed count as stock units (pieces, or tenths of a metre); null when empty or unreadable. */
 export function countedUnits(text: string, soldBy: 'piece' | 'metre'): number | null {
@@ -157,7 +143,7 @@ export class CountPage {
 		try {
 			this.set(await firstValueFrom(this.gateway.count(id)));
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		}
 	}
 
@@ -236,7 +222,7 @@ export class CountPage {
 			void this.queryClient.invalidateQueries({ queryKey: STOCK_KEYS.approvals });
 			this.notifier.showSuccess(this.transloco.translate(done));
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
@@ -292,9 +278,8 @@ export class CountPage {
 			confirmClass: 'btn-danger',
 			act: (reason) =>
 				firstValueFrom(this.gateway.reverseCount(count.id, reason)).catch((error: unknown) => {
-					const code = apiIssues(error)[0]?.code ?? '';
-					if (!COUNT_REVERSE_PROBLEMS.has(code)) throw error;
-					throw { error: { message: this.transloco.translate(`count_problem_${code}`) } };
+					// The pop-up shows the message as it is: hand it the sentence in Reverse's own words.
+					throw { error: { message: purchaseRefusal(error, this.transloco, 'count_problem_') } };
 				}),
 		})) as StockCount | null;
 		if (!reversed) return;

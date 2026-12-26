@@ -4,7 +4,8 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
-import { RupeesPipe, StockQuantityPipe, apiProblem, downloadCsv } from '@core/purchasing/purchasing-format';
+import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { RupeesPipe, StockQuantityPipe, downloadCsv } from '@core/purchasing/purchasing-format';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 
 import { DraftProductPopup } from './draft-product-popup';
@@ -100,7 +101,7 @@ export class ImportPopup {
 			const result = await firstValueFrom(this.gateway.importRows({ supplierId, rows: parsed.rows }));
 			this.rows.set(result.rows.map((row) => ({ ...row, picked: null })));
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.error.set(purchaseRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

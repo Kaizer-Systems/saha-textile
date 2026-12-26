@@ -7,7 +7,8 @@ import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { adjustmentNeedsApproval } from '@saha-textile/core-domain/purchasing';
 import { Subject, catchError, debounceTime, firstValueFrom, of, switchMap } from 'rxjs';
 
-import { RupeesPipe, StockQuantityPipe, apiProblem, requestKey } from '@core/purchasing/purchasing-format';
+import { issueRefusal, purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { RupeesPipe, StockQuantityPipe, requestKey } from '@core/purchasing/purchasing-format';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
@@ -282,6 +283,14 @@ export class AdjustPopup {
 		this.changes.next(this.problem() === 'adjust_note_required' || !this.problem() ? this.body() : null);
 	}
 
+	/** Why the change can't go ahead, in words: the code and figures the preview gives beside the API's sentence. */
+	whyNot(plan: AdjustmentPreview): string {
+		return issueRefusal(
+			{ code: 'refused', message: String(plan.refusal), target: null, ...plan.refusalIssue },
+			this.transloco,
+		);
+	}
+
 	setOutcome(outcome: AdjustmentOutcome): void {
 		this.outcome.set(outcome);
 		this.changed();
@@ -320,7 +329,7 @@ export class AdjustPopup {
 			const result: AdjustmentResult = await firstValueFrom(this.gateway.adjust(body));
 			this.modal.close(result);
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.error.set(purchaseRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

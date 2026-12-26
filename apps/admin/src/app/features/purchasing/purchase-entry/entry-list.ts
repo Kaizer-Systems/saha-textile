@@ -4,11 +4,11 @@ import { Router, RouterModule } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { firstValueFrom } from 'rxjs';
 
+import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
 import {
 	PILLS,
 	RupeesPipe,
 	ShortDatePipe,
-	apiProblem,
 	escapeHtml,
 	pill,
 	rupees,
@@ -178,7 +178,7 @@ export class EntryList {
 			const blob = await firstValueFrom(this.gateway.entryReceiptPdf(row.id));
 			saveBlob(`goods-receipt-${row.id}.pdf`, blob);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		}
 	}
 }

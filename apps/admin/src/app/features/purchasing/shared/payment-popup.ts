@@ -6,12 +6,12 @@ import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { istDay } from '@saha-textile/core-domain/purchasing';
 import { firstValueFrom } from 'rxjs';
 
-import { booksRefusalKey } from '@core/accounts/books-refusal';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
 import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
 import { ExpenseBillsGateway, expenseBillProblemKey } from '@core/purchasing/expense-bills.gateway';
-import { RupeesPipe, apiIssueParams, apiProblem, rupees } from '@core/purchasing/purchasing-format';
+import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { RupeesPipe, apiIssueParams, rupees } from '@core/purchasing/purchasing-format';
 import { BookOnDeclined, sendOrBookOn } from '@features/accounts/book-on';
 import { bankLedgers, cashLedgers } from '@features/accounts/cash-bank-ledgers';
 import { askingOverLimit } from '@features/accounts/cash-over-limit';
@@ -279,13 +279,13 @@ export class PaymentPopup {
 				this.error.set(openingProblem(this.transloco, error));
 				return;
 			}
-			const message = apiProblem(error, this.transloco.translate('purchasing_action_failed'));
-			const values = apiIssueParams(error);
 			const known =
 				bill.expenseBillVersion === undefined
-					? booksRefusalKey(message, values)
-					: expenseBillProblemKey(message, values);
-			this.error.set(known ? this.transloco.translate(known.key, known.params) : message);
+					? null
+					: expenseBillProblemKey(apiProblem(error, ''), apiIssueParams(error));
+			this.error.set(
+				known ? this.transloco.translate(known.key, known.params) : purchaseRefusal(error, this.transloco),
+			);
 		} finally {
 			this.saving.set(false);
 		}

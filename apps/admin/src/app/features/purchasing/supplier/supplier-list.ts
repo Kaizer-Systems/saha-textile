@@ -4,7 +4,8 @@ import { Router, RouterModule } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 
-import { apiProblem, escapeHtml, nameLines, rupees, shortDate } from '@core/purchasing/purchasing-format';
+import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { escapeHtml, nameLines, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import {
 	PURCHASING_KEYS,
 	PurchasingGateway,
@@ -167,8 +168,7 @@ export class SupplierList {
 				this.notifier.showSuccess(this.transloco.translate('supplier_deleted'));
 				void this.queryClient.invalidateQueries({ queryKey: PURCHASING_KEYS.suppliers });
 			},
-			error: (error: unknown) =>
-				this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed'))),
+			error: (error: unknown) => this.notifier.showError(purchaseRefusal(error, this.transloco)),
 		});
 	}
 }

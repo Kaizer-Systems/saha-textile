@@ -6,7 +6,8 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { RupeesPipe, StockQuantityPipe, apiProblem, downloadCsv } from '@core/purchasing/purchasing-format';
+import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { RupeesPipe, StockQuantityPipe, downloadCsv } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS } from '@core/purchasing/purchasing.gateway';
 import { STOCK_KEYS, StockGateway } from '@core/purchasing/stock.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -137,7 +138,7 @@ export class Reorder {
 			this.notifier.showSuccess(this.transloco.translate('reorder_orders_made', { count: drafts.length }));
 			void this.router.navigate(['/purchase-orders']);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

@@ -7,7 +7,7 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 import { catchError, firstValueFrom, of } from 'rxjs';
 
-import { apiProblem } from '@core/purchasing/purchasing-format';
+import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { injectAdminUsersQuery } from '@data-access/queries/admin-users.queries';
@@ -151,7 +151,7 @@ export class CountStart {
 			);
 			this.modal.close(count);
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.error.set(purchaseRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

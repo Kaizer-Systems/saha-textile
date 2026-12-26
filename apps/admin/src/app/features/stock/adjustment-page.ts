@@ -7,12 +7,11 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
+import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
 import {
 	RupeesPipe,
 	ShortDatePipe,
 	StockQuantityPipe,
-	apiIssues,
-	apiProblem,
 	openPdf,
 	quantity,
 	rupees,
@@ -34,16 +33,6 @@ export interface AdjustmentLogRow {
 	key: string;
 	params: Record<string, string>;
 }
-
-/** Refusals Reverse can meet, each said in words (the rest show the API's sentence). */
-const KNOWN_PROBLEMS = new Set([
-	'adjustment_not_posted',
-	'adjustment_already_reversed',
-	'adjustment_is_a_reversal',
-	'reason_required',
-	'stock_moved_meanwhile',
-	'reverse_super_admin_only',
-]);
 
 /** The pieces' signed change in words: −2, +1.5 m. */
 export function signedQuantity(request: Pick<AdjustmentRequest, 'action' | 'quantity' | 'soldBy'>): string {
@@ -280,10 +269,7 @@ export class AdjustmentPage {
 
 	/** Why Reverse was refused, in words. */
 	problem(error: unknown): string {
-		const issue = apiIssues(error)[0];
-		return issue && KNOWN_PROBLEMS.has(issue.code)
-			? this.transloco.translate(`sa_problem_${issue.code}`)
-			: apiProblem(error, this.transloco.translate('purchasing_action_failed'));
+		return purchaseRefusal(error, this.transloco, 'sa_problem_');
 	}
 
 	async reverse(detail: AdjustmentDetail): Promise<void> {

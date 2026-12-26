@@ -9,8 +9,8 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2SearchEvent, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
-import { billSeenKey } from '@core/purchasing/bill-seen';
-import { RupeesPipe, StockQuantityPipe, apiIssues, apiProblem, apiStatus } from '@core/purchasing/purchasing-format';
+import { fieldRefusals, purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { RupeesPipe, StockQuantityPipe, apiIssues, apiStatus } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway, injectSuppliersQuery } from '@core/purchasing/purchasing.gateway';
 import { injectInventorySettingsQuery } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -355,7 +355,7 @@ export class EntryForm {
 			await this.useSupplier(entry.supplierId);
 			if (entry.purchaseOrderId) this.order.set(await firstValueFrom(this.gateway.order(entry.purchaseOrderId)));
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		}
 	}
 
@@ -414,7 +414,7 @@ export class EntryForm {
 			this.lines.set(lines);
 			this.dirty.set(true);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		}
 	}
 
@@ -435,7 +435,7 @@ export class EntryForm {
 			);
 			this.dirty.set(true);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		}
 	}
 
@@ -445,7 +445,7 @@ export class EntryForm {
 			const [item] = await firstValueFrom(this.gateway.itemsByVariant([variantId], this.supplierId() || null));
 			if (item) this.addOption(item);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		}
 	}
 
@@ -680,18 +680,13 @@ export class EntryForm {
 			if (!current) void this.router.navigate(['/purchase-entries', saved.id, 'edit'], { replaceUrl: true });
 			return saved;
 		} catch (error) {
-			const raw = apiProblem(error, this.transloco.translate('purchasing_action_failed'));
-			// The bill already stands as another kind of document (an expense bill, a petty cash bill): in words.
-			const seen = billSeenKey(raw);
-			const message = seen ? this.transloco.translate(seen.key, seen.params) : raw;
-			const issues = seen ? [] : apiIssues(error);
-			const duplicate = issues.find((issue) => issue.code === 'duplicate_bill');
+			const message = purchaseRefusal(error, this.transloco);
+			// Entered already as another purchase entry, posted or a draft: named, with a link to it.
+			const duplicate = apiIssues(error).find((issue) => issue.code.startsWith('duplicate_bill'));
 			if (apiStatus(error) === 409) this.conflict.set(message);
-			else if (duplicate) this.duplicate.set({ message: duplicate.message, id: duplicate.target });
+			else if (duplicate) this.duplicate.set({ message, id: duplicate.target });
 			else {
-				const fields: Record<string, string> = {};
-				for (const issue of issues) fields[issue.target ?? issue.code] = issue.message;
-				this.fieldErrors.set(fields);
+				this.fieldErrors.set(fieldRefusals(error, this.transloco));
 				this.notifier.showError(message);
 			}
 			return null;

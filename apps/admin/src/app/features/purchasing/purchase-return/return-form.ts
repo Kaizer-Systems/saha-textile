@@ -9,7 +9,8 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2SearchEvent, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
-import { RupeesPipe, StockQuantityPipe, apiProblem, apiStatus, shortDate } from '@core/purchasing/purchasing-format';
+import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { RupeesPipe, StockQuantityPipe, apiStatus, shortDate } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
@@ -200,7 +201,7 @@ export class ReturnForm {
 			this.holdId.set(doc.holdId);
 			await this.useEntry(doc.purchaseEntryId, doc);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		}
 	}
 
@@ -256,7 +257,7 @@ export class ReturnForm {
 				}),
 			);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		}
 	}
 
@@ -347,7 +348,7 @@ export class ReturnForm {
 			}
 			return saved;
 		} catch (error) {
-			const message = apiProblem(error, this.transloco.translate('purchasing_action_failed'));
+			const message = purchaseRefusal(error, this.transloco);
 			if (apiStatus(error) === 409) this.conflict.set(message);
 			else this.notifier.showError(message);
 			return null;

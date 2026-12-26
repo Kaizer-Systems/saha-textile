@@ -6,9 +6,9 @@ import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { istDay, settlementOpen } from '@saha-textile/core-domain/purchasing';
 import { firstValueFrom } from 'rxjs';
 
-import { booksWords } from '@core/accounts/books-refusal';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
-import { RupeesPipe, apiIssueParams, apiProblem, rupees } from '@core/purchasing/purchasing-format';
+import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { RupeesPipe, rupees } from '@core/purchasing/purchasing-format';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { readPayingLedgers } from '@features/accounts/cash-bank-ledgers';
@@ -212,10 +212,7 @@ export class SettlePopup {
 			);
 			this.modal.close(settled);
 		} catch (error) {
-			const message = apiProblem(error, this.transloco.translate('purchasing_action_failed'));
-			this.error.set(
-				booksWords(message, (key, params) => this.transloco.translate(key, params), apiIssueParams(error)),
-			);
+			this.error.set(purchaseRefusal(error, this.transloco));
 			await this.readAgain(doc);
 		} finally {
 			this.busy.set(false);

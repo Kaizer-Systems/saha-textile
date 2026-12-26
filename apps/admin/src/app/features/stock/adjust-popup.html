@@ -267,7 +267,7 @@
 				role="alert"
 			>
 				<i class="ri-error-warning-line mt-1"></i>
-				<div>{{ plan.refusal }}</div>
+				<div>{{ whyNot(plan) }}</div>
 			</div>
 			} @else if (action() === 'remove' || action() === 'add') { @if (needsApproval()) {
 			<div

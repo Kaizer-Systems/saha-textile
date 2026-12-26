@@ -9,7 +9,8 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2SearchEvent, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
-import { RupeesPipe, apiProblem, apiStatus } from '@core/purchasing/purchasing-format';
+import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { RupeesPipe, apiStatus } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway, injectSuppliersQuery } from '@core/purchasing/purchasing.gateway';
 import { injectInventorySettingsQuery } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -281,7 +282,7 @@ export class OrderForm {
 				// The supplier's details line stays empty; the order still saves.
 			}
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		}
 	}
 
@@ -415,7 +416,7 @@ export class OrderForm {
 			}
 			return saved;
 		} catch (error) {
-			const message = apiProblem(error, this.transloco.translate('purchasing_action_failed'));
+			const message = purchaseRefusal(error, this.transloco);
 			if (apiStatus(error) === 409) this.conflict.set(message);
 			else this.notifier.showError(message);
 			return null;

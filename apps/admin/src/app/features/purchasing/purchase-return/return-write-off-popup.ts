@@ -5,22 +5,13 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
-import { apiIssues, apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
+import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 
 import { unitsText } from '../shared/purchasing-labels';
 
 import type { PurchaseReturn, PurchaseReturnWriteOffChecks } from '@saha-textile/contracts';
-
-/** Refusals the pop-up words itself; any other shows the server's own words. */
-const OFF_CODES = new Set([
-	'return_books_locked',
-	'return_claimed_again',
-	'return_already_written_off',
-	'return_not_written_off',
-	'return_write_off_not_allowed',
-	'undo_gst_filed',
-]);
 
 /**
  * "The supplier will not take them back", for a return the goods check made, and Undo the write-off: the same pop-up as
@@ -56,7 +47,7 @@ export class ReturnWriteOffPopup {
 		try {
 			this.checks.set(await firstValueFrom(this.gateway.returnWriteOffChecks(doc.id)));
 		} catch (error) {
-			this.problem.set(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.problem.set(purchaseRefusal(error, this.transloco));
 		}
 	}
 
@@ -75,12 +66,7 @@ export class ReturnWriteOffPopup {
 				),
 			);
 		} catch (error) {
-			const [issue] = apiIssues(error);
-			this.problem.set(
-				issue && OFF_CODES.has(issue.code)
-					? this.transloco.translate(`pr_problem_${issue.code}`)
-					: apiProblem(error, this.transloco.translate('purchasing_action_failed')),
-			);
+			this.problem.set(purchaseRefusal(error, this.transloco, 'pr_problem_'));
 		} finally {
 			this.busy.set(false);
 		}

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Every refusal the accounts, banks, cash, gift card, GST, opening balance, payroll, set-off and TDS services can send
- * has words in the admin (in the shop, where a shopper reads it), in both languages.
+ * Every refusal the accounts, banks, cash, gift card, GST, opening balance, payroll, purchases, set-off, stock and TDS
+ * services can send has words in the admin (in the shop, where a shopper reads it), in both languages.
  *
  * These services refuse a step with a code (`accountsRefusal('bank_account_off')`), never a sentence; the screen turns
  * the code into a word key (`bank_problem_bank_account_off`). A code with no words reaches the person raw, or as
@@ -15,9 +15,10 @@
  *   not-sent        a code thrown as plain text (`new NotFoundException('voucher_not_found')`): the API answers it with
  *                   its general sentence, so the screen never learns the code
  *
- * How a code is read. TypeScript's own type checker gives the type of the code handed to `accountsRefusal` /
- * `codedRefusal`, or to a helper that passes its parameter on to them (`refuse('…')`), so a code that comes out of a
- * function whose return type lists its answers is read as well, each part of a template text included. A code made of
+ * How a code is read. TypeScript's own type checker gives the type of the code handed to `accountsRefusal`,
+ * `codedRefusal` or `refusalIssue`, or to a helper that passes its parameter on to them (`refuse('…')`), or the `code`
+ * of its parameter (`refuseProblem(problem)`), so a code that comes out of a function whose return type lists its
+ * answers is read as well, each part of a template text included. A code made of
  * plain text that another file decides (an error a core function throws) is looked up in `ELSEWHERE`, which names that
  * function: its own texts are read, so a code added there is checked too. The codes of the request checks
  * (`message: 'settlement_store_needed'` in `packages/contracts`) are read from the files a screen's entry names.
@@ -52,8 +53,9 @@ export const FOLDERS = [
 	'ledger',
 	'party-openings',
 	'payroll',
+	'purchasing',
 ];
-const MAKERS = new Set(['accountsRefusal', 'codedRefusal']);
+const MAKERS = new Set(['accountsRefusal', 'codedRefusal', 'refusalIssue']);
 
 /**
  * Which screen shows a file's refusals, and the word key it builds. The first entry that fits is used. `by`: only what
@@ -178,6 +180,18 @@ export const SCREENS = [
 		file: 'payroll/',
 		prefix: 'payroll_problem_',
 		contracts: { files: ['payroll.ts', 'attendance-calendars.ts', 'leave-requests.ts'], start: /_/ },
+	},
+	// `purchaseRefusal` (core/purchasing/purchase-refusal.ts) on every purchases and stock page; the pop-ups that undo a
+	// step give it their own prefix.
+	{ file: 'purchasing/purchase-return-undo.service.ts', prefix: 'pr_problem_' },
+	{ file: 'purchasing/purchase-return-write-off.service.ts', prefix: 'pr_problem_' },
+	{ file: 'purchasing/stock-adjustment-pages.ts', prefix: 'sa_problem_' },
+	{ file: 'purchasing/stock-count-undo.service.ts', prefix: 'count_problem_' },
+	{
+		file: 'purchasing/',
+		prefix: 'pur_problem_',
+		named: [`${ADMIN}/core/purchasing/purchase-refusal.ts`, 'PURCHASE_NAMED'],
+		contracts: { files: ['inventory.ts', 'purchasing.ts'], start: /_/ },
 	},
 ];
 
@@ -330,13 +344,15 @@ export function refusalsThrown(files = serviceFiles(), root = ROOT) {
 	const codeOf = (call) => {
 		const name = calledName(call);
 		if (!name) return undefined;
-		const symbol = symbolOf(name);
-		const index = MAKERS.has(name.text) ? 0 : symbol && helpers.has(symbol) ? helpers.get(symbol) : -1;
-		return index < 0 ? undefined : call.arguments[index];
+		const helper = MAKERS.has(name.text) ? { index: 0, member: null } : helpers.get(symbolOf(name));
+		const node = helper && call.arguments[helper.index];
+		return node ? { node, member: helper.member } : undefined;
 	};
-	const helperOf = (code) => {
-		const parameter = parameterOf(code);
-		return parameter ? { index: parameter.index, symbol: symbolOfFunction(parameter.fn) } : null;
+	// `{ node, member }`: the code itself, or the thing whose `member` is the code.
+	const helperOf = ({ node, member }) => {
+		const part = !member && ts.isPropertyAccessExpression(node) ? node.name.text : member;
+		const parameter = parameterOf(part && !member ? node.expression : node);
+		return parameter ? { index: parameter.index, member: part, symbol: symbolOfFunction(parameter.fn) } : null;
 	};
 	for (let grew = true; grew;) {
 		grew = false;
@@ -344,7 +360,7 @@ export function refusalsThrown(files = serviceFiles(), root = ROOT) {
 			const code = codeOf(call);
 			const helper = code ? helperOf(code) : null;
 			if (!helper?.symbol || helpers.has(helper.symbol)) continue;
-			helpers.set(helper.symbol, helper.index);
+			helpers.set(helper.symbol, { index: helper.index, member: helper.member });
 			grew = true;
 		}
 	}
@@ -353,6 +369,10 @@ export function refusalsThrown(files = serviceFiles(), root = ROOT) {
 		if (type.isUnion()) return type.types.flatMap(typed);
 		if (type.isStringLiteral()) return [type.value];
 		return type.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Null) ? [] : [null];
+	};
+	const memberType = (node, member) => {
+		const property = checker.getTypeAtLocation(node).getProperty(member);
+		return property ? checker.getTypeOfSymbolAtLocation(property, node) : null;
 	};
 	const read = (node) => {
 		if (ts.isParenthesizedExpression(node)) return read(node.expression);
@@ -376,7 +396,9 @@ export function refusalsThrown(files = serviceFiles(), root = ROOT) {
 		while (fn && !(ts.isFunctionLike(fn) && symbolOfFunction(fn))) fn = fn.parent;
 		const by = fn ? symbolOfFunction(fn).name : '';
 		const line = source.getLineAndCharacterOfPosition(call.getStart(source)).line + 1;
-		for (const one of new Set(read(code))) found.push({ file, by, line, code: one, text: code.getText(source) });
+		const type = code.member ? memberType(code.node, code.member) : null;
+		const codes = code.member ? (type ? typed(type) : [null]) : read(code.node);
+		for (const one of new Set(codes)) found.push({ file, by, line, code: one, text: code.node.getText(source) });
 	}
 	return found;
 }
@@ -538,7 +560,7 @@ function main() {
 	const wrong = judged.filter((one) => one.problem);
 	if (!wrong.length) {
 		console.log(
-			`check-refusal-words: OK (${judged.length} refusals of accounts, banks, cash, gift cards, GST, payroll and TDS, each in words)`,
+			`check-refusal-words: OK (${judged.length} refusals of accounts, banks, cash, gift cards, GST, payroll, purchases, stock and TDS, each in words)`,
 		);
 		return;
 	}

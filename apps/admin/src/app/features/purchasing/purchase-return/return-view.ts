@@ -7,12 +7,12 @@ import { canWriteOffKeptOut, keptOutAtCheck, settlementOpen } from '@saha-textil
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
 import {
 	RupeesPipe,
 	ShortDatePipe,
 	ShortDateTimePipe,
 	StockQuantityPipe,
-	apiProblem,
 	saveBlob,
 } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
@@ -187,7 +187,7 @@ export class ReturnView {
 			this.refresh();
 			void this.router.navigate(['/purchase-returns']);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.t('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		}
 	}
 
@@ -198,7 +198,7 @@ export class ReturnView {
 			const number = (kind === 'challan' ? doc.challanNumber : doc.number) ?? doc.id;
 			saveBlob(`${number.replace(/\//g, '-')}.pdf`, await firstValueFrom(this.gateway.returnPdf(doc.id, kind)));
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.t('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		}
 	}
 }

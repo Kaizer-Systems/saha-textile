@@ -5,7 +5,8 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { daysBetween, istDay } from '@saha-textile/core-domain/purchasing';
 import { firstValueFrom } from 'rxjs';
 
-import { PILLS, apiProblem, escapeHtml, pill, rupees, saveBlob, shortDate } from '@core/purchasing/purchasing-format';
+import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { PILLS, escapeHtml, pill, rupees, saveBlob, shortDate } from '@core/purchasing/purchasing-format';
 import { PurchasingGateway, injectOrdersQuery, tablePage } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { Params } from '@data-access/interfaces/core.interface';
@@ -172,7 +173,7 @@ export class OrderList {
 			this.notifier.showSuccess(this.transloco.translate('po_copied', { number: draft.number }));
 			void this.router.navigate(['/purchase-orders', draft.id, 'edit']);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		}
 	}
 
@@ -182,7 +183,7 @@ export class OrderList {
 			const number = row.number.replace(/<[^>]+>/g, '');
 			saveBlob(`${number.replace(/\//g, '-')}.pdf`, blob);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		}
 	}
 }

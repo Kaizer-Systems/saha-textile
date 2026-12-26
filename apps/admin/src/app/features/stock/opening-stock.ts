@@ -4,11 +4,11 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
 import {
 	RupeesPipe,
 	ShortDatePipe,
 	ShortDateTimePipe,
-	apiProblem,
 	downloadCsv,
 	requestKey,
 	openPdf,
@@ -217,7 +217,7 @@ export class OpeningStock {
 		try {
 			this.check.set(await firstValueFrom(this.gateway.checkOpening(this.rows())));
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.error.set(purchaseRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
@@ -245,7 +245,7 @@ export class OpeningStock {
 			void this.queryClient.invalidateQueries({ queryKey: STOCK_KEYS.opening });
 			void this.queryClient.invalidateQueries({ queryKey: STOCK_KEYS.stock });
 		} catch (error) {
-			const message = apiProblem(error, this.transloco.translate('purchasing_action_failed'));
+			const message = purchaseRefusal(error, this.transloco);
 			// Stock moved meanwhile, or another load took a SKU: show the rows as they stand now.
 			await this.runCheck();
 			this.error.set(message);

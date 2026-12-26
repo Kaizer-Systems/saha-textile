@@ -3,7 +3,7 @@ import { Component, inject, signal, type WritableSignal } from '@angular/core';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 
-import { apiProblem } from '@core/purchasing/purchasing-format';
+import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
 
 /** What the popup asks for (texts are translation keys; `params` fill them). */
 export interface ReasonAsk {
@@ -60,7 +60,7 @@ export class ReasonPopup {
 			const result = await ask.act(this.reason().trim());
 			this.modal.close(result ?? true);
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.error.set(purchaseRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

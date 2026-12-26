@@ -22,6 +22,7 @@ import {
 	field,
 	form,
 	formTab,
+	india,
 	int,
 	note,
 	option,
@@ -1195,7 +1196,7 @@ const freezesOf = (ctx: ProductCtx): Freeze[] =>
 		.filter((f): f is Freeze => !!f);
 /** A day's releases by environment, from GitHub's deployments ("✓ 2 releases · Staging, Production"). */
 const releasesOn = (ctx: ProductCtx, deps: Record<string, unknown>[], day: string): string => {
-	const hits = deps.filter((x) => str(x['created_at']).startsWith(day));
+	const hits = deps.filter((x) => india(str(x['created_at'])).startsWith(day));
 	if (!hits.length) return '';
 	const envs = [...new Set(hits.map((x) => str(x['environment'])).filter(Boolean))].map(
 		(n) => ctx.repo.environments.find((e) => e.name === n)?.label ?? n,
@@ -1207,7 +1208,7 @@ export const calendarScreen: ProductScreen = {
 	vendor: 'github',
 	tabs: {
 		month: async (ctx) => {
-			const now = new Date();
+			const now = new Date(india(new Date().toISOString()));
 			const months = [0, 1, 2].map((i) =>
 				new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + i, 1)).toISOString().slice(0, 7),
 			);

@@ -385,13 +385,20 @@ function run(argv, extra = {}) {
 	return { code, out: out.join('\n'), err: err.join('\n') };
 }
 
-test('plan-layout: plan, servers, where, compose and firewall', () => {
+test('plan-layout: plan, servers, where, compose and firewall', (context) => {
 	const plain = run(['plan', 'production']);
 	assert.equal(plain.code, 0);
 	assert.match(plain.out, /no layout file/);
 	const grouped = run(['plan', 'production', '--layout', join(EXAMPLES, 'grouped.yaml'), '--json']);
 	assert.equal(JSON.parse(grouped.out).servers.length, 3);
 	const dir = mkdtempSync(join(tmpdir(), 'cli-'));
+	// The lines to accept a warning carry today in India: at 20:00 UTC it is half past one the next night there.
+	const warned = join(dir, 'warned.yaml');
+	writeFileSync(warned, readFileSync(join(EXAMPLES, 'grouped.yaml'), 'utf8').replace('api: 2', 'api: 1'));
+	context.mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-03-31T20:00:00Z') });
+	const night = run(['plan', 'production', '--layout', warned], { today: undefined });
+	context.mock.timers.reset();
+	assert.match(night.out, /^ {4}date: 2027-04-01$/m);
 	const bad = join(dir, 'bad.yaml');
 	writeFileSync(
 		bad,

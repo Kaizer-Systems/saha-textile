@@ -12,6 +12,7 @@ import { keyAttention, runAttention } from './attention.js';
 import { LocalAlerts } from '../local/local-alerts.js';
 import { ProjectsService } from './projects.service.js';
 import { VendorReadsService } from './vendor-reads.service.js';
+import { india } from '../products/kit.js';
 import { DropletJobs } from '../servers/droplet-jobs.js';
 
 const CACHE_MS = 60_000;
@@ -102,7 +103,7 @@ export class AttentionService {
 					kind: 'old-keys',
 					title: `${e.label}: remove the old keys`,
 					// A countdown exists only from a grace date.
-					detail: `${state.graceNames.join(', ')} kept since ${(state.graceAt as string).slice(0, 10)}. Run › Secrets › Rotate › Remove the old keys, then a deploy.`,
+					detail: `${state.graceNames.join(', ')} kept since ${india(state.graceAt as string).slice(0, 10)}. Run › Secrets › Rotate › Remove the old keys, then a deploy.`,
 				});
 		}
 		return out;
@@ -135,15 +136,19 @@ export class AttentionService {
 	private async tokenItems(projectId: string): Promise<AttentionItem[]> {
 		const tokens = await this.jobs.deployTokens(projectId).catch(() => []);
 		const soon = Date.now() + TOKEN_WARN_DAYS * 86_400_000;
-		return tokens
-			.filter((t) => t.expiresAt && Date.parse(t.expiresAt) < soon)
-			.map((t) => ({
-				projectId,
-				repositoryId: t.repositoryId,
-				kind: 'deploy-token-expiring' as const,
-				title: `${t.environment}: the deploy token ends ${t.expiresAt?.slice(0, 10)}`,
-				detail: `${t.name} deploy signs deploy.yml in through the tunnel; after its end every deploy is refused. DigitalOcean › Droplets › Creating › Renew token.`,
-			}));
+		return tokens.flatMap((t) =>
+			t.expiresAt && Date.parse(t.expiresAt) < soon
+				? [
+						{
+							projectId,
+							repositoryId: t.repositoryId,
+							kind: 'deploy-token-expiring' as const,
+							title: `${t.environment}: the deploy token ends ${india(t.expiresAt).slice(0, 10)}`,
+							detail: `${t.name} deploy signs deploy.yml in through the tunnel; after its end every deploy is refused. DigitalOcean › Droplets › Creating › Renew token.`,
+						},
+					]
+				: [],
+		);
 	}
 
 	async counts(): Promise<AttentionCount[]> {

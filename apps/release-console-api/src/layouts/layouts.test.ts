@@ -646,6 +646,11 @@ describe('Run › Layout', () => {
 		expect(store.auditEntries('saha-textile')[0]?.detail).toMatch(
 			/ · accepted copies-one: “One copy of the API instead of two\.”, accepted by owner on 2026-12-07: One copy for a test day\.$/,
 		);
+		// Half past one at night in India is already the next day there, though not yet in UTC.
+		const night = service(LIVE);
+		night.s.now = () => Date.parse('2026-12-07T20:00:00Z');
+		await night.s.save('s1', 'saha-textile', 'saha-textile', 'production', { pin: PIN, layout: accepted });
+		expect(night.store.auditEntries('saha-textile')[0]?.detail).toContain('accepted by owner on 2026-12-08:');
 		// Saving again with that acceptance in the file keeps it as it was.
 		const kept = service({
 			...LIVE,
@@ -1275,6 +1280,13 @@ describe('Run › Layout', () => {
 		});
 		await expect(copy(recent.s, 'search', true)).rejects.toThrow(
 			'The old search copy can be removed from 2026-12-12.',
+		);
+		const night = service({
+			...w,
+			runs: [run(11, 'Move production · search · main', { created_at: '2026-12-05T20:00:00Z' })],
+		});
+		await expect(copy(night.s, 'search', true)).rejects.toThrow(
+			'The old search copy can be removed from 2026-12-13.',
 		);
 	});
 

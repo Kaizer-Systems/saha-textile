@@ -11,6 +11,7 @@ import {
 	viewChild,
 } from '@angular/core';
 
+import { todayInIndia } from './calendar-tiles';
 import { PART_WORDS, acceptedLayout, understand } from './layout-model';
 import { KitDialog } from '../kit/dialog';
 import { KitIconDirective } from '../kit/ic';
@@ -194,7 +195,7 @@ export class LayoutAccept extends Checked {
 		() => this.reason().trim().length >= 3 && this.ticked() && (!this.last() || this.pin().length === PIN_LENGTH),
 	);
 	/** The day the acceptances are written with, fixed while the sheet is open. */
-	private readonly today = new Date().toISOString().slice(0, 10);
+	private readonly today = todayInIndia();
 	/** The layout Save sends: once the last warning has its reason and tick, with every acceptance written in. */
 	protected readonly sent = computed(() =>
 		this.last() && this.reason().trim().length >= 3 && this.ticked()

@@ -11,6 +11,7 @@ import {
 	type Project,
 } from '@saha-textile/release-console-contracts';
 
+import { india } from '../products/kit.js';
 import { Deliveries, type Told } from '../push/deliveries.js';
 import { ConsoleStore } from '../store/console-store.js';
 
@@ -248,7 +249,7 @@ export function findings(r: Readings): { found: Finding[]; judged: Set<AlertRule
 				subject: `${p.id}:${k.id}`,
 				level: k.state === 'expiring' ? 'amber' : 'red',
 				title: `${p.name} · ${k.label} ${k.state === 'failed' ? 'fails its check' : k.state === 'expired' ? 'has expired' : 'expires soon'}`,
-				detail: k.expiresAt ? `Expiry ${k.expiresAt.slice(0, 10)}.` : k.note || 'See Connections.',
+				detail: k.expiresAt ? `Expiry ${india(k.expiresAt).slice(0, 10)}.` : k.note || 'See Connections.',
 			});
 		}
 	return { found, judged };

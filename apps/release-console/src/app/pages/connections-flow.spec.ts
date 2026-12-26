@@ -174,6 +174,9 @@ describe('a key’s pill', () => {
 		expect(keyPill(undefined).text).toBe('not connected');
 		expect(keyPill(key('k', 'verified')).text).toBe('connected');
 		expect(keyPill(key('k', 'expiring')).text).toBe('expires 2026-12-01');
+		// The day it ends is India's: 20:00 UTC is half past one the next night there.
+		const night = { ...key('k', 'expiring'), expiresAt: '2027-03-31T20:00:00Z' };
+		expect(keyPill(night).text).toBe('expires 2027-04-01');
 		expect(keyPill(key('k', 'expired'))).toEqual({ cls: 'red', text: 'expired' });
 		expect(keyPill(key('k', 'failed')).text).toBe('check failed');
 		expect(keyPill(key('k', 'unchecked')).text).toBe('unchecked');

@@ -56,6 +56,7 @@ import { envKey, movesNow, watchOf } from './move-watch-store.js';
 import { AgentRegistry } from '../agents/agent-registry.js';
 import { commitFiles } from '../code/code-writes.js';
 import { LockService } from '../lock/lock.service.js';
+import { india } from '../products/kit.js';
 import { ProjectsService } from '../projects/projects.service.js';
 import { HelperError } from '../runner/runner-client.js';
 import { ConsoleStore } from '../store/console-store.js';
@@ -334,7 +335,7 @@ export class LayoutsService implements OnModuleInit, OnModuleDestroy {
 	): Promise<LayoutDone> {
 		const c = await this.ready(p, r, envName);
 		const g = await this.gather(c, `${p}/${r}/${envName}`, false);
-		const today = new Date(this.now()).toISOString().slice(0, 10);
+		const today = india(new Date(this.now()).toISOString()).slice(0, 10);
 		const known = (await this.planWith(c, g, null)).committed?.accepted ?? [];
 		// Acceptances made here are the owner's, today; the ones already in the file stay as written.
 		const layout: LayoutFile = {
@@ -753,7 +754,7 @@ export class LayoutsService implements OnModuleInit, OnModuleDestroy {
 		if (!copy) throw new HelperError(`No old ${body.part} copy is kept.`, 409);
 		if (action === 'remove-old-copy' && Date.parse(copy.removableAt) > this.now())
 			throw new HelperError(
-				`The old ${body.part} copy can be removed from ${copy.removableAt.slice(0, 10)}.`,
+				`The old ${body.part} copy can be removed from ${india(copy.removableAt).slice(0, 10)}.`,
 				409,
 			);
 		this.lock.confirm(

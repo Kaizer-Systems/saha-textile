@@ -7,7 +7,7 @@ import {
 	type KeyedLateScope,
 	type TransactionContext,
 } from '@saha-textile/core-domain';
-import type { FilterQuery, PipelineStage } from 'mongoose';
+import type { PipelineStage, QueryFilter } from 'mongoose';
 
 import { COLLECTION_NAMES } from '../collection-names';
 import { AdminUserModel, AuditLogModel, type AuditLogDoc, KeyedLateMarkModel } from '../models/index';
@@ -16,7 +16,7 @@ import { sessionFrom } from '../transaction-manager';
 const escapeRegex = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** The lines keyed later than the levels allow for, of the locations the person sees. */
-const listed = ({ levels, places }: KeyedLateScope): FilterQuery<AuditLogDoc>[] => [
+const listed = ({ levels, places }: KeyedLateScope): QueryFilter<Record<string, unknown>>[] => [
 	// Named as the partial index names it, so only the lines that are on the list are read.
 	{ 'metadata.late': { $exists: true }, 'metadata.lateKind': { $in: DateLateKind.options } },
 	{

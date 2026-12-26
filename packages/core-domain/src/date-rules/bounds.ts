@@ -37,7 +37,10 @@ export interface DateFacts {
 	years: readonly { from: string; to: string; standing: YearStanding }[];
 	locks: readonly PeriodLock[];
 	filedGst: readonly FiledGstMonth[];
-	settings: Pick<DateRulesSettings, 'horizonMonths' | 'claimBackDays' | 'staffBackDays'>;
+	settings: Pick<
+		DateRulesSettings,
+		'horizonMonths' | 'claimBackDays' | 'staffBackDays' | 'attendanceStaffBackDays' | 'attendanceManagerBackDays'
+	>;
 	/** Accountant or above, read from the person's permissions; also a job or a courier's own message. */
 	accountant: boolean;
 	/** May post into a month closed for staff (`accounts.lock`). */
@@ -204,7 +207,12 @@ export function dateBounds(field: DateField, facts: DateFacts, record: DateRecor
 					? [{ on: back(settings.claimBackDays), why: 'past_claim_limit' as const }]
 					: []),
 				...(rule.roleLimit && !facts.accountant
-					? [{ on: back(settings.staffBackDays), why: 'past_role_limit' as const }]
+					? [
+							{
+								on: back(settings[rule.roleLimit === true ? 'staffBackDays' : rule.roleLimit]),
+								why: 'past_role_limit' as const,
+							},
+						]
 					: []),
 				...(rule.floor ? [floors[rule.floor]()] : []),
 			]),

@@ -229,16 +229,17 @@ export class AttendanceCalendarsService {
 		if (!e) throw new NotFoundException(accountsRefusal('employee_not_found'));
 		const who = await this.attendance.inScope(principal, e.locationId);
 		// Users and Roles round 2: the payroll detail on a person's calendar is See payroll, no longer See the books.
-		return this.calendarOf(e, query, now, who.permissions.includes('payroll.index'));
+		return this.calendarOf(principal, e, query, now, who.permissions.includes('payroll.index'));
 	}
 
 	/** My calendar: the signed-in person's own, with their own payslips. */
 	async mine(principal: AuthenticatedPrincipal | undefined, query: PersonCalendarQuery, now = new Date()) {
 		const { e } = await this.attendance.me(principal, now);
-		return this.calendarOf(e, query, now, true);
+		return this.calendarOf(principal, e, query, now, true);
 	}
 
 	private async calendarOf(
+		principal: AuthenticatedPrincipal | undefined,
 		e: Employee,
 		query: PersonCalendarQuery,
 		now: Date,
@@ -255,6 +256,7 @@ export class AttendanceCalendarsService {
 			'employee' | 'leave' | 'leaveTypes' | 'revisions' | 'approvers' | 'holidaysAhead'
 		> = {
 			today,
+			askFrom: (await this.attendance.openDays('attendance.askedDay', principal, e, now)).first,
 			from: query.from,
 			to: query.to,
 			days: records.filter((d) => inRange(d.day) && (isSet(d) || !!d.pending)),
@@ -386,10 +388,14 @@ export class AttendanceCalendarsService {
 		const { e, userId } = await this.attendance.me(principal, now);
 		if (day >= istDay(now) || day < e.joinedOn) throw refuse('attendance_change_not_past');
 		await this.attendance.refuseLocked(monthOf(day));
+		await this.attendance.judge('attendance.askedDay', principal, e, day, now);
 		const saved = await this.days.get(e.id, day);
 		if (saved?.pending) throw refuse('attendance_already_asked');
 		const done = await this.attendance.saveOrConflict(
-			{ ...(saved ?? blankDay(e, day)), pending: { ...change, askedBy: userId, askedAt: now.toISOString() } },
+			{
+				...(saved ?? blankDay(e, day)),
+				pending: { ...this.attendance.typed(day, change, now), askedBy: userId, askedAt: now.toISOString() },
+			},
 			saved ? saved.version : null,
 		);
 		await this.attendance.log(

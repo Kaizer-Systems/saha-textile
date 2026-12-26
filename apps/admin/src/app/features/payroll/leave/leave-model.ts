@@ -11,7 +11,14 @@ import {
 	type Translate,
 } from '../calendars/calendar-model';
 
-import type { AttendanceDay, LeaveFormType, LeavePart, LeavePick, PersonCalendar } from '@saha-textile/contracts';
+import type {
+	AttendanceDay,
+	LeaveFormType,
+	LeaveFormView,
+	LeavePart,
+	LeavePick,
+	PersonCalendar,
+} from '@saha-textile/contracts';
 
 /**
  * The leave forms (Portal Animation Brief section 15, L A; P11-P14b): what the form shows, worked out from the
@@ -134,10 +141,11 @@ export const pickWord = (part: LeavePart, t: Translate) => t(`lv_pick_${part}`);
 
 /* ------------------------------------------------------------------------------------------------ the check */
 
-/** The person's days nobody works (weekly offs, holidays, closures) and those with something waiting. */
-export function factsOf(cal: PersonCalendar) {
+/** The person's days nobody works (weekly offs, holidays, closures), those with something waiting, and how far leave reaches. */
+export function factsOf(cal: PersonCalendar, open: LeaveFormView['open']) {
 	return {
 		today: cal.today,
+		open: { first: open.first, last: open.last },
 		roll: { joinedOn: cal.employee.joinedOn, leftOn: cal.employee.leftOn },
 		offDays: [
 			...cal.offDays.filter((d) => !cal.extraDays.some((x) => x.day === d)),
@@ -164,8 +172,12 @@ export function termsOf(type: LeaveFormType) {
 	};
 }
 
-export const checkOf = (type: LeaveFormType, picks: readonly LeavePick[], cal: PersonCalendar): LeaveCheck =>
-	checkLeave(termsOf(type), picks, factsOf(cal));
+export const checkOf = (
+	type: LeaveFormType,
+	picks: readonly LeavePick[],
+	cal: PersonCalendar,
+	open: LeaveFormView['open'],
+): LeaveCheck => checkLeave(termsOf(type), picks, factsOf(cal, open));
 
 /** The line before Save: its look, its icon, and its words (with `**bold**` parts). */
 export interface TotalLine {
@@ -182,8 +194,8 @@ const LOOK = {
 } as const;
 
 /**
- * The line before Save (P11-P13b): nothing picked yet; what stops it first (outside the person's days, a locked
- * month, days already asked, the notice, only days off, too many days); else what counts (days skipped, days off
+ * The line before Save (P11-P13b): nothing picked yet; what stops it first (outside the person's days, too far back or
+ * ahead, a locked month, days already asked, the notice, only days off, too many days); else what counts (days skipped, days off
  * counted), within the balance, all that is left, or a type without a balance.
  */
 export function totalLine(type: LeaveFormType | null, check: LeaveCheck | null, t: Translate): TotalLine {
@@ -193,6 +205,10 @@ export function totalLine(type: LeaveFormType | null, check: LeaveCheck | null, 
 	switch (check.problems[0]) {
 		case 'leave_not_employed':
 			return { ...LOOK.over, text: t('lv_why_not_employed') };
+		case 'leave_too_far_back':
+			return { ...LOOK.over, text: t('lv_why_too_far_back', { day: weekdayShort(check.open.first as string) }) };
+		case 'leave_too_far_ahead':
+			return { ...LOOK.over, text: t('lv_why_too_far_ahead', { day: weekdayShort(check.open.last as string) }) };
 		case 'attendance_locked':
 			return { ...LOOK.over, text: t('lv_why_locked') };
 		case 'leave_overlap':

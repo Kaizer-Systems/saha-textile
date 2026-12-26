@@ -624,6 +624,8 @@ export const AttendanceMonthGrid = z.object({
 	 * month whose last day has not passed cannot be locked yet.
 	 */
 	today: IsoDate.optional(),
+	/** The oldest day whoever reads it may change (Settings › Date rules); null where nothing limits them. */
+	changeFrom: IsoDate.nullable(),
 	/**
 	 * Payfix (T A, bug 6): the lock is for the whole company's month, so the grid says what still holds it at every
 	 * location: days with no answer (past, and still to come), changes waiting and incomplete days. The name is blank

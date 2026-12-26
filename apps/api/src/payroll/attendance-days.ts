@@ -51,6 +51,7 @@ import {
 import {
 	biometricPlan,
 	crossesMidnight,
+	timesTyped,
 	extraDayEarned,
 	halfOnLeave,
 	halfShift,
@@ -91,6 +92,9 @@ import { z } from 'zod';
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { datePersonOf } from '../date-rules/date-person';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { type AttendanceField, onTheRoll } from '../date-rules/records-attendance';
 import {
 	ATTENDANCE_DAY_REPOSITORY,
 	ATTENDANCE_REPOSITORY,
@@ -168,6 +172,14 @@ export function changedDay(base: AttendanceDay, change: DayChange, shift: Shift,
 	return next;
 }
 
+/** Whether a day's change is leave: a whole or half day of a leave type. */
+export const isLeave = (change: { status: string; leaveKey?: string | null }): boolean =>
+	!!change.leaveKey && (change.status === 'leave' || change.status === 'half');
+
+/** Whether a day's change may lie ahead: a day off is planned, a day of work or an absence only happens. */
+const plansDayOff = (change: DayChange): boolean =>
+	isLeave(change) || change.status === 'weekly_off' || change.status === 'holiday';
+
 /** PN3: a person's month with no correction yet. */
 const blankPenaltyMonth = (e: Pick<Employee, 'id' | 'locationId'>, month: string): PenaltyMonth => ({
 	id: `${e.id}_${month}`,
@@ -220,7 +232,35 @@ export class AttendanceDaysService {
 		@Optional()
 		@Inject(LocationsService)
 		private readonly reach: Pick<LocationsService, 'scope'> | null = null,
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check' | 'limits'> | null = null,
 	) {}
+
+	/**
+	 * Which days somebody may enter for a person (date rules): inside their employment, no further back than the one who
+	 * enters may go, and ahead only for leave. The calendars draw these days, and `judge` refuses the others.
+	 */
+	async openDays(
+		field: AttendanceField,
+		principal: AuthenticatedPrincipal | undefined,
+		person: Pick<Employee, 'joinedOn' | 'leftOn'> | null,
+		now: Date,
+	): Promise<{ first: string | null; last: string | null }> {
+		const record = person ? onTheRoll(person) : {};
+		const limits = await this.dates?.limits(field, { person: datePersonOf(principal), record, now });
+		return { first: limits?.first?.on ?? null, last: limits?.last?.on ?? null };
+	}
+
+	async judge(
+		field: AttendanceField,
+		principal: AuthenticatedPrincipal | undefined,
+		person: Pick<Employee, 'joinedOn' | 'leftOn'> | null,
+		day: string,
+		now: Date,
+		path = 'day',
+	): Promise<void> {
+		const record = person ? onTheRoll(person) : {};
+		await this.dates?.check(field, day, { person: datePersonOf(principal), record, now, path });
+	}
 
 	/**
 	 * AT3, AU1: each change to attendance in the audit trail: who, the day or month, each field before and after, and
@@ -692,6 +732,8 @@ export class AttendanceDaysService {
 		now = new Date(),
 	): Promise<AttendanceDay[]> {
 		const { e, userId } = await this.me(principal, now);
+		await this.judge('attendance.leaveDay', principal, e, ask.from, now, 'from');
+		await this.judge('attendance.leaveDay', principal, e, ask.to, now, 'to');
 		return this.leaveFor(e, userId, ask, false, now);
 	}
 
@@ -710,6 +752,8 @@ export class AttendanceDaysService {
 		const e = (await this.employees.list()).find((x) => x.id === employeeId && (!x.leftOn || x.leftOn >= today));
 		if (!e) throw new NotFoundException(accountsRefusal('employee_not_found'));
 		const who = await this.inScope(principal, e.locationId);
+		await this.judge('attendance.leaveDayFor', principal, e, ask.from, now, 'from');
+		await this.judge('attendance.leaveDayFor', principal, e, ask.to, now, 'to');
 		return this.leaveFor(e, who.userId, ask, who.permissions.includes('attendance.edit'), now);
 	}
 
@@ -835,6 +879,7 @@ export class AttendanceDaysService {
 			month,
 			locationId,
 			today,
+			changeFrom: (await this.openDays('attendance.changedDay', principal, null, now)).first,
 			lockBlockers: lockedAt ? [] : await this.lockBlockers(principal, month, today, everyone, all, context),
 			lockedAt,
 			offDays: calendar.offDays,
@@ -976,18 +1021,28 @@ export class AttendanceDaysService {
 		return locked;
 	}
 
+	/** A day's change with its times as they are kept: never on another day, and never ahead of now. */
+	typed(day: string, change: DayChange, now: Date): DayChange {
+		const times = timesTyped(day, change, now.toISOString());
+		if (typeof times === 'string') throw refuse(times);
+		return { ...change, ...times };
+	}
+
 	/** AT3: change a day: at once with "attendance.edit", otherwise as a request waiting for approval. */
 	async change(
 		principal: AuthenticatedPrincipal | undefined,
 		employeeId: string,
 		day: string,
-		change: DayChange,
+		sent: DayChange,
 		now = new Date(),
 	): Promise<AttendanceDay> {
 		const e = (await this.employees.list()).find((x) => x.id === employeeId);
 		if (!e) throw new NotFoundException(accountsRefusal('employee_not_found'));
 		const who = await this.inScope(principal, e.locationId);
 		const locked = await this.lockedFor(who, monthOf(day));
+		const field = plansDayOff(sent) ? 'attendance.leaveDayFor' : 'attendance.changedDay';
+		await this.judge(field, principal, e, day, now);
+		const change = this.typed(day, sent, now);
 		const saved = await this.days.get(employeeId, day);
 		const base = saved ?? blankDay(e, day);
 		const shift = (await this.monthContext(monthOf(day))).shiftFor(e);
@@ -1107,6 +1162,7 @@ export class AttendanceDaysService {
 		for (const id of locationIds) who = await this.inScope(principal, id);
 		const by = who as AuthenticatedPrincipal;
 		const locked = await this.lockedFor(by, monthOf(day));
+		await this.judge('attendance.calendarDay', principal, null, day, now);
 		const at = now.toISOString();
 		const saved: CalendarDay[] = [];
 		for (const locationId of locationIds) {
@@ -1203,16 +1259,18 @@ export class AttendanceDaysService {
 			in: at(columns.firstIn),
 			out: at(columns.lastOut),
 		};
+		const today = istDay(now);
 		const rows: PunchRow[] = body.flatMap((cells) => {
-			// A day the calendar doesn't have (31/02/2026) lies in no month: its row is counted with those left out.
+			// A day the calendar doesn't have (31/02/2026), or one still to come, was in no month: its row is counted with
+			// those left out.
 			const written = String(cells[index.day] ?? '').trim();
-			const day = readDay(cells[index.day], columns.dateOrder) ?? (written && 'no such day');
+			const read = readDay(cells[index.day], columns.dateOrder);
+			const day = read && read <= today ? read : written && 'no such day';
 			const machineId = String(cells[index.id] ?? '').trim();
 			return day && machineId
 				? [{ machineId, day, firstIn: readTime(cells[index.in]), lastOut: readTime(cells[index.out]) }]
 				: [];
 		});
-		const today = istDay(now);
 		const [ctx, staff, saved] = await Promise.all([
 			this.monthContext(write.month),
 			this.employees.list(),
@@ -1279,6 +1337,7 @@ export class AttendanceDaysService {
 		const who = await this.inScope(principal, locationId);
 		if (!who.permissions.includes('attendance.edit')) throw new ForbiddenException(accountsRefusal('forbidden'));
 		const locked = await this.lockedFor(who, monthOf(day));
+		await this.judge('attendance.changedDay', principal, null, day, now);
 		const records = await this.days.month(monthOf(day), { locationId });
 		const people = (await this.employees.list()).filter(
 			(e) =>

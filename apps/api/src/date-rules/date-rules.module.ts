@@ -15,6 +15,7 @@ import { DateRulesController, DateRulesSettingsController, EmployeeDayRulesContr
 import { DateRulesSettingsService } from './date-rules-settings.service';
 import { DateRulesService } from './date-rules.service';
 import { PersonDaysCheck } from './person-days';
+import { AttendanceDateRecords } from './records-attendance';
 import { BooksDateRecords } from './records-books';
 import { BusinessDateRecords } from './records-business';
 import { MoneyDateRecords } from './records-money';
@@ -42,6 +43,7 @@ import { SaleEventDateRecords } from './records-sale-events';
 		MoneyDateRecords,
 		PayrollDateRecords,
 		PeopleDateRecords,
+		AttendanceDateRecords,
 		PersonDaysCheck,
 		{ provide: EMPLOYEE_REPOSITORY, inject: [APP_CONFIG], useFactory: employeeStoreFor },
 		{ provide: PAYROLL_ADVANCE_REPOSITORY, useClass: MongoPayrollAdvanceRepository },

@@ -18,10 +18,11 @@ export interface DateMeaningRule {
 	floor: DateFloor | null;
 	ceiling: DateCeiling | null;
 	/**
-	 * Whether somebody below the accountant may date it back only so many days (QF). Only on a field that somebody who
-	 * posts by hand (`accounts.post`) can also enter: for any other, nobody could enter the older day instead.
+	 * Whether somebody below the accountant may date it back only so many days (QF), and by which of the company's numbers
+	 * where it isn't the one for all. Only on a field that somebody who posts by hand (`accounts.post`) can also enter: for
+	 * any other, nobody could enter the older day instead.
 	 */
-	roleLimit: boolean;
+	roleLimit: boolean | 'attendanceStaffBackDays' | 'attendanceManagerBackDays';
 	/**
 	 * What a shut month does to it. `refuses`: the day can't be chosen (the company's own vouchers, whose date is their
 	 * posting day). `posts`: it can, since it is true, and the books take it on the first open day. Null: nothing.
@@ -245,6 +246,30 @@ const PAY_CHANGE_FIELDS = {
 	'payChange.joinedBefore': { meaning: 'view', grain: 'day', floor: null },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
+/**
+ * Attendance posts nothing; the month's own lock and its payroll run shut it, and each route asks them. Leave may lie
+ * ahead, or be asked for after it was taken; a day of work never lies ahead.
+ */
+const ATTENDANCE_FIELDS = {
+	'attendance.askedDay': {
+		meaning: 'event',
+		grain: 'day',
+		floor: null,
+		shut: null,
+		roleLimit: 'attendanceStaffBackDays',
+	},
+	'attendance.changedDay': {
+		meaning: 'event',
+		grain: 'day',
+		floor: null,
+		shut: null,
+		roleLimit: 'attendanceManagerBackDays',
+	},
+	'attendance.leaveDay': { meaning: 'plan', grain: 'day', floor: null, roleLimit: 'attendanceStaffBackDays' },
+	'attendance.leaveDayFor': { meaning: 'plan', grain: 'day', floor: null, roleLimit: 'attendanceManagerBackDays' },
+	'attendance.calendarDay': { meaning: 'plan', grain: 'day', floor: null },
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
 /** Every date field and its rule. A field id with no rule here does not compile. */
 export const DATE_FIELDS = {
 	...ORDER_FIELDS,
@@ -255,6 +280,7 @@ export const DATE_FIELDS = {
 	...PAYROLL_MONEY_FIELDS,
 	...EMPLOYEE_FIELDS,
 	...PAY_CHANGE_FIELDS,
+	...ATTENDANCE_FIELDS,
 } as const satisfies Record<DateFieldId, DateField>;
 
 /** What a box has to know of its field before it asks for the limits: its grain, and whether it ends a range. */

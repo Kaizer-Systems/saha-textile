@@ -180,6 +180,17 @@ export const EMPLOYEE_DATE_FIELDS = [
 ] as const;
 /** The day a pay change starts (one person's, or a cycle's for many), and the day that says who a cycle is for. */
 export const PAY_CHANGE_DATE_FIELDS = ['payChange.from', 'payChange.joinedBefore'] as const;
+/**
+ * A person's attendance: a past day they ask to have put right, one somebody else changes, leave asked for oneself and
+ * for another, and a day marked for a whole location (closed, or worked as an extra day). Their own calendars draw them.
+ */
+export const ATTENDANCE_DATE_FIELDS = [
+	'attendance.askedDay',
+	'attendance.changedDay',
+	'attendance.leaveDay',
+	'attendance.leaveDayFor',
+	'attendance.calendarDay',
+] as const;
 export const DATE_FIELD_IDS = [
 	...ORDER_DATE_FIELDS,
 	...SALE_EVENT_DATE_FIELDS,
@@ -189,6 +200,7 @@ export const DATE_FIELD_IDS = [
 	...PAYROLL_MONEY_DATE_FIELDS,
 	...EMPLOYEE_DATE_FIELDS,
 	...PAY_CHANGE_DATE_FIELDS,
+	...ATTENDANCE_DATE_FIELDS,
 ] as const;
 export const DateFieldId = z.enum(DATE_FIELD_IDS);
 export type DateFieldId = z.infer<typeof DateFieldId>;

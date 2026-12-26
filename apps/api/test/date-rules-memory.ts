@@ -3,6 +3,7 @@ import { DateRulesSettings, type PeriodLock } from '@saha-textile/contracts';
 import { DateFactsReader } from '../src/date-rules/date-facts';
 import { DateRecords } from '../src/date-rules/date-records';
 import { DateRulesService } from '../src/date-rules/date-rules.service';
+import { AttendanceDateRecords } from '../src/date-rules/records-attendance';
 import { BooksDateRecords } from '../src/date-rules/records-books';
 import { BusinessDateRecords } from '../src/date-rules/records-business';
 import { MoneyDateRecords } from '../src/date-rules/records-money';
@@ -56,6 +57,7 @@ export function dateRulesOver(
 				{ list: async () => [] },
 				{ workingAges: async () => ({ youngest: [], adult: [], own: null }) },
 			),
+			new AttendanceDateRecords(),
 		),
 		{ of: () => ({ locate: async () => undefined, missing: () => 'That record does not exist' }) } as never,
 		{

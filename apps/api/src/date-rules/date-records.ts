@@ -3,6 +3,7 @@ import type { DateBoundsQuery, DateFieldId, PermissionCode } from '@saha-textile
 import type { DateRecordFacts } from '@saha-textile/core-domain';
 
 import type { PlaceKind } from '../locations/place.decorator';
+import { AttendanceDateRecords } from './records-attendance';
 import { BooksDateRecords } from './records-books';
 import { BusinessDateRecords } from './records-business';
 import { MoneyDateRecords } from './records-money';
@@ -43,6 +44,7 @@ export class DateRecords {
 		@Inject(BusinessDateRecords) businesses: Pick<BusinessDateRecords, 'readers'>,
 		@Inject(PayrollDateRecords) payroll: Pick<PayrollDateRecords, 'readers'>,
 		@Inject(PeopleDateRecords) people: Pick<PeopleDateRecords, 'readers'>,
+		@Inject(AttendanceDateRecords) attendance: Pick<AttendanceDateRecords, 'readers'>,
 	) {
 		this.byField = {
 			...orders.readers,
@@ -52,6 +54,7 @@ export class DateRecords {
 			...businesses.readers,
 			...payroll.readers,
 			...people.readers,
+			...attendance.readers,
 		};
 	}
 

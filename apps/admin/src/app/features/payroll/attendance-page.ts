@@ -197,7 +197,10 @@ export class AttendancePage {
 	readonly view = signal<'grid' | 'calendar' | 'penalties'>('grid');
 	readonly views = ['grid', 'calendar', 'penalties'] as const;
 	readonly reports = ATTENDANCE_REPORTS;
-	readonly statuses: readonly DayStatus[] = ['present', 'half', 'absent', 'leave', 'weekly_off', 'holiday'];
+	private readonly daysOff: readonly DayStatus[] = ['leave', 'half', 'weekly_off', 'holiday'];
+	/** What a day can be made: one still to come only a day off, since nobody has worked or stayed away yet. */
+	readonly statusesOf = (day: string): readonly DayStatus[] =>
+		day > this.today() ? this.daysOff : ['present', 'half', 'absent', 'leave', 'weekly_off', 'holiday'];
 	readonly busy = signal(false);
 
 	/**
@@ -279,6 +282,8 @@ export class AttendancePage {
 	readonly days = computed(() => (/^\d{4}-\d{2}$/.test(this.month()) ? daysOfMonth(this.month()) : []));
 	readonly locked = computed(() => !!this.grid.data()?.lockedAt);
 	readonly mayEdit = computed(() => this.auth.permissions().includes('attendance.edit'));
+	/** Older than whoever reads it may change (Settings › Date rules): the day only shows. */
+	readonly tooOld = (day: string) => day < (this.grid.data()?.changeFrom ?? '');
 	readonly unmarked = computed(() => (this.grid.data()?.people ?? []).reduce((n, p) => n + p.unmarked, 0));
 	/** Payfix: the day the month was counted to (the server's), else today here. */
 	readonly today = computed(() => this.grid.data()?.today ?? todayInIndia());
@@ -403,7 +408,7 @@ export class AttendancePage {
 
 	/** "Thu 19 Nov 2026 · Not marked": a cell's hover name. */
 	cellTitle(person: Person, c: GridCell): string {
-		const t = (key: string) => this.transloco.translate(key);
+		const t = (key: string, params = {}) => this.transloco.translate(key, params);
 		const what = c.waiting
 			? t('att_waiting')
 			: c.record
@@ -863,12 +868,12 @@ export class AttendancePage {
 	openDay(template: TemplateRef<unknown>, person: Person, day: string): void {
 		if (!this.mayAsk() || (this.locked() && !this.mayEdit())) return;
 		const c = this.cell(person, day);
-		if (!c.open) return;
+		if (!c.open || this.tooOld(day)) return;
 		const r = c.record;
 		this.form.set({
 			person,
 			day,
-			status: r?.status === 'incomplete' || !r ? 'present' : r.status,
+			status: r?.status === 'incomplete' || !r ? (this.statusesOf(day)[0] as DayStatus) : r.status,
 			leaveKey: r?.leaveKey ?? this.grid.data()?.leaveTypes[0]?.key ?? '',
 			inTime: r?.inAt ? istTime(r.inAt) : '',
 			outTime: r?.outAt ? istTime(r.outAt) : '',
@@ -893,9 +898,10 @@ export class AttendancePage {
 		this.form.update((f) => (f ? { ...f, ...patch } : f));
 	}
 
-	/** A leave day or half day carries its type; in and out times only for days worked. */
+	/** A leave day or half day carries its type; in and out times only for days worked, once they have come. */
 	readonly needsLeave = (status: DayStatus) => status === 'leave' || status === 'half';
-	readonly worked = (status: DayStatus) => status === 'present' || status === 'half';
+	readonly worked = ({ status, day }: Pick<DayForm, 'status' | 'day'>) =>
+		(status === 'present' || status === 'half') && day <= this.today();
 
 	async saveDay(): Promise<void> {
 		const f = this.form();
@@ -906,8 +912,8 @@ export class AttendancePage {
 				this.gateway.change(f.person.employeeId, f.day, {
 					status: f.status,
 					leaveKey: this.needsLeave(f.status) ? f.leaveKey || null : null,
-					inAt: this.worked(f.status) ? instantOf(f.day, f.inTime) : null,
-					outAt: this.worked(f.status) ? instantOf(f.day, f.outTime) : null,
+					inAt: this.worked(f) ? instantOf(f.day, f.inTime) : null,
+					outAt: this.worked(f) ? instantOf(f.day, f.outTime) : null,
 					reason: f.reason.trim(),
 				}),
 			);

@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
-import { firstScreen, lowContrast } from './colour-checks';
-import { SHOP } from './support';
+import { buttonLook, firstScreen, lowContrast } from './colour-checks';
+import { reachWithTab, SHOP } from './support';
 
 /**
  * Two guards for the light/dark modes, run on every pull request:
@@ -13,6 +13,9 @@ import { SHOP } from './support';
  * 2. Parity: the first screen of each page has the same layout in both modes. Dark mode may only
  *    change colours (apps/storefront/scripts/build-dark-theme.mjs); a size, spacing or font that
  *    differs means a dark rule leaked layout.
+ *
+ * And one for people who use the keyboard: a page's main button keeps its colours when it is reached with the Tab key,
+ * and a ring shows where they are. Bootstrap's own focus rule took the fill of Buy now, white words on a white page.
  */
 
 const PAGES = [
@@ -95,5 +98,28 @@ for (const path of PAGES) {
 		expect(changed.map((key) => `${key}: ${before[key]} → ${after[key]}`)).toEqual([]);
 		await light.context().close();
 		await dark.context().close();
+	});
+}
+
+const MAIN_BUTTONS = [
+	['/en/product/katan-banarasi-saree', 'app-buy-box .btn.bg-theme'],
+	['/en/auth/login', '#login_btn'],
+] as const;
+
+for (const [path, main] of MAIN_BUTTONS) {
+	test(`the main button of ${path} can be seen when it is reached with the Tab key`, async ({
+		browser,
+		viewport,
+	}) => {
+		for (const mode of ['light', 'dark'] as const) {
+			const page = await open(browser, mode, path, viewport);
+			const button = page.locator(main).first();
+			const before = await button.evaluate(buttonLook);
+			await reachWithTab(button);
+			const reached = await button.evaluate(buttonLook);
+			expect(reached, `${mode} mode`).toMatchObject({ words: before.words, fill: before.fill });
+			expect(reached.ring, `the ring in ${mode} mode`).toBeGreaterThanOrEqual(3);
+			await page.context().close();
+		}
 	});
 }

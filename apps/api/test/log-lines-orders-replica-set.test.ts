@@ -9,10 +9,12 @@ import {
 	ShopEventCreate,
 	ShopEventUpdate,
 } from '@saha-textile/contracts';
+import type { GiftCardSendQueuePort } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CompanyService } from '../src/company/company.service';
 import { EventsAdminService } from '../src/events/events-admin.service';
+import { GIFT_CARD_SEND_QUEUE } from '../src/gift-cards/gift-card-tokens';
 import { GiftCardsService } from '../src/gift-cards/gift-cards.service';
 import { CouponsService } from '../src/orders-setup/coupons.service';
 import { OpeningStockService } from '../src/purchasing/opening-stock.service';
@@ -52,12 +54,13 @@ describe.skipIf(!canRun())('an order, company or event step and its line in the 
 	});
 
 	it('a business account changed, and money it paid', async () => {
-		const id = await shop.business();
+		const id = await shop.business({}, null);
 		const made = await shop.businesses.get(id);
 		const change = BusinessWrite.parse({
 			...made,
 			legalName: 'Nila Traders and Sons',
-			supplier: { paymentTermsDays: 15 },
+			sellsToUs: made.roles.supplier,
+			customer: made.roles.customer,
 		});
 		const changed = await oneWithItsLine('business.update', () =>
 			shop.businesses.update(id, change, OWNER_ID, true, true),
@@ -119,6 +122,9 @@ describe.skipIf(!canRun())('an order, company or event step and its line in the 
 			reason: 'Stall prize',
 			expiresOn: '2027-01-31',
 		});
+		// A waiting message is taken off the queue once the card is stopped; the queue itself (Redis) is not under test.
+		const queue = app.get<GiftCardSendQueuePort>(GIFT_CARD_SEND_QUEUE, { strict: false });
+		const cancel = vi.spyOn(queue, 'cancel').mockResolvedValue();
 		const given = await oneWithItsLine('giftCard.promo_issue', () => cards.issuePromotional(write, OWNER, NOW));
 		const { id, last4 } = given.done.card;
 		expect(given.line).toMatchObject({
@@ -127,6 +133,8 @@ describe.skipIf(!canRun())('an order, company or event step and its line in the 
 		});
 		const stopped = await oneWithItsLine('giftCard.block', () => cards.block(id, 'Lost at the stall', OWNER, NOW));
 		expect(stopped.done.status).toBe('blocked');
+		// Not for the try that was refused, and once for the one that was saved on its second run.
+		expect(cancel.mock.calls).toEqual([[id]]);
 		expect(stopped.line).toMatchObject({ entityId: id, metadata: { last4, reason: 'Lost at the stall' } });
 	});
 

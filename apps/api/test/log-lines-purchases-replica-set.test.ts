@@ -32,7 +32,7 @@ describe.skipIf(!canRun())('a purchases step and its line in the edit log', { ti
 		shop = new TwoAccounts(app);
 		await shop.setUp('2026-04-01', TODAY);
 		await addCatalogue();
-		supplierId = await shop.business();
+		supplierId = await shop.business({}, null);
 	}, 240_000);
 	beforeEach(() => shop.today(TODAY));
 	afterAll(async () => {

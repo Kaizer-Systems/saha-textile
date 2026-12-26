@@ -1224,7 +1224,7 @@ export class CatalogService {
 			userAgentHash: null,
 			createdAt: new Date().toISOString(),
 		};
-		await this.audit.append(entry);
+		await this.audit.append(entry, context);
 	}
 
 	/**

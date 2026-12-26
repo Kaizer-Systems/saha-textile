@@ -4,10 +4,10 @@ import {
 	AddonTemplateWrite,
 	AdminCategoryWrite,
 	BundleDetailsWrite,
-	BundleWrite,
 	type Product,
 	ProductBulkTagsWrite,
 	ProductBulkWrite,
+	ProductBundleWrite,
 	ProductCreate,
 	ProductMerchandisingWrite,
 	ProductTagWrite,
@@ -144,7 +144,7 @@ describe.skipIf(!canRun())('a catalogue step and its line in the edit log', { ti
 			ProductCreate.parse({ type: 'bundle', sku: 'given-by-the-server', title: both }),
 			OWNER_ID,
 		);
-		const pieces = BundleWrite.parse({
+		const pieces = ProductBundleWrite.parse({
 			levels: [
 				{
 					code: 'g',

@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { BooksExportService } from '../src/reports/books-export';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('report_problem_', 'import_problem_');
 
 /**
  * The trial balance export for a day in a year (brief 25): income and expense for the year so far, and earlier years'

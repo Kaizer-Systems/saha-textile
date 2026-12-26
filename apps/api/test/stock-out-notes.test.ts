@@ -6,6 +6,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { StockOutNotesController } from '../src/stock-out-notes/stock-out-notes.controller';
 import { stockOutNoteData } from '../src/stock-out-notes/stock-out-note-print';
 import { StockOutNotesService } from '../src/stock-out-notes/stock-out-notes.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('sn_problem_', 'ord_problem_', 'inv_problem_');
 
 /** Order to Invoice brief (approved 22 Dec 2026): the stock-out note, pictures 1, 7 and 21. */
 

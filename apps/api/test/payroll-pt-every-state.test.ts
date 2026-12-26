@@ -182,7 +182,10 @@ describe('saving rules past the Constitution’s cap (PT1)', () => {
 			refusal('pt_year_cap_not_installed'),
 		);
 		const over = state('27', { ptSlabs: [{ upToPaise: null, taxPaise: 25_000 }] });
-		await expect(service().add(write([over]), undefined, now)).rejects.toMatchObject(refusal('pt_over_year_cap'));
+		await expect(service().add(write([over]), undefined, now)).rejects.toMatchObject({
+			// The figure the screen names is the rule's own.
+			response: { message: 'pt_over_year_cap', issues: [{ params: { capINR: 2_500 } }] },
+		});
 		await expect(service().add(write([MAHARASHTRA]), undefined, now)).resolves.toMatchObject({
 			from: '2026-12-01',
 		});

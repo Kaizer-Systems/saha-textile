@@ -5,6 +5,9 @@ import { AccountsTemplatesService } from '../src/accounts-templates/accounts-tem
 import { memoryTemplateStores } from './accounts-templates-memory';
 
 import type { AccountsTemplate, ChartTemplateContent, TemplateNew } from '@saha-textile/contracts';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('at_problem_');
 
 /** The template builder (accounts templates plan AT2, AT3): New template, Save draft, Publish, Import. */
 

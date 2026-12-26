@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { AccountsTemplatesService } from '../src/accounts-templates/accounts-templates.service';
 
 import { memoryTemplateStores } from './accounts-templates-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('at_problem_');
 
 /** The report layouts installed for the company, each at its installed version (accounts brief R1, U2). */
 

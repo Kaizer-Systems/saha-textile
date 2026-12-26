@@ -5,6 +5,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { BooksExportController, BooksExportService } from '../src/reports/books-export';
 import { ReportsModule } from '../src/reports/reports.module';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('report_problem_', 'import_problem_');
 
 /** Exporting the books (accounts brief W4): Tally, the trial balance, ledger lines or the edit log, each logged. */
 

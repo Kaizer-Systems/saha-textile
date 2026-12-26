@@ -23,6 +23,9 @@ import { buy } from './accuracy/buying';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { addPlace, receiveStock, sendStock } from './accuracy/moving';
 import { ONE_STORE_PAN, oneStore, supplierOf } from './accuracy/one-store';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('tr_problem_');
 
 /**
  * The claim on the carrier for pieces a transfer lost on the way ends in the books: what the carrier pays, in parts,

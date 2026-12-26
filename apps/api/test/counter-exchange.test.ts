@@ -6,6 +6,9 @@ import { CounterController } from '../src/counter/counter.controller';
 import { CounterModule } from '../src/counter/counter.module';
 import { CounterExchangeService } from '../src/counter/counter-exchange.service';
 import { phoneOf } from '../src/counter/counter-repeat';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('counter_problem_', 'ret_problem_', 'cash_problem_');
 
 /** Exchange at the counter (accounts brief P3): a credit note for what comes back, a new sale for what goes out. */
 

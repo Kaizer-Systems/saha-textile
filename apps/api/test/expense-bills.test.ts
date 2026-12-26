@@ -230,6 +230,11 @@ describe('an expense bill line’s GST rate on the bill date (owner lock)', () =
 				],
 			},
 		});
+		// No rates are kept for a day before GST: the sentence says so with a dash.
+		const before = write({ billDate: '2017-06-30' });
+		await expect(build({ law }).service.create(before, now)).rejects.toMatchObject({
+			response: { issues: [expect.objectContaining({ params: expect.objectContaining({ rates: '—' }) })] },
+		});
 		// TDS on payments still comes with the check.
 		await expect(build({ law, tdsINR: 100 }).service.create(write(), now)).resolves.toBeTruthy();
 	});

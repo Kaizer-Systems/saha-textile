@@ -6,6 +6,9 @@ import { AccountsTemplatesService } from '../src/accounts-templates/accounts-tem
 import { RuleUseRegistry } from '../src/accounts-templates/rule-use-registry';
 
 import { installRow, memoryTemplateStores, type InstallInput } from './accounts-templates-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('at_problem_');
 
 /**
  * How rule sets and templates install (owner-approved 12 Dec 2026, builder RI), in the templates service: who

@@ -6,6 +6,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { SignInEvent } from '../src/auth/sign-in-audit';
 import { ReportBuilderService, auditTemplates } from '../src/reports/report-builder.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('report_problem_', 'import_problem_');
 
 /** Brief 26 AU2: the audit trail as a report builder source, one row per field changed. */
 type Rows = { rows: (dataset: string, from: string, to: string, places: Map<string, string>) => Promise<unknown[]> };

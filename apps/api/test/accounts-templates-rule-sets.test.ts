@@ -5,6 +5,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { AccountsTemplatesService } from '../src/accounts-templates/accounts-templates.service';
 
 import { memoryTemplateStores } from './accounts-templates-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('at_problem_');
 
 /** A tax rule set's entries on a day, from the version installed (accounts templates T2; RS-DUE for GST due dates). */
 

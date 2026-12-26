@@ -53,7 +53,8 @@ import {
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 
-const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
+const refuse = (code: string, params?: Record<string, number>) =>
+	new BadRequestException(accountsRefusal(code, params));
 
 /** The built-in 2026-27 income-tax rules as a version holds them (TX2). */
 export const BUILT_IN_INCOME_TAX: NonNullable<PayrollRulesVersion['incomeTax']> = {
@@ -296,7 +297,8 @@ export class PayrollRulesService {
 		// holds it for the version's first day; with no such rule installed nothing is guessed.
 		const capINR = await this.templates?.limitOn('professional_tax_year_cap', write.from);
 		if (capINR == null) throw refuse('pt_year_cap_not_installed');
-		if (write.states.some((st) => ptYearMost(st) > Math.round(capINR * 100))) throw refuse('pt_over_year_cap');
+		if (write.states.some((st) => ptYearMost(st) > Math.round(capINR * 100)))
+			throw refuse('pt_over_year_cap', { capINR });
 		await this.stillUsed(write, now);
 		const version: PayrollRulesVersion = {
 			...write,

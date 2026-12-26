@@ -360,8 +360,8 @@ export class CounterSalesService {
 			now,
 			write.locationId,
 		);
-		const blocked = priced.lines.find((line) => line.problem && line.problem !== 'limited');
-		if (blocked) throw refuse(`counter_line_problem:${blocked.problem}:${blocked.sku}`);
+		for (const { problem, sku } of priced.lines)
+			if (problem && problem !== 'limited') throw refuse(`counter_line_problem:${problem}:${sku}`);
 		// The whole-rupee rule (owner, 19 Dec 2026): what the counter takes is a whole rupee, half up; the paise are
 		// the tax invoice's own Round off, posted to Rounding off with it.
 		const goodsINR = round2(priced.subtotalINR);

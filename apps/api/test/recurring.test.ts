@@ -4,6 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { RECURRING_SWEEP_MS, RecurringService } from '../src/assets/recurring.service';
 import { clusterHarness } from './cluster-harness';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('recurring_problem_');
 
 /** Rent and recurring entries (accounts brief R5): a voucher draft made on each one's day, once. */
 

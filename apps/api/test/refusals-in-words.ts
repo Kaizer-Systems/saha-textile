@@ -50,7 +50,7 @@ export function refusalsInWords(...prefixes: string[]): void {
 			const said = prefixes.map((prefix) => `${prefix}${name}`).filter((key) => key in SHIPPED[0]!);
 			const open = said.map((key) =>
 				SHIPPED.flatMap((words) =>
-					lacks(words[key] ?? '{{bengali}}', /^(ret|inv)_problem_/.test(key) ? named : params),
+					lacks(words[key] ?? '{{bengali}}', /^(ret|inv|tr)_problem_/.test(key) ? named : params),
 				),
 			);
 			if (said.length && open.every((names) => names.length))

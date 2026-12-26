@@ -23,6 +23,9 @@ import { LedgerService } from '../src/ledger/ledger.service';
 import { LocationsService } from '../src/locations/locations.service';
 import { ShopDetailsService } from '../src/purchasing/shop-details.service';
 import { Books, bootOn, canRun, gstin, OWNER_ID, owner, refusal, rs, service, shutDown } from './accuracy/boot';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('assets_problem_', 'undo_problem_', 'eb_problem_');
 
 /**
  * Fixed assets sold with GST, on the real books: the whole API on a test database of its own. The output tax the

@@ -214,6 +214,15 @@ describe('Page Builder API (brief PG-1, PG-2, B)', () => {
 			status: 409,
 			response: { issues: [{ code: 'layout_moved_on', params: { savedBy: 'Moulik' } }] },
 		});
+		// Nobody's name is kept with it: the builder's line says only when.
+		const nobodys = await service.saveDraft(null, layout.layout.id, {
+			sections: [letter],
+			expectedDraftId: (await service.layoutView(layout.layout.id, null)).draft?.id ?? null,
+		});
+		expect(nobodys.draft).toBeTruthy();
+		await expect(
+			service.saveDraft('adm_1', layout.layout.id, { sections: [], expectedDraftId: 'rev_old' }),
+		).rejects.toMatchObject({ response: { issues: [{ code: 'layout_moved_on', params: { savedBy: '' } }] } });
 	});
 
 	it('lists what holds Go Live, with the pictures’ real state and shape', async () => {

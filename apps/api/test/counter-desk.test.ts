@@ -7,6 +7,9 @@ import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { CounterController } from '../src/counter/counter.controller';
 import { CounterModule } from '../src/counter/counter.module';
 import { CounterDeskService, placeOf } from '../src/counter/counter-desk.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('counter_problem_', 'ret_problem_', 'cash_problem_');
 
 /** The counter's desk (accounts brief P1): where a person sells, what a scan found, and the items priced with tax. */
 

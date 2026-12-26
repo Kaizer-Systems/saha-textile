@@ -850,12 +850,12 @@ export class LedgerService {
 
 	/**
 	 * The one late-document rule applied to a document's posting (core `lateDocumentPlan`; owner, 23 Dec 2026). The
-	 * books keep the document's true day while its month is open for its part; input tax a filed return has shut waits
-	 * on "GST input awaiting claim" and a second voucher (`<key>:claim`) moves it to the input ledgers on the first day
-	 * of the first month whose return is not filed; only when the month itself is shut does the voucher go to the first
-	 * open day, by itself for an automatic posting, and for a person only once they accepted the day offered (the
-	 * refusal carries it as `bookOn`). With no month to go to, the lines come back as they are and the ordinary checks
-	 * refuse them.
+	 * books keep the document's true day while its month is open for its part; when it is shut the voucher goes to the
+	 * first open day, by itself for an automatic posting, and for a person only once they accepted the day offered (the
+	 * refusal carries it as `bookOn`). Wherever the voucher stands, input tax its month's filed return has shut waits on
+	 * "GST input awaiting claim", and a second voucher (`<key>:claim`) moves it to the input ledgers on the first day of
+	 * the first month whose return is not filed. With no month to go to, the lines come back as they are and the
+	 * ordinary checks refuse them.
 	 */
 	private async lateDocument(
 		request: PostingRequest,
@@ -898,13 +898,12 @@ export class LedgerService {
 					state === 'locked' ? 'period_locked' : state === 'open' ? 'gst_filed' : 'period_closed_for_staff';
 				throw new BadRequestException(accountsRefusal(`voucher_problem:${why}`, { bookOn: plan.postOn }));
 			}
-			return {
-				...asItIs,
-				postOn: plan.postOn,
-				narration: lateNarration(request.narration, request.date),
-			};
 		}
-		if (!plan.claimMonth) return asItIs;
+		const booked = {
+			postOn: plan.postOn,
+			narration: plan.moved ? lateNarration(request.narration, request.date) : request.narration,
+		};
+		if (!plan.claimMonth) return { ...asItIs, ...booked };
 		const awaiting = await this.ensureRoleLedger(
 			GST_INPUT_AWAITING_CLAIM.role,
 			GST_INPUT_AWAITING_CLAIM.name,
@@ -917,8 +916,7 @@ export class LedgerService {
 		};
 		const parked = lines.filter(waits);
 		return {
-			postOn: request.date,
-			narration: request.narration,
+			...booked,
 			lines: lines.map((line) => (waits(line) ? { ...line, ledgerId: awaiting } : line)),
 			claim: {
 				date: `${plan.claimMonth}-01`,
@@ -1336,7 +1334,7 @@ export class LedgerService {
 		if (!yearShut && [date, booksStartOn].every((day) => monthTakes(locks, monthOf(day), part, mayPostWhenClosed)))
 			return;
 		// The first day from the books start on (from the next year when the first is closed) whose month takes it.
-		const plan = lateDocumentPlan({
+		const bookOn = plannedReversalDay({
 			day: yearShut ? dayAfter(first.to) : booksStartOn,
 			today: istDay(new Date()),
 			part,
@@ -1348,7 +1346,7 @@ export class LedgerService {
 			sourceType: original.source?.type,
 		});
 		throw new BadRequestException(
-			accountsRefusal('books_eve_shut', plan ? { eve: date, bookOn: plan.postOn } : { eve: date }),
+			accountsRefusal('books_eve_shut', bookOn ? { eve: date, bookOn } : { eve: date }),
 		);
 	}
 

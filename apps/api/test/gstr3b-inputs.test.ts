@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { Gstr2bService } from '../src/gst/gstr2b.service';
 import { Gstr3bInputs } from '../src/gst/gstr3b-inputs';
-import type { LateInputClaim } from '../src/gst/late-input-claims';
+import { type LateInputClaim, LateInputClaims } from '../src/gst/late-input-claims';
 import { inputTaxDocuments, type TestInputTax } from './input-tax-documents';
 
 /** GSTR-3B's figures from the books and 2B (accounts brief G6): self-invoices, 2B credit, reversals, rule 37. */
@@ -491,6 +491,8 @@ describe('the GST audit fixes in 3B’s inputs (V-02, V-03, V-04, V-05, V-16, au
 			imports?: unknown[];
 			returns?: CreditByReturn[];
 			late?: LateInputClaim[];
+			/** The day a document's voucher went to, its own day's month being shut. */
+			moved?: Record<string, string>;
 			books?: Omit<TestInputTax, 'places'>;
 		} = {},
 	) {
@@ -515,7 +517,12 @@ describe('the GST audit fixes in 3B’s inputs (V-02, V-03, V-04, V-05, V-16, au
 			expenseBills as never,
 			{ forDocument: async (_kind: string, id: string) => options.vouchers?.[id] ?? [] } as never,
 			{ ruleSetEntries: async () => LAW } as never,
-			options.late ? { at: async () => options.late as LateInputClaim[] } : null,
+			options.late || options.moved
+				? {
+						at: async () => options.late ?? [],
+						movedFrom: async () => new Map(Object.entries(options.moved ?? {})),
+					}
+				: null,
 		);
 		return { inputs, expenseBills, gstr2b };
 	}
@@ -773,6 +780,52 @@ describe('the GST audit fixes in 3B’s inputs (V-02, V-03, V-04, V-05, V-16, au
 			'2026-08': -9_000,
 			'2026-09': 36_880,
 		});
+	});
+
+	it('counts a purchase whose month was shut in the year its entry went to, as the input ledgers have it', async () => {
+		// Goods of 29 March 2027, ₹40,000 and ₹2,000 GST; March's purchases locked, entered on 22 April.
+		const totals = { taxableINR: 40_000, igstINR: 0, cgstINR: 1_000, sgstINR: 1_000, totalINR: 42_000 };
+		const entries = [entry('pe_shut', { locationId: 'loc_bar', billDate: '2027-03-28', totals })];
+		const years = async (books: Pick<Parameters<typeof wide>[0] & object, 'late' | 'moved'>) => {
+			const { inputs } = wide({ entries, ...books });
+			const taken = async (from: string, to: string) =>
+				Object.fromEntries(await inputs.creditTaken('reg_wb', from, to));
+			return [await taken('2026-04-01', '2027-03-31'), await taken('2027-04-01', '2028-03-31')];
+		};
+		expect(await years({})).toEqual([{ '2027-03': 2_000_00 }, {}]);
+		// The entry went to 1 April, tax and all.
+		expect(await years({ moved: { pe_shut: '2027-04-01' } })).toEqual([{}, { '2027-04': 2_000_00 }]);
+		// February's goods booked on 1 March, whose return was filed: the tax went to April by a claim of its own.
+		const claim = { billId: 'pe_shut', sourceType: 'purchaseEntry', date: '2027-04-01' };
+		expect(await years({ late: [{ ...claim, tax: { igst: 0, cgst: 1_000_00, sgst: 1_000_00 } }] })).toEqual([
+			{},
+			{ '2027-04': 2_000_00 },
+		]);
+	});
+
+	it('finds the documents whose input tax moved with their entry, whatever else moved', async () => {
+		const voucher = (id: string | null, date: string, ledgerId: string) => ({
+			source: id && { type: 'purchaseEntry', id },
+			date,
+			lines: [{ ledgerId: 'led_stock' }, { ledgerId }],
+		});
+		const standingFrom = vi.fn(async () => [
+			voucher('pe_1', '2027-04-01', 'led_cgst'),
+			// Its tax waits on another ledger; its claim says when it was taken.
+			voucher('pe_2', '2027-03-01', 'led_wait'),
+			voucher(null, '2027-04-01', 'led_sgst'),
+		]);
+		const claims = (chart: unknown) =>
+			new LateInputClaims({ chart: async () => chart, standingFrom } as never).movedFrom('2026-04-01');
+		expect([...(await claims(CHART))]).toEqual([['pe_1', '2027-04-01']]);
+		expect(standingFrom).toHaveBeenCalledExactlyOnceWith(
+			expect.arrayContaining(['purchaseEntry', 'expenseBillCreditNote', 'stockTransfer']),
+			'2026-04-01',
+			'9999-12-31',
+			{ moved: true },
+		);
+		// Before the books are set up there are no input tax ledgers.
+		expect((await claims({ groups: [], ledgers: [] })).size).toBe(0);
 	});
 
 	it('claims a bill of March whose goods came in April in April, the month and the year the books took it', async () => {

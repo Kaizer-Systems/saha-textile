@@ -96,8 +96,16 @@ export interface GeneralLedgerRepository {
 	): Promise<VoucherDraft | null>;
 	/** The vouchers a source posted (its own and their reversals), oldest first. */
 	vouchersOfSource(type: string, id: string, context?: TransactionContext): Promise<JournalVoucher[]>;
-	/** The vouchers these kinds of source posted between two days and that still stand: not reversed, and no reversal. */
-	standingFrom(types: readonly string[], from: string, to: string): Promise<JournalVoucher[]>;
+	/**
+	 * The vouchers these kinds of source posted between two days and that still stand: not reversed, and no reversal.
+	 * With `moved`, only those dated off their document's own day (`ownDate`), whose month was shut.
+	 */
+	standingFrom(
+		types: readonly string[],
+		from: string,
+		to: string,
+		only?: { moved: boolean },
+	): Promise<JournalVoucher[]>;
 }
 
 export interface PeriodLockRepository {

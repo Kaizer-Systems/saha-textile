@@ -392,13 +392,19 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		return docs.map(voucherOf);
 	}
 
-	async standingFrom(types: readonly string[], from: string, to: string): Promise<JournalVoucher[]> {
+	async standingFrom(
+		types: readonly string[],
+		from: string,
+		to: string,
+		only: { moved: boolean } = { moved: false },
+	): Promise<JournalVoucher[]> {
 		const docs = await JournalVoucherModel.find({
 			date: { $gte: from, $lte: to },
 			'source.type': { $in: [...types] },
 			reversedById: null,
 			reversalOfId: null,
 			replaced: { $ne: true },
+			...(only.moved ? { ownDate: { $type: 'string' } } : {}),
 		})
 			.sort({ date: 1, number: 1 })
 			.lean<AggregateDoc[]>()

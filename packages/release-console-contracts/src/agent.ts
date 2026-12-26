@@ -123,6 +123,18 @@ export const agentClockSchema = z.object({
 export type AgentClock = z.infer<typeof agentClockSchema>;
 /** Past this many milliseconds either way the console raises the clock alert (F-TIME). */
 export const CLOCK_ALERT_MS = 500;
+/** What chrony calls a clock that follows no time server; its offset then reads 0 and says nothing. */
+export const CLOCK_UNSYNCED = 'Not synchronised';
+/** A clock last written this long before its frame is old news: the server's timer writes it every minute. */
+export const CLOCK_STALE_MS = 5 * 60_000;
+/** A clock nobody can vouch for raises the alert once it has lasted this long: a restart of chrony takes less. */
+export const CLOCK_QUIET_MS = 3 * 60_000;
+/**
+ * Why a frame carries no clock, from an agent that looks for it: the server has no status/clock.json, or one that is not
+ * its shape. An older agent sends neither this nor `clock`, so its silence is told from a fault.
+ */
+export const agentClockGapSchema = z.enum(['missing', 'unreadable']);
+export type AgentClockGap = z.infer<typeof agentClockGapSchema>;
 
 /** Which latency bucket (LATENCY_BUCKETS_MS, milliseconds) a request's duration falls in; the last one has no end. */
 export function latencyBucketOf(ms: number): number {
@@ -254,6 +266,8 @@ export const agentFrameSchema = z.object({
 	boot: agentBootSchema.optional(),
 	/** The server's clock, from status/clock.json (F-TIME); none before the server writes it, and from older agents. */
 	clock: agentClockSchema.optional(),
+	/** Why there is no `clock`; none beside one, and from older agents. */
+	clockGap: agentClockGapSchema.optional(),
 	/**
 	 * The edge's requests since the frame before, on a server that runs the edge; none elsewhere, on an agent's first
 	 * frame, and from older agents.

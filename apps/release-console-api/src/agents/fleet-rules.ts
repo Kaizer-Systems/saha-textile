@@ -1,4 +1,13 @@
-import { CLOCK_ALERT_MS, indiaClock, type AgentFrame, type AlertRule } from '@saha-textile/release-console-contracts';
+import {
+	type AgentFrame,
+	type AlertRule,
+	type AlertsView,
+	CLOCK_ALERT_MS,
+	CLOCK_QUIET_MS,
+	CLOCK_STALE_MS,
+	CLOCK_UNSYNCED,
+	indiaClock,
+} from '@saha-textile/release-console-contracts';
 import { isScalerTimeFresh } from '@saha-textile/release-console-contracts/scaler';
 
 import type { Finding } from '../local/local-alerts.js';
@@ -35,12 +44,90 @@ export interface RuleMemory {
 	restarts: Map<string, number>;
 	restartedAt: Map<string, number>;
 	unhealthySince: Map<string, number>;
+	/** Since when nobody can vouch for the server's clock; null while chrony does. */
+	clockQuietSince: number | null;
 }
 export const freshMemory = (): RuleMemory => ({
 	restarts: new Map(),
 	restartedAt: new Map(),
 	unhealthySince: new Map(),
+	clockQuietSince: null,
 });
+
+type ClockWords = Pick<Finding, 'title' | 'detail'>;
+const readAt = (at: string) => `${indiaClock(at)} India time`;
+
+/**
+ * Why nobody can vouch for this server's clock now: no report, chrony away, or chrony following no time server (its
+ * offset then reads 0, which is not a clock that is right). None while chrony vouches for it, and none from an older
+ * agent, which sends neither a clock nor why there is none (withClockNote names it).
+ */
+function clockQuiet({ server, clock, clockGap }: AgentFrame): ClockWords | null {
+	if (clockGap)
+		return {
+			title: `${server}’s clock is not reported`,
+			detail:
+				clockGap === 'missing'
+					? 'Its agent finds no status/clock.json, which the server writes every minute from what chrony says.'
+					: 'Its agent finds a status/clock.json that is not what the server writes there every minute.',
+		};
+	if (!clock) return null;
+	if (clock.offsetMs === null)
+		return {
+			title: `chrony does not answer on ${server}`,
+			detail: `Asked at ${readAt(clock.at)}. Nothing is known to keep this server’s clock.`,
+		};
+	if (clock.leap === CLOCK_UNSYNCED || clock.stratum === 0 || clock.stratum === 16)
+		return {
+			title: `${server}’s clock follows no time server`,
+			detail: `chrony runs but had no time server’s answer at ${readAt(clock.at)}, so nothing corrects this clock.`,
+		};
+	return null;
+}
+
+/** What is wrong with this server's clock now, if anything (F-TIME): leases, expiries and watermarks lean on it. */
+function clockWords(frame: AgentFrame, mem: RuleMemory, now: number): ClockWords | null {
+	const { server, clock } = frame;
+	// Both times are the server's own, so this is the report's age even on a clock that is far off. A time that cannot
+	// be read counts as old.
+	const stale = !!clock && !(Date.parse(frame.at) - Date.parse(clock.at) <= CLOCK_STALE_MS);
+	const quiet = stale ? null : clockQuiet(frame);
+	mem.clockQuietSince = quiet ? (mem.clockQuietSince ?? now) : null;
+	if (stale)
+		return {
+			title: `${server}’s clock report has stopped`,
+			detail: `status/clock.json was last written at ${readAt(clock.at)}; the server writes it every minute.`,
+		};
+	// A restart of chrony is no fault: only a silence that lasts is told.
+	if (quiet) return now - (mem.clockQuietSince as number) >= CLOCK_QUIET_MS ? quiet : null;
+	const offset = clock?.offsetMs ?? 0;
+	if (!clock || Math.abs(offset) <= CLOCK_ALERT_MS) return null;
+	return {
+		title: `${server}’s clock is ${Math.round(Math.abs(offset)).toLocaleString('en-IN')} ms ${offset > 0 ? 'slow' : 'fast'}`,
+		detail: `chrony’s offset at ${readAt(clock.at)}${clock.stratum === null ? '' : `, stratum ${clock.stratum}`}${clock.leap ? `, ${clock.leap.toLowerCase()}` : ''}. Alert past ${CLOCK_ALERT_MS} ms either way.`,
+	};
+}
+
+/**
+ * The alert list with the clock's rule saying which servers' agents are from before the clock report. Their silence is
+ * no fault, and it is not a clock that is right either; with no other server reporting, the rule waits.
+ */
+export function withClockNote(view: AlertsView, frames: AgentFrame[]): AlertsView {
+	const older = frames.filter((f) => !f.clock && !f.clockGap).map((f) => `${f.environment}/${f.server}`);
+	if (!older.length) return view;
+	return {
+		...view,
+		rules: view.rules.map((r) =>
+			r.rule === 'server-clock'
+				? {
+						...r,
+						state: r.state === 'ok' && older.length === frames.length ? 'waiting' : r.state,
+						note: `not reported yet by ${older.join(', ')}: an older agent, which the next release updates`,
+					}
+				: r,
+		),
+	};
+}
 
 /** What is wrong on this server now, from its latest frame (and what the earlier ones left in `mem`). */
 export function frameFindings(frame: AgentFrame, mem: RuleMemory, now: number): Finding[] {
@@ -58,19 +145,8 @@ export function frameFindings(frame: AgentFrame, mem: RuleMemory, now: number): 
 				detail: `${((h.diskTotal - h.diskUsed) / GB).toFixed(1)} GB free of ${(h.diskTotal / GB).toFixed(1)} GB.`,
 			});
 	}
-	// The clock off by over half a second either way (chrony's offset, F-TIME): leases, expiries and watermarks lean
-	// on it.
-	const offset = frame.clock?.offsetMs ?? null;
-	if (offset !== null && Math.abs(offset) > CLOCK_ALERT_MS) {
-		const clock = frame.clock as NonNullable<AgentFrame['clock']>;
-		out.push({
-			rule: 'server-clock',
-			subject: where,
-			level: 'amber',
-			title: `${frame.server}’s clock is ${Math.round(Math.abs(offset)).toLocaleString('en-IN')} ms ${offset > 0 ? 'slow' : 'fast'}`,
-			detail: `chrony’s offset at ${indiaClock(clock.at)} India time${clock.stratum === null ? '' : `, stratum ${clock.stratum}`}${clock.leap ? `, ${clock.leap.toLowerCase()}` : ''}. Alert past ${CLOCK_ALERT_MS} ms either way.`,
-		});
-	}
+	const clock = clockWords(frame, mem, now);
+	if (clock) out.push({ rule: 'server-clock', subject: where, level: 'amber', ...clock });
 	for (const c of frame.containers) {
 		const subject = `${where}/${c.name}`;
 		const before = mem.restarts.get(c.name);

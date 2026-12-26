@@ -96,8 +96,9 @@ export const TROUBLE_STEPS: Record<Trouble, string[]> = {
 		'If the data itself has grown, resize the server’s volume in DigitalOcean (Cloud › Droplets).',
 	],
 	'server-clock': [
-		'The alert names how far off the clock is and when chrony said so; its server writes that every minute to /opt/saha-textile/status/clock.json, which its agent sends.',
-		'On the server, `chronyc tracking` shows the offset and `chronyc sources` the time servers it reads; `systemctl status chrony` shows whether it runs.',
+		'The alert names how far off the clock is, or why it is not known, and when chrony said so. Its server writes that every minute to status/clock.json (in /opt/saha-textile, or /opt/saha-textile-release-console on the console’s own server), which its agent sends.',
+		'On the server, `chronyc tracking` shows the offset and `chronyc sources` the time servers it reads; `systemctl status chrony` shows whether it runs. chrony reaches its time servers through UDP 123 and TCP 4460, both outwards.',
+		'Not reported, or the report stopped: `systemctl status saha-textile-clock-status.timer` on the server. The next release puts back whatever of chrony or this timer is missing.',
 		'chrony steps a clock that starts over a second off, then slews it a little at a time: the alert ends by itself once the offset is back under 500 ms.',
 	],
 	'server-rotation': [

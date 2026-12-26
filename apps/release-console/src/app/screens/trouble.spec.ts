@@ -25,7 +25,11 @@ describe('troubleshooting steps', () => {
 	it('walks the owner through a server’s clock that is off, drawn as the other server alerts are (F-TIME)', () => {
 		expect(RULE_TROUBLE['server-clock']).toBe('server-clock');
 		expect(RULE_ICONS['server-clock']).toBe('tabler/clock');
-		expect(TROUBLE_STEPS['server-clock'].join(' ')).toContain('`chronyc tracking`');
+		const steps = TROUBLE_STEPS['server-clock'].join(' ');
+		expect(steps).toContain('`chronyc tracking`');
+		// The same steps when nothing vouches for the clock: the ports chrony needs, and the timer that reports it.
+		expect(steps).toContain('UDP 123 and TCP 4460');
+		expect(steps).toContain('`systemctl status saha-textile-clock-status.timer`');
 		// The watchers' alerts (R3-E d) share their steps.
 		expect([RULE_TROUBLE['server-out'], RULE_TROUBLE['server-kept']]).toEqual([
 			'server-rotation',

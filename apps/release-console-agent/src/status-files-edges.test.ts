@@ -41,8 +41,8 @@ describe('clock.json that is missing, partial or garbled', () => {
 		['a bare string', '"Normal"'],
 		['a list', '[]'],
 		['binary noise', '\u0000\u0001\u0002'],
-	])('gives no clock for %s', (_label, text) => {
-		expect(clockOf(text)).toBeNull();
+	])('says it cannot be read for %s', (_label, text) => {
+		expect(clockOf(text)).toEqual({ clockGap: 'unreadable' });
 	});
 });
 

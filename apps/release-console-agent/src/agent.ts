@@ -167,7 +167,7 @@ export class Agent {
 			? backupOf(await this.status('last-backup'), await this.status('last-backup-failed'))
 			: null;
 		const boot = this.cfg.statusDir ? bootOf(await this.status('last-boot-failed')) : null;
-		const clock = this.cfg.statusDir ? clockOf(await this.status('clock.json')) : null;
+		const clock = this.cfg.statusDir ? clockOf(await this.status('clock.json')) : {};
 		const scaler = await scalerFields(
 			(path) => this.io.readFile(path),
 			{ scalerDir: this.cfg.scalerDir, hostProc: this.cfg.hostProc },
@@ -198,7 +198,7 @@ export class Agent {
 			...(volumes ? { volumes } : {}),
 			...(backup ? { backup } : {}),
 			...(boot ? { boot } : {}),
-			...(clock ? { clock } : {}),
+			...clock,
 			...(requests ? { requests } : {}),
 			...(slowQueries ? { slowQueries } : {}),
 		});

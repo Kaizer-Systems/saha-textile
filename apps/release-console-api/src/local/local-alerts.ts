@@ -117,7 +117,8 @@ export const RULES: Record<AlertRule, Omit<AlertRuleState, 'state' | 'note'>> = 
 		rule: 'server-clock',
 		label: 'Server clock off',
 		watches: 'each server’s agent',
-		firesWhen: 'chrony finds its clock over 500 ms slow or fast',
+		firesWhen:
+			'chrony finds its clock over 500 ms slow or fast, or for 3 minutes nothing vouches for it: no report, no answer from chrony, or no time server',
 		sendsTo: 'Attention and this screen',
 	},
 	'server-out': {

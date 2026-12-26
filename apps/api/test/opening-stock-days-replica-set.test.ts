@@ -141,6 +141,20 @@ describe.skipIf(!canRun())('opening stock and the day the books start', () => {
 		expect(await standsOn(tant)).toMatchObject({ load: '2026-02-10', came: noonOf('2026-02-10') });
 	});
 
+	it('puts the loads back when the company was saved meanwhile, and moves them on what was saved', async () => {
+		const { updatedAt } = await company().profile();
+		await startsOn('2026-04-01');
+		const before = [await standsOn(tant), await standsOn(banarasi)];
+		expect(before[0]).toMatchObject({ load: '2026-03-31', movement: '2026-03-31', layer: '2026-03-31' });
+		// The other person's page still holds the company as it stood before.
+		const stale = company().confirmBooksStart('2026-07-01', OWNER_ID, true, updatedAt);
+		expect(await refusal(stale)).toBe('company_profile_changed');
+		expect((await company().profile()).booksStartOn).toBe('2026-04-01');
+		expect([await standsOn(tant), await standsOn(banarasi)]).toEqual(before);
+		await startsOn('2026-07-01');
+		expect(await standsOn(tant)).toMatchObject({ load: '2026-06-30', movement: '2026-06-30', layer: '2026-06-30' });
+	});
+
 	it('never leaves a load on another day than the start, when one is posted while the other moves', async () => {
 		const starts = ['2026-04-01', '2026-05-01'];
 		for (let index = 0; index < RACES; index += 1) {

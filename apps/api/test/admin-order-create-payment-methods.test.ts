@@ -3,6 +3,9 @@ import { Order, OrderSettings, type AdminCartView, type AdminOrderCreate } from 
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminOrderCreateService } from '../src/admin-orders/admin-order-create.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /**
  * Create order's payment step takes its method and instrument from Settings › Payment methods (brief 26 revision 9,

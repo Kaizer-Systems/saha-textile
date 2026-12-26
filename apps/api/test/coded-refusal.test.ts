@@ -4,7 +4,7 @@ import { readOrderSettings } from '@saha-textile/contracts';
 import { orderSettingsInUse } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
-import { codedRefusal, staleSaveRefusal } from '../src/common/coded-refusal';
+import { codedRefusal, namesInWords, staleSaveRefusal } from '../src/common/coded-refusal';
 import { HttpExceptionFilter } from '../src/common/http-exception.filter';
 
 /** What the filter actually puts on the wire. */
@@ -133,5 +133,16 @@ describe('coded refusals reach the admin (shipping rules brief: stale saves, sup
 		const lost = render(new ForbiddenException({ code: 'super_admin_only', message: 'Only a super admin' }));
 		expect(lost.error.code).toBe('forbidden');
 		expect(JSON.stringify(lost.error)).not.toContain('super_admin_only');
+	});
+});
+
+describe('names in a refusal’s sentence', () => {
+	it('stand one after another, and a list too long for the filter ends at a whole name', () => {
+		expect(namesInWords(['ST-KAT-01', 'ST-KAT-02'])).toBe('ST-KAT-01, ST-KAT-02');
+		const skus = Array.from({ length: 30 }, (_, row) => `ST-KAT-${row + 10}`);
+		const said = namesInWords(skus);
+		expect(said).toBe(`${skus.slice(0, 10).join(', ')}, …`);
+		const sent = render(new ConflictException(codedRefusal('cart_problems', 'x', 'lines', { skus: said })));
+		expect(sent.error.issues).toMatchObject([{ params: { skus: said } }]);
 	});
 });

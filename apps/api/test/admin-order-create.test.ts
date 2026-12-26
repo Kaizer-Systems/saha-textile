@@ -9,6 +9,9 @@ import { describe, expect, it } from 'vitest';
 
 import { AdminOrderCreateService } from '../src/admin-orders/admin-order-create.service';
 import { accountHoldOn } from './account-hold-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 const kolkata = {
 	fullName: 'Boutique Nila',

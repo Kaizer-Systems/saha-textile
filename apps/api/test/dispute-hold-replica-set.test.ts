@@ -22,6 +22,9 @@ import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
 import { PaymentDisputesService } from '../src/disputes/payment-disputes.service';
 import { NoteInvoiceService } from '../src/stock-out-notes/note-invoice.service';
 import { StockOutNotesService } from '../src/stock-out-notes/stock-out-notes.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /**
  * Audit A-46 on the real replica set: a chargeback holds its order. Orders, payments, disputes and stock-out notes are

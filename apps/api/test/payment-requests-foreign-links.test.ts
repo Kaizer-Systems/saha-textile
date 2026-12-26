@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest';
 
 import { PaymentRequestsService } from '../src/admin-orders/payment-requests.service';
 import { cancelClaims } from './payment-request-claims';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /**
  * £ and $ payment links (owner, 1 Dec 2026; brief U3H8muxAvqH963xkBx7hZe, Q1–Q3 A): one price for the store's

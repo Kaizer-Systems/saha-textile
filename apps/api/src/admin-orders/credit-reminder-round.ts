@@ -34,7 +34,7 @@ const PAGE = 100;
 const indiaHour = (now: Date): number => new Date(now.getTime() + 5.5 * 3_600_000).getUTCHours();
 
 /** Why "Send a reminder now" sent nothing, as the screen words it. */
-const REFUSALS: Readonly<Record<Exclude<InvoiceSendOutcome, 'sent'>, [code: string, words: string]>> = {
+const REFUSALS = {
 	already_sent: ['reminder_already_sent', 'A message was already sent for this invoice today'],
 	switched_off: ['reminder_switched_off', 'Payment reminders are switched off in Settings › Communications'],
 	template_off: [
@@ -45,10 +45,10 @@ const REFUSALS: Readonly<Record<Exclude<InvoiceSendOutcome, 'sent'>, [code: stri
 	no_email: ['reminder_no_email', 'This buyer has no email address'],
 	no_file: ['reminder_no_file', 'The invoice’s PDF could not be made, so nothing was sent'],
 	failed: ['reminder_failed', 'The reminder could not be sent; try again'],
-};
+} as const satisfies Record<Exclude<InvoiceSendOutcome, 'sent'>, readonly [code: string, words: string]>;
 
 /** Why "Send tax invoice" sent nothing, as the screen words it. */
-const INVOICE_REFUSALS: Readonly<Record<Exclude<InvoiceSendOutcome, 'sent'>, [code: string, words: string]>> = {
+const INVOICE_REFUSALS = {
 	already_sent: ['invoice_send_already_today', 'A message was already sent for this invoice today'],
 	switched_off: ['invoice_send_switched_off', 'The tax invoice email is switched off in Settings › Communications'],
 	template_off: [
@@ -59,7 +59,7 @@ const INVOICE_REFUSALS: Readonly<Record<Exclude<InvoiceSendOutcome, 'sent'>, [co
 	no_email: ['invoice_send_no_email', 'This buyer has no email address'],
 	no_file: ['invoice_send_no_file', 'The invoice’s PDF could not be made, so nothing was sent'],
 	failed: ['invoice_send_failed', 'The tax invoice could not be sent; try again'],
-};
+} as const satisfies Record<Exclude<InvoiceSendOutcome, 'sent'>, readonly [code: string, words: string]>;
 
 type CreditReminders = OrderSettings['creditReminders'];
 type OnCredit = TaxInvoice & { credit: NonNullable<TaxInvoice['credit']> };

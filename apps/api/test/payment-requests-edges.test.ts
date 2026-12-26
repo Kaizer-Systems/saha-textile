@@ -4,6 +4,9 @@ import { describe, expect, it } from 'vitest';
 
 import { PaymentRequestsService } from '../src/admin-orders/payment-requests.service';
 import { cancelClaims } from './payment-request-claims';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 const NOW = new Date('2026-11-20T06:00:00.000Z');
 const balance = {

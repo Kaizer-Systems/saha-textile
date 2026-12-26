@@ -5,8 +5,12 @@ import type { Business, BusinessAddressWrite, SavedAddressRow } from '@saha-text
 import type { BusinessRepository } from '@saha-textile/core-domain';
 
 import { AddressBookService } from '../addresses/address-book.service';
+import { codedRefusal } from '../common/coded-refusal';
 import { BUSINESS_REPOSITORY } from '../infra/tokens';
 import { refuseStale } from '../orders-setup/orders-audit';
+
+const noAddress = (): NotFoundException =>
+	new NotFoundException(codedRefusal('address_missing', 'That address is not on the business', 'addressId'));
 
 /**
  * A business's delivery addresses (brief bz02 "Add a delivery address"; DEC-ADDRESS): checked
@@ -28,7 +32,7 @@ export class BusinessAddressesService {
 
 	async replace(businessId: string, addressId: string, input: BusinessAddressWrite): Promise<Business> {
 		const business = await this.get(businessId);
-		if (!business.addresses.some((row) => row.id === addressId)) throw new NotFoundException('Address not found');
+		if (!business.addresses.some((row) => row.id === addressId)) throw noAddress();
 		const row = await this.row(addressId, input);
 		return this.save(
 			business,
@@ -43,13 +47,14 @@ export class BusinessAddressesService {
 	async remove(businessId: string, addressId: string): Promise<Business> {
 		const business = await this.get(businessId);
 		const left = business.addresses.filter((row) => row.id !== addressId);
-		if (left.length === business.addresses.length) throw new NotFoundException('Address not found');
+		if (left.length === business.addresses.length) throw noAddress();
 		return this.save(business, withDefault(left, left.find((row) => row.isDefault)?.id ?? left[0]?.id ?? '', true));
 	}
 
 	private async get(id: string): Promise<Business> {
 		const business = await this.businesses.findById(id);
-		if (!business) throw new NotFoundException('Business not found');
+		if (!business)
+			throw new NotFoundException(codedRefusal('business_missing', 'That business does not exist', 'businessId'));
 		return business;
 	}
 

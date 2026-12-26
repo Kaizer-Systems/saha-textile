@@ -2,6 +2,9 @@ import type { RefundVoucher } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { RefundVouchersService } from '../src/returns/refund-vouchers.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /** Order to Invoice brief (approved 22 Dec 2026), picture 3: money held for left-out pieces goes back. */
 

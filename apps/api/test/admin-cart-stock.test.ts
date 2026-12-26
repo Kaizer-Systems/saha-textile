@@ -12,6 +12,9 @@ vi.mock('@saha-textile/core-domain', async (original) => ({
 }));
 
 import { AdminCartService } from '../src/admin-orders/admin-cart.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /**
  * Part 7 (locations brief §8 and §8b, approved 7 and 11 Dec 2026): a counter's cards and lines count the store's own

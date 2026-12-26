@@ -15,6 +15,9 @@ import { SuppliersService } from '../src/purchasing/suppliers.service';
 import { SandboxNotificationOutbox } from '../src/sandbox/sandbox-outbox.adapters';
 import { ContactChangeService } from '../src/storefront/contact-change.service';
 import { NOW, checkoutCopy, request, shopper } from './checkout-copy';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /**
  * Every place a country or a mobile is taken, with San Marino on Settings › Countries we don't offer (owner, 24 Dec

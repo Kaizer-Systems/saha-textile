@@ -3,6 +3,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { PAYMENT_REQUEST_CANCEL_CLAIM_MS, PaymentRequestsService } from '../src/admin-orders/payment-requests.service';
 import { cancelClaims } from './payment-request-claims';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /**
  * Payment requests (pl01–pl05, pr01–pr02): every path, and a captured payment posted to the books in the same

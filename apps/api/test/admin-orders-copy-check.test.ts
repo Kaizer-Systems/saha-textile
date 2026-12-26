@@ -6,6 +6,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { AdminOrdersController } from '../src/admin-orders/admin-orders.controller';
 import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
 import { accountHoldOn } from './account-hold-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /**
  * Copy check, brief "Refunds, fees and draft entries" §5 (owner, C1, 19 Dec 2026).

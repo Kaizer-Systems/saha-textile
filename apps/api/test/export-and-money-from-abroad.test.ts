@@ -17,6 +17,9 @@ import { GstReturnsService } from '../src/gst/gst-returns.service';
 import { InvoicesService } from '../src/invoicing/invoices.service';
 import { BooksPostingService } from '../src/ledger/books-posting';
 import { hsnRateTemplates } from './hsn-rates-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /**
  * Money from abroad and export details (locations and money brief §5–6, decision 7, approved 7 Dec 2026). All of it

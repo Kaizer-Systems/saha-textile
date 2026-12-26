@@ -43,6 +43,9 @@ import { MoneyLandingService } from '../src/ledger/money-landing';
 import { shopOrderView } from '../src/orders/shop-order-view';
 import { bootOn, canRun, key, OWNER_ID, service, shutDown } from './accuracy/boot';
 import { oneStore } from './accuracy/one-store';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /**
  * An open order keeps the currency it was opened in (owner, 25 Dec 2026: "whatever pound/foreign currency amount was

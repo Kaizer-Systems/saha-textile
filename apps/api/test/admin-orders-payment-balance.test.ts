@@ -3,6 +3,9 @@ import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL } from '@saha-textile/co
 import { describe, expect, it } from 'vitest';
 
 import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /**
  * Brief 26 B9: payments recorded by hand on an order add up to its balance, worked out as settling does: the lines,
@@ -136,7 +139,11 @@ describe('a payment by hand against what is due (B9)', () => {
 		const { service, payments, current } = harness(order(), [RECEIVED]);
 		const refused = await service.recordPayment('ord_1', pay(35_501), actor, NOW).catch((e: unknown) => e);
 		expect(status(refused)).toBe(409);
-		expect(issue(refused)).toMatchObject({ code: 'payment_over_balance', path: 'amountINR' });
+		expect(issue(refused)).toMatchObject({
+			code: 'payment_over_balance',
+			path: 'amountINR',
+			params: { dueINR: 35_500 },
+		});
 		expect(payments).toEqual([RECEIVED]);
 		expect(current().revision).toBe(0);
 	});
@@ -191,7 +198,11 @@ describe('a bank transfer recorded but not yet arrived (B9)', () => {
 		// ₹35,500 due after the UPI; ₹20,000 more is on its way: ₹15,500 is left.
 		const { service, payments } = harness(order(), [RECEIVED, PENDING]);
 		const refused = await service.recordPayment('ord_1', pay(20_000), actor, NOW).catch((e: unknown) => e);
-		expect(issue(refused)).toMatchObject({ code: 'payment_over_balance', path: 'amountINR' });
+		expect(issue(refused)).toMatchObject({
+			code: 'payment_over_balance',
+			path: 'amountINR',
+			params: { dueINR: 15_500 },
+		});
 		expect(payments).toEqual([RECEIVED, PENDING]);
 		expect(
 			issue(await service.recordPayment('ord_1', pay(15_501), actor, NOW).catch((e: unknown) => e))?.code,

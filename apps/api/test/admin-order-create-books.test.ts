@@ -12,6 +12,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { AdminOrderCreateService } from '../src/admin-orders/admin-order-create.service';
 import { accountHoldOn } from './account-hold-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /**
  * Create order: every path the older tests leave, and a payment typed at checkout posted to the books with the order
@@ -514,12 +517,19 @@ describe('the checkout quote', () => {
 	});
 
 	it('refuses a place the shop does not send to', async () => {
-		const { svc } = harness({ shippingSettings: { abroadPolicy: 'indiaOnly', homeCountry: 'IN' } });
-		await expect(
-			svc.quote(input(link, { delivery: { kind: 'new', address: london as never, saveAs: null } }), rights, NOW),
-		).rejects.toMatchObject({
-			response: { issues: [{ code: 'delivery_not_allowed', params: { reason: 'deliveryAbroadRefused' } }] },
-		});
+		for (const [abroadPolicy, reason] of [
+			['indiaOnly', 'deliveryAbroadRefused'],
+			['standardExport', 'standardExportNotBuilt'],
+		]) {
+			const { svc } = harness({ shippingSettings: { abroadPolicy, homeCountry: 'IN' } });
+			await expect(
+				svc.quote(
+					input(link, { delivery: { kind: 'new', address: london as never, saveAs: null } }),
+					rights,
+					NOW,
+				),
+			).rejects.toMatchObject({ response: { issues: [{ code: 'delivery_not_allowed', params: { reason } }] } });
+		}
 		// Without its own shipping settings the shop uses the defaults.
 		expect((await harness({ shippingSettings: null }).svc.quote(input(link), rights, NOW)).totals.goodsINR).toBe(
 			40_000,
@@ -603,7 +613,7 @@ describe('the checkout quote', () => {
 		expect(quote.shipping.cannotShip).toEqual([{ lineId: 'line_2', reason: 'cantShip' }]);
 		expect(quote.methodsOff).toContainEqual({ method: 'upi', reason: 'switchedOff' });
 		await expect(svc.create(input(link), actor, rights, NOW)).rejects.toMatchObject({
-			response: { issues: [{ code: 'cannot_ship' }] },
+			response: { issues: [{ code: 'cannot_ship', params: { skus: 'SAR-2' } }] },
 		});
 	});
 
@@ -879,7 +889,7 @@ describe('admin checkout: the customer’s wallet (owner, 29 Nov)', () => {
 				rights,
 			);
 		await expect(pay(rest + 1)).rejects.toMatchObject({
-			response: { issues: [expect.objectContaining({ code: 'payment_over_balance' })] },
+			response: { issues: [expect.objectContaining({ code: 'payment_over_rest', params: { restINR: rest } })] },
 		});
 		expect((await pay(rest)).status).toBe('placed');
 	});
@@ -1094,7 +1104,7 @@ describe('Use it for another item (Order to Invoice brief, picture 4)', () => {
 				actor,
 				rights,
 			),
-		).rejects.toMatchObject(refused('payment_over_balance'));
+		).rejects.toMatchObject(refused('payment_over_rest'));
 		await expect(
 			harness({ held: heldOrder(), updateFails: new StaleRevisionError('order', 'ord_a') }).svc.create(
 				fromHeld({ expected: { total: 40_000, walletTakes: 0, heldTakes: 2_100 } }),

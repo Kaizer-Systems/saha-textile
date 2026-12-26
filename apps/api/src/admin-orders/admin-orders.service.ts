@@ -1234,7 +1234,9 @@ export class AdminOrdersService implements OnModuleInit {
 	 * and refund refuses it too), then a received payment with money left after its refund vouchers. Without the vouchers
 	 * (tests), every received payment counts.
 	 */
-	private async cancelRefusal(id: string): Promise<string | null> {
+	private async cancelRefusal(
+		id: string,
+	): Promise<'refund_cancel_needs_credit_note' | 'refund_cancel_needs_cancel_and_refund' | null> {
 		if (await this.issuedInvoice(id)) return 'refund_cancel_needs_credit_note';
 		const vouchers = (await this.refundVouchers?.listForOrder(id)) ?? [];
 		const left = refundablePayments(await this.payments.listByOrder(id)).some(
@@ -1631,8 +1633,13 @@ export class AdminOrdersService implements OnModuleInit {
 		const order = await this.get(id);
 		// OS-05: while tax invoices are on, pieces are checked on the stock-out note and the order is Packed by its
 		// invoice; the older Pack list is kept only while tax invoices are off.
-		if (!['placed', 'processing'].includes(order.status) || (await this.invoicesSvc?.enabled())) {
+		if (!['placed', 'processing'].includes(order.status)) {
 			throw new ConflictException(codedRefusal('pack_closed', 'This order is not being packed', 'status'));
+		}
+		if (await this.invoicesSvc?.enabled()) {
+			throw new ConflictException(
+				codedRefusal('pack_on_note', 'Its pieces are checked on the stock-out note', 'status'),
+			);
 		}
 		if (!packLines(order.lines).some((line) => line.lineId === input.lineId)) {
 			throw new BadRequestException(codedRefusal('pack_line_unknown', 'No such piece on this order', 'lineId'));
@@ -1671,7 +1678,9 @@ export class AdminOrdersService implements OnModuleInit {
 		if (countryAbroad(input.address, homeCountry)) {
 			const name = new Intl.DisplayNames(['en'], { type: 'region' }).of(homeCountry);
 			throw new BadRequestException(
-				codedRefusal('invoice_address_india', `The invoice address must be in ${name}`, 'address'),
+				codedRefusal('invoice_address_india', `The invoice address must be in ${name}`, 'address', {
+					countryCode: homeCountry,
+				}),
 			);
 		}
 		// A number of a country listed after the order was placed may stay on its invoice address.
@@ -1878,7 +1887,9 @@ export class AdminOrdersService implements OnModuleInit {
 				}
 			: null;
 		if (!picked && (input.method === 'card' || !settings.adminPaymentMethods[input.method])) {
-			throw new ConflictException(codedRefusal('method_off', 'That payment method is switched off', 'method'));
+			throw new ConflictException(
+				codedRefusal('method_off', 'That payment method is switched off', 'method', { reason: 'switchedOff' }),
+			);
 		}
 		if (order.status === 'cancelled') {
 			throw new ConflictException(codedRefusal('order_cancelled', 'This order is cancelled', 'id'));
@@ -1901,7 +1912,9 @@ export class AdminOrdersService implements OnModuleInit {
 			) - waitingINR;
 		if (input.amountINR > due + 0.005 && !input.advance) {
 			throw new ConflictException(
-				codedRefusal('payment_over_balance', 'That is more than is due: mark it as an advance', 'amountINR'),
+				codedRefusal('payment_over_balance', 'That is more than is due: mark it as an advance', 'amountINR', {
+					dueINR: roundMoney(Math.max(0, due)),
+				}),
 			);
 		}
 		const at = now.toISOString();

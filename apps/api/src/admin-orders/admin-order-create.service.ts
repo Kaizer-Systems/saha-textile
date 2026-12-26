@@ -75,7 +75,7 @@ import {
 import { MarketingConsentService } from '../consent/marketing-consent.service';
 import { AddressBookService, type CheckedPostalAddress } from '../addresses/address-book.service';
 import { CashReceiptLimit } from '../cash/cash-receipt-limit';
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, namesInWords } from '../common/coded-refusal';
 import { adminLineConfig } from './admin-line-snapshot';
 import { CurrencyService } from '../currency/currency.service';
 import {
@@ -449,7 +449,12 @@ export class AdminOrderCreateService {
 		const built = await this.build(input, rights, now);
 		const { quote } = built;
 		if (quote.shipping.cannotShip.length) {
-			throw new ConflictException(codedRefusal('cannot_ship', 'Remove the pieces that cannot go there', 'lines'));
+			const stay = new Set(quote.shipping.cannotShip.map((row) => row.lineId));
+			throw new ConflictException(
+				codedRefusal('cannot_ship', 'Remove the pieces that cannot go there', 'lines', {
+					skus: namesInWords(built.lines.filter((line) => stay.has(line.lineId)).map((line) => line.sku)),
+				}),
+			);
 		}
 		const method = input.payment.method;
 		// A typed payment is off by its own method (UPI, bank transfer, card), as the quote lists it, not as "manual".
@@ -519,7 +524,9 @@ export class AdminOrderCreateService {
 			Math.round(input.payment.payment.amountINR * 100) > Math.round((quote.totals.totalINR - takenINR) * 100)
 		)
 			throw new BadRequestException(
-				codedRefusal('payment_over_balance', 'That is more than is due after the wallet', 'amountINR'),
+				codedRefusal('payment_over_rest', 'That is more than is due after the wallet', 'amountINR', {
+					restINR: round2(quote.totals.totalINR - takenINR),
+				}),
 			);
 		const at = now.toISOString();
 		const sold = this.orderLines(built, at, actor.id);
@@ -999,7 +1006,7 @@ export class AdminOrderCreateService {
 		if (problems.length) {
 			throw new ConflictException(
 				codedRefusal('cart_problems', 'Some lines cannot be ordered as they are', 'lines', {
-					skus: problems.map((line) => line.sku).join(','),
+					skus: namesInWords(problems.map((line) => line.sku)),
 				}),
 			);
 		}

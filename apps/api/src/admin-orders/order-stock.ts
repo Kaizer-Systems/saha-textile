@@ -492,7 +492,9 @@ export class OrderStock {
 		const rows = await this.variants.listForProduct(line.productId, 'admin');
 		const base = rows.find((row) => row.isBaseVariant) ?? rows[0];
 		if (!base) {
-			throw new ConflictException(codedRefusal('variant_missing', `No stock record for ${line.sku}`, 'lines'));
+			throw new ConflictException(
+				codedRefusal('variant_missing', `No stock record for ${line.sku}`, 'lines', { sku: line.sku }),
+			);
 		}
 		return base.id;
 	}

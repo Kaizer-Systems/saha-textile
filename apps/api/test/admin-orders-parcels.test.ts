@@ -14,6 +14,9 @@ import {
 	parcelProgressOf,
 } from '../src/admin-orders/admin-orders.service';
 import { parcelVariables } from '../src/admin-orders/order-notices.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /** Split shipments (owner OD11, 27 Nov): one parcel by default; staff may split, each parcel with its own status. */
 

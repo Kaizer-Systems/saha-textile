@@ -7,6 +7,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CreditRemindersService } from '../src/admin-orders/credit-reminders.service';
 import { hashPayToken, PayLinks } from '../src/admin-orders/pay-links';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /**
  * The two emails about a tax invoice, one at a time: who each goes to, what it says, and what is left on the invoice

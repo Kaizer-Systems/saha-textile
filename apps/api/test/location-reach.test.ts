@@ -12,6 +12,9 @@ import {
 	seesPlace,
 } from '../src/locations/location-reach.guard';
 import type { PlaceMark } from '../src/locations/place.decorator';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /**
  * The place guard (V-19, owner 2026-12-06; Users and Roles round 3 as decided 2026-12-23): a route's marks, the

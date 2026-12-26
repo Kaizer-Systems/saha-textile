@@ -4,6 +4,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { adminLineConfig } from '../src/admin-orders/admin-line-snapshot';
 import { AdminOrdersController } from '../src/admin-orders/admin-orders.controller';
 import { BusinessAddressesService } from '../src/admin-orders/business-addresses.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /** An instance holding only the parts this test reads. */
 const withParts = <T extends object>(type: { prototype: T }, parts: object): T =>

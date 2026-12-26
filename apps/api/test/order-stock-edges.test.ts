@@ -3,6 +3,9 @@ import { Order } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { OrderStock } from '../src/admin-orders/order-stock';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 const line = (over: Record<string, unknown>) => ({
 	productId: 'p1',

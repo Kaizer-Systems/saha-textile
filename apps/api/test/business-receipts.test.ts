@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { BusinessReceiptsService } from '../src/admin-orders/business-receipts.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 const open = [
 	{
@@ -104,6 +107,18 @@ describe('receipts on a business account (bz06)', () => {
 				},
 			),
 		).rejects.toMatchObject({ response: { issues: [{ code: 'receipt_moreThanReceipt' }] } });
+		// An order that owes less by now, and one that is not on the account.
+		for (const [orderId, code] of [
+			['ord_a', 'receipt_moreThanDue'],
+			['ord_gone', 'receipt_unknownOrder'],
+		])
+			await expect(
+				svc.record(
+					'biz_1',
+					receipt({ amountINR: 90_000, allocations: [{ orderId, amountINR: 20_001 }] }) as never,
+					{ id: 'adm_1', name: null },
+				),
+			).rejects.toMatchObject({ response: { issues: [{ code }] } });
 	});
 
 	it('lists the open orders for the Settles table, oldest first as the account holds them', async () => {

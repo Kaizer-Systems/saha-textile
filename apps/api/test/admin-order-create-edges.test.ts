@@ -3,6 +3,9 @@ import { CouponUsedUpError, DuplicateOrderKeyError } from '@saha-textile/core-do
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminOrderCreateService } from '../src/admin-orders/admin-order-create.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 const kolkata = {
 	fullName: 'Boutique Nila',
@@ -303,7 +306,7 @@ describe('create order: the remaining cases', () => {
 	it('refuses an order with pieces that cannot go to the address', async () => {
 		const { svc } = harness({ tryCart: async () => priced(0, ['cantShip']) });
 		await expect(svc.create(input(keepOpen), actor, rights)).rejects.toMatchObject({
-			response: { issues: [{ code: 'cannot_ship' }] },
+			response: { issues: [{ code: 'cannot_ship', params: { skus: 'SAR-1' } }] },
 		});
 	});
 

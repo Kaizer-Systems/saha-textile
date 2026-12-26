@@ -5,6 +5,9 @@ import { addDays } from '@saha-textile/core-domain';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { type Mailed, reminderServer } from './reminder-servers';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /**
  * Both invoice emails start on (owner, 25 Dec 2026), so a shop in use goes from off to on with a release, while it

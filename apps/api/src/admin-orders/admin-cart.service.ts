@@ -689,7 +689,9 @@ export class AdminCartService {
 
 	private async rate(code: string): Promise<Rate> {
 		const sample = await this.currency.convert(0, code).catch(() => {
-			throw new BadRequestException(codedRefusal('currency_unknown', 'That currency is not set up', 'currency'));
+			throw new BadRequestException(
+				codedRefusal('currency_unknown', 'That currency is not set up', 'currency', { currency: code }),
+			);
 		});
 		return { currency: sample.currency, rateFromINR: sample.rateFromINR, markupPercent: sample.markupPercent };
 	}

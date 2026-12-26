@@ -12,12 +12,15 @@ const SHIPPED = ['en', 'bn'].map(
 		>,
 );
 
+/** Words an order's screens make of a value: a reason by its own sentence, a country by its name. */
+const MADE_OF: Readonly<Record<string, string>> = { why: 'reason', country: 'countryCode' };
+
 /** What a sentence still lacks once the refusal's values are in it; their endings are dropped as the admin drops them. */
 function lacks(sentence: string, params: Record<string, unknown>): string[] {
 	const sent = new Set(Object.keys(params).map((name) => name.replace(/(Qty|INR|On|At)$/, '')));
 	return [...sentence.matchAll(/\{\{\s*(\w+)\s*\}\}/g)]
 		.map((named) => String(named[1]))
-		.filter((name) => !sent.has(name));
+		.filter((name) => !sent.has(MADE_OF[name] ?? name));
 }
 
 /**

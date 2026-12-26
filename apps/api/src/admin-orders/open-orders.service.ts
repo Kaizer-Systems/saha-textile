@@ -26,7 +26,7 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, namesInWords } from '../common/coded-refusal';
 import { adminLineConfig } from './admin-line-snapshot';
 import {
 	BUSINESS_REPOSITORY,
@@ -119,7 +119,7 @@ export class OpenOrdersService {
 		if (problems.length) {
 			throw new ConflictException(
 				codedRefusal('cart_problems', 'Some lines cannot be added as they are', 'lines', {
-					skus: problems.map((line) => line.sku).join(','),
+					skus: namesInWords(problems.map((line) => line.sku)),
 				}),
 			);
 		}

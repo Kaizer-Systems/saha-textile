@@ -37,12 +37,12 @@ import { OrderStock } from './order-stock';
 import { PaymentRequestsService } from './payment-requests.service';
 
 /** Core's reasons as refusals; the admin has its own words for each code (`ord_rupees_problem_…`). */
-const REFUSED: Record<RupeeOrderRefusal, readonly [code: string, message: string]> = {
+const REFUSED = {
 	alreadyRupees: ['order_in_rupees', 'This order is already in rupees'],
 	notWaiting: ['order_not_waiting', 'This order is no longer waiting for its payment'],
 	giftCards: ['order_has_gift_cards', 'This order has gift cards on it; cancel it and make a new one'],
 	moneyOnIt: ['order_has_money', 'Money has come in on this order; use Cancel and refund'],
-};
+} as const satisfies Record<RupeeOrderRefusal, readonly [code: string, message: string]>;
 
 /**
  * "Switch to ₹" (owner, 25 Dec 2026: "Cancel it and make a new ₹ order"): an unpaid order in another currency is
@@ -137,7 +137,9 @@ export class RupeeOrderService {
 		// The cancel changes every location's part of the order (OS-10).
 		refuseOutside(actor, placesOf(order));
 		const refusal = rupeeOrderRefusal(order, await this.payments.listByOrder(id));
-		if (refusal) throw new ConflictException(codedRefusal(...REFUSED[refusal], 'currency'));
+		if (!refusal) return;
+		const [code, message] = REFUSED[refusal];
+		throw new ConflictException(codedRefusal(code, message, 'currency'));
 	}
 
 	/**

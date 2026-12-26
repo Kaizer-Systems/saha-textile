@@ -27,6 +27,9 @@ import {
 	paymentDetailOf,
 } from '../src/admin-orders/admin-orders.service';
 import { accountHoldOn } from './account-hold-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /**
  * The order page service: every path the older tests leave, and a payment received by hand posted to the books in the
@@ -770,6 +773,13 @@ describe('pack list, comments and the invoice address', () => {
 				revision: 0,
 			}),
 		).rejects.toMatchObject({ response: { issues: [{ code: 'pack_closed' }] } });
+		// With tax invoices on, the pieces are checked on the stock-out note.
+		const noted = harness({ order: makeOrder({ status: 'processing' }) });
+		Object.assign(noted.service, { invoicesSvc: { enabled: async () => true } });
+		await expect(
+			noted.service.packTick('ord_1', { lineId: 'l1', ticked: true, revision: 0 }, NOW),
+		).rejects.toMatchObject({ response: { issues: [{ code: 'pack_on_note' }] } });
+		expect(noted.current().packTicks).toEqual([]);
 	});
 
 	it('refuses an invoice address with nothing to add it to, or outside India', async () => {
@@ -787,7 +797,9 @@ describe('pack list, comments and the invoice address', () => {
 				{ address: { ...address, countryCode: 'GB' }, confirmedHow: 'x', revision: 0 } as never,
 				actor,
 			),
-		).rejects.toMatchObject({ response: { issues: [{ code: 'invoice_address_india' }] } });
+		).rejects.toMatchObject({
+			response: { issues: [{ code: 'invoice_address_india', params: { countryCode: 'IN' } }] },
+		});
 	});
 });
 

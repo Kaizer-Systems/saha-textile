@@ -3,6 +3,9 @@ import { Order, OrderSettings, type Shipment } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminOrdersService, dispatchedAt } from '../src/admin-orders/admin-orders.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /** A parcel's tax invoice is dated the day the goods left (CGST s.31), even when the shipment is recorded later. */
 

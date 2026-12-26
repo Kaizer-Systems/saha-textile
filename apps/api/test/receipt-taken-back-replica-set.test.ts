@@ -30,6 +30,9 @@ import { LocationsService } from '../src/locations/locations.service';
 import { ReturnsService } from '../src/returns/returns.service';
 import { bootOn, canRun, key, OWNER_ID, owner, refusal, rs, service, shutDown } from './accuracy/boot';
 import { ACTOR, TwoAccounts } from './accuracy/two-accounts';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /**
  * A payment on an order taken back, before and after its tax invoice, on the whole API and a real database. Each case is

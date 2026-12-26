@@ -38,6 +38,9 @@ import { LocationStockMovement } from '../src/infra/location-stock-movement';
 import { shopOrderView } from '../src/orders/shop-order-view';
 import { NOW, address, checkoutCopy, request, shopper, type World } from './checkout-copy';
 import { Bank, paymentsCopy } from './payments-copy';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /**
  * A one-of-a-kind piece and the shopper who holds it, on the real replica set: the real bag, checkout, payments, order

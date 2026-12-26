@@ -2,6 +2,9 @@ import { ConflictException } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 
 import { OrderStock } from '../src/admin-orders/order-stock';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /**
  * G2: a location whose GSTIN pays composition tax can't sell outside its State (s.10(2)(d)), so routing a new order

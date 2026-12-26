@@ -22,6 +22,9 @@ import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
 import { ParcelEndStatesService } from '../src/admin-orders/parcel-end-states.service';
 import { ReturnsService } from '../src/returns/returns.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /**
  * How a parcel ends, raced on the real replica set (audit A-37, C4-3.12). Each "copy" is its own set of the services the

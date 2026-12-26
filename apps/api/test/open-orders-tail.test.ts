@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest';
 
 import { OpenOrdersService } from '../src/admin-orders/open-orders.service';
 import { accountHoldOn } from './account-hold-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 const line = (lineId: string, total: number, over: Record<string, unknown> = {}) => ({
 	lineId,

@@ -33,6 +33,15 @@ export function codedRefusal(
 	return { message: 'Validation failed', issues: [{ path, message, code, ...(params ? { params } : {}) }] };
 }
 
+/**
+ * Names for a refusal's sentence, written one after another ("ST-KAT-01, ST-KAT-02"). `HttpExceptionFilter` drops a text
+ * over 120 characters, and the sentence would then have a hole: a longer list ends at a whole name, with "…" for the rest.
+ */
+export function namesInWords(names: readonly string[]): string {
+	const all = names.join(', ');
+	return all.length <= 120 ? all : `${all.slice(0, all.lastIndexOf(', ', 116))}, …`;
+}
+
 /** Who saved the stored copy last, and when, as the stored record says. */
 export interface LastSave {
 	/** The admin's id from the stored record (`updatedBy`). */

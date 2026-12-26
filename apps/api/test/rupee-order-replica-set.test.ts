@@ -48,6 +48,9 @@ import { LocationStockMovement } from '../src/infra/location-stock-movement';
 import { DocumentNumbersService } from '../src/orders-setup/document-numbers.service';
 import { WalletService } from '../src/wallet/wallet.service';
 import { Bank, paymentsCopy } from './payments-copy';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /**
  * "Switch to ₹" in the admin, on the real replica set (owner, 25 Dec 2026: "Cancel it and make a new ₹ order"): the real

@@ -10,6 +10,9 @@ import {
 	STOCK_MOVEMENT,
 } from '../src/infra/tokens';
 import { OrderRoutingService } from '../src/routing/order-routing.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /**
  * Order routing reaches OrderStock through Nest (accounts brief M2). Its parameter was `OrderRoutingService | null`

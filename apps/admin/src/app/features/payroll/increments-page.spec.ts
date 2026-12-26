@@ -354,6 +354,8 @@ describe('Payroll › Increments (SR3)', () => {
 		]);
 		expect([page.chosen().map((e) => e.id), page.yearCost()]).toEqual([['e1', 'e3'], 36_000]);
 		expect(text(find('#inc_year_cost'))).toBe('36,000');
+		// In one cell with its words, so a card never shows the year's figure as the change a month.
+		expect(text(find('#inc_year_cost')?.closest('td') as HTMLElement)).toContain('inc_year_cost');
 		pick('e1').click();
 		await settle();
 		expect([page.chosen().map((e) => e.id), page.yearCost(), pick('e1').checked]).toEqual([['e3'], 12_000, false]);

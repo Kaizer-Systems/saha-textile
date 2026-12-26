@@ -164,6 +164,15 @@ describe.runIf(hasMongoEnv())('purchases and stock lists by location reach (rs0)
 		expect(ids((await returns.list(list([]))).items)).toEqual(['pr_none']);
 	});
 
+	it('gives entries saved in one moment one place each, the same on every page', async () => {
+		const pages = await Promise.all([1, 2, 3].map((page) => entries.list({ ...list(), page, pageSize: 1 })));
+		expect(pages.flatMap(({ items }) => items.map(({ id }) => id.slice(P.length)))).toEqual([
+			'pe_none',
+			'pe_mad',
+			'pe_bar',
+		]);
+	});
+
 	it('lists counts of the reader’s locations and of every location, with the tab counts', async () => {
 		const page = await counts.list({ filter: 'posted', page: 1, pageSize: 500, reach: ['loc_mad'] });
 		const ours = page.items.filter((row) => row.id.startsWith(P));

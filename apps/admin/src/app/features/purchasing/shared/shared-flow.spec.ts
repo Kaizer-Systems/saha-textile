@@ -7,6 +7,7 @@ import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
+import { NotificationService } from '@data-access/services/notification.service';
 
 import { LineSearch, exactMatch } from './line-search';
 import { ReasonPopup } from './reason-popup';
@@ -325,7 +326,7 @@ describe('supplier actions', () => {
 		const entries = vi
 			.fn()
 			.mockReturnValueOnce(throwError(() => new Error('down')))
-			.mockReturnValueOnce(of({ items: [bill('pe_0', '2026-11-01', 0)] }))
+			.mockReturnValueOnce(of({ items: [bill('pe_0', '2026-11-01', 0)], total: 1 }))
 			.mockReturnValueOnce(
 				of({
 					items: [
@@ -333,9 +334,10 @@ describe('supplier actions', () => {
 						bill('pe_2', '2026-11-05', 200),
 						bill('pe_3', '2026-11-01', 300, 'draft'),
 					],
+					total: 3,
 				}),
 			)
-			.mockReturnValueOnce(of({ items: [bill('pe_1', '2026-11-20', 500)] }));
+			.mockReturnValueOnce(of({ items: [bill('pe_1', '2026-11-20', 500)], total: 1 }));
 		const started: unknown[] = [];
 		const results = [Promise.resolve({ saved: true }), Promise.reject(new Error('closed'))];
 		const deps = {
@@ -406,7 +408,7 @@ describe('supplier actions', () => {
 		);
 		const started: unknown[] = [];
 		await recordSupplierPayment('sup_1', {
-			gateway: { entries: () => of({ items: [entry] }) } as never,
+			gateway: { entries: () => of({ items: [entry], total: 1 }) } as never,
 			expenseBills: { list } as never,
 			openings: null,
 			modals: {
@@ -475,6 +477,7 @@ describe('bills from before the books started, and money paid ahead', () => {
 		opening('5', { kind: 'advance' }),
 		opening('6', { status: 'undone' }),
 	];
+	type Notifier = NotificationService & Record<'showSuccess' | 'showError', ReturnType<typeof vi.fn>>;
 	const deps = (started: unknown[][], result: Promise<unknown>, entries: () => unknown) => ({
 		gateway: { entries } as never,
 		expenseBills: { list: () => of([]) } as never,
@@ -485,11 +488,12 @@ describe('bills from before the books started, and money paid ahead', () => {
 				result,
 			}),
 		} as never,
-		notifier: { showSuccess: vi.fn(), showError: vi.fn() } as never,
+		notifier: { showSuccess: vi.fn(), showError: vi.fn() } as never as Notifier,
 		queryClient: { invalidateQueries: vi.fn() } as never,
 		t: (k: string) => k,
 	});
-	const all = () => of({ items: [entry('a', '2026-11-20', 2_100), entry('d', '2026-01-01', 100, 'PE/d', 'draft')] });
+	const all = () =>
+		of({ items: [entry('a', '2026-11-20', 2_100), entry('d', '2026-01-01', 100, 'PE/d', 'draft')], total: 2 });
 
 	it('offers what is left of each opening bill to pay, oldest due first, with the paper it is paid through', async () => {
 		const started: unknown[][] = [];
@@ -510,7 +514,7 @@ describe('bills from before the books started, and money paid ahead', () => {
 		const started: unknown[][] = [];
 		const supplier = { id: 'sup_1', name: 'Nila Traders' };
 		const saved = deps(started, Promise.resolve({ advanceHeldINR: 0 }), () =>
-			of({ items: [entry('a', '2026-11-20', 2_100, null), entry('p', '2026-11-01', 0)] }),
+			of({ items: [entry('a', '2026-11-20', 2_100, null), entry('p', '2026-11-01', 0)], total: 2 }),
 		);
 		await expect(setAgainstAdvance(supplier, 5_000, saved)).resolves.toBe(true);
 		expect(started[0]).toEqual([
@@ -527,7 +531,7 @@ describe('bills from before the books started, and money paid ahead', () => {
 			setAgainstAdvance(supplier, 5_000, deps(started, Promise.reject(new Error('closed')), all)),
 		).resolves.toBe(false);
 		const none = {
-			...deps(started, Promise.resolve(null), () => of({ items: [] })),
+			...deps(started, Promise.resolve(null), () => of({ items: [], total: 0 })),
 			openings: { list: () => of({ items: [], booksStartOn: null }) } as never,
 		};
 		await expect(setAgainstAdvance(supplier, 5_000, none)).resolves.toBe(false);
@@ -536,7 +540,42 @@ describe('bills from before the books started, and money paid ahead', () => {
 		);
 		const down = deps(started, Promise.resolve(null), () => throwError(() => new Error('down')));
 		await expect(setAgainstAdvance(supplier, 5_000, down)).resolves.toBe(false);
+		// The global notice has said why a read failed.
+		expect(down.notifier.showError).not.toHaveBeenCalled();
 		expect(started).toHaveLength(2);
+	});
+
+	it('offers every unpaid entry of a supplier with more than one page of them, the oldest due first', async () => {
+		// The newest entry comes first on the list, so the oldest due, the one to pay first, is on the last page.
+		const rows = Array.from({ length: 230 }, (_, i) =>
+			entry(`e${i}`, new Date(Date.UTC(2027, 0, 230 - i)).toISOString().slice(0, 10), 100),
+		);
+		const entries = vi.fn((query: { page: number; pageSize: number }) =>
+			of({ items: rows.slice((query.page - 1) * query.pageSize, query.page * query.pageSize), total: 230 }),
+		);
+		const started: unknown[][] = [];
+		const closed = () => deps(started, Promise.reject(new Error('closed')), entries as never);
+		const nothingEarlier = { list: () => of({ items: [], booksStartOn: null }) } as never;
+		await recordSupplierPayment('sup_1', { ...closed(), openings: nothingEarlier });
+		await setAgainstAdvance({ id: 'sup_1', name: 'Nila' }, 5_000, { ...closed(), openings: nothingEarlier });
+		const oldestFirst = rows.map(({ id }) => id).reverse();
+		expect((started[0]?.[0] as { id: string }[]).map(({ id }) => id)).toEqual(oldestFirst);
+		expect((started[1]?.[3] as { id: string }[]).map(({ id }) => id)).toEqual(oldestFirst);
+		expect(entries.mock.calls.map(([query]) => query.page)).toEqual([1, 2, 3, 1, 2, 3]);
+	});
+
+	it('opens no popup on a list that kept changing under it, and says to try again', async () => {
+		const started: unknown[][] = [];
+		const changing = deps(started, Promise.resolve(null), () =>
+			of({ items: [entry('a', '2026-11-20', 2_100)], total: 2 }),
+		);
+		await recordSupplierPayment('sup_1', changing);
+		await expect(setAgainstAdvance({ id: 'sup_1', name: 'Nila' }, 5_000, changing)).resolves.toBe(false);
+		expect(changing.notifier.showError.mock.calls).toEqual([
+			['purchasing_action_failed'],
+			['purchasing_action_failed'],
+		]);
+		expect(started).toEqual([]);
 	});
 });
 

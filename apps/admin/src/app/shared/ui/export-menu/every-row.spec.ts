@@ -67,6 +67,12 @@ describe('every row of a list, page after page', () => {
 		expect(read).toHaveBeenCalledTimes(2);
 	});
 
+	it('ends on a server that gives the same page again and again, instead of asking for ever', async () => {
+		const read = vi.fn(async () => ({ rows: rowsOf('a', 'b'), total: 4 }));
+		await expect(everyRow(read, id)).rejects.toThrow('list_changed');
+		expect(read).toHaveBeenCalledTimes(2 * LIST_READS);
+	});
+
 	it('refuses in the shape the API refuses in, so the same words are found', () => {
 		expect(refusalCode(new ExportRefusal('export_too_large'))).toBe('export_too_large');
 	});

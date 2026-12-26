@@ -23,13 +23,15 @@ export class ExportRefusal extends Error {
 
 /**
  * Every row of a list that the server hands over a page at a time, in the list's own order, each row once. An export
- * asks for it, so a file never holds one page only without a word:
+ * asks for it, and a screen that needs a whole list to choose from, so neither holds one page only without a word:
  * - pages are read until as many rows as the list holds have come, however many a page takes;
  * - a row added above the reader's place pushes a row it has met on to the next page: that row is kept once, and the
  *   file is the list as it stood when the reading began;
  * - a row taken away moves one past the reader unseen, which shows in the count (fewer rows than there were, or a list
- *   that got shorter): the list is read again from its start, and after `LIST_READS` times the export fails;
- * - a page that can't be read fails the export with the server's own reason.
+ *   that got shorter): the list is read again from its start, and after `LIST_READS` times the reading fails;
+ * - a page that brings nothing new before the list's end, with nothing added, is no way forward either: read again, so
+ *   the reading always ends;
+ * - a page that can't be read fails with the server's own reason.
  */
 export async function everyRow<Row>(
 	read: (page: number) => Promise<ListPart<Row>>,
@@ -55,9 +57,12 @@ async function wholeList<Row>(
 		const { rows, total } = await read(page);
 		atStart ??= total;
 		if (total < before) return null;
+		const grew = total > before;
 		before = total;
+		const known = met.size;
 		for (const row of rows) if (!met.has(keyOf(row))) met.set(keyOf(row), row);
 		place += rows.length;
-		if (!rows.length || place >= total) return met.size >= atStart ? [...met.values()] : null;
+		if (place >= total) return met.size >= atStart ? [...met.values()] : null;
+		if (met.size === known && !grew) return null;
 	}
 }

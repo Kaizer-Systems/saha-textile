@@ -9,6 +9,7 @@ import { downloadCsv, shortDate } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { MoneyAheadPopup, type AheadPaper } from '@features/business/money-ahead-popup';
+import { everyRow, ExportRefusal } from '@shared/ui/export-menu/every-row';
 
 import { PaymentPopup, type PayableBill } from './payment-popup';
 
@@ -42,6 +43,22 @@ export function exportSupplierStatement(
 	);
 }
 
+/** Every purchase entry of a supplier with something left to pay, however many there are. */
+const unpaidEntries = (gateway: Pick<PurchasingGateway, 'entries'>, supplierId: string) =>
+	everyRow(
+		async (page) => {
+			const query = { supplierId, filter: 'unpaid', pageSize: 100, page } as const;
+			const { items, total } = await firstValueFrom(gateway.entries(query));
+			return { rows: items, total };
+		},
+		(row) => row.id,
+	);
+
+/** A refused read has been explained by the global notice; a list that kept changing under the reader has not. */
+function sayUnread(error: unknown, deps: { notifier: NotificationService; t: (key: string) => string }): void {
+	if (error instanceof ExportRefusal) deps.notifier.showError(deps.t('purchasing_action_failed'));
+}
+
 /**
  * Record payment (s03): the same popup as on a purchase entry, with the unpaid bills to pick from: purchase entries and
  * posted expense bills (brief 25 EB1), and the bills still unpaid when the books started, oldest due first.
@@ -60,12 +77,12 @@ export async function recordSupplierPayment(
 	},
 ): Promise<void> {
 	try {
-		const [page, expenseBills, opened] = await Promise.all([
-			firstValueFrom(deps.gateway.entries({ supplierId, filter: 'unpaid', pageSize: 100, page: 1 })),
+		const [unpaid, expenseBills, opened] = await Promise.all([
+			unpaidEntries(deps.gateway, supplierId),
 			firstValueFrom(deps.expenseBills.list({ status: 'posted', supplierId })),
 			deps.openings ? firstValueFrom(deps.openings.list(supplierId)).then(({ items }) => items) : [],
 		]);
-		const entries = page.items
+		const entries = unpaid
 			.filter((row) => row.status === 'posted' && row.leftINR > 0.005)
 			.map((row) => ({
 				dueOn: row.dueOn,
@@ -136,8 +153,8 @@ export async function recordSupplierPayment(
 			void deps.queryClient.invalidateQueries({ queryKey: EXPENSE_BILL_KEYS.all });
 			void deps.queryClient.invalidateQueries({ queryKey: [...BUSINESSES_KEY] });
 		}
-	} catch {
-		// The list call failed; the global notice already said why.
+	} catch (error) {
+		sayUnread(error, deps);
 	}
 }
 
@@ -157,11 +174,11 @@ export async function setAgainstAdvance(
 	},
 ): Promise<boolean> {
 	try {
-		const [page, opened] = await Promise.all([
-			firstValueFrom(deps.gateway.entries({ supplierId: supplier.id, filter: 'unpaid', pageSize: 100, page: 1 })),
+		const [unpaid, opened] = await Promise.all([
+			unpaidEntries(deps.gateway, supplier.id),
 			firstValueFrom(deps.openings.list(supplier.id)),
 		]);
-		const entries = page.items
+		const entries = unpaid
 			.filter((row) => row.status === 'posted' && row.leftINR > 0.005)
 			.map((row) => ({
 				dueOn: row.dueOn,
@@ -201,8 +218,8 @@ export async function setAgainstAdvance(
 		});
 		(popup.componentInstance as MoneyAheadPopup).start(supplier, 'payable', heldINR, papers);
 		return !!(await popup.result.catch(() => null));
-	} catch {
-		// The list call failed; the global notice already said why.
+	} catch (error) {
+		sayUnread(error, deps);
 		return false;
 	}
 }

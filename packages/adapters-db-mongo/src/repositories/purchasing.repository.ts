@@ -590,7 +590,8 @@ export class MongoPurchaseEntryRepository implements PurchaseEntryRepository {
 		const { skip, limit } = page(filter);
 		const [docs, total, counts] = await Promise.all([
 			PurchaseInvoiceModel.find(query)
-				.sort({ createdAt: -1 })
+				// Entries saved in one moment (an import) stand by their id, so each is on one page of the list, never two.
+				.sort({ createdAt: -1, _id: -1 })
 				.skip(skip)
 				.limit(limit)
 				.lean<AggregateDoc[]>()

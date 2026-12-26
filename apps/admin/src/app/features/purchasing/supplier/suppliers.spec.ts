@@ -526,9 +526,10 @@ describe('supplier page (s03)', () => {
 							leftINR: 0,
 						},
 					],
+					total: 3,
 				}),
 			)
-			.mockReturnValueOnce(of({ items: [] }));
+			.mockReturnValueOnce(of({ items: [], total: 0 }));
 		const popup = { start: vi.fn() };
 		const { page, modals, toasts } = render(SupplierPage, { entries }, 'sup_1');
 		modals.open.mockReturnValue({ componentInstance: popup, result: Promise.resolve({ id: 'e1' }) });

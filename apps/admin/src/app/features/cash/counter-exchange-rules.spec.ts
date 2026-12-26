@@ -25,13 +25,17 @@ const line = (lineId: string, over: object = {}) => ({
 	returnable: true,
 	unit: 'PCS',
 	unitPriceINR: 1000,
+	invoiced: { quantity: 2, totalINR: 2000 },
 	...over,
 });
 const BILL = {
 	orderId: 'ord_c',
 	locationId: 'bar',
 	salesman: { employeeId: 'emp_1', name: 'Test Seller', code: 'ST007' } as object | null,
-	lines: [line('tant'), line('blouse', { returnable: false, unitPriceINR: 500 })],
+	lines: [
+		line('tant'),
+		line('blouse', { returnable: false, unitPriceINR: 500, invoiced: { quantity: 2, totalINR: 1000 } }),
+	],
 };
 const refusal = (message: string) => throwError(() => ({ error: { message } }));
 

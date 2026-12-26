@@ -1,6 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { AdminApi, ensureShopMakesTaxInvoices, ensureShopTakesUpi, giveHsnAndCost, type Json } from './business-setup';
+import {
+	AdminApi,
+	ensureBooksFrom,
+	ensureShopMakesTaxInvoices,
+	ensureShopTakesUpi,
+	giveHsnAndCost,
+	type Json,
+} from './business-setup';
 import { withDatabase } from './database';
 import { calendar, dayCell, dayInWords, indianDay, openCalendar, pickDay, tamper } from './date-box';
 import { checkoutByUpi, moveOrder, packFromNotes, paidByUpi, placeOrder } from './order-steps';
@@ -109,11 +116,7 @@ test.describe('The day an order was taken, keyed later', () => {
 		const api = new AdminApi(page.request);
 		const opens = `${indianDay().slice(0, 8)}01`;
 		const taken = new Date(Date.parse(opens) - 86_400_000).toISOString().slice(0, 10);
-		const { booksStartOn } = await api.ok<{ booksStartOn: string | null }>('GET', '/admin/company');
-		test.skip(
-			!!booksStartOn && taken < booksStartOn,
-			'The books begin this month: there is none before it to lock',
-		);
+		await ensureBooksFrom(api, `${taken.slice(0, 7)}-01`);
 		const lastMonth = (state: 'locked' | 'open') =>
 			api.ok('POST', '/admin/accounts/periods', {
 				months: [taken.slice(0, 7)],

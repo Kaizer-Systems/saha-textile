@@ -261,6 +261,24 @@ export function billedAt(form: { locations: { id: string; gstin: string | null }
 	return place.id;
 }
 
+/** The books start on the day given, unless they start earlier already. With no day set they start in their first entry's month. */
+export async function ensureBooksFrom(api: AdminApi, from: string): Promise<void> {
+	const company = await api.ok<Json & { pan: string; booksStartOn: string | null; updatedAt: string | null }>(
+		'GET',
+		'/admin/company',
+	);
+	if (company.booksStartOn && company.booksStartOn <= from) return;
+	await api.ok('PUT', '/admin/company', {
+		profile: {
+			...company,
+			kind: 'proprietorship',
+			proprietor: { name: 'Dilip Sarkar', pan: company.pan },
+			booksStartOn: from,
+		},
+		expectedUpdatedAt: company.updatedAt,
+	});
+}
+
 /** The bank account the shop's money comes to and is paid from, where nobody has set one: the first of its accounts. */
 export async function ensureMoneyLands(api: AdminApi): Promise<void> {
 	const { updatedAt: _at, updatedBy: _by, ...landing } = await api.ok<Json>('GET', '/admin/accounts/money-landing');

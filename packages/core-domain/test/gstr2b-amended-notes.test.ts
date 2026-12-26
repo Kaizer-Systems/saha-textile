@@ -27,6 +27,7 @@ const bill = (entryId: string, billNumber: string, igst = 1_800): BooksBill => (
 	supplierName: 'Rang Textiles',
 	billNumber,
 	billDate: '2026-11-05',
+	creditFrom: '2026-11-05',
 	taxable: 10_000,
 	igst,
 	cgst: 0,

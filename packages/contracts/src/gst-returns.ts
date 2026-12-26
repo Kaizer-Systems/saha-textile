@@ -621,6 +621,11 @@ export const Gstr2bRow = z.object({
 	mostBack: GstTaxHeads.nullish(),
 	giveBack: GstTaxHeads.nullish(),
 	/**
+	 * The first day the credit of its bill may be claimed (the later of the bill's day and the day its goods came,
+	 * s.16(2)(b)), when that is in a later month: the line can't be accepted yet and waits for that month.
+	 */
+	creditFrom: IsoDate.nullish(),
+	/**
 	 * Audit C-15: a supplier's credit note beside the bill it is on and our own note to the supplier it settled, with the
 	 * credit claimed on that bill so far; null when nothing in our books names it.
 	 */

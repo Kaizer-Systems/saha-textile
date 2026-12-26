@@ -29,6 +29,7 @@ const bill = (each: number, over: Partial<BooksBill> = {}): BooksBill => ({
 	supplierName: 'Rang Textiles',
 	billNumber: 'B1',
 	billDate: '2026-05-20',
+	creditFrom: '2026-05-20',
 	taxable: each * 40,
 	...tax(each),
 	...over,

@@ -3,7 +3,7 @@ import type { ExpenseBill, FeeInvoice, PaymentVoucher, PettyExpense } from '@sah
 import type { Rule37Bill } from './credit-moves';
 import { anyHead, eachHead, nilHeads } from './credit-moves';
 import type { BooksBill, TaxHeads } from './gstr2b-rules';
-import { expenseBill, expenseUnpaid } from './supplier-bills';
+import { creditFromDay, expenseBill, expenseUnpaid } from './supplier-bills';
 
 /**
  * The supplier's documents that are no purchase entry and no expense bill of their own, read as bills GSTR-2B may list
@@ -41,6 +41,7 @@ export function feeInvoiceBill(invoice: FeeInvoice, owed: ExpenseBill | null): B
 		supplierName: invoice.supplierName,
 		billNumber: invoice.number,
 		billDate: invoice.date,
+		creditFrom: invoice.date,
 		taxable:
 			invoice.lines
 				.filter((line) => line.how !== 'toBePaid')
@@ -74,8 +75,9 @@ export function feeInvoiceUnpaid(
 /**
  * A bill paid from petty cash whose GST was claimed: it names our GSTIN, and its tax went to the input tax ledgers.
  * Null for one with no GST bill, or whose tax stayed in the expense. One paid before the question was asked claimed it.
+ * What it bought was received when it was paid for.
  */
-export function pettyBill(expense: Pick<PettyExpense, 'id' | 'number' | 'gst'>): BooksBill | null {
+export function pettyBill(expense: Pick<PettyExpense, 'id' | 'number' | 'date' | 'gst'>): BooksBill | null {
 	const gst = expense.gst;
 	if (!gst || gst.credit === 'blocked') return null;
 	const tax = { igst: gst.igstPaise, cgst: gst.cgstPaise, sgst: gst.sgstPaise };
@@ -87,6 +89,7 @@ export function pettyBill(expense: Pick<PettyExpense, 'id' | 'number' | 'gst'>):
 		supplierName: gst.supplierName,
 		billNumber: gst.billNumber,
 		billDate: gst.billDate,
+		creditFrom: creditFromDay(gst.billDate, expense.date),
 		taxable: gst.taxablePaise,
 		...tax,
 	};

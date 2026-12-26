@@ -13418,6 +13418,7 @@
 	"gst_problem_gstr2b_give_back_over": "এই লাইন যতটা ক্রেডিট কমায়, এটি তার চেয়ে বেশি।",
 	"gst_problem_gstr2b_note_which_bill": "আগে বলুন এই নোট কোন বিলের, বা কোনোটারই নয়।",
 	"gst_problem_gstr2b_note_bill_unknown": "এই নোট ওই বিলের হতে পারে না। পেজ রিলোড করে আবার বেছে নিন।",
+	"gst_problem_gstr2b_goods_later": "এই বিলের মাল এই মাসের পরে এসেছে, তাই ক্রেডিট নেওয়া হবে মাল আসার মাসে। লাইনটা বাকি রাখুন: ওই মাসে নিজে থেকেই আবার আসবে।",
 	"gstr3b_set_off_title": "সেট-অফ (CGST Act s.49)",
 	"gstr3b_setoff_output": "আউটপুট কর",
 	"gstr3b_setoff_credit": "পাওয়া ইনপুট ক্রেডিট",

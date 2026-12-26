@@ -63,6 +63,7 @@ const entry = (id: string, over: Record<string, unknown> = {}) => ({
 	supplierName: 'Rang Mahal',
 	billNumber: 'RM/101',
 	billDate: '2026-11-05',
+	goodsReceivedOn: over['billDate'] ?? '2026-11-05',
 	totals: { taxableINR: 100, igstINR: 5, cgstINR: 0, sgstINR: 0, totalINR: 105 },
 	...over,
 });
@@ -234,7 +235,9 @@ function build(
 			return saved;
 		}),
 	};
-	const entries = { postedBetween: vi.fn(async (_from: string, _to: string) => options.entries ?? ENTRIES) };
+	const entries = {
+		postedBetween: vi.fn(async (_from: string, _to: string, _orReceived?: boolean) => options.entries ?? ENTRIES),
+	};
 	const transfers = {
 		branchInvoicesTo: vi.fn(async (_gstin: string, _from: string, _to: string) => options.branches ?? []),
 	};
@@ -278,7 +281,7 @@ describe('our bills that may show in a month’s 2B (G5)', () => {
 		const { service, entries } = build();
 		const bills = await service.booksBills('reg_wb', '2026-11');
 		// As far back as credit may still be claimed in November 2026: 2025-26's bills, to 30 November 2026 (RS-GST).
-		expect(entries.postedBetween).toHaveBeenCalledWith('2025-04-01', '2026-11-30');
+		expect(entries.postedBetween).toHaveBeenCalledWith('2025-04-01', '2026-11-30', true);
 		expect(bills).toEqual([
 			{
 				entryId: 'pe_match',
@@ -287,6 +290,7 @@ describe('our bills that may show in a month’s 2B (G5)', () => {
 				supplierName: 'Rang Mahal',
 				billNumber: 'RM/101',
 				billDate: '2026-11-05',
+				creditFrom: '2026-11-05',
 				taxable: 10_000,
 				igst: 500,
 				cgst: 0,
@@ -440,6 +444,44 @@ describe('our bills that may show in a month’s 2B (G5)', () => {
 				locations: [{ ...LOCATIONS[1], gstRegistrationId: 'reg_gone' }],
 			}).service.booksBills('reg_gone', '2026-11'),
 		).toEqual([]);
+	});
+});
+
+describe('a bill whose goods came in a later month (s.16(2)(b))', () => {
+	/** Bill of 5 November, its goods in on 3 December; its supplier reports it in November's 2B. */
+	const books = () =>
+		build({ imports: [], entries: [entry('pe_wait', { goodsReceivedOn: '2026-12-03' })], returns: {} });
+	const rangOnly = () => twoBFile({}, { b2b: [twoBFile().data.docdata.b2b[0]], cdnr: [] });
+	const file = { gstRegistrationId: 'reg_wb', file: rangOnly() };
+	const write = (action: 'accept' | 'pending' | 'reject', version: number) =>
+		({ gstRegistrationId: 'reg_wb', month: '2026-11', key: KEY.rang, action, version }) as never;
+
+	it('waits in November with the day it opens, and is December’s credit', async () => {
+		const { service } = books();
+		const november = await service.import(file, person('adm_acc'), now);
+		expect(november.rows).toMatchObject([
+			{ result: 'matched', entryId: 'pe_wait', action: 'pending', creditFrom: '2026-12-03' },
+		]);
+		expect(november.claim).toEqual({ igst: 0, cgst: 0, sgst: 0 });
+		expect(await service.booksBills('reg_wb', '2026-11')).toEqual([]);
+		expect((await service.booksBills('reg_wb', '2026-12')).map(({ entryId }) => entryId)).toEqual(['pe_wait']);
+		const december = await service.view(query({ month: '2026-12' }));
+		expect(december.rows).toMatchObject([
+			{ entryId: 'pe_wait', action: 'accept', creditFrom: null, fromMonth: '2026-11' },
+		]);
+		expect(december.claim).toEqual({ igst: 500, cgst: 0, sgst: 0 });
+	});
+
+	it('can’t be accepted in November; it may be rejected or kept pending', async () => {
+		const { service, imports } = books();
+		const { version } = await service.import(file, person('adm_acc'), now);
+		imports.save.mockClear();
+		await expect(service.decide(write('accept', version))).rejects.toMatchObject(refusal('gstr2b_goods_later'));
+		expect(imports.save).not.toHaveBeenCalled();
+		const rejected = await service.decide(write('reject', version));
+		expect(rejected.rows).toMatchObject([{ action: 'reject' }]);
+		const pending = await service.decide(write('pending', rejected.version));
+		expect(pending.rows).toMatchObject([{ action: 'pending' }]);
 	});
 });
 

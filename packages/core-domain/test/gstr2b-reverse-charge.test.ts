@@ -18,6 +18,7 @@ const ours = (over: Partial<BooksBill> = {}): BooksBill => ({
 	supplierName: 'Kolkata Carriers',
 	billNumber: 'T/101',
 	billDate: '2026-06-10',
+	creditFrom: '2026-06-10',
 	taxable: 1_000_000,
 	igst: 0,
 	cgst: 25_000,

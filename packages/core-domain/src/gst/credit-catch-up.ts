@@ -8,9 +8,10 @@ import { reversalGrounds } from './gstr3b-rules';
 /**
  * The credit list of a GSTR-3B approved before returns kept one (release step 0103): worked out again from the bills as
  * they stood when it was approved, with the rules of that day, and compared with the figures the return holds. Pure;
- * amounts are paise. Those rules differ from today's in three places, so that the list says what was really filed:
+ * amounts are paise. Those rules differ from today's in four places, so that the list says what was really filed:
  *
  * - a bill booked after its month's return was claimed whole in the return of the month its claim voucher is dated;
+ * - a bill counted from its own day, whenever its goods came;
  * - rule 37 took back, and gave again on payment, the credit of every unpaid bill, claimed or not;
  * - a supplier's note tied to no bill counted as accepted, and was not asked about.
  */
@@ -86,6 +87,7 @@ export function creditOfApprovedReturn(
 	const { months, earlier, draft, late, unpaid, ...match } = input;
 	/** Each month's own list: the later months of a quarter start from the earlier ones'. */
 	const done: { months: string[]; credit: GstReturnCredit[] }[] = [];
+	const bills = input.bills.map((bill) => ({ ...bill, creditFrom: bill.billDate }));
 	const lateIds = new Set(late.map(({ billId }) => billId));
 	const billById = new Map(input.bills.map((bill) => [bill.entryId, bill]));
 	const row = (why: GstReturnCredit['why'], bill: BooksBill, tax: TaxHeads): GstReturnCredit[] =>
@@ -105,6 +107,7 @@ export function creditOfApprovedReturn(
 	for (const month of [...months].sort()) {
 		const found = match2b({
 			...match,
+			bills,
 			imports: input.imports.filter((one) => one.month <= month),
 			month,
 			returns: [...earlier, ...done],

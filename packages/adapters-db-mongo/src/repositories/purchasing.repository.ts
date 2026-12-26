@@ -737,8 +737,12 @@ export class MongoPurchaseEntryRepository implements PurchaseEntryRepository {
 		return docs.map((doc) => fromDoc<PurchaseEntry>(doc) as PurchaseEntry);
 	}
 
-	async postedBetween(from: string, to: string): Promise<PurchaseEntry[]> {
-		const docs = await PurchaseInvoiceModel.find({ status: 'posted', billDate: { $gte: from, $lte: to } })
+	async postedBetween(from: string, to: string, orReceived = false): Promise<PurchaseEntry[]> {
+		const between = { $gte: from, $lte: to };
+		const docs = await PurchaseInvoiceModel.find({
+			status: 'posted',
+			...(orReceived ? { $or: [{ billDate: between }, { goodsReceivedOn: between }] } : { billDate: between }),
+		})
 			.sort({ billDate: 1, number: 1 })
 			.lean<AggregateDoc[]>()
 			.exec();

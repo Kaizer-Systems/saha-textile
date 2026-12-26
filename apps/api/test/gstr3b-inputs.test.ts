@@ -139,8 +139,10 @@ const twoBOf = (from: {
 	of?: string;
 }) => {
 	const entries = {
-		postedBetween: async (first: string, last: string) =>
-			(from.entries as { billDate: string }[]).filter((e) => e.billDate >= first && e.billDate <= last),
+		postedBetween: async (first: string, last: string, orReceived = false) =>
+			(from.entries as { billDate: string; goodsReceivedOn: string }[]).filter((e) =>
+				[e.billDate, ...(orReceived ? [e.goodsReceivedOn] : [])].some((day) => day >= first && day <= last),
+			),
 	};
 	const documents = inputTaxDocuments({
 		...from.books,
@@ -194,6 +196,7 @@ const entry = (id: string, over: Record<string, unknown> = {}) => ({
 	locationId: null,
 	lines: [],
 	billDate: '2026-05-20',
+	goodsReceivedOn: over['billDate'] ?? '2026-05-20',
 	creditedINR: 0,
 	totals: { taxableINR: 1000, igstINR: 180, cgstINR: 0, sgstINR: 0, totalINR: 1180 },
 	...over,
@@ -769,5 +772,29 @@ describe('the GST audit fixes in 3B’s inputs (V-02, V-03, V-04, V-05, V-16, au
 			'2026-08': -9_000,
 			'2026-09': 36_880,
 		});
+	});
+
+	it('claims a bill of March whose goods came in April in April, the month and the year the books took it', async () => {
+		// 28 March 2027, ₹40,000 with CGST and SGST ₹1,000 each; the goods came on 3 April.
+		const totals = { taxableINR: 40_000, igstINR: 0, cgstINR: 1_000, sgstINR: 1_000, totalINR: 42_000 };
+		const bill = { locationId: 'loc_bar', billNumber: 'RT/881', billDate: '2027-03-28', totals };
+		const entries = [entry('pe_goods', { ...bill, goodsReceivedOn: '2027-04-03' })];
+		const twoB = { date: '2027-03-28', taxable: 40_000_00, igst: 0, cgst: 1_000_00, sgst: 1_000_00 };
+		const imports = [import2b('2027-03', [line2b('RT/881', twoB)])];
+		const march = await wide({ entries, imports }).inputs.collect('reg_wb', '2027-03');
+		expect([march.itc2b, march.credit, march.waiting]).toEqual([{ igst: 0, cgst: 0, sgst: 0 }, [], []]);
+		const returns: CreditByReturn[] = [{ months: ['2027-03'], credit: march.credit }];
+		const april = await wide({ entries, imports, returns }).inputs.collect('reg_wb', '2027-04');
+		expect(april.itc2b).toEqual({ igst: 0, cgst: 1_000_00, sgst: 1_000_00 });
+		expect(april.credit).toMatchObject([{ why: 'claimed', billId: 'pe_goods', date: '2027-03-28' }]);
+		// GSTR-9's table 6 has it in 2027-28, as April's return does.
+		const year = async (list: unknown[], from: string, to: string) =>
+			Object.fromEntries(await wide({ entries: list }).inputs.creditTaken('reg_wb', from, to));
+		expect(await year(entries, '2026-04-01', '2027-03-31')).toEqual({});
+		expect(await year(entries, '2027-04-01', '2028-03-31')).toEqual({ '2027-04': 2_000_00 });
+		// The bill came after its goods: the books took it in March, though its day is in the next year.
+		const after = [entry('pe_after', { ...bill, billDate: '2027-04-02', goodsReceivedOn: '2027-03-29' })];
+		expect(await year(after, '2026-04-01', '2027-03-31')).toEqual({ '2027-03': 2_000_00 });
+		expect(await year(after, '2027-04-01', '2028-03-31')).toEqual({});
 	});
 });

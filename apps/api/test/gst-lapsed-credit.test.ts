@@ -30,6 +30,7 @@ const purchase = (id: string, over: Record<string, unknown> = {}) => ({
 	supplierName: 'Rang Textiles',
 	billNumber: `B-${id}`,
 	billDate: '2024-06-10',
+	goodsReceivedOn: over['billDate'] ?? '2024-06-10',
 	totals: { taxableINR: 100, igstINR: 18, cgstINR: 0, sgstINR: 0 },
 	...over,
 });
@@ -123,7 +124,7 @@ describe('credit lost under s.16(4), by GSTIN and GST year', () => {
 			expenseBills: [expense('eb_1')],
 		});
 		const view = await service.list({ gstRegistrationId: 'reg_wb' }, NOW);
-		expect(entries.postedBetween).toHaveBeenCalledWith('2024-04-01', '2025-12-15');
+		expect(entries.postedBetween).toHaveBeenCalledWith('2024-04-01', '2025-12-15', true);
 		expect(expenseBills.list).toHaveBeenCalledWith({ status: 'posted', from: '2024-04-01', to: '2025-12-15' });
 		expect(view.gstin).toBe('19DBYPS6736R1ZZ');
 		expect(view.rows).toEqual([
@@ -356,6 +357,10 @@ describe('writing lost credit off', () => {
 		await expect(
 			closed.service.writeOff({ gstRegistrationId: 'reg_wb', kind: 'purchase', billId: 'pe_1' }, undefined, NOW),
 		).rejects.toMatchObject({ response: { message: 'gst_lapse_no_open_month' } });
+		// Goods that came after the limit: the books hold no credit on them before that day.
+		const late = build({ entries: [purchase('pe_1', { goodsReceivedOn: '2025-12-05' })] });
+		await late.service.writeOff({ gstRegistrationId: 'reg_wb', kind: 'purchase', billId: 'pe_1' }, undefined, NOW);
+		expect(late.ledger.post.mock.calls[0]?.[0]).toMatchObject({ date: '2025-12-05' });
 		// The clock's own day when none is given.
 		const today = build({ entries: [purchase('pe_1')] });
 		expect(

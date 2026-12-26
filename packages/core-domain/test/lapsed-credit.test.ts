@@ -26,6 +26,7 @@ const bill = (entryId: string, billNumber: string, billDate: string, over: Parti
 	supplierName: 'Rang Textiles',
 	billNumber,
 	billDate,
+	creditFrom: billDate,
 	taxable: 10_000,
 	igst: 1_800,
 	cgst: 0,

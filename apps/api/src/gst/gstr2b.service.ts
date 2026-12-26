@@ -20,6 +20,7 @@ import {
 	billMatchKey,
 	claimableIn,
 	countResults,
+	creditOpenIn,
 	creditTotals,
 	match2b,
 	mayStayPending,
@@ -150,7 +151,8 @@ export class Gstr2bService {
 	 * claims the blocked part. A bill under reverse charge is looked for too, marked, with all the tax we pay on it: its
 	 * line then finds it and claims nothing (NB-09; left out, the line would ask for a bill we have). A bill one of the
 	 * GSTIN's returns claimed stays with it when its location moves to another GSTIN: it is not cancelled. Which of them a
-	 * month may still claim, and which earlier returns did, core `match2b` works out.
+	 * month may still claim, from which month on (the later of the bill's day and the goods', `BooksBill.creditFrom`), and
+	 * which earlier returns did, core `match2b` works out.
 	 */
 	private documentsUpTo(
 		gstRegistrationId: string,
@@ -251,7 +253,9 @@ export class Gstr2bService {
 	/** The bills a month's 2B is looked through for: those it may still claim that no earlier month did. */
 	async booksBills(gstRegistrationId: string, month: string): Promise<BooksBill[]> {
 		const { bills, claimable, matched } = await this.match(gstRegistrationId, month);
-		return bills.filter((b) => claimable(b.billDate, month) && !matched.claimedBefore.has(b.entryId));
+		return bills.filter(
+			(b) => claimable(b.billDate, month) && creditOpenIn(b, month) && !matched.claimedBefore.has(b.entryId),
+		);
 	}
 
 	/**
@@ -371,7 +375,8 @@ export class Gstr2bService {
 	/**
 	 * What was done on the portal (IMS) for a line: one of the month's 2B, or one an earlier 2B left undecided. With
 	 * accept, a line that takes credit back may say how much (audit C-15), from the return period the portal allows it
-	 * (RS-GST-RETURNS `ims_give_back`) and never more than the line itself takes. A supplier's credit note stays pending
+	 * (RS-GST-RETURNS `ims_give_back`) and never more than the line itself takes. A line whose goods came after the month
+	 * is not accepted in it (s.16(2)(b)). A supplier's credit note stays pending
 	 * only for as many of the GSTIN's own return periods as the portal keeps it (`ims_pending_periods`). A note our books
 	 * tie to no bill is accepted only with the bill it is on, or that it is on none of ours: the credit of a bill whose
 	 * entry was voided goes back with the void already.
@@ -383,6 +388,7 @@ export class Gstr2bService {
 		if (await this.locked(registration.id, write.month)) throw refuse('gstr2b_month_filed');
 		const row = matched.rows.find((r) => r.key === write.key && r.twoB);
 		if (!row) throw refuse('gstr2b_line_unknown');
+		if (row.creditFrom && write.action === 'accept') throw refuse('gstr2b_goods_later');
 		if (row.kind === 'credit' && write.action === 'pending') {
 			const period = (month: string) => claimPeriodOf(month, schemeOn(registration, month));
 			const apart = (from: string, to: string) =>

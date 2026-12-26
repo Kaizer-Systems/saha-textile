@@ -13418,6 +13418,7 @@
 	"gst_problem_gstr2b_give_back_over": "That is more credit than this line takes back.",
 	"gst_problem_gstr2b_note_which_bill": "First say which bill this note is on, or that it is on none of them.",
 	"gst_problem_gstr2b_note_bill_unknown": "This note can’t be on that bill. Reload the page and choose again.",
+	"gst_problem_gstr2b_goods_later": "This bill’s goods came after this month, so its credit is claimed in the month they came. Leave the line pending: it comes up again by itself.",
 	"gstr3b_set_off_title": "Set-off (CGST Act s.49)",
 	"gstr3b_setoff_output": "Output tax",
 	"gstr3b_setoff_credit": "Input credit available",

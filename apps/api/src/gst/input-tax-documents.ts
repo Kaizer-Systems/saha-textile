@@ -105,7 +105,8 @@ export class InputTaxDocuments {
 	) {}
 
 	/**
-	 * The GSTIN's documents dated (paid, for petty cash; received, for a branch invoice) between two days, each at the
+	 * The GSTIN's documents dated (paid, for petty cash; received, for a branch invoice; dated or received, for a
+	 * purchase, which the books take on the day its goods came) between two days, each at the
 	 * GSTIN of its location (audit V-02): a purchase where it was received (audit 2 A-04), an expense bill where it is
 	 * billed, a fee invoice where its charges book. A bill a return claimed (`claimed`) stays with the GSTIN whatever its
 	 * location does since: it is not cancelled.
@@ -124,7 +125,7 @@ export class InputTaxDocuments {
 		if (!registration || (!places.here.size && !claimed.size)) return [];
 		const stock = defaultStockLocation(places.all) ?? '';
 		const [entries, bills, transfers, invoices, petty] = await Promise.all([
-			this.entries.postedBetween(from, to),
+			this.entries.postedBetween(from, to, true),
 			this.expenseBills.list({ status: 'posted', from, to }),
 			this.transfers.branchInvoicesTo(registration.gstin, from, to),
 			this.settlements.feeInvoices(),
@@ -142,7 +143,7 @@ export class InputTaxDocuments {
 					kind: 'purchase',
 					locationId: entry.locationId ?? stock,
 					bill,
-					booked: [{ on: entry.billDate, tax: total(bill), sourceId: entry.id }],
+					booked: [{ on: entry.goodsReceivedOn, tax: total(bill), sourceId: entry.id }],
 				});
 		}
 		// A fee invoice and the bill of its charges still to be paid are one document of the provider's.

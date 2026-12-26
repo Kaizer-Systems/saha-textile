@@ -77,6 +77,7 @@ const bill: BooksBill = {
 	supplierName: 'Rang Textiles',
 	billNumber: 'B1',
 	billDate: '2026-04-10',
+	creditFrom: '2026-04-10',
 	taxable: 10_00_000,
 	...half(25_000),
 };

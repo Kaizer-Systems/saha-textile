@@ -342,13 +342,13 @@ describe('the bills GSTR-2B looks for, with expense bills (EB2)', () => {
 			taxable: 20_000_00,
 		});
 		// Purchases are read, and none came in at a Maharashtra location.
-		expect(entries.postedBetween).toHaveBeenCalledWith('2025-04-01', '2026-11-30');
+		expect(entries.postedBetween).toHaveBeenCalledWith('2025-04-01', '2026-11-30', true);
 	});
 
 	it('adds the purchase entries at the stock location’s GSTIN, and reads no expense bills for a GSTIN with no location', async () => {
 		const { service, entries } = twoB(BILLS);
 		expect((await service.booksBills('reg_wb', '2026-11')).map((b) => b.entryId)).toEqual(['eb_bar']);
-		expect(entries.postedBetween).toHaveBeenCalledWith('2025-04-01', '2026-11-30');
+		expect(entries.postedBetween).toHaveBeenCalledWith('2025-04-01', '2026-11-30', true);
 		const nowhere = twoB(BILLS);
 		expect(await nowhere.service.booksBills('reg_dl', '2026-11')).toEqual([]);
 		// Read once, for the bills the supplier's notes are on; never as this GSTIN's own.

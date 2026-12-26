@@ -229,7 +229,11 @@ export interface PurchaseEntryRepository {
 	 * is owed because a debit note came after the payment.
 	 */
 	openPayables(supplierId?: string): Promise<PurchaseEntry[]>;
-	postedBetween(from: string, to: string): Promise<PurchaseEntry[]>;
+	/**
+	 * Posted entries whose bill is dated between two days; with `orReceived`, those whose goods came between them too,
+	 * as the books and the credit of a bill may stand on either day.
+	 */
+	postedBetween(from: string, to: string, orReceived?: boolean): Promise<PurchaseEntry[]>;
 	forSupplier(supplierId: string): Promise<PurchaseEntry[]>;
 	/** Records a request key so a repeated post never posts twice (idempotency). */
 	claimRequestKey(key: string, entryId: string, context?: TransactionContext): Promise<'claimed' | 'seen'>;

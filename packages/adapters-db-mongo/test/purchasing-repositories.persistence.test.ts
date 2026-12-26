@@ -264,6 +264,21 @@ describe.skipIf(!hasMongoEnv())('purchases repositories: every read and write (i
 		expect((await entries.postedBetween('2026-11-10', '2026-11-10')).map((row) => row.id)).toContain(
 			id('pe_posted'),
 		);
+		// A bill of 28 March whose goods came on 3 April: found by its goods' day only when asked so.
+		const goodsLater = { billNumber: 'B-goods', billDate: '2027-03-28', goodsReceivedOn: '2027-04-03' };
+		await entries.save(entry('pe_goods', 'posted', { ...goodsLater, supplierId: id('sup_goods') }), null);
+		await entries.save(
+			entry('pe_goods_draft', 'draft', { ...goodsLater, billNumber: 'B-gd', supplierId: id('sup_goods') }),
+			null,
+		);
+		const between = async (from: string, to: string, orReceived?: boolean) =>
+			(await entries.postedBetween(from, to, orReceived))
+				.map((row) => row.id)
+				.filter((one) => [id('pe_goods'), id('pe_goods_draft')].includes(one));
+		expect(await between('2027-04-01', '2027-04-30')).toEqual([]);
+		expect(await between('2027-04-01', '2027-04-30', true)).toEqual([id('pe_goods')]);
+		expect(await between('2027-03-01', '2027-03-31', true)).toEqual([id('pe_goods')]);
+		expect(await between('2027-04-04', '2027-04-30', true)).toEqual([]);
 		expect((await entries.forSupplier(id('sup'))).length).toBe(2);
 		expect(await entries.claimRequestKey(`key_${RUN}`, id('pe_posted'))).toBe('claimed');
 		expect(await entries.claimRequestKey(`key_${RUN}`, id('pe_posted'))).toBe('seen');

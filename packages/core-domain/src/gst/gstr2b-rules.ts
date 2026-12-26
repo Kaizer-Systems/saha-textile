@@ -88,6 +88,11 @@ export interface BooksBill {
 	supplierName: string;
 	billNumber: string;
 	billDate: string;
+	/**
+	 * The first day its credit may be claimed (`creditFromDay`): a month before it only finds the bill, and its line waits.
+	 * How long it may be claimed (s.16(4)) and paid (rule 37) are counted from `billDate`.
+	 */
+	creditFrom: string;
 	taxable: number;
 	igst: number;
 	cgst: number;
@@ -130,6 +135,8 @@ export interface Gstr2bRow {
 	 */
 	mostBack?: TaxHeads | null;
 	giveBack?: TaxHeads | null;
+	/** The first day the credit of its bill may be claimed, when that is in a later month: the line waits until then. */
+	creditFrom?: string | null;
 	/** A supplier's note our books tie to no bill: what is known of its bill, and the bills it can be on. */
 	tie?: NoteTie | null;
 }
@@ -319,6 +326,10 @@ export interface Gstr2bSoFar {
 	dropped: Map<string, TaxHeads>;
 }
 
+/** Whether a bill's credit has opened by a return period; always, for a 2B matched by itself. */
+export const creditOpenIn = (bill: Pick<BooksBill, 'creditFrom'>, month: string): boolean =>
+	!month || bill.creditFrom.slice(0, 7) <= month;
+
 /** Nothing settled before, no portal rule and no limit: a 2B matched by itself. */
 const FROM_NOTHING = (): Gstr2bSoFar => ({
 	month: '',
@@ -365,6 +376,9 @@ function unclaimedNoteAction(rules: readonly TaxRuleEntry[], day: string): 'acce
  * took its credit. It then counts for the difference alone (`before`, `effect`): the lower of 2B and our bill, less what
  * was taken; all of it given back when 2B now marks the credit not available; never more once the bill's time to claim is
  * over. `soFar` is added to as lines are accepted, in the order they come.
+ *
+ * A line whose bill's credit opens in a later month (its goods came then, s.16(2)(b)) is kept pending, whatever was
+ * recorded short of rejecting it, and waits for that month. A return that claimed the bill already did what it says.
  */
 export function reconcile2b(
 	lines: readonly Gstr2bLine[],
@@ -412,6 +426,12 @@ export function reconcile2b(
 						? 'matched'
 						: 'different';
 		const counts = line.itcAvailable && !reverseCharge;
+		const opensLater =
+			!!bill &&
+			counts &&
+			!creditOpenIn(bill, soFar.month) &&
+			!takenOn(bill.entryId) &&
+			!soFar.filed?.bills.has(bill.entryId);
 		const ownNote = noteKey(line.supplierGstin, line.number, line.date, law);
 		const amendedNote = amends === null ? ownNote : noteKey(line.supplierGstin, amends, amendsOn, law);
 		const tie = line.kind !== 'invoice' && counts ? (soFar.noteTie?.(line, ownNote, amendedNote) ?? null) : null;
@@ -472,20 +492,22 @@ export function reconcile2b(
 			!!own &&
 			anyHead(own) &&
 			!(before && anyHead(before));
-		const byDefault = asks
-			? 'pending'
-			: before && result !== 'only_2b'
-				? 'accept'
-				: noteOnUnclaimed
-					? unclaimedNoteAction(soFar.rules, day)
-					: // An amended note whose original is in no 2B here: only a person knows what was taken for it.
-						line.kind !== 'invoice' && amends !== null
-						? 'pending'
-						: defaultAction(result, line.itcAvailable);
-		let action = decided ?? byDefault;
+		const byDefault =
+			asks || opensLater
+				? 'pending'
+				: before && result !== 'only_2b'
+					? 'accept'
+					: noteOnUnclaimed
+						? unclaimedNoteAction(soFar.rules, day)
+						: // An amended note whose original is in no 2B here: only a person knows what was taken for it.
+							line.kind !== 'invoice' && amends !== null
+							? 'pending'
+							: defaultAction(result, line.itcAvailable);
+		let action = opensLater && decided === 'accept' ? 'pending' : (decided ?? byDefault);
 		const stated = soFar.giveBacks[line.key] ?? (noteOnUnclaimed && !decided ? NONE : lessDropped);
 		const giveBack = mostBack && action === 'accept' ? stated : null;
 		if (effect && giveBack) effect = each((head) => 0 - giveBack[head]);
+		if (opensLater) effect = NONE;
 		// The month's return is approved: it did what it says, and a line it did not count waits for the next month.
 		if (soFar.filed && effect) {
 			const did = bill ? soFar.filed.bills : soFar.filed.notes;
@@ -537,11 +559,12 @@ export function reconcile2b(
 			effect,
 			mostBack,
 			giveBack: action === 'accept' ? giveBack : null,
+			creditFrom: opensLater ? bill.creditFrom : null,
 			...(tie ? { tie: { ...tie, asks } } : {}),
 		});
 	}
-	// A reverse-charge bill waits for no supplier: its credit is not held until one files.
-	for (const bill of bills.filter((one) => !one.reverseCharge))
+	// A reverse-charge bill waits for no supplier: its credit is not held until one files. Nor is credit not open yet.
+	for (const bill of bills.filter((one) => !one.reverseCharge && creditOpenIn(one, soFar.month)))
 		if (!used.has(bill.entryId) && !soFar.claimed.has(bill.entryId) && soFar.claimable(bill.billDate))
 			rows.push({
 				key: `books|${bill.entryId}`,
@@ -778,26 +801,20 @@ export function match2b(input: Match2bInput): Match2b {
 		const carried = [...waiting.values()].filter(({ line }) => !here.has(line.key));
 		const lines = [...doc.lines, ...carried.map(({ line }) => line)];
 		if (!lines.length && doc.month !== input.month) return [];
-		const rows = reconcile2b(
-			lines,
-			input.bills.filter((bill) => bill.billDate.slice(0, 7) <= doc.month),
-			doc.decisions,
-			input.law,
-			{
-				month: doc.month,
-				claimed,
-				notes,
-				filed: itsReturn?.filed ?? null,
-				claimable: (day) => claimable(day, doc.month),
-				noteBill: input.noteBill ?? new Map(),
-				rules: input.rules ?? [],
-				giveBacks: doc.giveBacks ?? {},
-				fromMonth: new Map(carried.map(({ line, month }) => [line.key, month])),
-				noteTie: input.tieNotes === false ? null : noteTie(doc),
-				loose,
-				dropped,
-			},
-		);
+		const rows = reconcile2b(lines, input.bills, doc.decisions, input.law, {
+			month: doc.month,
+			claimed,
+			notes,
+			filed: itsReturn?.filed ?? null,
+			claimable: (day) => claimable(day, doc.month),
+			noteBill: input.noteBill ?? new Map(),
+			rules: input.rules ?? [],
+			giveBacks: doc.giveBacks ?? {},
+			fromMonth: new Map(carried.map(({ line, month }) => [line.key, month])),
+			noteTie: input.tieNotes === false ? null : noteTie(doc),
+			loose,
+			dropped,
+		});
 		const byKey = new Map(rows.map((row) => [row.key, row]));
 		const read = [
 			...carried.map((one) => ({ ...one, carriedHere: true })),

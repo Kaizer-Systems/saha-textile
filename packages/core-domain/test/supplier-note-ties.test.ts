@@ -29,6 +29,7 @@ const bill = (number: string, each: number, entryId = `pe_${number}`): BooksBill
 	supplierName: 'Rang Textiles',
 	billNumber: number,
 	billDate: '2026-04-10',
+	creditFrom: '2026-04-10',
 	taxable: each * 40,
 	...tax(each),
 });

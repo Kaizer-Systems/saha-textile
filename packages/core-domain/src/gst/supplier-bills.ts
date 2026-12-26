@@ -20,6 +20,13 @@ import { noteNumberKey, type BooksBill } from './gstr2b-rules';
 const paise = (inr: number): number => Math.round(inr * 100);
 const taxed = (bill: BooksBill): BooksBill | null => (bill.igst + bill.cgst + bill.sgst > 0 ? bill : null);
 
+/**
+ * The first day a bill's credit may be claimed: the later of its own day and the day what it bills was received
+ * (s.16(2)(a) and (b); goods in lots, the day of the last lot). Every reader of a bill's credit month takes it from here.
+ */
+export const creditFromDay = (billDate: string, receivedOn: string): string =>
+	receivedOn > billDate ? receivedOn : billDate;
+
 /** A purchase entry, when it claims credit from a supplier with a GSTIN. */
 export function purchaseBill(e: PurchaseEntry): BooksBill | null {
 	if (!e.itcClaimable || !e.supplierGstin) return null;
@@ -30,6 +37,7 @@ export function purchaseBill(e: PurchaseEntry): BooksBill | null {
 		supplierName: e.supplierName,
 		billNumber: e.billNumber,
 		billDate: e.billDate,
+		creditFrom: creditFromDay(e.billDate, e.goodsReceivedOn),
 		taxable: paise(e.totals.taxableINR),
 		igst: paise(e.totals.igstINR),
 		cgst: paise(e.totals.cgstINR),
@@ -39,6 +47,7 @@ export function purchaseBill(e: PurchaseEntry): BooksBill | null {
 
 /**
  * An expense bill from a supplier with a GSTIN, with its claimable tax only, so its line never claims the blocked part.
+ * It bills a service, taken as received by the bill's own day.
  * One under reverse charge is marked and carries all the tax we pay on it: its line finds it and claims nothing (NB-09).
  */
 export function expenseBill(b: ExpenseBill): BooksBill | null {
@@ -52,6 +61,7 @@ export function expenseBill(b: ExpenseBill): BooksBill | null {
 		supplierName: b.supplierName,
 		billNumber: b.billNumber,
 		billDate: b.billDate,
+		creditFrom: b.billDate,
 		taxable: paise(b.taxableINR),
 		igst: paise(b.igstINR) + (b.interState ? blocked : 0),
 		cgst: paise(b.cgstINR) + (b.interState ? 0 : blocked - half),
@@ -76,6 +86,7 @@ export function branchInvoiceBill(
 	const invoice = transfer.branchInvoice;
 	const cost = paise(transfer.valueINR);
 	const arrived = cost - paise(transfer.shortValueINR);
+	const receivedOn = istDay(receipt.at);
 	const share = (inr: number) => (cost ? Math.round((paise(inr) * arrived) / cost) : 0);
 	return {
 		bill: {
@@ -85,12 +96,13 @@ export function branchInvoiceBill(
 			supplierName: legalName,
 			billNumber: invoice.number,
 			billDate: invoice.date,
+			creditFrom: creditFromDay(invoice.date, receivedOn),
 			taxable: paise(invoice.taxableINR),
 			igst: share(invoice.igstINR),
 			cgst: share(invoice.cgstINR),
 			sgst: share(invoice.sgstINR),
 		},
-		receivedOn: istDay(receipt.at),
+		receivedOn,
 	};
 }
 

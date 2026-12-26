@@ -96,6 +96,7 @@ const GST_PROBLEMS = new Set([
 	'gstr2b_give_back_over',
 	'gstr2b_note_which_bill',
 	'gstr2b_note_bill_unknown',
+	'gstr2b_goods_later',
 	// A GST route asks for someone who works at every location; the guard refuses anyone else in these words.
 	'location_out_of_scope',
 ]);

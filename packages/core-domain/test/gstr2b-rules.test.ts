@@ -274,6 +274,7 @@ const bill = (entryId: string, billNumber: string, money: Partial<BooksBill> = {
 	supplierName: 'Rang Textiles Pvt Ltd',
 	billNumber,
 	billDate: '2026-11-05',
+	creditFrom: '2026-11-05',
 	taxable: 1_000_000,
 	igst: 180_000,
 	cgst: 0,

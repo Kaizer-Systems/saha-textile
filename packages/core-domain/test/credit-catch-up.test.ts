@@ -30,6 +30,7 @@ const bill = (number: string, each: number, billDate = '2026-05-20'): BooksBill 
 	supplierName: 'Rang Textiles',
 	billNumber: number,
 	billDate,
+	creditFrom: billDate,
 	taxable: each * 40,
 	...tax(each),
 });

@@ -25,13 +25,14 @@ const RANG = '19AAKFR1234M1Z5';
 const tax = (each: number): TaxHeads => ({ igst: 0, cgst: each, sgst: each });
 const NIL = tax(0);
 
-const bill = (id: string, number: string, each: number, billDate = '2026-04-10'): BooksBill => ({
+const bill = (id: string, number: string, each: number, billDate = '2026-04-10', creditFrom = billDate): BooksBill => ({
 	entryId: id,
 	entryNumber: `PE/${id}`,
 	supplierGstin: RANG,
 	supplierName: 'Rang Textiles',
 	billNumber: number,
 	billDate,
+	creditFrom,
 	taxable: each * 40,
 	...tax(each),
 });

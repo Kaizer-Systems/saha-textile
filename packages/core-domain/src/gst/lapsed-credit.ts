@@ -31,7 +31,10 @@ export interface LapsedBill {
 	gstYear: string;
 	/** The last day its credit could be claimed. */
 	endsOn: string;
-	/** The day after: when the credit was lost. */
+	/**
+	 * When the credit was lost: the day after, or for goods that came later still, the day they came, since the books hold
+	 * no credit on them before.
+	 */
 	lapsedOn: string;
 	reason: LapseReason;
 	/** The return period whose GSTR-3B claimed it, and the day that return was filed; null when never claimed. */
@@ -54,6 +57,8 @@ const dayAfter = (day: string): string => {
 	at.setUTCDate(at.getUTCDate() + 1);
 	return at.toISOString().slice(0, 10);
 };
+
+const later = (a: string, b: string): string => (a > b ? a : b);
 
 /**
  * The return each bill's credit was claimed in (keys as bills are matched: supplier, number and GST year), from what the
@@ -107,7 +112,7 @@ export function lapsedCredit(input: {
 			// A limit is only known with the GST year's start (RS-YEARS), so the bill's year is there too.
 			gstYear: (financialYear(bill.billDate.slice(0, 7), input.law) as { label: string }).label,
 			endsOn,
-			lapsedOn: dayAfter(endsOn),
+			lapsedOn: later(dayAfter(endsOn), bill.creditFrom),
 			reason: claimFiledOn ? 'claimed_late' : 'not_claimed',
 			claimedIn: claimFiledOn ? claimedIn : null,
 			claimFiledOn,

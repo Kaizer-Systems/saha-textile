@@ -132,7 +132,7 @@ describe('a bill paid from petty cash as the bill GSTR-2B lists', () => {
 		['a bill at 0%', { ...gst, cgstPaise: 0, sgstPaise: 0 }, null],
 		['no GST bill', null, null],
 	])('%s', (_what, bill, tax) => {
-		const read = pettyBill({ id: 'pc_1', number: 'PC/26-27/000412', gst: bill });
+		const read = pettyBill({ id: 'pc_1', number: 'PC/26-27/000412', date: '2026-05-10', gst: bill });
 		expect(read && read.igst + read.cgst + read.sgst).toBe(tax);
 		if (read) expect(read).toMatchObject({ entryId: 'pc_1', billNumber: 'RP/77', billDate: '2026-05-10' });
 	});

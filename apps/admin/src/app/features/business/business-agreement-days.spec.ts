@@ -16,7 +16,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { BusinessForm } from './business-form';
-import en from '../../../../../public/assets/i18n/en.json';
+import en from '../../../../public/assets/i18n/en.json';
 
 import type { Business, DateBoundsQuery } from '@saha-textile/contracts';
 

@@ -29,7 +29,7 @@ vi.mock('@data-access/queries/product-tag.queries', async (original) => ({
 }));
 vi.mock('@core/coupons/coupons.gateway', async (original) => ({
 	...(await original<typeof import('@core/coupons/coupons.gateway')>()),
-	injectCouponListQuery: () => ({ data: () => undefined }),
+	injectSwitchedOnCouponsQuery: () => ({ data: () => undefined }),
 	injectWelcomeCouponQuery: () => ({ data: () => null }),
 }));
 

@@ -4,7 +4,7 @@ wide: true
 description: Categories and their tree, the staff-only product tags, add-on templates (the Measurements screen), and Redirects — the Products menu pages that set up how the catalogue is organised and how old shop addresses keep working.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-27'
 source_of_truth:
     - apps/admin/src/app/features/category
     - apps/admin/src/app/features/addon-template
@@ -60,7 +60,7 @@ A category is saved with any HSN, and warns when the code has no GST rate today:
 
 ### What a save does
 
-`POST /admin/catalog/categories` creates and `POST /admin/catalog/categories/:id` updates. In one transaction the API writes the category and syncs its placements. After the commit, every address that changed because of a move or a slug rename gets a 301 redirect from the old path to the new one (reason `category_move`), so old links keep working. The save is audited as `catalog.category.save`, with the HSN and returnable changes in its details.
+`POST /admin/catalog/categories` creates and `POST /admin/catalog/categories/:id` updates. In one transaction the API writes the category, syncs its placements and writes the audit line `catalog.category.save`, with the HSN and returnable changes in its details. After the commit, every address that changed because of a move or a slug rename gets a 301 redirect from the old path to the new one (reason `category_move`), so old links keep working.
 
 A product's shop search entry holds the names of its categories, so a change to a category's name in any language refreshes the search entry of every product filed under it, whatever its status. The products join the search change queue in the save's own transaction, as a product save does, and are sent to search straight after the commit; whatever search refuses waits in the queue for the worker.
 

@@ -281,6 +281,8 @@ export const BOOKS_DATE_FIELDS = [
 	'yearTurnover.financialYear',
 	'booksImport.startOn',
 	'booksView.asAt',
+	'booksView.month',
+	'purchaseDifference.billedOn',
 	'feeInvoiceList.month',
 	'inventory.booksClosedUpTo',
 	'gatewayBank.from',
@@ -482,6 +484,8 @@ export const DateBounds = z.object({
 	last: DateLimit.nullable(),
 	shut: z.array(DateStretch),
 	posts: z.array(DatePosting),
+	/** A day before this one is taken with a reason: a claim older than the claim limit, entered for somebody else. */
+	needsReason: z.object({ before: DateValue, days: z.number().int() }).optional(),
 });
 export type DateBounds = z.infer<typeof DateBounds>;
 

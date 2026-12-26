@@ -243,7 +243,8 @@ export class DateBox implements ControlValueAccessor, OnInit, Validator {
 	private readonly failed = computed(() => !this.view() && this.unanswered() === this.question());
 	private readonly today = computed(() => this.view()?.today ?? istDay(new Date()));
 
-	private readonly bounds = computed((): DateBounds => {
+	/** What may be chosen right now, for a form that says more about it (the claim limit, a day that asks a reason). */
+	readonly bounds = computed((): DateBounds => {
 		const read = this.view() ?? {
 			meaning: 'validity',
 			grain: this.kind(),

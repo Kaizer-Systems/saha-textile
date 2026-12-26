@@ -19,6 +19,8 @@
 		"smsHours.tryDay": "Only the box asks for it: a try, or a filter, that stays on the screen. No writing route sends it.",
 		"payChange.joinedBefore": "Only the box asks for it: a try, or a filter, that stays on the screen. No writing route sends it.",
 		"booksView.asAt": "A balance is looked at on it, in the address of a page. No writing route sends it.",
+		"booksView.month": "A report on the books is read for it, in the address of a page. No writing route sends it.",
+		"purchaseDifference.billedOn": "The list of bills that differ is read by it, in its address. No writing route sends it.",
 		"feeInvoiceList.month": "The list of fee invoices is read by it, in its address. No writing route sends it.",
 		"gstr2b.month": "The month stands inside the portal's own 2B file: the service reads it there and judges it as the file comes in.",
 		"stockReport.asOn": "The stock reports are read on it, in their address. No writing route sends it.",

@@ -168,7 +168,7 @@ A fixed float is refilled from a bank back to its float: the refill shows what w
 
 ## Expense claims
 
-An expense claim is a staff member's own-pocket spend with its bill, numbered `EC/26-27/000001`. A manager may claim for another. The bill's photo is held in the register of supplier papers from the claim to its rejection, so the same photo cannot be claimed twice or also be paid from petty cash. A manager approves (never their own claim, unless the Administrator role) and chooses how it is paid back:
+An expense claim is a staff member's own-pocket spend with its bill, numbered `EC/26-27/000001`. A manager may claim for another ([a claim made late](#a-claim-made-late)). The bill's photo is held in the register of supplier papers from the claim to its rejection, so the same photo cannot be claimed twice or also be paid from petty cash. A manager approves (never their own claim, unless the Administrator role) and chooses how it is paid back:
 
 | How                                    | Posts                                                        |
 | -------------------------------------- | ------------------------------------------------------------ |
@@ -176,6 +176,12 @@ An expense claim is a staff member's own-pocket spend with its bill, numbered `E
 | From a petty cash box (its sheet open) | Staff reimbursements payable Dr · Box Cr: the claim is paid  |
 | By bank                                | Staff reimbursements payable Dr · Bank Cr: the claim is paid |
 | With the next salary                   | Taken by the next payroll to be approved, beside the wages   |
+
+### A claim made late
+
+A person may claim a spend from today back to the oldest day of **Staff claims may be for a day up to** (Settings › Date rules, 90 days at the start); the window names that day, and the calendar takes none before it. An older spend is entered by a manager **for** the person: **New claim** then asks **Why it is claimed late**, and the claim isn't sent without it (`claim_late_reason_required`). The reason is kept with the claim (`lateReason`), shown on its page to whoever approves it, and written to its line in the edit log. A manager's own claim follows the person's limit: somebody else enters it for them. A reason sent for a day within the limit is not kept.
+
+### Approved, rejected, paid back
 
 A rejected claim keeps its reason. A claim paid back from a box is cash to the staff member: above the day's limit it is paid only with an answer ([Cash paid to one person](#cash-paid-to-one-person)), which the claim's page shows.
 

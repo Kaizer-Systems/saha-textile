@@ -1,0 +1,101 @@
+// The shop's calendar (date rules, ruling 32). The closed box and the panel follow the theme's dropdown (select2), so a day
+// and a time stand beside each other as one pair. Colours are the shop's named colours: dark mode follows by itself. Loaded
+// with the pages that use it, never in the first bundle.
+.day-box {
+	position: relative;
+
+	> .form-control {
+		background: var(--st-surface-soft);
+		border: 1px solid var(--st-border);
+		border-radius: 0.375rem;
+		color: var(--st-text-body);
+		cursor: pointer;
+		font-size: calc(14px + 2 * (100vw - 320px) / 1600);
+		line-height: 28px;
+		padding: 7px 40px 7px 10px;
+	}
+
+	> i {
+		position: absolute;
+		right: 10px;
+		top: 50%;
+		transform: translateY(-50%);
+		font-size: 20px;
+		color: var(--st-text-muted);
+		pointer-events: none;
+	}
+}
+
+.day-box-menu.dropdown-menu {
+	padding: 10px;
+	border: 1px solid var(--st-border);
+	border-radius: 0.375rem;
+	background: var(--st-surface);
+	box-shadow: 0 6px 10px 4px rgba(0, 0, 0, 0.06);
+	z-index: 4;
+
+	ngb-datepicker {
+		display: block;
+		border: 0;
+		background: transparent;
+		color: var(--st-text);
+	}
+
+	.ngb-dp-header,
+	.ngb-dp-weekdays {
+		background: transparent;
+		border: 0;
+	}
+
+	.ngb-dp-months {
+		justify-content: center;
+	}
+
+	.ngb-dp-month-name {
+		background: transparent;
+		font-weight: 600;
+	}
+
+	.ngb-dp-weekday {
+		color: var(--st-text-muted);
+		font-size: 13px;
+		font-style: normal;
+	}
+
+	.ngb-dp-weekday,
+	.ngb-dp-day,
+	.ngb-dp-week-number {
+		width: 40px;
+		height: 40px;
+		line-height: 40px;
+	}
+
+	.ngb-dp-arrow-btn {
+		color: var(--theme-color);
+	}
+}
+
+.day-box-day {
+	display: block;
+	width: 36px;
+	height: 36px;
+	margin: 2px;
+	line-height: 36px;
+	border-radius: 50%;
+	text-align: center;
+
+	&:hover,
+	&.focused {
+		background: var(--st-surface-hover);
+	}
+
+	&.on {
+		background: var(--theme-color);
+		color: #fff;
+	}
+
+	&.off {
+		background: none;
+		color: var(--st-text-disabled-2);
+	}
+}

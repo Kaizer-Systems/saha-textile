@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
@@ -10,6 +12,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { REPORT_KEYS, ReportsGateway } from '@core/accounts/reports.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { yearToDate } from '@features/accounts/books-export-page';
@@ -42,6 +45,7 @@ async function opened() {
 		providers: [
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
+			dayLimits('2026-11-25').provider,
 			{ provide: ReportsGateway, useValue: { caroStock } },
 			{ provide: NotificationService, useValue: { showError: vi.fn(), showSuccess: vi.fn() } },
 			{
@@ -69,7 +73,7 @@ const location = (fixture: { nativeElement: HTMLElement }) =>
 describe('the CARO stock report by location (SC2)', () => {
 	it('reads every location’s counts first, and offers each location by name', async () => {
 		const { fixture, caroStock } = await opened();
-		expect(caroStock).toHaveBeenCalledWith(yearToDate());
+		expect(caroStock).toHaveBeenCalledWith(yearToDate('2026-11-25'));
 		expect(location(fixture).getAttribute('aria-label')).toBe('caro_location');
 		expect([...location(fixture).options].map((o) => [o.value, o.textContent?.trim()])).toEqual([
 			['', 'count_every_location'],
@@ -84,11 +88,11 @@ describe('the CARO stock report by location (SC2)', () => {
 		location(fixture).dispatchEvent(new Event('change'));
 		await settle(fixture);
 		expect(page.locationId()).toBe('loc_hq');
-		expect(caroStock).toHaveBeenLastCalledWith({ ...yearToDate(), locationId: 'loc_hq' });
+		expect(caroStock).toHaveBeenLastCalledWith({ ...yearToDate('2026-11-25'), locationId: 'loc_hq' });
 		location(fixture).value = '';
 		location(fixture).dispatchEvent(new Event('change'));
 		await settle(fixture);
-		expect(caroStock).toHaveBeenLastCalledWith(yearToDate());
+		expect(caroStock).toHaveBeenLastCalledWith(yearToDate('2026-11-25'));
 	});
 
 	it('keys and asks for one location’s report with the location on the address', () => {

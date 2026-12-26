@@ -75,7 +75,12 @@
 							<span class="text-muted d-block">{{ 'cash_bill' | transloco }}</span>
 							<b>{{ c.billName ?? '—' }}</b>
 						</div>
-						@if (c.rejectReason) {
+						@if (c.lateReason) {
+						<div class="col-12">
+							<span class="text-muted d-block">{{ 'claim_late_reason' | transloco }}</span>
+							<b id="claim_late">{{ c.lateReason }}</b>
+						</div>
+						} @if (c.rejectReason) {
 						<div class="col-12">
 							<span class="text-muted d-block">{{ 'cash_rejected_because' | transloco }}</span>
 							<b>{{ c.rejectReason }}</b>

@@ -106,7 +106,7 @@
 						}
 					</select>
 				</div>
-				<div class="col-md-6">
+				<div [class]="choices.data()?.manager ? 'col-md-5' : 'col-md-6'">
 					<label
 						class="form-label-title"
 						for="claim_head"
@@ -144,7 +144,7 @@
 						/>
 					</div>
 				</div>
-				<div class="col-md-3">
+				<div class="col-md-4">
 					<label
 						class="form-label-title"
 						for="claim_spent_on"
@@ -154,13 +154,47 @@
 					<app-date-box
 						boxId="claim_spent_on"
 						field="expenseClaim.spentOn"
-						[about]="staff() || null"
+						[about]="another()"
 						[required]="true"
 						[filled]="true"
 						[(value)]="spentOn"
 						#spentDay
 					/>
 				</div>
+				@let limits = spentDay.bounds(); @if (asksWhy(limits)) {
+				<div class="col-12">
+					<label
+						class="form-label-title"
+						for="claim_late_reason"
+					>
+						{{ 'claim_late_reason' | transloco }}
+					</label>
+					<input
+						class="form-control"
+						id="claim_late_reason"
+						maxlength="300"
+						aria-describedby="claim_late_help"
+						[ngModel]="lateReason()"
+						(ngModelChange)="lateReason.set($event)"
+					/>
+					<small
+						class="text-muted"
+						id="claim_late_help"
+					>
+						{{ 'claim_late_help' | transloco: { days: limits.needsReason?.days, date:
+						day(limits.needsReason?.before) } }}
+					</small>
+				</div>
+				} @if (!choices.data()?.manager && limits.first?.why === 'past_claim_limit') {
+				<div class="col-12 mt-1">
+					<small
+						class="text-muted"
+						id="claim_limit"
+					>
+						{{ 'claim_too_old' | transloco: { date: day(limits.first?.on) } }}
+					</small>
+				</div>
+				}
 				<div class="col-md-6">
 					<label
 						class="form-label-title"
@@ -214,8 +248,8 @@
 				type="button"
 				class="btn btn-theme"
 				id="claim_save"
-				[disabled]="!ready() || spentDay.invalid() || busy()"
-				(click)="spentDay.invalid() || save()"
+				[disabled]="!ready() || spentDay.invalid() || reasonMissing(limits) || busy()"
+				(click)="spentDay.invalid() || save(limits)"
 			>
 				{{ 'cash_send_claim' | transloco }}
 			</button>

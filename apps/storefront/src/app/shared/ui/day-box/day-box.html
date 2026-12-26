@@ -1,0 +1,60 @@
+<div
+	class="day-box"
+	ngbDropdown
+	autoClose="outside"
+	[placement]="placements"
+	#menu="ngbDropdown"
+>
+	<input
+		class="form-control"
+		type="text"
+		autocomplete="off"
+		ngbDropdownAnchor
+		[attr.id]="boxId()"
+		[value]="text()"
+		[placeholder]="'day_pick' | transloco"
+		readonly
+		(click)="menu.open()"
+		(keydown)="keyed($event, menu)"
+		#box
+	/>
+	<i
+		class="ri-calendar-line"
+		aria-hidden="true"
+	></i>
+	<div
+		ngbDropdownMenu
+		class="day-box-menu"
+	>
+		<!-- Drawn only while it is open: a closed box is a text box and nothing more. -->
+		@if (menu.isOpen()) {
+		<ngb-datepicker
+			navigation="arrows"
+			outsideDays="collapsed"
+			[dayTemplate]="day"
+			[minDate]="from()"
+			[maxDate]="to()"
+			[startDate]="opens()"
+			(dateSelect)="pick($event, menu)"
+		/>
+		<ng-template
+			#day
+			let-date
+			let-disabled="disabled"
+			let-focused="focused"
+		>
+			<span
+				class="day-box-day"
+				[class.off]="disabled"
+				[class.on]="chosen(date)"
+				[class.focused]="focused"
+			>
+				{{ date.day }}
+			</span>
+		</ng-template>
+		<p class="small text-content mb-0">
+			{{ 'day_limits' | transloco: { from: words.day(first()), to: words.day(last()) } }}
+		</p>
+		}
+	</div>
+</div>

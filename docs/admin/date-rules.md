@@ -30,7 +30,7 @@ A date in the admin is picked in a calendar, never typed. The calendar offers on
 | **Supplier bills**                                      |   30 days | The same                                                                                                                                            |
 | **Journals**                                            |    7 days | The same                                                                                                                                            |
 | **Planning horizon**                                    | 12 months | The furthest day a plan may have. It is counted from today at the moment the plan goes live or is changed                                           |
-| **Staff claims may be for a day up to**                 |   90 days | How old a spend a person may still claim                                                                                                            |
+| **Staff claims may be for a day up to**                 |   90 days | How old a spend a person may still claim. An older one is entered for them by a manager, with why it is late                                        |
 | **Staff may date entries back**                         |    7 days | How far back somebody without **Post journals and vouchers** (`accounts.post`) may date an entry. With it, a person goes back to the first open day |
 | **Staff may ask to fix attendance back**                |    7 days | How far back a person may ask for their own attendance to be put right                                                                              |
 | **Managers may fix attendance back**                    |   30 days | How far back a manager may put attendance right                                                                                                     |
@@ -75,6 +75,8 @@ Each date field is one entry in `DATE_FIELDS` (`packages/core-domain/src/date-ru
 | `view`     | A report's range  | The day before the books start, or the oldest entry that still stands | Today                       |
 
 `identity`, `validity` and `ruledata` have no limit of their own.
+
+A report's range has the same rule at both ends, and its last day is never before its first. `BooksViewDays.checkRange` judges the books' reports (`booksView.asAt` by day, `booksView.month` by month). Bills that differ (`purchaseDifference.billedOn`) and the stock movements (`stockReport.asOn`) have no first day, since a bill or a piece can be older than the books. A page opens on what `injectOpeningRange` (`apps/admin/src/app/core/date-rules/opening-range.ts`) gives it: its own usual range for the server's today, kept within the days that work.
 
 A shut month acts by what the day does (`shut` in `DATE_FIELDS`):
 

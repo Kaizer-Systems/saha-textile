@@ -18,7 +18,13 @@ const request: DocumentRenderRequest = {
 };
 
 const browserFixture = () => {
-	const page = { pdf: vi.fn(async () => bytes), setDefaultTimeout: vi.fn(), goto: vi.fn(async () => undefined) };
+	const page = {
+		pdf: vi.fn(async () => bytes),
+		setDefaultTimeout: vi.fn(),
+		goto: vi.fn(async () => undefined),
+		evaluate: vi.fn(async (_asked: string) => 'loaded'),
+		waitForTimeout: vi.fn(async (_ms: number) => undefined),
+	};
 	const context = {
 		route: vi.fn(async (_pattern: string, _handle: unknown) => undefined),
 		newPage: vi.fn(async () => page),
@@ -232,6 +238,44 @@ describe('Chromium document renderer', () => {
 		await expect(next).resolves.toEqual(new Uint8Array(bytes));
 		expect(launch).toHaveBeenCalledTimes(2);
 		await renderer.close();
+	});
+
+	it('prints only once every font the text asks for has come', async () => {
+		const { page } = browserFixture();
+		// The first font has come and lacks a character, so the next layout asks for another one.
+		page.evaluate.mockResolvedValueOnce('loading').mockResolvedValueOnce('loading');
+		const renderer = new ChromiumDocumentRenderer(config);
+		await expect(renderer.renderPdf(request)).resolves.toEqual(new Uint8Array(bytes));
+		expect(page.evaluate).toHaveBeenCalledTimes(3);
+		expect(page.evaluate).toHaveBeenCalledWith(expect.stringContaining('document.fonts.status'));
+		expect(page.waitForTimeout).toHaveBeenCalledTimes(2);
+		const [loaded] = page.goto.mock.invocationCallOrder;
+		const [asked] = page.evaluate.mock.invocationCallOrder;
+		const [printed] = page.pdf.mock.invocationCallOrder;
+		expect(loaded).toBeLessThan(asked as number);
+		expect(page.evaluate.mock.invocationCallOrder[2]).toBeLessThan(printed as number);
+		await renderer.close();
+	});
+
+	it('never prints a page whose fonts do not come: it ends when the time of a document is up', async () => {
+		vi.useFakeTimers();
+		const { browser, page } = browserFixture();
+		let open = true;
+		browser.close.mockImplementation(async () => void (open = false));
+		page.evaluate.mockImplementation(async () => {
+			if (!open) throw new Error('page.evaluate: Target page, context or browser has been closed');
+			return 'loading';
+		});
+		page.waitForTimeout.mockImplementation((ms) => new Promise((done) => setTimeout(() => done(undefined), ms)));
+		const renderer = new ChromiumDocumentRenderer(config);
+		const said = expect(renderer.renderPdf(request)).rejects.toMatchObject({ fault: 'document_too_slow' });
+		await vi.advanceTimersByTimeAsync(config.timeoutMs);
+		await said;
+		const asked = page.evaluate.mock.calls.length;
+		await vi.advanceTimersByTimeAsync(config.timeoutMs);
+		expect(page.evaluate.mock.calls.length).toBeLessThanOrEqual(asked + 1);
+		expect(page.pdf).not.toHaveBeenCalled();
+		expect(browser.close).toHaveBeenCalledTimes(1);
 	});
 
 	it('calls a page that took too long to load too slow, and leaves what is no error as it came', async () => {

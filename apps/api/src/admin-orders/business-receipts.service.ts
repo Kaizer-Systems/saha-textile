@@ -134,11 +134,14 @@ export class BusinessReceiptsService {
 					},
 					context,
 				);
-			const entry = await this.businesses.recordReceipt(businessId, input, actor.id, context);
+			const marked = picked
+				? { ...input, methodId: picked.pick.methodId, instrumentId: picked.pick.instrumentId }
+				: input;
+			const entry = await this.businesses.recordReceipt(businessId, marked, actor.id, context);
 			// The money in the books, in this same transaction (Postings and Convert brief P1).
 			await this.books.businessReceipt(
 				{ id: entry.documentId, number: entry.documentNumber, businessName: business.legalName },
-				picked ? { ...input, methodId: picked.pick.methodId, instrumentId: picked.pick.instrumentId } : input,
+				marked,
 				context,
 				actor.id,
 				// In a month shut for receipts the books offer the first open day; taken once it is sent back.

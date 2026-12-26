@@ -43,6 +43,7 @@ function setup(
 			async (doc: Row, settlement: Row) => void calls.push(`refund:${String(settlement['id'])}`),
 		),
 		businessReceipt: vi.fn(record('business')),
+		bouncedOpening: vi.fn(record('money')),
 		bouncedTds: vi.fn(record('tds')),
 		bounceCharge: vi.fn(record('charge')),
 		leftOnAdvances: vi.fn(async (orderId: string) => {
@@ -161,6 +162,7 @@ function setup(
 		{
 			isSuperAdmin: async () => options.superAdmin ?? true,
 			voucherByKey: async (key: string) => (posted.has(key) ? { id: key } : null),
+			beforeBooks: async (day: string) => day < '2026-04-01',
 		} as never,
 		books as never,
 		{
@@ -387,6 +389,35 @@ describe('documents saved before the books took them', () => {
 				rows: [receipt('plain'), bounced('plain'), receipt('in'), tds('in'), bounced('in')],
 			});
 			expect((await service.summary(owner)).waiting).toMatchObject({ businessReceipts: 0, bouncedReceipts: 0 });
+		});
+
+		it('received before the books start: its money goes back out only when it was returned since', async () => {
+			const march = { at: '2026-03-28T05:00:00.000Z' };
+			const back = (id: string, note: string) => receipt(id, { kind: 'receiptBounced', note, amountINR: 10_000 });
+			const landsBy = { methodId: 'pm_bank', instrumentId: 'b2' };
+			const { service, books } = setup({
+				posted: ['businessReceipt:rcpt_1', 'businessReceipt:rcpt_2', 'businessReceipt:held'],
+				rows: [
+					receipt('since', { ...march, method: 'cheque', landsBy }),
+					back('since', 'Returned on 2026-04-05: Funds insufficient'),
+					receipt('both', march),
+					back('both', 'Returned on 2026-03-30: Funds insufficient'),
+					receipt('unsaid', march),
+					back('unsaid', 'Funds insufficient'),
+					// Booked on 1 April as March was shut: its bounce turned its own entry round.
+					receipt('held', march),
+					back('held', 'Returned on 2026-04-05: Funds insufficient'),
+				],
+			});
+			expect((await service.summary(owner)).waiting).toMatchObject({ businessReceipts: 0, bouncedReceipts: 1 });
+			expect((await service.run(owner)).posted.bouncedReceipts).toBe(1);
+			expect(books.bouncedOpening).toHaveBeenCalledExactlyOnceWith(
+				{ id: 'since', number: 'RC/since' },
+				{ amountINR: 10_000, returnedOn: '2026-04-05', way: { method: 'cheque', ...landsBy } },
+				{ date: '2026-04-05' },
+				{},
+				'adm_owner',
+			);
 		});
 
 		it('a charge whose ledger was not kept is listed with why, on the day it was recorded', async () => {

@@ -390,6 +390,24 @@ describe('businesses (bz02, bz05, so02; DEC-B2B-ZONES)', () => {
 		expect(entries).toHaveLength(1);
 	});
 
+	it('keeps the Payment methods row a receipt was marked against, which says where its money landed', async () => {
+		const { service } = await setup();
+		await service.create({ ...write, customer: { ...write.customer, zoneId: 'zone_retail' } }, 'adm', false, true);
+		const receipt = { amountINR: 5000, reference: 'CHQ 1', receivedOn: '2026-11-20', note: null, allocations: [] };
+		const marked = (methodId: string, instrumentId?: string) =>
+			service.recordReceipt(
+				'x',
+				{ ...receipt, method: 'cheque', methodId, ...(instrumentId ? { instrumentId } : {}) },
+				'adm',
+			);
+		expect((await marked('pm_bank', 'bank_sbi')).landsBy).toEqual({
+			methodId: 'pm_bank',
+			instrumentId: 'bank_sbi',
+		});
+		expect((await marked('pm_bank')).landsBy).toEqual({ methodId: 'pm_bank', instrumentId: null });
+		expect(await service.recordReceipt('x', { ...receipt, method: 'cheque' }, 'adm')).not.toHaveProperty('landsBy');
+	});
+
 	it('takes the TDS the customer deducted off their account on its own row beside the receipt (F-15)', async () => {
 		const { service, entries } = await setup();
 		await service.create({ ...write, customer: { ...write.customer, zoneId: 'zone_retail' } }, 'adm', false, true);

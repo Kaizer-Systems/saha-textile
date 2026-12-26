@@ -291,6 +291,11 @@ export const LedgerEntry = z.object({
 	/** A receipt: how the money came (the limit on cash from one person counts those in cash). */
 	method: z.enum(['upi', 'bankTransfer', 'cash', 'cheque', 'card']).optional(),
 	/**
+	 * A receipt marked against Settings › Payment methods: that row and the one picked inside it, which say the bank or
+	 * clearing its money landed in. Copied values, kept as recorded on purpose. Absent when it was marked against none.
+	 */
+	landsBy: z.object({ methodId: Id, instrumentId: Id.nullable() }).optional(),
+	/**
 	 * A returned cheque's charge: the ledger picked for it, the bank's return day and the day its entry takes, for books
 	 * that take it later. Copied values, kept as recorded on purpose: the ledger is the one picked that day, whatever is
 	 * done to it since, and the days are the bounce's own. Absent on a charge recorded before they were kept.

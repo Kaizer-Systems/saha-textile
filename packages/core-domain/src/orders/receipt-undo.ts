@@ -56,6 +56,32 @@ export function bounceDayRefusal(
 	return returnedOn < receivedOn ? 'bounce_before_receipt' : null;
 }
 
+/** The ways of paying a receipt's note begins with, on rows saved before the row kept its own. */
+const NOTED_WAYS = ['upi', 'bankTransfer', 'cash', 'cheque'] as const;
+
+/** How a receipt's money came and, when it was marked against a Payment methods row, that row. */
+export interface ReceiptWay {
+	method: NonNullable<LedgerEntry['method']>;
+	methodId?: string;
+	instrumentId?: string | null;
+}
+
+/**
+ * How a business's receipt came, by its own row: what its money's bank or clearing is found by. Null when the row doesn't
+ * say: nothing of it can be booked then, as its bank would be a guess. A card's row must name its machine.
+ */
+export function receiptWay(row: Pick<LedgerEntry, 'method' | 'note' | 'landsBy'>): ReceiptWay | null {
+	const method = row.method ?? NOTED_WAYS.find((name) => (row.note ?? '').split(' · ')[0] === name);
+	return method && (method !== 'card' || row.landsBy) ? { method, ...row.landsBy } : null;
+}
+
+/** The words a bounced receipt's row on the account begins with, and the return day read back from them. */
+export const bouncedNote = (returnedOn: string, reason: string): string => `Returned on ${returnedOn}: ${reason}`;
+export function returnedOnOf(rows: readonly Pick<LedgerEntry, 'kind' | 'note'>[]): string | null {
+	const note = rows.find((row) => row.kind === 'receiptBounced')?.note;
+	return /^Returned on (\d{4}-\d{2}-\d{2}): /.exec(note ?? '')?.[1] ?? null;
+}
+
 /** How a business's receipt was taken back, by its own rows on the account; null while it stands. */
 export function receiptTakenBack(rows: readonly Pick<LedgerEntry, 'kind'>[]): ReceiptUndoWay | null {
 	if (rows.some((row) => row.kind === 'receiptBounced')) return 'bounced';

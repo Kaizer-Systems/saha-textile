@@ -362,16 +362,43 @@ describe.skipIf(!canRun())('a business’s receipt taken back', { timeout: 120_0
 		expect(await stands('oldCharge')).toEqual({ ...BOUNCED, customers: 10_000, charges: 0 });
 	});
 
-	it('received before the books start: the opening balances hold it, so the bounce goes through and "Post them" says so', async () => {
-		await bounce('older');
-		// Of these books only the charge is.
-		expect(await stands('older', FAR, 0)).toEqual({ customers: 500, bank: 0, tds: 0, charges: -500 });
-		expect((await catchUp().run(owner)).skipped).toContainEqual({
-			kind: 'bouncedReceipts',
-			number: of('older').number,
-			date: '2026-03-28',
-			reason: 'voucher_problem:before_books_start',
+	/**
+	 * A cheque of 28 March, before the books start on 1 April. The opening balances hold ₹10,000 more in the bank, ₹100
+	 * of TDS receivable and ₹10,100 paid by the customer, with nothing invoiced yet. Returned on 5 April, with ₹500 of the
+	 * bank's charge passed on: Customers −10,100 + 10,000 + 500 = 400, and the bank gives the ₹10,000 back.
+	 */
+	const opening = { receivedOn: '2026-03-28' };
+	const returned = { returnedOn: '2026-04-05' };
+	const openingStands = async (name: string, figures: typeof BOUNCED) => {
+		expect(await stands(name, FAR, -10_100)).toEqual(figures);
+		expect(await shop.businesses.receivableINR(of(name).businessId)).toBe(figures.customers);
+	};
+	const beforeBooks = (name: string, kind = 'bouncedReceipts') => ({
+		kind,
+		number: of(name).number,
+		date: '2026-03-28',
+		reason: 'voucher_problem:before_books_start',
+	});
+
+	it('received before the books start, returned since: the return takes it out of the opening balances', async () => {
+		await bounce('older', returned);
+		await openingStands('older', { customers: 400, bank: -10_000, tds: 0, charges: -500 });
+		expect(
+			(await entries('older')).map((entry) => [entry.date, entry.idempotencyKey?.split(':').slice(2)]),
+		).toEqual([
+			['2026-04-05', ['bounced']],
+			['2026-04-05', ['bounced', 'charge']],
+		]);
+		// Pressed again: what the first one did.
+		expect(await bounce('older', returned)).toMatchObject({
+			bookedOn: '2026-04-05',
+			voucherId: (await entries('older'))[0]?.id,
 		});
+		// Its TDS stays where the opening balances have it, and "Post them" says so.
+		const { posted, skipped } = await catchUp().run(owner);
+		expect(posted).toEqual({ ...nothing, bouncedReceipts: 1 });
+		expect(skipped).toContainEqual(beforeBooks('older'));
+		await openingStands('older', { customers: 400, bank: -10_000, tds: 0, charges: -500 });
 	});
 
 	it('its month locked since: the bounce books the TDS on the first open day, and "Post them" lists what it can’t', async () => {
@@ -417,5 +444,35 @@ describe.skipIf(!canRun())('a business’s receipt taken back', { timeout: 120_0
 		await comesTo('lateOpened', BOUNCED);
 		for (const name of ['lateShut', 'lateOpened'])
 			expect((await entries(name)).map((entry) => entry.date)).toEqual(Array(4).fill('2026-12-01'));
+	});
+
+	it('the same, bounced before the books were set up: "Post them" books its return, once', async () => {
+		await catchUp().run(owner);
+		const setUp = vi.spyOn(service(app, AccountsTemplatesService), 'booksSetUp').mockResolvedValue(false);
+		await paid('olderFirst', opening, false);
+		await bounce('olderFirst', returned);
+		setUp.mockRestore();
+		expect(await entries('olderFirst')).toEqual([]);
+		const runs = await Promise.all([catchUp().run(owner), catchUp().run(owner)]);
+		expect(runs.map((one) => one.posted.bouncedReceipts).reduce((a, b) => a + b)).toBe(2);
+		await openingStands('olderFirst', { customers: 400, bank: -10_000, tds: 0, charges: -500 });
+		expect((await catchUp().run(owner)).posted).toEqual(nothing);
+	});
+
+	it('returned before the books start too: the opening balances hold both, and nothing is booked', async () => {
+		await paidUnposted('olderBoth', opening, false);
+		await bounce('olderBoth', { returnedOn: '2026-03-30', charge: null });
+		expect(await entries('olderBoth')).toEqual([]);
+		const { posted, skipped } = await catchUp().run(owner);
+		expect(posted).toEqual(nothing);
+		expect(skipped.filter((row) => row.number === of('olderBoth').number)).toEqual([beforeBooks('olderBoth')]);
+	});
+
+	it('entered wrongly, from before the books start: nothing is booked, and the customer’s account has it back', async () => {
+		await paidUnposted('olderWrong', opening, false);
+		await wrongly('olderWrong');
+		expect(await entries('olderWrong')).toEqual([]);
+		expect(await shop.businesses.receivableINR(of('olderWrong').businessId)).toBe(0);
+		expect((await catchUp().run(owner)).posted).toEqual(nothing);
 	});
 });

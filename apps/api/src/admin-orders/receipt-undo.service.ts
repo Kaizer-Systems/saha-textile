@@ -9,9 +9,11 @@ import {
 } from '@saha-textile/contracts';
 import {
 	bounceDayRefusal,
+	bouncedNote,
 	istDay,
 	paymentUndoRefusal,
 	receiptTakenBack,
+	receiptWay,
 	roundMoney,
 	tdsKeptShares,
 	type LedgerRepository,
@@ -79,6 +81,8 @@ const paymentKey = (paymentId: string): string => `receipt:${paymentId}`;
  * A receipt the books never took (recorded before they were set up, or not posted late yet) has nothing to turn round,
  * and once taken back it is never posted. A bounce books its TDS and the bank's charge all the same, so the customer's
  * account and Customers agree; while the books are not set up, "Post them" books both afterwards, under the same keys.
+ * A cheque from before the books start is in the opening balances: returned since, it goes back out of Customers and its
+ * bank on the return day. One entered wrongly from before them posts nothing: the opening balances were wrong.
  *
  * Both are linked reversals through `LedgerService.reverseByKey`, each under its own key (`<key>:undo`,
  * `<key>:bounced`: one journal voucher per idempotency key, `once-per.ts`), and each payment is taken back by one
@@ -102,11 +106,14 @@ export class ReceiptUndoService {
 		@Inject(LedgerService)
 		private readonly books: Pick<
 			LedgerService,
-			'voucherByKey' | 'chart' | 'undoHold' | 'reverseByKey' | 'lateDayFor'
+			'voucherByKey' | 'chart' | 'undoHold' | 'reverseByKey' | 'lateDayFor' | 'beforeBooks'
 		>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		@Inject(BooksPostingService)
-		private readonly posting: Pick<BooksPostingService, 'owedAgain' | 'takesDay' | 'bouncedTds' | 'bounceCharge'>,
+		private readonly posting: Pick<
+			BooksPostingService,
+			'owedAgain' | 'takesDay' | 'bouncedOpening' | 'bouncedTds' | 'bounceCharge'
+		>,
 		@Inject(OpeningBills) private readonly openings: Pick<OpeningBills, 'settledBy' | 'settle' | 'unsettle'>,
 		@Inject(AccountMoneyService) private readonly accountMoney: Pick<AccountMoneyService, 'takeTurn' | 'usedOf'>,
 	) {}
@@ -434,6 +441,15 @@ export class ReceiptUndoService {
 			const at = { locationId: original?.lines[0]?.locationId, mayPostWhenClosed: mayPost };
 			// The day was settled above (the return day, or the first open day the person accepted).
 			const onReturn = { ...at, date: postOn, late: 'never' as const };
+			// Received before the books start, returned since. When both lie before them, the opening balances hold both.
+			const inOpening =
+				!original &&
+				(await this.books.beforeBooks(receivedOn)) &&
+				(await this.posting.takesDay(write.returnedOn));
+			const money = { amountINR: found.amountINR, returnedOn: write.returnedOn, way: receiptWay(found.receipt) };
+			const wentBack = inOpening
+				? await this.posting.bouncedOpening(receipt, money, onReturn, context, actor.id)
+				: reversal;
 			// The TDS the customer deducted stands. Held by the receipt's own entry, it went back with the rest and is booked
 			// again against them on the same day; booked apart (`<key>:tds`), it was not touched. A receipt the books never
 			// took has it booked alone, on the receipt's own day as if its money had come and gone, or by itself on the
@@ -457,7 +473,7 @@ export class ReceiptUndoService {
 				reason: write.reason,
 				at: now.toISOString(),
 				by: actor.id,
-				voucherId: reversal?.id ?? null,
+				voucherId: wentBack?.id ?? null,
 			};
 			const orderIds = await this.takeBack(
 				settled.orders,
@@ -468,7 +484,7 @@ export class ReceiptUndoService {
 				context,
 				now,
 			);
-			await this.takeOffOpenings(found.receipt, settled, voided, reversal, context);
+			await this.takeOffOpenings(found.receipt, settled, voided, wentBack, context);
 			// Copied values: the rows carry the receipt's own number and the amounts of the day, kept as issued.
 			await this.accounts.append(
 				this.accountRow(
@@ -476,7 +492,7 @@ export class ReceiptUndoService {
 					'bounced',
 					'receiptBounced',
 					found.amountINR,
-					`Returned on ${write.returnedOn}: ${write.reason}`,
+					bouncedNote(write.returnedOn, write.reason),
 					found.receipt.id,
 					actor,
 					now,
@@ -506,7 +522,7 @@ export class ReceiptUndoService {
 				way: 'bounced' as const,
 				on: write.returnedOn,
 				bookedOn: postOn,
-				voucherId: reversal?.id ?? null,
+				voucherId: wentBack?.id ?? null,
 				orderIds,
 			};
 		});

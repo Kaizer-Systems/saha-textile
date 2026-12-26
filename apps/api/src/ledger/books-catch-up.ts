@@ -27,7 +27,9 @@ import {
 	istDay,
 	owedAgainKey,
 	receiptTakenBack,
+	receiptWay,
 	resolveRole,
+	returnedOnOf,
 	tdsDeductedPosting,
 	type AdminOrderRepository,
 	type BusinessRepository,
@@ -60,6 +62,7 @@ import { AccountsTemplatesService } from '../accounts-templates/accounts-templat
 import { accountsRefusal } from './accounts-refusal';
 import {
 	bounceChargeKey,
+	bouncedMoneyKey,
 	bouncedTdsKey,
 	BooksPostingService,
 	businessReceiptKey,
@@ -106,8 +109,6 @@ const MOVES_MONEY: ReadonlySet<PaymentMethod> = new Set([
 	'cash',
 	'card',
 ]);
-/** A business receipt's way of paying leads its note ("bankTransfer · NEFT 1 · …"). */
-const RECEIPT_METHODS = ['upi', 'bankTransfer', 'cash', 'cheque'] as const;
 const PAGE = 100;
 /** The key of a receipt's TDS leg booked apart from it (F-15). */
 const tdsLegKey = (receiptId: string): string => `${businessReceiptKey(receiptId)}:tds`;
@@ -132,7 +133,8 @@ const none = (): BooksCatchUpResult['posted'] => ({
  * is skipped and listed with why; nothing is unlocked. Super admin only.
  *
  * A business's receipt taken back before the books took it is never posted: its money came and went, or never came. What
- * a bounced one leaves on the customer is: the TDS they deducted, and the bank's charge passed on (`bouncedReceipts`).
+ * a bounced one leaves on the customer is: the TDS they deducted, and the bank's charge passed on (`bouncedReceipts`);
+ * and, when the cheque is in the opening balances and was returned since, its money going back out.
  *
  * It also puts right the payments taken back after their order's invoice before 26 Dec 2026, whose debt was left on
  * Customer advances: each is owed again on Customers (`BooksPostingService.owedAgain`), once the documents are posted, as
@@ -311,18 +313,40 @@ export class BooksCatchUpService implements OnModuleInit {
 
 	/**
 	 * What a receipt that bounced before the books took it leaves to book, each part under the key its bounce posts it
-	 * by. The TDS stands on the receipt's own day: there a receipt that was in the books put it, and the bounce took it
+	 * by. Its money only when it came before the books start and was returned since: the opening balances hold it, and it
+	 * goes out of them on the return day; a cheque that came and went within the books leaves none. The TDS stands on the receipt's own day: there a receipt that was in the books put it, and the bounce took it
 	 * out and in again on one day. The charge takes the day its bounce gave it.
 	 */
 	private async leftByBounce(receipt: LedgerEntry, rows: readonly LedgerEntry[]): Promise<Waiting[]> {
 		const { documentId, documentNumber: number } = receipt;
 		const ref = { id: documentId, number };
 		const waiting: Waiting[] = [];
+		const date = istDay(receipt.at);
+		const inBooks = await this.ledger.voucherByKey(businessReceiptKey(documentId));
+		const returnedOn = returnedOnOf(rows);
+		if (
+			!inBooks &&
+			returnedOn &&
+			(await this.ledger.beforeBooks(date)) &&
+			!(await this.ledger.beforeBooks(returnedOn))
+		) {
+			const key = bouncedMoneyKey(documentId);
+			const money = { amountINR: -receipt.amountINR, returnedOn, way: receiptWay(receipt) };
+			waiting.push({
+				kind: 'bouncedReceipts',
+				key,
+				number,
+				date: returnedOn,
+				post: (context, by) =>
+					this.inAccountTurn(receipt, key, context, () =>
+						this.books.bouncedOpening(ref, money, { date: returnedOn }, context, by),
+					),
+			});
+		}
 		const tds = rows.find((row) => row.kind === 'tdsDeducted');
 		// A receipt that was in the books had its TDS booked by its bounce, or apart (`<key>:tds`).
-		if (tds && !(await this.ledger.voucherByKey(businessReceiptKey(documentId)))) {
+		if (tds && !inBooks) {
 			const key = bouncedTdsKey(documentId);
-			const date = istDay(receipt.at);
 			waiting.push({
 				kind: 'bouncedReceipts',
 				key,
@@ -368,7 +392,7 @@ export class BooksCatchUpService implements OnModuleInit {
 				const back = receiptTakenBack(own);
 				if (back === 'bounced') waiting.push(...(await this.leftByBounce(row, own)));
 				if (back) continue;
-				const method = RECEIPT_METHODS.find((name) => (row.note ?? '').split(' · ')[0] === name) ?? null;
+				const way = receiptWay(row);
 				const receivedOn = istDay(row.at);
 				// F-15: the TDS the customer deducted posts with its receipt, to TDS receivable (its row holds the section).
 				const tds = own.find((entry) => entry.kind === 'tdsDeducted');
@@ -380,7 +404,7 @@ export class BooksCatchUpService implements OnModuleInit {
 					number: row.documentNumber,
 					date: receivedOn,
 					post: (context, by) => {
-						if (!method) throw new Error('receipt_method_unknown');
+						if (!way) throw new Error('receipt_method_unknown');
 						return this.inAccountTurn(row, key, context, async (current) =>
 							// Taken back since it was counted: nothing of it is posted, and a bounce booked what it leaves.
 							receiptTakenBack(current)
@@ -391,7 +415,7 @@ export class BooksCatchUpService implements OnModuleInit {
 											number: row.documentNumber,
 											businessName: business.legalName,
 										},
-										{ method, amountINR: -row.amountINR, receivedOn, tdsDeducted },
+										{ ...way, amountINR: -row.amountINR, receivedOn, tdsDeducted },
 										context,
 										by,
 									),

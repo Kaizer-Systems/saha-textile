@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import { orderMoney, type OrderMoneyInput } from '../src/orders/order-money';
-import { bounceDayRefusal, paymentUndoRefusal, receiptTakenBack, tdsKeptShares } from '../src/orders/receipt-undo';
+import {
+	bounceDayRefusal,
+	bouncedNote,
+	paymentUndoRefusal,
+	receiptTakenBack,
+	receiptWay,
+	returnedOnOf,
+	tdsKeptShares,
+} from '../src/orders/receipt-undo';
 
 /**
  * "Cheque bounced" and "Receipt entered wrongly" (audit A-31): the money truth table. What an order is due once a
@@ -151,5 +159,38 @@ describe('how a business’s receipt was taken back, by its rows on the account'
 		['one entered wrongly', ['receipt', 'tdsDeducted', 'receiptReversed', 'reversal'], 'entered_wrongly'],
 	] as const)('%s', (_name, kinds, way) => {
 		expect(receiptTakenBack(kinds.map((kind) => ({ kind })))).toBe(way);
+	});
+});
+
+describe('how a business’s receipt came, by its own row', () => {
+	const landsBy = { methodId: 'pm_card', instrumentId: 'pm_plutus2' };
+	it.each([
+		['its own way of paying', { method: 'cheque', note: 'cheque · 001122' }, { method: 'cheque' }],
+		['an older row, by its note', { note: 'bankTransfer · NEFT 1' }, { method: 'bankTransfer' }],
+		[
+			'marked against a Payment methods row',
+			{ method: 'card', note: null, landsBy },
+			{ method: 'card', ...landsBy },
+		],
+		['a card whose machine was not kept', { method: 'card', note: 'card' }, null],
+		['a note that says no way of paying', { note: 'NEFT 1' }, null],
+		['no note', { note: null }, null],
+	] as const)('%s', (_name, row, way) => {
+		expect(receiptWay(row)).toEqual(way);
+	});
+});
+
+describe('the day a bounced receipt was returned on, read back from its row', () => {
+	const bounced = (note: string | null) => [
+		{ kind: 'receipt' as const, note: 'cheque · Returned on 2026-04-01: no' },
+		{ kind: 'receiptBounced' as const, note },
+	];
+	it.each([
+		['as the bounce wrote it', bounced(bouncedNote('2026-04-05', 'Funds insufficient')), '2026-04-05'],
+		['a row without the words', bounced('Funds insufficient'), null],
+		['a row without a note', bounced(null), null],
+		['a receipt that stands', bounced('').slice(0, 1), null],
+	])('%s', (_name, rows, day) => {
+		expect(returnedOnOf(rows)).toBe(day);
 	});
 });

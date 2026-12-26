@@ -56,6 +56,7 @@ import {
 	type MoneyRow,
 	type OrderPaymentRepository,
 	type PaymentDisputeRepository,
+	type ReceiptWay,
 	type DebitNoteRepository,
 	type GiftCardRepository,
 	type AdminOrderRepository,
@@ -119,6 +120,8 @@ export const keptOutWriteOffKeys = (returnId: string, writeOffId: string): [stri
 /** The key of a business receipt's own entry, and of the two a bounce leaves beside it, whoever books them. */
 export const businessReceiptKey = (receiptId: string): string => `businessReceipt:${receiptId}`;
 export const bouncedTdsKey = (receiptId: string): string => `${businessReceiptKey(receiptId)}:bounced:tds`;
+/** A bounced receipt's money: its entry turned round, or booked alone when the opening balances hold the receipt. */
+export const bouncedMoneyKey = (receiptId: string): string => `${businessReceiptKey(receiptId)}:bounced`;
 export const bounceChargeKey = (receiptId: string): string => `${businessReceiptKey(receiptId)}:bounced:charge`;
 
 /** The business receipt an entry is of. */
@@ -798,20 +801,8 @@ export class BooksPostingService {
 					await this.ledger.ensureRoleLedger('tds_receivable', 'TDS receivable', 'loans_and_advances', by),
 				)
 			: [];
-		// Revision 9 (F7): a receipt taken by a Payment methods row lands in its bank or clearing; else as before.
-		const own =
-			input.method === 'cash'
-				? null
-				: await this.paymentMethods?.landingFor(input.methodId, input.instrumentId, by);
-		const landed: LedgerRef =
-			input.method === 'cash'
-				? { role: 'cash' }
-				: (own ??
-					(await this.lands((landing) =>
-						input.method === 'upi' ? upiLanding(landing) : bankLanding(landing),
-					)));
 		return this.post(
-			[...receiptPosting(input.amountINR, landed, 0), ...tds],
+			[...receiptPosting(input.amountINR, await this.receiptLands(input, by), 0), ...tds],
 			{
 				date: input.receivedOn,
 				narration: `Receipt ${receipt.number} · ${receipt.businessName}`,
@@ -877,6 +868,50 @@ export class BooksPostingService {
 					tdsINR,
 					await this.ledger.ensureRoleLedger('tds_receivable', 'TDS receivable', 'loans_and_advances', by),
 				),
+			},
+			at,
+			context,
+			by,
+		);
+	}
+
+	/**
+	 * Where a business receipt's money lands: cash, the bank or clearing of the Payment methods row it was marked against
+	 * (revision 9, F7), else Where money lands (refused when no bank is set there).
+	 */
+	private async receiptLands(
+		way: Pick<BusinessReceiptWrite, 'method' | 'methodId' | 'instrumentId'>,
+		by: string | null,
+	): Promise<LedgerRef> {
+		if (way.method === 'cash') return { role: 'cash' };
+		const own = await this.paymentMethods?.landingFor(way.methodId, way.instrumentId, by);
+		return (
+			own ?? (await this.lands((landing) => (way.method === 'upi' ? upiLanding(landing) : bankLanding(landing))))
+		);
+	}
+
+	/**
+	 * A cheque received before the books start and returned since. The opening balances hold it as money in the bank, and
+	 * the customer as having paid; the return takes it out of both: Customers against the bank it had landed in.
+	 */
+	async bouncedOpening(
+		receipt: ReceiptRef,
+		money: { amountINR: number; returnedOn: string; way: ReceiptWay | null },
+		at: BounceDay,
+		context: TransactionContext,
+		by: string | null,
+	) {
+		if (!money.way) throw new BadRequestException(accountsRefusal('receipt_method_unknown'));
+		const amount = toPaise(money.amountINR);
+		return this.leftByBounce(
+			receipt,
+			{
+				key: bouncedMoneyKey(receipt.id),
+				narration: `Cheque returned on ${money.returnedOn}, receipt ${receipt.number}: it was in the opening balances`,
+				rows: [
+					{ ledger: { role: 'debtors_control' }, debitPaise: amount },
+					{ ledger: await this.receiptLands(money.way, by), creditPaise: amount },
+				],
 			},
 			at,
 			context,

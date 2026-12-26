@@ -563,6 +563,10 @@ export class BusinessesService {
 					documentId: receiptId,
 					documentNumber: number,
 					method: input.method,
+					// Copied values, kept as recorded on purpose: where the money landed, for an entry of it made later.
+					...(input.methodId
+						? { landsBy: { methodId: input.methodId, instrumentId: input.instrumentId ?? null } }
+						: {}),
 					note: [input.method, input.reference, input.note].filter(Boolean).join(' · ').slice(0, 500),
 					at,
 					by: actor ?? 'system',

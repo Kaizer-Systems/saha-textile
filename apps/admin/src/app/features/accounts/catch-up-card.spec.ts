@@ -49,7 +49,7 @@ function setup(options: { summary?: unknown; run?: unknown; runFails?: unknown }
 						cu_kind_receipts: 'Receipts',
 						cu_kind_purchaseEntries: 'Purchase entries',
 						cu_kind_takenBackReceipts: 'Payments taken back',
-						cu_kind_bouncedReceipts: 'TDS and bank charges of bounced cheques',
+						cu_kind_bouncedReceipts: 'Entries of bounced cheques',
 						cu_super_admin_only: 'Super admin only',
 						cu_failed: 'Failed',
 						cu_done: 'Posted {{count}}',
@@ -93,7 +93,7 @@ describe('documents saved before the books took them', () => {
 		fixture.detectChanges();
 		await vi.waitFor(() => expect(card.total()).toBe(3));
 		fixture.detectChanges();
-		expect(card.line()).toBe('Payments taken back 2 · TDS and bank charges of bounced cheques 1');
+		expect(card.line()).toBe('Payments taken back 2 · Entries of bounced cheques 1');
 	});
 
 	it('tells anyone but the super admin so, and says when the read failed', async () => {

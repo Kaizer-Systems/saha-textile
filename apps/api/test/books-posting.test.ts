@@ -631,6 +631,49 @@ describe('receipts in the books', () => {
 		]);
 	});
 
+	it('takes a returned cheque of the opening balances out of the bank it had landed in, and owes it again', async () => {
+		const receipt = { id: 'rcpt_5', number: 'RC/26-27/000015' };
+		const money = { amountINR: 10_000, returnedOn: '2026-04-05' };
+		const at = { date: '2026-04-05', late: 'never' as const };
+		const { service, posted } = setup({
+			landingFor: (m, i) => (m === 'pm_bank' && i === 'b2' ? { id: 'led_sbi' } : null),
+		});
+		const back = (way: unknown) =>
+			service.bouncedOpening(receipt, { ...money, way: way as never }, at, ctx, 'adm_1');
+		await back({ method: 'cheque', methodId: 'pm_bank', instrumentId: 'b2' });
+		await back({ method: 'cheque' });
+		expect(posted()[0]).toEqual({
+			kind: 'journal',
+			date: '2026-04-05',
+			late: 'never',
+			narration: 'Cheque returned on 2026-04-05, receipt RC/26-27/000015: it was in the opening balances',
+			source: { type: 'businessReceipt', ...receipt },
+			idempotencyKey: 'businessReceipt:rcpt_5:bounced',
+			lines: [
+				{ ledger: { role: 'debtors_control' }, debitPaise: 1_000_000, locationId: 'loc_wh' },
+				{ ledger: { id: 'led_sbi' }, creditPaise: 1_000_000, locationId: 'loc_wh' },
+			],
+		});
+		// Marked against no Payment methods row: Where money lands' bank.
+		expect(posted()[1]?.lines[1]).toMatchObject({ ledger: { id: 'led_hdfc' } });
+	});
+
+	it('refuses it when its bank is not known: none set, or a receipt that doesn’t say how it came', async () => {
+		const receipt = { id: 'rcpt_6', number: 'RC/26-27/000016' };
+		const { service, posted } = setup({ landing: landingNone });
+		const back = (way: unknown) =>
+			service.bouncedOpening(
+				receipt,
+				{ amountINR: 100, returnedOn: '2026-04-05', way: way as never },
+				{ date: '2026-04-05' },
+				ctx,
+				null,
+			);
+		await expect(back({ method: 'cheque' })).rejects.toThrow('money_lands_not_set:received_by_bank');
+		await expect(back(null)).rejects.toThrow('receipt_method_unknown');
+		expect(posted()).toEqual([]);
+	});
+
 	it('takes an entry of a day once the books are set up, unless the day is from before they start', async () => {
 		const { service } = setup({ booksStartOn: '2026-04-01' });
 		expect(await service.takesDay('2026-04-01')).toBe(true);

@@ -61,7 +61,7 @@ From MongoDB's log the agent counts the "Slow query" lines (operations slower th
 
 From the host's `/opt/saha-textile/status/clock.json` (a timer on the server writes it every minute from chrony) the agent sends the clock's offset in milliseconds as `chronyc -c tracking` signs it (positive when slow), its stratum and leap status, and when it was read, as each frame's `clock`. When the file is not there or cannot be read, the frame carries `clockGap` instead (`missing` or `unreadable`). The tools server keeps the file in its own folder (`/opt/saha-textile-release-console/status`, `AGENT_STATUS_DIR`).
 
-The console raises the **Server clock off** alert (rule `server-clock`) when the offset is past 500 ms either way, and, after 3 minutes, when nobody can say what the clock is. Before a time server has answered, chrony gives an offset of 0, so an offset is only believed with a stratum of 1 to 15 and a leap status other than "Not synchronised".
+The console raises the **Server clock off** alert (rule `server-clock`) when the offset is past 500 ms either way, and when nobody can say what the clock is: a gap, no answer or no time server has to last 3 minutes, so that a restart of chrony is no alarm. Before a time server has answered, chrony gives an offset of 0, so an offset is only believed with a stratum of 1 to 15 and a leap status other than "Not synchronised".
 
 | What the frame says                                          | The alert                                                  |
 | ------------------------------------------------------------ | ---------------------------------------------------------- |

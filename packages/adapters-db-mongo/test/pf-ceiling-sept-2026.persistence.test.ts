@@ -96,6 +96,7 @@ describe.skipIf(!hasMongoEnv() || !ownDatabase)('the PF ceiling in the companyâ€
 				rulesFrom,
 				createdAt: NOW.toISOString(),
 				updatedAt: NOW.toISOString(),
+				version: 0,
 			}),
 			null,
 		);

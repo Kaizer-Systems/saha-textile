@@ -1194,7 +1194,8 @@ export class PayrollService {
 	/** What the draft would say if it were prepared now, beside what it says; both read as a saved run is read. */
 	private async changesSince(run: PayrollRun, sheet: Attendance, now: Date): Promise<PayrollRunChange[] | null> {
 		const fresh = await this.workedOut(run.month, sheet, run, now);
-		return payrollRunChanges(PayrollRunShape.parse(run), PayrollRunShape.parse(fresh));
+		const [kept, fromNow] = await Promise.all([this.rules.usedBy(run), this.rules.usedBy(fresh)]);
+		return payrollRunChanges(PayrollRunShape.parse(run), PayrollRunShape.parse(fresh), { kept, now: fromNow });
 	}
 
 	/**

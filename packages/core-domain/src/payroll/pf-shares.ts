@@ -28,7 +28,7 @@ export interface PfMonth {
  */
 export const pfMonthOf = (
 	ceilings: readonly PfCeilingPart[],
-	employed?: Pick<PfMonth, 'joinedOn' | 'leftOn'> | null,
+	employed?: Partial<Pick<PfMonth, 'joinedOn' | 'leftOn'>> | null,
 ): { pfMonth?: PfMonth } =>
 	ceilings.length ? { pfMonth: { ceilings, joinedOn: null, leftOn: null, ...employed } } : {};
 

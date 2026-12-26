@@ -89,6 +89,8 @@ Reading a draft (`GET /admin/payroll/runs/:month`) works the month out again wit
 
 Approve makes the same comparison itself and refuses with `payroll_prepare_again` (409), then saves the attendance sheet over the version it compared, so attendance put right at the same moment either lands first or is refused. A change that moves no figure (a phone number, a sale whose commission stays on hold) leaves the draft right.
 
+A new PF wage ceiling makes a draft out of date only for somebody whose PF would differ. A row that doesn't name the wages its PF was worked on (`pfBasePaise`) is compared by its PF wages within the ceiling of the version its run used, and a version that differs from that one in the ceiling alone is no change by itself. A run that has left `draft` is never compared.
+
 ### A month's pay
 
 `monthPay` in `packages/core-domain/src/payroll/payroll-rules.ts` is the one function that turns a salary and paid days into pay. Every rate, cap and limit comes from the rules version in force.

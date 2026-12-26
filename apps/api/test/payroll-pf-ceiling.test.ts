@@ -166,12 +166,12 @@ describe('a run of September 2026', () => {
 		expect(total('debitPaise')).toBe(total('creditPaise'));
 		const employer = books.ledger;
 		const pf = (await employer.chart()).ledgers.find((ledger) => ledger.name === 'Employer PF contribution');
-		// ₹772 of charges by 32,333.33 and 22,000 of wages: ₹459.41 and ₹312.59, beside 2,080 + 1,800 and 2,640.
+		// ₹772 of charges by 32,333.33 and 22,000 of wages, in whole rupees: ₹459 and ₹313, beside 2,080 + 1,800 and 2,640.
 		expect(
 			lines.filter((line) => line.ledger.id === pf?.id).map((line) => [line.locationId, line.debitPaise]),
 		).toEqual([
-			['loc_bar', rs(3_880 + 459.41)],
-			['loc_shop', rs(2_640 + 312.59)],
+			['loc_bar', rs(3_880 + 459)],
+			['loc_shop', rs(2_640 + 313)],
 		]);
 		const slip = await returns.payslip('2026-09', 'asha');
 		expect(slip.deductions.find((line) => line.key === 'pf')).toMatchObject({
@@ -251,6 +251,7 @@ describe('a month approved before the software had the ceiling', () => {
 			edliPaise: rs(75),
 			createdAt: AT,
 			updatedAt: AT,
+			version: 0,
 		});
 	};
 	const withRuns = async (...months: string[]) => {
@@ -288,7 +289,53 @@ describe('a month approved before the software had the ceiling', () => {
 		expect(books.balance(pf?.id ?? '')).toBe(-rs(4_175));
 	});
 
-	it('shows a draft of September as out of date, and preparing it again puts it right', async () => {
+	it('never calls a month approved or posted out of date, and leaves it as it is', async () => {
+		const { stores, desk } = setup([ASHA]);
+		for (const [month, status] of [
+			['2026-08', 'posted'],
+			['2026-09', 'approved'],
+		] as const) {
+			await stores.runs.save(older(month, status), null);
+			const before = await stores.runs.get(month);
+			expect(await desk.getRun(month)).toEqual({ ...before, outOfDate: null });
+			expect(await stores.runs.get(month)).toEqual(before);
+		}
+	});
+
+	/** The figures of a person whose ₹12,000 of PF wages no ceiling touches: 1,440 of PF, 1,000 to the pension scheme. */
+	const BELOW: Partial<PayrollRow> = {
+		grossPaise: rs(12_000),
+		pfWagesPaise: rs(12_000),
+		pfEmployeePaise: rs(1_440),
+		pfEmployerPaise: rs(1_440),
+		epsPaise: rs(1_000),
+		esiEmployeePaise: 0,
+		ptPaise: rs(110),
+		netPaise: rs(10_450),
+		headsPaise: { basic: rs(12_000) },
+	};
+
+	it.each([
+		['September with nobody above ₹15,000', '2026-09', member('asha', 12_000), BELOW, 60],
+		['October with nobody above ₹15,000', '2026-10', member('asha', 12_000), BELOW, 60],
+		['August, above ₹15,000 too', '2026-08', ASHA, {}, 75],
+	])('asks for no new preparation of a draft of %s, and approves and posts it', async (_, month, e, over, edli) => {
+		const { stores, desk } = setup([e]);
+		const made = await desk.prepare(month, NOW);
+		// As the release before kept it: the version of 1 April, and no wages beside the PF.
+		const [row] = made.rows as [PayrollRow];
+		const { pfBasePaise: _base, ...plain } = row;
+		expect(plain).toMatchObject(over);
+		const saved = { ...made, rows: [plain], rulesFrom: '2026-04-01', schemesFrom: '2026-04-01' };
+		expect(saved.edliPaise).toBe(rs(edli));
+		await stores.runs.save(saved, made.version);
+		expect((await desk.getRun(month))?.outOfDate).toBeNull();
+		await step(desk, month, 'approved');
+		const posted = await step(desk, month, 'posted');
+		expect(posted.rows).toEqual([plain]);
+	});
+
+	it('names in a draft of September only who earns above ₹15,000, and preparing it again puts it right', async () => {
 		const { stores, desk } = setup([ASHA]);
 		await stores.runs.save(older('2026-09', 'draft'), null);
 		const draft = await desk.getRun('2026-09');

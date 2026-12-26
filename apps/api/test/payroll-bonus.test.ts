@@ -165,16 +165,13 @@ function build(options: Options = {}) {
 		}),
 		voucherByKey: vi.fn(async (key: string) => posted.find((v) => v.idempotencyKey === key) ?? null),
 	};
-	const rules = {
-		forMonth: vi.fn(async () =>
-			rulesOf({
-				...BUILT_IN_PAYROLL_RULES,
-				bonusHeadcount: options.bonusHeadcount ?? 2,
-				bonus: options.bonus ?? BONUS_2026,
-				...(options.wageHeads ? { wageHeads: options.wageHeads } : {}),
-			}),
-		),
-	};
+	const inForce = rulesOf({
+		...BUILT_IN_PAYROLL_RULES,
+		bonusHeadcount: options.bonusHeadcount ?? 2,
+		bonus: options.bonus ?? BONUS_2026,
+		...(options.wageHeads ? { wageHeads: options.wageHeads } : {}),
+	});
+	const rules = { forMonth: vi.fn(async () => inForce), usedBy: async () => inForce };
 	const service = new PayrollService(
 		{
 			list: async () => people,

@@ -135,7 +135,7 @@ describe('income tax on a payslip edited on the draft', () => {
 		const edits = new PayslipEditsService(
 			stores.runs,
 			stores.employees,
-			{ forMonth: async () => rules, usedBy: async () => rules },
+			{ forMonth: async () => rules },
 			{ append: async () => undefined } as never,
 			{ accept: async () => undefined } as never,
 		);

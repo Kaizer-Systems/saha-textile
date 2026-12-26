@@ -221,6 +221,7 @@ describe('a GST refusal in words', () => {
 			'gstr2b_not_imported',
 			'gstr2b_line_unknown',
 			'gstr2b_changed',
+			'gstr2b_goods_later',
 		];
 		expect(twoB.map((code) => gstProblem(refusal(code)))).toEqual(twoB.map((code) => `gst_problem_${code}`));
 	});

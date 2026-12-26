@@ -11,6 +11,7 @@ import {
 	type JournalVoucher,
 	type Order,
 	type PayrollAdvance,
+	type PayrollRun,
 	type PeriodLock,
 	type Shipment,
 } from '@saha-textile/contracts';
@@ -100,6 +101,12 @@ const EWAY_BILLS: Record<string, object> = {
 	edoc_1: { id: 'edoc_1', generatedAt: '2026-05-06T11:01:00.000Z', validUntil: '2026-05-08T18:29:00.000Z' },
 	edoc_new: { id: 'edoc_new', generatedAt: null, validUntil: null },
 };
+/** March's payroll is paid, April's approved, May's still a draft. */
+const RUNS = [
+	{ month: '2026-04', status: 'approved' },
+	{ month: '2026-03', status: 'paid' },
+	{ month: '2026-05', status: 'draft' },
+] as PayrollRun[];
 const person = (...permissions: string[]): AuthenticatedPrincipal =>
 	({ userId: 'usr_1', sessionId: 's', audience: 'admin', role: 'staff', permissions }) as AuthenticatedPrincipal;
 const everywhere: PlaceReach = { see: EVERY_PLACE, act: EVERY_PLACE };
@@ -205,6 +212,7 @@ function setup(
 		new PayrollDateRecords(
 			{ get: async (id) => (PEOPLE.find((one) => one.id === id) as Employee) ?? null },
 			{ list: async (id) => ADVANCES.filter((one) => one.employeeId === id) as PayrollAdvance[] },
+			{ list: async () => RUNS },
 		),
 		new OrderPaperDateRecords(
 			{ findById: async (id) => (id === ORDER.id ? (ORDER as unknown as Order) : null) },
@@ -481,6 +489,24 @@ describe('the read a calendar makes when it opens', () => {
 			await expect(
 				ask({ field: 'attendance.extraDay', ...(record ? { record } : {}) }, everywhere, clerk),
 			).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('starts new payroll rules after the last approved month, and lets a wage notice or an example be of any day', async () => {
+		const locker = person('accounts.lock');
+		const from = await ask({ field: 'payrollRules.from' }, everywhere, locker);
+		// A law may be entered however far ahead it starts.
+		expect([from.first, from.last, from.opensOn]).toEqual([
+			{ on: '2026-05-01', why: 'before_event', event: 'afterApprovedMonth' },
+			null,
+			'2026-05-08',
+		]);
+		const notice = await ask({ field: 'payrollRules.wagesFrom' }, everywhere, locker);
+		expect([notice.first, notice.last, notice.opensOn]).toEqual([null, null, '2026-05-08']);
+		const example = await ask({ field: 'payrollRules.triedJoiningOn' }, everywhere, locker);
+		expect([example.first, example.last, example.opensOn]).toEqual([null, null, '2025-05-08']);
+		await expect(ask({ field: 'payrollRules.from' }, everywhere, person('payroll.post'))).rejects.toBeInstanceOf(
+			ForbiddenException,
+		);
 	});
 
 	it('answers nobody without a right to the field’s own screen', async () => {

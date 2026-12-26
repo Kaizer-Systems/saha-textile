@@ -9,6 +9,7 @@ import { NEVER, of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
+import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -102,6 +103,7 @@ async function editing(options: { version?: PayrollRulesVersion; locations?: unk
 		providers: [
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
+			dayLimits('2026-11-26').provider,
 			{
 				provide: PayrollGateway,
 				useValue: {
@@ -226,7 +228,8 @@ describe('minimum wages in the add-a-version pop-up (SR4)', () => {
 		]);
 		expect(modal('td[colspan="6"]')).toBeNull();
 		await click(redraw, modal('#pr_wages_add'));
-		await enter(redraw, modal('#pr_wages_from_0'), '2026-10-01');
+		pickDay(modal('#pr_wages_from_0'), '2026-10-01');
+		await redraw();
 		await enter(redraw, modal('#pr_wages_unskilled_0'), '10500');
 		await enter(redraw, modal('#pr_wages_skilled_0'), '-20');
 		page.setWageSet(0, null, 'semi_skilled', 'eleven');
@@ -238,7 +241,7 @@ describe('minimum wages in the add-a-version pop-up (SR4)', () => {
 		});
 		await redraw();
 		// A cleared date keeps the one before.
-		await enter(redraw, modal('#pr_wages_from_0'), '');
+		page.setWageSet(0, '', null, null);
 		expect(page.picked()?.minimumWages[0]?.from).toBe('2026-10-01');
 		await enter(redraw, modal('#pr_wages_unskilled_0'), '');
 		expect(page.picked()?.minimumWages[0]?.levels.unskilled).toBeNull();
@@ -259,7 +262,7 @@ describe('minimum wages in the add-a-version pop-up (SR4)', () => {
 			modal<HTMLInputElement>('#pr_wages_from_0')?.value,
 			modal<HTMLInputElement>('#pr_wages_skilled_0')?.value,
 			modal<HTMLInputElement>('#pr_wages_highly_skilled_0')?.value,
-		]).toEqual(['2026-10-01', '12705', '']);
+		]).toEqual(['Thu, 1 Oct 2026', '12705', '']);
 	});
 
 	it('changes no minimum wages without a State picked', async () => {

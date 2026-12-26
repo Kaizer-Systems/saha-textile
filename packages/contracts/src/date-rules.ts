@@ -134,6 +134,8 @@ export const DateEvent = z.enum([
 	'booksStartSet',
 	/** The first day a new partnership deed can start: the day after the one in force began. */
 	'afterDeed',
+	/** The first day new payroll rules can start: the day after the last month whose payroll is approved. */
+	'afterApprovedMonth',
 ]);
 export type DateEvent = z.infer<typeof DateEvent>;
 
@@ -228,6 +230,12 @@ export const EMPLOYEE_DATE_FIELDS = [
 ] as const;
 /** The day a pay change starts (one person's, or a cycle's for many), and the day that says who a cycle is for. */
 export const PAY_CHANGE_DATE_FIELDS = ['payChange.from', 'payChange.joinedBefore'] as const;
+/** Settings › Payroll rules: a version's first day, a State's wage notice, and the joining day the leave rules are tried on. */
+export const PAYROLL_RULES_DATE_FIELDS = [
+	'payrollRules.from',
+	'payrollRules.wagesFrom',
+	'payrollRules.triedJoiningOn',
+] as const;
 /**
  * A person's attendance: a past day they ask to have put right, one somebody else changes, leave asked for oneself and
  * for another, and a day marked for a whole location (closed, or worked as an extra day). Their own calendars draw them.
@@ -300,6 +308,7 @@ export const DATE_FIELD_IDS = [
 	...GIFT_CARD_DATE_FIELDS,
 	...EMPLOYEE_DATE_FIELDS,
 	...PAY_CHANGE_DATE_FIELDS,
+	...PAYROLL_RULES_DATE_FIELDS,
 	...ATTENDANCE_DATE_FIELDS,
 	...SHOP_PLAN_DATE_FIELDS,
 	...PAGE_DATE_FIELDS,

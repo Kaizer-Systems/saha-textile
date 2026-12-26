@@ -308,6 +308,21 @@ const PAY_CHANGE_FIELDS = {
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
 /**
+ * The payroll rules. A law is entered as soon as it is known, however far ahead it starts; a wage notice may have been in
+ * force long before, and months already run stay as they were paid.
+ */
+const PAYROLL_RULES_FIELDS = {
+	'payrollRules.from': {
+		meaning: 'ruledata',
+		grain: 'day',
+		codes: { before_event: 'payroll_rules_before_approved' },
+	},
+	'payrollRules.wagesFrom': { meaning: 'ruledata', grain: 'day' },
+	// The example is somebody with a year behind them: who joined today has earned no leave yet.
+	'payrollRules.triedJoiningOn': { meaning: 'view', grain: 'day', floor: null, ceiling: null, opensYearsBack: 1 },
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
+/**
  * Attendance posts nothing; the month's own lock and its payroll run shut it, and each route asks them. Leave may lie
  * ahead, or be asked for after it was taken; a day of work never lies ahead, nor does a month of it.
  */
@@ -408,6 +423,7 @@ export const DATE_FIELDS = {
 	...GIFT_CARD_FIELDS,
 	...EMPLOYEE_FIELDS,
 	...PAY_CHANGE_FIELDS,
+	...PAYROLL_RULES_FIELDS,
 	...ATTENDANCE_FIELDS,
 	...SHOP_PLAN_FIELDS,
 	...PAGE_FIELDS,

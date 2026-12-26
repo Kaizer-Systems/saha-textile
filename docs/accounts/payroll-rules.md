@@ -17,7 +17,9 @@ source_of_truth:
 
 Settings › Payroll rules holds the rules as dated versions. A month uses the version in force on its last day, so a
 change in the law is a new version from the day it applies and never alters a month already approved. A new version
-can't start on or before a month whose payroll is approved, posted or paid. The built-in version stands only until
+can't start on or before a month whose payroll is approved, posted or paid; it may start as far ahead as the law is
+known. Its first day is picked in the calendar and judged again by the API (`payrollRules.from`, see
+[Date rules](../admin/date-rules.md)); a minimum-wage notice's day may be any day. The built-in version stands only until
 the company's own first version starts; a month before every version uses the built-in rules as they stood on its
 day (the same figures back to April 2025, with the bonus law of that day).
 

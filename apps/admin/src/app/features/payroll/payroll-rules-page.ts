@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal, type TemplateRef } from '@angular/core';
+import { Component, computed, inject, signal, type TemplateRef, viewChildren } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -27,12 +27,14 @@ import { firstValueFrom } from 'rxjs';
 
 import { refusalCode } from '@core/accounts/books-refusal';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
+import { dateRefusal } from '@core/date-rules/date-refusal';
 import { dateWords } from '@core/i18n/date-language';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
@@ -734,7 +736,7 @@ export function ruleRows(
  */
 @Component({
 	selector: 'app-payroll-rules-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, PeriodPicker],
+	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, DateBox, PeriodPicker],
 	templateUrl: './payroll-rules-page.html',
 })
 export class PayrollRulesPage {
@@ -765,6 +767,16 @@ export class PayrollRulesPage {
 	readonly form = signal<RulesForm | null>(null);
 	readonly busy = signal(false);
 	private modal: NgbModalRef | null = null;
+	private readonly dateBoxes = viewChildren(DateBox);
+	/** The version and each wage notice have their first day, and none is refused: its box says why. */
+	readonly daysReady = computed(() => {
+		const f = this.form();
+		return (
+			!!f?.from &&
+			f.states.every(({ minimumWages }) => minimumWages.every(({ from }) => from)) &&
+			!this.dateBoxes().some((box) => box.invalid())
+		);
+	});
 
 	day(date: string | null): string {
 		return shortDate(date);
@@ -776,7 +788,8 @@ export class PayrollRulesPage {
 	open(template: TemplateRef<unknown>): void {
 		const v = this.current();
 		if (!v) return;
-		this.form.set(toForm(v, todayInIndia()));
+		// The box puts in today, or the first day that works when a month already approved is not over yet.
+		this.form.set(toForm(v, ''));
 		this.stateAt.set(0);
 		this.modal = this.modals.open(template, { centered: true, size: 'xl', scrollable: true });
 	}
@@ -1051,12 +1064,12 @@ export class PayrollRulesPage {
 	);
 	readonly skillLevels = SKILL_LEVELS;
 
-	/** SR4: a new set of minimum wages, from today until its notification's date is typed. */
+	/** SR4: a new set of minimum wages; its box puts in today until the notification's date is picked. */
 	addWageSet(): void {
 		const st = this.picked();
 		const levels = Object.fromEntries(SKILL_LEVELS.map((l) => [l, null])) as WageSetForm['levels'];
 		if (!st) return;
-		this.patchState({ minimumWages: [...st.minimumWages, { from: this.today, levels }] });
+		this.patchState({ minimumWages: [...st.minimumWages, { from: '', levels }] });
 		// The row goes to the end of the list (ib-off).
 		revealOpened(document, `pr_wages_from_${st.minimumWages.length}`);
 	}
@@ -1090,7 +1103,7 @@ export class PayrollRulesPage {
 	readonly leaveOpen = signal('');
 	readonly leaveRuleAt = signal(0);
 	/** LV2's Try it: a joining date and the days worked so far. */
-	readonly tryJoined = signal('2026-08-12');
+	readonly tryJoined = signal('');
 	readonly tryWorked = signal(96);
 
 	private patchLeaveTypes(change: (types: StateForm['leaveTypes']) => StateForm['leaveTypes']): void {
@@ -1534,7 +1547,7 @@ export class PayrollRulesPage {
 
 	async save(): Promise<void> {
 		const f = this.form();
-		if (!f) return;
+		if (!f || !this.daysReady()) return;
 		this.busy.set(true);
 		try {
 			await firstValueFrom(this.gateway.addRules(toWrite(f)));
@@ -1542,7 +1555,10 @@ export class PayrollRulesPage {
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.rules });
 			this.modal?.close();
 		} catch (error) {
-			this.notifier.showError(this.problemText(refusalCode(error)));
+			this.notifier.showError(
+				dateRefusal(error, (key, params) => this.transloco.translate(key, params ?? {})) ??
+					this.problemText(refusalCode(error)),
+			);
 		} finally {
 			this.busy.set(false);
 		}

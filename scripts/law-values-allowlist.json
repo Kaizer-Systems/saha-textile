@@ -30,13 +30,6 @@
 			"reason": "how full the storage is before the file manager warns: not law"
 		},
 		{
-			"path": "apps/admin/src/app/features/payroll/payroll-rules-page.ts",
-			"line": 1078,
-			"kind": "date",
-			"text": "readonly tryJoined = signal('2026-08-12');",
-			"reason": "the sample joining date of the payroll rules \"Try it\" box (builder T)"
-		},
-		{
 			"path": "apps/admin/src/app/features/product/bulk/product-sale-popup.ts",
 			"line": 26,
 			"kind": "rate",

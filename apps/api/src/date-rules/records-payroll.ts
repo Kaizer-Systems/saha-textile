@@ -1,15 +1,24 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { type Employee, type PAYROLL_MONEY_DATE_FIELDS, type PayrollAdvance, YearMonth } from '@saha-textile/contracts';
+import {
+	type Employee,
+	type PAYROLL_MONEY_DATE_FIELDS,
+	type PAYROLL_RULES_DATE_FIELDS,
+	type PayrollAdvance,
+	type PayrollRun,
+	YearMonth,
+} from '@saha-textile/contracts';
 import {
 	type DateRecordFacts,
+	dayAfter,
 	type EmployeeRepository,
 	financialYearMonths,
 	monthEnd,
 	oldestOpenAdvanceDay,
 	type PayrollAdvanceRepository,
+	type PayrollRunRepository,
 } from '@saha-textile/core-domain';
 
-import { EMPLOYEE_REPOSITORY, PAYROLL_ADVANCE_REPOSITORY } from '../infra/tokens';
+import { EMPLOYEE_REPOSITORY, PAYROLL_ADVANCE_REPOSITORY, PAYROLL_RUN_REPOSITORY } from '../infra/tokens';
 import type { DateReader } from './date-records';
 
 /** A month's salaries leave on or after its first day: pay can go out before the month is over. */
@@ -54,6 +63,13 @@ export const staffRepaidFacts = (
 	],
 });
 
+/** New rules start after the last month whose payroll is approved: what was paid keeps the rules it was paid by. */
+export const rulesFromFacts = (runs: readonly Pick<PayrollRun, 'month' | 'status'>[]): DateRecordFacts => {
+	const approved = runs.filter(({ status }) => status !== 'draft').map(({ month }) => month);
+	const last = approved.sort().at(-1);
+	return { follows: [{ event: 'afterApprovedMonth', on: last ? dayAfter(monthEnd(last)) : null }] };
+};
+
 const YEAR = /^\d{4}-\d{2}$/;
 
 /**
@@ -62,13 +78,18 @@ const YEAR = /^\d{4}-\d{2}$/;
  */
 @Injectable()
 export class PayrollDateRecords {
-	readonly readers: Readonly<Record<(typeof PAYROLL_MONEY_DATE_FIELDS)[number], DateReader>>;
+	readonly readers: Readonly<
+		Record<(typeof PAYROLL_MONEY_DATE_FIELDS | typeof PAYROLL_RULES_DATE_FIELDS)[number], DateReader>
+	>;
 
 	constructor(
 		@Inject(EMPLOYEE_REPOSITORY) people: Pick<EmployeeRepository, 'get'>,
 		@Inject(PAYROLL_ADVANCE_REPOSITORY) advances: Pick<PayrollAdvanceRepository, 'list'>,
+		@Inject(PAYROLL_RUN_REPOSITORY) runs: Pick<PayrollRunRepository, 'list'>,
 	) {
 		const step = { ask: ['payroll.post'], enter: 'payroll.post', place: null } as const;
+		// Only somebody who may lock the books adds a version of the rules.
+		const rules = { ask: ['accounts.lock'], enter: 'accounts.lock', place: null } as const;
 		const ofMonth = (factsOf: (month: string) => DateRecordFacts): DateReader => ({
 			...step,
 			read: async ({ record }) => (YearMonth.safeParse(record).success ? factsOf(record as string) : null),
@@ -92,6 +113,9 @@ export class PayrollDateRecords {
 			'payroll.advanceSettledOn': ofPerson(async (person) =>
 				staffRepaidFacts(person, await advances.list(person.id)),
 			),
+			'payrollRules.from': { ...rules, read: async () => rulesFromFacts(await runs.list()) },
+			'payrollRules.wagesFrom': { ...rules, read: async () => ({}) },
+			'payrollRules.triedJoiningOn': { ...rules, read: async () => ({}) },
 		};
 	}
 }

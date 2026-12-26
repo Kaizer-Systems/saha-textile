@@ -23,6 +23,7 @@ export const DATE_NAMED: Readonly<Record<string, string>> = {
 	gift_card_send_time_past: 'date_refused_before_now',
 	revision_not_after_last: 'date_refused_before_event',
 	revision_after_leaving: 'date_refused_after_event',
+	payroll_rules_before_approved: 'date_refused_before_event',
 };
 const DELIVERED = DATE_NAMED['delivered_before_shipped'];
 

@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { PayrollRulesVersion, SalaryTemplate, SalaryTemplateWrite } from '@saha-textile/contracts';
 import { PAYROLL_RULES_2026, PAYROLL_SCHEMES_2026 } from '@saha-textile/core-domain';
@@ -13,6 +13,7 @@ import {
 } from '../src/payroll/payroll-rules.service';
 import { PayrollSetupController } from '../src/payroll/payroll-setup.controller';
 import { SalaryTemplatesService } from '../src/payroll/salary-templates.service';
+import { dateRulesOver, refusedDay } from './date-rules-memory';
 
 /** Payroll rules (accounts brief S1), structure templates (S4) and the setup routes. */
 
@@ -53,6 +54,7 @@ function rulesBuild(
 		null,
 		options.shop === undefined ? null : ({ get: async () => options.shop } as never),
 		{ limitOn: async () => 2_500 } as never,
+		dateRulesOver(),
 	);
 	return { service, store, audit };
 }
@@ -159,9 +161,22 @@ describe('payroll rule versions (S1)', () => {
 
 	it('refuses a version starting in or before an approved month, a day already taken, and passes on other failures', async () => {
 		const { id: _id, builtIn: _b, createdBy: _c, createdAt: _a, ...write } = version('2026-10-31');
-		const before = rulesBuild({ runs: [run('2026-10', 'approved')] }).service.add(write, ca);
-		await expect(before).rejects.toBeInstanceOf(BadRequestException);
-		await expect(before).rejects.toMatchObject(refusal('payroll_rules_before_approved'));
+		// A draft month holds nothing back; the last approved one does, whatever the order they come in.
+		const runs = [run('2026-10', 'approved'), run('2026-09', 'paid'), run('2026-11', 'draft')];
+		expect(await refusedDay(rulesBuild({ runs }).service.add(write, ca))).toEqual({
+			code: 'payroll_rules_before_approved',
+			path: '',
+			field: 'payrollRules.from',
+			sent: '2026-10-31',
+			first: '2026-11-01',
+			last: undefined,
+		});
+		expect(await refusedDay(rulesBuild({ runs }).service.add({ ...write, from: '2026-11-01' }, ca))).toBe('taken');
+		expect(
+			await refusedDay(
+				rulesBuild({ runs: [run('2026-11', 'draft')] }).service.add({ ...write, from: '2017-04-01' }, ca),
+			),
+		).toBe('taken');
 		const taken = rulesBuild({ insertFails: new Error('payroll_rules_from_taken') }).service.add(write, ca);
 		await expect(taken).rejects.toBeInstanceOf(ConflictException);
 		await expect(taken).rejects.toMatchObject(refusal('payroll_rules_from_taken'));

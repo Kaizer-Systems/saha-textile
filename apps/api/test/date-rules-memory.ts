@@ -63,7 +63,7 @@ export function dateRulesOver(
 			),
 			new BooksDateRecords({ getVoucher: async () => null }, { sheet: async () => null }),
 			new BusinessDateRecords(),
-			new PayrollDateRecords({ get: async () => null }, { list: async () => [] }),
+			new PayrollDateRecords({ get: async () => null }, { list: async () => [] }, { list: async () => [] }),
 			new OrderPaperDateRecords(
 				nothing,
 				{ listForOrder: async () => [] },

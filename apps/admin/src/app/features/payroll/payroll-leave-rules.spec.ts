@@ -10,6 +10,7 @@ import { of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
+import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -115,6 +116,7 @@ async function editing(words: Record<string, string> = {}) {
 		providers: [
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
+			dayLimits('2026-11-26').provider,
 			{
 				provide: PayrollGateway,
 				useValue: {
@@ -510,14 +512,16 @@ describe('leave in a State’s set (LV1, LV2)', () => {
 		page.startLeave();
 		await redraw();
 		await click(redraw, modal('#pr_leave_rules_EL'));
-		expect((modal('#pr_leave_try_joined') as HTMLInputElement).value).toBe('2026-08-12');
+		// The box puts in the day the API opens it on.
+		expect(page.tryJoined()).toBe('2026-11-26');
 		expect((modal('#pr_leave_try_worked') as HTMLInputElement).value).toBe('96');
 		expect(modal('#pr_leave_try_result')?.textContent?.trim()).toBe('payroll_leave_try_result');
 		// Earned leave waits for 180 days worked, then gives one day for every 20.
 		expect(page.tryCredit()).toBe(0);
 		await enter(redraw, modal('#pr_leave_try_worked'), '200');
 		expect(page.tryCredit()).toBe(10);
-		await enter(redraw, modal('#pr_leave_try_joined'), '2026-10-01');
+		pickDay(modal('#pr_leave_try_joined'), '2026-10-01');
+		await redraw();
 		expect(page.tryJoined()).toBe('2026-10-01');
 		page.tryJoined.set('');
 		expect(page.tryCredit()).toBe(0);

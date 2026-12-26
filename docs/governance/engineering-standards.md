@@ -27,6 +27,10 @@ source_of_truth:
     - scripts/check-refusal-words.mjs
     - scripts/check-date-boxes.mjs
     - scripts/check-day-rules.mjs
+    - scripts/check-days.mjs
+    - packages/core-domain/src/days/days.ts
+    - packages/release-console-contracts/src/india-time.ts
+    - scripts/india-time.mjs
     - apps/admin/src/app/shared/ui/date-box/date-box.ts
     - packages/core-domain/src/date-rules/fields.ts
     - apps/api/src/date-rules/date-rules.service.ts
@@ -45,7 +49,7 @@ These are the rules every change to the repository follows, whoever writes it. E
 
 | Where a rule is checked | What runs                                                                                                  | When                            |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------- |
-| Repository guards       | The eighteen `pnpm check:*` scripts at the start of `pnpm lint`                                            | Locally before a commit, and CI |
+| Repository guards       | The nineteen `pnpm check:*` scripts at the start of `pnpm lint`                                            | Locally before a commit, and CI |
 | ESLint                  | `turbo run lint`: the shared flat config, plus the import bans on `core-domain` and `http-transport`       | The end of `pnpm lint`, and CI  |
 | TypeScript              | `pnpm typecheck`, strict in every workspace                                                                | Locally and CI                  |
 | Tests                   | `pnpm coverage`: every workspace's tests, each at 100% coverage                                            | Before a commit, and CI         |
@@ -159,6 +163,32 @@ When the API refuses a step it sends a code, never a sentence: `accountsRefusal(
 
 `pnpm check:refusal-words` holds this for the accounts, banks, business set-off, cash, date rule, gift card, GST, opening balance, order, payroll, purchases, stock and TDS services. A refusal a shopper reads is looked up in the shop's language files. `node scripts/check-refusal-words.mjs --list` prints every refusal it reads: file, function, code and word key.
 
+## A day is India's day
+
+The books, the papers and the law count India's days. A server keeps UTC, a developer's computer keeps its own time and a shopper may be in New York, so a day read from any other clock is wrong for some hours of every day: at 00:30 on 1 April in India it is still 31 March in UTC, and an entry would land in the year before.
+
+- **A moment** (when something happened) is kept as an instant in UTC and is the same everywhere in the world. **A day** (the day of a voucher, a joining, a birth) is kept as text, `2027-04-01`, and is always India's. The two are never compared until one is turned into the other.
+- **Whose day counts:** India's, for staff and for shoppers. A shopper abroad reads the same India time as everyone else, marked IST where a sale starts or ends, and a countdown, which needs no time zone. Only offer SMS go by the hours of the country of the number.
+- **A range of days** runs from the first moment of its first day up to, and without, the first moment after its last day. It never ends at 23:59, which leaves out the last minute. An end that a person set to 11:59 pm counts to midnight.
+- **Months** are counted on the calendar: a month after 31 January is 28 February, or 29 in a leap year.
+- **Today** is asked for when it is needed. One kept in a field is yesterday's after midnight.
+- **A timed job** names its zone, `Asia/Kolkata`. GitHub's own schedules are in UTC, so each says India's time beside it.
+
+One file holds the arithmetic, and it reads no computer's clock:
+
+| Needed                                  | Helper                                                               |
+| --------------------------------------- | -------------------------------------------------------------------- |
+| The day or the clock at a moment        | `istDay`, `todayInIndia`, `indiaClockOf`, `indiaStampOf` (an export) |
+| A day as moments, for a query           | `firstMomentOf`, `firstMomentAfter`, `istDayBounds`                  |
+| A day and a time a person picked        | `indiaMoment`, and `endMoment` for an end                            |
+| Days and months counted                 | `addDays`, `dayBefore`, `daysBetween`, `addMonths`, `monthEnd`       |
+| Whether the calendar has a day at all   | `isRealDay`                                                          |
+| A day or a moment in words, on a screen | `shortDate`, `wordsOfDay`, `AdminDatePipe` in the admin              |
+
+The API and core take them from `@saha-textile/core-domain`, the admin and the shop from its light entry `@saha-textile/core-domain/days`. The Release Console's image holds only its own packages, so it has the same rule in `india-time.ts` of its contracts, and a test holds the two together. The repository's scripts use `scripts/india-time.mjs`.
+
+`pnpm check:days` refuses the shapes that read a day any other way, such as `toISOString().slice(0, 10)`, `getMonth()`, `toLocaleDateString` without a `timeZone`, `330 * 60_000` and a second `addDays`. What may stay, like a file name a machine makes in UTC, is in `scripts/days-allowlist.json` with its reason, or marked `days:allow <why>` on its line.
+
 ## Dates are picked, never typed
 
 A typed date is a slip nobody sees: 2027 for 2026 is saved like any other day. So no date, month or time is typed anywhere in the admin, the shop or the Release Console, and what a day may be is decided in one place.
@@ -249,6 +279,7 @@ No secret is written in code, in a log line or in a browser bundle. Secrets reac
 | `pnpm check:refusal-words`       | Every refusal the API's `admin-orders`, `banks`, `business-set-off`, `cash`, `date-rules`, `gift-cards`, `gst`, `ledger`, `party-openings`, `payroll` and `purchasing` folders can throw, with TypeScript's type checker, and the language files of the app that shows it | A code has no words in `en.json` or `bn.json` under the key its screen builds; a screen's own list lacks the code; a code is thrown as plain text, which never reaches the screen; a code cannot be read, or no screen is named for its file                 | Add the words in both languages, add the code to the screen's list, throw it with `accountsRefusal(code)`, or give its type the codes it can be                                                                |
 | `pnpm check:date-boxes`          | The templates of the admin, the shop and the Release Console, in `.html` files and inside components, tests left out                                                                                                                                                      | A date, month or time box that can be typed into (`<input type="date">` and its kin, or a text box with a calendar) stands in a file that `scripts/date-boxes-allowlist.json` does not name; a file it names has none left; an app imports from another      |
 | `pnpm check:day-rules`           | The body, the query and the address of every route that writes, read from the built contracts, and `scripts/day-rules.json`                                                                                                                                               | A route takes a day, a month or a moment that names no date rule and no reason; a rule is named that no service asks for, or a refusal the API doesn't have; an answer is left for a day that is gone                                                        |
+| `pnpm check:days`                | Tracked source under `apps/*/src`, `packages/*/src`, `scripts` and `docker` with TypeScript's parser, and the shop's and the console's templates; tests left out                                                                                                          | A day, a month or an hour read without India's zone, a day's end written as 23:59, or a shared day helper written again                                                                                                                                      | Take it from the shared helpers ([A day is India's day](#a-day-is-indias-day)); a place that is right as it is goes in the allowlist with its reason                                                           |
 | `pnpm check:infisical-names`     | The settings the API and packages read, `apps/api/.env.example`, the secrets inventory and the deploy files                                                                                                                                                               | A setting the code reads has no place in `docker/infisical/variable-names.json`, or the inventory, the example file, the required-secrets list and the production compose file disagree                                                                      | Add the name to the inventory and the example file with the change that reads it; remove a name nothing reads                                                                                                  |
 | `pnpm check:e2e-types`           | The `e2e` folder (`tsc --noEmit -p e2e/tsconfig.json`)                                                                                                                                                                                                                    | A browser test does not type-check                                                                                                                                                                                                                           | Correct the type error; the folder has no lint or build step of its own                                                                                                                                        |
 

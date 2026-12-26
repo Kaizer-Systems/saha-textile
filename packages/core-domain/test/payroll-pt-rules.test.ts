@@ -174,6 +174,17 @@ describe('the person the rules read (PT3)', () => {
 		expect(ageOn('1961-12-01', '2026-11-30')).toBe(65);
 		expect(ageOn('1961-12-02', '2026-11-30')).toBe(64);
 		expect(ageOn('1960-02-29', '2026-02-28')).toBe(66);
+		expect(ageOn('1960-02-29', '2026-02-27')).toBe(65);
+		expect(ageOn('1960-02-29', '2028-02-28')).toBe(68);
+		expect(ageOn('1960-02-29', '2028-02-27')).toBe(67);
+	});
+
+	it('reaches it on 31 December when born on 1 January, so the year’s last month is already free of the tax', () => {
+		expect(ageOn('1962-01-01', '2026-12-30')).toBe(64);
+		expect(ageOn('1962-01-01', '2026-12-31')).toBe(65);
+		expect(ageOn('1962-01-01', '2027-01-01')).toBe(65);
+		expect(ptPersonOf({ dateOfBirth: '1962-01-01' }, '2026-12').age).toBe(65);
+		expect(ptPersonOf({ dateOfBirth: '1962-01-01' }, '2026-11').age).toBe(64);
 	});
 
 	it('reads gender, age on the month’s last day, disability and another reason', () => {

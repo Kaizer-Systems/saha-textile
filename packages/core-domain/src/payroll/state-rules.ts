@@ -1,3 +1,5 @@
+import { dayAfter, monthEnd } from '../days/days';
+
 import type { Holiday } from './attendance-days';
 import type { LeaveType } from './leave';
 import type { PenaltySet } from './penalty-rules';
@@ -104,12 +106,17 @@ export interface PtPerson {
 /** Someone the rules ask nothing about: the slabs for everyone, no exemption. */
 export const PT_ANYONE: PtPerson = { woman: false, age: null, disability: false, exempt: false };
 
-/** A person's age on a day. In law an age is reached on the day before the birthday. */
+/**
+ * A person's age on a day, for professional tax. An age is reached on the day before the birthday: the general rule of
+ * Prabhu Dayal Sesma v. State of Rajasthan (Supreme Court, 1986), which the income tax follows by CBDT Circular 28/2016
+ * of 27 July 2016. No State's professional tax text says how it counts: not confirmed, on the accountant's list. Another
+ * law's age (PF, ESI, the pension, the youngest age to join) is counted by its own text, never by this.
+ */
 export function ageOn(dateOfBirth: string, day: string): number {
-	const [by, bm, bd] = dateOfBirth.split('-').map(Number) as [number, number, number];
-	const y = Number(day.slice(0, 4));
-	const eve = new Date(Date.UTC(y, bm - 1, bd - 1)).toISOString().slice(0, 10);
-	return y - by - (day < eve ? 1 : 0);
+	// The birthday counts from the evening before it, across the end of a year too: 1 January is reached on 31 December.
+	const next = dayAfter(day);
+	const birthdayPassed = next.slice(5) >= dateOfBirth.slice(5);
+	return Number(next.slice(0, 4)) - Number(dateOfBirth.slice(0, 4)) - (birthdayPassed ? 0 : 1);
 }
 
 /** PT3: what the State's rules may ask, read from an employee, with their age on the month's last day. */
@@ -117,11 +124,9 @@ export function ptPersonOf(
 	employee: { gender?: string; disability?: boolean; ptExemptReason?: string; dateOfBirth?: string | null },
 	month: string,
 ): PtPerson {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
 	return {
 		woman: employee.gender === 'woman',
-		age: employee.dateOfBirth ? ageOn(employee.dateOfBirth, last) : null,
+		age: employee.dateOfBirth ? ageOn(employee.dateOfBirth, monthEnd(month)) : null,
 		disability: employee.disability === true,
 		exempt: !!employee.ptExemptReason?.trim(),
 	};

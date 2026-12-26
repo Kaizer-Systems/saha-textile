@@ -89,7 +89,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1385 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1387 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1258,6 +1258,8 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `POST`   | `/admin/accounts/periods`                                       | `accounts.lock`                                                                                          | Close or lock months, part by part, with a reason                                                  |
 | `GET`    | `/admin/accounts/money-landing`                                 | `accounts.index`                                                                                         | Where money lands, by each way of paying                                                           |
 | `PUT`    | `/admin/accounts/money-landing`                                 | `accounts.edit`                                                                                          | Set where money lands                                                                              |
+| `GET`    | `/admin/accounts/old-days`                                      | `accounts.index`                                                                                         | Entries saved on a day the date rules refuse, newest first                                         |
+| `POST`   | `/admin/accounts/old-days/sign-off`                             | `accounts.lock`                                                                                          | Sign off, with a reason, an entry that can’t be undone because its month’s GST return is filed     |
 | `GET`    | `/admin/accounts/templates/:code/preview`                       | `accounts.index`                                                                                         | A report template on this company’s books                                                          |
 | `GET`    | `/admin/accounts/roles`                                         | `accounts.index`                                                                                         | Roles in this company's books                                                                      |
 | `PUT`    | `/admin/accounts/roles/:key`                                    | `accounts_template.edit`                                                                                 | Point a role at another ledger (super admin)                                                       |

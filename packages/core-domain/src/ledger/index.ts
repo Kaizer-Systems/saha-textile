@@ -24,3 +24,4 @@ export * from './gst-filing-order';
 export * from './voucher-sources';
 export * from './voucher-versions';
 export * from './edit-tax-lines';
+export * from './old-days';

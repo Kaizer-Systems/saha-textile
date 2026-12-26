@@ -30,6 +30,12 @@ export const IsoDate = z
 	.refine(isCalendarDate, { message: 'date_shape' });
 export type IsoDate = z.infer<typeof IsoDate>;
 
+/**
+ * A day as a saved record holds it. A day is judged when it is written (`IsoDate`, the date rules), never when it is
+ * read: 31 June could be saved before 19 December 2026, and such an entry still has to open to be put right.
+ */
+export const SavedDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'date_shape' });
+
 /** A stock quantity in the product's unit (pieces, or tenths of a metre). */
 export const StockUnits = z.number().int();
 export const PositiveUnits = z.number().int().positive();

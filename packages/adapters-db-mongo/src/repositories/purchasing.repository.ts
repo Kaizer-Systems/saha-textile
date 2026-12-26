@@ -792,6 +792,28 @@ export class MongoPurchaseEntryRepository implements PurchaseEntryRepository {
 		return docs.map((doc) => fromDoc<PurchaseEntry>(doc) as PurchaseEntry);
 	}
 
+	async postedDays(): Promise<string[]> {
+		const posted = { status: 'posted' };
+		const [billed, received] = await Promise.all([
+			PurchaseInvoiceModel.distinct('billDate', posted).exec(),
+			PurchaseInvoiceModel.distinct('goodsReceivedOn', posted).exec(),
+		]);
+		return [...new Set([...billed, ...received].map(String))];
+	}
+
+	async postedOn(days: readonly string[]): Promise<PurchaseEntry[]> {
+		if (!days.length) return [];
+		const on = { $in: [...days] };
+		const docs = await PurchaseInvoiceModel.find({
+			status: 'posted',
+			$or: [{ billDate: on }, { goodsReceivedOn: on }],
+		})
+			.sort({ billDate: -1, number: -1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map((doc) => fromDoc<PurchaseEntry>(doc) as PurchaseEntry);
+	}
+
 	async forSupplier(supplierId: string): Promise<PurchaseEntry[]> {
 		const docs = await PurchaseInvoiceModel.find({ supplierId })
 			.sort({ billDate: 1 })

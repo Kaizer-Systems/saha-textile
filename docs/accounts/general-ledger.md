@@ -180,6 +180,38 @@ Each is reversed on its own page by the Administrator, with a reason:
   depreciation and an asset's purchase (`registerFollowsReversal`; [Fixed assets](./fixed-assets.md#entries-older-than-the-books)).
   Any other document's entry is undone through the document, at any date.
 
+### Days to put right
+
+The date rules refuse a wrong day on every new entry and change nothing that was saved before them. **Accounts ›
+Vouchers › Days to put right** lists what is left on such a day, newest first (`GET /admin/accounts/old-days`,
+`accounts.index`, for people who work at every location). It is read from the entries each time (`oldDayRows` in
+`packages/core-domain/src/ledger/old-days.ts`), so an entry that is undone leaves it by itself. The list changes nothing.
+
+| Entry                                          | On the list when                                                                                              |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| A voucher that still stands                    | its day doesn't exist (31 June), is before the books start, or is after today                                 |
+| A posted purchase entry, a posted expense bill | the day on the bill, or the day the goods came, doesn't exist or is after today                               |
+| A TDS challan                                  | it pays a month that doesn't exist, or its day doesn't exist or is after today                                |
+| A GST return marked filed                      | the day doesn't exist, is after today, or comes before the end of the month, quarter or year it was filed for |
+
+- A paper is listed once: the voucher that a listed bill or challan posted is not a second row. The opening balances on
+  the eve of the books are in their place and are left out.
+- A day that doesn't exist is read and shown as it was saved ("31 Jun 2026", "Month 13 of 2026"). Only the reading is
+  this wide (`SavedDate` in the contracts); every write still asks for a real day.
+- **Open** leads to the entry's own page, where it is undone; it is then entered again on its real day.
+- **Sign off** stands instead of Open when the GST return of the entry's month is filed, since such an entry can't be
+  undone, and on a return marked filed. It asks for a reason and needs `accounts.lock`
+  (`POST /admin/accounts/old-days/sign-off`). The entry stays as it is and leaves the list. Who signed, when and why is
+  kept in `oldDaySignOffs`, keyed by the entry, so two people at once leave one sign-off; the entry's edit log says it too.
+
+| Code                    | When                                                        |
+| ----------------------- | ----------------------------------------------------------- |
+| `old_day_not_listed`    | the entry was undone meanwhile, or was never on the list    |
+| `old_day_can_be_undone` | no filed return holds it, so it is undone and entered again |
+
+**Before a shop goes live** the list is empty or every entry on it is signed off. The tab is there only while something is
+left; the signed ones stay readable at `/accounts/vouchers/days-to-put-right`.
+
 **A year-end adjustment.** A count's differences booked to the closing year post dated its last day and
 may go into a month locked or closed for ordinary entries (`PostingRequest.yearEndAdjustment`, given only for a
 person holding `accounts.lock` while the year is open). They carry no GST: the input tax taken back posts on its own

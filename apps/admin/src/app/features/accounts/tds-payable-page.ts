@@ -17,7 +17,7 @@ import { BookOnDeclined, sendOrBookOn } from '@features/accounts/book-on';
 import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
-import { monthLabel } from '@features/payroll/payroll-format';
+import { savedMonth } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
@@ -69,7 +69,7 @@ export class TdsPayablePage {
 
 	readonly inr = (value: number) => rupees(Math.round(value * 100));
 	/** "June 2026" and "7 Jul 2026", as the brief's picture names them. */
-	readonly month = (month: string) => monthLabel(month, this.transloco.getActiveLang());
+	readonly month = (month: string) => savedMonth(month, this.transloco);
 	readonly day = shortDate;
 	/** A row's section as the challan quotes it: "393 · 1009", or the section alone where it has no lines. */
 	readonly sectionOf = (row: TdsPayableRow) => (row.line ? `${row.code} · ${row.line.code}` : row.code);

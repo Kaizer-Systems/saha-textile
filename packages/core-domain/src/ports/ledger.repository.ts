@@ -5,6 +5,7 @@ import type {
 	GstReturnFiling,
 	JournalVoucher,
 	Ledger,
+	OldDaySignOff,
 	PeriodLock,
 	VoucherDraft,
 	VoucherKind,
@@ -106,6 +107,17 @@ export interface GeneralLedgerRepository {
 		to: string,
 		only?: { moved: boolean },
 	): Promise<JournalVoucher[]>;
+	/** Every day a posted voucher is dated, as saved, once each. */
+	voucherDays(): Promise<string[]>;
+	/** The vouchers dated on these days that still stand: not reversed, no reversal, and at their latest version. */
+	standingOn(days: readonly string[]): Promise<JournalVoucher[]>;
+}
+
+/** Entries on a day the date rules refuse that can't be undone, signed off with a reason ("Days to put right"). */
+export interface OldDayRepository {
+	signOffs(): Promise<OldDaySignOff[]>;
+	/** Keeps a sign-off; false, with nothing written, when the entry is signed off already. */
+	sign(signOff: OldDaySignOff): Promise<boolean>;
 }
 
 export interface PeriodLockRepository {
@@ -245,6 +257,10 @@ export interface ExpenseBillRepository {
 		to?: string;
 	}): Promise<ExpenseBill[]>;
 	get(id: string): Promise<ExpenseBill | null>;
+	/** Every day a posted bill is dated, as saved, once each. */
+	postedDays(): Promise<string[]>;
+	/** The posted bills dated on these days. */
+	postedOn(days: readonly string[]): Promise<ExpenseBill[]>;
 	/** Refused with `expense_bill_changed` when the stored version isn't `expectedVersion` (null: a new bill). */
 	save(bill: ExpenseBill, expectedVersion: number | null, context?: TransactionContext): Promise<ExpenseBill>;
 }

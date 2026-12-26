@@ -236,6 +236,10 @@ export interface PurchaseEntryRepository {
 	 * as the books and the credit of a bill may stand on either day.
 	 */
 	postedBetween(from: string, to: string, orReceived?: boolean): Promise<PurchaseEntry[]>;
+	/** Every day a posted entry's bill is dated or its goods came on, as saved, once each. */
+	postedDays(): Promise<string[]>;
+	/** The posted entries billed on one of these days, or whose goods came on one. */
+	postedOn(days: readonly string[]): Promise<PurchaseEntry[]>;
 	forSupplier(supplierId: string): Promise<PurchaseEntry[]>;
 	/** Records a request key so a repeated post never posts twice (idempotency). */
 	claimRequestKey(key: string, entryId: string, context?: TransactionContext): Promise<'claimed' | 'seen'>;

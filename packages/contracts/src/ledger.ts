@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { AuditFieldDiff } from './audit';
 import { BusinessKind } from './company';
 import { BOOKS_PAISE_MAX, hasAtMostTwoDecimals, Id, IsoDateTime } from './common';
-import { IsoDate } from './purchasing';
+import { IsoDate, SavedDate } from './purchasing';
 
 /**
  * The general ledger (accounts brief Q, T, D10; owner-approved 2026-11-23). One set of books per company: every
@@ -196,7 +196,7 @@ export const JournalVoucher = z.object({
 	number: z.string().min(1),
 	kind: VoucherKind,
 	/** The day it counts in (India), which decides its period and lock. */
-	date: IsoDate,
+	date: SavedDate,
 	/**
 	 * The document's own day, on an entry the books took on a later open day because that day's month was shut (the
 	 * late-document rule): the day the cash really moved. Absent when the two are one.
@@ -658,7 +658,7 @@ export const GstReturnFiling = z.object({
 	returnType: GstReturnType,
 	month: YearMonth,
 	arn: GstArn,
-	filedOn: IsoDate,
+	filedOn: SavedDate,
 	acknowledgement: VoucherAttachment.nullable().default(null),
 	by: Id.nullable().default(null),
 	at: IsoDateTime,
@@ -676,9 +676,8 @@ export const GstReturnFilingWrite = GstReturnFiling.pick({
 	returnType: true,
 	month: true,
 	arn: true,
-	filedOn: true,
 	acknowledgement: true,
-});
+}).extend({ filedOn: IsoDate });
 export type GstReturnFilingWrite = z.infer<typeof GstReturnFilingWrite>;
 
 /**

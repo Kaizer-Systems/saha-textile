@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { RuleEntryRef } from './accounts-templates';
 import { EnteredINR, Id, IsoDateTime, PriceINR } from './common';
 import { DocumentUndone, VoucherAttachment, YearMonth } from './ledger';
-import { IsoDate } from './purchasing';
+import { IsoDate, SavedDate } from './purchasing';
 
 /**
  * Brief 26 B2, B3: tax deducted at source on payments to suppliers (supplier bills, expense bills, self-invoices such
@@ -187,6 +187,9 @@ export type TdsChallanWrite = z.infer<typeof TdsChallanWrite>;
 
 export const TdsChallan = TdsChallanWrite.omit({ bookOn: true }).extend({
 	id: Id,
+	/** As it was saved: a month such as `2026-13` was taken once, and the challan still has to be read to be undone. */
+	month: z.string().regex(/^\d{4}-\d{2}$/, { message: 'month_shape' }),
+	paidOn: SavedDate,
 	/**
 	 * The CIN as it is compared (core `challanCinKey`: letters and digits only, capitals), written with the challan and
 	 * never changed after: a challan stands once for its month, section, line, payees and this key (`once-per.ts`), so a

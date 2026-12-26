@@ -185,6 +185,8 @@ export const COLLECTION_NAMES = {
 	DocumentLock: 'documentLocks',
 	VoucherDraft: 'voucherDrafts',
 	GstReturn: 'gstReturns',
+	/** Entries on a day the date rules refuse that can't be undone, signed off with a reason: one per entry. */
+	OldDaySignOff: 'oldDaySignOffs',
 	TaxInvoice: 'taxInvoices',
 	/** Returns, credit notes and debit notes (accounts brief B). */
 	OrderReturn: 'orderReturns',

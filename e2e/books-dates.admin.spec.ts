@@ -544,4 +544,84 @@ test.describe('The days of the books', () => {
 		expect(refused.status).toBe(400);
 		expect(JSON.stringify(refused.body)).toContain('date_after_today');
 	});
+
+	test('Days to put right: an entry of 31 June is opened and undone; one of a filed month is signed off with a reason', async ({
+		page,
+	}) => {
+		const june = `${today.slice(0, 4)}-06`;
+		/** A bill as it was once saved: posted on a real day, then it and its voucher moved to 31 June. */
+		const savedOnJune31 = async () => {
+			const id = await bill(api);
+			await withDatabase(async (db) => {
+				const date = `${june}-31`;
+				await db.collection('expenseBills').updateOne({ _id: id as never }, { $set: { billDate: date } });
+				const vouchers = await db.collection('journalVouchers').find({ 'source.id': id }).toArray();
+				for (const { _id } of vouchers) {
+					await db.collection('journalVouchers').updateOne({ _id }, { $set: { date } });
+					await db.collection('journalLines').updateMany({ voucherId: String(_id) }, { $set: { date } });
+				}
+			});
+			const { number } = await api.ok<{ number: string }>('GET', `/admin/expense-bills/${id}`);
+			return { id, number };
+		};
+		const wrong = await savedOnJune31();
+		const list = `${ADMIN}/accounts/vouchers/days-to-put-right`;
+		const row = (number: string) => page.locator('tbody tr', { hasText: number });
+		await page.goto(`${ADMIN}/accounts/vouchers/journal`);
+		await page.locator('#vouchers_tab_old_days').click();
+		await expect(page).toHaveURL(list);
+		await expect(row(wrong.number)).toContainText(`31 Jun ${today.slice(0, 4)}`);
+		await expect(row(wrong.number)).toContainText('There is no such day.');
+
+		// No return is filed for its month: it is opened, and cancelled on its own page.
+		const early = await api.try('POST', '/admin/accounts/old-days/sign-off', {
+			id: `expense:${wrong.id}`,
+			reason: 'Leave it as it is',
+		});
+		expect([early.status, JSON.stringify(early.body).includes('old_day_can_be_undone')]).toEqual([409, true]);
+		await row(wrong.number).getByRole('link', { name: 'Open' }).click();
+		await expect(page).toHaveURL(`${ADMIN}/expense-bills/${wrong.id}`);
+		await page.locator('#eb_cancel').click();
+		await page.locator('#reason_popup_text').fill('Its day was typed wrong');
+		await page.locator('#reason_popup_confirm').click();
+		await expect(page.locator('#eb_cancel')).toHaveCount(0);
+		await page.goto(list);
+		await expect(page.locator('#old_days_open')).toBeVisible();
+		await expect(row(wrong.number)).toHaveCount(0);
+
+		// Its month's GSTR-3B is filed: it is signed off instead, and stays as it is.
+		const held = await savedOnJune31();
+		const filing = `e2e_${run}:GSTR-3B:${june}`;
+		await withDatabase(async (db) => {
+			const voucher = await db.collection('journalVouchers').findOne({ 'source.id': held.id });
+			await db.collection('gstReturns').insertOne({
+				_id: filing as never,
+				gstRegistrationId: voucher?.['lines'][0].gstRegistrationId,
+				gstin: '19AABFN1001K1Z5',
+				returnType: 'GSTR-3B',
+				month: june,
+				arn: `AA19${run}`,
+				filedOn: BILLED,
+				acknowledgement: null,
+				by: null,
+				at: new Date().toISOString(),
+				months: [],
+			});
+		});
+		try {
+			await page.reload();
+			await row(held.number).getByRole('button', { name: 'Sign off' }).click();
+			await expect(page.locator('.modal-content')).toContainText(`Sign off ${held.number}?`);
+			await expect(page.locator('#reason_popup_confirm')).toBeDisabled();
+			await page.locator('#reason_popup_text').fill('The bill says 30 June.');
+			await page.locator('#reason_popup_confirm').click();
+			await expect(row(held.number)).toHaveCount(0);
+			await page.locator('#old_days_signed').click();
+			await expect(row(held.number)).toContainText('The bill says 30 June.');
+			const kept = await api.ok<Json>('GET', `/admin/expense-bills/${held.id}`);
+			expect([kept['status'], kept['billDate']]).toEqual(['posted', `${june}-31`]);
+		} finally {
+			await withDatabase((db) => db.collection('gstReturns').deleteOne({ _id: filing as never }));
+		}
+	});
 });

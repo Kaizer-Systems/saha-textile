@@ -168,6 +168,8 @@ export const SCREENS = [
 	{ file: 'ledger/tds.service.ts', by: ['undoChallan'], prefix: 'undo_problem_' },
 	{ file: 'ledger/tds.service.ts', prefix: 'tds_problem_' },
 	{ file: 'ledger/tds-filing.service.ts', prefix: 'tds_problem_' },
+	// Signing off asks for its reason in the purchases' own window (`ReasonPopup`), which says why it was refused.
+	{ file: 'ledger/old-days.ts', prefix: 'pur_problem_' },
 	{ file: 'ledger/books-import.ts', prefix: 'import_problem_' },
 	{ file: 'ledger/year-close.ts', prefix: 'year_close_problem_' },
 	{ file: 'ledger/year-end-stock.ts', prefix: 'year_close_problem_' },

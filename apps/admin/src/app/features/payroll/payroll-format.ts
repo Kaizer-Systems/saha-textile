@@ -1,3 +1,5 @@
+import { isRealDay } from '@saha-textile/core-domain/days';
+
 import { booksRefusalKey, refusalCode } from '@core/accounts/books-refusal';
 import { dateRefusal } from '@core/date-rules/date-refusal';
 import { apiIssueParams, rupees } from '@core/purchasing/purchasing-format';
@@ -10,6 +12,16 @@ import type { StatutoryReturn } from '@saha-textile/contracts';
 /** "November 2026" for 2026-11, in the reader's language (digits stay English). */
 export function monthLabel(month: string, lang: string): string {
 	return `${monthName(month, lang)} ${month.slice(0, 4)}`;
+}
+
+/**
+ * `monthLabel` for a month of a saved record. One there isn't, saved before it was refused, is said by its number
+ * ("Month 13 of 2026"): a browser would call it January.
+ */
+export function savedMonth(month: string, transloco: Pick<TranslocoService, 'translate' | 'getActiveLang'>): string {
+	if (isRealDay(`${month}-01`)) return monthLabel(month, transloco.getActiveLang());
+	const [year, number] = month.split('-');
+	return transloco.translate('old_days_month', { month: Number(number), year });
 }
 
 /** K2 A: "Nov 2026", a month's short name for a toolbar short of room (digits stay English). */

@@ -294,9 +294,9 @@ describe('a minimum-wage notice', () => {
 
 	it('refuses a State without rules, a notice dated after today, and a notice nobody saved', async () => {
 		const { service, saved } = build();
-		await expect(service.save({ ...NOTICE, stateCode: '27' }, boss, now)).rejects.toEqual(
-			expect.objectContaining({ response: { message: 'wage_notice_state_missing' } }),
-		);
+		await expect(service.save({ ...NOTICE, stateCode: '27' }, boss, now)).rejects.toMatchObject({
+			response: { message: 'wage_notice_state_missing' },
+		});
 		await expect(service.preview({ ...NOTICE, stateCode: '27' }, boss, now)).rejects.toBeInstanceOf(
 			BadRequestException,
 		);

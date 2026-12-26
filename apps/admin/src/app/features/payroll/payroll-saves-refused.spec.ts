@@ -61,14 +61,15 @@ const SAVES: [name: string, method: string, path: string, press: (open: Open) =>
 	['an increment plan', 'PUT', 'increment-plans', (open) => open(IncrementsPage).savePlan()],
 	['a cycle of increments', 'POST', 'increments/accept', (open) => open(IncrementsPage).accept()],
 	[
-		'the edited figures kept as the salary',
+		'a month published with its edited figures kept as the salary',
 		'POST',
-		'runs/2026-11/keep-figures',
+		'runs/2026-11/step',
 		(open) => {
 			const page = open(PayrollRunPage);
 			page.month.set('2026-11');
 			vi.spyOn(page, 'changes').mockReturnValue([]);
-			vi.spyOn(TestBed.inject(PayrollGateway), 'step').mockReturnValue(of({ version: 2 } as never));
+			// The month can be posted today, as the server says when the run is read first.
+			vi.spyOn(TestBed.inject(PayrollGateway), 'run').mockReturnValue(of({ postHold: null } as never));
 			// The month is read again afterwards, which nobody answers here.
 			vi.spyOn(TestBed.inject(QueryClient), 'invalidateQueries').mockResolvedValue();
 			return page.publish({

@@ -31,7 +31,7 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 	}
 };
 
-async function opened(list: string, permissions: string[], older = 0) {
+async function opened(list: string, permissions: string[], older = 0, oldDays: object[] = []) {
 	const page = { items: [], total: 0, counts: {}, totals: {} };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
@@ -57,6 +57,7 @@ async function opened(list: string, permissions: string[], older = 0) {
 					vouchersBeforeBooks: vi.fn(() =>
 						of({ items: [], total: older, page: 1, pageSize: 25, booksStartOn: '2026-04-01' }),
 					),
+					oldDays: vi.fn(() => of(oldDays)),
 				},
 			},
 			{ provide: LocationsGateway, useValue: { list: vi.fn(() => of([])) } },
@@ -110,5 +111,25 @@ describe('the tab of the entries older than the books', () => {
 			true,
 		);
 		expect(tab(await opened('taxInvoices', ['accounts.index'], 4))).toBeNull();
+	});
+});
+
+describe('the tab of the days to put right', () => {
+	const tab = (fixture: { nativeElement: HTMLElement }) =>
+		fixture.nativeElement.querySelector('#vouchers_tab_old_days') as HTMLAnchorElement | null;
+	const [left, signed] = [{ signed: null }, { signed: { by: 'Anita Sen' } }];
+
+	it('shows how many are left, and goes once every one is put right or signed off', async () => {
+		const some = tab(await opened('journal', ['accounts.index'], 0, [left, signed, left]));
+		expect([some?.getAttribute('href'), some?.querySelector('.badge')?.textContent?.trim()]).toEqual([
+			'/accounts/vouchers/days-to-put-right',
+			'2',
+		]);
+		expect(some?.parentElement?.classList.contains('d-none')).toBe(false);
+		const none = tab(await opened('journal', ['accounts.index'], 0, [signed]));
+		expect([none?.parentElement?.classList.contains('d-none'), none?.querySelector('.badge')]).toEqual([
+			true,
+			null,
+		]);
 	});
 });

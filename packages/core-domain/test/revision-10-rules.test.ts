@@ -6,6 +6,7 @@ import {
 	advanceSetOffPosting,
 	billLeft,
 	creditNoteLines,
+	paidBeforeBillPosting,
 	prepaidUsePosting,
 	supplierCreditNotePosting,
 } from '../src/ledger/expense-bills';
@@ -46,6 +47,49 @@ describe('H3: paying before the bill', () => {
 		expect(prepaidUsePosting(3_250, 'led_prepaid', 'led_sms')).toEqual([
 			{ ledger: { id: 'led_sms' }, debitPaise: 325_000 },
 			{ ledger: { id: 'led_prepaid' }, creditPaise: 325_000 },
+		]);
+	});
+
+	it('books a bill paid before its day as an advance, set against the bill later, the TDS with it', () => {
+		const bank = { id: 'led_hdfc' };
+		// ₹20,000 on 28 March for a bill of 3 April: an advance until then.
+		expect(paidBeforeBillPosting({ amountINR: 20_000, tdsINR: 0 }, 'led_adv', bank)).toEqual({
+			paid: [
+				{ ledger: { id: 'led_adv' }, debitPaise: 2_000_000 },
+				{ ledger: bank, creditPaise: 2_000_000 },
+			],
+			against: [
+				{ ledger: { role: 'creditors_control' }, debitPaise: 2_000_000 },
+				{ ledger: { id: 'led_adv' }, creditPaise: 2_000_000 },
+			],
+		});
+		// ₹18,000 paid and ₹2,000 kept as TDS take ₹20,000 off the bill.
+		expect(paidBeforeBillPosting({ amountINR: 18_000, tdsINR: 2_000 }, 'led_adv', { role: 'cash' })).toEqual({
+			paid: [
+				{ ledger: { id: 'led_adv' }, debitPaise: 2_000_000 },
+				{ ledger: { role: 'cash' }, creditPaise: 1_800_000 },
+				{ ledger: { role: 'tds_payable' }, creditPaise: 200_000 },
+			],
+			against: [
+				{ ledger: { role: 'creditors_control' }, debitPaise: 2_000_000 },
+				{ ledger: { id: 'led_adv' }, creditPaise: 2_000_000 },
+			],
+		});
+	});
+
+	it('keeps the exchange difference of a bill from abroad for the day the bill is owed', () => {
+		const against = (amountINR: number) =>
+			paidBeforeBillPosting({ amountINR, tdsINR: 0, settledINR: 4_041.6 }, 'led_adv', { id: 'led_card' }).against;
+		// US$ 48 owed at ₹84.20 is ₹4,041.60; the card took ₹4,034.40, or ₹4,050.
+		expect(against(4_034.4)).toEqual([
+			{ ledger: { role: 'creditors_control' }, debitPaise: 404_160 },
+			{ ledger: { id: 'led_adv' }, creditPaise: 403_440 },
+			{ ledger: { role: 'exchange_difference' }, creditPaise: 720 },
+		]);
+		expect(against(4_050)).toEqual([
+			{ ledger: { role: 'creditors_control' }, debitPaise: 404_160 },
+			{ ledger: { id: 'led_adv' }, creditPaise: 405_000 },
+			{ ledger: { role: 'exchange_difference' }, debitPaise: 840 },
 		]);
 	});
 

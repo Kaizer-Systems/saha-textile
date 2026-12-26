@@ -73,6 +73,7 @@ function build(
 		insertDeduction: vi.fn(async () => undefined),
 		deductions: vi.fn(async () => [deduction()]),
 		challans: vi.fn(async (): Promise<TdsChallan[]> => options.challans ?? []),
+		filings: vi.fn(async () => []),
 		insertChallan: vi.fn(async (_challan: TdsChallan) => undefined),
 		undoChallan: vi.fn(async (id: string, undone: TdsChallan['undone']): Promise<TdsChallan | null> =>
 			kept({ id, undone }),

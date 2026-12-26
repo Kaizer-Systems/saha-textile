@@ -1,6 +1,7 @@
 import { Pipe, inject, type PipeTransform } from '@angular/core';
 
 import { TranslocoService } from '@jsverse/transloco';
+import { isRealDay } from '@saha-textile/core-domain/days';
 import { formatQuantity, formatRupees, type SoldBy } from '@saha-textile/core-domain/purchasing';
 
 import { dateWords } from '@core/i18n/date-language';
@@ -40,9 +41,18 @@ export function fromUnits(units: number, soldBy: SoldBy): number {
 	return soldBy === 'metre' ? units / 10 : units;
 }
 
+/**
+ * A day there isn't, as it was saved: "31 Jun 2026", which a browser would read as 1 July. The date rules refuse one now;
+ * an entry saved before them keeps its own until it is put right.
+ */
+function dayAsSaved(value: string): string {
+	return shortDate(`${value.slice(0, 8)}01`).replace(/^\d+/, value.slice(8));
+}
+
 /** `12 Nov 2026` from `2026-11-12` (or an instant), in India time. */
 export function shortDate(value: string | null | undefined): string {
 	if (!value) return '—';
+	if (value.length === 10 && value.slice(8) > '28' && !isRealDay(value)) return dayAsSaved(value);
 	const date = value.length === 10 ? new Date(`${value}T12:00:00+05:30`) : new Date(value);
 	if (Number.isNaN(date.getTime())) return '—';
 	return dateWords(

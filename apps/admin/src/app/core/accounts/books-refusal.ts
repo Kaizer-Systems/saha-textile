@@ -27,6 +27,9 @@ import type { TranslocoService } from '@jsverse/transloco';
  *   and by how much (left out for a box still to be counted blind);
  * - `cash_payment_over_limit` → a payment in cash above the day's income-tax limit for one person, or for several paid
  *   with one press, still to be answered (an exception, or paid anyway); `cash_exception_not_offered` → an answer that day's list does not hold;
+ * - `cash_sheet_shut` → cash of a day whose cash sheet is closed, that doesn't fit it, when the person closed the window
+ *   that asks for a reason (`CashSheetReasonInterceptor`); `cash_sheet_shut_ask` → the same for someone who may not manage
+ *   cash: who may, when there is someone, and never how much is short or over;
  * - `payment_needs_a_cash_ledger`, `payment_needs_a_bank_ledger` → a payment from a ledger that is not cash, or not a
  *   bank; `payment_choose_bank_ledger` → the books have several banks and none was named;
  * - `tds_…`, `income_tax_year_not_installed` → the TDS deducted from a payment, wherever it is paid (a supplier's bill, an
@@ -73,6 +76,13 @@ export function booksRefusalKey(
 				limit: rupees(Number(values['limitINR'] ?? 0)),
 			},
 		};
+	if (message === 'cash_sheet_shut' || message === 'cash_sheet_shut_ask') {
+		const names = String(values['names'] ?? '');
+		return {
+			key: `books_${message}_${values['way'] === 'in' ? 'in' : 'out'}${names ? '_names' : ''}`,
+			params: { day: shortDate(String(values['day'] ?? '')), names },
+		};
+	}
 	if (/^(cash_exception_not_offered|payment_needs_a_(cash|bank)_ledger|payment_choose_bank_ledger)$/.test(message))
 		return { key: `books_${message}`, params: {} };
 	const role = /^voucher_problem:role_(not_mapped|ambiguous):(.+)$/.exec(message);

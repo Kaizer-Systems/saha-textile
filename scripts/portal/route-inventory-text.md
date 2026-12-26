@@ -373,7 +373,7 @@ Edit locks on a document, so two people do not change one document at once.
 ## Admin accounts: books, journals and settings routes
 
 <!-- routes
-file ^ledger/(ledger|accounts-lists|accounts-overview|books-catch-up|books-import|convert|money-landing|report-preview|roles|template-updates|year-close)
+file ^ledger/(ledger|accounts-lists|accounts-overview|books-catch-up|books-import|convert|money-landing|old-days|report-preview|roles|template-updates|year-close)
 or
 file ^(accounts-templates|company)/
 -->

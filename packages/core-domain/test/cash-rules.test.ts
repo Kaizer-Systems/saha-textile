@@ -419,6 +419,42 @@ describe('the sheet as people see it (O3, O10)', () => {
 		expect(rows[2]?.by).toBeNull();
 	});
 
+	it('runs on past the close: a settlement and an entry made later follow the expected at the close', () => {
+		// 2,000 of float and 4,680 sold: 6,680 expected at the close. 500 were written off, then 300 paid out turn up.
+		const rows = sheetRows({
+			sheet: { ...sheet, carried: [] },
+			lines: [
+				line({}),
+				line({
+					id: 'ln_2',
+					at: '2026-11-26T05:00:00.000Z',
+					kind: 'settlement',
+					inPaise: 0,
+					outPaise: 50_000,
+					addedOnReview: true,
+				}),
+				line({
+					id: 'ln_3',
+					at: '2026-11-27T05:00:00.000Z',
+					kind: 'payment',
+					inPaise: 0,
+					outPaise: 30_000,
+					enteredOn: '2026-11-27',
+				}),
+			],
+			expectedNowPaise: 668_000,
+			amounts: true,
+			nameOf,
+			labels,
+		});
+		expect(rows.map((r) => [r.kind, r.expectedPaise, r.enteredOn])).toEqual([
+			['opening', 200_000, undefined],
+			['counter_sale', 668_000, undefined],
+			['settlement', 618_000, undefined],
+			['payment', 588_000, '2026-11-27'],
+		]);
+	});
+
 	it('names each line by what posted it', () => {
 		expect(lineKindOf('counterSale', 'document')).toBe('counter_sale');
 		expect(lineKindOf('pettyExpense', 'document')).toBe('petty_expense');

@@ -34,7 +34,7 @@
 		</div>
 	</div>
 </div>
-<div class="row g-2">
+<div class="row gx-0 gx-xxl-2 gy-2">
 	<div class="col-xxl-9">
 		<app-page-wrapper
 			[gridClass]="'col-sm-12'"
@@ -102,7 +102,13 @@
 				</button>
 				}
 			</div>
-			@if (current.booked; as booked) {
+			@if (current.twoPlaces; as places) {
+			<app-two-places
+				class="d-block mb-2"
+				id="pe_two_places"
+				[places]="places"
+			/>
+			} @if (current.booked; as booked) {
 			<!-- A-21: an entry booked late says where it sits in the books; its own dates stay as they are. -->
 			<small
 				class="d-block text-muted mb-2"
@@ -111,6 +117,19 @@
 				@if (booked.on !== current.goodsReceivedOn) { {{ 'pe_booked_on' | transloco: { day: (booked.on |
 				shortDate) } }} } @if (booked.inputTaxClaimedOn) { {{ 'pe_input_claimed_in' | transloco: { month:
 				monthWords(booked.inputTaxClaimedOn) } }} }
+			</small>
+			} @for (row of againstCounts(); track row.countId + row.variantId) {
+			<!-- A stock count had these goods already, found over: the bill took their place. -->
+			<small class="d-block text-muted pe-against-count mb-2">
+				@if (againstCounts().length > 1) { {{ row.sku }}: } {{ row.said | transloco: { day: (row.day |
+				shortDate), pieces: row.units, qty: (row.units | stockQty: row.soldBy), cost: (row.costINR | rupees),
+				gain: (row.gainINR | rupees) } }}
+				<a
+					class="theme-color"
+					[routerLink]="['/stock-counts', row.countId]"
+				>
+					{{ row.number }}
+				</a>
 			</small>
 			} @if (current.status === 'posted') {
 			<app-pay-by-law

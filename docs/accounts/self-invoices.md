@@ -36,10 +36,13 @@ The "What" choices are the [accounts template](./accounts-templates.md) `RS-RCM`
 | Advocate's fees                          | 998212     | 18%        | any             | `legal_fees`                             | every kind                          | 1 Jul 2017  |
 | Security services by a non-company       | 998525     | 18%        | any             | `security_services`                      | every kind                          | 1 Jan 2019  |
 | Sponsorship                              | 998397     | 18%        | any             | `advertising`                            | partnership firm, LLP, companies    | 1 Jul 2017  |
+| Sponsorship by a non-company             | 998397     | 18%        | any             | `advertising`                            | partnership firm, LLP, companies    | 16 Jan 2025 |
 | A director's services to the company     | 999799     | 18%        | any             | `directors_remuneration`                 | private limited, one person company | 1 Jul 2017  |
 | Import of services                       | the bill's | the bill's | outside India   | none                                     | every kind                          | 1 Jul 2017  |
 
 An entry can name more ledgers its service is booked to (`alsoRoles`): a transporter's bill is asked about on Courier charges as on Freight inward, on an expense bill and in petty cash. A line with a service code is matched by that code alone, and a line on which the supplier charged GST is never asked about, so a courier company's bill with its GST asks nothing. A self-invoice posts to the entry's first role. In the editor (Settings › Accounts templates › the rule set) the roles are typed with commas, the first one first.
+
+Sponsorship has two entries. The first ends on 15 January 2025. Since 16 January 2025 a supplier that is a body corporate charges the GST on its own bill (Notification 07/2025-Central Tax (Rate)), so the second entry is only for sponsorship by anyone else, as its name says. The supplier's record doesn't say whether it is a body corporate: the person entering the bill answers when a line on Advertising and sponsorship shows no GST.
 
 Besides these, an entry's `reverseCharge` says:
 

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import type {
+	EntryAgainstCount,
 	PurchaseEntry,
 	PurchaseEntryBooked,
 	PurchaseEntryRead,
@@ -12,6 +13,7 @@ import type {
 	PurchasePost,
 	PurchaseStep,
 	PurchaseReturn,
+	PurchaseTwoPlacesQuery,
 	PurchaseVoid,
 	PurchaseWarning,
 	SupplierPayment,
@@ -87,6 +89,7 @@ import { PurchaseEntryBuilder, warningKey } from './purchase-entry-builder';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { gstLaw } from '../gst/gst-law-entries';
 import { BillRegister } from './bill-register';
+import { LateReceipts, type ReceivedItem } from './late-receipts';
 import {
 	PurchasingSupport,
 	actorOf,
@@ -100,6 +103,7 @@ import {
 	refuseProblem,
 } from './purchasing-support';
 import { PurchaseLocations } from './purchase-locations';
+import { PurchaseTwoPlacesReader } from './purchase-two-places';
 import { SupplierBills } from './supplier-bills';
 import { SupplierDues } from './supplier-dues';
 
@@ -125,7 +129,28 @@ export function entryView(entry: PurchaseEntry, seeCost: boolean): PurchaseEntry
 		totals: { ...entry.totals, costIntoStockINR: null },
 		warnings: entry.warnings.map(redactWarning),
 		acceptedWarnings: entry.acceptedWarnings.map(redactWarning),
+		...(entry.againstCounts
+			? { againstCounts: entry.againstCounts.map((row) => ({ ...row, gainINR: null })) }
+			: {}),
 	};
+}
+
+/** The good units of a bill, item by item: an item on several lines is one, with each line's cost layer. */
+function receivedItems(
+	lines: readonly (Pick<PurchaseEntry['lines'][number], 'variantId' | 'productId' | 'sku' | 'soldBy'> & {
+		accepted: number | null;
+		layer: { layerId: string; unitCostINR: number } | null;
+	})[],
+): ReceivedItem[] {
+	const items = new Map<string, ReceivedItem>();
+	for (const { variantId, productId, sku, soldBy, accepted, layer } of lines) {
+		if (!accepted) continue;
+		const item = items.get(variantId) ?? { variantId, productId, sku, soldBy, units: 0, layers: [] };
+		item.units += accepted;
+		if (layer) item.layers.push({ ...layer, units: accepted });
+		items.set(variantId, item);
+	}
+	return [...items.values()];
 }
 
 /**
@@ -197,6 +222,15 @@ export class PurchaseEntriesService {
 		/** The date rules: neither a supplier's bill nor its payment is dated after today, and no list looks past it. */
 		@Inject(DateRulesService)
 		private readonly dates: Pick<DateRulesService, 'check' | 'checkRange'> | null = null,
+		/** A bill's day in the books and its credit's return, read only: a service built by hand shows neither. */
+		@Inject(PurchaseTwoPlacesReader)
+		private readonly bothPlaces: Pick<PurchaseTwoPlacesReader, 'before' | 'after'> | null = null,
+		/**
+		 * The stock counts that had a late bill's goods already. Not optional to the API (a missing provider stops the
+		 * start): without it the same pieces would stand in stock twice. A service built by hand without it asks no count.
+		 */
+		@Inject(LateReceipts)
+		private readonly late: Pick<LateReceipts, 'met' | 'take' | 'post' | 'standing' | 'giveBack'> | null = null,
 	) {}
 
 	private get dues(): Pick<SupplierDues, 'open'> {
@@ -255,7 +289,23 @@ export class PurchaseEntriesService {
 
 	async get(id: string, principal: AuthenticatedPrincipal | undefined): Promise<PurchaseEntryRead> {
 		const entry = await this.load(id);
-		return { ...entryView(entry, canSeeCost(principal)), booked: await this.bookedLate(entry) };
+		const postedOn = await this.postedOn(entry);
+		return {
+			...entryView(entry, canSeeCost(principal)),
+			booked: await this.bookedLate(entry, postedOn),
+			twoPlaces: postedOn && this.bothPlaces ? await this.bothPlaces.after(entry, postedOn, principal) : null,
+		};
+	}
+
+	/** Where a bill of these days would go, said while it is entered. */
+	async twoPlaces(query: PurchaseTwoPlacesQuery, principal: AuthenticatedPrincipal | undefined) {
+		return this.bothPlaces ? this.bothPlaces.before(query, principal) : null;
+	}
+
+	/** The day a posted entry's voucher is dated; null for a draft or a void one, and one posted before the books. */
+	private async postedOn(entry: PurchaseEntry): Promise<string | null> {
+		if (entry.status !== 'posted' || !this.ledger) return null;
+		return (await this.ledger.voucherByKey(`purchaseEntry:${entry.id}`))?.date ?? null;
 	}
 
 	/**
@@ -263,14 +313,11 @@ export class PurchaseEntriesService {
 	 * entry: the day its entry in the books is dated when that is not the day the goods were received (its month was
 	 * shut), and the day its input tax was claimed when the tax waited for the first unfiled return.
 	 */
-	private async bookedLate(entry: PurchaseEntry): Promise<PurchaseEntryBooked | null> {
-		if (entry.status !== 'posted' || !this.ledger) return null;
-		const key = `purchaseEntry:${entry.id}`;
-		const voucher = await this.ledger.voucherByKey(key);
-		const claim = await this.ledger.voucherByKey(claimKey(key));
-		const moved = !!voucher && voucher.date !== entry.goodsReceivedOn;
+	private async bookedLate(entry: PurchaseEntry, postedOn: string | null): Promise<PurchaseEntryBooked | null> {
+		if (!postedOn || !this.ledger) return null;
+		const claim = await this.ledger.voucherByKey(claimKey(`purchaseEntry:${entry.id}`));
 		const claimed = claim && !claim.reversedById ? claim.date : null;
-		return voucher && (moved || claimed) ? { on: voucher.date, inputTaxClaimedOn: claimed } : null;
+		return postedOn !== entry.goodsReceivedOn || claimed ? { on: postedOn, inputTaxClaimedOn: claimed } : null;
 	}
 
 	private async stale(entry: PurchaseEntry, version: number | undefined): Promise<void> {
@@ -518,8 +565,11 @@ export class PurchaseEntriesService {
 		return entryView(saved, canSeeCost(principal));
 	}
 
-	/** p09: exactly what posting will change, before it does. */
-	async postPreview(id: string, principal: AuthenticatedPrincipal | undefined) {
+	/**
+	 * p09: exactly what posting will change, before it does. `counted`: the person's answer for goods that came on the
+	 * day of a stock count; null before they are asked.
+	 */
+	async postPreview(id: string, principal: AuthenticatedPrincipal | undefined, counted: boolean | null = null) {
 		const entry = await this.load(id);
 		const built = await this.builder.build(
 			PurchaseEntryBuilder.writeOf(entry),
@@ -549,6 +599,16 @@ export class PurchaseEntriesService {
 			),
 			warnings: canSeeCost(principal) ? built.entry.warnings : built.entry.warnings.map(redactWarning),
 			totalINR: entry.totals.totalINR,
+			counts:
+				(await this.late?.met(
+					{
+						items: receivedItems(entry.lines.map((line) => ({ ...line, layer: null }))),
+						receivedOn: entry.goodsReceivedOn,
+						locationId: entry.locationId,
+					},
+					counted,
+					canSeeCost(principal),
+				)) ?? [],
 		};
 	}
 
@@ -842,6 +902,33 @@ export class PurchaseEntriesService {
 				const drafts = this.goodsCheckDrafts({ ...built.entry, lines: postedLines }, built.math, number, actor);
 				for (const draft of drafts) await this.returns.save(draft, null, context);
 
+				// Goods that came before a stock count that has been posted: what it found over is these pieces, so they
+				// are counted once; what it didn't see goes on the list to count again.
+				const acting = {
+					actor,
+					at: now,
+					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+				};
+				const settled = await this.late?.take(
+					{
+						items: receivedItems(
+							postedLines.map(({ costLayerId, ...line }) => ({
+								...line,
+								layer: costLayerId
+									? { layerId: costLayerId, unitCostINR: perStockUnit(built.math, line.lineId) }
+									: null,
+							})),
+						),
+						receivedOn: entry.goodsReceivedOn,
+						locationId: built.entry.locationId,
+					},
+					{ id: entry.id, number },
+					body.counted ?? null,
+					acting,
+					context,
+				);
+				const { taken, again, said } = settled ?? { taken: [], again: [], said: '' };
+
 				// C-04: the supplier as the entry is posted, read in this transaction. Copied value: kept as issued on
 				// purpose; the goods receipt prints it from now on, whatever the supplier record says later.
 				const supplier = await this.suppliers.findById(entry.supplierId, context);
@@ -860,6 +947,8 @@ export class PurchaseEntriesService {
 					postedBy: actor,
 					postedAt: now,
 					returnDraftIds: drafts.map((draft) => draft.id),
+					...(taken.length ? { againstCounts: taken.map(({ row }) => row) } : {}),
+					...(again.length ? { countAgain: again } : {}),
 					updatedAt: now,
 					updatedBy: actor,
 				};
@@ -870,9 +959,10 @@ export class PurchaseEntriesService {
 				// The late-document rule: a lock holder posts into a month closed for staff; a shut month is booked on the
 				// first open day the poster accepted, the entry and its stock keeping their true dates.
 				await this.books.purchaseEntryPosted(next, context, actor, {
-					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+					mayPostWhenClosed: acting.mayPostWhenClosed,
 					bookOn: body.bookOn,
 				});
+				await this.late?.post(taken, { id: entry.id, number }, acting, context);
 
 				const intoStock = describeUnits(
 					postedLines.map((line) => ({ units: line.accepted, soldBy: line.soldBy })),
@@ -892,7 +982,7 @@ export class PurchaseEntriesService {
 						action: 'purchase.entry.post',
 						entityType: 'purchase_entry',
 						entityId: entry.id,
-						text: `${await this.support.nameOf(actor)} posted ${number} from ${entry.supplierName} (bill ${entry.billNumber}): ${intoStock} across ${skus} SKU${skus === 1 ? '' : 's'}, cost ${formatRupees(next.totals.costIntoStockINR ?? 0)}, ${tax}.${accepted.length ? ` Accepted ${accepted.length} warning${accepted.length === 1 ? '' : 's'}: ${accepted.map((warning) => `${warning.lineId ? `${postedLines.find((line) => line.lineId === warning.lineId)?.sku ?? ''} ` : ''}${warning.detail}`).join('; ')}` : ''}${drafts.length ? ` Made ${drafts.length} return draft${drafts.length === 1 ? '' : 's'} for the supplier.` : ''}`,
+						text: `${await this.support.nameOf(actor)} posted ${number} from ${entry.supplierName} (bill ${entry.billNumber}): ${intoStock} across ${skus} SKU${skus === 1 ? '' : 's'}, cost ${formatRupees(next.totals.costIntoStockINR ?? 0)}, ${tax}.${accepted.length ? ` Accepted ${accepted.length} warning${accepted.length === 1 ? '' : 's'}: ${accepted.map((warning) => `${warning.lineId ? `${postedLines.find((line) => line.lineId === warning.lineId)?.sku ?? ''} ` : ''}${warning.detail}`).join('; ')}` : ''}${drafts.length ? ` Made ${drafts.length} return draft${drafts.length === 1 ? '' : 's'} for the supplier.` : ''}${said}`,
 						facts: stamped({ number, units: intoStock, skus }, stamp),
 					},
 					context,
@@ -965,12 +1055,22 @@ export class PurchaseEntriesService {
 				null,
 				{ number: setOff },
 			);
-		const [layerRows, returns, payments, home] = await Promise.all([
+		const withCounts: EntryAgainstCount[] | Promise<EntryAgainstCount[]> = this.late?.standing(entry) ?? [];
+		const [ownLayers, returns, payments, home, tookOff] = await Promise.all([
 			this.stock.layersForEntry(id),
 			this.returns.forEntry(id),
 			this.payments.forEntry(id),
 			this.places?.defaultId() ?? null,
+			withCounts,
 		]);
+		// Pieces of a stock count sold before this bill came stand off its layers; the void puts them back on the count's.
+		const swapped = new Map<string, number>();
+		for (const { layerId, units } of tookOff.flatMap((row) => row.swapped))
+			swapped.set(layerId, (swapped.get(layerId) ?? 0) + units);
+		const layerRows = ownLayers.map((layer) => ({
+			...layer,
+			quantityRemaining: layer.quantityRemaining + (swapped.get(layer.id) ?? 0),
+		}));
 		if (returns.some((doc) => doc.writeOff))
 			throw refuse(
 				'void_return_written_off',
@@ -1053,6 +1153,7 @@ export class PurchaseEntriesService {
 		const now = new Date().toISOString();
 		const voided = await this.support
 			.inTransaction(async (context) => {
+				await this.late?.giveBack(tookOff, entry, { actor, at: now }, context);
 				for (const layer of layerRows) {
 					if (layer.quantityRemaining <= 0) continue;
 					const line = lineBy.get(layer.entryLineId ?? '');
@@ -1117,6 +1218,10 @@ export class PurchaseEntriesService {
 					voidedBy: actor,
 					voidedAt: now,
 					voidReason: body.reason,
+					// What a stock count has back is no longer this bill's; a count reversed meanwhile had nothing to take back.
+					...(entry.againstCounts
+						? { againstCounts: entry.againstCounts.filter((row) => !tookOff.includes(row)) }
+						: {}),
 					updatedAt: now,
 					updatedBy: actor,
 				};
@@ -1322,7 +1427,7 @@ export class PurchaseEntriesService {
 				const reversed = { ...payment, reversedAt: now, reversedBy: actor, reverseReason: reason };
 				await this.payments.save(reversed, context);
 				const turned = await this.books.supplierPaymentReversed(reversed, context, actor);
-				await this.tds?.reverse('supplierPayment', payment.id, context);
+				await this.tds?.reverse('supplierPayment', payment.id, { at: now, by: actor, reason }, context);
 				await this.cancelPaperOf(reversed, turned?.id ?? null, context);
 				const paidINR = Math.max(0, roundMoney(entry.paidINR - payment.amountINR - payment.tdsINR));
 				const next: PurchaseEntry = { ...entry, paidINR, updatedAt: now, updatedBy: actor };

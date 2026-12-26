@@ -272,7 +272,7 @@ export const SERVER_ONLY_PERMISSION_CODES: Readonly<Partial<Record<PermissionCod
 	'accounts.post':
 		'Post a journal, receipt, payment or contra voucher by hand on Accounts › Vouchers (accounts brief Q3, Q4); POST /admin/accounts/vouchers. Reversing a posted voucher also needs the Administrator role (brief tests: a store manager cannot reverse).',
 	'accounts.lock':
-		'Close a month for staff or lock it, part by part, with a reason, and reopen it, on Accounts › Periods and locks (T1, T2); POST /admin/accounts/periods. Held by the Administrator role.',
+		'Close a month for staff or lock it, part by part, with a reason, and reopen it, on Accounts › Periods and locks (T1, T2); POST /admin/accounts/periods. Sign off an entry saved on a wrong day in a month whose GST return is filed, on Accounts › Vouchers › Days to put right; POST /admin/accounts/old-days/sign-off. Held by the Administrator role.',
 	'cash.manage':
 		'See a cash sheet’s amounts and expected figures, close a sheet for another person, settle a difference (O8, the ten ways), refill a fixed float (O13) and approve or reject expense claims (O12); POST /admin/cash/sheets/:id/settle, /admin/cash/boxes/:id/refill, /admin/cash/claims/:id/decide. A box reviewed by the owner also needs the Administrator role.',
 	'transfer.create':

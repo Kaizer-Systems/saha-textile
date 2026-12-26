@@ -342,12 +342,26 @@ describe('a document’s entry undone with its late claim (NB-01)', () => {
 				parts: { bankLines: { linesHolding: async (id: string) => (id === 'jv_claim' ? ['bl_1'] : []) } },
 			}),
 		).toBe('undo_bank_matched');
-		const paidInCash = [own({ lines: [line('led_rent', 500), line('led_cash', -500)] })];
-		const cash = (status: string) => ({
-			cash: { boxes: async () => [{ id: 'box_1', ledgerId: 'led_cash' }], sheetOn: async () => ({ status }) },
+		const cashRent = { lines: [line('led_rent', 500), line('led_cash', -500)] };
+		const paidInCash = [own(cashRent)];
+		const cash = (status: string, explained?: { voucherId: string }[]) => ({
+			cash: {
+				boxes: async () => [{ id: 'box_1', ledgerId: 'led_cash' }],
+				sheetOn: async () => ({ status }),
+				lastSheetOn: vi.fn(async (_box: string, _day: string) => ({ status, explained })),
+			},
 		});
 		expect(await hold({ vouchers: paidInCash, parts: cash('closed') })).toBe('undo_cash_sheet_closed');
+		// Entered after that sheet was closed, it was not counted: it only explains it, and may be undone. Another may not.
+		expect(await hold({ vouchers: paidInCash, parts: cash('closed', [{ voucherId: own().id }]) })).toBeNull();
+		expect(await hold({ vouchers: paidInCash, parts: cash('closed', [{ voucherId: 'jv_late' }]) })).toBe(
+			'undo_cash_sheet_closed',
+		);
 		expect(await hold({ vouchers: paidInCash, parts: cash('open') })).toBeNull();
+		// Booked on a later day than its own: the sheet it explains is the one that counted its own day.
+		const late = cash('closed', [{ voucherId: own().id }]);
+		expect(await hold({ vouchers: [own({ ...cashRent, ownDate: '2026-10-02' })], parts: late })).toBeNull();
+		expect(late.cash.lastSheetOn).toHaveBeenLastCalledWith('box_1', '2026-10-02');
 		// The claim stands in November, whose return is filed; reversed already, it holds nothing.
 		const filings = [filed('GSTR-3B', '2026-11')];
 		expect(await hold({ vouchers: both, filings })).toBe('undo_gst_filed');

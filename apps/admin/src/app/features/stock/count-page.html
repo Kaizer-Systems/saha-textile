@@ -229,6 +229,18 @@
 							{{ 'count_sold_to_ship_note' | transloco: { qty: (line.soldToShip | stockQty: line.soldBy) }
 							}}
 						</small>
+						} @for (bill of line.cameWith ?? []; track bill.entryId) {
+						<small class="d-block text-muted count-came-with text-wrap">
+							{{ (bill.gainINR ? 'count_came_with' : 'count_came_with_plain') | transloco: { qty:
+							(bill.units | stockQty: line.soldBy), goods: (bill.goodsOn | shortDate), on: (bill.enteredOn
+							| shortDate), gain: (bill.gainINR | rupees) } }}
+							<a
+								class="theme-color"
+								[routerLink]="['/purchase-entries', bill.entryId]"
+							>
+								{{ bill.number }}
+							</a>
+						</small>
 						}
 						<!-- Moved after the line was counted: not part of its difference, so the reviewer sees why. -->
 						@if (line.movedAfter; as moved) {

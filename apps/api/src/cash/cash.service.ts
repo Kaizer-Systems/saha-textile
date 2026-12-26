@@ -20,6 +20,7 @@ import {
 	type CashMoveWrite,
 	type CashChoices,
 	type CashSettings,
+	type CashSettlement,
 	type CashSettlementHow,
 	type CashSettingsView,
 	type CashSettingsWrite,
@@ -40,6 +41,7 @@ import {
 import {
 	banksAt,
 	belowSince,
+	cashLeft,
 	cashMovePosting,
 	cashRank,
 	cashTakenOut,
@@ -47,14 +49,19 @@ import {
 	countOf,
 	countingOrder,
 	expectedInBox,
+	expectedWithLate,
 	firstCashShort,
 	freeInBox,
 	hasLeft,
 	istDay,
 	lineKindOf,
+	settledAs,
+	settlementAnswers,
 	settlementPosting,
 	settlementProblem,
+	settlementsOf,
 	sheetRows,
+	suspenseEnded,
 	suspenseRelease,
 	suspenseUntil,
 	type AdminUserRepository,
@@ -91,13 +98,11 @@ import { LocationsService } from '../locations/locations.service';
 import { everyPage } from '../common/every-page';
 import { cashGroup, groupPlays, ledgersUnder, personName } from './cash-books';
 import { CashReceiptLimit } from './cash-receipt-limit';
+import { AS_KEPT, cashOn, LateCashEntries, lateKey, type CashInBox } from './late-cash-entries';
 import { StaffOwed } from './staff-owed';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const conflict = (code: string) => new ConflictException(accountsRefusal(code));
-
-/** Vouchers that bring in balances and entries kept elsewhere, taken as they were kept. */
-const AS_KEPT: ReadonlySet<string> = new Set<VoucherSourceType>(['import', 'convert']);
 
 /**
  * Money that can come in as cash from someone who is no buyer of ours, one receipt on one record: a fixed asset sold, a
@@ -161,6 +166,11 @@ export class CashService implements OnModuleInit {
 		@Inject(StaffOwed) private readonly staffOwed: Pick<StaffOwed, 'employeeOf' | 'shortage'> | null = null,
 		/** The date rules: cash banked for a closed sheet went between the sheet's day and today. */
 		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
+		/**
+		 * Cash of a day whose sheet is closed goes on that sheet. The app always wires it; a service built by hand
+		 * without it writes such cash on the sheet open now.
+		 */
+		@Inject(LateCashEntries) private readonly late: Pick<LateCashEntries, 'take'> | null = null,
 	) {}
 
 	/** B7: the bank ledgers a box's location may deposit into; none means deposits and moves are off there. */
@@ -251,17 +261,21 @@ export class CashService implements OnModuleInit {
 		return this.books.balanceBefore(box.ledgerId, '9999-12-31', EVERY_PLACE);
 	}
 
+	/** The differences of a box nobody has settled yet, each with what late entries left of it. */
+	private async carriedFor(box: CashBox, context?: TransactionContext): Promise<CarriedDifference[]> {
+		return (await this.repo.unsettled(box.id, context)).map((s) => ({
+			sheetId: s.id,
+			date: s.date,
+			differencePaise: cashLeft(s),
+		}));
+	}
+
 	/** What should physically be in the box now: the books, less every difference still carried. */
 	async expectedNow(
 		box: CashBox,
 		context?: TransactionContext,
 	): Promise<{ expected: number; carried: CarriedDifference[] }> {
-		const [book, unsettled] = await Promise.all([this.bookOf(box), this.repo.unsettled(box.id, context)]);
-		const carried = unsettled.map((s) => ({
-			sheetId: s.id,
-			date: s.date,
-			differencePaise: s.differencePaise as number,
-		}));
+		const [book, carried] = await Promise.all([this.bookOf(box), this.carriedFor(box, context)]);
 		return { expected: expectedInBox(book, carried), carried };
 	}
 
@@ -281,10 +295,9 @@ export class CashService implements OnModuleInit {
 	): Promise<void> {
 		await this.repo.takeTurns([ledgerTurn(box.ledgerId)], null, context);
 		const { booked } = await this.repo.ledgerDays(box.ledgerId, '', context);
-		const unsettled = await this.repo.unsettled(box.id, context);
 		const expected = expectedInBox(
 			booked.days.reduce((sum, day) => sum + day.paise, booked.beforePaise),
-			unsettled.map((s) => ({ sheetId: s.id, date: s.date, differencePaise: s.differencePaise as number })),
+			await this.carriedFor(box, context),
 		);
 		const open = (await this.moveStore?.list({ statuses: ['waiting', 'approved'], boxIds: [box.id] })) ?? [];
 		// An approved deposit has left the books already; an approved move leaves them when the other box confirms it.
@@ -414,7 +427,7 @@ export class CashService implements OnModuleInit {
 		const today = istDay(now);
 		const [open, unsettled, settings] = await Promise.all([
 			this.repo.openSheet(box.id),
-			this.repo.unsettled(box.id),
+			this.carriedFor(box),
 			this.settings(),
 		]);
 		const stillOpen =
@@ -425,11 +438,7 @@ export class CashService implements OnModuleInit {
 			today,
 			sheet: open ? await this.viewOf(open, box, access) : null,
 			stillOpen,
-			unsettled: unsettled.map((s) => ({
-				sheetId: s.id,
-				date: s.date,
-				differencePaise: s.differencePaise as number,
-			})),
+			unsettled,
 			denominations: countingOrder(settings.denominations),
 		};
 	}
@@ -750,6 +759,8 @@ export class CashService implements OnModuleInit {
 			context: TransactionContext;
 			/** A-22: the signed-in person may post into a month closed for staff (a sheet settled after its day). */
 			mayPostWhenClosed?: boolean;
+			/** The first open day the person accepted, when the posting's own month is shut. */
+			bookOn?: string | null;
 		},
 	): Promise<JournalVoucher> {
 		return this.ledger.post(
@@ -761,6 +772,7 @@ export class CashService implements OnModuleInit {
 				source: meta.source,
 				idempotencyKey: meta.key,
 				mayPostWhenClosed: !!meta.mayPostWhenClosed,
+				...(meta.bookOn ? { late: { bookOn: meta.bookOn } } : {}),
 			},
 			meta.context,
 			meta.by,
@@ -770,45 +782,55 @@ export class CashService implements OnModuleInit {
 	/* ------------------------------------------------------------------ the books write the sheet */
 
 	/**
-	 * Each box a voucher touches gets one line: on the sheet settled (a settlement), the open sheet, or none yet. And a
-	 * voucher that would leave less than no cash in a box or on another cash ledger on any day is refused, whatever
+	 * Each box a voucher touches gets one line: on the sheet settled (a settlement), the closed sheet that counted its
+	 * day (`LateCashEntries`), the open sheet, or none yet. And a voucher that would leave less than no cash in a box or on another cash ledger on any day is refused, whatever
 	 * posted it, as is one that brings in cash from one person at the income-tax limit or above.
 	 */
 	async voucherPosted(voucher: JournalVoucher, context: TransactionContext, undone?: JournalVoucher): Promise<void> {
+		// An edit's reversal of the version it replaces: written with the new version, which comes next.
+		if (voucher.replaced && voucher.reversalOfId) return;
+		const entries = undone ? [undone, voucher] : [voucher];
 		const boxes = new Map((await this.repo.boxes()).map((b) => [b.ledgerId, b]));
+		const touched = [...boxes.values()].filter((box) => entries.some((entry) => cashOn(entry, box.ledgerId)));
+		// First of all: what a late entry turns back is in the box again before the entry takes it out.
+		const late = await this.late?.take(entries, touched, context);
 		await this.keepCashAboveZero(voucher, undone, boxes, context);
 		await this.refuseCashAtTheLimit(voucher, context);
-		const touched = new Map<string, { box: CashBox; inPaise: number; outPaise: number }>();
-		for (const line of voucher.lines) {
-			const box = boxes.get(line.ledgerId);
-			if (!box) continue;
-			const row = touched.get(box.id) ?? { box, inPaise: 0, outPaise: 0 };
-			row.inPaise += line.debitPaise;
-			row.outPaise += line.creditPaise;
-			touched.set(box.id, row);
-		}
-		for (const { box, inPaise, outPaise } of touched.values()) {
-			const settled = voucher.source?.type === 'cashSettlement' ? voucher.source.id : null;
-			const sheetId = settled ?? (await this.repo.openSheet(box.id, context))?.id ?? null;
-			await this.repo.insertLine(
-				CashSheetLine.parse({
-					id: `ln_${randomUUID()}`,
-					sheetId,
-					boxId: box.id,
-					at: voucher.createdAt,
-					date: voucher.date,
-					kind: lineKindOf(voucher.source?.type ?? '', voucher.kind),
-					what: voucher.narration.slice(0, 200),
-					ref: (voucher.source?.number ?? voucher.number).slice(0, 60),
-					by: voucher.createdBy,
-					inPaise,
-					outPaise,
-					voucherId: voucher.id,
-					addedOnReview: !!settled,
-				}),
-				context,
-			);
-		}
+		for (const entry of entries)
+			for (const box of touched) {
+				const moved = cashOn(entry, box.ledgerId);
+				if (moved)
+					await this.writeLine(entry, box, moved, late?.get(lateKey(entry.id, box.id)) ?? null, context);
+			}
+	}
+
+	/** A voucher's line in one box, on the sheet it belongs on. */
+	private async writeLine(
+		voucher: JournalVoucher,
+		box: CashBox,
+		moved: CashInBox,
+		lateOn: string | null,
+		context: TransactionContext,
+	): Promise<void> {
+		const settled = voucher.source?.type === 'cashSettlement' ? voucher.source.id : null;
+		await this.repo.insertLine(
+			CashSheetLine.parse({
+				id: `ln_${randomUUID()}`,
+				sheetId: settled ?? lateOn ?? (await this.repo.openSheet(box.id, context))?.id ?? null,
+				boxId: box.id,
+				at: voucher.createdAt,
+				date: voucher.date,
+				kind: lineKindOf(voucher.source?.type ?? '', voucher.kind),
+				what: voucher.narration.slice(0, 200),
+				ref: (voucher.source?.number ?? voucher.number).slice(0, 60),
+				by: voucher.createdBy,
+				...moved,
+				voucherId: voucher.id,
+				addedOnReview: !!settled,
+				...(lateOn && { enteredOn: istDay(new Date(voucher.createdAt)) }),
+			}),
+			context,
+		);
 	}
 
 	/**
@@ -832,8 +854,6 @@ export class CashService implements OnModuleInit {
 		context: TransactionContext,
 	): Promise<void> {
 		if (voucher.kind === 'opening' || AS_KEPT.has(voucher.source?.type ?? '')) return;
-		// An edit's reversal of the version it replaces: judged with the new version, which comes next.
-		if (voucher.replaced && voucher.reversalOfId) return;
 		const chart = await this.ledger.chart();
 		const names = new Map(
 			chart.ledgers
@@ -939,15 +959,24 @@ export class CashService implements OnModuleInit {
 			this.repo.linesOf(sheet.id),
 			this.settings(),
 			this.locationRepo.list(),
-			this.repo.unsettled(box.id),
+			this.carriedFor(box),
 			this.banksHere(box),
 			this.movesOf(box),
 		]);
-		const stillCarried = new Set(unsettled.map((s) => s.id));
-		const carried = sheet.carried.filter((row) => stillCarried.has(row.sheetId));
+		// What is carried is what late entries left of it by now, not what it was when this sheet was opened.
+		const carried = sheet.carried.flatMap(
+			(row) => unsettled.find((one) => one.sheetId === row.sheetId && one.differencePaise) ?? [],
+		);
+		const explained = sheet.explained ?? [];
 		const expectedNow =
 			sheet.status === 'open' ? (await this.expectedNow(box)).expected : (sheet.expectedAtClosePaise as number);
-		const nameOf = await this.names([sheet.openedBy, sheet.closedBy, sheet.opening.by, ...lines.map((l) => l.by)]);
+		const nameOf = await this.names([
+			sheet.openedBy,
+			sheet.closedBy,
+			sheet.opening.by,
+			...lines.map((l) => l.by),
+			...explained.map((row) => row.by),
+		]);
 		return {
 			sheet,
 			box,
@@ -964,6 +993,8 @@ export class CashService implements OnModuleInit {
 			}),
 			amounts,
 			expectedPaise: access.manager ? expectedNow : null,
+			leftPaise: access.manager && sheet.differencePaise !== null ? cashLeft(sheet) : null,
+			explained: explained.map(({ by, ...row }) => ({ ...row, byName: nameOf(by) })),
 			denominations: countingOrder(settings.denominations),
 			banksHere,
 			...moves,
@@ -1018,7 +1049,8 @@ export class CashService implements OnModuleInit {
 				inPaise: shown(totals[s.id]?.inPaise ?? 0),
 				outPaise: shown(totals[s.id]?.outPaise ?? 0),
 				countedPaise: shown(s.counts.at(-1)?.totalPaise ?? null),
-				differencePaise: shown(s.differencePaise),
+				// While it waits for a manager: what is left to settle.
+				differencePaise: shown(s.status === 'difference' ? cashLeft(s) : s.differencePaise),
 				openedBy: nameOf(s.openedBy),
 			})),
 			total: page.total,
@@ -1091,9 +1123,11 @@ export class CashService implements OnModuleInit {
 				now,
 			});
 		const today = istDay(now);
+		// What late entries of the sheet's day explained needs no settling: only the rest does.
+		const leftPaise = cashLeft(sheet);
 		const input = {
 			how: write.how,
-			differencePaise: sheet.differencePaise as number,
+			differencePaise: leftPaise,
 			boxLedgerId: box.ledgerId,
 			sheetDate: sheet.date,
 			today,
@@ -1106,7 +1140,7 @@ export class CashService implements OnModuleInit {
 			policeReport: write.policeReport,
 			insured: write.insured,
 			recountPaise: recount?.totalPaise ?? null,
-			expectedPaise: sheet.expectedAtClosePaise as number,
+			expectedPaise: expectedWithLate(sheet),
 		};
 		const problem = settlementProblem(input);
 		if (problem) throw refuse(problem);
@@ -1116,13 +1150,14 @@ export class CashService implements OnModuleInit {
 			const posting = settlementPosting(input);
 			const voucher = posting
 				? await this.post(posting, box, {
-						narration: `Cash ${(sheet.differencePaise as number) < 0 ? 'short' : 'over'} settled · ${box.name} · ${sheet.date}${write.note ? ` · ${write.note}` : ''}`,
+						narration: `Cash ${leftPaise < 0 ? 'short' : 'over'} settled · ${box.name} · ${sheet.date}${write.note ? ` · ${write.note}` : ''}`,
 						source: { type: 'cashSettlement', id: sheet.id, number: null },
-						key: `cashSettlement:${sheet.id}`,
+						key: `cashSettlement:${settledAs(sheet)}`,
 						kind: 'journal',
 						by: access.userId,
 						context,
 						mayPostWhenClosed: mayPostWhenClosed(principal),
+						bookOn: write.bookOn,
 					})
 				: null;
 			if (owedBy && voucher)
@@ -1132,7 +1167,7 @@ export class CashService implements OnModuleInit {
 							employeeId: owedBy.id,
 							sheet,
 							box,
-							amountPaise: Math.abs(sheet.differencePaise as number),
+							amountPaise: Math.abs(leftPaise),
 							repayBy: write.repayBy as 'cash' | 'payroll',
 							voucherId: voucher.id,
 							on: today,
@@ -1148,12 +1183,17 @@ export class CashService implements OnModuleInit {
 			const next: CashSheet = {
 				...sheet,
 				status: 'settled',
-				settlement: this.settlement(write, access, now, voucher?.id ?? null, {
-					recount,
-					staffName,
-					suspenseUntil:
-						write.how === 'excess_suspense' ? suspenseUntil(today, settings.rules.suspenseDays) : null,
-				}),
+				settlement: {
+					...this.settlement(write, access, now, voucher?.id ?? null, {
+						recount,
+						staffName,
+						suspenseUntil:
+							write.how === 'excess_suspense' ? suspenseUntil(today, settings.rules.suspenseDays) : null,
+					}),
+					...(leftPaise !== sheet.differencePaise && { answersPaise: leftPaise }),
+				},
+				// Settled before, and opened again by a late entry: that settlement stands beside this one.
+				...(sheet.settlement && { earlierSettlements: settlementsOf(sheet) }),
 				updatedAt: now.toISOString(),
 			};
 			return this.repo.saveSheet(next, write.version, context).catch((error: unknown) => {
@@ -1163,7 +1203,7 @@ export class CashService implements OnModuleInit {
 		});
 		await this.log.append(access.userId, 'cash.sheet.settle', 'cashSheet', id, [], {
 			how: write.how,
-			differencePaise: sheet.differencePaise,
+			differencePaise: leftPaise,
 			box: box.name,
 			date: sheet.date,
 		});
@@ -1178,23 +1218,35 @@ export class CashService implements OnModuleInit {
 			const box = await this.repo.box(sheet.boxId);
 			if (!box) continue;
 			await this.tx.withTransaction(async (context) => {
-				const voucher = await this.post(
-					{ date: today, lines: suspenseRelease(sheet.differencePaise as number) },
-					box,
-					{
-						narration: `Unexplained cash over · ${box.name} · ${sheet.date} · to other income`,
-						source: { type: 'cashSuspenseRelease', id: sheet.id, number: null },
-						key: `cashSuspenseRelease:${sheet.id}`,
-						kind: 'journal',
-						by: null,
-						context,
-					},
-				);
-				const settlement = sheet.settlement as NonNullable<CashSheet['settlement']>;
+				/** The sheet's settlements again, the last one apart, as the sheet keeps them. */
+				let kept: Pick<CashSheet, 'settlement' | 'earlierSettlements'> = { settlement: null };
+				const keep = (settlement: CashSettlement) =>
+					(kept = { settlement, earlierSettlements: settlementsOf(kept) });
+				for (const settlement of settlementsOf(sheet)) {
+					if (!suspenseEnded(settlement, today)) {
+						keep(settlement);
+						continue;
+					}
+					const voucher = await this.post(
+						{ date: today, lines: suspenseRelease(settlementAnswers(sheet, settlement)) },
+						box,
+						{
+							narration: `Unexplained cash over · ${box.name} · ${sheet.date} · to other income`,
+							source: { type: 'cashSuspenseRelease', id: sheet.id, number: null },
+							// A sheet that late entries changed can have been settled twice: each has its own.
+							key: `cashSuspenseRelease:${sheet.id}${sheet.explained ? `:${settlement.voucherId}` : ''}`,
+							kind: 'journal',
+							by: null,
+							context,
+						},
+					);
+					keep({ ...settlement, releaseVoucherId: voucher.id });
+				}
 				await this.repo.saveSheet(
 					{
 						...sheet,
-						settlement: { ...settlement, releaseVoucherId: voucher.id },
+						settlement: kept.settlement,
+						...(sheet.earlierSettlements && { earlierSettlements: kept.earlierSettlements }),
 						updatedAt: now.toISOString(),
 					},
 					sheet.version,

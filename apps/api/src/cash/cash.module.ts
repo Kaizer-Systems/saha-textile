@@ -16,6 +16,7 @@ import { CashReceiptLimit } from './cash-receipt-limit';
 import { CashController } from './cash.controller';
 import { CashService } from './cash.service';
 import { ClaimsService } from './claims.service';
+import { LateCashEntries } from './late-cash-entries';
 import { PettyService } from './petty.service';
 import { StaffOwed } from './staff-owed';
 
@@ -37,6 +38,7 @@ import { StaffOwed } from './staff-owed';
 		CashMovesService,
 		CashPayments,
 		CashReceiptLimit,
+		LateCashEntries,
 		StaffOwed,
 		{ provide: EMPLOYEE_REPOSITORY, inject: [APP_CONFIG], useFactory: employeeStoreFor },
 		{ provide: PAYROLL_ADVANCE_REPOSITORY, useClass: MongoPayrollAdvanceRepository },

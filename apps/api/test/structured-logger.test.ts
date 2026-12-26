@@ -2,7 +2,12 @@ import { trace } from '@opentelemetry/api';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { requestLogOptions } from '../src/bootstrap';
-import { attachRequestContext, currentRequestId, runWithRequestId } from '../src/common/request-context';
+import {
+	attachRequestContext,
+	currentRequest,
+	currentRequestId,
+	runWithRequestId,
+} from '../src/common/request-context';
 import { JsonLogger, MaskingConsoleLogger, createAppLogger, logKind } from '../src/infra/structured-logger';
 
 const EMAIL = /[A-Za-z0-9._%+-]{2,}@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
@@ -132,15 +137,18 @@ describe('log kinds and the logger choice', () => {
 });
 
 describe('request context', () => {
-	it('carries the request id through the rest of the request', () => {
+	it('carries the request and its id through the rest of the request', () => {
 		let hook: ((request: { id: string }, reply: unknown, done: () => void) => void) | undefined;
 		attachRequestContext({ addHook: ((_name: string, fn: typeof hook) => (hook = fn)) as never });
-		let seen: string | undefined;
-		hook?.({ id: 'req-77' }, {}, () => {
-			seen = currentRequestId();
+		const request = { id: 'req-77' };
+		let seen: unknown[] = [];
+		hook?.(request, {}, () => {
+			seen = [currentRequestId(), currentRequest()];
 		});
-		expect(seen).toBe('req-77');
-		expect(currentRequestId()).toBeUndefined();
+		expect(seen).toEqual(['req-77', request]);
+		expect([currentRequestId(), currentRequest()]).toEqual([undefined, undefined]);
+		// A job's work has an id for its log lines, and no request.
+		expect(runWithRequestId('job-1', currentRequest)).toBeUndefined();
 	});
 
 	it("puts the request id on the request's trace when tracing is on", () => {

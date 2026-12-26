@@ -23,6 +23,7 @@ import {
 	hasLeft,
 	istDay,
 	type CashRepository,
+	type CompanyRepository,
 	type LocationRepository,
 	type MediaAssetRepository,
 	type TransactionContext,
@@ -34,7 +35,13 @@ import { checkDay } from '../date-rules/check-day';
 import { datePersonOf } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { stamped } from '../date-rules/date-stamp';
-import { CASH_REPOSITORY, LOCATION_REPOSITORY, MEDIA_ASSET_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
+import {
+	CASH_REPOSITORY,
+	COMPANY_REPOSITORY,
+	LOCATION_REPOSITORY,
+	MEDIA_ASSET_REPOSITORY,
+	TRANSACTION_MANAGER,
+} from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
@@ -49,8 +56,8 @@ const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 
 /**
  * Staff expense claims (accounts brief O12): a staff member's own-pocket spend with its bill, approved by a manager
- * and paid back from petty cash, by bank, or with their next salary. Approval posts the expense against what is owed
- * to them; paying back posts that away. One that goes with a salary is taken by the payroll run that is approved with
+ * and paid back from petty cash, by bank, or with their next salary. Approval posts the expense, on the day it was
+ * spent, against what is owed to them; paying back posts that away on its own day. One that goes with a salary is taken by the payroll run that is approved with
  * it, cleared by that run's posting and paid back when the run is.
  */
 @Injectable()
@@ -82,6 +89,8 @@ export class ClaimsService {
 		@Inject(CashPayments) private readonly payments: Pick<CashPayments, 'answerFor'> | null = null,
 		/** The date rules: nobody claims for a day after today, nor for one older than the claim limit without a reason. */
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check' | 'limits'> | null = null,
+		/** The day the books start: a claim for an older spend is booked on it. */
+		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'getProfile'> | null = null,
 	) {}
 
 	private get register(): BillRegister {
@@ -213,6 +222,17 @@ export class ClaimsService {
 		return { ...claim, locationName: place?.name ?? '' };
 	}
 
+	/**
+	 * Q10: a claim is a cost of the day the money was spent, whenever it is approved. Two claims saved before the date
+	 * rules may lie outside the days the books take: one spent before they start is booked on their first day, one
+	 * dated after today is booked today.
+	 */
+	private async bookedOn(claim: Pick<ExpenseClaim, 'spentOn'>, today: string): Promise<string> {
+		const start = (await this.company?.getProfile())?.booksStartOn ?? '';
+		const spent = claim.spentOn < start ? start : claim.spentOn;
+		return spent < today ? spent : today;
+	}
+
 	/** O12 Approve (with how it is paid back) or Reject (with why): a manager's step, never on one's own claim. */
 	async decide(
 		id: string,
@@ -259,7 +279,7 @@ export class ClaimsService {
 			const approval = await this.ledger.post(
 				{
 					kind: 'journal',
-					date: today,
+					date: await this.bookedOn(claim, today),
 					narration: `Expense claim ${claim.number} · ${claim.staffName} · ${claim.headName}`,
 					lines: claimApprovalPosting(claim.headLedgerId, claim.amountPaise).map((line) => ({
 						...line,
@@ -268,6 +288,9 @@ export class ClaimsService {
 					source: { type: 'expenseClaim', id: claim.id, number: claim.number },
 					idempotencyKey: `expenseClaim:${claim.id}`,
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+					// The manager approves a spend, not a month of the books: a shut month moves it by itself to the
+					// first open day, its true day in the entry's words.
+					late: 'automatic',
 				},
 				context,
 				access.userId,

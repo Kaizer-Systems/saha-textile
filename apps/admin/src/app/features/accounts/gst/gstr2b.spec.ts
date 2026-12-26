@@ -10,6 +10,7 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { speak } from '@core/accounts/cash-short.testing';
 import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { CompanyGateway } from '@core/company/company.gateway';
 import { pickDay } from '@core/date-rules/day-limits.testing';
@@ -248,6 +249,18 @@ describe('the GSTR-2B page (G5)', () => {
 		await expect(harness.page.decide(ROWS[1] as never, 'accept')).resolves.toBe(false);
 		expect(harness.notifier.showError).toHaveBeenCalledWith('gst_problem_gstr2b_changed');
 		expect(harness.page.busy()).toBe(false);
+	});
+
+	it('says of a bill whose goods came later which month’s return has its credit', async () => {
+		const waits = line('k1', { action: 'pending', date: '2026-10-28', creditFrom: '2026-11-03' });
+		const harness = mount({ twoB: vi.fn(() => of(view({ rows: [waits, line('k2')] }))) });
+		speak('en');
+		await onOctober(harness);
+		const said = all(harness.fixture, 'tbody tr').map((row) =>
+			[...row.querySelectorAll('small')].map((small) => small.textContent?.replace(/\s+/g, ' ').trim()),
+		);
+		expect(said[0]).toContain("Its goods came on 3 Nov 2026: its credit is in November 2026's return.");
+		expect(said[1]?.join(' ')).not.toContain('Its goods came');
 	});
 
 	it('asks which bill a supplier’s note is on, and records the answer with the note as accepted', async () => {

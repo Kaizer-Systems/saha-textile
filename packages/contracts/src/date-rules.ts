@@ -109,6 +109,8 @@ export const DateEvent = z.enum([
 	'billed_month',
 	/** The day after the last day of what is filed or signed off: a return's month or quarter, a financial year. */
 	'period_over',
+	/** The return a correction puts right, or the correction before it, was filed. */
+	'return_filed',
 	/** The month before the one a GST return is for. */
 	'before_return',
 	/** An asset was put to use. */
@@ -250,6 +252,7 @@ export const BOOKS_DATE_FIELDS = [
 	'tdsChallan.month',
 	'tdsChallan.paidOn',
 	'tdsReceivable.in26asOn',
+	'tdsFiling.filedOn',
 	'gstSetOff.paidOn',
 	'gstFiling.filedOn',
 	'gstOpening.lastPeriod',

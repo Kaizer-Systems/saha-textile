@@ -45,6 +45,7 @@ import {
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
+import { ADVANCES_TO_SUPPLIERS } from '../ledger/paid-before-bill';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { SupplierAdvances } from '../purchasing/supplier-advances';
 import { BillTaxDay } from '../self-invoices/reverse-charge-tax-day';
@@ -59,7 +60,7 @@ const round2 = (value: number): number => roundMoney(value);
 const firstDay = (days: readonly string[]): string | null => [...days].sort()[0] ?? null;
 
 /** The ledgers revision 10 adds (CH-COMMON v10), made at first use on books set up before it. */
-export const ADVANCES_TO_SUPPLIERS = ['advances_to_suppliers', 'Advances to suppliers', 'loans_and_advances'] as const;
+export { ADVANCES_TO_SUPPLIERS };
 export const PREPAID_EXPENSES = ['prepaid_expenses', 'Prepaid expenses', 'loans_and_advances'] as const;
 
 /**

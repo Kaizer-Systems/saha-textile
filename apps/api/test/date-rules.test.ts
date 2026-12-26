@@ -57,6 +57,7 @@ import {
 	soldFacts,
 	suppliedMonthFacts,
 	supplierNoteFacts,
+	tdsFiledFacts,
 } from '../src/date-rules/records-books';
 import { agreementEnd, BusinessDateRecords } from '../src/date-rules/records-business';
 import { CompanyDateRecords } from '../src/date-rules/records-company';
@@ -747,7 +748,6 @@ describe('the days of the books, as their calendars ask for them', () => {
 		'purchaseReturn.settledOn': 'pr_1',
 		'purchaseReturn.noteDate': 'pr_1',
 		'selfInvoicePayment.paidOn': 'si_1',
-		'expenseBillPayment.paidOn': 'eb_1',
 		'expenseBillSetOff.date': 'eb_1',
 		'expenseBillNote.date': 'eb_1',
 		'advanceUse.date': 'pe_1',
@@ -818,7 +818,8 @@ describe('the days of the books, as their calendars ask for them', () => {
 	it('a payment, a settlement and a note follow the paper they are for', async () => {
 		const first = async (field: DateFieldId, record = RECORDS[field]) => (await ask({ field, record })).first;
 		const after = (event: string, on: string) => ({ on, why: 'before_event', event });
-		expect(await first('expenseBillPayment.paidOn')).toEqual(after('bill', '2026-05-02'));
+		// Money paid before an expense bill's day is an advance until then: only the books' own first day limits it.
+		expect((await first('expenseBillPayment.paidOn', 'eb_1'))?.why).toBe('before_books');
 		expect(await first('expenseBillSetOff.date')).toEqual(after('bill', '2026-05-02'));
 		expect(await first('expenseBillNote.date')).toEqual(after('bill', '2026-05-02'));
 		expect(await first('selfInvoicePayment.paidOn')).toEqual(after('supplied', '2026-05-03'));
@@ -1187,6 +1188,7 @@ describe('what a step of the books follows, or may not pass', () => {
 		['an entry that turns itself round, the day after its own', reverseOnFacts('2026-04-30'), 'after_voucher'],
 		['a return filed, the day after its period', periodOverFacts('2026-04-30'), 'period_over'],
 		['an order of the department, the day after the period it is about', orderedFacts('2026-04-30'), 'period_over'],
+		['a TDS return, the day after its quarter', tdsFiledFacts('2026-04-30', null), 'period_over'],
 	])('%s', (_what, facts, event) => {
 		expect(facts).toEqual(follows(event, '2026-05-01'));
 	});
@@ -1196,6 +1198,11 @@ describe('what a step of the books follows, or may not pass', () => {
 		['the credit note for a sold asset, the sale', soldFacts('2026-04-10'), 'sold'],
 		['an appeal, the order it is against', appealFacts('2026-04-10'), 'assessed'],
 		['a decision, the appeal', decidedFacts({ appeal: { filedOn: '2026-04-10' } } as never), 'appealed'],
+		[
+			'a correction of a TDS return, what was filed last',
+			tdsFiledFacts('2026-03-31', '2026-04-10'),
+			'return_filed',
+		],
 		['a payment, its bill', billPaidFacts({ billDate: '2026-04-10' }), 'bill'],
 		['a cheque coming back, the day it was received', receivedFacts('2026-04-10'), 'received'],
 		['the use of a recharge, the first bill for one', prepaidUseFacts('2026-04-10'), 'bill'],

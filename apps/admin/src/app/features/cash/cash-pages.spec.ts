@@ -9,10 +9,12 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { speak } from '@core/accounts/cash-short.testing';
 import { CashGateway } from '@core/cash/cash.gateway';
 import { dayRules } from '@core/date-rules/day-rules.testing';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -44,6 +46,8 @@ const view = (status = 'difference', differencePaise = -30_000) => ({
 	rows: [],
 	amounts: true,
 	denominations: [{ valuePaise: 50_000, kind: 'note', on: true }],
+	leftPaise: null,
+	explained: [],
 });
 const claim = (patch: Record<string, unknown> = {}) => ({
 	id: 'ec1',
@@ -273,6 +277,101 @@ describe('a cash sheet waiting with a difference (O8)', () => {
 		await empty.page.countAgain();
 		await empty.page.resolve();
 		expect(empty.modals.open).not.toHaveBeenCalled();
+	});
+});
+
+describe('a closed sheet once late entries of its day explained a part (developer, 26 Dec 2026)', () => {
+	afterEach(() => setDateLanguage('en'));
+
+	const receipt = {
+		voucherId: 'v1',
+		ref: 'RV/26-27/000031',
+		what: 'Receipt · Anita Roy',
+		inPaise: 0,
+		outPaise: 20_000,
+		enteredOn: '2026-11-25',
+		byName: 'Meera Pal',
+		reason: null,
+	};
+	const late = (leftPaise: number, explained: unknown[], status = 'difference') => ({
+		...view(status),
+		leftPaise,
+		explained,
+		rows: [
+			{ kind: 'expense', what: 'Tea', at: '2026-11-23T06:10:00.000Z', addedOnReview: false },
+			{ kind: 'expense', what: 'Auto', at: '2026-11-25T06:10:00.000Z', enteredOn: '2026-11-25' },
+		],
+	});
+	async function shown(lang: 'en' | 'bn', sheet: unknown) {
+		const { fixture, page } = setup(CashSheetPage, {
+			sheet: vi.fn(() => of(sheet)),
+			choices: vi.fn(() => of(choices())),
+		});
+		speak(lang);
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.sheet.data()).toBeTruthy());
+		fixture.detectChanges();
+		const host = fixture.nativeElement as HTMLElement;
+		const text = (selector: string) => host.querySelector(selector)?.textContent?.replace(/\s+/g, ' ').trim();
+		return { page, host, text };
+	}
+
+	it.each([
+		[
+			'en',
+			'Short ₹300.00',
+			'Short ₹100.00',
+			'Explained by RV/26-27/000031, ₹200.00 out Receipt · Anita Roy · entered 25 Nov 2026 by Meera Pal',
+			'entered 25 Nov 2026, after the sheet was closed',
+		],
+		[
+			'bn',
+			'কম ₹300.00',
+			'কম ₹100.00',
+			'যাতে মিলেছে RV/26-27/000031, ₹200.00 গেছে Receipt · Anita Roy · 25 নভেঃ 2026 লিখেছেন Meera Pal',
+			'শিট বন্ধ হওয়ার পরে লেখা, 25 নভেঃ 2026',
+		],
+	] as const)('says what was short, what is left and which entry explained it, in %s', async (...said) => {
+		const [lang, short, left, explained, row] = said;
+		const { page, host, text } = await shown(lang, late(-10_000, [receipt]));
+		expect(text('#cash_difference_value')).toBe(short);
+		expect(text('#cash_left')).toBe(left);
+		expect(host.querySelector('#cash_left')?.classList).toContain('text-danger');
+		expect(text('#cash_explained')).toBe(explained);
+		expect(host.querySelector('table')?.textContent?.split(row)).toHaveLength(2);
+		// Only what is left is settled now.
+		expect(page.waiting()).toBe(true);
+		expect(page.difference()).toBe(-10_000);
+	});
+
+	it('says that nothing is left', async () => {
+		const { page, host, text } = await shown(
+			'en',
+			late(0, [receipt, { ...receipt, voucherId: 'v2', outPaise: 10_000 }], 'settled'),
+		);
+		expect(text('#cash_left')).toBe('Nothing');
+		expect(host.querySelector('#cash_left')?.classList).not.toContain('text-danger');
+		expect(page.waiting()).toBe(false);
+	});
+
+	it('shows the reason of an entry that did not fit, over now, and one the books made without a person', async () => {
+		const banked = {
+			...receipt,
+			ref: 'JV/26-27/000009',
+			inPaise: 60_000,
+			outPaise: 0,
+			byName: null,
+			reason: 'The bill was found in the drawer.',
+		};
+		const { page, host, text } = await shown('en', late(30_000, [banked]));
+		expect(text('#cash_left')).toBe('Over ₹300.00');
+		expect(host.querySelector('#cash_left')?.classList).not.toContain('text-danger');
+		expect(text('#cash_explained')).toBe(
+			'Explained by JV/26-27/000009, ₹600.00 in Receipt · Anita Roy · entered 25 Nov 2026 Went on with a reason: The bill was found in the drawer.',
+		);
+		// Money over is settled by the ways for money over, though the count itself was short.
+		expect(page.applies('excess_suspense')).toBe(true);
+		expect(page.applies('write_off')).toBe(false);
 	});
 });
 

@@ -21,6 +21,7 @@ import { ConvertController, ConvertService } from './convert';
 import { DocumentLockAsksController, EditLogService } from './edit-log';
 import { DocumentLocksController, LedgerController } from './ledger.controller';
 import { LedgerService } from './ledger.service';
+import { OldDaysController, OldDaysService } from './old-days';
 import { VoucherReversalsService } from './voucher-reversals';
 import { MoneyLandingController, MoneyLandingService } from './money-landing';
 import { ReportPreviewController, ReportPreviewService } from './report-preview';
@@ -28,6 +29,7 @@ import { RolesController, RolesService } from './roles';
 import { TemplateUpdatesController, TemplateUpdatesService } from './template-updates';
 import { BooksImportController, BooksImportService } from './books-import';
 import { TdsController } from './tds.controller';
+import { TdsFilingService } from './tds-filing.service';
 import { TdsService } from './tds.service';
 import { YearCloseController, YearCloseService } from './year-close';
 import { YearEndStockService } from './year-end-stock';
@@ -61,6 +63,7 @@ import { PaymentMethodsService } from '../payment-methods/payment-methods.servic
 		YearCloseController,
 		BooksImportController,
 		TdsController,
+		OldDaysController,
 		AdminPaymentMethodsController,
 	],
 	providers: [
@@ -85,6 +88,8 @@ import { PaymentMethodsService } from '../payment-methods/payment-methods.servic
 		{ provide: PAYROLL_ADVANCE_REPOSITORY, useClass: MongoPayrollAdvanceRepository },
 		BooksImportService,
 		TdsService,
+		TdsFilingService,
+		OldDaysService,
 		PaymentMethodsService,
 	],
 	exports: [

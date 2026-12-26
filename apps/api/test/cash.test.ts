@@ -1573,6 +1573,21 @@ describe('settling a difference (O8)', () => {
 		expect((await owned.cash.settle(o.sheet.id, write(), owner, NEXT)).sheet.status).toBe('settled');
 	});
 
+	it('books a deposit of a shut month on the first open day accepted, and keeps the day it was banked', async () => {
+		const s = setup();
+		const { sheet } = await short(s);
+		const post = vi.spyOn(s.ledger, 'post');
+		const banked = {
+			how: 'banked_not_recorded',
+			bankLedgerId: 'led_hdfc',
+			depositDate: '2026-11-23',
+			depositSlip: '88',
+		};
+		const settled = await s.cash.settle(sheet.id, write({ ...banked, bookOn: '2026-12-01' }), manager, NEXT);
+		expect(post.mock.calls[0]?.[0]).toMatchObject({ date: '2026-11-23', late: { bookOn: '2026-12-01' } });
+		expect(settled.sheet.settlement).toMatchObject({ depositDate: '2026-11-23' });
+	});
+
 	it('says so when someone settled it first, and passes other failures on', async () => {
 		const s = setup();
 		const { sheet } = await short(s);

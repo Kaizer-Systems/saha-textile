@@ -16,6 +16,7 @@ import { dateWords } from '@core/i18n/date-language';
 import { saveBlob, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { sendOrBookOn } from '@features/accounts/book-on';
 import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
@@ -278,13 +279,16 @@ export class Gstr1Page {
 	async pay(draft: GstReturnDraft): Promise<void> {
 		const ok = await this.run(
 			() =>
-				firstValueFrom(
-					this.gateway.postSetOff(draft.id, {
-						bankAccountId: this.payFrom(),
-						paidOn: this.paidOn(),
-						challan: this.challan(),
-						version: draft.version,
-					}),
+				sendOrBookOn(this.modals, (bookOn) =>
+					firstValueFrom(
+						this.gateway.postSetOff(draft.id, {
+							bankAccountId: this.payFrom(),
+							paidOn: this.paidOn(),
+							challan: this.challan(),
+							version: draft.version,
+							...(bookOn ? { bookOn } : {}),
+						}),
+					),
 				),
 			'gst_payment_posted',
 		);

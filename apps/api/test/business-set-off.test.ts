@@ -617,6 +617,18 @@ describe('recording and undoing a set-off', () => {
 		);
 	});
 
+	it('takes back the TDS it deducted, saying when, by whom and why, for a quarter whose return was filed', async () => {
+		const setOff = { voucherId: 'jv_1', on: '2026-11-10', tdsINR: 500, bills: [], orders: [], openings: [] };
+		const { made, tds } = service({ rows: [{ ...ROW, setOff }], reversal: { id: 'jv_2', number: 'JV/2' } });
+		await made.undo('biz_1', ROW.documentId, { reason: 'Wrong business', on: null }, ACTOR, NOW);
+		expect(tds.reverse).toHaveBeenCalledExactlyOnceWith(
+			'businessSetOff',
+			ROW.documentId,
+			{ at: NOW.toISOString(), by: 'usr_1', reason: 'Wrong business' },
+			CONTEXT,
+		);
+	});
+
 	it('undoes one from before the books under a number of its own, dated today and by the system', async () => {
 		const legacy = [ROW, { ...ROW, id: 'led_2', side: 'payable' }];
 		const { made, books, accounts, numbers } = service({ rows: legacy });

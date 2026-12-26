@@ -161,7 +161,12 @@ export class EntryForm {
 		);
 		const chosen = this.supplier();
 		if (chosen && !rows.some((row) => row.id === chosen.id)) rows.unshift(chosen);
-		return rows.map((row) => ({ value: row.id, label: row.shortName || row.legalName }));
+		const options: Select2Data = rows.map((row) => ({ value: row.id, label: row.shortName || row.legalName }));
+		// A draft opens before its supplier is in the list; without its option the box would read "Pick a supplier".
+		const saved = this.entry();
+		if (saved && saved.supplierId === this.supplierId() && !rows.some((row) => row.id === saved.supplierId))
+			options.unshift({ value: saved.supplierId, label: saved.supplierName });
+		return options;
 	});
 
 	/* the supplier's open orders, for the first field (p02) */

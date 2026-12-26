@@ -128,8 +128,8 @@ export function floatingPlace(
 					class="xpal"
 					role="listbox"
 					style="position: fixed; inset: auto; margin: 0; padding: 0; color: inherit; overflow-y: auto"
-					[style.top.px]="place().top"
-					[style.bottom.px]="place().bottom"
+					[style.top]="side(place().top)"
+					[style.bottom]="side(place().bottom)"
 					[style.left.px]="place().left"
 					[style.width.px]="place().width"
 					[style.max-height.px]="place().maxHeight"
@@ -205,6 +205,11 @@ export class BranchPicker {
 	protected readonly place = signal<FloatingPlace>({ top: null, bottom: null, left: 0, width: 360, maxHeight: 320 });
 	private readonly box = viewChild<ElementRef<HTMLInputElement>>('box');
 	private readonly list = viewChild<ElementRef<HTMLElement>>('list');
+
+	/** `auto` where the list hangs from its other side: the browser's own style for a popover would say 0 there. */
+	protected side(px: number | null): string {
+		return px === null ? 'auto' : `${px}px`;
+	}
 
 	private measure(): void {
 		const el = this.box()?.nativeElement;

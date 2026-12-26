@@ -339,15 +339,14 @@
 					<td class="text-end">{{ row.orders }}</td>
 					<td class="text-end">₹{{ row.totalINR | number: '1.0-0' : 'en-IN' }}</td>
 				</tr>
-				} @empty {
-				<tr>
-					<td colspan="5">{{ 'pb_sales_none' | transloco }}</td>
-				</tr>
 				}
 			</tbody>
 		</table>
 	</div>
-	} @if (page()?.templates?.length) {
+	@if (!sales()?.length) {
+	<!-- Under the table that scrolls sideways, so a phone shows the whole line. -->
+	<p class="text-muted mb-4 text-center">{{ 'pb_sales_none' | transloco }}</p>
+	} } @if (page()?.templates?.length) {
 	<h5 class="mt-5 mb-3">{{ 'pb_templates_for' | transloco: { page: ('pb_page_' + pageType | transloco) } }}</h5>
 	<div
 		class="row row-cols-xxl-4 row-cols-xl-4 row-cols-lg-3 row-cols-md-2 row-cols-1 g-4 layout-selection-sec"

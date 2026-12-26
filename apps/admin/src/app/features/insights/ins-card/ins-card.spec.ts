@@ -710,10 +710,10 @@ describe('InsCard', () => {
 			const waiting = await card({ widget: 'E6', answers: { 'stock/restock': () => NEVER } });
 			expect(waiting.card.restockMore()).toBe(false);
 			expect(waiting.card.restock()).toEqual([]);
-			expect(waiting.text('tbody .ins-blank')).toBe('Loading…');
+			expect(waiting.text('.table-responsive + .ins-blank')).toBe('Loading…');
 			TestBed.resetTestingModule();
 			const none = await card({ widget: 'E6', answers: { 'stock/restock': { rows: [], refreshedAt: null } } });
-			expect(none.text('tbody .ins-blank')).toBe('ins_e6_none');
+			expect(none.text('.table-responsive + .ins-blank')).toBe('ins_e6_none');
 		});
 
 		it('raises a draft purchase order with the supplier and the suggested quantity, and opens it', async () => {

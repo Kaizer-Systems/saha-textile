@@ -310,15 +310,6 @@
 										}
 									</td>
 								</tr>
-								} @empty {
-								<tr>
-									<td
-										[attr.colspan]="14 + (commission().any ? 1 : 0) + (commission().deducted ? 1 : 0)"
-										class="text-muted"
-									>
-										{{ 'payroll_run_none' | transloco }}
-									</td>
-								</tr>
 								} @if (r?.rows?.length) {
 								<tr class="fw-semibold">
 									<td
@@ -346,7 +337,10 @@
 							</tbody>
 						</table>
 					</div>
-					@if (ruleNote(); as figures) {
+					@if (!r?.rows?.length) {
+					<!-- Under the table that scrolls sideways, so a phone shows the whole line. -->
+					<p class="text-muted mt-3 mb-0 text-center">{{ 'payroll_run_none' | transloco }}</p>
+					} @if (ruleNote(); as figures) {
 					<small
 						class="text-muted d-block mt-2"
 						id="run_rule_note"

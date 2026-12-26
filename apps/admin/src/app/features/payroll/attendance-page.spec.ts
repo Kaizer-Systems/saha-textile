@@ -320,7 +320,9 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 	it('reads no month without a store, and names a store it does not know by its id', async () => {
 		const none = await attendance({ stores: [] });
 		expect([none.page.locationId(), none.gateway.grid.mock.calls.length]).toEqual(['', 0]);
-		expect(text(none.find('tbody td[colspan="31"]'))).toBe('payroll_no_employees');
+		// Under the days, which scroll sideways on a phone.
+		expect(none.find('#att_grid tbody tr')).toBeNull();
+		expect(text(none.find('.table-responsive:has(#att_grid) + p'))).toBe('payroll_no_employees');
 		expect(none.page.exportSource()).toBeNull();
 		const loading = await attendance({ stores: null });
 		expect([loading.page.storeName('loc_b'), loading.page.unmarked(), loading.page.locked()]).toEqual([

@@ -693,7 +693,9 @@ describe('the organisation calendar (K A)', { timeout: 20_000 }, () => {
 		await go(() => c.move(-1));
 		expect([text(find('#cal_day thead th:nth-child(3)')), find('.cal-tl-now')]).toEqual(['cal_the_day', null]);
 		await go(() => c.picked.set(['s']));
-		expect(text(find('#cal_day tbody td'))).toBe('payroll_no_employees');
+		// Under the table, which scrolls sideways on a phone.
+		expect(find('#cal_day tbody tr')).toBeNull();
+		expect(text(find('.table-responsive:has(#cal_day) + p'))).toBe('payroll_no_employees');
 		const reader = await calendar({ month: '2026-12', mayAsk: false });
 		await reader.go(() => reader.c.setView('day'));
 		expect(reader.find('#cal_day button')).toBeNull();

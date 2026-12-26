@@ -377,19 +377,14 @@ every width, the toolbar's parts folding into More in the drawn order (K2v2-01 t
 					</td>
 					}
 				</tr>
-				} @empty {
-				<tr>
-					<td
-						[attr.colspan]="days().length + 1"
-						class="text-muted"
-					>
-						{{ 'payroll_no_employees' | transloco }}
-					</td>
-				</tr>
 				}
 			</tbody>
 		</table>
 	</div>
+	@if (!g?.people?.length) {
+	<!-- Under the days that scroll sideways, so a phone shows the whole line. -->
+	<p class="text-muted my-3 text-center">{{ 'payroll_no_employees' | transloco }}</p>
+	}
 	<!-- Payfix (G6): the legend: each letter in its colour, with its words. -->
 	<div
 		class="d-flex align-items-center mb-3 flex-wrap gap-3"

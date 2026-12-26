@@ -258,19 +258,14 @@
 					</div>
 				</td>
 			</tr>
-			} @empty {
-			<tr>
-				<td
-					colspan="4"
-					class="text-muted"
-				>
-					{{ 'payroll_no_employees' | transloco }}
-				</td>
-			</tr>
 			}
 		</tbody>
 	</table>
 </div>
+@if (!dayRows().length) {
+<!-- Under the table that scrolls sideways, so a phone shows the whole line. -->
+<p class="text-muted my-3 text-center">{{ 'payroll_no_employees' | transloco }}</p>
+}
 <small class="text-muted d-block mt-2">
 	{{ 'cal_day_note' | transloco }} @if (mayAsk()) {
 	<i class="ri-checkbox-circle-line txt-primary"></i>

@@ -214,7 +214,9 @@ describe('the payroll run page (S5)', () => {
 		expect(calls.run).toHaveBeenCalledWith(currentMonth());
 		expect(stepIcons(fixture)[0]).toContain('ri-time-line');
 		expect(el(fixture, 'a[href="/payroll/attendance"]')).not.toBeNull();
-		expect(fixture.nativeElement.textContent).toContain('payroll_run_none');
+		// Under the table, which scrolls sideways on a phone.
+		expect(el(fixture, 'tbody tr')).toBeNull();
+		expect(el(fixture, '.table-responsive + p')?.textContent).toContain('payroll_run_none');
 		expect(fixture.nativeElement.textContent).not.toContain('payroll_total');
 		expect(el(fixture, '#run_approve')).toBeNull();
 		expect(page.totals().net).toBe(0);

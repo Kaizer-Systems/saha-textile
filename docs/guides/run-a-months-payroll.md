@@ -3,7 +3,7 @@ title: Run a month's payroll
 description: Take a month from its attendance to paid salaries - answer every day, lock the attendance, prepare the run, edit a payslip, approve, post, pay, print the payslips and file the statutory returns.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: payroll run month attendance lock the month days need an answer closed by the company mark everyone present biometric upload prepare out of date prepare again payslip edit payslip checks approve publish post undo posting mark paid paid from paid in cash print payslips statutory returns record payment challan paid late PF ESI professional tax labour welfare fund TDS 24Q mark filed bonus sales commission
 source_of_truth:
     - apps/admin/src/app/features/payroll/attendance-page.html

@@ -3,7 +3,7 @@ title: Repository scripts
 description: A map of the scripts folder and the server's own scripts, with what each file does, how it is run and the page that explains its subject.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: scripts folder map check guards secrets deploy layout server pipeline geo spaces db accounts-e2e split-server portal release-console test-support test-report fonts speed gate bin deploy.sh receive-release observe
 source_of_truth:
     - scripts

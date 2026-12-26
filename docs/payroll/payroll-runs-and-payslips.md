@@ -3,7 +3,7 @@ title: Payroll runs and payslips
 description: A month's payroll run from the locked attendance to the paid payslip - how each person's pay is worked out, editing payslips and their checks, Approve, Post, Mark paid, what posts to the books, Sales commission in a run, and the payslip documents.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: payroll run prepare draft approve publish post mark paid payslip edit payslip checks blocking gross net pf esi professional tax tds advance recovery arrears extra day pay journal salary payable payroll voucher payslip number PS series sales commission take back keep figures payroll-drafts
 source_of_truth:
     - packages/contracts/src/payroll.ts

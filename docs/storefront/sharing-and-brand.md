@@ -96,7 +96,7 @@ The page uses the browser's `fetch` rather than the app's HTTP client, which alw
 | App store links          | A Google Play or App Store badge in the footer, shown only when its link is saved                                        |
 | Shop name and icons      | The web manifest (`/manifest.webmanifest`), built on the server from the Brand Kit                                       |
 | Loading animations       | The loader on the screens the Brand Kit names; see [Loading animations](#loading-animations)                             |
-| Payment logos            | The bottom of every page and the product page's Safe checkout block; see [Payment logos](#payment-logos)                 |
+| Payment logos            | The bottom of every page; see [Payment logos](#payment-logos)                                                            |
 
 ## Loading animations
 
@@ -112,7 +112,7 @@ Admin › Settings › Brand Kit › Loading animations holds the shop's loaders
 
 ## Payment logos
 
-The bottom of every page and the product page's **Guaranteed Safe Checkout** block show the logos of the ways the shopper can pay. They are the payment brands' own files, not part of the Brand Kit that staff edit; `GET /storefront/brand` carries them in `paymentLogos`.
+The bottom of every page shows the logos of the ways the shopper can pay. They are the payment brands' own files, not part of the Brand Kit that staff edit; `GET /storefront/brand` carries them in `paymentLogos`.
 
 | The shopper pays in | Logos, in this order                                          |
 | ------------------- | ------------------------------------------------------------- |
@@ -123,8 +123,9 @@ The bottom of every page and the product page's **Guaranteed Safe Checkout** blo
 - **The files** are WebP pictures in Spaces under `brand/payment-logos/`, public, with a one-year immutable cache. A file's name ends in its content's hash, so a changed picture has a new name. Each logo has a file for ordinary, double and triple pixel density (`srcset`); CCAvenue's has two, because its largest published file is no sharper.
 - **One version for light and dark mode.** Each logo stands on its own white plate, which is part of the picture, so the same file is right in both. These are the full-colour versions, made for white: without the plate, Visa, RuPay, BHIM UPI and CCAvenue would be hard to read on a dark page.
 - **One height.** All are 36 px high, because the card brands ask that none is shown larger than the others.
-- **The shop** draws them with `shared/ui/payment-logos`; `injectPaymentLogos()` picks the list for the currency in use. With no logos (a brand answer kept from before they existed, or an API that cannot be reached), the product page's block and its heading are left out.
-- **A missing file never shows as a broken picture.** A logo whose file does not load is taken out of the footer and of the product page's block at once, for as long as that page stays open; with none left, the block and its heading go too.
+- **The shop** draws them with `shared/ui/payment-logos`; `injectPaymentLogos()` picks the list for the currency in use. With no logos (a brand answer kept from before they existed, or an API that cannot be reached), their place in the footer stays empty.
+- **A missing file never shows as a broken picture.** A logo whose file does not load is taken out at once, for as long as that page stays open.
+- **Not on the product page.** The theme's **Guaranteed Safe Checkout** block under the delivery details can show the same logos. It is switched off (`product.safe_checkout` in [`site-config.json`](../admin/theme-options-and-storefront-settings.md)).
 - **Media leaves the files alone.** They have no Media record, and the nightly Spaces check lists only `media/`, so they are never counted as left behind.
 - **Each environment has its own bucket.** The files have to be in the bucket of the environment that serves the shop. No release step puts them there; a person copies the bucket before that environment's first release with the logos, and again after a logo changes:
 

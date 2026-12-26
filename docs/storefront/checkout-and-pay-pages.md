@@ -90,7 +90,7 @@ The step says how the rest is paid, in one of these forms:
 | Situation                                   | The step reads                                                                                                                 |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | Rupees                                      | "Card, UPI or net banking, through our Indian payment partner."                                                                |
-| Another currency                            | "You'll pay … with PayPal (PayPal balance or card)." and the note on cancelling and PayPal's charges                           |
+| Another currency                            | "You'll pay … with PayPal (PayPal balance or card)."                                                                           |
 | Balances cover part                         | "You pay the rest, …, by card, UPI or net banking on the next step." (or "with PayPal")                                        |
 | Balances cover all                          | "Nothing more to pay: your balances cover the whole order."                                                                    |
 | No gateway for this currency                | "Online payment isn't open yet. Your bag is saved: please come back soon, or write to us at the address below and we'll help." |

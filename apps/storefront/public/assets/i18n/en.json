@@ -715,7 +715,7 @@
 	"wait": "Wait",
 	"wallet_balance": "Wallet balance",
 	"wallet_point": "Wallet Point",
-	"wallet_where_from": "Refunds of orders paid through PayPal come here at their full value, and other refunds when you ask for them. Use the balance on anything in the shop, on its own or with another payment.",
+	"wallet_where_from": "Refunds of orders paid through PayPal come here in rupees, and other refunds when you ask for them. Use the balance on anything in the shop, on its own or with another payment.",
 	"wallet_hold_line": "<b>{{amount}} is on hold</b> while your PayPal dispute about order {{order}} is open. You can use it again once PayPal closes the dispute.",
 	"wallet_hold_line_no_order": "<b>{{amount}} is on hold</b> while your PayPal dispute is open. You can use it again once PayPal closes the dispute.",
 	"wallet_col_no": "No.",

@@ -301,6 +301,15 @@ describe('why a GSTR-9 table differs from the books (G9)', () => {
 		expect(second.version).toBe(1);
 	});
 
+	it('saves no note for a GSTIN or a year the books don’t know', async () => {
+		const { service, notes } = build();
+		await expect(service.note(note({ gstRegistrationId: 'reg_x' }))).rejects.toMatchObject(
+			refusal('gst_registration_unknown'),
+		);
+		await expect(service.note(note({ year: '1999-00' }))).rejects.toMatchObject(refusal('gst_year_not_in_rules'));
+		expect(notes.save).not.toHaveBeenCalled();
+	});
+
 	it('refuses a version someone saved over, before or while saving, and passes on any other failure', async () => {
 		const stale = build({ saved: { notes: {}, version: 2 } });
 		const changed = stale.service.note(note({ version: 1 }));

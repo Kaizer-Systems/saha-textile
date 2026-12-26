@@ -89,11 +89,17 @@ export class GstAnnualService {
 		return { current, past };
 	}
 
-	async view(query: GstAnnualQuery): Promise<GstAnnual> {
+	/** The GSTIN and the twelve months of the year asked for: refused when either is not one the books know. */
+	private async asked(query: GstAnnualQuery) {
 		const registration = await this.company.getRegistration(query.gstRegistrationId);
 		if (!registration) throw new NotFoundException(accountsRefusal('gst_registration_unknown'));
 		const months = fyMonths(query.year, await gstLaw(this.templates));
 		if (months.length !== 12) throw new BadRequestException(accountsRefusal('gst_year_not_in_rules'));
+		return { registration, months };
+	}
+
+	async view(query: GstAnnualQuery): Promise<GstAnnual> {
+		const { registration, months } = await this.asked(query);
 		const from = `${months[0]}-01`;
 		const to = monthEnd(months[11] as string);
 		const [drafts, filings, saved, credit, reversed, booksYear] = await Promise.all([
@@ -151,6 +157,7 @@ export class GstAnnualService {
 
 	/** G9 "Explained": why a table differs from the books. */
 	async note(write: GstAnnualNoteWrite): Promise<GstAnnual> {
+		await this.asked(write);
 		const saved = await this.notes.get(write.gstRegistrationId, write.year);
 		if ((saved?.version ?? 0) !== write.version) throw new ConflictException(accountsRefusal('gst_annual_changed'));
 		try {

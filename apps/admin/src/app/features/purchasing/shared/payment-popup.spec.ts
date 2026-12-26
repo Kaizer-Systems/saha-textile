@@ -6,6 +6,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
+import { PURCHASE_REFUSALS, refusedPurchase } from '@core/purchasing/purchase-refusals.testing';
 
 import { PaymentPopup } from './payment-popup';
 
@@ -20,17 +21,26 @@ const bill = {
 	leftINR: 48_400,
 };
 
-function setup(options: { picked?: unknown; fail?: boolean } = {}) {
+type Lang = keyof typeof PURCHASE_REFUSALS;
+
+function setup(options: { picked?: unknown; fail?: boolean; lang?: Lang } = {}) {
 	const close = vi.fn();
 	const pay = vi.fn(() =>
 		options.fail
-			? throwError(() => ({ error: { error: { message: 'overpayment' } } }))
+			? throwError(() => refusedPurchase('overpayment', { leftINR: 8_400 }, 'amountINR'))
 			: of({ entry: { id: 'e1' }, voucher: { number: 'PV/26-27/000006' } }),
 	);
 	const picker = { start: vi.fn() };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
-		imports: [PaymentPopup, TranslocoTestingModule.forRoot({ langs: { en: {} } })],
+		imports: [
+			PaymentPopup,
+			TranslocoTestingModule.forRoot({
+				langs: PURCHASE_REFUSALS,
+				translocoConfig: { availableLangs: ['en', 'bn'], defaultLang: options.lang ?? 'en' },
+				preloadLangs: true,
+			}),
+		],
 		providers: [
 			{ provide: NgbActiveModal, useValue: { close, dismiss: vi.fn() } },
 			{
@@ -105,11 +115,14 @@ describe('Record a payment with its voucher (D4)', () => {
 		}
 	});
 
-	it('keeps a refusal in the popup', async () => {
-		const { popup, close } = setup({ fail: true });
+	it.each<[Lang, string]>([
+		['en', 'Only ₹8,400 is left to pay on this bill.'],
+		['bn', 'এই বিলে আর মাত্র ₹8,400 দেওয়া বাকি।'],
+	])('keeps a refusal in the popup, in words: %s', async (lang, said) => {
+		const { popup, close } = setup({ fail: true, lang });
 		popup.start([bill]);
 		await popup.save();
-		expect([popup.error(), popup.saving()]).toEqual(['overpayment', false]);
+		expect([popup.error(), popup.saving()]).toEqual([said, false]);
 		expect(close).not.toHaveBeenCalled();
 	});
 });

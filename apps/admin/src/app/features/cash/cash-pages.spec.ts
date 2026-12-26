@@ -350,6 +350,13 @@ describe('an expense claim (O12)', () => {
 		await vi.waitFor(() => expect(paid.page.claim.data()).toBeTruthy());
 		paid.fixture.detectChanges();
 		expect(paid.page.canDecide()).toBe(false);
+		const lateReason = () => (late.fixture.nativeElement as HTMLElement).querySelector('#claim_late');
+		const late = setup(CashClaimPage, gateway({ lateReason: 'On leave till May' }));
+		late.fixture.detectChanges();
+		expect(lateReason()).toBeNull();
+		await vi.waitFor(() => expect(late.page.claim.data()).toBeTruthy());
+		late.fixture.detectChanges();
+		expect(lateReason()?.textContent).toBe('On leave till May');
 		const refused = setup(
 			CashClaimPage,
 			gateway(

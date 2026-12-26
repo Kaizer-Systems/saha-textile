@@ -17,6 +17,7 @@ import type {
 	PayrollRun,
 } from '@saha-textile/contracts';
 import {
+	asksReason,
 	claimApprovalPosting,
 	claimPaymentPosting,
 	hasLeft,
@@ -29,7 +30,8 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
-import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { checkDay } from '../date-rules/check-day';
+import { datePersonOf } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { stamped } from '../date-rules/date-stamp';
 import { CASH_REPOSITORY, LOCATION_REPOSITORY, MEDIA_ASSET_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
@@ -78,8 +80,8 @@ export class ClaimsService {
 		 * it; a service built by hand without it refuses that choice.
 		 */
 		@Inject(CashPayments) private readonly payments: Pick<CashPayments, 'answerFor'> | null = null,
-		/** The date rules: nobody claims for a day after today. */
-		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
+		/** The date rules: nobody claims for a day after today, nor for one older than the claim limit without a reason. */
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check' | 'limits'> | null = null,
 	) {}
 
 	private get register(): BillRegister {
@@ -102,10 +104,9 @@ export class ClaimsService {
 			throw new ForbiddenException(accountsRefusal('claim_for_another'));
 		const staffName = (await this.cash.names([staffUserId]))(staffUserId);
 		if (!staffName) throw refuse('staff_unknown');
-		const stamp = await checkDay(this.dates, 'expenseClaim.spentOn', write.spentOn, principal, {
-			record: { forAnother: staffUserId !== access.userId },
-			now,
-		});
+		const record = { forAnother: staffUserId !== access.userId };
+		const stamp = await checkDay(this.dates, 'expenseClaim.spentOn', write.spentOn, principal, { record, now });
+		const lateReason = await this.lateReason(write, record, principal, now);
 		const head = ledgersUnder(await this.ledger.chart(), 'petty_expenses').find((l) => l.id === write.headLedgerId);
 		if (!head) throw refuse('not_a_petty_head');
 		const settings = await this.cash.settings();
@@ -137,6 +138,7 @@ export class ClaimsService {
 				billMediaId: write.billMediaId,
 				billName: bill?.slug ?? null,
 				spentOn: write.spentOn,
+				...(lateReason ? { lateReason } : {}),
 				status: 'waiting',
 				payBack: null,
 				payBoxId: null,
@@ -168,9 +170,29 @@ export class ClaimsService {
 			'expenseClaim',
 			id,
 			[],
-			stamped({ number: claim.number, amountPaise: claim.amountPaise }, stamp),
+			stamped(
+				{ number: claim.number, amountPaise: claim.amountPaise, ...(lateReason ? { lateReason } : {}) },
+				stamp,
+			),
 		);
 		return claim;
+	}
+
+	/**
+	 * A spend older than the claim limit: the person themself can't claim it, and a manager who enters it for them says
+	 * why it is claimed late. A reason sent for a day within the limit was not asked for, and isn't kept.
+	 */
+	private async lateReason(
+		write: ExpenseClaimWrite,
+		record: { forAnother: boolean },
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+	): Promise<string | null> {
+		const person = datePersonOf(principal);
+		const limits = await this.dates?.limits('expenseClaim.spentOn', { person, record, now });
+		if (!limits || !asksReason(limits, write.spentOn)) return null;
+		if (!write.lateReason) throw refuse('claim_late_reason_required');
+		return write.lateReason;
 	}
 
 	private async claimFor(id: string, access: CashAccess, context?: TransactionContext): Promise<ExpenseClaim> {

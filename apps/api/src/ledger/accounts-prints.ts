@@ -37,7 +37,7 @@ type Seller = DocumentData['seller'];
 /**
  * The document each tab prints; journal and contra vouchers have no print of their own. Each page prints on its own
  * document's format: on the debit notes tab an extra charge is a supplementary invoice (Order to Invoice brief,
- * picture 24), on that format.
+ * picture 24), and on both notes tabs a commercial one a commercial note (date rules, QG), on that format.
  */
 const KINDS: Partial<Record<AccountsListTab, DocumentKind>> = {
 	receipts: 'receipt',

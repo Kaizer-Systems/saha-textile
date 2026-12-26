@@ -734,12 +734,13 @@ test.describe('Money screens', () => {
 		expect(behind).toEqual({ errors: [], refused: [] });
 	});
 
-	test('a credit note’s own page: the draft of a parcel that came back is issued', async ({ page, behind }) => {
-		await giveHsnAndCost(['prd_1023'], `screens_${run}`);
+	/** An order whose one parcel the courier brought back, so its credit note stands as a draft; its order's id. */
+	const broughtBack = async (productId: string): Promise<string> => {
+		await giveHsnAndCost([productId], `screens_${run}`);
 		const orderId = await placeOrder(api, {
 			buyer: { kind: 'person', customerId: 'cus_seed_058' },
 			savedAddressId: 'addr_seed_058',
-			productId: 'prd_1023',
+			productId,
 		});
 		await moveOrder(api, orderId, 'processing');
 		await packFromNotes(api, orderId);
@@ -748,20 +749,56 @@ test.describe('Money screens', () => {
 		});
 		const { shipments } = await api.ok<{ shipments: { id: string }[] }>('GET', `/admin/orders/${orderId}`);
 		await api.ok('POST', `/admin/orders/${orderId}/parcels/${shipments[0]?.id}/undelivered`, {});
+		return orderId;
+	};
+	const openNote = (page: Page) =>
+		page.locator('.card', { hasText: 'Returns and credit notes' }).locator('a[href*="credit-notes"]').click();
+	const numbered = (page: Page, number: RegExp) => page.locator('h5').filter({ hasText: number }).first();
+
+	test('a credit note’s own page: the draft of a parcel that came back is issued', async ({ page, behind }) => {
+		const orderId = await broughtBack('prd_1023');
 		await page.goto(`${ADMIN}/order/details/${orderId}`);
-		await page.locator('.card', { hasText: 'Returns and credit notes' }).locator('a[href*="credit-notes"]').click();
+		await openNote(page);
 
 		await expect(page.locator('#cn_issue')).toBeVisible();
+		// Its invoice is this year's, so it lowers GST and is not a commercial one.
+		await expect(page.locator('#cn_commercial')).toHaveCount(0);
 		await readsRight(page);
 		await page.locator('#cn_issue').click();
 		await expect(page.locator('#cn_issue')).toHaveCount(0);
 		await expect(page.locator('#cn_print')).toBeVisible();
-		await expect(
-			page
-				.locator('.title-header, h5')
-				.filter({ hasText: /CN\/\d{2}-\d{2}\/\d+/ })
-				.first(),
-		).toBeVisible();
+		await expect(numbered(page, /CN\/\d{2}-\d{2}\/\d+/)).toBeVisible();
+		await readsRight(page);
+		expect(behind).toEqual({ errors: [], refused: [] });
+	});
+
+	test('after the last day to lower GST the note is a commercial one, and says so before and after (date rules, QG)', async ({
+		page,
+		behind,
+	}) => {
+		const orderId = await broughtBack('prd_1027');
+		// The same order as if its invoice were of an earlier year: the last day for that year's credit notes is over.
+		const earlier = `${Number(today.slice(0, 4)) - 2}-06-10`;
+		await withDatabase((db) =>
+			db.collection('taxInvoices').updateOne({ orderId, status: 'issued' }, { $set: { date: earlier } }),
+		);
+		await page.goto(`${ADMIN}/order/details/${orderId}`);
+		await expect(page.getByText('one made now is a commercial credit note')).toBeVisible();
+		await openNote(page);
+
+		await expect(page.locator('#cn_commercial')).toContainText('GST is not reduced');
+		await expect(page.locator('#cn_issue')).toHaveText('Issue commercial credit note');
+		await readsRight(page);
+		await page.locator('#cn_issue').click();
+		await expect(page.locator('#cn_issue')).toHaveCount(0);
+		await expect(page.locator('#cn_commercial')).toContainText('it is in no GST return');
+		await expect(numbered(page, /CC\/\d{2}-\d{2}\/\d+/)).toBeVisible();
+		await readsRight(page);
+
+		await page.goto(`${ADMIN}/order/details/${orderId}`);
+		await expect(page.locator('app-order-documents').getByText('Commercial credit note').first()).toBeVisible();
+		await page.goto(`${ADMIN}/accounts/vouchers/creditNotes`);
+		await expect(page.getByText('Commercial: GST not reduced').first()).toBeVisible();
 		await readsRight(page);
 		expect(behind).toEqual({ errors: [], refused: [] });
 	});

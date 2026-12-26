@@ -126,7 +126,8 @@ function setup(options: Options = {}) {
 			}),
 		} as never,
 		{
-			listForGstin: async (gstin: string) => (gstin === '19AAPFU0939F1ZV' ? (options.notes ?? []) : []),
+			listForGstin: async (gstin: string, _from: string, _to: string, also?: { commercial: true }) =>
+				gstin === '19AAPFU0939F1ZV' && also?.commercial ? (options.notes ?? []) : [],
 		} as never,
 		{
 			listRegistrations: async () => [{ gstin: '19AAPFU0939F1ZV' }, { gstin: '27AAPFU0939F1ZX' }],
@@ -134,7 +135,8 @@ function setup(options: Options = {}) {
 		} as never,
 		{ append: async (row: AuditLog) => (audit.push(row), row) },
 		{
-			listForGstin: async (gstin: string) => (gstin === '19AAPFU0939F1ZV' ? (options.creditNotes ?? []) : []),
+			listForGstin: async (gstin: string, _from: string, _to: string, also?: { commercial: true }) =>
+				gstin === '19AAPFU0939F1ZV' && also?.commercial ? (options.creditNotes ?? []) : [],
 		} as never,
 		{
 			chart: async () => ({ groups: [], ledgers: options.ledgers ?? [] }),
@@ -602,6 +604,25 @@ describe('month-end shipping: charged against paid (MS1)', () => {
 		}).service.month('2026-11');
 		// ₹224 at 12% = ₹200 + ₹24; less ₹100 + ₹12 given back; plus ₹40 + ₹4.80 put back.
 		expect(view.charged).toEqual({ taxableINR: 140, gstINR: 16.8 });
+	});
+
+	it('counts delivery given back on a commercial note, whose GST stays charged, and the same of the note undoing it', async () => {
+		const delivery = { delivery: true, taxableINR: 100, cgstINR: 6, sgstINR: 6, igstINR: 0 };
+		const undoing = { kind: 'undoes_credit_note', taxableINR: 0, cgstINR: 0, sgstINR: 0, igstINR: 0 };
+		const month = async (also: object) =>
+			(
+				await setup({
+					monthInvoices: [[invoice('shp_1', 224)]],
+					totalInvoices: 1,
+					shipments: [],
+					...also,
+				}).service.month('2026-11')
+			).charged;
+		const given = { status: 'issued', commercial: true, lines: [delivery] };
+		// ₹200 + ₹24 charged; ₹100 of it given back after the last day to lower GST.
+		expect(await month({ creditNotes: [given] })).toEqual({ taxableINR: 100, gstINR: 24 });
+		const undone = { ...undoing, commercial: true, lines: [delivery] };
+		expect(await month({ creditNotes: [given], notes: [undone] })).toEqual({ taxableINR: 200, gstINR: 24 });
 	});
 
 	it('nets partners’ credit notes off their bills, and counts courier charges on no bill so paid agrees with the books', async () => {

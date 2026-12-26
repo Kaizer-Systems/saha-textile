@@ -55,6 +55,7 @@ const note = (patch: Partial<CreditNoteView> = {}) =>
 		orderId: 'ord_1',
 		status: 'draft',
 		kind: 'goods_returned',
+		commercial: false,
 		version: 0,
 		number: null,
 		date: '2026-11-25',
@@ -367,6 +368,69 @@ describe('a credit note’s page (B4, B5, B8, B9)', () => {
 		await page.printDebit('dn_1');
 		expect(gateway.debitNotePdf).toHaveBeenCalledWith('dn_1');
 		expect(notifier.showSuccess).toHaveBeenCalledTimes(3);
+	});
+
+	it('says on a draft past the last day to lower GST that it is a commercial credit note, and issues it as one (QG)', async () => {
+		const late = note({ commercial: true, totalINR: 5_250, cgstINR: 125, sgstINR: 125, deadline: '2026-11-30' });
+		const { fixture, page, gateway } = setup({
+			current: late,
+			permissions: ['accounts.index', 'accounts.post', 'refund.action'],
+		});
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.note.data()).toBeTruthy());
+		fixture.detectChanges();
+		const shown = fixture.nativeElement as HTMLElement;
+		expect(shown.querySelector('#cn_commercial')?.classList).toContain('alert-warning');
+		for (const word of [
+			'cn_title_commercial',
+			'cn_commercial_draft',
+			'cn_kind_goods_returned_commercial',
+			'cn_effect_tax_commercial',
+		])
+			expect(shown.textContent).toContain(word);
+		expect(shown.querySelector('#cn_issue')?.textContent).toContain('cn_issue_commercial');
+		// No GST comes off, so no tax is taken off beside "Output tax".
+		expect(shown.textContent).toContain('₹0.00');
+		expect(shown.textContent).not.toContain('−₹250.00');
+		await page.issue(late);
+		expect(gateway.issue).toHaveBeenCalledWith('cn_1', 0, true);
+	});
+
+	it('names an issued commercial credit note, and what undoing it does (QG)', async () => {
+		const issued = note({
+			commercial: true,
+			status: 'issued',
+			number: 'CC/26-27/000001',
+			kind: 'lost_in_transit',
+			totalINR: 5_250,
+		});
+		const { fixture, page } = setup({ current: issued });
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.note.data()).toBeTruthy());
+		fixture.detectChanges();
+		const shown = fixture.nativeElement as HTMLElement;
+		expect(shown.querySelector('#cn_commercial')?.className).toBe('alert alert-light border');
+		expect(shown.textContent).toContain('cn_commercial_issued');
+		expect(shown.textContent).toContain('cn_issued_line_commercial');
+		expect([page.kindWord('cn_debit_info', issued), page.kindWord('cn_debit_info', note())]).toEqual([
+			'cn_debit_info_commercial',
+			'cn_debit_info',
+		]);
+	});
+
+	it('reads the note again when it became another kind while the page was open (QG)', async () => {
+		const { fixture, page, gateway, notifier } = setup();
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.note.data()?.commercial).toBe(false));
+		gateway.issue.mockReturnValueOnce(
+			throwError(() => ({ error: { error: { message: 'credit_note_kind_changed' } } })) as never,
+		);
+		gateway.creditNote = () => of(note({ commercial: true }));
+		const words = speak('en');
+		await page.issue(note());
+		expect(notifier.showError).toHaveBeenCalledWith(words['ret_problem_credit_note_kind_changed']);
+		expect(notifier.showSuccess).not.toHaveBeenCalled();
+		await vi.waitFor(() => expect(page.note.data()?.commercial).toBe(true));
 	});
 
 	it('opens the cancel pop-up while the month is open, the blocked one once it isn’t, then cancels or undoes', async () => {

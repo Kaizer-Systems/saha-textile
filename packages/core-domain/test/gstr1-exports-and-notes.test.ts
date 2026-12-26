@@ -100,6 +100,7 @@ const creditNote = (
 	return {
 		...base,
 		buyerAsked: null,
+		commercial: false,
 		...totals,
 		id,
 		number,
@@ -141,6 +142,7 @@ const debitNote = (
 	return {
 		...base,
 		...totals,
+		commercial: false,
 		id,
 		number,
 		date: '2026-11-24',
@@ -344,6 +346,7 @@ describe('an extra delivery charge billed by a debit note (orders Q1 case B, 30 
 	};
 	const line = extraChargeLine({ amountINR: 150, ratePercent: 5, interState: false, title: 'Delivery of parcel 2' });
 	const extra: DebitNote = {
+		commercial: false,
 		...base,
 		id: 'dn_x',
 		kind: 'extra_charge',

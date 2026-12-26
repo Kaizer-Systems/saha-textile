@@ -5,6 +5,7 @@ import { rolesOf } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
+import { BooksCatchUpService } from '../src/ledger/books-catch-up';
 import { LedgerService } from '../src/ledger/ledger.service';
 import { PurchaseEntriesController } from '../src/purchasing/purchase-entries.controller';
 import { PurchaseEntriesService } from '../src/purchasing/purchase-entries.service';
@@ -130,6 +131,40 @@ describe.skipIf(!canRun())('a payment before its bill, in the books', { timeout:
 			[CAME]: [20_000, 0, -20_000],
 			[TODAY]: [0, 0, 0],
 		});
+	});
+
+	it('posted before this rule keeps its one entry, and reversed turns round that entry’s own lines', async () => {
+		const { id } = await goods(await supplier());
+		const had = await vouchers();
+		const ledger = service(app, LedgerService);
+		const read = ledger.voucherByKey.bind(ledger);
+		const days = [PAID, EVE, CAME, TODAY];
+		const paid = await moves(days, async () => {
+			// As it was posted then: against the supplier on the day the money left, whatever day the bill's entry has.
+			const older = vi.spyOn(ledger, 'voucherByKey').mockImplementation(async (asked, context) => {
+				const found = await read(asked, context);
+				return found && asked === `purchaseEntry:${id}` ? { ...found, date: PAID } : found;
+			});
+			await pay(id, PAID);
+			older.mockRestore();
+			// "Post what is missing" finds nothing missing on it.
+			await service(app, BooksCatchUpService).run(owner);
+		});
+		expect(paid).toEqual(Object.fromEntries(days.map((day) => [day, [20_000, 0, -20_000]])));
+		expect(await daysOf('supplierPayment', had)).toEqual([PAID]);
+
+		const [payment] = await service(app, PurchaseEntriesController).payments(id);
+		const back = await moves(days, () =>
+			service(app, PurchaseEntriesService).reversePayment(id, payment?.id ?? '', 'Entered twice', OWNER_ID),
+		);
+		// The same two lines the other way round, today; the advances ledger is never touched.
+		expect(back).toEqual({
+			[PAID]: [0, 0, 0],
+			[EVE]: [0, 0, 0],
+			[CAME]: [0, 0, 0],
+			[TODAY]: [-20_000, 0, 20_000],
+		});
+		expect(await daysOf('supplierPayment', had)).toEqual([PAID, TODAY]);
 	});
 
 	it('is one payment with one pair of entries when an expense bill’s is sent twice at once', async () => {

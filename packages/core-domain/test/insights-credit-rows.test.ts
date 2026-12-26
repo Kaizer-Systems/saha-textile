@@ -103,6 +103,26 @@ describe('buildCreditRows', () => {
 		expect(row?.metrics.cost).toBe(cost);
 	});
 
+	it('a commercial note gives the money back and lowers no GST, on the goods or on the delivery', () => {
+		const delivery = noteLine({ lineId: 'delivery', delivery: true, outcome: null, igstINR: 5, totalINR: 105 });
+		const lines = [noteLine(), { ...delivery, cgstINR: 0, sgstINR: 0 }];
+		const given = (commercial: boolean) =>
+			buildCreditRows([note({ commercial, lines })], sales).map(({ metrics }) => [
+				metrics.credited,
+				metrics.gst,
+				metrics.delivery,
+			]);
+		expect(given(false)).toEqual([
+			[5250, 250, 0],
+			[0, 0, 100],
+		]);
+		// The ₹250 on the saree and the ₹5 on the delivery stay paid: ₹255 less profit than a note in time.
+		expect(given(true)).toEqual([
+			[5250, 0, 0],
+			[0, 0, 105],
+		]);
+	});
+
 	it('a piece sold with no recorded cost brings back the cost the sale was charged', () => {
 		const [row] = buildCreditRows([note({ lines: [noteLine({ unitCostINR: null })] })], sales);
 		expect(row?.metrics.cost).toBe(2600);

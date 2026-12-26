@@ -233,7 +233,7 @@ What the server does (`POST /admin/attendance/biometric`):
 - Marks each day against the person's own shift, exactly as a mark in and out would: status and minutes late. An out with no in is `incomplete`, as is an in with no out.
 - Marks nothing until `confirm` is sent. On confirm, each day is saved with `via: biometric`, and the matched columns are kept on the location for the next month.
 - Keeps a day marked by hand unless told to replace it. A later upload replaces days that came from the machine.
-- Refuses a locked month (`attendance_locked`) and a person without `attendance.edit` (`attendance_biometric_needs_edit`).
+- Refuses a month still to come (`date_after_today`), a locked month (`attendance_locked`) and a person without `attendance.edit` (`attendance_biometric_needs_edit`).
 
 ## Leave
 
@@ -346,11 +346,12 @@ The lock counts every person's month into the rows the run reads. It is one lock
 | Code                          | What still holds the lock                             |
 | ----------------------------- | ----------------------------------------------------- |
 | `attendance_locked`           | The month is already locked                           |
+| `date_after_today`            | The month is still to come                            |
 | `attendance_requests_waiting` | A change or leave request waits on a day of the month |
 | `attendance_days_incomplete`  | A day has a mark in and no mark out                   |
 | `attendance_days_unmarked`    | A day on someone's roll has no answer                 |
 
-A day with no answer is never guessed. Every open day is marked, given leave, or covered by a closure first. Days still to come need an answer too, so a month can be locked only after its last day.
+A day with no answer is never guessed. Every open day is marked, given leave, or covered by a closure first. Days still to come need an answer too, so a running month is locked before its last day only when the days left are off, holidays or closed.
 
 The grid returns what holds the lock at every location (`lockBlockers`: past days nobody answered, days still to come with no answer, requests waiting and incomplete days). The page offers **Lock the month** only when every location is clear. Otherwise it lists this location's open days with **Mark everyone present**, **Closed by the company** and **Open the day**, and names the other locations still holding the lock, each with a link to its month. A location outside the person's charge is counted without its name.
 

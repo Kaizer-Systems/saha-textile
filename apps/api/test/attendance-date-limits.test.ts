@@ -1,4 +1,5 @@
 import type {
+	Attendance,
 	AttendanceDay,
 	CalendarDay,
 	DayChange,
@@ -45,7 +46,7 @@ const person = (id: string, over: Partial<Employee> = {}) =>
 /** Rina of old, Gopal who joined on 28 November, and Mita who leaves on 10 December. */
 const PEOPLE = [person('rina'), person('gopal', { joinedOn: '2026-11-28' }), person('mita', { leftOn: '2026-12-10' })];
 
-function build(penalties: unknown = null) {
+function build(penalties: unknown = null, people = PEOPLE) {
 	const store = new Map<string, AttendanceDay>();
 	const days = {
 		get: async (employeeId: string, day: string) => store.get(`${employeeId}_${day}`) ?? null,
@@ -58,7 +59,7 @@ function build(penalties: unknown = null) {
 			return saved;
 		}),
 	};
-	const employees = { list: async () => PEOPLE };
+	const employees = { list: async () => people };
 	const locations = {
 		adminUserLocations: async () => ({ worksAt: ['loc_gariahat'] }),
 		allAdminUserLocations: async () => [],
@@ -70,7 +71,8 @@ function build(penalties: unknown = null) {
 			shifts: [],
 		}),
 	};
-	const months = { get: async () => null };
+	const locked = vi.fn(async (month: Attendance) => month);
+	const months = { get: async () => null, save: locked };
 	const runs = { get: async () => null };
 	const marked = {
 		month: async () => [],
@@ -112,7 +114,7 @@ function build(penalties: unknown = null) {
 		null,
 		null,
 	);
-	return { attendance, calendars, leave, days, marked };
+	return { attendance, calendars, leave, days, marked, locked };
 }
 const self = (id: string, more: string[] = []) =>
 	({ userId: `adm_${id}`, permissions: ['attendance.use', ...more] }) as never;
@@ -349,6 +351,50 @@ describe('the month a penalty is added to (date rules)', () => {
 			(await attendance.penaltyView(manager, '2027-01', 'loc_gariahat', now)).addUntil;
 		expect(await until(NOW)).toBe('2026-12');
 		expect(await until(new Date('2026-12-31T18:40:00.000Z'))).toBe('2027-01');
+	});
+});
+
+describe('a whole month of attendance (date rules)', () => {
+	const COMING = {
+		code: 'date_after_today',
+		path: 'month',
+		field: 'attendance.month',
+		sent: '2027-01',
+		first: undefined,
+		last: '2026-12',
+	};
+
+	it('is locked once it has begun: a month still to come is refused before anything is counted', async () => {
+		// Nobody on the roll: such a month has no day without an answer, which is all that held the lock.
+		const { attendance, locked } = build(null, []);
+		const lock = (month: string, now = NOW) => refusedDay(attendance.lock(accountant, month, now));
+		expect(await lock('2027-01')).toEqual(COMING);
+		expect(await lock('2031-05')).toMatchObject({ code: 'date_after_today', last: '2026-12' });
+		expect(locked).not.toHaveBeenCalled();
+		// The running month may be locked before its last day; 00:10 on 1 January in India is still December in UTC.
+		expect(await lock('2026-12')).toBe('taken');
+		expect(await lock('2027-01', new Date('2026-12-31T18:40:00.000Z'))).toBe('taken');
+		expect(locked.mock.calls.map(([month]) => month.month)).toEqual(['2026-12', '2027-01']);
+	});
+
+	it('is read from the biometric machine’s report once it has begun, the first look at the file too', async () => {
+		const { attendance } = build();
+		const upload = (month: string) =>
+			attendance.biometric(
+				accountant,
+				{
+					locationId: 'loc_gariahat',
+					month,
+					fileName: 'Machine.csv',
+					fileBase64: Buffer.from('ID,Date,In,Out').toString('base64'),
+					columns: null,
+					replaceHand: false,
+					confirm: false,
+				},
+				NOW,
+			);
+		expect(await refusedDay(upload('2027-01'))).toEqual(COMING);
+		expect(await upload('2026-12')).toMatchObject({ headings: ['ID', 'Date', 'In', 'Out'], columns: null });
 	});
 });
 

@@ -969,6 +969,8 @@ export class AttendanceDaysService {
 	async lock(principal: AuthenticatedPrincipal | undefined, month: string, now = new Date()): Promise<Attendance> {
 		const saved = await this.months.get(month);
 		if (saved?.lockedAt) throw refuse('attendance_locked');
+		// Not from the month's last day on: with the last days closed, a month is locked and paid on its last working day.
+		await this.judge('attendance.month', principal, null, month, now, 'month');
 		const days = await this.days.month(month, {});
 		if (days.some((d) => d.pending)) throw refuse('attendance_requests_waiting');
 		if (days.some((d) => isSet(d) && d.status === 'incomplete')) throw refuse('attendance_days_incomplete');
@@ -1239,6 +1241,7 @@ export class AttendanceDaysService {
 		const who = await this.inScope(principal, write.locationId);
 		if (!who.permissions.includes('attendance.edit'))
 			throw new ForbiddenException(accountsRefusal('attendance_biometric_needs_edit'));
+		await this.judge('attendance.month', principal, null, write.month, now, 'month');
 		await this.refuseLocked(write.month);
 		const table = await readReport(write.fileName, write.fileBase64);
 		if (typeof table === 'string') throw refuse(table);

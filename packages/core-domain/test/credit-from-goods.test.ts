@@ -175,7 +175,8 @@ describe('a bill of March whose goods came in April', () => {
 	});
 
 	it('is found by March’s line, which stays pending and names the day, and is not looked for in April’s again', () => {
-		for (const decisions of [{}, { [KEY]: 'accept' as const }]) {
+		const undecidedAndAccepted: Gstr2bMonth['decisions'][] = [{}, { [KEY]: 'accept' }];
+		for (const decisions of undecidedAndAccepted) {
 			const { rows } = look('2027-03', [twoB('2027-03', [line()], decisions)]);
 			expect(rows).toHaveLength(1);
 			expect(rows[0]).toMatchObject({

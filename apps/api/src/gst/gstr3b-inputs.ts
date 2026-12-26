@@ -183,9 +183,9 @@ export class Gstr3bInputs {
 	/**
 	 * Input credit the books took between two days at a GSTIN's locations, by month (GSTR-9 table 6), from every document
 	 * that books it: each on the day the books took it (a purchase and a branch invoice the day the goods came in, an
-	 * expense bill the bill's, a petty cash bill the day it was paid) and an expense bill's credit notes on theirs, on a bill of an
-	 * earlier year too, as far back as credit may still be claimed (review R P10). Reverse charge is the self-invoices',
-	 * read by the caller.
+	 * expense bill the bill's, a petty cash bill the day it was paid) and an expense bill's credit notes on theirs, on a
+	 * bill of an earlier year too, as far back as credit may still be claimed (review R P10). Reverse charge is the
+	 * self-invoices', read by the caller.
 	 */
 	async creditTaken(gstRegistrationId: string, from: string, to: string): Promise<Map<string, number>> {
 		const [places, law] = await Promise.all([this.places.under(gstRegistrationId), gstLaw(this.templates)]);

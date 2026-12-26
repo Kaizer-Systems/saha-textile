@@ -376,10 +376,10 @@ export class Gstr2bService {
 	 * What was done on the portal (IMS) for a line: one of the month's 2B, or one an earlier 2B left undecided. With
 	 * accept, a line that takes credit back may say how much (audit C-15), from the return period the portal allows it
 	 * (RS-GST-RETURNS `ims_give_back`) and never more than the line itself takes. A line whose goods came after the month
-	 * is not accepted in it (s.16(2)(b)). A supplier's credit note stays pending
-	 * only for as many of the GSTIN's own return periods as the portal keeps it (`ims_pending_periods`). A note our books
-	 * tie to no bill is accepted only with the bill it is on, or that it is on none of ours: the credit of a bill whose
-	 * entry was voided goes back with the void already.
+	 * is not accepted in it (s.16(2)(b)). A supplier's credit note stays pending only for as many of the GSTIN's own
+	 * return periods as the portal keeps it (`ims_pending_periods`). A note our books tie to no bill is accepted only with
+	 * the bill it is on, or that it is on none of ours: the credit of a bill whose entry was voided goes back with the
+	 * void already.
 	 */
 	async decide(write: Gstr2bDecision): Promise<Gstr2bView> {
 		const registration = await this.registration(write.gstRegistrationId);

@@ -409,6 +409,7 @@ describe('our bills that may show in a month’s 2B (G5)', () => {
 				supplierName: 'K.R. Marketing',
 				billNumber: 'TI/26-27/000001',
 				billDate: '2026-11-02',
+				creditFrom: '2026-11-05',
 				taxable: 737_600,
 				igst: 36_880,
 				cgst: 0,

@@ -106,10 +106,10 @@ export class InputTaxDocuments {
 
 	/**
 	 * The GSTIN's documents dated (paid, for petty cash; received, for a branch invoice; dated or received, for a
-	 * purchase, which the books take on the day its goods came) between two days, each at the
-	 * GSTIN of its location (audit V-02): a purchase where it was received (audit 2 A-04), an expense bill where it is
-	 * billed, a fee invoice where its charges book. A bill a return claimed (`claimed`) stays with the GSTIN whatever its
-	 * location does since: it is not cancelled.
+	 * purchase, which the books take on the day its goods came) between two days, each at the GSTIN of its location (audit
+	 * V-02): a purchase where it was received (audit 2 A-04), an expense bill where it is billed, a fee invoice where its
+	 * charges book. A bill a return claimed (`claimed`) stays with the GSTIN whatever its location does since: it is not
+	 * cancelled.
 	 */
 	async of(
 		gstRegistrationId: string,

@@ -450,7 +450,8 @@ export const GstLapsedCreditRow = z.object({
 	supplierGstin: z.string(),
 	supplierName: z.string(),
 	gstYear: z.string(),
-	/** The last day the credit could be claimed, and the day after, when it was lost. */
+	/** The last day the credit could be claimed, and the day it was lost: the day after, or the day the goods came when
+	 *  that is later. */
 	endsOn: IsoDate,
 	lapsedOn: IsoDate,
 	reason: z.enum(['not_claimed', 'claimed_late']),

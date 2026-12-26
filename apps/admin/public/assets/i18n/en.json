@@ -4505,7 +4505,7 @@
 	"margin_floor_help": "Lines under it show a red warning; posting is still allowed.",
 	"held_stock_reminder": "Held stock reminder",
 	"days_word": "days",
-	"books_closed_help": "No purchase entry, return, payment or adjustment can be dated on or before this day (after the GST return is filed). Opening stock is not affected: it enters the books on the day it is posted.",
+	"books_closed_help": "No purchase entry, return, payment or adjustment can be dated on or before this day (after the GST return is filed). Opening stock is not affected: it enters the books on the day before they start.",
 	"books_closed_help_locked": "Set by the super admin. No purchase entry, return, payment or adjustment can be dated on or before this day.",
 	"books_closed_future": "The books can only be closed up to today.",
 	"books_reopen_title": "Open the books again?",

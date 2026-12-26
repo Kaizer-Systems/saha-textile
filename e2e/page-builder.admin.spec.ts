@@ -1,12 +1,13 @@
 import { expect, test } from '@playwright/test';
 
 import { withDatabase } from './database';
+import { indianDay, pickDay } from './date-box';
 import { HOME_LOCK_WAIT_MS, holdHome } from './home-lock';
 import { ADMIN } from './support';
 
 /**
  * Page Builder Go Live in the admin (brief E1, E2, E3, P6, A1; build step 7) on the real screens. A layout with one
- * newsletter section is laid in the database; Go Live schedules it a year ahead with an end, the switch shows on
+ * newsletter section is laid in the database; Go Live schedules it weeks ahead with an end, the switch shows on
  * Home's schedule and is cancelled again; History lists the saved version. Everything is put back after.
  */
 const LAYOUT = 'lay_e2e_golive';
@@ -126,15 +127,10 @@ test.describe('Page Builder Go Live (step 7)', () => {
 		await expect(popup.locator('#pb_budget [data-budget="html"]')).toBeVisible();
 		await expect(popup.locator('#pb_budget [data-budget="early_pictures"]')).toContainText('0');
 
-		// A year ahead, ending a day later; it hands back to whatever was showing.
-		const year = new Date().getFullYear() + 1;
-		await popup.locator('#pb_from').fill(`${year}-03-01T10:00`);
-		await popup
-			.locator('#pb_until')
-			.isEnabled()
-			.then(async (enabled) => {
-				if (enabled) await popup.locator('#pb_until').fill(`${year}-03-02T10:00`);
-			});
+		// Weeks ahead, ending a day later; it hands back to whatever was showing.
+		await pickDay(page, popup.locator('#pb_from'), indianDay(60), '10:00 am');
+		const until = popup.locator('#pb_until');
+		if (await until.isEnabled()) await pickDay(page, until, indianDay(61), '10:00 am');
 		await expect(popup.locator('#pb_schedule_note')).toBeVisible();
 		await popup.locator('#pb_go_live_confirm').click();
 		await expect(page).toHaveURL(/\/page-builder\/home$/);

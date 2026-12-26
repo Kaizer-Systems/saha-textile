@@ -43,6 +43,14 @@ export async function dayCell(page: Page, day: string): Promise<Locator> {
 	return cell;
 }
 
+/** Brings a far-off month in front by the calendar's own two lists: a birthday is a few clicks away, not hundreds. */
+export async function turnTo(page: Page, day: string): Promise<void> {
+	await calendar(page).getByRole('combobox', { name: 'Select year' }).selectOption(day.slice(0, 4));
+	await calendar(page)
+		.getByRole('combobox', { name: 'Select month' })
+		.selectOption(String(Number(day.slice(5, 7))));
+}
+
 /** Picks a day in the box's calendar, and a time where it has one ("4:15 pm"). */
 export async function pickDay(page: Page, box: Locator, day: string, time?: string): Promise<void> {
 	const picked = time ? `${dayInWords(day)} · ${time}` : dayInWords(day);

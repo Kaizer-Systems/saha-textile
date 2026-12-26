@@ -7,6 +7,7 @@ import { BehaviorSubject, type Observable, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
+import { dayLimits, refusedDay } from '@core/date-rules/day-limits.testing';
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { INSIGHT_KEYS, InsightsGateway } from '@core/insights/insights.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -96,6 +97,7 @@ function setup(options: Options = {}) {
 	TestBed.configureTestingModule({
 		providers: [
 			provideTanStackQuery(client),
+			dayLimits('2026-12-26').provider,
 			{ provide: InsightsGateway, useValue: gateway },
 			{ provide: AdminRolesGateway, useValue: roles },
 			{ provide: ActiveLanguages, useValue: { list: () => ['en', 'bn'] } },
@@ -169,20 +171,17 @@ describe('Insights settings', () => {
 	it('adds, changes, names and removes seasons', async () => {
 		const { page } = setup();
 		await filled(page);
-		// 01:30 on 1 April in India, still 31 March in UTC.
-		vi.useFakeTimers({ now: new Date('2027-03-31T20:00:00.000Z'), toFake: ['Date'] });
 		page.addSeason();
-		vi.useRealTimers();
 		const added = page.draft()?.seasons.at(-1);
-		const today = '2027-04-01';
 		expect(added).toEqual({
 			id: expect.stringMatching(/^season-[0-9a-z]+$/),
 			name: { en: '' },
-			from: today,
-			to: today,
+			// Its two boxes put in today, as the API knows it.
+			from: '',
+			to: '',
 		});
 		page.setSeason('s1', { from: '2026-09-28' });
-		expect(page.draft()?.seasons.map((season) => season.from)).toEqual(['2026-09-28', '2026-11-15', today]);
+		expect(page.draft()?.seasons.map((season) => season.from)).toEqual(['2026-09-28', '2026-11-15', '']);
 		page.locale.set('bn');
 		page.setSeasonName(page.draft()?.seasons[1] as never, 'বিয়ের মরসুম');
 		expect(page.draft()?.seasons[1]?.name).toEqual({ en: 'Wedding season', bn: 'বিয়ের মরসুম' });
@@ -301,6 +300,12 @@ describe('Insights settings', () => {
 		await down.page.save();
 		expect(down.notifier.showError).toHaveBeenCalledWith('ins_save_failed');
 		expect(down.page.stale()).toBeNull();
+
+		const late = refusedDay('insightSeason.to', '2099-10-20', 'beyond_horizon', { last: '2027-12-26' });
+		const refused = setup({ saveSettings: () => throwError(() => late) });
+		await filled(refused.page);
+		await refused.page.save();
+		expect(refused.notifier.showError).toHaveBeenCalledWith(expect.stringContaining('date_refused_beyond_horizon'));
 
 		const broken = setup({ saveSettings: () => throwError(() => new Error('offline')) });
 		await filled(broken.page);

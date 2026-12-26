@@ -56,7 +56,6 @@
 		"apps/admin/src/app/features/setting/accounts-templates/template-builder.html",
 		"apps/admin/src/app/features/setting/company/convert-page.html",
 		"apps/admin/src/app/features/setting/company/gst-registrations.html",
-		"apps/admin/src/app/features/setting/insights-settings/insights-settings.html",
 		"apps/admin/src/app/features/setting/locations/location-form.html",
 		"apps/admin/src/app/features/setting/offer-sms-hours/hours-popup.html",
 		"apps/admin/src/app/features/setting/payment-methods/payment-methods-page.html",

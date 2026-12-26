@@ -231,7 +231,7 @@ Saved charts, boards and notes live in `insightCharts`, `insightBoards` and `ins
 
 ## Settings › Insights
 
-- **Festival seasons**: names in every language, from and to. They are the date chips, the shaded bands on time charts and the festival-lift chart.
+- **Festival seasons**: names in every language, from and to. They are the date chips, the shaded bands on time charts and the festival-lift chart. Both days are picked: any past year, or ahead as far as the planning horizon ([Date rules](./date-rules.md)), the end on or after the start and a year after it at the most. The API judges the seasons a save adds or changes by the same limits.
 - **Fabric, colour and occasion**: which product attributes play each part. Nothing changes on the products.
 - **Which level of the categories is a kind**, packing cost per order, and the demand-score weights.
 - **Who sees which tab**, per role.

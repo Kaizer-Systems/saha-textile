@@ -44,6 +44,7 @@ export class ShopPlanDateRecords {
 		const pageSection = inTheForm('theme_option.edit', 'page_builder.draft_home', 'theme_option.index');
 		const mailbox = inTheForm('mailbox.use');
 		const smsHours = inTheForm('setting.edit', 'setting.index');
+		const season = inTheForm('insights.manage');
 		this.readers = {
 			'coupon.validFrom': coupon,
 			'coupon.validUntil': coupon,
@@ -65,6 +66,8 @@ export class ShopPlanDateRecords {
 			'smsHours.from': smsHours,
 			'smsHours.to': smsHours,
 			'smsHours.tryDay': smsHours,
+			'insightSeason.from': season,
+			'insightSeason.to': season,
 		};
 	}
 }

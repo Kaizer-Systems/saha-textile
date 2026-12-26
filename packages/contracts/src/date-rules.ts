@@ -276,6 +276,8 @@ export const OFFICE_DATE_FIELDS = [
 	'smsHours.from',
 	'smsHours.to',
 	'smsHours.tryDay',
+	'insightSeason.from',
+	'insightSeason.to',
 ] as const;
 /** The company itself: the day its books start, the day a partners' deed is in force from, and a director's first day. */
 export const COMPANY_DATE_FIELDS = ['company.booksStartOn', 'company.deedFrom', 'company.directorSince'] as const;

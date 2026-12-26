@@ -369,6 +369,9 @@ const OFFICE_FIELDS = {
 	'smsHours.from': { meaning: 'ruledata', grain: 'day' },
 	'smsHours.to': { ...ENDS, grain: 'day', ceiling: null },
 	'smsHours.tryDay': { meaning: 'ruledata', grain: 'day' },
+	// A festival of any past year, for comparing with; the next one as far ahead as plans go.
+	'insightSeason.from': { meaning: 'validity', grain: 'day', ceiling: 'horizon' },
+	'insightSeason.to': { meaning: 'validity', grain: 'day', ceiling: 'horizon' },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
 /**

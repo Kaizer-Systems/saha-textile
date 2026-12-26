@@ -2,7 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { indiaStampOf } from '@saha-textile/core-domain/days';
+import { indiaStampOf, istDay } from '@saha-textile/core-domain/days';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -93,8 +93,9 @@ export class AuditPage {
 	/** EX1: for the Export menu, written by the same code as the CSV (it fetches every row first). */
 	readonly exportSource = async (): Promise<ExportSource | null> => {
 		let out: ExportSource | null = null;
-		await this.export((fileName, header, rows) => {
-			out = { fileName, title: this.transloco.translate('report_audit_report'), header, rows, area: 'accounts' };
+		await this.export((fileName, header, rows, cut) => {
+			const title = this.transloco.translate('report_audit_report');
+			out = { fileName, title, header, rows, area: 'accounts', ...cut };
 		});
 		return out;
 	};
@@ -130,6 +131,7 @@ export class AuditPage {
 				r.action,
 				r.detail,
 			]),
+			{ days: all.map((r) => istDay(r.at)), asked: range },
 		);
 	}
 }

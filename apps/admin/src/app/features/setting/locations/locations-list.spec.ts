@@ -5,6 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
+import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -15,6 +16,8 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { LocationsListPage, matchesSearch, underChip } from './locations-list';
+
+import type { ExportPartsPopup } from '@shared/ui/export-menu/export-parts-popup';
 
 const opened: Blob[] = [];
 vi.mock('@core/purchasing/purchasing-format', async (original) => ({
@@ -325,6 +328,31 @@ describe('the locations list (K1)', () => {
 		expect(call.request.body.rows[0].c5).toBeNull();
 		call.flush(new Blob(['%PDF']));
 		await done;
+	});
+
+	it('opens the first file of a stock too long for one PDF, and the pop-up gives the others to open', async () => {
+		const items = Array.from({ length: 900 }, (_, i) => ({ ...stockPage(1).items[0]!, variantId: `v${i}` }));
+		const read = vi.fn((_: string, { page, pageSize }: { page: number; pageSize: number }) =>
+			of({ items: items.slice((page - 1) * pageSize, page * pageSize), total: items.length }),
+		);
+		const { fixture, page, http } = setup(read as never);
+		const start = vi.fn<ExportPartsPopup['start']>();
+		vi.spyOn(TestBed.inject(NgbModal), 'open').mockReturnValue({
+			componentInstance: { start },
+			result: new Promise(() => undefined),
+		} as never);
+		await settle(fixture);
+		const done = page.printStock(page.rows()[0]!);
+		const file = async () => vi.waitFor(() => http.expectOne((r) => r.url.endsWith('/admin/exports')));
+		const first = await file();
+		expect(first.request.body.fileName).toBe('stock-bar-rows-1-to-666-part-1-of-2');
+		first.flush(new Blob(['%PDF']));
+		await done;
+		expect(opened).toHaveLength(1);
+		const [{ files }, , get] = start.mock.calls[0]!;
+		const next = get(files[1]!);
+		(await file()).flush(new Blob(['%PDF']));
+		expect([await next, opened.length]).toEqual([true, 2]);
 	});
 
 	it('stops at an empty page, and says in words when the export fails', async () => {

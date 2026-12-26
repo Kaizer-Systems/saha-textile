@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the shop loads in main.ts.
+import '@angular/localize/init';
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 

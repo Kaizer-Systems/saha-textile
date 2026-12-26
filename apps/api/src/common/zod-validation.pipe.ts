@@ -13,7 +13,12 @@ export class ZodValidationPipe<T> implements PipeTransform<unknown, T> {
 		if (!result.success) {
 			throw new BadRequestException({
 				message: 'Validation failed',
-				issues: result.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+				// A rule of ours names its values beside its code, as a service's refusal does: the screen's words need them.
+				issues: result.error.issues.map((i) => ({
+					path: i.path.join('.'),
+					message: i.message,
+					...(i.code === 'custom' && i.params ? { params: i.params } : {}),
+				})),
 			});
 		}
 		return result.data;

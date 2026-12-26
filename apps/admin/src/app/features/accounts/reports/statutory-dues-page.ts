@@ -98,11 +98,11 @@ export class StatutoryDuesPage {
 		return {
 			// Columns sized to what they hold; below desktop width each due is a small card.
 			columns: [
-				{ title: 'dues_col_what', dataField: 'what', holds: 'text' },
-				{ title: 'dues_col_period', dataField: 'period', holds: 'label' },
-				{ title: 'dues_col_due', dataField: 'due', holds: 'date' },
-				{ title: 'dues_col_owed', dataField: 'owed', holds: 'money', align: 'end' },
-				{ title: 'status', dataField: 'status', holds: 'pill' },
+				{ title: 'dues_col_what', dataField: 'what', holds: 'text', html: true },
+				{ title: 'dues_col_period', dataField: 'period', holds: 'label', html: true },
+				{ title: 'dues_col_due', dataField: 'due', holds: 'date', html: true },
+				{ title: 'dues_col_owed', dataField: 'owed', holds: 'money', align: 'end', html: true },
+				{ title: 'status', dataField: 'status', holds: 'pill', html: true },
 			],
 			data: rows.map((due, index) => ({
 				id: `${due.area}:${due.kind}:${due.period}:${due.of ?? ''}:${index}`,

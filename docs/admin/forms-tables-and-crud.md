@@ -8,6 +8,7 @@ last_verified: '2026-12-26'
 source_of_truth:
     - apps/admin/src/app/shared/ui/table
     - apps/admin/src/app/data-access/interfaces/table.interface.ts
+    - apps/admin/src/app/shared/directives/cell-words.directive.ts
     - apps/admin/src/app/shared/ui/form-fields
     - apps/admin/src/app/shared/ui/image-upload
     - apps/admin/src/app/shared/ui/tool-row
@@ -54,7 +55,7 @@ A feature declares row actions in `tableConfig.rowActions` (`ITableAction`, `app
 
 Table inputs beyond `tableConfig`: `hasCheckbox`, `hasDuplicate`, `topbar`, `pagination`, `loading`, `dateRange`, `searchPlaceholder` (a translation key saying what the search box looks for), `selectionKey` and `deleteMessage`. `deleteMessage` is a translation key that replaces the delete modal's default "deleted permanently" text. Use it where a delete is a soft delete, as the customer list does with `customer_deleted_message`.
 
-Pass `tableConfig` as a signal and replace it with `tableConfig.set({ ...base, data, total })` from the query effect. The admin app is zoneless, so writing `tableConfig.data` from an effect does not schedule a render, and the table keeps showing the previous rows after a refetch.
+Pass `tableConfig` as a signal and replace it with `tableConfig.set({ ...base, data, total })` from the query effect. An effect runs while the page is being drawn, so rows it writes into `tableConfig.data` ask for no further drawing, and the table keeps showing the previous ones after a refetch.
 
 ## Table configuration
 
@@ -69,6 +70,8 @@ Pass `tableConfig` as a signal and replace it with `tableConfig.set({ ...base, d
 | `compact`     | Narrower gaps between the columns (Bootstrap's `table-sm`), for a list that shares its row with something else. A list of nine columns or more is narrower by itself                                                                                |
 
 A page's own filters go in the `tableFilters` slot beside **Show**; on a phone they drop under it at the screen's width, and a dropdown with a long name in it shrinks to the card. Columns accept `align: 'end'` for numbers, `action` to make the cell a link that emits that action with the row instead of opening the row ("6 products" on a tag), and for a `switch` column `labelField`, `labelClassField` and `lockField`. A row may carry `rowTone: 'danger'` to draw it red.
+
+**A cell shows its words exactly as they were typed**, a `<` or an `&` among them too, so a page passes a name or a note to the list as it is. A column whose cells the page builds as markup (a status pill, a name over its SKU, a second line under a number) says `html: true`. The page escapes the words in it with `pill`, `nameLines`, `itemCell` or `escapeHtml` (`core/purchasing/purchasing-format.ts`), and the list cleans the markup before it shows it (`shared/directives/cell-words.directive.ts`). `shared/ui/table/table-html.spec.ts` reads every page and fails when a column of markup leaves out its mark, which would show the tags to the operator.
 
 ## Column widths
 

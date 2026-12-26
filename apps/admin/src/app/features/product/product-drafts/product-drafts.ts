@@ -76,7 +76,7 @@ export class ProductDrafts {
 
 	readonly tableConfig = signal<ITableConfig<DraftTableRow>>({
 		columns: [
-			{ title: 'draft_kind', dataField: 'kind_pill', holds: 'pill' },
+			{ title: 'draft_kind', dataField: 'kind_pill', holds: 'pill', html: true },
 			{
 				title: 'image',
 				dataField: 'thumb',
@@ -85,8 +85,8 @@ export class ProductDrafts {
 				type: 'image',
 				placeholder: 'assets/images/product.png',
 			},
-			{ title: 'product', dataField: 'product', holds: 'name' },
-			{ title: 'draft_where_it_stands', dataField: 'stands', holds: 'text' },
+			{ title: 'product', dataField: 'product', holds: 'name', html: true },
+			{ title: 'draft_where_it_stands', dataField: 'stands', holds: 'text', html: true },
 			{
 				title: 'draft_last_saved_column',
 				dataField: 'updatedAt',

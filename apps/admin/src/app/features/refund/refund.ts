@@ -23,7 +23,7 @@ export class Refund {
 	public tableConfig: ITableConfig = {
 		columns: [
 			{ title: 'No.', dataField: 'no', holds: 'count', type: 'no' },
-			{ title: 'order_number', dataField: 'order_id', holds: 'number' },
+			{ title: 'order_number', dataField: 'order_id', holds: 'number', html: true },
 			{
 				title: 'consumer_name',
 				dataField: 'consumer_name',
@@ -31,7 +31,7 @@ export class Refund {
 				sortable: true,
 				sort_direction: 'desc',
 			},
-			{ title: 'status', dataField: 'refund_status', holds: 'pill' },
+			{ title: 'status', dataField: 'refund_status', holds: 'pill', html: true },
 			{
 				title: 'created_at',
 				dataField: 'created_at',

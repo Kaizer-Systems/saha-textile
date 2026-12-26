@@ -115,11 +115,11 @@ export class CashClaimsListPage {
 			columns: [
 				{ title: 'cash_number', dataField: 'number', holds: 'number' },
 				{ title: 'cash_spent_on', dataField: 'spentOn', holds: 'date' },
-				{ title: 'cash_staff_member', dataField: 'staffText', holds: 'name' },
-				{ title: 'cash_expense_head', dataField: 'headText', holds: 'label' },
+				{ title: 'cash_staff_member', dataField: 'staffText', holds: 'name', html: true },
+				{ title: 'cash_expense_head', dataField: 'headText', holds: 'label', html: true },
 				{ title: 'amount', dataField: 'amountText', holds: 'money', align: 'end' },
 				{ title: 'cash_pay_back', dataField: 'payBackText', holds: 'label' },
-				{ title: 'status', dataField: 'statusHtml', holds: 'pill' },
+				{ title: 'status', dataField: 'statusHtml', holds: 'pill', html: true },
 			],
 			rowActions: [{ label: 'al_view', actionToPerform: 'view', icon: 'ri-eye-line', permission: 'cash.index' }],
 			data: (page?.items ?? []).map((row) => ({

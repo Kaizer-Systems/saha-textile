@@ -142,13 +142,13 @@ export class CouponList {
 
 	readonly tableConfig = signal<ITableConfig<CouponTableRow>>({
 		columns: [
-			{ title: 'cpn_code', dataField: 'code', holds: 'name' },
-			{ title: 'cpn_gives', dataField: 'gives', holds: 'text' },
+			{ title: 'cpn_code', dataField: 'code', holds: 'name', html: true },
+			{ title: 'cpn_gives', dataField: 'gives', holds: 'text', html: true },
 			// The scope's words are short; the width it gives up lets the Status switch sit whole beside its pill.
-			{ title: 'cpn_applies_to', dataField: 'appliesTo', holds: 'text' },
-			{ title: 'cpn_combines', dataField: 'combines', holds: 'label' },
+			{ title: 'cpn_applies_to', dataField: 'appliesTo', holds: 'text', html: true },
+			{ title: 'cpn_combines', dataField: 'combines', holds: 'label', html: true },
 			{ title: 'cpn_used_limit', dataField: 'used', holds: 'count', align: 'end' },
-			{ title: 'cpn_valid', dataField: 'valid', holds: 'date' },
+			{ title: 'cpn_valid', dataField: 'valid', holds: 'date', html: true },
 			{
 				title: 'cpn_status',
 				dataField: 'status',

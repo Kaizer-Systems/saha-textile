@@ -105,18 +105,24 @@ describe('Table start', () => {
 		expect(table.sortColumns).toEqual([name]);
 	});
 
-	it('holds a plain name to two lines with the whole of it on hover, and leaves every other cell as it is', () => {
+	it('writes the cells of every column but those it draws itself and those that are a link', () => {
 		const { table } = render();
-		const row = { id: 1, name: 'Silk &amp; Cotton', buyer: 'Meera', chip: '<span>Silk</span>', price: 5 };
-		const holding = (dataField: string, holds: string) => table.nameOf(row, { dataField, holds } as never);
-		expect([
-			holding('name', 'name'),
-			holding('buyer', 'person'),
-			holding('missing', 'name'),
-			holding('chip', 'name'),
-			holding('price', 'money'),
-			table.nameOf(row, undefined),
-		]).toEqual(['Silk & Cotton', 'Meera', '', null, null, null]);
+		const words = (column: Record<string, unknown>) => table.isWords(column as never);
+		expect([{}, { type: 'text' }, { html: true }].map(words)).toEqual([true, true, true]);
+		const drawn = ['no', 'image', 'switch', 'price', 'date', 'rating'].map((type) => ({ type }));
+		expect([...drawn, { action: 'products' }].map(words)).toEqual(Array(7).fill(false));
+	});
+
+	it('names a pick as its row is named: a typed "<" stays, and markup is left out', () => {
+		const title = (html: boolean, name: unknown) => {
+			const columns = [{ title: 'name', dataField: 'name', holds: 'name', ...(html ? { html } : {}) }];
+			const { table } = render([], config({ columns, data: [{ id: 7, name }] }));
+			table.setSelectedItem(true, 7);
+			return table.pickList[0]?.view.title;
+		};
+		expect(title(false, ' Silk <new> & Cotton ')).toBe('Silk <new> & Cotton');
+		expect(title(true, '<h6>Silk &lt;new&gt; &amp; Cotton</h6>')).toBe('Silk <new> & Cotton');
+		expect(title(false, 5)).toBe('7');
 	});
 
 	it('hides the actions from someone holding none of them', () => {
@@ -339,8 +345,9 @@ describe('Table selection', () => {
 
 describe('Table picks', () => {
 	const rows = (...ids: string[]) => ids.map((id) => ({ id, name: `<b>${id}</b> Saree` }));
+	const columns = [{ title: 'name', dataField: 'name', html: true }];
 	const withRows = (data = rows('p1', 'p2', 'p3'), extra: Record<string, unknown> = {}) =>
-		render(['x.edit', 'x.delete'], config({ data, ...extra }));
+		render(['x.edit', 'x.delete'], config({ data, columns, ...extra }));
 
 	afterEach(() => sessionStorage.clear());
 
@@ -465,7 +472,7 @@ describe('Table picks', () => {
 			});
 			TestBed.overrideComponent(Table, { set: { imports: [], template: '' } });
 			const fixture = TestBed.createComponent(Table);
-			fixture.componentInstance.tableConfig = config({ data: rows('p1', 'p2') });
+			fixture.componentInstance.tableConfig = config({ data: rows('p1', 'p2'), columns });
 			fixture.componentInstance.hasCheckbox = true;
 			fixture.componentRef.setInput('selectionKey', 'products');
 			fixture.detectChanges();

@@ -219,6 +219,7 @@ export class AccountsListPage {
 				title: column.title,
 				dataField: column.field,
 				holds: column.holds,
+				html: true,
 				...(column.align ? { align: column.align } : {}),
 			})),
 			rowActions: [

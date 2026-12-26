@@ -25,6 +25,7 @@ import {
 	AUDIT_REPORT_TEMPLATES,
 	firstMomentAfter,
 	firstMomentOf,
+	indiaClockOf,
 	INSIGHT_REPORT_DATASETS,
 	istDay,
 	monthEnd,
@@ -389,15 +390,16 @@ export class ReportBuilderService {
 		const saleLive = saleTimeline(entries);
 		const rows: ReportRow[] = [];
 		for (const e of entries) {
-			const ist = new Date(Date.parse(e.createdAt) + 5.5 * 3_600_000).toISOString();
+			const day = istDay(e.createdAt);
+			const time = indiaClockOf(e.createdAt);
 			const text = (key: string) => (typeof e.metadata[key] === 'string' ? (e.metadata[key] as string) : '');
 			const askedBy = text('askedBy');
-			const weekday = days[new Date(ist).getUTCDay()] as string;
-			const hour = Number(ist.slice(11, 13));
+			const weekday = days[new Date(day).getUTCDay()] as string;
+			const hour = Number(time.slice(0, 2));
 			const base = {
-				date: ist.slice(0, 10),
-				month: ist.slice(0, 7),
-				time: ist.slice(11, 16),
+				date: day,
+				month: day.slice(0, 7),
+				time,
 				weekday,
 				who: await this.nameOf(e.actorUserId, names),
 				module: e.action.split('.')[0] as string,

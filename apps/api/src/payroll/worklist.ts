@@ -24,6 +24,7 @@ import {
 	type WorklistRow,
 } from '@saha-textile/contracts';
 import {
+	istDay,
 	minimumWageShortfall,
 	namedSkus,
 	ruleFor,
@@ -73,7 +74,6 @@ import { LocationsService } from '../locations/locations.service';
 import { WithinReach } from '../locations/place.decorator';
 
 const paise = (inr: number) => Math.round(inr * 100);
-const istDay = (now: Date) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /** A leave or a change asked for: one or more waiting days asked together (one leave request is one row). */
 interface Ask {

@@ -4,6 +4,7 @@ import {
 	GST_INTEREST_LEDGER,
 	defaultStockLocation,
 	istDay,
+	monthEnd,
 	quarterOf,
 	setOffPostings,
 	type GstPostingRow,
@@ -30,12 +31,6 @@ const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
  */
 const postingKey = (type: string, draft: Pick<GstReturnDraft, 'id' | 'postingRun'>): string =>
 	draft.postingRun ? `${type}:${draft.id}:${draft.postingRun}` : `${type}:${draft.id}`;
-
-/** The last day of a `YYYY-MM` month. */
-const monthEnd = (month: string) => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-};
 
 /**
  * Q7 Post the set-off (accounts brief): once the CA has approved a GSTR-3B, the set-off is posted as a journal (output

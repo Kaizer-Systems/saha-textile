@@ -1,4 +1,4 @@
-import { daysInMonth } from '../days/days';
+import { daysInMonth, indiaClockOf } from '../days/days';
 
 /**
  * Attendance day by day (brief 26 AT1-AT3; approved 2026-11-26). Pure. Each person marks their own day in and out
@@ -169,7 +169,7 @@ const minutesOf = (hhmm: string) => {
 
 /** India's time of day of an instant, as "HH:MM". */
 export function istTime(instant: string): string {
-	return new Date(Date.parse(instant) + 5.5 * 3_600_000).toISOString().slice(11, 16);
+	return indiaClockOf(instant);
 }
 
 /**

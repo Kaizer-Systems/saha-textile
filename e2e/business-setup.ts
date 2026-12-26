@@ -261,22 +261,27 @@ export function billedAt(form: { locations: { id: string; gstin: string | null }
 	return place.id;
 }
 
-/** The books start on the day given, unless they start earlier already. With no day set they start in their first entry's month. */
+/**
+ * Books that are set up and start on the day given, unless they start earlier already. Nothing posts before they are set
+ * up, and with no day set they start in their first entry's month. A chart that is only read is no set-up yet.
+ */
 export async function ensureBooksFrom(api: AdminApi, from: string): Promise<void> {
 	const company = await api.ok<Json & { pan: string; booksStartOn: string | null; updatedAt: string | null }>(
 		'GET',
 		'/admin/company',
 	);
-	if (company.booksStartOn && company.booksStartOn <= from) return;
-	await api.ok('PUT', '/admin/company', {
-		profile: {
-			...company,
-			kind: 'proprietorship',
-			proprietor: { name: 'Dilip Sarkar', pan: company.pan },
-			booksStartOn: from,
-		},
-		expectedUpdatedAt: company.updatedAt,
-	});
+	if (!company.booksStartOn || company.booksStartOn > from)
+		await api.ok('PUT', '/admin/company', {
+			profile: {
+				...company,
+				kind: 'proprietorship',
+				proprietor: { name: 'Dilip Sarkar', pan: company.pan },
+				booksStartOn: from,
+			},
+			expectedUpdatedAt: company.updatedAt,
+		});
+	// Refused when they are set up already, which is as good.
+	expect([200, 409]).toContain((await api.try('POST', '/admin/accounts/templates/set-up-books')).status);
 }
 
 /** The bank account the shop's money comes to and is paid from, where nobody has set one: the first of its accounts. */

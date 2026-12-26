@@ -105,7 +105,7 @@ GSTR-2B is the portal's statement of the credit your suppliers have reported. Ma
     A line that says **Amends** takes the place of an earlier bill or note: only the difference from what was taken before counts. A line that says **From GSTR-2B of** an earlier month was left with nothing recorded there: decide it here.
 
 4. In the column **On the portal (IMS)**, record what you did with each line on the portal: **Accepted**, **Pending**, **Rejected** or **Credit held**. A supplier's credit note shows the bill it is on and the credit claimed on that bill. When you accepted it on the portal for less than its whole tax, press the pencil beside **Takes back** and type the amount you stated there. A supplier's note that none of our own papers ties to a bill asks **Which bill is this note on?** Choose the bill. For a note on several bills or on none of them choose **None of these bills**, and type how much credit it takes back. Until you answer, the month's GSTR-3B cannot be approved.
-5. Read the line **Credit for GSTR-3B (4A):** under the table. That is the credit the month's GSTR-3B takes.
+5. Read the line **Credit for GSTR-3B (4A):** under the table. That is the credit the month's GSTR-3B takes. The GST of a purchase that never gives credit, such as food for the staff, is not in it: GSTR-3B shows that tax in 4(A)(5) and takes it out again in 4(B)(1), so both rows agree with the portal and the credit does not change.
 
 Once the month's GSTR-3B is filed, its 2B cannot change, and the page says so.
 

@@ -79,6 +79,12 @@ describe('a provider’s fee invoice as the bill GSTR-2B lists', () => {
 			owedBill(1_000, 180, { status: 'cancelled' }),
 			[2_000_00, 360_00, 0, 0],
 		],
+		[
+			'all of it still to pay and none of its tax credit (s.17(5))',
+			invoice([owed]),
+			owedBill(1_000, 0, { blockedTaxINR: 180 }),
+			[1_000_00, 0, 0, 0],
+		],
 		['typed but not matched', invoice([kept], { status: 'saved' }), null, null],
 		['a provider with no GSTIN', invoice([kept], { supplierGstin: null }), null, null],
 		['no GST on it', invoice([line('keptFromPayouts', 2_000, 0)]), null, null],
@@ -93,6 +99,15 @@ describe('a provider’s fee invoice as the bill GSTR-2B lists', () => {
 				billDate: '2026-05-31',
 				entryNumber: bill?.status === 'posted' ? 'EB/26-27/000009' : '',
 			});
+	});
+
+	it('names the part of its own bill’s tax that is never credit, and none when there is none', () => {
+		const part = owedBill(1_000, 90, { blockedTaxINR: 90 });
+		expect(feeInvoiceBill(invoice([kept, owed]), part)).toMatchObject({
+			...{ igst: 450_00, cgst: 0, sgst: 0 },
+			blocked: { igst: 90_00, cgst: 0, sgst: 0 },
+		});
+		expect(feeInvoiceBill(invoice([kept, owed]), owedBill(1_000, 180))).not.toHaveProperty('blocked');
 	});
 
 	it('for rule 37 is paid on its day for what was kept, and as its bill is for the rest', () => {
@@ -128,7 +143,12 @@ describe('a bill paid from petty cash as the bill GSTR-2B lists', () => {
 	};
 	it.each<[string, PettyExpense['gst'], number | null]>([
 		['claimed', gst, 180_00],
-		['its tax stayed in the expense', { ...gst, credit: 'blocked' }, null],
+		['its tax stayed in the expense, on a bill that names us', { ...gst, credit: 'blocked' }, 0],
+		[
+			'its tax stayed in the expense: no GSTIN of ours on it',
+			{ ...gst, credit: 'blocked', showsOurGstin: false },
+			null,
+		],
 		['a bill at 0%', { ...gst, cgstPaise: 0, sgstPaise: 0 }, null],
 		['no GST bill', null, null],
 	])('%s', (_what, bill, tax) => {

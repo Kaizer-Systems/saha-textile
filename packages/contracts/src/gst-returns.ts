@@ -155,8 +155,10 @@ export type GstFiledFigures = z.infer<typeof GstFiledFigures>;
 /**
  * Why a GSTR-3B moved the credit of a supplier's document: a bill claimed from GSTR-2B, a supplier's credit or debit
  * note, a claimed bill cancelled or entered again with less tax, a bill unpaid past rule 37's limit, or one paid since.
+ * `blocked` and `note_blocked` are the part of a bill's or a note's tax that is never credit (s.17(5)): the return puts
+ * it in 4(A)(5) with the rest, as GSTR-2B gives it, and takes it out again in 4(B)(1), so it moves no credit.
  */
-export const GstCreditReason = z.enum(['claimed', 'note', 'changed', 'unpaid', 'paid']);
+export const GstCreditReason = z.enum(['claimed', 'note', 'changed', 'unpaid', 'paid', 'blocked', 'note_blocked']);
 export type GstCreditReason = z.infer<typeof GstCreditReason>;
 
 /** What a GSTR-3B did to the credit of one supplier's document, in paise: plus is credit taken, minus credit given back. */
@@ -615,6 +617,8 @@ export const Gstr2bRow = z.object({
 	before: GstTaxHeads.nullish(),
 	/** What the line does to the month's credit when accepted: more, or less with a minus (paise). */
 	effect: GstTaxHeads.nullish(),
+	/** The part of its tax that is never credit (s.17(5)), which the return claims and takes back at once (paise). */
+	blocked: GstTaxHeads.nullish(),
 	/**
 	 * The most credit the line takes back, by head, when the portal lets us say how much (null when it doesn't), and what
 	 * was stated (null: the whole of it).

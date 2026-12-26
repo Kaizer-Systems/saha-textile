@@ -185,7 +185,7 @@ const addInward = (a: InwardSupplies, b: InwardSupplies): InwardSupplies => ({
 });
 
 /**
- * The quarter's books for its GSTR-3B: its months' figures added, the blocked reverse-charge tax (4(B)(1)) and table 5's
+ * The quarter's books for its GSTR-3B: its months' figures added, the tax that is never credit (4(B)(1)) and table 5's
  * inward supplies with them; 2B counts as imported only when every month has one.
  */
 export function quarterBooks(months: readonly ThreeBBooks[]): ThreeBBooks {
@@ -194,6 +194,7 @@ export function quarterBooks(months: readonly ThreeBBooks[]): ThreeBBooks {
 			changed: TaxHeads;
 			isdCredit: TaxHeads;
 			blockedReverseCharge: TaxHeads;
+			blockedOnBills: TaxHeads;
 			inward: InwardSupplies;
 			rule37Reversals: readonly Rule37Reversal[];
 			restricted: TaxHeads;
@@ -209,6 +210,7 @@ export function quarterBooks(months: readonly ThreeBBooks[]): ThreeBBooks {
 			notesAsked: m.notesAsked ?? 0,
 			reversedInBooks: addHeads(sum.reversedInBooks, m.reversedInBooks),
 			blockedReverseCharge: addHeads(sum.blockedReverseCharge, m.blockedReverseCharge ?? zero()),
+			blockedOnBills: addHeads(sum.blockedOnBills, m.blockedOnBills ?? zero()),
 			rule37: addHeads(sum.rule37, m.rule37),
 			reclaimed: addHeads(sum.reclaimed, m.reclaimed),
 			rule37Reversals: [...sum.rule37Reversals, ...(m.rule37Reversals ?? [])],
@@ -224,6 +226,7 @@ export function quarterBooks(months: readonly ThreeBBooks[]): ThreeBBooks {
 			acceptedNotInBooks: 0,
 			reversedInBooks: zero(),
 			blockedReverseCharge: zero(),
+			blockedOnBills: zero(),
 			rule37: zero(),
 			reclaimed: zero(),
 			rule37Reversals: [],

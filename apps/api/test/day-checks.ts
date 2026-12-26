@@ -3,6 +3,7 @@ import {
 	DATE_FIELDS,
 	type DateFacts,
 	dateBounds,
+	dateFieldOf,
 	dateProblem,
 	dateStamp,
 	istDay,
@@ -54,7 +55,7 @@ export const dayChecks = (
 					from: await limits(ids.from, { person, record, now }),
 					to: await limits(ids.to, { person, record, now }),
 				},
-				{ saved, maxMonths, startIs: DATE_FIELDS[ids.to].startIs },
+				{ saved, maxMonths, startIs: dateFieldOf(ids.to).startIs },
 			);
 			if (!found) return;
 			const today = istDay(facts.now ? new Date(facts.now) : now);

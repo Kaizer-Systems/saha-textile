@@ -3,7 +3,7 @@ import { createCipheriv, createDecipheriv, createHash } from 'node:crypto';
 import type { Faults } from './faults.ts';
 import { wait } from './faults.ts';
 import type { Answer, Incoming } from './http.ts';
-import { formOf, linkBases, minorOf, objectOf, page, rupeesText, text } from './http.ts';
+import { formOf, indiaTime, linkBases, minorOf, objectOf, page, rupeesText, text } from './http.ts';
 import { choicePage, closedPage, messagePage, postBackPage } from './pages.ts';
 import type { CcavenueKeys } from './settings.ts';
 import type { CcavenueOrder, CcavenueOutcome, PaymentWay, Plan, StateStore } from './state.ts';
@@ -92,15 +92,10 @@ export function validUntil(from: number, validFor: string | undefined, validType
 /** The Status API's statuses a refund can be taken from. */
 const REFUNDABLE = new Set(['Successful', 'Shipped', 'Refunded']);
 
-/** CCAvenue's day and time, `dd/mm/yyyy hh:mm:ss`. */
+/** CCAvenue's day and time in India, `dd/mm/yyyy hh:mm:ss`. */
 function kitTime(at: Date): string {
-	const two = (value: number) => String(value).padStart(2, '0');
-	return `${two(at.getUTCDate())}/${two(at.getUTCMonth() + 1)}/${at.getUTCFullYear()} ${two(at.getUTCHours())}:${two(at.getUTCMinutes())}:${two(at.getUTCSeconds())}`;
-}
-
-/** A record's day and time as HDFC's document prints them: India's, `yyyy-mm-dd hh:mm:ss.SSS`, with no zone. */
-function recordTime(at: Date): string {
-	return new Date(at.getTime() + 330 * 60_000).toISOString().replace('T', ' ').replace('Z', '');
+	const [day, time] = indiaTime(at).split(' ') as [string, string];
+	return `${day.split('-').reverse().join('/')} ${time.slice(0, 8)}`;
 }
 
 export interface CcavenueDeps {
@@ -351,7 +346,8 @@ export class CcavenueSimulator {
 			order_bank_ref_no: `BR${order.tracking}`,
 			order_bank_response: order.bankResponse,
 			order_fraud_status: order.fraud,
-			order_status_date_time: recordTime(new Date()),
+			// HDFC's document prints India's time, with no zone.
+			order_status_date_time: indiaTime(new Date()),
 			error_code: '',
 			status: '0',
 		});
@@ -445,7 +441,7 @@ export class CcavenueSimulator {
 				order_status: payment.status,
 				order_amt: payment.amount,
 				order_currncy: 'INR',
-				order_date_time: recordTime(new Date(payment.at)),
+				order_date_time: indiaTime(new Date(payment.at)),
 				order_option_type: 'OPTUPI',
 			})),
 			error_code: '',

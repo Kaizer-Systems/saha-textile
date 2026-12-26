@@ -1,4 +1,4 @@
-import { rupeesText } from './http.ts';
+import { indiaTime, rupeesText } from './http.ts';
 import type { Charges } from './settings.ts';
 import type { StateStore } from './state.ts';
 
@@ -52,7 +52,7 @@ export function readPayoutRequest(input: Record<string, unknown>): PayoutRequest
 	const gateway = input['gateway'];
 	if (gateway !== 'ccavenue' && gateway !== 'paypal' && gateway !== 'cod')
 		return 'gateway must be ccavenue, paypal or cod';
-	const date = String(input['date'] ?? new Date().toISOString().slice(0, 10));
+	const date = String(input['date'] ?? indiaTime(new Date()).slice(0, 10));
 	if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return 'date must be YYYY-MM-DD';
 	const change = (name: string): { reference: string; paise: number } | null | string => {
 		const value = input[name] as { reference?: unknown; paise?: unknown } | undefined;

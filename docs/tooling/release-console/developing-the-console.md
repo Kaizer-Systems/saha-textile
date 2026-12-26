@@ -124,6 +124,20 @@ Screens with their own drawing (the honeycomb, rings, picker cards, live lines) 
 
 On a phone, Fleet's pages are laid out 276 pixels wide and zoomed 1.41305 times.
 
+### Days and times
+
+Every day and time in the console is picked in its own field, `<rc-when-box>` (`shared/when-box.ts`), made of the console's calendar and time list (`shared/calendar.ts`, `shared/time-list.ts`). Nothing is typed into it, and no page uses the browser's date boxes. Its `kind` says what it takes:
+
+| `kind`  | What is picked                                                                                  |
+| ------- | ----------------------------------------------------------------------------------------------- |
+| `day`   | One day                                                                                         |
+| `days`  | A first and a last day; with `openEnd`, a first day alone                                       |
+| `times` | A first and a last day, each with a time from a list of quarter hours, the last of them "24:00" |
+
+`first` and `last` are the days it offers, both included, and `today` is India's today as the console's API says it (`ConsoleMode.today`), never the browser's. A product form gets the field with the type `times`.
+
+What it gives is text in India's time: `2026-12-28`, or `2026-12-28T18:00`, with `T24:00` for the end of a day. `pickedRefused` (`packages/release-console-contracts/src/when-picked.ts`) says why a pick can't be taken. The field and the API ask it with the same limits, so the API refuses what the calendar greys, whoever sends it.
+
 ## Where a change goes
 
 ### A screen in the menu

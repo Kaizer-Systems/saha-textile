@@ -417,6 +417,35 @@ describe('the Ship screens', () => {
 		vi.useRealTimers();
 	});
 
+	it('says a freeze that is on wherever a release can start or be approved, and shows it on its days', async () => {
+		vi.useFakeTimers({ now: Date.parse('2026-12-28T10:00:00+05:30'), toFake: ['Date'] });
+		const words = 'Staging is frozen until Mon, 28 Dec 2026, 24:00: with times (owner). You can still go on.';
+		const forms = [
+			() => pipelineScreen.forms?.['start']?.read(ctx(null)),
+			() => rollbackScreen.forms?.['fast']?.read(ctx(null)),
+			() => rollbackScreen.forms?.['confirm']?.read(ctx(null)),
+		];
+		for (const form of forms) expect(JSON.stringify(await form())).toContain(words);
+		// The waiting release goes to production, which this freeze doesn't hold.
+		const pin = approvalsScreen.forms?.['pin'];
+		expect(JSON.stringify(await pin?.read(ctx('104')))).not.toContain('is frozen');
+		const held = { ...ctx('104'), recent: () => [{ at: '', detail: 'Freeze 2026-12-28 to 2026-12-28: Sale' }] };
+		expect(JSON.stringify(await pin?.read(held))).toContain(
+			'Every environment is frozen until Mon, 28 Dec 2026, 24:00: Sale. You can still go on.',
+		);
+		const month = async (detail: string) =>
+			JSON.stringify(
+				await calendarScreen.tabs['month']?.({ ...ctx('2026-12'), recent: () => [{ at: '', detail }] }),
+			);
+		// An end at midnight belongs to the day before; the one that follows is free.
+		const cells = await month('Freeze 2026-12-27 18:00 to 2026-12-29 00:00 on Staging: Sale');
+		expect(cells).toContain('"28 ⛔ freeze · Staging');
+		expect(cells).not.toContain('29 ⛔');
+		vi.setSystemTime(Date.parse('2026-12-29T00:00:00+05:30'));
+		for (const form of forms) expect(JSON.stringify(await form())).not.toContain('is frozen');
+		vi.useRealTimers();
+	});
+
 	it('load-tests staging or a local stack in four stages, never production', async () => {
 		const run = loadTestScreen.forms?.['run'];
 		const envs = (list: unknown[]) =>

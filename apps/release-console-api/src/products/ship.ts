@@ -7,6 +7,7 @@ import {
 	DEPLOY_WORKFLOW,
 	RELEASE_TAG,
 	deployFailureOf,
+	freezeWords,
 	releaseTagTime,
 	pickedRefused,
 	indiaClock,
@@ -43,6 +44,7 @@ import {
 	write,
 } from './kit.js';
 import { runLoad } from './loadtest.js';
+import { FREEZE_ADDED, freezesFrom, freezesOn, placeOf } from '../projects/freezes.js';
 import { jobLog } from '../pulls/github-pulls.js';
 import { productionBackup } from './production-backup.js';
 import { startServerDeploy } from '../vendors/github-deploys.js';
@@ -65,6 +67,13 @@ async function logTail(
 ): Promise<Array<{ n: number; text: string; bad: boolean }>> {
 	return jobLog(ctx.repository, ctx.key, jobId, lines);
 }
+
+/**
+ * The freezes that are on now, as the notes of a form that starts a release: for one environment, or for all of them where
+ * the form itself chooses which. A note never holds the release back.
+ */
+const freezeNotes = (ctx: ProductCtx, environment?: { name: string; label: string }) =>
+	freezesOn(freezesFrom(ctx.recent(FREEZE_ADDED)), Date.now(), environment).map((f) => note(freezeWords(f), 'amber'));
 
 const logTable = (title: string, lines: Array<{ n: number; text: string; bad: boolean }>) =>
 	table(
@@ -334,6 +343,7 @@ const startForm = async (ctx: ProductCtx) => {
 				}),
 			],
 			notes: [
+				...freezeNotes(ctx),
 				note(
 					'Only workflows with a manual start (workflow_dispatch) accept this; GitHub says so if one does not.',
 					'muted',
@@ -723,6 +733,7 @@ const approvalForm = async (ctx: ProductCtx) => {
 				: [],
 			confirmName: c ? env : null,
 			danger: env === 'production',
+			notes: c ? freezeNotes(ctx, placeOf(ctx.repo.environments, env)) : [],
 		}),
 		p,
 	);
@@ -1090,7 +1101,7 @@ const envField = () =>
 		required: true,
 	});
 
-const rollbackFast = async () =>
+const rollbackFast = async (ctx: ProductCtx) =>
 	formTab(
 		form({
 			key: 'fast',
@@ -1100,6 +1111,7 @@ const rollbackFast = async () =>
 			fields: [envField()],
 			confirmName: 'rollback',
 			notes: [
+				...freezeNotes(ctx),
 				note(
 					'The server swaps the previous release back in, passwords included, with no failed request. Type rollback to confirm.',
 					'amber',
@@ -1126,6 +1138,7 @@ const rollbackForm = async (ctx: ProductCtx) => {
 			],
 			confirmName: 'rollback',
 			notes: [
+				...freezeNotes(ctx),
 				note(
 					'Runs the deploy on that tag for the environment it names; the environment must allow its tags (the server create sets staging-* and production-*). Type rollback to confirm.',
 					'amber',
@@ -1179,30 +1192,8 @@ export const rollbackScreen: ProductScreen = {
 
 /* ===== Release calendar ===== */
 
-interface Freeze {
-	/** In India: a day and a time (`2026-12-28 18:00`), or a whole day in a freeze kept before it had times. */
-	from: string;
-	to: string;
-	why: string;
-	/** The environment it holds (owner, 23 Nov: labels on pages without the switch); older ones hold every one. */
-	env: string;
-}
 /** A freeze holds deploys back from now on: its days start today in India at the earliest. */
 const freezeDays = (): DayLimits => ({ first: indiaDay(Date.now()), last: null });
-const freezesOf = (ctx: ProductCtx): Freeze[] =>
-	ctx
-		.recent('calendar-freeze')
-		.map((e) => {
-			const m =
-				/^Freeze (\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?) to (\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?)(?: on ([^:]+))?: (.*)$/.exec(
-					e.detail.replace(/ \([^)]*\)$/, ''),
-				);
-			// The dates and the reason always take part in a match; the environment is optional.
-			return m
-				? { from: m[1] as string, to: m[2] as string, env: m[3] ?? 'every environment', why: m[4] as string }
-				: null;
-		})
-		.filter((f): f is Freeze => !!f);
 /** A day's releases by environment, from GitHub's deployments ("✓ 2 releases · Staging, Production"). */
 const releasesOn = (ctx: ProductCtx, deps: Record<string, unknown>[], day: string): string => {
 	const hits = deps.filter((x) => india(str(x['created_at'])).startsWith(day));
@@ -1229,14 +1220,14 @@ export const calendarScreen: ProductScreen = {
 			// The three months are always there, so one is always picked.
 			const month = p.value as string;
 			const deps = await releaseDeployments(ctx, await ghSoft(ctx, '/deployments?per_page=100'));
-			const freezes = freezesOf(ctx);
+			const freezes = freezesFrom(ctx.recent(FREEZE_ADDED));
 			const [y, m] = month.split('-').map(Number) as [number, number];
 			const first = new Date(Date.UTC(y, m - 1, 1));
 			const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
 			const lead = (first.getUTCDay() + 6) % 7;
 			const cell = (d: number) => {
 				const day = `${month}-${String(d).padStart(2, '0')}`;
-				const fr = freezes.filter((f) => f.from.slice(0, 10) <= day && day <= f.to.slice(0, 10));
+				const fr = freezes.filter((f) => f.from < `${day}T24:00` && f.to > `${day}T00:00`);
 				return `${d}${fr.length ? ` ⛔ freeze · ${fr.map((f) => f.env).join(', ')}` : ''}${releasesOn(ctx, deps, day)}`;
 			};
 			const weeks: string[][] = [];
@@ -1287,7 +1278,12 @@ export const calendarScreen: ProductScreen = {
 								col('why', 'Why'),
 							],
 							freezes.map((f, i) =>
-								row(String(i), f.why, { from: f.from, to: f.to, env: f.env, why: f.why }),
+								row(String(i), f.why, {
+									from: f.from.replace('T', ' '),
+									to: f.to.replace('T', ' '),
+									env: f.env,
+									why: f.why,
+								}),
 							),
 							'No freezes. Add one for each sale event.',
 						),

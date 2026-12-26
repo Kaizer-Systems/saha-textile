@@ -127,15 +127,22 @@ export class ConsoleStore implements OnModuleDestroy {
 			.run(new Date().toISOString(), projectId, action, detail, who?.id ?? null, who?.name ?? null);
 	}
 
-	/** Newest first; one project's entries, or every entry when `projectId` is null. */
-	auditEntries(projectId: string | null, limit = 500): AuditEntry[] {
+	/**
+	 * Newest first; one project's entries, or every entry when `projectId` is null. With an `action`, the newest of that
+	 * action alone, however many other lines came after them.
+	 */
+	auditEntries(projectId: string | null, limit = 500, action: string | null = null): AuditEntry[] {
+		const asked = [
+			['a.project_id = ?', projectId],
+			['a.action = ?', action],
+		].filter((one): one is [string, string] => one[1] !== null);
 		const rows = this.db()
 			.prepare(
 				`SELECT a.at, a.project_id, a.action, a.detail, a.account_id, a.who, p.photo_version
 				 FROM audit a LEFT JOIN accounts p ON p.id = a.account_id
-				 ${projectId === null ? '' : 'WHERE a.project_id = ?'} ORDER BY a.id DESC LIMIT ?`,
+				 ${asked.length ? `WHERE ${asked.map(([is]) => is).join(' AND ')}` : ''} ORDER BY a.id DESC LIMIT ?`,
 			)
-			.all(...(projectId === null ? [] : [projectId]), limit) as {
+			.all(...asked.map(([, value]) => value), limit) as {
 			at: string;
 			project_id: string | null;
 			action: string;

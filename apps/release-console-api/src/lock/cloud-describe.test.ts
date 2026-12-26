@@ -9,7 +9,7 @@ vi.mock('../vendors/github-deploys.js', async (load) => ({
 import { CloudDescriber, environmentOf } from './cloud-describe.js';
 import { CLOUD_CHANGE, CloudChange, bodyHash, matchRoute } from './cloud-routes.js';
 
-import type { ProductField, ProductForm } from '@saha-textile/release-console-contracts';
+import type { ProductField, ProductForm, RunningFreeze } from '@saha-textile/release-console-contracts';
 
 /** What the console's server shows before a cloud change (round 7 Dec, part A), with every vendor read stubbed. */
 
@@ -84,6 +84,7 @@ function describer(
 		repository: () => ({ project, repo }),
 		project: () => project,
 		envTags: () => ({ 'do:droplet:7': 'staging' }),
+		freezesNow: vi.fn((_project: string, _place: { name: string }): RunningFreeze[] => []),
 	};
 	const layouts = {
 		view: vi.fn(async (): Promise<unknown> => ({ state: 'error', message: 'no' })),
@@ -765,6 +766,48 @@ describe('restarts and deploy approvals (owner msg 62)', () => {
 		);
 	});
 
+	it('a release that goes out during a freeze says until when and why, and is held back by nothing', async () => {
+		const { d, projects } = withGithub();
+		const until = '2026-12-28T24:00';
+		projects.freezesNow.mockImplementation((_project, place) =>
+			place.name === 'production'
+				? [
+						{ env: 'every environment', until, why: 'Year end' },
+						{ env: 'Production', until: '2026-12-27T18:00', why: '' },
+					]
+				: [],
+		);
+		const frozen = [
+			{
+				label: 'Freeze on every environment',
+				now: { text: 'until Mon, 28 Dec 2026, 24:00 · Year end', chip: null },
+				after: { text: 'goes out during it', chip: 'a' },
+			},
+			{
+				label: 'Freeze on Production',
+				now: { text: 'until Sun, 27 Dec 2026, 18:00', chip: null },
+				after: { text: 'goes out during it', chip: 'a' },
+			},
+		];
+		deployView.fn.mockResolvedValue({ tags: [], run: { id: 9, commit: 'c71d03aa99' } });
+		const start = (action: string) =>
+			d.describe(route(`${P}/server-deploy/production`), { allowBlank: [], action });
+		expect((await start('deploy')).rows.slice(1)).toEqual(frozen);
+		expect((await start('rollback')).rows.slice(1)).toEqual(frozen);
+		expect(projects.freezesNow.mock.calls[0]).toEqual([
+			'saha-textile',
+			expect.objectContaining({ name: 'production' }),
+		]);
+		const review = (approve: boolean) =>
+			d.describe(route(`${P}/server-deploy/production/review`), { runId: 9, approve });
+		expect((await review(true)).rows.slice(2)).toEqual(frozen);
+		// A release that is stopped meets no freeze.
+		expect((await review(false)).rows).toHaveLength(2);
+		expect(
+			(await d.describe(route(`${P}/server-deploy/staging`), { allowBlank: [], action: 'deploy' })).rows,
+		).toHaveLength(1);
+	});
+
 	it('Live deploy’s start and Roll back, read with the route’s own schema (owner msg 64, review R5 F3 and F8)', async () => {
 		const { d } = withGithub();
 		deployView.fn.mockResolvedValue({
@@ -918,10 +961,23 @@ describe('Ship’s GitHub forms (owner msg 64, review R5 F3 and F11), read by th
 		expect(no.means).toBe('the run stops here; staging, production keep the release it runs');
 		expect(no.named).toBe('staging, production: release rejected');
 		expect(no.generic).toBe('A deploy was rejected from another device.');
-		const { d: d2 } = github({
+		const { d: d2, projects } = github({
 			...WAITING,
 			'/actions/runs/12/pending_deployments': [{ environment: { id: 2, name: 'production' } }],
 		});
+		projects.freezesNow.mockReturnValueOnce([{ env: 'Production', until: '2026-12-28T24:00', why: 'Sale' }]);
+		expect((await form(d2, 'approvals/form/pin', { id: '12', values: { state: 'approved' } })).rows).toEqual([
+			{
+				label: '#40 Release · main · waiting → production',
+				now: { text: 'waiting for approval', chip: null },
+				after: { text: 'approved', chip: 'g' },
+			},
+			{
+				label: 'Freeze on Production',
+				now: { text: 'until Mon, 28 Dec 2026, 24:00 · Sale', chip: null },
+				after: { text: 'goes out during it', chip: 'a' },
+			},
+		]);
 		const yes = await form(d2, 'approvals/form/pin', { id: '12', values: { state: 'approved' } });
 		expect(yes.means).toBe('the release goes on to production: its deploy job runs on the servers');
 		expect(yes.rows[0]?.after).toEqual({ text: 'approved', chip: 'g' });

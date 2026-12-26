@@ -61,7 +61,8 @@ Project settings › **Connections** lists every key by category and repository:
 1. Make the key on the vendor's page with the rights in the table below, and save it in Infisical under its name.
 2. Run `pnpm console:env` on the Mac (or **Deploy tools** with `start` for the console on its server).
 3. Open Project settings › **Connections** › **Link a key** and pick the kind.
-4. Leave **Use it for** ticked for the slots that should use it, and link.
+4. For a key that ends, pick its last day under **Expires**. The key counts as good to the end of that day in India.
+5. Leave **Use it for** ticked for the slots that should use it, and link.
 
 The key is checked as soon as it is linked.
 

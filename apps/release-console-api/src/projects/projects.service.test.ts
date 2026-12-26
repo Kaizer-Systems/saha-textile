@@ -70,6 +70,27 @@ describe('projects and key links', () => {
 		});
 	});
 
+	it('knows the freezes that are on for an environment, however much the console did since they were added', () => {
+		vi.useFakeTimers({ now: Date.parse('2026-12-28T18:29:59Z'), toFake: ['Date'] });
+		const store = new ConsoleStore();
+		store.audit(
+			'saha-textile',
+			'calendar-freeze',
+			'Freeze 2026-12-27 18:00 to 2026-12-28 24:00 on Production: Sale',
+		);
+		store.audit('another', 'calendar-freeze', 'Freeze 2026-12-01 to 2026-12-31 on every environment: Not ours');
+		for (let i = 0; i < 501; i += 1) store.audit('saha-textile', 'env-tag', String(i));
+		const now = (name: string, label: string) => projects.freezesNow('saha-textile', { name, label });
+		// One second before midnight in India the last minute of the 28th is still frozen.
+		expect(now('production', 'Production')).toEqual([
+			{ env: 'Production', until: '2026-12-28T24:00', why: 'Sale' },
+		]);
+		expect(now('staging', 'Staging')).toEqual([]);
+		vi.setSystemTime(Date.parse('2026-12-28T18:30:00Z'));
+		expect(now('production', 'Production')).toEqual([]);
+		vi.useRealTimers();
+	});
+
 	it('links a key by its Infisical name, reads it from the key file, and never stores or returns the value', async () => {
 		writeKeys(['CONSOLE_DO_READ_TOKEN=test-value-1']);
 		vi.stubGlobal(

@@ -1364,13 +1364,15 @@ test.describe('Money screens', () => {
 		const popup = page.locator('.modal-content');
 		await expect(popup).toContainText('2 pieces across 1 SKU');
 		await expect(page.locator('#pc_already')).toHaveText('Not again: 3 pieces are in stock since the count');
-		await expect(popup.locator('.pc-count')).toContainText(`${count.number} of ${dayInWords(today)} found 3 over`);
+		await expect(popup.locator('.pc-count')).toContainText(
+			`${count.number} of ${dayInWords(today).slice(5)} found 3 over`,
+		);
 		await expect(page.locator('#pc_gain_back')).toContainText('₹9,000');
 		await expect(popup).toContainText(`${part.sku} goes on the list to count again.`);
 		await readsRight(page);
 		await page.locator('#post_confirm_yes').click();
 		await expect(page.locator('.pe-against-count')).toContainText(
-			`The stock count of ${dayInWords(today)} had found these 3 pieces over.`,
+			`The stock count of ${dayInWords(today).slice(5)} had found these 3 pieces over.`,
 		);
 		await readsRight(page);
 		expect(await inStock(part.variantId)).toBe(7);

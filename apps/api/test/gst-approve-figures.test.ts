@@ -415,7 +415,12 @@ describe('what changed since a draft was prepared (round 4 G4a)', () => {
 		h.books.invoices = [{ ...invoice('ti_q', 'TI/26-27/000010'), createdAt: later }];
 		h.books.inputs = { ...NO_BOOKS, rule37: { igst: 0, cgst: 3, sgst: 3 } };
 		expect((await h.service.changes(prepared.id)).changed).toBe(true);
-		expect(h.invoices.listForGstin.mock.calls.at(-1)).toEqual([GSTIN, '2026-11-01', '2026-11-30']);
+		expect(h.invoices.listForGstin.mock.calls.at(-1)).toEqual([
+			GSTIN,
+			'2026-11-01',
+			'2026-11-30',
+			{ take: 'reportedIn', months: ['2026-11'] },
+		]);
 		h.store.set(prepared.id, { ...(h.store.get(prepared.id) as GstReturnDraft), status: 'approved' });
 		expect(await h.service.changes(prepared.id)).toEqual({ changed: false, documents: [] });
 		// A quarterly return reads its whole quarter.
@@ -426,7 +431,12 @@ describe('what changed since a draft was prepared (round 4 G4a)', () => {
 		);
 		h.books.inputs = { ...NO_BOOKS, rule37: { igst: 0, cgst: 5, sgst: 5 } };
 		await h.service.changes(cmp.id);
-		expect(h.invoices.listForGstin.mock.calls.at(-1)).toEqual([GSTIN, '2026-10-01', '2026-12-31']);
+		expect(h.invoices.listForGstin.mock.calls.at(-1)).toEqual([
+			GSTIN,
+			'2026-10-01',
+			'2026-12-31',
+			{ take: 'taxIn', months: ['2026-10', '2026-11', '2026-12'] },
+		]);
 		// A QRMP GSTIN's GSTR-1 or GSTR-3B in a quarter's first months stays monthly.
 		const iff = await h.service.prepare(
 			prepare({ gstRegistrationId: 'reg_q', returnType: 'IFF', month: '2026-11' }),
@@ -435,7 +445,12 @@ describe('what changed since a draft was prepared (round 4 G4a)', () => {
 		);
 		h.books.inputs = { ...NO_BOOKS, rule37: { igst: 0, cgst: 6, sgst: 6 } };
 		await h.service.changes(iff.id);
-		expect(h.invoices.listForGstin.mock.calls.at(-1)).toEqual([GSTIN, '2026-11-01', '2026-11-30']);
+		expect(h.invoices.listForGstin.mock.calls.at(-1)).toEqual([
+			GSTIN,
+			'2026-11-01',
+			'2026-11-30',
+			{ take: 'reportedIn', months: ['2026-11'] },
+		]);
 	});
 
 	it('keeps the accountant from checking old figures', async () => {

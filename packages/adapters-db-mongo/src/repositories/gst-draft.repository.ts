@@ -1,8 +1,14 @@
 import { GstReturnDraft, Gstr2bImport, type GstDraftType } from '@saha-textile/contracts';
-import type { GstAnnualNoteRepository, GstReturnDraftRepository, Gstr2bRepository } from '@saha-textile/core-domain';
+import type {
+	GstAnnualNoteRepository,
+	GstReturnDraftRepository,
+	Gstr2bRepository,
+	TransactionContext,
+} from '@saha-textile/core-domain';
 
 import { GstAnnualNoteModel, GstReturnDraftModel, Gstr2bImportModel } from '../models/bank.model';
 import type { AggregateDoc } from '../models/purchasing.model';
+import { sessionFrom } from '../transaction-manager';
 
 const draftOf = (doc: AggregateDoc): GstReturnDraft => {
 	const { _id, ...rest } = doc;
@@ -31,11 +37,16 @@ export class MongoGstReturnDraftRepository implements GstReturnDraftRepository {
 		return docs.map(draftOf);
 	}
 
-	async save(draft: GstReturnDraft, expectedVersion: number | null): Promise<GstReturnDraft> {
+	async save(
+		draft: GstReturnDraft,
+		expectedVersion: number | null,
+		context?: TransactionContext,
+	): Promise<GstReturnDraft> {
 		const { id, ...rest } = draft;
+		const session = sessionFrom(context);
 		if (expectedVersion === null) {
 			const saved = { ...rest, version: 0 };
-			await GstReturnDraftModel.create({ _id: id, ...saved }).catch((error: { code?: number }) => {
+			await GstReturnDraftModel.create([{ _id: id, ...saved }], { session }).catch((error: { code?: number }) => {
 				throw error.code === 11000 ? new Error('gst_draft_exists', { cause: error }) : error;
 			});
 			return { ...draft, version: 0 };
@@ -44,6 +55,7 @@ export class MongoGstReturnDraftRepository implements GstReturnDraftRepository {
 		const result = await GstReturnDraftModel.updateOne(
 			{ _id: id, version: expectedVersion },
 			{ $set: next },
+			{ session },
 		).exec();
 		if (!result.matchedCount) throw new Error('gst_draft_changed');
 		return { ...draft, version: expectedVersion + 1 };

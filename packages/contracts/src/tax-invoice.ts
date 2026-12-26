@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
 import { GstLut } from './company';
+import { PaperReturnMonths } from './paper-returns';
 import { IsoDate } from './purchasing';
 
 /**
@@ -111,8 +112,9 @@ export type InvoiceReminder = z.infer<typeof InvoiceReminder>;
 export const TaxInvoice = z.object({
 	id: Id,
 	number: z.string().min(1),
-	/** The day it was issued (India): its GST month. */
+	/** The day it was issued (India): its GST month, unless it was entered late (`reportedIn`, `taxIn`). */
 	date: IsoDate,
+	...PaperReturnMonths.shape,
 	gstRegistrationId: Id,
 	gstin: z.string(),
 	locationId: Id,

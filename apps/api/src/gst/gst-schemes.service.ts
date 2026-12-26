@@ -177,6 +177,9 @@ export class GstSchemesService {
 				| 'returnRules'
 				| 'toReclaim'
 				| 'earlierWithoutFigures'
+				| 'outwardToo'
+				| 'outwardElsewhere'
+				| 'lateTax'
 			>
 		> = {},
 	) {
@@ -322,7 +325,8 @@ export class GstSchemesService {
 		const from = `${quarter.months[0]}-01`;
 		const to = monthEnd(month);
 		const [bills, rcm] = await Promise.all([
-			this.invoices.listForGstin(registration.gstin, from, to),
+			// A bill of supply entered after its own quarter's CMP-08 was closed counts in the one it is paid with.
+			this.invoices.listForGstin(registration.gstin, from, to, { take: 'taxIn', months: quarter.months }),
 			this.selfInvoices.issuedForGstin(registration.id, from, to),
 		]);
 		const live = bills.filter((b) => b.status !== 'cancelled');

@@ -40,12 +40,12 @@ describe.skipIf(!hasMongoEnv())('document numbering: the screen and the once-onl
 		year,
 	});
 	const print = (of: NumberSeriesKey) => (count: number) => `${of.series}/${of.year}/${count}`;
-	const issue = (of: NumberSeriesKey, day: string) =>
+	const issue = (of: NumberSeriesKey, day: string, reportedIn?: string) =>
 		transactions.withTransaction((context) =>
 			new MongoNumberAllocator().issue(
 				of,
 				print(of),
-				{ day, holder: null, by: 'adm_test', at: `${day}T06:00:00.000Z` },
+				{ day, holder: null, by: 'adm_test', at: `${day}T06:00:00.000Z`, reportedIn },
 				context,
 			),
 		);
@@ -215,5 +215,40 @@ describe.skipIf(!hasMongoEnv())('document numbering: the screen and the once-onl
 				to: '2027-12-31',
 			}),
 		).toEqual([]);
+	});
+
+	it('reads a return’s papers by the month a late one carries, and every other one by its day', async () => {
+		const allocator = new MongoNumberAllocator();
+		const own = key('taxInvoice', `${scope}late`);
+		await issue(own, '2026-11-20');
+		await issue(own, '2026-11-28', '2026-12');
+		await issue(own, '2026-11-29', 'none');
+		await issue(own, '2026-12-02');
+		const found = { ...own, count: 30, number: `taxInvoice/${year}/30`, holder: null, issuedBy: null };
+		await insertRaw(IssuedNumberModel, {
+			_id: `taxInvoice|${own.scope}|${found.number}`,
+			...found,
+			day: null,
+			issuedAt: '2026-12-10T06:00:00.000Z',
+			source: 'found',
+		});
+		const read = async (month: string, last: string, months?: string[]) =>
+			(
+				await allocator.issuedBetween({
+					series: ['taxInvoice'],
+					scopes: [own.scope],
+					from: `${month}-01`,
+					to: `${month}-${last}`,
+					months,
+				})
+			).map((line) => [line.count, line.reportedIn]);
+		expect(await read('2026-11', '30', ['2026-11'])).toEqual([[1, undefined]]);
+		expect(await read('2026-12', '31', ['2026-12'])).toEqual([
+			[2, '2026-12'],
+			[4, undefined],
+			[30, undefined],
+		]);
+		// By the days alone, each line is on its own.
+		expect((await read('2026-11', '30')).map(([count]) => count)).toEqual([1, 2, 3]);
 	});
 });

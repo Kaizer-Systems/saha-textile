@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
+import { PaperReturnMonth } from './paper-returns';
 
 /**
  * Document numbers across the system (`DEC-NUMBERING`; the brief's table accepted by the owner on
@@ -261,14 +262,17 @@ export type DocumentNumberingRow = z.infer<typeof DocumentNumberingRow>;
 /* The register of issued numbers, and opening numbers (numbering review, 23 Dec 2026)             */
 /* ---------------------------------------------------------------------------------------------- */
 
-/** A counted series: a document type, or the order number when its format counts. */
-export const NumberSeries = z.union([NumberedDocumentType, z.literal('order')]);
+/**
+ * A series of the register: a document type, the order number when its format counts, or a paper invoice book, whose
+ * leaves carry the numbers printed on them (`scope` is the book, `count` the leaf, and no counter of ours moves).
+ */
+export const NumberSeries = z.union([NumberedDocumentType, z.literal('order'), z.literal('paperBook')]);
 export type NumberSeries = z.infer<typeof NumberSeries>;
 
 /** One counter: the series, who counts it, and the year its count belongs to. */
 export const NumberSeriesKey = z.object({
 	series: NumberSeries,
-	/** `company`, or the id of the GST registration that issues the paper. */
+	/** `company`, the id of the GST registration that issues the paper, or a paper invoice book's id. */
 	scope: z.string().min(1).max(80),
 	/** The year's name (`2026-27`, or `2026` for a year that starts in January); `all` for a count that never restarts. */
 	year: z.string().regex(/^(all|\d{4}(-\d{2})?)$/),
@@ -295,6 +299,11 @@ export const IssuedNumber = NumberSeriesKey.extend({
 		.regex(/^\d{4}-\d{2}-\d{2}$/)
 		.nullable(),
 	holder: NumberHolder.nullable(),
+	/**
+	 * The GSTR-1 whose table 13 lists a paper entered after its own month's was closed. Copied value, kept as issued on
+	 * purpose: written with the line, in the paper's own transaction.
+	 */
+	reportedIn: PaperReturnMonth.optional(),
 	issuedBy: z.string().nullable(),
 	issuedAt: IsoDateTime,
 	/** `issued`: written with its counter. `found`: written by the release step from a paper already numbered. */

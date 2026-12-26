@@ -118,6 +118,8 @@ const TaxInvoiceSchema = new Schema<AggregateDoc>(
 		gstin: { type: String, required: true },
 		status: { type: String },
 		locationId: { type: String },
+		reportedIn: { type: String },
+		taxIn: { type: String },
 		// An invoice on credit (days, due day, settled day), and the messages about it that went to its buyer: read and
 		// written by the reminder round and "Send tax invoice". Both are absent on an invoice that has none.
 		credit: { type: Schema.Types.Mixed },
@@ -129,6 +131,9 @@ TaxInvoiceSchema.index({ gstin: 1, number: 1 }, { unique: true });
 TaxInvoiceSchema.index({ shipmentId: 1 }, { unique: true, partialFilterExpression: { shipmentId: IS_TEXT } });
 TaxInvoiceSchema.index({ orderId: 1 });
 TaxInvoiceSchema.index({ date: -1, number: -1, _id: -1 });
+// The few papers entered after their own month's return was closed, by the return that takes them.
+TaxInvoiceSchema.index({ gstin: 1, reportedIn: 1 }, { partialFilterExpression: { reportedIn: IS_TEXT } });
+TaxInvoiceSchema.index({ gstin: 1, taxIn: 1 }, { partialFilterExpression: { taxIn: IS_TEXT } });
 /** Invoices on credit by the day their money is due: the payment reminder round reads them (not a "once per" rule). */
 TaxInvoiceSchema.index({ 'credit.dueOn': 1 }, { partialFilterExpression: { 'credit.dueOn': { $type: 'string' } } });
 export const TaxInvoiceModel: Model<AggregateDoc> =

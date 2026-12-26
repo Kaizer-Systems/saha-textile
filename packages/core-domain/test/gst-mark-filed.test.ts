@@ -53,9 +53,10 @@ describe('marking a period filed', () => {
 		expect(markFiledProblem({ ...quarter, month: '2026-09' })).toBeNull();
 	});
 
-	it('takes a PMT-06 paid while its month still runs', () => {
-		const paid = { ...july, returnType: 'PMT-06', termsOn: regular('qrmp'), today: '2026-07-25' };
-		expect(markFiledProblem(paid)).toBeNull();
+	it('marks a PMT-06, which is paid while its month runs, once that month is over', () => {
+		const paid = { ...july, returnType: 'PMT-06', termsOn: regular('qrmp') };
+		expect(markFiledProblem({ ...paid, today: '2026-07-25' })).toBe('gst_period_not_over:2026-07');
+		expect(markFiledProblem({ ...paid, today: '2026-08-01' })).toBeNull();
 	});
 
 	it('names the earlier period that comes first', () => {

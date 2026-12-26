@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { YearCloseController } from '../src/ledger/year-close';
+import { dayRefusal } from './day-checks';
 import { WANTED, YEAR, build, ca, now, record, refusal, stateOf, type Options } from './year-close-harness';
 
 /**
@@ -404,10 +405,10 @@ describe('marking a closed year finalised (C-10)', () => {
 		);
 		await expect(
 			shut().service.finalise(YEAR, { ...write, on: '2027-06-02' }, administrator, today),
-		).rejects.toMatchObject(refusal('finalised_day_in_future'));
+		).rejects.toMatchObject(dayRefusal('finalised_day_in_future'));
 		await expect(
 			shut().service.finalise(YEAR, { ...write, on: '2027-03-31' }, administrator, today),
-		).rejects.toMatchObject(refusal('finalised_day_inside_year'));
+		).rejects.toMatchObject(dayRefusal('finalised_day_inside_year'));
 	});
 });
 

@@ -8,6 +8,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ReceiptUndoService } from '../src/admin-orders/receipt-undo.service';
+import { dayChecks, dayRefusal } from './day-checks';
 
 /**
  * "Cheque bounced" and "Receipt entered wrongly" (audit A-31), step by step: who may, on what day, what each order, bill,
@@ -231,6 +232,7 @@ function harness(options: Options = {}) {
 				return options.usedOf ?? null;
 			},
 		} as never,
+		dayChecks({ booksStartOn: BOOKS_START }),
 	);
 	const added = () => rows.slice((options.rows ?? [1, 2]).length);
 	return { service, rows, added, payments, vouchers, calls };
@@ -641,9 +643,9 @@ describe('a cheque on a business’s account that bounced', () => {
 	it('is refused for a day after today or before the receipt', async () => {
 		const { service } = harness();
 		const on = (returnedOn: string) =>
-			refusal(service.receiptBounced('biz_1', 'rcpt_1', bounced({ returnedOn }), STAFF, ACTOR));
-		expect(await on('2026-11-21')).toBe('bounce_in_future');
-		expect(await on('2026-11-09')).toBe('bounce_before_receipt');
+			service.receiptBounced('biz_1', 'rcpt_1', bounced({ returnedOn }), STAFF, ACTOR);
+		await expect(on('2026-11-21')).rejects.toMatchObject(dayRefusal('bounce_in_future'));
+		await expect(on('2026-11-09')).rejects.toMatchObject(dayRefusal('bounce_before_receipt'));
 	});
 
 	it('in a shut month offers the first open day once, and takes it when it is sent back', async () => {
@@ -696,11 +698,9 @@ describe('a cheque on a business’s account that bounced', () => {
 		expect(added()).toEqual([expect.objectContaining({ kind: 'receiptBounced', by: 'system' })]);
 		// It has no number, so the day it was taken is read from its row: before that day nothing bounces.
 		const early = harness({ rows: [receiptRow()], entries: {} });
-		expect(
-			await refusal(
-				early.service.receiptBounced('biz_1', 'rcpt_1', bounced({ returnedOn: '2026-11-09' }), STAFF, ACTOR),
-			),
-		).toBe('bounce_before_receipt');
+		await expect(
+			early.service.receiptBounced('biz_1', 'rcpt_1', bounced({ returnedOn: '2026-11-09' }), STAFF, ACTOR),
+		).rejects.toMatchObject(dayRefusal('bounce_before_receipt'));
 	});
 
 	it('is not taken back this way when it was entered wrongly', async () => {
@@ -784,8 +784,8 @@ describe('a payment on one order, typed in by hand', () => {
 	it('with no day of its own and no entry is read by the day it was recorded, and posts nothing', async () => {
 		const options = { payments: [typed({ receivedOn: null, receiptNumber: null })], entries: {} };
 		const early = bounced({ returnedOn: '2026-11-09' });
-		expect(await refusal(one(options).service.paymentBounced('ord_a', 'pay_1', early, STAFF, ACTOR))).toBe(
-			'bounce_before_receipt',
+		await expect(one(options).service.paymentBounced('ord_a', 'pay_1', early, STAFF, ACTOR)).rejects.toMatchObject(
+			dayRefusal('bounce_before_receipt'),
 		);
 		const { service, payments } = one(options);
 		expect(await service.paymentBounced('ord_a', 'pay_1', bounced(), undefined, NOBODY)).toMatchObject({

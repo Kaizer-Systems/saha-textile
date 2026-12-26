@@ -326,6 +326,58 @@ describe('the real admin theme', () => {
 		});
 	});
 
+	it.each(['page', 'popup'] as const)('writes everything in a red box in white, on a %s', (place) => {
+		inTheDark(
+			`<div class="alert alert-danger"><b>2 days need an answer</b> <a href="/">a link</a>
+			<button class="btn btn-link p-0">Go to it</button>
+			<table class="mb-0 table"><tbody><tr><th>Day</th><td>Fri, 25 Dec 2026</td>
+			<td><button class="btn btn-sm btn-outline">Open the day</button></td></tr></tbody></table></div>`,
+			(at) => {
+				const box = at.querySelector('.alert') as Element;
+				const [, red, strength] =
+					/^rgba\((\d+, \d+, \d+), ([\d.]+)\)$/.exec(painted(box, 'background-color')) ?? [];
+				const hex = `#${(red ?? '')
+					.split(', ')
+					.map((one) => Number(one).toString(16).padStart(2, '0'))
+					.join('')}`;
+				expect(hex).toMatch(HEX);
+				// The red is see-through: a page's card or a popup lies under it.
+				const under = at.querySelector(place === 'page' ? '.card' : '.modal-content') as Element;
+				const ground = over(hex, asSeen(painted(under, 'background-color'), box), Number(strength));
+				for (const word of box.querySelectorAll('b, a, button, th, td')) {
+					const ink = asSeen(inherited(word, 'color'), word, ground);
+					expect(ink, word.outerHTML).toMatch(HEX);
+					expect(contrast(ink, ground), word.outerHTML).toBeGreaterThanOrEqual(AA_TEXT);
+				}
+				const button = box.querySelector('.btn-outline') as Element;
+				expect(painted(button, 'border-color')).toBe('#fff');
+				// Under the cursor the button is filled with the deep theme colour, and keeps its white words.
+				const fill = asSeen('var(--theme-strong)', button);
+				expect(theme).toMatch(/\.btn-outline:hover \{\s*background-color: var\(--theme-strong\) !important/);
+				expect(contrast('#ffffff', fill), 'under the cursor').toBeGreaterThanOrEqual(AA_TEXT);
+			},
+			place,
+		);
+	});
+
+	it('writes a coloured letter on a white badge in light mode’s colour', () => {
+		// Bootstrap's `bg-light`, which is as light in dark mode.
+		const white = '#f8f9fa';
+		for (const name of ['info', 'danger', 'warning', 'success']) {
+			inTheDark(`<span class="badge bg-light text-${name} border">H</span>`, (at) => {
+				const badge = at.querySelector('.badge') as Element;
+				expect(painted(badge, 'background-color')).toBe('rgba(var(--bs-light-rgb), var(--bs-bg-opacity))');
+				const ink = asSeen(painted(badge, 'color'), badge);
+				expect(ink, name).toMatch(HEX);
+				expect(contrast(ink, white), name).toBeGreaterThanOrEqual(AA_TEXT);
+			});
+		}
+		// Off a white badge the words keep dark mode's pale colours.
+		inTheDark('<p class="text-danger">-1</p>', (at) =>
+			expect(asSeen('var(--admin-bad)', at.querySelector('p') as Element)).toBe('#ff9b93'),
+		);
+	});
+
 	it('keeps the colour of a line drawn in a colour, on a plain box, a badge and a field', () => {
 		for (const name of ['primary', 'secondary', 'success', 'info', 'warning', 'danger']) {
 			inTheDark(

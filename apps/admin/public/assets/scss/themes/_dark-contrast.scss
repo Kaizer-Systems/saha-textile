@@ -138,13 +138,30 @@ body.dark-only app-report-builder-page .d-flex > .btn.p-0 {
 }
 
 // Red alerts get white text in dark mode but kept Bootstrap's dark-red link colour, so the lines of a
-// Go Live list (Blog, products, events) were red on red. Their links follow the alert's white text.
+// Go Live list (Blog, products, events) were red on red. Their links follow the alert's white text. So do a table in
+// one and its outline buttons: the days of the attendance list that need an answer (2.8 : 1, the buttons 1.7 : 1).
 body.dark-only {
 	.alert-danger {
 		a,
-		.alert-link {
+		.alert-link,
+		.btn-link,
+		.btn-outline,
+		th,
+		td {
 			color: #fff !important;
 		}
+
+		.btn-outline {
+			border-color: #fff !important;
+		}
+	}
+}
+
+// A white badge stays white in dark mode, so a coloured letter on it keeps light mode's named colour: dark mode's
+// pale one was 1.9 : 1 there (a day not marked, on the attendance list).
+body.dark-only .badge.bg-light {
+	@each $name, $ink in $status-ink {
+		--admin-#{$name}: #{$ink};
 	}
 }
 

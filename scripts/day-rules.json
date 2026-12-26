@@ -14,7 +14,10 @@
 		"shown": "It only says whose page the answer shows. It is not saved."
 	},
 	"unnamed": {
-		"counterSummary.date": "The counter's day is read, never written: `GET` asks for it, and this register lists what a write takes."
+		"counterSummary.date": "The counter's day is read, never written: `GET` asks for it, and this register lists what a write takes.",
+		"inboxSearch.date": "Only a page that shows things takes it, in its address. No writing route sends it.",
+		"smsHours.tryDay": "Only the box asks for it: a try, or a filter, that stays on the screen. No writing route sends it.",
+		"payChange.joinedBefore": "Only the box asks for it: a try, or a filter, that stays on the screen. No writing route sends it."
 	},
 	"routes": {
 		"POST /admin/accounts/templates/import": {
@@ -312,7 +315,11 @@
 			"from": "free: version"
 		},
 		"POST /admin/page-builder/pages/:type/import": {
-			"exportedAt": "free: file"
+			"exportedAt": "free: file",
+			"sections[].from": "pageSection.from",
+			"sections[].until": "pageSection.until",
+			"sections[].pieces[].pictures[].from": "pageSection.from",
+			"sections[].pieces[].pictures[].until": "pageSection.until"
 		},
 		"POST /admin/businesses/:id/openings/:openingId/pay": {
 			"paidOn": "partyOpeningPayment.paidOn",
@@ -506,11 +513,21 @@
 		},
 		"POST /admin/payroll/employees": {
 			"openingPay[].year": "refused: opening_pay_before_books_only",
-			"openingPay[].months[].month": "refused: opening_pay_before_books_only"
+			"openingPay[].months[].month": "refused: opening_pay_before_books_only",
+			"joinedOn": "employee.joinedOn",
+			"leftOn": "employee.leftOn",
+			"dateOfBirth": "employee.dateOfBirth",
+			"taxDeclarations[].chosenOn": "employee.regimeChosenOn",
+			"openingLeave[].asOf": "employee.leaveAsOf"
 		},
 		"PUT /admin/payroll/employees/:id": {
 			"openingPay[].year": "refused: opening_pay_before_books_only",
-			"openingPay[].months[].month": "refused: opening_pay_before_books_only"
+			"openingPay[].months[].month": "refused: opening_pay_before_books_only",
+			"joinedOn": "employee.joinedOn",
+			"leftOn": "employee.leftOn",
+			"dateOfBirth": "employee.dateOfBirth",
+			"taxDeclarations[].chosenOn": "employee.regimeChosenOn",
+			"openingLeave[].asOf": "employee.leaveAsOf"
 		},
 		"POST /admin/payroll/bonus/:year/pay": {
 			":year": "refused: bonus_nothing",
@@ -525,7 +542,8 @@
 		},
 		"POST /admin/payroll/runs/:month/step": {
 			":month": "refused: payroll_run_not_found",
-			"paidOn": "payroll.paidOn"
+			"paidOn": "payroll.paidOn",
+			"bookOn": "free: offered"
 		},
 		"POST /admin/payroll/runs/:month/posting/undo": {
 			":month": "refused: payroll_run_not_found",
@@ -539,7 +557,8 @@
 		},
 		"POST /admin/payroll/statutory/:kind/:period/paid": {
 			":period": "refused: statutory_return_not_found",
-			"paidOn": "payroll.statutoryPaidOn"
+			"paidOn": "payroll.statutoryPaidOn",
+			"bookOn": "free: offered"
 		},
 		"POST /admin/payroll/statutory/:kind/:period/paid/undo": {
 			":period": "refused: statutory_payment_not_found",
@@ -550,10 +569,132 @@
 			"validUntil": "businessAgreement.validUntil"
 		},
 		"POST /admin/payroll/overpayments/settle/:employeeId": {
-			"on": "payroll.advanceSettledOn"
+			"on": "payroll.advanceSettledOn",
+			"bookOn": "free: offered"
 		},
 		"POST /admin/payroll/advances/:employeeId": {
-			"givenOn": "payroll.advanceGivenOn"
+			"givenOn": "payroll.advanceGivenOn",
+			"bookOn": "free: offered"
+		},
+		"POST /admin/blog/posts": {
+			"publishedAt": "blogPost.publishedAt"
+		},
+		"POST /admin/blog/posts/:id": {
+			"publishedAt": "blogPost.publishedAt"
+		},
+		"POST /admin/catalog/products/:idOrSlug/bundle": {
+			"saleWindow.from": "bundle.sellsFrom",
+			"saleWindow.to": "bundle.sellsUntil"
+		},
+		"POST /admin/catalog/products/:idOrSlug/bundle/draft": {
+			"saleWindow.from": "free: try",
+			"saleWindow.to": "free: try"
+		},
+		"PUT /admin/catalog/products/:idOrSlug/bundle/build": {
+			"saleWindow.from": "bundle.sellsFrom",
+			"saleWindow.to": "bundle.sellsUntil"
+		},
+		"POST /admin/offer-sms-hours": {
+			"from": "smsHours.from",
+			"to": "smsHours.to"
+		},
+		"PUT /admin/inbox/:mailboxId/settings/vacation": {
+			"startTime": "vacation.startTime",
+			"endTime": "vacation.endTime"
+		},
+		"PUT /admin/content-blocks": {
+			"startsAt": "banner.startsAt",
+			"endsAt": "banner.endsAt"
+		},
+		"POST /admin/media/library/files/:id/links": {
+			"expiresAt": "shareLink.expiresAt"
+		},
+		"PATCH /admin/media/library/links/:linkId": {
+			"expiresAt": "shareLink.expiresAt"
+		},
+		"POST /admin/coupons": {
+			"validFrom": "coupon.validFrom",
+			"validUntil": "coupon.validUntil"
+		},
+		"PUT /admin/coupons/:id": {
+			"validFrom": "coupon.validFrom",
+			"validUntil": "coupon.validUntil"
+		},
+		"POST /admin/zones": {
+			"rules[].validFrom": "zoneRule.validFrom",
+			"rules[].validUntil": "zoneRule.validUntil"
+		},
+		"PUT /admin/zones/:id": {
+			"rules[].validFrom": "zoneRule.validFrom",
+			"rules[].validUntil": "zoneRule.validUntil"
+		},
+		"PUT /admin/page-builder/layouts/:id/draft": {
+			"sections[].from": "pageSection.from",
+			"sections[].until": "pageSection.until",
+			"sections[].pieces[].pictures[].from": "pageSection.from",
+			"sections[].pieces[].pictures[].until": "pageSection.until"
+		},
+		"POST /admin/page-builder/layouts/:id/go-live": {
+			"from": "pageSwitch.from",
+			"until": "pageSwitch.until"
+		},
+		"POST /admin/page-builder/blocks": {
+			"section.from": "pageSection.from",
+			"section.until": "pageSection.until",
+			"section.pieces[].pictures[].from": "pageSection.from",
+			"section.pieces[].pictures[].until": "pageSection.until"
+		},
+		"PUT /admin/page-builder/blocks/:id": {
+			"section.from": "pageSection.from",
+			"section.until": "pageSection.until",
+			"section.pieces[].pictures[].from": "pageSection.from",
+			"section.pieces[].pictures[].until": "pageSection.until"
+		},
+		"POST /admin/attendance/me/days/:day/ask": {
+			":day": "attendance.askedDay",
+			"inAt": "refused: attendance_times_other_day or attendance_time_to_come",
+			"outAt": "refused: attendance_times_other_day or attendance_time_to_come"
+		},
+		"DELETE /admin/attendance/me/days/:day/ask": {
+			":day": "free: version"
+		},
+		"POST /admin/attendance/me/leave": {
+			"from": "attendance.leaveDay",
+			"to": "attendance.leaveDay"
+		},
+		"POST /admin/attendance/leave/:employeeId": {
+			"from": "attendance.leaveDayFor",
+			"to": "attendance.leaveDayFor"
+		},
+		"PUT /admin/attendance/days/:employeeId/:day": {
+			":day": "attendance.changedDay or attendance.leaveDayFor",
+			"inAt": "refused: attendance_times_other_day or attendance_time_to_come",
+			"outAt": "refused: attendance_times_other_day or attendance_time_to_come"
+		},
+		"POST /admin/attendance/calendar/:day": {
+			":day": "attendance.calendarDay"
+		},
+		"POST /admin/attendance/everyone/:locationId/:day": {
+			":day": "attendance.changedDay"
+		},
+		"POST /admin/attendance/penalties/:employeeId/:month": {
+			":month": "attendance.month"
+		},
+		"POST /admin/payroll/increments/accept": {
+			"from": "payChange.from"
+		},
+		"POST /admin/attendance/me/leave/requests": {
+			"days[].day": "attendance.leaveDay"
+		},
+		"POST /admin/attendance/leave/:employeeId/requests": {
+			"days[].day": "attendance.leaveDayFor"
+		},
+		"PUT /admin/payroll/attendance/:month": {
+			":month": "attendance.month",
+			"rows[].extraDays[].day": "attendance.extraDay"
+		},
+		"POST /admin/payroll/employees/:id/revision": {
+			"from": "payChange.from"
 		}
 	},
 	"toDo": {
@@ -634,11 +775,6 @@
 		"people": {
 			"work": "Payroll and attendance, the company, marketing, the pages of the shop, and Insights",
 			"routes": {
-				"POST /admin/blog/posts": ["publishedAt"],
-				"POST /admin/blog/posts/:id": ["publishedAt"],
-				"POST /admin/catalog/products/:idOrSlug/bundle": ["saleWindow.from", "saleWindow.to"],
-				"POST /admin/catalog/products/:idOrSlug/bundle/draft": ["saleWindow.from", "saleWindow.to"],
-				"PUT /admin/catalog/products/:idOrSlug/bundle/build": ["saleWindow.from", "saleWindow.to"],
 				"PUT /admin/commission/rule-sets/:id": ["draft.inForce.from", "draft.inForce.to"],
 				"PUT /admin/company": [
 					"profile.booksStartOn",
@@ -651,7 +787,6 @@
 				"PUT /admin/company/turnover": ["financialYear"],
 				"POST /admin/company/registrations": ["terms.from", "lut.validTill"],
 				"PUT /admin/company/registrations/:id": ["terms.from", "lut.validTill"],
-				"POST /admin/offer-sms-hours": ["from", "to"],
 				"POST /admin/payments/routing": [
 					"paysInto.ccavenue[].from",
 					"paysInto.razorpay[].from",
@@ -663,74 +798,14 @@
 				"PUT /admin/insights/settings": ["seasons[].from", "seasons[].to"],
 				"POST /admin/insights/notes": ["day"],
 				"POST /admin/company/convert": ["lastDay"],
-				"PUT /admin/inbox/:mailboxId/settings/vacation": ["startTime", "endTime"],
-				"PUT /admin/content-blocks": ["startsAt", "endsAt"],
-				"POST /admin/media/library/files/:id/links": ["expiresAt"],
-				"PATCH /admin/media/library/links/:linkId": ["expiresAt"],
-				"POST /admin/coupons": ["validFrom", "validUntil"],
-				"PUT /admin/coupons/:id": ["validFrom", "validUntil"],
-				"POST /admin/zones": ["rules[].validFrom", "rules[].validUntil"],
-				"PUT /admin/zones/:id": ["rules[].validFrom", "rules[].validUntil"],
-				"PUT /admin/page-builder/layouts/:id/draft": [
-					"sections[].from",
-					"sections[].until",
-					"sections[].pieces[].pictures[].from",
-					"sections[].pieces[].pictures[].until"
-				],
-				"POST /admin/page-builder/layouts/:id/go-live": ["from", "until"],
-				"POST /admin/page-builder/pages/:type/import": [
-					"sections[].from",
-					"sections[].until",
-					"sections[].pieces[].pictures[].from",
-					"sections[].pieces[].pictures[].until"
-				],
-				"POST /admin/page-builder/blocks": [
-					"section.from",
-					"section.until",
-					"section.pieces[].pictures[].from",
-					"section.pieces[].pictures[].until"
-				],
-				"PUT /admin/page-builder/blocks/:id": [
-					"section.from",
-					"section.until",
-					"section.pieces[].pictures[].from",
-					"section.pieces[].pictures[].until"
-				],
 				"POST /admin/payment-methods": ["firstBank.from"],
 				"POST /admin/payment-methods/:id": ["firstBank.from", "movesOn"],
 				"POST /admin/payment-methods/:id/bank": ["from"],
-				"POST /admin/attendance/me/days/:day/ask": [":day", "inAt", "outAt"],
-				"DELETE /admin/attendance/me/days/:day/ask": [":day"],
-				"POST /admin/attendance/me/leave": ["from", "to"],
-				"POST /admin/attendance/leave/:employeeId": ["from", "to"],
-				"PUT /admin/attendance/days/:employeeId/:day": [":day", "inAt", "outAt"],
 				"POST /admin/attendance/lock/:month": [":month"],
-				"POST /admin/attendance/calendar/:day": [":day"],
-				"POST /admin/attendance/everyone/:locationId/:day": [":day"],
 				"POST /admin/attendance/biometric": ["month"],
-				"POST /admin/attendance/penalties/:employeeId/:month": [":month"],
-				"POST /admin/payroll/increments/accept": ["from"],
-				"POST /admin/attendance/me/leave/requests": ["days[].day"],
-				"POST /admin/attendance/leave/:employeeId/requests": ["days[].day"],
 				"POST /admin/payroll/rules": ["from", "states[].minimumWages[].from", "states[].holidays[].day"],
-				"POST /admin/payroll/employees": [
-					"joinedOn",
-					"leftOn",
-					"dateOfBirth",
-					"taxDeclarations[].year",
-					"taxDeclarations[].chosenOn",
-					"openingLeave[].asOf"
-				],
-				"PUT /admin/payroll/employees/:id": [
-					"joinedOn",
-					"leftOn",
-					"dateOfBirth",
-					"taxDeclarations[].year",
-					"taxDeclarations[].chosenOn",
-					"openingLeave[].asOf"
-				],
-				"PUT /admin/payroll/attendance/:month": [":month", "rows[].extraDays[].day"],
-				"POST /admin/payroll/employees/:id/revision": ["from"]
+				"POST /admin/payroll/employees": ["taxDeclarations[].year"],
+				"PUT /admin/payroll/employees/:id": ["taxDeclarations[].year"]
 			}
 		}
 	}

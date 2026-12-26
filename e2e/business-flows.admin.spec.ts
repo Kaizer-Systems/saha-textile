@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+import { todayInIndia } from '../packages/core-domain/src/days/days';
+
 import {
 	AdminApi as Api,
 	ensurePounds,
@@ -28,7 +30,7 @@ import { ADMIN } from './support';
 
 const run = Date.now().toString(36);
 const word = (text: string) => text.replace(/\d/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'x');
-const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+const today = todayInIndia();
 const PRODUCT = 'prd_1001'; // Handwoven Katan Banarasi Saree: ₹4,680 against an MRP of ₹5,200, so "discounted".
 
 const codeOf = (body: unknown): string =>

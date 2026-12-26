@@ -2,6 +2,8 @@ import { createHmac, hkdfSync } from 'node:crypto';
 
 import type { BrowserContext, Page } from '@playwright/test';
 
+import { addDays, todayInIndia } from '../packages/core-domain/src/days/days';
+
 import { AdminApi, type Json } from './business-setup';
 import { withDatabase } from './database';
 import { ADMIN, API_URL, SHOP, expect, openDropdown, test } from './support';
@@ -438,7 +440,7 @@ test.describe('Gift cards: buy → issue → add → spend → refund (brief "Gi
 		await emptyBag(shop);
 		await fillCard(shop);
 		await shop.locator('label:has(input[name="gc_when"])', { hasText: 'On a date' }).click();
-		const day = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+		const day = addDays(todayInIndia(), 30);
 		await shop.locator('#gc_day').fill(day);
 		await shop.locator('#gc_time').fill('10:30');
 		await shop.locator('#gc_add_to_cart').click();

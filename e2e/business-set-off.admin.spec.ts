@@ -1,5 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 
+import { dayBefore, monthPlus } from '../packages/core-domain/src/days/days';
+
 import {
 	AdminApi,
 	ensureShopMakesTaxInvoices,
@@ -42,9 +44,7 @@ async function switchSetOff(api: AdminApi, on: boolean): Promise<void> {
 
 /** The books set up, from the first of last month unless they start earlier already. */
 async function books(api: AdminApi): Promise<void> {
-	const start = new Date(`${today.slice(0, 7)}-01T00:00:00Z`);
-	start.setUTCMonth(start.getUTCMonth() - 1);
-	const from = start.toISOString().slice(0, 10);
+	const from = `${monthPlus(today, -1)}-01`;
 	const company = await api.ok<Json & { pan: string; booksStartOn: string | null; updatedAt: string | null }>(
 		'GET',
 		'/admin/company',
@@ -206,7 +206,7 @@ test.describe('Set-off with a business that also sells to us', () => {
 		await expect(save).toBeEnabled();
 		await tds.check();
 		await expect(popup.locator('#tds_wait')).toBeVisible();
-		await popup.locator('#setoff_on').fill(new Date(Date.parse(today) - 86_400_000).toISOString().slice(0, 10));
+		await popup.locator('#setoff_on').fill(dayBefore(today));
 		await expect(popup.locator('#setoff_amount')).toHaveValue('0');
 		await popup.locator('#setoff_on').fill(today);
 		await expect(popup.locator('#setoff_amount')).toHaveValue(/^2,?360(\.00)?$/);

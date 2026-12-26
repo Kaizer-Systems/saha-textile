@@ -1,5 +1,7 @@
 import { expect, type APIRequestContext } from '@playwright/test';
 
+import { todayInIndia } from '../packages/core-domain/src/days/days';
+
 import { withDatabase } from './database';
 import { API_URL } from './support';
 
@@ -52,7 +54,7 @@ export class AdminApi {
 }
 
 /** Today in India, as the API dates a payment and the bank a method pays into. */
-export const indianToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+export const indianToday = () => todayInIndia();
 
 /** A valid GSTIN for this run (state, PAN with this run's digits, entity, Z, then the check character). */
 const ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';

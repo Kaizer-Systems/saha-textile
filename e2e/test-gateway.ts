@@ -1,6 +1,7 @@
 import { devices, type Browser, type BrowserContext, type Page } from '@playwright/test';
 
 import { COOKIE_POLICY_VERSION } from '../apps/storefront/src/app/core/consent/cookie-catalogue';
+import { todayInIndia } from '../packages/core-domain/src/days/days';
 import { routeGatewaysToSimulator } from '../packages/gateway-simulator/src/gateway-hosts';
 import { API_URL, SHOP, expect, signInWithCode } from './support';
 
@@ -99,9 +100,6 @@ export async function addressIfNeeded(page: Page, name: string): Promise<void> {
 	if (await page.locator('#chk_delivery_label').isVisible()) await page.locator('#chk_delivery_label').fill('Home');
 }
 
-/** Today in India, as the API dates a gateway's bank. */
-const indianToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
-
 /** What a payment at a gateway needs: the books, a warehouse online orders ship from, a bank, and both gateways on. */
 export async function gatewayTakesPayments(admin: AdminApi): Promise<void> {
 	const chart = await admin.ok<{ groups: unknown[] }>('GET', '/admin/accounts/chart');
@@ -140,7 +138,7 @@ export async function gatewayTakesPayments(admin: AdminApi): Promise<void> {
 		'/admin/payments/routing',
 	);
 	const { updatedAt: _at, updatedBy: _by, ...settings } = routing.settings;
-	const into = [{ bankAccountId: bank.id, from: indianToday() }];
+	const into = [{ bankAccountId: bank.id, from: todayInIndia() }];
 	const banksOf = (gateway: string) => (settings.paysInto[gateway]?.length ? settings.paysInto[gateway] : into);
 	if (
 		settings['activeInrGateway'] !== 'ccavenue' ||

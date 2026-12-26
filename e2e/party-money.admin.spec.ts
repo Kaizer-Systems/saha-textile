@@ -1,5 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
+import { addDays, monthPlus } from '../packages/core-domain/src/days/days';
+
 import { AdminApi, ensureShopMakesTaxInvoices, gstinFor, indianToday, type Json } from './business-setup';
 import { pastTheScreen } from './phone-width';
 import { ADMIN, openDropdown } from './support';
@@ -16,8 +18,7 @@ import { wordKeysOn } from './word-keys';
 
 const run = Date.now().toString(36);
 const today = indianToday();
-const daysBefore = (day: string, days: number) =>
-	new Date(Date.parse(`${day}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
+const daysBefore = (day: string, days: number) => addDays(day, -days);
 /** How the admin writes a day in English: "26 Dec 2026". */
 const said = (day: string) => {
 	const [year, month, date] = day.split('-');
@@ -31,9 +32,7 @@ let made = 0;
 
 async function booksReady(api: AdminApi): Promise<void> {
 	await ensureShopMakesTaxInvoices(api);
-	const first = new Date(`${today.slice(0, 7)}-01T00:00:00Z`);
-	first.setUTCMonth(first.getUTCMonth() - 1);
-	const from = first.toISOString().slice(0, 10);
+	const from = `${monthPlus(today, -1)}-01`;
 	const company = await api.ok<Json & { pan: string; booksStartOn: string | null; updatedAt: string | null }>(
 		'GET',
 		'/admin/company',

@@ -432,7 +432,7 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 		// £/$ links (owner, 1 Dec): due the day the link ends, in India; PayPal keeps an invoice payable past its due
 		// date, so our expiry job cancels it at the exact end.
 		const due = input.validUntil
-			? new Date(Date.parse(input.validUntil) + 5.5 * 3_600_000).toISOString().slice(0, 10)
+			? istDay(input.validUntil)
 			: istDay(new Date(Date.now() + input.validDays * 86_400_000));
 		const invoice = (invoiceNumber: string) => ({
 			detail: {

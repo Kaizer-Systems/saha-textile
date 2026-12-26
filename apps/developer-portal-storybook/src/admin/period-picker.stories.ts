@@ -50,7 +50,9 @@ type Story = StoryObj<PeriodPicker>;
 /** How a tile first shows it, on the last 12 months. */
 export const Default: Story = {};
 
-const field = { choices: [], start: 'custom', anchorClass: 'form-select', future: true, limits: ahead } as const;
+/** A field as the pages draw it: a form box with its arrow at the end. */
+const box = 'form-control d-flex align-items-center justify-content-between gap-2 text-nowrap';
+const field = { choices: [], start: 'custom', anchorClass: box, future: true, limits: ahead } as const;
 const open: Story['play'] = ({ canvasElement }) => canvasElement.querySelector<HTMLElement>('a')?.click();
 
 /** In a form, for something that may run on: a rule, an offer, a banner. "No end" waits for the first day. */

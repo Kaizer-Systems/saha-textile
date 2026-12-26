@@ -209,6 +209,19 @@ describe('a supplier’s notes (C-15, C4-1.04)', () => {
 		]);
 	});
 
+	it('take nothing back on a bill accepted with nothing claimed, by default or as the rule says', () => {
+		// ₹10,000 and ₹500 of GST, of which our books claim nothing; then the supplier's note with ₹100 of GST.
+		const nothing = [{ ...bill('pe_3', 'B3', 25_000), ...NIL }];
+		const lines = [
+			month('2026-04', [line('B3', 25_000)], { [inv('B3')]: 'accept' }),
+			month('2026-05', [line('CN3', 5_000, { kind: 'credit' })]),
+		];
+		const onIt = { noteBill: new Map([[noteNumberKey(RANG, 'CN3'), 'pe_3']]) };
+		expect(claims(lines, nothing, onIt)).toEqual([0, 0]);
+		const rules = RULES.map((entry) => (entry.key === 'ims_unclaimed_note' ? { ...entry, code: 'accept' } : entry));
+		expect(claims(lines, nothing, { ...onIt, rules })).toEqual([0, 0]);
+	});
+
 	it('start as the rule says: accepted with nothing given back, once the CA’s answer is an entry', () => {
 		const rules = RULES.map((entry) => (entry.key === 'ims_unclaimed_note' ? { ...entry, code: 'accept' } : entry));
 		const { rows } = match2b({ month: '2026-05', imports: months(), bills, law: LAW, rules, noteBill });

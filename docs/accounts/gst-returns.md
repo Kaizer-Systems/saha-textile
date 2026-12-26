@@ -211,11 +211,11 @@ and the credit claimed on that bill: the note is tied to its bill by our note to
 settlement's reference) or by the credit notes recorded on an expense bill. The rules below come from the GST return
 rules (`RS-GST-RETURNS`), read by the return's own period:
 
-| Entry                 | What it says                                                                                                                                               |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ims_give_back`       | From which period an accepted line that takes credit back may say how much: the whole of it, a part, or nothing. It is recorded beside **Accepted**.       |
-| `ims_pending_periods` | For how many of the GSTIN's own return periods a credit note may be kept pending; after that it is accepted or rejected (`gstr2b_note_pending_over`).      |
-| `ims_unclaimed_note`  | What a credit note starts as when the credit on its bill was never claimed: rejected, pending, or accepted with nothing given back. Rejected is installed. |
+| Entry                 | What it says                                                                                                                                                                                   |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ims_give_back`       | From which period an accepted line that takes credit back may say how much: the whole of it, a part, or nothing. It is recorded beside **Accepted**.                                           |
+| `ims_pending_periods` | For how many of the GSTIN's own return periods a credit note may be kept pending; after that it is accepted or rejected (`gstr2b_note_pending_over`).                                          |
+| `ims_unclaimed_note`  | What a credit note starts as when no credit was claimed on its bill (never, or accepted with nothing to claim): rejected, pending, or accepted with nothing given back. Rejected is installed. |
 
 Whatever is recorded for a note stays.
 

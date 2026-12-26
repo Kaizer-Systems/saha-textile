@@ -447,8 +447,9 @@ export function reconcile2b(
 				: each((head) =>
 						Math.max(0, (takenOn(looseOn)?.[head] ?? 0) + (soFar.loose.get(looseOn)?.[head] ?? 0)),
 					);
+		// A bill accepted with nothing claimed is as good as one never claimed: there is no credit for a note to take.
 		const noteOnUnclaimed =
-			line.kind === 'credit' && amends === null && onBill !== null && (left ? !anyHead(left) : !takenOn(onBill));
+			line.kind === 'credit' && amends === null && onBill !== null && !anyHead(left ?? takenOn(onBill) ?? NONE);
 
 		// What was taken before for the document an amendment amends, and what the line comes to by itself.
 		let before: TaxHeads | null = null;

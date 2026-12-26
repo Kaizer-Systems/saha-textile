@@ -143,6 +143,29 @@ const BOOKS_PAPERS: Record<string, object> = {
 	open_1: { date: '2025-02-14' },
 	tdsr_1: { date: '2026-04-20' },
 };
+/** Card machines: Pine Labs has a bank, one of its machines another, and one moved to its store on 15 April. */
+const METHODS = [
+	{ id: 'pm_card', parentId: null, paysInto: [], usedAt: null },
+	{
+		id: 'pm_pine',
+		parentId: 'pm_card',
+		paysInto: [{ bankAccountId: 'bank_a', from: '2026-04-10' }],
+		usedAt: { online: true, locationIds: ['loc_k'] },
+	},
+	{
+		id: 'pm_p1',
+		parentId: 'pm_pine',
+		paysInto: [],
+		usedAt: { online: false, locationIds: ['loc_k'] },
+		placesBefore: [{ usedAt: null, until: '2026-04-15' }],
+	},
+	{
+		id: 'pm_p2',
+		parentId: 'pm_pine',
+		paysInto: [{ bankAccountId: 'bank_b', from: '2026-04-20' }],
+		usedAt: { online: false, locationIds: ['loc_k'] },
+	},
+];
 /** A store that finds one record by its id, by whatever name its method goes. */
 const kept = <M extends string>(method: M, papers: Record<string, object>) =>
 	({ [method]: async (id: string) => papers[id] ?? null }) as Record<M, (id: string) => Promise<never>>;
@@ -212,6 +235,10 @@ function setup(
 		payments?: object[];
 		invoices?: object[];
 		posted?: string[];
+		/** The last day some rows took money, a gateway paid into a bank, and each gateway's banks. */
+		taken?: Record<string, string>;
+		paidInto?: Record<string, string>;
+		paysInto?: object;
 	} = {},
 ) {
 	const reads: string[] = [];
@@ -265,6 +292,12 @@ function setup(
 			kept('receivable', BOOKS_PAPERS),
 			{ list: async () => (over.filings ?? []) as never },
 			{ ruleSetEntries: async (code: string) => (over.law?.[code] ?? []) as never },
+			{
+				list: async () => METHODS as never,
+				lastTaken: async (ids) => over.taken?.[ids.join(' ')] ?? null,
+			},
+			{ lastPaidInto: async (gateway, bankAccountId) => over.paidInto?.[`${gateway} ${bankAccountId}`] ?? null },
+			{ get: async () => (over.paysInto ? { paysInto: over.paysInto } : null) as never },
 		),
 		new BusinessDateRecords(),
 		new PayrollDateRecords(
@@ -700,6 +733,7 @@ describe('the days of the books, as their calendars ask for them', () => {
 		'purchase.payment',
 		'purchase_order.create',
 		'purchase_return.settle',
+		'setting.edit',
 		'setting.index',
 		'stock_report.index',
 	);
@@ -717,6 +751,8 @@ describe('the days of the books, as their calendars ask for them', () => {
 		'expenseBillNote.date': 'eb_1',
 		'advanceUse.date': 'pe_1',
 		'tdsReceivable.in26asOn': 'tdsr_1',
+		'gatewayBank.from': 'ccavenue',
+		'paymentMethod.movesOn': 'pm_p1',
 	};
 
 	it('nothing that happened, no paper and no look at the books takes a day after today', async () => {
@@ -740,6 +776,9 @@ describe('the days of the books, as their calendars ask for them', () => {
 			'recurring.startOn',
 			'recurring.endOn',
 			'gstRegistration.from',
+			'gatewayBank.from',
+			'paymentMethod.bankFrom',
+			'paymentMethod.movesOn',
 		];
 		// A month that has to be over first: on 8 May that is April.
 		const over = [
@@ -835,6 +874,72 @@ describe('the days of the books, as their calendars ask for them', () => {
 			'gstRegistration.lutValidTill',
 		);
 		expect(await reader.read({})).toEqual(await reader.read({}, new Date()));
+	});
+
+	it('a gateway’s next bank takes over from today, or back to the last money into the one before', async () => {
+		const first = async (banks: object[], paidInto = {}) =>
+			(
+				await ask({ field: 'gatewayBank.from', record: 'ccavenue' }, bookkeeper, {
+					paysInto: { ccavenue: banks, razorpay: [], paypal: [] },
+					paidInto,
+				})
+			).first;
+		const a = { bankAccountId: 'bank_a', from: '2026-04-10' };
+		// The first bank of all goes back to the books' own first day.
+		expect(await first([])).toEqual({ on: '2025-04-01', why: 'before_books' });
+		expect(await first([a])).toEqual({ on: '2026-05-08', why: 'before_now' });
+		const paid = (on: string) => first([a], { 'ccavenue bank_a': on });
+		expect(await paid('2026-05-05')).toEqual({ on: '2026-05-05', why: 'before_event', event: 'bank_money' });
+		// Paid into on the very day it was chosen: another one can't replace it there.
+		expect(await paid('2026-04-10')).toEqual({
+			on: '2026-04-11',
+			why: 'before_event',
+			event: 'after_bank_changed',
+		});
+		// Money of an earlier turn of the same bank says nothing about this one.
+		expect((await paid('2026-04-09'))?.why).toBe('before_now');
+		// A bank planned ahead that nothing went into: another may take its place from its own day.
+		const ahead = { bankAccountId: 'bank_b', from: '2026-06-01' };
+		expect(await first([a, ahead])).toEqual({ on: '2026-06-01', why: 'before_event', event: 'bank_changed' });
+		await expect(ask({ field: 'gatewayBank.from', record: 'stripe' })).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('a card machine’s next bank follows the money taken through its last one, its own or the level’s above', async () => {
+		const first = async (record?: string, taken = {}) =>
+			(await ask({ field: 'paymentMethod.bankFrom', ...(record ? { record } : {}) }, bookkeeper, { taken }))
+				.first;
+		// A row being added, and one with no bank on any level: only the books' start.
+		for (const record of [undefined, 'pm_card'])
+			expect(await first(record)).toEqual({ on: '2025-04-01', why: 'before_books' });
+		// Pine Labs' own bank also takes the money of the machine without one.
+		const money = { on: '2026-05-03', why: 'before_event', event: 'bank_money' };
+		expect(await first('pm_pine', { 'pm_pine pm_p1': '2026-05-03' })).toEqual(money);
+		expect(await first('pm_p1', { pm_p1: '2026-05-03' })).toEqual(money);
+		// The level's bank took over on 10 April: this machine's money of before went into another one.
+		expect(await first('pm_p1', { pm_p1: '2026-04-02' })).toEqual({ on: '2026-05-08', why: 'before_now' });
+		expect(await first('pm_p2', { pm_p2: '2026-04-20' })).toEqual({
+			on: '2026-04-21',
+			why: 'before_event',
+			event: 'after_bank_changed',
+		});
+		await expect(first('pm_gone')).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('a card machine moves from the day after its last payment, and never to before its last move', async () => {
+		const first = async (record?: string, taken = {}) =>
+			(await ask({ field: 'paymentMethod.movesOn', ...(record ? { record } : {}) }, bookkeeper, { taken })).first;
+		expect(await first('pm_p1', { pm_p1: '2026-05-03' })).toEqual({
+			on: '2026-05-04',
+			why: 'before_event',
+			event: 'after_payment',
+		});
+		expect(await first('pm_p1')).toEqual({ on: '2026-04-15', why: 'before_event', event: 'moved' });
+		// Each machine inside has a store of its own, so theirs isn't Pine Labs' money.
+		expect(await first('pm_pine', { 'pm_pine pm_p1': '2026-05-03' })).toEqual({
+			on: '2025-04-01',
+			why: 'before_books',
+		});
+		await expect(first()).rejects.toBeInstanceOf(NotFoundException);
 	});
 
 	it('the two days of a written agreement limit each other in its own form', async () => {

@@ -2,6 +2,8 @@ import type { PaymentMethodNode } from '@saha-textile/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
+import { LedgerEntryModel, PaymentModel } from '../src/models/orders-build.model';
+import { PaymentDisputeModel } from '../src/models/payment-dispute.model';
 import { PaymentMethodModel } from '../src/models/payment-method.model';
 import { MongoPaymentMethodRepository } from '../src/repositories/payment-method.repository';
 import { MongoTransactionManager } from '../src/transaction-manager';
@@ -74,5 +76,61 @@ describe.skipIf(!hasMongoEnv())('payment methods (integration, rs0)', () => {
 		expect((await repo.get('pm_card'))?.name).toEqual({ en: 'Card', bn: 'কার্ড' });
 		await repo.remove('pm_cash');
 		expect(await repo.get('pm_cash')).toBeNull();
+	});
+
+	it('says the last day some rows took money that stands, wherever it was recorded', async () => {
+		const own = /^taken_/;
+		const wipe = () =>
+			Promise.all(
+				[PaymentModel, LedgerEntryModel, PaymentDisputeModel].map((model) =>
+					model.collection.deleteMany({ _id: own as never }),
+				),
+			);
+		await wipe();
+		const payment = (_id: string, receivedOn: string, over: object) => ({
+			_id: `taken_${_id}`,
+			state: 'received',
+			receivedOn,
+			methodId: 'row_card',
+			gatewayKey: `taken:${_id}`,
+			...over,
+		});
+		await PaymentModel.collection.insertMany([
+			payment('1', '2026-11-03', { instrumentId: 'row_p1' }),
+			payment('2', '2026-11-05', { instrumentId: 'row_p1', state: 'partRefunded' }),
+			// Taken back, another machine's, and one marked with the method alone.
+			payment('3', '2026-11-20', { instrumentId: 'row_p1', state: 'void' }),
+			payment('4', '2026-11-21', { instrumentId: 'row_p2' }),
+			payment('5', '2026-11-22', { instrumentId: null }),
+		] as never[]);
+		expect(await repo.lastTaken(['row_p1'])).toBe('2026-11-05');
+		expect(await repo.lastTaken(['row_card'])).toBe('2026-11-22');
+		expect(await repo.lastTaken(['row_p1', 'row_p2'])).toBe('2026-11-21');
+		expect(await repo.lastTaken(['row_none'])).toBeNull();
+		// A receipt on a business's account, of half past midnight in India; a later one whose cheque came back.
+		const receipt = (n: string, at: string, over: object = {}) => ({
+			_id: `taken_led_${n}`,
+			kind: 'receipt',
+			documentId: `taken_rcpt_${n}`,
+			at,
+			landsBy: { methodId: 'row_card', instrumentId: 'row_p1' },
+			...over,
+		});
+		await LedgerEntryModel.collection.insertMany([
+			receipt('1', '2026-11-08T19:00:00.000Z'),
+			receipt('2', '2026-11-10T06:00:00.000Z'),
+			receipt('3', '2026-11-11T06:00:00.000Z', { kind: 'receiptReversed', documentId: 'taken_rcpt_2' }),
+		] as never[]);
+		expect(await repo.lastTaken(['row_p1'])).toBe('2026-11-09');
+		// Money paid back after a lost dispute: the row's own, not the other one's in the same dispute.
+		await PaymentDisputeModel.collection.insertOne({
+			_id: 'taken_pdp',
+			recoveries: [
+				{ on: '2026-11-12', methodId: 'row_card', instrumentId: 'row_p1' },
+				{ on: '2026-11-14', methodId: 'row_card' },
+			],
+		} as never);
+		expect(await repo.lastTaken(['row_p1'])).toBe('2026-11-12');
+		await wipe();
 	});
 });

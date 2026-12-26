@@ -134,6 +134,27 @@ describe.skipIf(!hasMongoEnv())('settlements (integration, rs0)', () => {
 		expect((await repo.list({ ...query, show: 'all' })).total).toBe(2);
 	});
 
+	it('says the last day a gateway paid out into a bank account, by the payouts that stand', async () => {
+		const paid = async (id: string, over: Partial<Settlement>) =>
+			repo.insert(settlement(id, { gateway: 'paypal', provider: 'PayPal', bankAccountId: 'bank_last', ...over }));
+		await paid('stl_last_1', { date: '2026-10-05' });
+		await paid('stl_last_2', { date: '2026-10-19' });
+		await paid('stl_last_3', { date: '2026-10-26', bankAccountId: 'bank_other' });
+		await paid('stl_last_4', { date: '2026-10-27', gateway: 'ccavenue' });
+		await paid('stl_last_5', {
+			date: '2026-10-28',
+			undone: {
+				on: '2026-10-29',
+				reason: 'Wrong file',
+				at: '2026-10-29T06:00:00.000Z',
+				by: null,
+				voucherId: null,
+			},
+		});
+		expect(await repo.lastPaidInto('paypal', 'bank_last')).toBe('2026-10-19');
+		expect(await repo.lastPaidInto('razorpay', 'bank_last')).toBeNull();
+	});
+
 	it('finds the payout that paid each of some payments (brief 26 revision 8, E3)', async () => {
 		const two = settlement('p1', { payoutReference: 'UTR_p1', voucherId: 'jv_p1' });
 		const rows = [

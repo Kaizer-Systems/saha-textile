@@ -8,6 +8,7 @@ import {
 	coveredMonths,
 	gstr4,
 	gstr6,
+	iffBeyond,
 	iffReturn,
 	isQuarterEnd,
 	isdDistribution,
@@ -17,9 +18,11 @@ import {
 	previousQuarterEnd,
 	quarterOf,
 	quarterBooks,
+	quarterSupplies,
 	reportedInIff,
 	returnsFor,
 } from '../src/gst/gst-schemes';
+import { outwardFromGstr1 } from '../src/gst/gstr3b-rules';
 
 /**
  * The other kinds of GST taxpayer, checked against the law: QRMP (IFF up to the month's limit, rule 59(2); PMT-06 at
@@ -127,6 +130,61 @@ describe('IFF in a QRMP quarter’s first two months', () => {
 		});
 		expect([...reported]).toEqual(['TI/1', 'TI/2', 'CN/1', 'DN/1']);
 		expect(reportedInIff({}).size).toBe(0);
+	});
+});
+
+describe('a quarter’s supplies: its GSTR-1 with what its IFFs reported', () => {
+	const invoice = (inum: string, txval: number) => ({
+		inum,
+		itms: [{ num: 1, itm_det: { txval, camt: txval * 0.025, samt: txval * 0.025 } }],
+	});
+	const credit = (nt_num: string, txval: number) => ({ ...invoice('', txval), nt_num, ntty: 'C' });
+	const iff = {
+		b2b: [{ ctin: 'A', inv: [invoice('TI/1', 1000), invoice('TI/2', 2000)] }],
+		cdnr: [{ ctin: 'A', nt: [credit('CN/1', 200)] }],
+	};
+
+	it('puts the IFFs’ documents back beside the GSTR-1’s own, which stay as they are', () => {
+		const gstr1 = {
+			b2b: [{ ctin: 'B', inv: [invoice('TI/3', 4000)] }],
+			b2cs: [{ txval: 400, camt: 10, samt: 10 }],
+		};
+		const quarter = quarterSupplies(gstr1, [iff, { b2b: [{ ctin: 'C', inv: [invoice('TI/4', 100)] }] }]);
+		expect(quarter).toEqual({
+			b2b: [...gstr1.b2b, ...iff.b2b, { ctin: 'C', inv: [invoice('TI/4', 100)] }],
+			b2cs: gstr1.b2cs,
+			cdnr: iff.cdnr,
+		});
+		// 4,000 + 400 + 1,000 + 2,000 - 200 + 100, at 2.5% on each head.
+		expect(outwardFromGstr1(quarter).taxable).toEqual({
+			taxable: 730_000,
+			igst: 0,
+			cgst: 18_250,
+			sgst: 18_250,
+			records: 6,
+		});
+		expect(outwardFromGstr1(quarterSupplies(gstr1, []))).toEqual(outwardFromGstr1(gstr1));
+	});
+
+	it('leaves out of an IFF what the GSTR-1 lists too, and reads past odd parties and documents', () => {
+		const listed = { b2b: [{ ctin: 'A', inv: [invoice('TI/1', 1000)] }], cdnr: iff.cdnr };
+		expect(iffBeyond({ b2b: ['x', ...iff.b2b, { ctin: 'D', inv: ['y'] }], cdnr: iff.cdnr }, listed)).toEqual({
+			summary: [
+				{ table: '4A', records: 1, taxable: 2000, tax: 100 },
+				{ table: '9B', records: 0, taxable: 0, tax: 0 },
+			],
+			portal: {
+				b2b: [
+					{ ctin: 'A', inv: [invoice('TI/2', 2000)] },
+					{ ctin: 'D', inv: [] },
+				],
+				cdnr: [{ ctin: 'A', nt: [] }],
+			},
+		});
+		expect(iffBeyond(iff, {}).summary).toEqual([
+			{ table: '4A', records: 2, taxable: 3000, tax: 150 },
+			{ table: '9B', records: 1, taxable: -200, tax: -10 },
+		]);
 	});
 });
 

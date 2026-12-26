@@ -214,7 +214,7 @@ export function reclaimBalance(
 export interface Gstr3bInput {
 	gstin: string;
 	month: string;
-	/** The month's GSTR-1 as filed. */
+	/** The month's GSTR-1 as filed; for a quarter, with what its filed IFFs reported (core `quarterSupplies`). */
 	gstr1Portal: Readonly<Record<string, unknown>>;
 	/** Self-invoices issued in the month (reverse charge, 3.1(d) and 4A(3)). */
 	/** Reverse charge, by self-invoice; an import of services (revision 10, H2) is claimed in 4(A)(2), the rest in 4(A)(3). */

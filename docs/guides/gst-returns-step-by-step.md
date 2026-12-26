@@ -150,13 +150,26 @@ The calendar lists exactly the returns each GSTIN files, from the terms on **Set
 | Composition               | **CMP-08** each quarter and **GSTR-4** for the year                                | The business issues bills of supply and takes no input credit. **Post the payment** on CMP-08 books the quarter's tax and pays it. GSTR-1 and GSTR-3B are refused for this GSTIN.                                                             |
 | Input service distributor | **GSTR-6** each month                                                              | Press **Load GSTR-6A** and choose the month's GSTR-6A file from the portal before preparing. After approval, **Post the distribution** moves each GSTIN's share of the credit to it.                                                          |
 
+### A quarter whose GSTR-3B is short of its IFFs
+
+A quarter's GSTR-3B pays the tax of all three months, with what the IFFs of its first two months reported. A return keeps the figures it was approved with, so one approved while its IFFs were not counted stays short of their tax. A return that is only prepared or checked says that its figures changed: press **Prepare again**.
+
+For a quarter already approved or filed:
+
+1. On the calendar find **GSTR-9** and press **View**. Under **Books to returns, month by month** read the quarter's line, named by its last month. When **GSTR-3B tax** is lower than **GSTR-1 tax**, the quarter is short by the difference: the tax of the invoices its IFFs carried, less that of their credit notes.
+2. On the GST portal open the filed GSTR-3B of that quarter. Read table 3.1(a), and in the payment table the tax paid in cash. The portal fills 3.1(a) from the GSTR-1 and the IFFs by itself, so its figure is usually the whole tax.
+3. When the portal's return holds the whole tax, the tax is paid and only our books are short: the challan was larger than the one posted here. Post the rest in **Accounts › Vouchers › New voucher** as a payment from the same bank account to the ledger **GST electronic cash ledger** (it is there since the first PMT-06 payment), on the challan's day. The bank then agrees with its statement. The tax stays open on **Output CGST**, **Output SGST** or **Output IGST** against that amount.
+4. When the portal's return is short too, tax is still to be paid, with interest. Ask the CA how it is paid, and do nothing in the books before the challan is paid. Then post the challan as in step 3, its interest to an expense ledger.
+5. Give the CA the quarter, the difference and the challan's number, to be settled before the year is closed. An approved return is never worked out again here, and nobody posts to the Output ledgers by hand.
+6. Prepare the next quarter's **PMT-06** by self-assessment. By fixed sum it takes its share of the cash on this GSTR-3B, which is too low; when that one was already paid, tell the CA with the rest.
+
 ## The annual return
 
 **GSTR-9** appears on the calendar once a year. Press **View** on its row.
 
 1. Choose the **Financial year**. The page sets the year's **Returns filed** beside the **Books** for each table of the return and shows the **Difference**.
 2. Choose the GSTIN where there are several. For each difference press **Explain the difference** and type why the returns and the books differ. A row without one says so in the **Explained** column.
-3. Read **Books to returns, month by month** to find the month a difference comes from. A dash means that month's return is not filed.
+3. Read **Books to returns, month by month** to find the month a difference comes from. A dash means that month's return is not filed. A quarterly filer has one line for each quarter, named by its last month, with the quarter's returns beside its three months of books.
 4. Press **Excel (CSV)** to hand the working to the CA.
 
 ## Reports that help

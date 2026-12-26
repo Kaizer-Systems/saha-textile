@@ -375,6 +375,17 @@ const OFFICE_FIELDS = {
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
 /**
+ * Sales commission. A version is for the sales of its days: any past ones, since a sale of long ago still finds its rule,
+ * and ahead as far as plans go. A condition may name any day at all, and a sale be tried on any.
+ */
+const COMMISSION_FIELDS = {
+	'commissionRule.from': { meaning: 'validity', grain: 'day', ceiling: 'horizon' },
+	'commissionRule.to': { meaning: 'validity', grain: 'day', ceiling: 'horizon' },
+	'commissionRule.soldOn': { meaning: 'validity', grain: 'day' },
+	'commissionRule.triedOn': { meaning: 'view', grain: 'day', floor: null, ceiling: null },
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
+/**
  * The company's own facts. Its books may be set up to start some months ahead; a deed and a director's first day are what
  * was agreed or signed, however long ago.
  */
@@ -401,6 +412,7 @@ export const DATE_FIELDS = {
 	...SHOP_PLAN_FIELDS,
 	...PAGE_FIELDS,
 	...OFFICE_FIELDS,
+	...COMMISSION_FIELDS,
 	...COMPANY_FIELDS,
 } as const satisfies Record<DateFieldId, DateField>;
 

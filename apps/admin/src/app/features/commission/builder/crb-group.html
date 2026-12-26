@@ -169,33 +169,42 @@
 		(ngModelChange)="setRange(i, condition, 1, $event)"
 	/>
 	} @case ('date') {
-	<input
-		class="form-control"
-		type="date"
+	<app-date-box
+		style="width: 230px"
+		field="commissionRule.soldOn"
 		[class.srb-err]="errorIds().has(condition.id)"
-		[attr.aria-label]="'ship_condition_value' | transloco"
-		[readonly]="readOnly()"
-		[ngModel]="listText(condition.value)"
-		(ngModelChange)="setValue(i, condition, $event || null)"
+		[boxId]="condition.id + '_day'"
+		[label]="'ship_condition_value' | transloco"
+		[value]="listText(condition.value)"
+		[saved]="listText(condition.value)"
+		[disabled]="readOnly()"
+		(valueChange)="setValue(i, condition, $event || null)"
 	/>
 	} @case ('dateRange') { @let days = daysOf(condition);
-	<input
-		class="form-control"
-		type="date"
+	<!-- Any day may be named, so nothing is asked until a calendar opens; the two in their order are the builder's own check. -->
+	<app-date-box
+		style="width: 230px"
+		field="commissionRule.soldOn"
 		[class.srb-err]="errorIds().has(condition.id)"
-		[attr.aria-label]="'ship_from' | transloco"
-		[readonly]="readOnly()"
-		[ngModel]="days[0]"
-		(ngModelChange)="setDay(i, condition, 0, $event)"
+		[boxId]="condition.id + '_from'"
+		[label]="'ship_from' | transloco"
+		[value]="days[0]"
+		[saved]="days[0]"
+		[end]="days[1]"
+		[disabled]="readOnly()"
+		(valueChange)="setDay(i, condition, 0, $event)"
 	/>
 	<span>{{ 'ship_and_word' | transloco }}</span>
-	<input
-		class="form-control"
-		type="date"
-		[attr.aria-label]="'ship_to' | transloco"
-		[readonly]="readOnly()"
-		[ngModel]="days[1]"
-		(ngModelChange)="setDay(i, condition, 1, $event)"
+	<app-date-box
+		style="width: 230px"
+		field="commissionRule.soldOn"
+		[boxId]="condition.id + '_to'"
+		[label]="'ship_to' | transloco"
+		[value]="days[1]"
+		[saved]="days[1]"
+		[start]="days[0]"
+		[disabled]="readOnly()"
+		(valueChange)="setDay(i, condition, 1, $event)"
 	/>
 	} @case ('text') {
 	<input

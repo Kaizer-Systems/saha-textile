@@ -63,6 +63,7 @@ import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { adminNames } from '../common/admin-names';
 import { codedRefusal, staleSaveRefusal } from '../common/coded-refusal';
 import { counterLines } from '../counter/counter-sales.service';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import {
 	ADMIN_USER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -119,6 +120,7 @@ export class CommissionRulesService {
 		@Optional()
 		@Inject(ADMIN_USER_REPOSITORY)
 		private readonly admins: Pick<AdminUserRepository, 'findById'> | null = null,
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'checkRange'> | null = null,
 	) {}
 
 	/* ------------------------------------------------------------------ rule sets */
@@ -235,6 +237,13 @@ export class CommissionRulesService {
 		if (input.revision !== current.revision) throw await this.clash(current, actor);
 		const check = validateCommissionRuleSet(current.draft);
 		if (!check.canActivate) return { outcome: 'invalid', issues: check.issues };
+		const versions = await this.rules.listVersions(id);
+		// A draft may hold any days; they are judged as the version goes live, against the ones in force now.
+		await this.dates?.checkRange({ from: 'commissionRule.from', to: 'commissionRule.to' }, current.draft.inForce, {
+			person: null,
+			saved: versions.find((v) => v.version === current.activeVersion)?.body.inForce,
+			paths: { from: 'inForce.from', to: 'inForce.to' },
+		});
 
 		const changes: CommissionTestSaleChange[] = [];
 		const testSales: CommissionRuleSet['testSales'] = [];
@@ -248,7 +257,6 @@ export class CommissionRulesService {
 		}
 		if (changes.length > 0) return { outcome: 'testSalesChanged', changes };
 
-		const versions = await this.rules.listVersions(id);
 		const version = Math.max(0, ...versions.map((v) => v.version)) + 1;
 		const now = new Date().toISOString();
 		const acceptedChanges = current.testSales.flatMap((test) => {

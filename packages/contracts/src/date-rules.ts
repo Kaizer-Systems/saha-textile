@@ -279,6 +279,13 @@ export const OFFICE_DATE_FIELDS = [
 	'insightSeason.from',
 	'insightSeason.to',
 ] as const;
+/** Sales commission: the sales a rule set's version is for, the days its conditions name, and the sale it is tried on. */
+export const COMMISSION_DATE_FIELDS = [
+	'commissionRule.from',
+	'commissionRule.to',
+	'commissionRule.soldOn',
+	'commissionRule.triedOn',
+] as const;
 /** The company itself: the day its books start, the day a partners' deed is in force from, and a director's first day. */
 export const COMPANY_DATE_FIELDS = ['company.booksStartOn', 'company.deedFrom', 'company.directorSince'] as const;
 export const DATE_FIELD_IDS = [
@@ -297,6 +304,7 @@ export const DATE_FIELD_IDS = [
 	...SHOP_PLAN_DATE_FIELDS,
 	...PAGE_DATE_FIELDS,
 	...OFFICE_DATE_FIELDS,
+	...COMMISSION_DATE_FIELDS,
 	...COMPANY_DATE_FIELDS,
 ] as const;
 export const DateFieldId = z.enum(DATE_FIELD_IDS);

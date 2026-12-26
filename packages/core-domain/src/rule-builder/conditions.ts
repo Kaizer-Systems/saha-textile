@@ -1,5 +1,7 @@
 import type { RuleCondition, RuleConditionGroup, RuleOperator } from '@saha-textile/contracts';
 
+import { isDateValue } from '../date-rules/values';
+
 /**
  * The shared rule builder's conditions (Salesman and commission brief, decision S1: one builder for shipping and
  * commission). A builder names the type of each of its fields; the type decides which operators and values a
@@ -38,8 +40,6 @@ export function ruleValueShape(type: RuleFieldType, op: RuleOperator): RuleValue
 	return NUMERIC.has(type) ? 'number' : 'text';
 }
 
-const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
-
 export function ruleValueMatchesShape(value: unknown, shape: RuleValueShape): boolean {
 	switch (shape) {
 		case 'boolean':
@@ -63,7 +63,7 @@ export function ruleValueMatchesShape(value: unknown, shape: RuleValueShape): bo
 		case 'textOrList':
 			return ruleValueMatchesShape(value, 'text') || ruleValueMatchesShape(value, 'list');
 		case 'date':
-			return typeof value === 'string' && ISO_DAY.test(value);
+			return typeof value === 'string' && isDateValue(value, 'day');
 		case 'dateRange':
 			return Array.isArray(value) && value.length === 2 && value.every((v) => ruleValueMatchesShape(v, 'date'));
 	}

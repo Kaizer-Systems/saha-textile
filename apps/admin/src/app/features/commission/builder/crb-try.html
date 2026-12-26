@@ -23,12 +23,12 @@
 				>
 					{{ 'scm_try_sale_date' | transloco }}
 				</label>
-				<input
-					class="form-control"
-					id="scm_try_date"
-					type="date"
-					[ngModel]="saleDate()"
-					(ngModelChange)="saleDate.set($event)"
+				<app-date-box
+					field="commissionRule.triedOn"
+					boxId="scm_try_date"
+					[filled]="true"
+					[required]="true"
+					[(value)]="saleDate"
 				/>
 			</div>
 		</div>

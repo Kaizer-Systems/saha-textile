@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type {
+	COMMISSION_DATE_FIELDS,
 	DateFieldId,
 	OFFICE_DATE_FIELDS,
 	PAGE_DATE_FIELDS,
@@ -12,7 +13,12 @@ import type { DateReader } from './date-records';
 
 type ShopPlanField = Extract<
 	DateFieldId,
-	(typeof SHOP_PLAN_DATE_FIELDS | typeof PAGE_DATE_FIELDS | typeof OFFICE_DATE_FIELDS)[number]
+	(
+		| typeof SHOP_PLAN_DATE_FIELDS
+		| typeof PAGE_DATE_FIELDS
+		| typeof OFFICE_DATE_FIELDS
+		| typeof COMMISSION_DATE_FIELDS
+	)[number]
 >;
 
 /**
@@ -45,6 +51,7 @@ export class ShopPlanDateRecords {
 		const mailbox = inTheForm('mailbox.use');
 		const smsHours = inTheForm('setting.edit', 'setting.index');
 		const season = inTheForm('insights.manage');
+		const commissionRule = inTheForm('payroll.edit', 'payroll.post');
 		this.readers = {
 			'coupon.validFrom': coupon,
 			'coupon.validUntil': coupon,
@@ -68,6 +75,10 @@ export class ShopPlanDateRecords {
 			'smsHours.tryDay': smsHours,
 			'insightSeason.from': season,
 			'insightSeason.to': season,
+			'commissionRule.from': commissionRule,
+			'commissionRule.to': commissionRule,
+			'commissionRule.soldOn': commissionRule,
+			'commissionRule.triedOn': commissionRule,
 		};
 	}
 }

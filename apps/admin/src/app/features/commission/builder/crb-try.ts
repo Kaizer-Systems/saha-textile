@@ -2,7 +2,6 @@ import { Component, DestroyRef, computed, effect, inject, input, output, signal 
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { todayInIndia } from '@saha-textile/core-domain/days';
 import { Select2, type Select2Option } from 'ng-select2-component';
 import { Subject, catchError, debounceTime, of, switchMap } from 'rxjs';
 
@@ -16,6 +15,7 @@ import { CounterSoldBy } from '@features/order/create-order/counter-sold-by';
 import { commissionMoney } from '@features/payroll/commission-page';
 import { monthLabel } from '@features/payroll/payroll-format';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import type {
 	AdminProductRow,
@@ -42,7 +42,7 @@ interface TryLine {
 @Component({
 	selector: 'app-crb-try',
 	templateUrl: './crb-try.html',
-	imports: [CounterSoldBy, FormsModule, NumberDirective, Select2, TranslocoModule],
+	imports: [CounterSoldBy, DateBox, FormsModule, NumberDirective, Select2, TranslocoModule],
 })
 export class CrbTry {
 	private readonly gateway = inject(CommissionGateway);
@@ -62,7 +62,8 @@ export class CrbTry {
 	/** The shop picked; the first shop until one is. */
 	private readonly pickedShop = signal('');
 	readonly locationId = computed(() => this.pickedShop() || String(this.shops()[0]?.value ?? ''));
-	readonly saleDate = signal(todayInIndia());
+	/** The box puts in today, as the API knows it. */
+	readonly saleDate = signal('');
 	/** The salesman, for the salesman's conditions; the list is the counter's, so it needs the counter's permission. */
 	readonly canPickSalesman = computed(() => this.auth.permissions().includes('cash.count'));
 	readonly salesman = signal<CounterSalesman | null>(null);

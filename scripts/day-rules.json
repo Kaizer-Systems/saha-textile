@@ -486,6 +486,10 @@
 		"POST /admin/payroll/statutory/:kind/:period/paid/undo": {
 			":period": "refused: statutory_payment_not_found",
 			"on": "free: undo"
+		},
+		"POST /admin/businesses/:id/set-off-setting": {
+			"signedOn": "businessAgreement.signedOn",
+			"validUntil": "businessAgreement.validUntil"
 		}
 	},
 	"toDo": {
@@ -618,7 +622,6 @@
 				"PUT /admin/coupons/:id": ["validFrom", "validUntil"],
 				"POST /admin/zones": ["rules[].validFrom", "rules[].validUntil"],
 				"PUT /admin/zones/:id": ["rules[].validFrom", "rules[].validUntil"],
-				"POST /admin/businesses/:id/set-off-setting": ["signedOn", "validUntil"],
 				"PUT /admin/page-builder/layouts/:id/draft": [
 					"sections[].from",
 					"sections[].until",

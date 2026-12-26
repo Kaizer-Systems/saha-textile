@@ -41,8 +41,17 @@ export interface ExportOrder {
 	groups?: readonly string[] | undefined;
 }
 
-const utf8 = new TextEncoder();
-const bytesOf = (row: object): number => utf8.encode(JSON.stringify(row)).length + 1;
+/** How long a row is in the request: JSON in UTF-8, where a Bengali letter takes three bytes, and the comma after it. */
+function bytesOf(row: object): number {
+	const text = JSON.stringify(row);
+	let bytes = text.length + 1;
+	for (let at = 0; at < text.length; at += 1) {
+		const code = text.charCodeAt(at);
+		// The two halves of a letter beyond U+FFFF take four bytes together.
+		if (code > 0x7f) bytes += code < 0x800 || (code >= 0xd800 && code < 0xe000) ? 1 : 2;
+	}
+	return bytes;
+}
 
 /** Whether every row has a day and the days only go one way: a list a person sorted by something else has none. */
 function runsByDay(days: readonly (string | null)[]): days is readonly string[] {

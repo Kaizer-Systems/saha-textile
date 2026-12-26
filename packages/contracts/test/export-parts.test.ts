@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { ExportRequest } from '../src/exports';
 import {
 	EXPORT_BODY_MAX_BYTES,
 	EXPORT_PDF_CELLS_MAX,
@@ -150,6 +151,17 @@ describe('a list cut at whole days', () => {
 		]);
 	});
 
+	it('counts the bytes a request holds, whatever the letters', () => {
+		const texts = ['Tant', '₹1,450.00', 'উল্টো এন্ট্রি', 'é', '🧵', 'a"b\\c\n'];
+		for (const text of texts) {
+			const rows = Array.from({ length: 3 }, () => ({ text }));
+			// All three rows and their commas, without the list's own two brackets and one comma less.
+			const bytes = Buffer.byteLength(JSON.stringify(rows)) - 1;
+			expect(exportParts(rows, { rows: 10, bytes })).toHaveLength(1);
+			expect(exportParts(rows, { rows: 10, bytes: bytes - 1 })).toHaveLength(2);
+		}
+	});
+
 	it('loses no entry and gives none twice, on every mix of days, from either end', () => {
 		let seed = 26;
 		const next = (most: number) => {
@@ -219,5 +231,34 @@ describe('a list that doesn’t run by day', () => {
 				),
 			),
 		).toEqual(['null 1-6', 'null 7-16, 1-10 of 13', 'null 17-19, 11-13 of 13', 'null 20-23']);
+	});
+});
+
+describe('one file’s request', () => {
+	const request = {
+		format: 'pdf',
+		title: 'Day book',
+		fileName: 'day-book',
+		columns: [{ key: 'c0', label: 'Date' }],
+		rows: [],
+	};
+	const line = 'Part 2 of 3. Holds rows 1,001 to 2,000 of 2,400.';
+
+	it('names the part it is, with a line that says what it holds; a whole list names none', () => {
+		expect(ExportRequest.parse({ ...request, part: { number: 2, of: 3, line } }).part).toEqual({
+			number: 2,
+			of: 3,
+			line,
+		});
+		expect(ExportRequest.parse(request)).toMatchObject({ part: null, opening: null, totals: null });
+	});
+
+	it.each([
+		['a part after the last', { number: 4, of: 3, line }],
+		['a part before the first', { number: 0, of: 3, line }],
+		['a list of one part', { number: 1, of: 1, line }],
+		['a part without words', { number: 1, of: 3, line: ' ' }],
+	])('refuses %s', (_, part) => {
+		expect(ExportRequest.safeParse({ ...request, part }).success).toBe(false);
 	});
 });

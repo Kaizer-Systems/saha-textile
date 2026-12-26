@@ -173,6 +173,16 @@ describe('the register', () => {
 			'"gone": there is no such date rule. Take it off "unnamed"',
 		]);
 	});
+
+	test('a day that one of two rules judges names both, and each is looked at', () => {
+		const both = {
+			routes: { 'POST /pay': { paidOn: 'pay.on or order.on', bookOn: 'free: offered' } },
+			unnamed: {},
+		};
+		assert.deepEqual(say(both, ['pay.on', 'order.on']), []);
+		assert.deepEqual(say(both, ['pay.on']), ['POST /pay paidOn: no service asks for the date rule "order.on"']);
+		assert.equal(counts({ ...good, ...both }).judged, 1);
+	});
 });
 
 describe('the command', () => {

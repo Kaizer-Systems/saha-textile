@@ -7,7 +7,7 @@
  * an answer for each in `scripts/day-rules.json`:
  *
  *   "routes"   the field's date rule (`"receivedOn": "payment.receivedOn"`), which judges it at once or, for a draft,
- *              when it is posted or goes live; `"refused: <code>"`, when the service itself takes only one it finds or
+ *              when it is posted or goes live (`"<rule> or <rule>"` when what is sent decides which); `"refused: <code>"`, when the service itself takes only one it finds or
  *              works out and refuses any other with that code; or `"free: <reason>"`, with the reason written out under
  *              "reasons"
  *   "toDo"     the days that have no rule yet, by the part of the code whose work it is. The list only gets shorter,
@@ -36,6 +36,7 @@ const CONTRACTS = 'packages/contracts/dist/index.js';
 const CORE_ROOT = 'packages/core-domain/src';
 const FREE = 'free: ';
 const REFUSED = 'refused: ';
+const OR = ' or ';
 
 // ---------------------------------------------------------------------------------------------------------------
 // The days in a contract
@@ -173,7 +174,7 @@ export function rulesAsked(root, rules) {
 }
 
 /** The codes an answer names: one, or two when each end has its own (`refused: undo_in_future or …`). */
-const codesOf = (given) => given.slice(REFUSED.length).split(' or ');
+const codesOf = (given) => given.slice(REFUSED.length).split(OR);
 
 /** The codes a written reason names, each in backticks. */
 const codesIn = (reason) => [...reason.matchAll(/`(\w+)`/g)].map(([, code]) => code);
@@ -228,11 +229,13 @@ export function problemsIn(register, taken, rules, asked, refusals = new Set()) 
 			} else if (given.startsWith(REFUSED)) {
 				for (const code of codesOf(given))
 					if (!refusals.has(code)) found.push(`${at(route, day)}: the API has no refusal "${code}"`);
-			} else if (!rules.includes(given)) found.push(`${at(route, day)}: there is no date rule "${given}"`);
-			else {
-				named.add(given);
-				if (!asked.has(given)) found.push(`${at(route, day)}: no service asks for the date rule "${given}"`);
-			}
+			} else
+				for (const rule of given.split(OR)) {
+					named.add(rule);
+					if (!rules.includes(rule)) found.push(`${at(route, day)}: there is no date rule "${rule}"`);
+					else if (!asked.has(rule))
+						found.push(`${at(route, day)}: no service asks for the date rule "${rule}"`);
+				}
 		}
 	for (const { routes: waiting } of Object.values(toDo))
 		for (const [route, days] of some(waiting)) for (const day of days) answer(route, day);

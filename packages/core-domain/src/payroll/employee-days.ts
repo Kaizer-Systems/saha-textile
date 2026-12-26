@@ -58,7 +58,9 @@ export function employeeDays(
 	person: EmployeeDays,
 	ages: AgeRules,
 	today: string,
-): Record<'joinedOn' | 'leftOn' | 'dateOfBirth', DateNeighbours> {
+): Record<'joinedOn' | 'leftOn' | 'dateOfBirth', DateNeighbours> & {
+	joinedOn: Required<Pick<DateNeighbours, 'precedes'>>;
+} {
 	const { joinedOn, leftOn, dateOfBirth } = person;
 	const oldEnough = dateOfBirth && mayJoinFrom(dateOfBirth, joinedOn || today, ages);
 	const latestBirth = joinedOn && bornBy(joinedOn, ages);

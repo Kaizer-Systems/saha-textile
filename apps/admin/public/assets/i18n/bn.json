@@ -10861,6 +10861,7 @@
 	"ret_problem_more_than_invoiced": "এতে ইনভয়েসের চেয়ে বেশি ফেরত যাবে।",
 	"ret_problem_past_deadline": "ক্রেডিট নোটের শেষ তারিখ পেরিয়ে গেছে (s.34)।",
 	"ret_problem_too_many_pieces": "ইনভয়েস লাইনে যত বাকি তার বেশি।",
+	"ret_problem_one_invoice_only": "এই পিসগুলি আলাদা আলাদা ইনভয়েসে আছে। প্রতিটি ইনভয়েসের জন্য আলাদা ক্রেডিট নোট করুন।",
 	"ret_problem_credit_note_not_draft": "এটি আর খসড়া নেই।",
 	"ret_problem_credit_note_changed": "অন্য কেউ আগে এই ক্রেডিট নোট বদলেছেন।",
 	"ret_problem_commission_entry_changed": "একই সময়ে এই বিলের বিক্রির কমিশন বদলানো হয়েছে (বেতন অনুমোদন চলছিল)। আবার চেষ্টা করুন।",

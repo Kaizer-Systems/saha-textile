@@ -25,6 +25,10 @@ export const ReturnReason = z.enum([
 ]);
 export type ReturnReason = z.infer<typeof ReturnReason>;
 
+/** The reasons that are the shop's or the courier's doing, never the buyer's choice. */
+export const FaultReturnReason = ReturnReason.extract(['damaged_on_arrival', 'wrong_item', 'not_as_described']);
+export type FaultReturnReason = z.infer<typeof FaultReturnReason>;
+
 /** How the pieces come back: our pickup (Shiprocket, once connected) or the customer sends them. */
 export const ReturnHow = z.enum(['pickup', 'customer_sends']);
 export type ReturnHow = z.infer<typeof ReturnHow>;
@@ -168,6 +172,12 @@ export const CreditNoteLine = TaxInvoiceLine.extend({
 	 * is credited from the pieces still out and is never offered a cancelled one. Absent on every other line.
 	 */
 	piecesCancelled: z.number().int().positive().optional(),
+	/**
+	 * On a price-adjustment note for a fault of ours: how many of the line's pieces were refunded in full while the buyer
+	 * keeps them. They count as pieces gone for the money, so no later note or return gives them back a second time; stock
+	 * does not move. Absent on every other line.
+	 */
+	piecesKept: z.number().int().positive().optional(),
 });
 export type CreditNoteLine = z.infer<typeof CreditNoteLine>;
 
@@ -394,6 +404,12 @@ export const CreditNote = z.object({
 	placeOfSupply: z.string().regex(/^\d{2}$/),
 	interState: z.boolean(),
 	reason: z.string().trim().min(1).max(300),
+	/**
+	 * On a price-adjustment note: whose fault it was, when it was ours (owner, 30 Nov 2026 Q8/Q19 A: a faulty or wrong piece
+	 * delivered abroad stays with the buyer and is refunded with the PayPal mark-up). Said once, on the draft, and kept as
+	 * issued; absent for a price agreed lower for another reason. A return's note reads its reason from the return.
+	 */
+	fault: FaultReturnReason.optional(),
 	refundTo: RefundTo,
 	/** From its return: the buyer's request for the wallet, which Refund now starts from (owner, 7 Dec 2026). */
 	buyerAsked: BuyerAsked.nullable().default(null),
@@ -444,21 +460,36 @@ export const CreditNoteDraftWrite = z.object({
 });
 export type CreditNoteDraftWrite = z.infer<typeof CreditNoteDraftWrite>;
 
-/** B10: lower a line's price by an amount, tax included. */
-export const PriceAdjustmentWrite = z.object({
-	lines: z
-		.array(
-			z.object({
-				lineId: z.string(),
-				lowerByINR: EnteredINR,
-				/** Cancel pieces only: the invoiced pieces this adjustment cancels (NA-30); never sent by a screen. */
-				piecesCancelled: z.number().int().positive().optional(),
-			}),
-		)
-		.min(1),
-	reason: z.string().trim().min(1).max(300),
-	refundTo: z.enum(['original_payment', 'customer_account']),
-});
+/**
+ * B10: lower a line's price by an amount, tax included; or, when the fault is ours and the buyer keeps the piece, say which
+ * pieces were wrong, and the server gives back exactly what is left of what was invoiced for them. One or the other.
+ */
+export const PriceAdjustmentWrite = z
+	.object({
+		lines: z
+			.array(
+				z.object({
+					lineId: z.string(),
+					lowerByINR: EnteredINR,
+					/** Cancel pieces only: the invoiced pieces this adjustment cancels (NA-30); never sent by a screen. */
+					piecesCancelled: z.number().int().positive().optional(),
+				}),
+			)
+			.default([]),
+		fault: z
+			.object({
+				reason: FaultReturnReason,
+				/** Each invoice line once. */
+				pieces: z
+					.array(z.object({ lineId: z.string(), quantity: z.number().int().positive() }))
+					.min(1)
+					.refine((pieces) => new Set(pieces.map((piece) => piece.lineId)).size === pieces.length),
+			})
+			.optional(),
+		reason: z.string().trim().min(1).max(300),
+		refundTo: z.enum(['original_payment', 'customer_account']),
+	})
+	.refine((write) => (write.fault ? write.lines.length === 0 : write.lines.length > 0), { path: ['lines'] });
 export type PriceAdjustmentWrite = z.infer<typeof PriceAdjustmentWrite>;
 
 /**

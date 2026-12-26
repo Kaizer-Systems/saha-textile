@@ -11,6 +11,8 @@ import {
 	debitNotePosting,
 	inputTaxHalves,
 	inputTaxReversalPosting,
+	keepsPieces,
+	keptPieceLines,
 	moneyTakenBefore,
 	oppositePosting,
 	writeOffInputTax,
@@ -22,6 +24,7 @@ import {
 	partOfInvoice,
 	partOfInvoiceLine,
 	PIECES_CANCELLED_REASON,
+	piecesGoneBefore,
 	priceAdjustmentLines,
 	restockCost,
 	returnTaken,
@@ -186,6 +189,40 @@ describe('credit note lines from the invoice (B4, B10, B7.3)', () => {
 	});
 });
 
+describe('a faulty or wrong piece the buyer keeps (owner, 30 Nov Q8)', () => {
+	const none = new Map<string, number>();
+	const kept = (quantity: number, gone = none, taken = moneyTakenBefore([])) =>
+		keptPieceLines([line()], [{ lineId: 'a', quantity }], gone, taken);
+
+	it('gives back exactly what was invoiced for the piece, and says how many the buyer keeps', () => {
+		const lines = kept(1);
+		expect(lines).toHaveLength(1);
+		expect(lines[0]).toMatchObject({
+			quantity: 1,
+			piecesKept: 1,
+			taxableINR: 4_457.14,
+			totalINR: 4_680,
+			outcome: null,
+			delivery: false,
+		});
+		expect(keepsPieces({ lines })).toBe(true);
+		expect(keepsPieces({ lines: [{}] })).toBe(false);
+		expect(kept(3)[0]).toMatchObject({ piecesKept: 3, totalINR: 14_040 });
+	});
+
+	it('takes an earlier price cut off, and counts the piece as gone for every later note', () => {
+		const cut = {
+			kind: 'price_adjustment' as const,
+			lines: priceAdjustmentLines([line()], [{ lineId: 'a', lowerByINR: 300 }], false),
+		};
+		expect(kept(3, piecesGoneBefore([cut]), moneyTakenBefore([cut]))[0]?.totalINR).toBe(13_740);
+		const first = { kind: 'price_adjustment' as const, lines: kept(1) };
+		expect([...piecesGoneBefore([first])]).toEqual([['a', 1]]);
+		// The two pieces left take the rest of the line, never a share of what already went back.
+		expect(kept(2, piecesGoneBefore([first]), moneyTakenBefore([first]))[0]?.totalINR).toBe(9_360);
+	});
+});
+
 describe('what a credit note may give back', () => {
 	const base = {
 		invoice: { totalINR: 14_040, lines: [line()] },
@@ -230,6 +267,18 @@ describe('what a credit note may give back', () => {
 				creditedPieces: new Map([['a', 3]]),
 			}),
 		).toEqual([]);
+	});
+
+	it('counts the pieces a buyer keeps for our fault, up to what is left of the line', () => {
+		const keeps = (quantity: number, before: number) =>
+			creditNoteProblems({
+				...base,
+				kind: 'price_adjustment',
+				lines: [{ ...goods(quantity, 500), piecesKept: quantity }],
+				creditedPieces: new Map([['a', before]]),
+			});
+		expect(keeps(1, 2)).toEqual([]);
+		expect(keeps(2, 2)).toEqual(['too_many_pieces']);
 	});
 });
 

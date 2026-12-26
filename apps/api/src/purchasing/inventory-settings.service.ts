@@ -12,6 +12,8 @@ import {
 	StaleVersionError,
 } from '@saha-textile/core-domain';
 
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import { INVENTORY_SETTINGS_REPOSITORY, LOCATION_REPOSITORY } from '../infra/tokens';
 import { PurchasingSupport, STEP_PERMISSION, gstinRefusal, notAllowed, refuse } from './purchasing-support';
 
@@ -55,6 +57,7 @@ export class InventorySettingsService {
 		@Optional()
 		@Inject(LOCATION_REPOSITORY)
 		private readonly locations: Pick<LocationRepository, 'list'> | null = null,
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	get(): Promise<InventorySettings> {
@@ -107,6 +110,11 @@ export class InventorySettingsService {
 				stepsChanged ? 'stepRules' : 'booksClosedUpTo',
 			);
 		}
+		// The same for whoever may change it, so no person's own limit is asked for.
+		if (body.booksClosedUpTo)
+			await checkDay(this.dates, 'inventory.booksClosedUpTo', body.booksClosedUpTo, undefined, {
+				saved: before.booksClosedUpTo,
+			});
 		for (const step of STEPS) {
 			const roleId = body.stepRules[`${step}RoleId`];
 			if (!roleId || roleId === before.stepRules[`${step}RoleId`]) continue;

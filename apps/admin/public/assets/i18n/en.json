@@ -19721,6 +19721,7 @@
 	"date_field_booksImport_startOn": "Books start on",
 	"date_field_booksView_asAt": "As at",
 	"date_field_feeInvoiceList_month": "Month",
+	"date_field_inventory_booksClosedUpTo": "Books closed up to",
 	"date_field_stockReport_asOn": "As on",
 	"date_field_stockReport_month": "Month",
 	"date_field_ruleData_validFrom": "Applies from",

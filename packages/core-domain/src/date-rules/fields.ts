@@ -382,6 +382,8 @@ const BOOKS_FIELDS = {
 	// Balances looked at on a day.
 	'booksView.asAt': { meaning: 'view', grain: 'day' },
 	'feeInvoiceList.month': { meaning: 'view', grain: 'month' },
+	// Purchases and stock shut together, up to the end of a month that is over; an early day shuts nothing.
+	'inventory.booksClosedUpTo': { meaning: 'period', grain: 'day', floor: null },
 	// Stock can have been kept here before the books: a day with none yet shows none.
 	'stockReport.asOn': { meaning: 'view', grain: 'day', floor: null, codes: { after_today: 'report_day_in_future' } },
 	'stockReport.month': { meaning: 'view', grain: 'month', floor: null },

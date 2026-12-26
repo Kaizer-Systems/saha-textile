@@ -168,19 +168,15 @@
 			[labelClass]="'form-label-title col-sm-3 mb-0'"
 			[gridClass]="'col-sm-9'"
 		>
-			<input
-				class="form-control"
-				id="set_books_closed"
-				type="date"
-				[max]="today"
-				[class.is-invalid]="booksInFuture()"
+			<app-date-box
+				boxId="set_books_closed"
+				field="inventory.booksClosedUpTo"
 				[disabled]="!canChangeSteps()"
-				[ngModel]="current.booksClosedUpTo ?? ''"
-				(ngModelChange)="setBooks($event)"
+				[saved]="query.data()?.booksClosedUpTo"
+				[value]="current.booksClosedUpTo ?? ''"
+				(valueChange)="setBooks($event)"
+				#closedDay
 			/>
-			@if (booksInFuture()) {
-			<div class="invalid-feedback d-block">{{ 'books_closed_future' | transloco }}</div>
-			}
 			<p class="help-text">
 				{{ (canChangeSteps() ? 'books_closed_help' : 'books_closed_help_locked') | transloco }}
 			</p>
@@ -271,8 +267,8 @@
 			type="button"
 			class="btn btn-theme"
 			id="purchase_settings_save"
-			[disabled]="busy() || invalid().length > 0 || booksInFuture()"
-			(click)="save()"
+			[disabled]="busy() || invalid().length > 0 || closedDay.invalid()"
+			(click)="closedDay.invalid() || save()"
 		>
 			{{ 'save' | transloco }}
 		</button>

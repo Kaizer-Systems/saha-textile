@@ -698,6 +698,7 @@ describe('the days of the books, as their calendars ask for them', () => {
 		'purchase.payment',
 		'purchase_order.create',
 		'purchase_return.settle',
+		'setting.index',
 		'stock_report.index',
 	);
 	const ask = (query: DateBoundsQuery, who = bookkeeper, over: Parameters<typeof setup>[0] = {}) =>
@@ -746,6 +747,9 @@ describe('the days of the books, as their calendars ask for them', () => {
 			else if (plans.includes(field)) expect(last, field).toEqual({ on: '2027-05-08', why: 'beyond_horizon' });
 			else if (over.includes(field)) expect(last, field).toMatchObject({ on: '2026-04', why: 'not_ended' });
 			else if (running.includes(field)) expect(last, field).toEqual({ on: '2026-05', why: 'after_today' });
+			// Shut up to the end of the last month that is over.
+			else if (field === 'inventory.booksClosedUpTo')
+				expect(last).toEqual({ on: '2026-04-30', why: 'not_ended' });
 			else expect(last, field).toEqual({ on: '2026-05-08', why: 'after_today' });
 		}
 	});

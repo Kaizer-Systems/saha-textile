@@ -346,6 +346,7 @@ export class BooksDateRecords {
 			'booksImport.startOn': plain('accounts.post'),
 			'booksView.asAt': { ...plain('accounts.index'), read: () => viewedBooks(books) },
 			'feeInvoiceList.month': plain('accounts.index'),
+			'inventory.booksClosedUpTo': plain('setting.edit', null, ['setting.index']),
 			'stockReport.asOn': plain('stock_report.index'),
 			'stockReport.month': plain('stock_report.index'),
 			'ruleData.validFrom': rules,

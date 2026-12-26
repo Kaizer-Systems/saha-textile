@@ -19721,6 +19721,7 @@
 	"date_field_booksImport_startOn": "খাতা শুরু",
 	"date_field_booksView_asAt": "তারিখ",
 	"date_field_feeInvoiceList_month": "মাস",
+	"date_field_inventory_booksClosedUpTo": "খাতা যে পর্যন্ত বন্ধ",
 	"date_field_stockReport_asOn": "যে তারিখে",
 	"date_field_stockReport_month": "মাস",
 	"date_field_ruleData_validFrom": "যেদিন থেকে চালু",

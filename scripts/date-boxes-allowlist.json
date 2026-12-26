@@ -9,7 +9,6 @@
 		"apps/admin/src/app/features/setting/company/gst-registrations.html",
 		"apps/admin/src/app/features/setting/payment-methods/payment-methods-page.html",
 		"apps/admin/src/app/features/setting/payment-routing/payment-routing.html",
-		"apps/admin/src/app/features/setting/purchases/purchase-settings.html",
 		"apps/admin/src/app/features/stock/reports.html",
 		"apps/storefront/src/app/features/shop/gift-cards/gift-card-page.html"
 	]

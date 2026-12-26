@@ -259,6 +259,7 @@ export const BOOKS_DATE_FIELDS = [
 	'booksImport.startOn',
 	'booksView.asAt',
 	'feeInvoiceList.month',
+	'inventory.booksClosedUpTo',
 	'stockReport.asOn',
 	'stockReport.month',
 	'ruleData.validFrom',

@@ -129,6 +129,11 @@ describe.skipIf(!canRun())('a business’s receipt taken back', { timeout: 120_0
 		const query = { page: 1, pageSize: 200, side: 'receivable' } as const;
 		expect((await shop.businesses.statement(of(name).businessId, query)).closingINR).toBe(figures.customers);
 	};
+	/** "Post them" and what a person does to the receipt, at the same moment: neither is refused. */
+	const together = async (undo: () => Promise<unknown>) => {
+		const results = await raceAtOnce<unknown>(2, (copy) => (copy ? undo() : catchUp().run(owner)));
+		expect(results.filter((one) => !one.ok)).toEqual([]);
+	};
 	const november = (state: 'locked' | 'open') =>
 		books().lockPeriods(
 			PeriodLockWrite.parse({
@@ -268,10 +273,7 @@ describe.skipIf(!canRun())('a business’s receipt taken back', { timeout: 120_0
 
 	it.each(['race1', 'race2', 'race3'])('"Post them" and the bounce at the same moment (%s)', async (name) => {
 		await paidUnposted(name);
-		const [posted, bounced] = (await raceAtOnce(2, (copy: number) =>
-			copy ? bounce(name) : catchUp().run(owner),
-		)) as { ok: boolean; error?: unknown }[];
-		expect([posted?.error, bounced?.error]).toEqual([undefined, undefined]);
+		await together(() => bounce(name));
 		await comesTo(name, BOUNCED);
 		expect((await catchUp().run(owner)).posted).toEqual(nothing);
 		await comesTo(name, BOUNCED);
@@ -281,8 +283,7 @@ describe.skipIf(!canRun())('a business’s receipt taken back', { timeout: 120_0
 		'"Post them" and "entered wrongly" at the same moment (%s)',
 		async (name) => {
 			await paidUnposted(name);
-			const results = await raceAtOnce(2, (copy: number) => (copy ? wrongly(name) : catchUp().run(owner)));
-			expect(results.map((one: { error?: unknown }) => one.error)).toEqual([undefined, undefined]);
+			await together(() => wrongly(name));
 			await comesTo(name, WRONGLY);
 			expect((await catchUp().run(owner)).posted).toEqual(nothing);
 			await comesTo(name, WRONGLY);

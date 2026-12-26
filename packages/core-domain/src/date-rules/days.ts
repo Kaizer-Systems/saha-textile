@@ -1,7 +1,6 @@
 import type { DateGrain } from '@saha-textile/contracts';
 
-import { plusMonths } from '../gift-cards/gift-card-basics';
-import { addDays, financialYearOfDay, istDay, istDayBounds } from '../purchasing/fiscal-year';
+import { addDays, financialYearOfDay, istDay, istDayBounds, plusMonths } from './calendar';
 
 /**
  * Days, moments, months and years as the date rules compare them. A day is India's `YYYY-MM-DD`, a moment a UTC

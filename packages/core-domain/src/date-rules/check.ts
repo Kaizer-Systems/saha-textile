@@ -1,6 +1,6 @@
 import type { DateBounds, DateEvent, DateLimit, DateStretch, DateWhy } from '@saha-textile/contracts';
 
-import { plusMonths } from '../gift-cards/gift-card-basics';
+import { plusMonths } from './calendar';
 import { atGrain, beside, comparable, dayOf, isDateValue, lastDayOfThe } from './days';
 
 /**
@@ -10,6 +10,14 @@ import { atGrain, beside, comparable, dayOf, isDateValue, lastDayOfThe } from '.
 
 /** Minutes between two times of the admin's time list. */
 export const DATE_STEP_MINUTES = 15;
+
+/**
+ * How long a plan's start of "now" stays good, in minutes. "Now" picked at 10:01 and saved at 10:06, or the quarter hour
+ * already running, is what the person meant, and starts the plan at once as "now" would. An hour covers a form filled
+ * slowly and one left over midnight; an older start is a slip or a stale form, and is refused. It never widens what the
+ * calendar offers. Not a setting: it is how long filling a form may take, not a rule of the business.
+ */
+export const NOW_STAYS_GOOD_MINUTES = 60;
 
 /** Another thing's day that limits this one; one that hasn't come yet limits nothing. */
 export interface DateThing {
@@ -38,6 +46,8 @@ export interface DateProblem {
 	leaves?: true;
 	/** The days that would work nearest to the one sent (null at an end: no limit there); null when none does. */
 	works: OpenDays | null;
+	/** Why no day at all works, when `works` is null. */
+	none?: DateLimit;
 }
 
 export interface OpenDays {
@@ -46,8 +56,13 @@ export interface OpenDays {
 }
 
 /** Latest first day, earliest last day. At a tie the one named first stays: the thing followed says more than a number. */
-export const latest = (limits: readonly DateLimit[]): DateLimit | null =>
-	limits.reduce<DateLimit | null>((kept, limit) => (kept && kept.on >= limit.on ? kept : limit), null);
+export function latest(limits: readonly DateLimit[]): DateLimit | null {
+	const kept = limits.reduce<DateLimit | null>((best, limit) => (best && best.on >= limit.on ? best : limit), null);
+	if (!kept?.stillFrom) return kept;
+	// A "now" that is still good never reaches back past another limit.
+	const others = limits.filter((limit) => limit !== kept).map(({ on }) => on);
+	return { ...kept, stillFrom: [kept.stillFrom, ...others].reduce((a, b) => (a >= b ? a : b)) };
+}
 export const earliest = (limits: readonly DateLimit[]): DateLimit | null =>
 	limits.reduce<DateLimit | null>((kept, limit) => (kept && kept.on <= limit.on ? kept : limit), null);
 
@@ -59,8 +74,14 @@ export function neighbourLimits(
 ): { first: DateLimit[]; last: DateLimit[] } {
 	const things = (list: readonly DateThing[] = [], edge: 'first' | 'last', why: DateWhy): DateLimit[] =>
 		list.flatMap(({ event, on }) => (on ? [{ on: atGrain(on, grain, edge, yearStartMonth), why, event }] : []));
-	const end = (on: string | null | undefined, edge: 'first' | 'last', why: DateWhy): DateLimit[] =>
-		on ? [{ on: atGrain(on, grain, edge, yearStartMonth), why }] : [];
+	// The end of a range of moments lies past its start: the start itself is not offered.
+	const end = (on: string | null | undefined, edge: 'first' | 'last', why: DateWhy): DateLimit[] => {
+		if (!on) return [];
+		const at = atGrain(on, grain, edge, yearStartMonth);
+		return [
+			{ on: grain === 'moment' && on.includes('T') ? beside(at, grain, edge === 'first' ? 1 : -1) : at, why },
+		];
+	};
 	return {
 		first: [...things(around.follows, 'first', 'before_event'), ...end(around.start, 'first', 'before_start')],
 		last: [...things(around.precedes, 'last', 'after_event'), ...end(around.end, 'last', 'after_end')],
@@ -83,7 +104,12 @@ export function withForm(bounds: DateBounds, around: DateNeighbours, yearStartMo
 /** A day-and-time field's limits as days, for its calendar: a day is open when any moment of it is. */
 export function asDays(bounds: DateBounds): DateBounds {
 	if (bounds.grain !== 'moment') return bounds;
-	const day = (limit: DateLimit | null) => limit && { ...limit, on: dayOf(limit.on) };
+	const day = (limit: DateLimit | null) =>
+		limit && {
+			on: dayOf(limit.on),
+			why: limit.why,
+			...(limit.event ? { event: limit.event } : {}),
+		};
 	return {
 		...bounds,
 		grain: 'day',
@@ -120,11 +146,22 @@ export function openNear(bounds: DateBounds, value: string | null): OpenDays | n
 const stretchOf = (bounds: DateBounds, value: string): DateStretch | undefined =>
 	bounds.shut.find((row) => row.from <= value && value <= row.to);
 
-/** "Now" stays good for one step of the time list: a form takes a while to fill in. */
-const stillNow = (value: string, first: DateLimit): boolean =>
-	first.why === 'before_now' &&
-	value.includes('T') &&
-	Date.parse(first.on) - Date.parse(value) <= DATE_STEP_MINUTES * 60_000;
+/**
+ * Why no day at all can be chosen, or null when one can: the shut days nearest the last day allowed, since opening them
+ * is what would help, else the limit that lies past the other.
+ */
+export function noDayWhy(bounds: DateBounds): DateLimit | null {
+	const { first, last } = bounds;
+	if (!first || !last || openDays(bounds).length > 0) return null;
+	const shut = first.on > last.on ? undefined : stretchOf(bounds, last.on);
+	return shut ? { on: shut.to, why: shut.why } : first;
+}
+
+/** What a refusal says beside its reason: the days that would work nearest to the one sent, or why there are none. */
+function instead(bounds: DateBounds, value: string | null): Pick<DateProblem, 'works' | 'none'> {
+	const none = noDayWhy(bounds);
+	return none ? { works: null, none } : { works: openNear(bounds, value) };
+}
 
 /**
  * Why a value can't be saved, or null when it can. A value equal to the saved one always can: limits judge a change. A
@@ -132,26 +169,25 @@ const stillNow = (value: string, first: DateLimit): boolean =>
  */
 export function dateProblem(value: string, bounds: DateBounds, saved?: string | null): DateProblem | null {
 	const { grain, first, last } = bounds;
-	if (!isDateValue(value, grain))
-		return { why: 'not_a_day', sent: value, boundary: null, works: openNear(bounds, null) };
+	if (!isDateValue(value, grain)) return { why: 'not_a_day', sent: value, boundary: null, ...instead(bounds, null) };
 	const sent = comparable(value, grain);
 	const before = saved ? comparable(saved, grain) : null;
 	if (sent === before) return null;
 	const held = before === null ? undefined : stretchOf(bounds, before);
 	if (before !== null && held)
-		return { why: held.why, sent: before, boundary: held.to, leaves: true, works: openNear(bounds, sent) };
+		return { why: held.why, sent: before, boundary: held.to, leaves: true, ...instead(bounds, sent) };
 	const crossed = (limit: DateLimit): DateProblem => ({
 		why: limit.why,
 		sent,
 		// A month still running opens on its own last day, not on the last day of the month that has ended.
 		boundary: limit.why === 'not_ended' && grain === 'month' ? lastDayOfThe(sent) : limit.on,
 		...(limit.event ? { event: limit.event } : {}),
-		works: openNear(bounds, sent),
+		...instead(bounds, sent),
 	});
 	if (last && sent > last.on) return crossed(last);
-	if (first && sent < first.on && !stillNow(sent, first)) return crossed(first);
+	if (first && sent < (first.stillFrom ?? first.on)) return crossed(first);
 	const shut = stretchOf(bounds, sent);
-	return shut ? { why: shut.why, sent, boundary: shut.to, works: openNear(bounds, sent) } : null;
+	return shut ? { why: shut.why, sent, boundary: shut.to, ...instead(bounds, sent) } : null;
 }
 
 export interface DateRange {
@@ -177,7 +213,8 @@ export function rangeProblem(
 	if (range.from === null || range.to === null) return null;
 	const from = comparable(range.from, bounds.from.grain);
 	const to = comparable(range.to, bounds.to.grain);
-	if (to < from) {
+	// A range of moments that ends as it starts is empty; one of days is a day long.
+	if (to < from || (to === from && bounds.to.grain === 'moment')) {
 		const onlyStartMoved = !!saved.to && comparable(saved.to, bounds.to.grain) === to;
 		return onlyStartMoved
 			? {
@@ -186,7 +223,7 @@ export function rangeProblem(
 						why: 'after_end',
 						sent: from,
 						boundary: to,
-						works: openNear(withForm(bounds.from, { end: range.to }), from),
+						...instead(withForm(bounds.from, { end: range.to }), from),
 					},
 				}
 			: {
@@ -195,7 +232,7 @@ export function rangeProblem(
 						why: 'before_start',
 						sent: to,
 						boundary: from,
-						works: openNear(withForm(bounds.to, { start: range.from }), to),
+						...instead(withForm(bounds.to, { start: range.from }), to),
 					},
 				};
 	}

@@ -40,6 +40,8 @@ export interface DateField extends Partial<DateMeaningRule> {
 	grain: DateGrain;
 	/** A claim: no older than the company's own policy for the person claiming (Q10). */
 	claim?: true;
+	/** A plan's end: it must still lie ahead at the check, where a start of "now" may be a few minutes old by then. */
+	ends?: true;
 	/** The part of the books whose month locks count, for a field that always posts to the same one. */
 	part?: BookPart;
 	/** Refusals that keep the name they had before the date rules, so a screen or a script that knows it still does. */
@@ -65,7 +67,7 @@ const ORDER_FIELDS = {
 /** Sale events: a start from now (one already past and not changed may stay) and an end within the horizon (Q16). */
 const SALE_EVENT_FIELDS = {
 	'saleEvent.startsAt': { meaning: 'plan', grain: 'moment' },
-	'saleEvent.endsAt': { meaning: 'plan', grain: 'moment' },
+	'saleEvent.endsAt': { meaning: 'plan', grain: 'moment', ends: true },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
 /** Every date field and its rule. A field id with no rule here does not compile. */

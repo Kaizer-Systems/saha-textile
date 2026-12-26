@@ -90,6 +90,11 @@ export const DateLimit = z.object({
 	why: DateWhy,
 	/** Which thing's day it is, when the limit is another thing's day. */
 	event: DateEvent.optional(),
+	/**
+	 * A plan's first moment only: a moment from this one on, a little before `on`, was "now" when it was picked and is
+	 * still taken. Never offered.
+	 */
+	stillFrom: DateValue.optional(),
 });
 export type DateLimit = z.infer<typeof DateLimit>;
 

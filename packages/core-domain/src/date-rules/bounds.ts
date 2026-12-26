@@ -9,7 +9,6 @@ import type {
 	PeriodLock,
 } from '@saha-textile/contracts';
 
-import { plusMonths } from '../gift-cards/gift-card-basics';
 import {
 	booksEve,
 	type FiledGstMonth,
@@ -20,8 +19,8 @@ import {
 	periodStateOf,
 } from '../ledger/ledger-rules';
 import type { YearStanding } from '../ledger/year-close';
-import { addDays, financialYearOfDay, istDay } from '../purchasing/fiscal-year';
-import { earliest, latest, neighbourLimits, type DateNeighbours } from './check';
+import { addDays, financialYearOfDay, istDay, plusMonths } from './calendar';
+import { earliest, latest, NOW_STAYS_GOOD_MINUTES, neighbourLimits, type DateNeighbours } from './check';
 import { atGrain, beside, lastDayOfThe } from './days';
 import { DATE_MEANING_RULES, type DateField, type DateMeaningRule } from './fields';
 
@@ -134,7 +133,20 @@ export function dateBounds(field: DateField, facts: DateFacts, record: DateRecor
 			on: eve && first(record.oldestOn && record.oldestOn < eve ? record.oldestOn : eve),
 			why: 'before_books',
 		}),
-		now: () => ({ on: first(grain === 'moment' ? facts.now : today), why: 'before_now' }),
+		now: () =>
+			grain === 'moment'
+				? {
+						on: first(facts.now),
+						why: 'before_now',
+						...(field.ends
+							? {}
+							: {
+									stillFrom: new Date(
+										Date.parse(facts.now) - NOW_STAYS_GOOD_MINUTES * 60_000,
+									).toISOString(),
+								}),
+					}
+				: { on: first(today), why: 'before_now' },
 		records: () => ({
 			on: facts.recordsKeptMonths === null ? null : first(plusMonths(today, -facts.recordsKeptMonths)),
 			why: 'before_records',

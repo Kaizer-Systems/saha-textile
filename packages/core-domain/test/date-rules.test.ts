@@ -14,6 +14,7 @@ import {
 	dayOf,
 	isDateValue,
 	isRealDay,
+	noDayWhy,
 	openDays,
 	openNear,
 	rangeProblem,
@@ -444,11 +445,78 @@ describe('a day against its limits', () => {
 		expect(dateProblem('2026-27', years)?.boundary).toBe('2025-26');
 	});
 
-	it('“now” stays good for a quarter of an hour while the form is filled in', () => {
-		const plan = dateBounds(field({ meaning: 'plan', grain: 'moment' }), facts());
-		expect(dateProblem('2026-05-08T10:12:00+05:30', plan)).toBeNull();
-		expect(dateProblem('2026-05-08T10:09:00+05:30', plan)?.why).toBe('before_now');
+	it('a start of “now” stays good for an hour while the form is filled in, and is never offered', () => {
+		const plan = dateBounds(DATE_FIELDS['saleEvent.startsAt'], facts());
+		expect(plan.first).toEqual({ on: NOW, why: 'before_now', stillFrom: '2026-05-08T03:55:13.000Z' });
+		// The quarter hour that was running, and the edge of the hour.
+		expect(dateProblem('2026-05-08T10:15:00+05:30', plan)).toBeNull();
+		expect(dateProblem('2026-05-08T09:25:13+05:30', plan)).toBeNull();
+		expect(dateProblem('2026-05-08T09:25:12+05:30', plan)).toMatchObject({
+			why: 'before_now',
+			boundary: NOW,
+			works: { first: NOW },
+		});
+		expect(openDays(plan)[0]?.first).toBe(NOW);
+		// A plan kept by the day starts today, however late the day is.
 		expect(dateProblem('2026-05-07', dateBounds(field({ meaning: 'plan' }), facts()))?.why).toBe('before_now');
+	});
+
+	it('a start picked just before midnight is taken just after it', () => {
+		// 23:58 on 8 May picked, saved at 00:03 on 9 May in India.
+		const after = dateBounds(DATE_FIELDS['saleEvent.startsAt'], facts({ now: '2026-05-08T18:33:00.000Z' }));
+		expect(dateProblem('2026-05-08T23:58:00+05:30', after)).toBeNull();
+		expect(asDays(after).first).toEqual({ on: '2026-05-09', why: 'before_now' });
+	});
+
+	it('an end must still lie ahead: no hour is given to it', () => {
+		const end = dateBounds(DATE_FIELDS['saleEvent.endsAt'], facts());
+		expect(end.first).toEqual({ on: NOW, why: 'before_now' });
+		expect(dateProblem('2026-05-08T10:15:00+05:30', end)?.why).toBe('before_now');
+	});
+
+	it('the hour never reaches back past another limit', () => {
+		const at = (on: string) =>
+			dateBounds(field({ meaning: 'plan', grain: 'moment' }), facts(), { follows: [{ event: 'order', on }] });
+		const placed = at('2026-05-08T10:00:00+05:30');
+		expect(placed.first).toEqual({ on: NOW, why: 'before_now', stillFrom: '2026-05-08T04:30:00.000Z' });
+		expect(dateProblem('2026-05-08T09:55:00+05:30', placed)?.why).toBe('before_now');
+		expect(at('2026-05-08T11:00:00+05:30').first).toEqual({
+			on: '2026-05-08T05:30:00.000Z',
+			why: 'before_event',
+			event: 'order',
+		});
+		expect(at('2026-05-01T11:00:00+05:30').first?.stillFrom).toBe('2026-05-08T03:55:13.000Z');
+		expect(asDays(at('2026-05-08T11:00:00+05:30')).first).toEqual({
+			on: '2026-05-08',
+			why: 'before_event',
+			event: 'order',
+		});
+	});
+
+	it('says why no day works: a counter person whose seven days all lie in a locked month', () => {
+		const voucher = dateBounds(
+			field({ meaning: 'ourdoc', part: 'bank' }),
+			facts({ accountant: false, locks: [lock('2026-04'), lock('2026-05')] }),
+		);
+		const none = { on: '2026-05-31', why: 'month_locked' };
+		expect(openDays(voucher)).toEqual([]);
+		expect(noDayWhy(voucher)).toEqual(none);
+		expect(dateProblem('2026-05-06', voucher)).toEqual({
+			why: 'month_locked',
+			sent: '2026-05-06',
+			boundary: '2026-05-31',
+			works: null,
+			none,
+		});
+		// Older than the person may date: the reason sent back is that one, and why nothing else works is still said.
+		expect(dateProblem('2026-04-30', voucher)).toMatchObject({ why: 'past_role_limit', works: null, none });
+		expect(noDayWhy(dateBounds(field({ meaning: 'ourdoc', part: 'bank' }), facts()))).toBeNull();
+	});
+
+	it('says why no day works when the first day lies past the last', () => {
+		const early = day('event', { booksStartOn: '2027-04-01' });
+		expect(noDayWhy(early)).toEqual({ on: '2027-04-01', why: 'before_books' });
+		expect(noDayWhy(day('ruledata'))).toBeNull();
 	});
 
 	it('finds the open days nearest to a day', () => {
@@ -483,10 +551,19 @@ describe('a day against its limits', () => {
 });
 
 describe('a form’s other boxes', () => {
+	const DATE_BOUNDS_FREE = dateBounds(field({ meaning: 'validity', grain: 'moment' }), facts());
+
 	it('narrow the server’s limits', () => {
 		const end = dateBounds(DATE_FIELDS['saleEvent.endsAt'], facts());
 		const start = '2026-05-20T05:30:00.000Z';
-		expect(withForm(end, { start }).first).toEqual({ on: start, why: 'before_start' });
+		// The end lies past the start, so the start itself is not offered.
+		expect(withForm(end, { start }).first).toEqual({ on: '2026-05-20T05:30:00.001Z', why: 'before_start' });
+		expect(withForm(DATE_BOUNDS_FREE, { end: start }).last).toEqual({
+			on: '2026-05-20T05:29:59.999Z',
+			why: 'after_end',
+		});
+		// A day that limits a moment does it from its own first or last moment.
+		expect(withForm(end, { start: '2026-05-20' }).first?.on).toBe('2026-05-19T18:30:00.000Z');
 		expect(withForm(end, {}).first?.why).toBe('before_now');
 		expect(withForm(day('ruledata'), { end: '2026-06-01' }).last).toEqual({ on: '2026-06-01', why: 'after_end' });
 		expect(withForm(day('ruledata'), {})).toMatchObject({ first: null, last: null });
@@ -547,7 +624,7 @@ describe('the two ends of a range', () => {
 				why: 'before_start',
 				sent: '2026-05-09T04:30:00.000Z',
 				boundary: '2026-05-10T04:30:00.000Z',
-				works: { first: '2026-05-10T04:30:00.000Z', last: '2027-05-08T18:29:59.999Z' },
+				works: { first: '2026-05-10T04:30:00.001Z', last: '2027-05-08T18:29:59.999Z' },
 			},
 		});
 		expect(rangeProblem({ from: at('2026-05-13T10:00'), to: saved.to }, both, { saved })).toEqual({
@@ -556,9 +633,19 @@ describe('the two ends of a range', () => {
 				why: 'after_end',
 				sent: '2026-05-13T04:30:00.000Z',
 				boundary: '2026-05-12T04:30:00.000Z',
-				works: { first: NOW, last: '2026-05-12T04:30:00.000Z' },
+				works: { first: NOW, last: '2026-05-12T04:29:59.999Z' },
 			},
 		});
+	});
+
+	it('a range of moments that ends as it starts is empty; one of days is a day long', () => {
+		const moment = at('2026-05-10T10:00');
+		expect(rangeProblem({ from: moment, to: moment }, both)).toMatchObject({
+			end: 'to',
+			problem: { why: 'before_start' },
+		});
+		const look = { from: day('view'), to: day('view') };
+		expect(rangeProblem({ from: '2026-05-08', to: '2026-05-08' }, look)).toBeNull();
 	});
 
 	it('a start already past stays with an end that is moved on', () => {

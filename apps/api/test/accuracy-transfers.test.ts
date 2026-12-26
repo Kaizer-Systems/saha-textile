@@ -238,7 +238,7 @@ describe.skipIf(!canRun())('stock transfers within a State and between States: t
 					sku: CATALOGUE.tant.sku,
 					quantity: 100,
 					unitCostINR: 1_000,
-					receivedOn: '2026-04-01',
+					receivedOn: '2026-03-31',
 					note: '',
 				},
 				{
@@ -246,7 +246,7 @@ describe.skipIf(!canRun())('stock transfers within a State and between States: t
 					sku: CATALOGUE.banarasi.sku,
 					quantity: 10,
 					unitCostINR: 9_000,
-					receivedOn: '2026-04-01',
+					receivedOn: '2026-03-31',
 					note: '',
 				},
 				{
@@ -254,7 +254,7 @@ describe.skipIf(!canRun())('stock transfers within a State and between States: t
 					sku: CATALOGUE.kurta.sku,
 					quantity: 30,
 					unitCostINR: 2_000,
-					receivedOn: '2026-04-01',
+					receivedOn: '2026-03-31',
 					note: '',
 				},
 			],

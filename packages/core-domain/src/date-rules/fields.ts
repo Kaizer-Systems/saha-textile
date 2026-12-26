@@ -272,6 +272,8 @@ const BOOKS_FIELDS = {
 		codes: { before_event: 'opening_due_before_bill' },
 	},
 	'partyOpeningPayment.paidOn': PAID,
+	// Goods the shop held when the books started came on any day up to the one before; the load itself stands on that day.
+	'openingStock.receivedOn': { meaning: 'theirdoc', grain: 'day', floor: null, shut: null },
 	'bankTransfer.date': { meaning: 'event', grain: 'day', late: 'money', part: 'bank' },
 	// The bank's own lines, kept as they came; what is posted for one follows the books' own months.
 	'bankStatement.lineDate': { meaning: 'theirdoc', grain: 'day', floor: null, shut: null },

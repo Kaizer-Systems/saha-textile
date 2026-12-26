@@ -1,5 +1,7 @@
 import type { CompanyProfile, FeatureSwitches, GstRegistration } from '@saha-textile/contracts';
 
+import type { TransactionContext } from './transaction-manager.port';
+
 /**
  * Company setup (accounts brief J, CT, G1–G2; owner-approved 2026-11-23). One profile and one set of
  * feature switches per deployment; GST registrations are one per state (plus an ISD when used).
@@ -7,7 +9,8 @@ import type { CompanyProfile, FeatureSwitches, GstRegistration } from '@saha-tex
  */
 export interface CompanyRepository {
 	getProfile(): Promise<CompanyProfile | null>;
-	saveProfile(profile: CompanyProfile, expectedUpdatedAt: string | null): Promise<void>;
+	/** Joins the caller's transaction when given: what follows the books' start is moved with it. */
+	saveProfile(profile: CompanyProfile, expectedUpdatedAt: string | null, context?: TransactionContext): Promise<void>;
 	listRegistrations(): Promise<GstRegistration[]>;
 	getRegistration(id: string): Promise<GstRegistration | null>;
 	findRegistrationByGstin(gstin: string): Promise<GstRegistration | null>;

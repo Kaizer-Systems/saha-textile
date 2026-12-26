@@ -25,6 +25,8 @@ function scriptedAdmin(overrides: Record<string, Handler> = {}) {
 		requests: [{ id: 'req_1' }],
 	});
 	const routes: Record<string, Handler> = {
+		'GET /admin/company': () => ({ legalName: 'Demo shop', booksStartOn: null, updatedAt: null }),
+		'PUT /admin/company': () => ({}),
 		'GET /admin/opening-stock': () => [],
 		'POST /admin/opening-stock/check': (body) => ({
 			rows: (body as { rows: Array<{ sku: string }> }).rows.map((row) => ({
@@ -205,6 +207,7 @@ describe('the demo orders run: setting the shop up', () => {
 		expect(clock.set).toHaveBeenCalledWith('2025-04-01T04:30:00.000Z');
 		const posted = api.calls.filter((call) => call.method !== 'GET').map((call) => `${call.method} ${call.path}`);
 		expect(posted).toEqual([
+			'PUT /admin/company',
 			'POST /admin/company/registrations',
 			'PUT /admin/company/features',
 			'POST /admin/locations',
@@ -244,7 +247,8 @@ describe('the demo orders run: setting the shop up', () => {
 
 	it('changes nothing when the shop is already set up', async () => {
 		const api = scriptedAdmin({
-			'GET /admin/opening-stock': () => [{ number: 'OS/25-26/000001', postedAt: '2025-04-01T04:30:00.000Z' }],
+			'GET /admin/company': () => ({ booksStartOn: '2025-04-01', updatedAt: '2025-04-01T04:00:00.000Z' }),
+			'GET /admin/opening-stock': () => [{ number: 'OS/24-25/000001', postedAt: '2025-04-01T04:30:00.000Z' }],
 			'GET /admin/company/registrations': () => [{ id: 'gst_1' }],
 			'GET /admin/company/features': () => ({
 				rows: ['locations', 'exports', 'business_accounts', 'paypal', 'tax_invoices'].map((key) => ({
@@ -290,7 +294,7 @@ describe('the demo orders run: setting the shop up', () => {
 		expect(api.calls.some((call) => call.path === '/admin/payments/routing' && call.method === 'POST')).toBe(true);
 	});
 
-	it('loads the typed stock as opening stock on 1 April 2025, refused rows given back', async () => {
+	it('starts the books on 1 April 2025, then loads the typed stock for the day before, refused rows given back', async () => {
 		const api = scriptedAdmin();
 		const typed = Array.from({ length: 401 }, (_, index) => ({
 			sku: index === 3 ? 'REFUSED-3' : index === 400 ? 'REFUSED-400' : `SKU-${index}`,
@@ -302,6 +306,13 @@ describe('the demo orders run: setting the shop up', () => {
 		await new DemoOrdersRun(api, { set: vi.fn() }, 7, (line) => said.push(line), typedStock).setUp();
 		const posts = api.calls.filter((call) => call.method === 'POST' && call.path === '/admin/opening-stock');
 		expect(posts).toHaveLength(1);
+		// The load needs the start, so the company is saved before the first check.
+		const paths = api.calls.map((call) => `${call.method} ${call.path}`);
+		expect(paths.indexOf('PUT /admin/company')).toBeLessThan(paths.indexOf('POST /admin/opening-stock/check'));
+		expect(api.calls.find((call) => call.method === 'PUT' && call.path === '/admin/company')?.body).toMatchObject({
+			profile: { legalName: 'Demo shop', kind: 'private_limited', booksStartOn: '2025-04-01' },
+			expectedUpdatedAt: null,
+		});
 		const body = posts[0]?.body as { rows: Array<Record<string, unknown>>; requestKey: string };
 		expect(body.requestKey).toBe('sandbox-demo-opening-2025-04-01-0');
 		expect(body.rows).toHaveLength(399);
@@ -310,11 +321,11 @@ describe('the demo orders run: setting the shop up', () => {
 			sku: 'SKU-0',
 			quantity: 2,
 			unitCostINR: 550,
-			receivedOn: '2025-04-01',
+			receivedOn: null,
 			note: 'Demo opening stock',
 		});
 		expect(typedStock.giveBack.mock.calls).toEqual([[['REFUSED-3']], [['REFUSED-400']]]);
-		expect(said[0]).toBe('Opening stock on 2025-04-01: 399 SKUs (2 refused).');
+		expect(said[0]).toBe('Opening stock for books from 2025-04-01: 399 SKUs (2 refused).');
 		expect(api.calls.find((call) => call.path === '/admin/accounts/import')?.body).toEqual({
 			source: 'template_csv',
 			start: 'date',

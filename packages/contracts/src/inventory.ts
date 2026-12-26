@@ -840,6 +840,7 @@ export const OpeningStockRow = z.object({
 	sku: z.string().trim().max(80),
 	quantity: z.number(),
 	unitCostINR: z.number().nullable(),
+	/** The day the goods came, up to the day before the books start; null (left blank) means that day. */
 	receivedOn: IsoDay.nullable().default(null),
 	note: z.string().trim().max(200).default(''),
 });
@@ -873,10 +874,12 @@ export const OpeningStockCheckResult = z.object({
 		costMissing: z.number().int(),
 		unknownSku: z.number().int(),
 		alreadyHasStock: z.number().int(),
-		/** Quantity off the step or below 1, a received date after today, or the SKU twice. */
+		/** Quantity off the step or below 1, goods received once the books had started, or the SKU twice. */
 		invalid: z.number().int(),
 	}),
-	/** The number the load will get if posted now (OS/26-27/000001); a later post may take it first. */
+	/** The load's own day, the day before the books start: a row left blank was received by then. */
+	on: IsoDay,
+	/** The number the load will get if posted now (OS/25-26/000001), of the year of its own day; a later post may take it first. */
 	nextNumber: z.string(),
 });
 export type OpeningStockCheckResult = z.infer<typeof OpeningStockCheckResult>;

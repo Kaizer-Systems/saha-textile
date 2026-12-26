@@ -243,12 +243,13 @@ company and need every location.
   it when paid, as for a purchase bill. Bills count at the GSTIN they are billed to. A bill is paid by what reached
   the supplier and the TDS deducted from it (the TDS is paid to the Government on the supplier's behalf), by an
   advance set against it, and lowered by the supplier's credit notes.
-- **GSTR-9.** The books' input credit for table 6 counts each bill's claimable tax in the month of its date, less its
-  credit notes' tax in the month of theirs; a bill under reverse charge, from abroad or not, counts through its
+- **GSTR-9.** Table 6 counts each bill's tax in the month of its date, less its credit notes' tax in the month of
+  theirs; table 7 takes the blocked part out again. A bill under reverse charge, from abroad or not, counts through its
   self-invoice.
-- **GSTR-2B.** Posted bills billed to the GSTIN's locations are matched with 2B on their claimable tax only, so
-  accepting one never claims blocked tax; a fully blocked bill still matches and claims nothing. A bill under reverse
-  charge matches and claims nothing too.
+- **GSTR-2B.** Posted bills billed to the GSTIN's locations are matched with 2B on their whole tax, the blocked part
+  too, as the supplier reports it. Accepting a line claims only the claimable part; GSTR-3B shows the blocked part in
+  4(A)(5) and takes it out in 4(B)(1) ([Tax that is never credit](./gst-returns.md#tax-that-is-never-credit)). A fully
+  blocked bill matches and leaves no credit. A bill under reverse charge matches and claims nothing through its line.
 - **GSTR-6.** An input service distributor's bills are expense bills billed to the ISD's location, except those under
   reverse charge. Each invoice in
   GSTR-6A must be one of them (same supplier GSTIN and bill number, tax within ₹1 a head), or the return lists

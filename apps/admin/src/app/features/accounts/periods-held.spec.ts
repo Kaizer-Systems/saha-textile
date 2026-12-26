@@ -160,6 +160,11 @@ describe('a month whose GST return is filed', () => {
 		});
 	});
 
+	it('joins the held parts as Bengali does', async () => {
+		await lockAMonth('2026-10', { held: [OCTOBER], booksStartMonth: '2026-10' }, 'bn');
+		expect(words('lock_held')).toContain('মাসটা এগুলোর জন্য লক থাকবে: বিক্রি এবং কেনাকাটা।');
+	});
+
 	it('gives the month Everyone when a held part joins the ones being reopened', async () => {
 		const { fixture, page } = await lockAMonth('2026-10', { held: [OCTOBER], booksStartMonth: '2026-10' });
 		chooseParts(fixture, 'Cash');

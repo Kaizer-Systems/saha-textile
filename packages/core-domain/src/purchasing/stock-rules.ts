@@ -1,3 +1,4 @@
+import { indiaMoment } from '../days/days';
 import { roundMoney } from '../pricing/money';
 import { daysBetween, istDay } from './fiscal-year';
 import type { EntryProblem } from './purchase-rules';
@@ -268,9 +269,10 @@ export type OpeningRowResult =
 
 /**
  * o01: a row is ready only with a known SKU that has never had stock, a whole quantity above 0
- * (metres in steps of 0.1), a received date not after today, and a cost. Posting stays off until
- * every row is ready. The received date only places the pieces in the ageing bands; the stock
- * enters the books on the posting day.
+ * (metres in steps of 0.1), a received date the date rules take (up to the day before the books
+ * start), and a cost. Posting stays off until every row is ready. The received date places the
+ * pieces in the ageing bands and in the order they are sold; the load itself stands on the day
+ * before the books start.
  */
 export function classifyOpeningRow(input: {
 	known: boolean;
@@ -279,18 +281,24 @@ export function classifyOpeningRow(input: {
 	unitCostINR: number | null;
 	hasStockOrMovements: boolean;
 	repeated: boolean;
-	receivedOn?: string | null;
-	today?: string;
+	/** The date rules refuse the received day (`openingStock.receivedOn`). */
+	receivedOnRefused?: boolean;
 }): OpeningRowResult {
 	if (!input.known) return 'unknown_sku';
 	if (input.repeated) return 'repeated';
 	const units = input.soldBy === 'metre' ? input.quantity * 10 : input.quantity;
 	if (!(input.quantity > 0) || Math.abs(units - Math.round(units)) > 1e-9) return 'quantity_invalid';
-	if (input.receivedOn && input.today && input.receivedOn > input.today) return 'date_invalid';
+	if (input.receivedOnRefused) return 'date_invalid';
 	if (input.hasStockOrMovements) return 'already_has_stock';
 	if (input.unitCostINR === null || !(input.unitCostINR >= 0)) return 'cost_missing';
 	return 'ready';
 }
+
+/** A load being posted and the books' start being moved take this turn, so neither goes by what the other is changing. */
+export const OPENING_STOCK_TURN = 'openingStock';
+
+/** The moment a load's pieces count as received: noon in India on the day they came. */
+export const openingReceivedAt = (day: string): string => indiaMoment(day, '12:00');
 
 /** The chart as the opening-stock check reads it: groups (with their parents) and the ledgers in them. */
 export interface OpeningStockChart {

@@ -8,8 +8,10 @@ import { NEVER, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
+import { refused, speak } from '@core/accounts/cash-short.testing';
 import { CompanyGateway } from '@core/company/company.gateway';
 import { dayLimits } from '@core/date-rules/day-limits.testing';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -287,15 +289,15 @@ describe('Settings › Company (accounts brief J1, CT1–CT6)', () => {
 		expect(button(open.fixture)?.disabled).toBe(true);
 		await open.page.confirmStart();
 		expect(open.gateway.confirmBooksStart).toHaveBeenCalledTimes(1);
-		const refused = setup(profile(), undefined, {
+		const late = setup(profile(), undefined, {
 			start,
 			confirmError: {
 				error: { issues: [{ message: 'books_start_after_first_entry', params: { first: '2026-03-20' } }] },
 			},
 		});
-		await settle(refused.fixture);
-		await refused.page.confirmStart();
-		expect(refused.notifier.showError).toHaveBeenCalledWith('co_problem_books_start_after_first_entry');
+		await settle(late.fixture);
+		await late.page.confirmStart();
+		expect(late.notifier.showError).toHaveBeenCalledWith('co_problem_books_start_after_first_entry');
 		const reader = setup(profile(), ['setting.index'], { start });
 		await settle(reader.fixture);
 		expect(reader.fixture.nativeElement.querySelector('#co_books_start_unconfirmed')).not.toBeNull();
@@ -343,6 +345,27 @@ describe('Settings › Company (accounts brief J1, CT1–CT6)', () => {
 		const alone = setup(profile());
 		await settle(alone.fixture);
 		expect(alone.page.partnerPay()).toBeNull();
+	});
+
+	it('says how many opening stock rows hold a start back, and which day it was', async () => {
+		const start = { ...started, confirmedAt: null };
+		const held = setup(profile(), undefined, {
+			start,
+			confirmError: refused('books_start_opening_received', { count: 3, from: '2026-02-10' }),
+		});
+		await settle(held.fixture);
+		for (const [lang, said] of [
+			[
+				'en',
+				'The books can’t start on 10 Feb 2026: opening stock has goods that came on or after that day (rows: 3).',
+			],
+			['bn', 'খাতা 10 ফেব 2026 তারিখে শুরু হতে পারে না: ওপেনিং স্টকে সেদিন বা তার পরে আসা মাল আছে (3টা সারিতে)।'],
+		] as const) {
+			speak(lang);
+			await held.page.confirmStart();
+			expect(held.notifier.showError).toHaveBeenLastCalledWith(said);
+		}
+		setDateLanguage('en');
 	});
 
 	it('does not change the kind without company.edit', async () => {

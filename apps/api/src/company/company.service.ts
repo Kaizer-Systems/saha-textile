@@ -79,6 +79,7 @@ import { DateRulesService } from '../date-rules/date-rules.service';
 import { lutFacts, termsFacts } from '../date-rules/records-books';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { booksStartOf } from './books-start';
+import { OpeningStockDays } from '../purchasing/opening-stock-days';
 
 const refuse = (codes: readonly string[]) =>
 	new BadRequestException({
@@ -121,6 +122,9 @@ export class CompanyService implements OnModuleInit {
 		/** The returns marked filed: no terms start inside their months. */
 		@Inject(GST_RETURN_REPOSITORY)
 		private readonly gstReturns: Pick<GstReturnRepository, 'list'> | null = null,
+		/** The day opening stock stands on follows the books' start. */
+		@Inject(OpeningStockDays)
+		private readonly openingStock: Pick<OpeningStockDays, 'refuseMove' | 'moveWith'> | null = null,
 	) {}
 
 	/** DT-03 runs at every start in every copy: the save is version-checked, so a second copy changes nothing. */
@@ -243,7 +247,7 @@ export class CompanyService implements OnModuleInit {
 			updatedAt: at,
 			updatedBy: actorId,
 		});
-		await this.repository.saveProfile(next, expectedUpdatedAt);
+		await this.saveWithStart(next, before.booksStartOn, expectedUpdatedAt);
 		await this.logChanges('company.books_start.confirm', 'companyProfile', 'profile', before, next, actorId);
 		return this.booksStart();
 	}
@@ -253,9 +257,28 @@ export class CompanyService implements OnModuleInit {
 		const facts = await this.booksFacts();
 		const superAdmin = await this.isSuperAdmin(actorId);
 		const problem = booksStartMoveProblem({ current, next, superAdmin, ...facts });
-		if (!problem) return;
-		const first = facts.earliestEntryOn ?? facts.openingBalancesOn;
-		throw new ConflictException(accountsRefusal(problem, first ? { first } : undefined));
+		if (problem) {
+			const first = facts.earliestEntryOn ?? facts.openingBalancesOn;
+			throw new ConflictException(accountsRefusal(problem, first ? { first } : undefined));
+		}
+		await this.openingStock?.refuseMove(current, next);
+	}
+
+	/**
+	 * Saves a profile, and with a books start that moves also the day opening stock stands on, in the same transaction.
+	 * A first start moves nothing: no load is posted before there is one.
+	 */
+	private async saveWithStart(
+		next: CompanyProfile,
+		current: string | null,
+		expectedUpdatedAt: string | null,
+	): Promise<void> {
+		const start = next.booksStartOn;
+		if (!this.openingStock || !current || !start || start === current)
+			return this.repository.saveProfile(next, expectedUpdatedAt);
+		return this.openingStock.moveWith({ from: current, to: start }, (context) =>
+			this.repository.saveProfile(next, expectedUpdatedAt, context),
+		);
 	}
 
 	/** The books start among the days it may be; `path` is what the route calls it. */
@@ -407,7 +430,7 @@ export class CompanyService implements OnModuleInit {
 		if (problems.length) throw refuse(problems);
 		for (const { field, value, ...how } of companyDaysChanged(before, next))
 			await checkDay(this.dates, field, value, undefined, { now, ...how });
-		await this.repository.saveProfile(next, expectedUpdatedAt);
+		await this.saveWithStart(next, kept, expectedUpdatedAt);
 		// F1: the company's own record keeps an edit log, as the books do (8 years).
 		await this.logChanges('company.profile.save', 'companyProfile', 'profile', before, next, actorId);
 		return next;

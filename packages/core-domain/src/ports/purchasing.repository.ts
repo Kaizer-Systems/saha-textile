@@ -369,15 +369,23 @@ export interface OpeningStockRecord {
 	id: string;
 	number: string;
 	requestKey: string;
+	/** When and by whom it was keyed. */
 	postedAt: string;
 	postedBy: string | null;
+	/**
+	 * The load's own day, the day before the books start, which its stock movements and cost layers carry too. It follows
+	 * the books' start in the same transaction (`moveTo`); its number stays as issued. A load keyed before loads had a
+	 * day of their own has none until the release step `opening-stock-day` gives it one.
+	 */
+	on?: string | null;
 	rows: Array<{
 		variantId: string;
 		productId: string;
 		sku: string;
 		quantity: number;
 		unitCostINR: number;
-		receivedOn: string;
+		/** The day typed for the goods; null for a row left blank, whose goods came by the load's own day. */
+		receivedOn: string | null;
 		layerId: string;
 		note: string;
 	}>;
@@ -389,6 +397,13 @@ export interface OpeningStockRepository {
 	findByRequestKey(key: string): Promise<OpeningStockRecord | null>;
 	save(record: OpeningStockRecord, context?: TransactionContext): Promise<void>;
 	list(): Promise<OpeningStockRecord[]>;
+	/** How many rows of the loads that have a day say their goods came on or after `from` and before `before`. */
+	receivedBetween(from: string, before: string, context?: TransactionContext): Promise<number>;
+	/**
+	 * Moves every load that has a day of its own to another one, with its stock movements, its cost layers and the
+	 * received day of the rows left blank, in the transaction that moves the books' start. Answers how many moved.
+	 */
+	moveTo(on: string, context: TransactionContext): Promise<number>;
 }
 
 /** Raised when the register of issued numbers already holds the number (or the count) being issued. */

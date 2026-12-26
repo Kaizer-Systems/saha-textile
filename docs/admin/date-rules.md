@@ -50,7 +50,7 @@ Under the numbers stand the rows nobody sets, each with a lock and where it come
 | Row                           | Read from                                                                           |
 | ----------------------------- | ----------------------------------------------------------------------------------- |
 | The books' start              | **Settings › Company**, or the day the books propose when none is set               |
-| Filed GST returns             | The filings: nothing is dated into a filed month                                    |
+| Filed GST returns             | The filings: a filed return never reopens                                           |
 | Finalised years               | **Accounts › Close the year**                                                       |
 | Locked months                 | **Accounts › Periods and locks**                                                    |
 | Nothing after today           | The rule itself, by India's day on the server                                       |

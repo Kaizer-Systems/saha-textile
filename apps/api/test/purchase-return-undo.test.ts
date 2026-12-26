@@ -7,6 +7,9 @@ import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { PurchaseReturnUndoController } from '../src/purchasing/purchase-return-undo.controller';
 import { PurchaseReturnUndoService } from '../src/purchasing/purchase-return-undo.service';
 import { PurchasingModule } from '../src/purchasing/purchasing.module';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pr_problem_', 'pur_problem_');
 
 /**
  * B7-ED5 (brief "Refunds, fees and draft entries", round 7): a sent purchase return with nothing settled, cancelled:

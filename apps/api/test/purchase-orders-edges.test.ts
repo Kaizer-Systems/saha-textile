@@ -4,6 +4,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { PurchaseOrdersService } from '../src/purchasing/purchase-orders.service';
 import type { PurchaseLocations } from '../src/purchasing/purchase-locations';
 import { AGARTALA, MAIN, purchasePlaces } from './purchase-places-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 const TODAY = '2026-11-24';
 
@@ -348,6 +351,28 @@ describe('purchase orders: delete, copy, receive, close and cancel', () => {
 		expect(cancelled).toMatchObject({ status: 'cancelled', closedReason: 'Not needed' });
 	});
 
+	it('refuses to send with no price agreed, naming the item, and an order the books could not hold', async () => {
+		await expect(
+			build({ found: order({ lines: [line({ agreedPriceINR: null })] }) }).service.send(
+				'po_1',
+				{ via: 'pdf' } as never,
+				null,
+			),
+		).rejects.toMatchObject({
+			response: { issues: [{ path: ['agreed_price_missing', 'lines'], params: { sku: 'SAR-1' } }] },
+		});
+		await expect(
+			build().service.create(
+				write({
+					lines: [{ variantId: 'v1', quantity: 1_000_000, agreedPriceINR: 99_999_999, gstRatePct: 5 }],
+				}) as never,
+				null,
+			),
+		).rejects.toMatchObject({
+			response: { issues: [{ path: ['order_too_large', 'lines'], params: { limitINR: expect.any(Number) } }] },
+		});
+	});
+
 	it('neither closes nor cancels while a purchase entry still waits on it, and names the bills', async () => {
 		const waiting = [{ billNumber: 'BW/88' }, { billNumber: 'BW/91' }];
 		const said = (action: string) => ({
@@ -365,6 +390,16 @@ describe('purchase orders: delete, copy, receive, close and cancel', () => {
 		const { service } = build({ found: order({ status: 'sent' }), waiting });
 		await expect(service.closeShort('po_1', 'gone', null)).rejects.toMatchObject(said('close'));
 		await expect(service.cancel('po_1', 'gone', null)).rejects.toMatchObject(said('cancel'));
+		// The filter keeps a value of at most 120 characters: a long list ends in dots, so the screen can still name it.
+		const long = build({
+			found: order({ status: 'sent' }),
+			waiting: Array.from({ length: 20 }, (_, at) => ({ billNumber: `BW/2026/${at}` })),
+		});
+		const named = await long.service.cancel('po_1', 'gone', null).catch((e: { getResponse(): unknown }) => e);
+		const bills = (named as { getResponse(): { issues: { params: { bills: string } }[] } }).getResponse().issues[0]
+			?.params.bills;
+		expect(bills).toMatch(/^BW\/2026\/0, BW\/2026\/1, .*…$/);
+		expect(bills).toHaveLength(120);
 	});
 
 	it('turns a stale save into the conflict the support makes', async () => {

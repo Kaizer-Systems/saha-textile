@@ -209,7 +209,7 @@ describe('New design arrived: a draft product (p05)', () => {
 			expect.objectContaining({ supplierItemCode: null, skuPrefix: null, mrpINR: null }),
 		);
 		expect(gateway.createDraftProduct).not.toHaveBeenCalledWith(expect.objectContaining({ supplierId: null }));
-		expect(popup.fieldErrors()).toEqual({ skuPrefix: 'That code is taken' });
+		expect(popup.fieldErrors()).toEqual({ skuPrefix: 'That code is taken', other: 'Something else' });
 		expect([popup.error(), popup.saving()]).toEqual(['That code is taken', false]);
 		await popup.chooseCategory('other');
 		expect(popup.error()).toBe('purchasing_action_failed');

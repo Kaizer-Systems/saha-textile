@@ -35,6 +35,9 @@ import { bootOn, canRun, key, OWNER_ID, owner, refusal, service, shutDown } from
 import { buy } from './accuracy/buying';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { ACTOR, TwoAccounts } from './accuracy/two-accounts';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 /**
  * What happens around a set-off (owner, 25 Dec 2026): each kind of paper it settles, and what a shop does to those papers

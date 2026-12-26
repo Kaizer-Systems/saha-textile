@@ -3,6 +3,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { InventorySettingsService } from '../src/purchasing/inventory-settings.service';
 import { AGARTALA, HOME, MAIN, TRIPURA, purchasePlaces } from './purchase-places-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 /** Purchases tied to a location (brief "Locations, refunds and money from abroad" §1, approved 7 Dec 2026). */
 const person = { userId: 'adm_1', permissions: [] } as never;

@@ -2,6 +2,9 @@ import { StockMovementRefusedError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { StockApprovalsService } from '../src/purchasing/stock-approvals.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 /**
  * The approvals queue (i05, i05b) with numbered adjustments (accounts brief D5, E3): every path, and an approved
@@ -221,6 +224,13 @@ describe('approving (D5: numbered and posted)', () => {
 				response: { issues: [{ code: 'stock_short_here', params: { place: 'Main store', freeQty: 12 } }] },
 			},
 		);
+		// Asked on a hold that was taken back meanwhile: judged again by the hold as it stands.
+		await expect(
+			setup({
+				found: request({ action: 'release', holdId: 'hold_1', quantity: 5 }),
+				hold: { id: 'hold_1', quantity: 2, status: 'open' },
+			}).service.approve('adj_1', owner),
+		).rejects.toMatchObject({ response: { issues: [{ code: 'adjust_over_hold' }] } });
 		await expect(
 			setup({ applyFails: new StockMovementRefusedError('moved') as never }).service.approve('adj_1', owner),
 		).rejects.toMatchObject({ response: { issues: [{ code: 'stock_moved_meanwhile' }] } });

@@ -3,6 +3,9 @@ import { StaleVersionError, StockMovementRefusedError } from '@saha-textile/core
 import { describe, expect, it, vi } from 'vitest';
 
 import { StockCountsService } from '../src/purchasing/stock-counts.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 const poster = { userId: 'adm_1', permissions: ['stock_count.post', 'stock.cost', 'stock.approve'] } as never;
 const reviewer = { userId: 'adm_1', permissions: ['stock_count.post', 'stock.cost'] } as never;

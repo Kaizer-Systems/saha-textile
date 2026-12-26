@@ -3,6 +3,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { InventorySettingsService } from '../src/purchasing/inventory-settings.service';
 import { ShopDetailsService } from '../src/purchasing/shop-details.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 /** A GSTIN with its right check character. */
 const valid = (gstin: string) => gstin.slice(0, 14) + (gstinProblem(gstin)?.expected ?? gstin.slice(14));
@@ -24,6 +27,20 @@ describe('inventory settings, edges', () => {
 	}
 	const write = (settings: InventorySettings, over: Record<string, unknown> = {}) =>
 		({ ...settings, ...over }) as never;
+
+	it('keeps who does each step and the books-closed date to the super admin, saying which was tried', async () => {
+		const { service, settings, support } = build();
+		const steps = write(settings, { stepRules: { ...settings.stepRules, postRoleId: 'role_1' } });
+		await expect(service.update(steps, 'adm_1')).rejects.toMatchObject({
+			response: { issues: [{ path: ['step_rules_super_admin', 'stepRules'] }] },
+		});
+		await expect(service.update(write(settings, { booksClosedUpTo: '2026-10-31' }), 'adm_1')).rejects.toMatchObject(
+			{
+				response: { issues: [{ path: ['books_closed_super_admin', 'booksClosedUpTo'] }] },
+			},
+		);
+		expect(support.record).toHaveBeenCalledTimes(2);
+	});
 
 	it('refuses a step role that no longer exists', async () => {
 		const { service, settings } = build();
@@ -53,6 +70,27 @@ describe('inventory settings, edges', () => {
 		).rejects.toMatchObject({
 			response: { issues: [{ message: 'That is not a GSTIN.' }] },
 		});
+	});
+
+	it('refuses a role that lacks the step’s permission, naming the role', async () => {
+		const { service, settings } = build({}, { role_1: { id: 'role_1', label: 'Store keeper', permissions: [] } });
+		for (const step of ['draft', 'check', 'post', 'payment'])
+			await expect(
+				service.update(
+					write(settings, { stepRules: { ...settings.stepRules, [`${step}RoleId`]: 'role_1' } }),
+					'adm_1',
+					{ superAdmin: true },
+				),
+			).rejects.toMatchObject({
+				response: {
+					issues: [
+						{
+							path: [`role_cannot_${step}`, `stepRules.${step}RoleId`],
+							params: { role: 'Store keeper' },
+						},
+					],
+				},
+			});
 	});
 
 	it('stores a typed GSTIN upper-case and says the shop’s details changed', async () => {
@@ -140,6 +178,16 @@ describe('shop details, edges', () => {
 		const impact = await build({ home: '00' }).service.impact(WB);
 		expect(impact.stateFrom).toEqual({ code: '00', name: '00' });
 		expect(impact.stateTo).toEqual({ code: '19', name: 'West Bengal' });
+	});
+
+	it('refuses someone without Edit shop details, and keeps the attempt', async () => {
+		const { service, support } = build();
+		await expect(
+			service.update({ legalName: 'Saha Textile', gstin: WB, expectedUpdatedAt: null } as never, 'adm_1', {
+				canEdit: false,
+			}),
+		).rejects.toMatchObject({ response: { message: 'shop_details_edit_only' } });
+		expect(support.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'shop_details.refused' }));
 	});
 
 	it('refuses a GSTIN that is not a GSTIN', async () => {

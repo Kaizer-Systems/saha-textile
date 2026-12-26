@@ -2,6 +2,9 @@ import { StockMovementRefusedError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { StockService } from '../src/purchasing/stock.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 /**
  * Stock screens (i01–i06) with numbered adjustments (accounts brief D5, E1, E3): every path of the stock service, and a

@@ -11,6 +11,9 @@ import {
 	shortWhen,
 } from '../src/purchasing/purchasing-support';
 import { clusterHarness } from './cluster-harness';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 interface Parts {
 	stepRules?: Record<string, string | null>;

@@ -9,6 +9,9 @@ import { StockController, StockCountsController } from '../src/purchasing/stock.
 import { StockService } from '../src/purchasing/stock.service';
 import { StockWriter, type StockChange } from '../src/purchasing/stock-writer';
 import { AGARTALA, MAIN, purchasePlaces } from './purchase-places-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 /**
  * Stock per location, who sees which location and stock for the website (brief "Locations, refunds and money from

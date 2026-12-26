@@ -14,6 +14,9 @@ import { PurchaseOrdersService } from '../src/purchasing/purchase-orders.service
 import { SupplierBills } from '../src/purchasing/supplier-bills';
 import { purchasePlaces } from './purchase-places-memory';
 import { hsnRateTemplates } from './hsn-rates-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 /**
  * Brief 26 B12: a supplier's bill line as billed (their own wording), the GST rate our product's HSN calls for at the

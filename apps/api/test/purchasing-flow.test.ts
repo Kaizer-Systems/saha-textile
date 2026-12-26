@@ -75,6 +75,9 @@ import { SupplierBills } from '../src/purchasing/supplier-bills';
 import { MAIN, purchasePlaces } from './purchase-places-memory';
 import { hsnRateTemplates } from './hsn-rates-memory';
 import { NO_OPENINGS } from './no-openings';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 /**
  * Purchases and stock end to end, on a database of its own (dropped afterwards): the services

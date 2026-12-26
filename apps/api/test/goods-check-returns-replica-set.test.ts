@@ -29,6 +29,9 @@ import {
 import { type Bought, buy } from './accuracy/buying';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { oneStore, supplierOf } from './accuracy/one-store';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 /**
  * Pieces the goods check kept out (damaged, or never came) have two ends: the return is sent, or the supplier will not

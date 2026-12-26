@@ -3,6 +3,9 @@ import { StockMovementRefusedError } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
 import { OpeningStockService } from '../src/purchasing/opening-stock.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 /**
  * Opening stock (o01): the check, the one-time post with its cost layers, ledger rows and number,

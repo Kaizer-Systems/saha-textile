@@ -31,7 +31,14 @@ function setup(options: { banks?: number; chart?: 'fails'; fail?: string } = {})
 	};
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
-		imports: [SupplierPrepayPopup, TranslocoTestingModule.forRoot({ langs: { en: {} } })],
+		imports: [
+			SupplierPrepayPopup,
+			TranslocoTestingModule.forRoot({
+				langs: { en: {} },
+				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+				preloadLangs: true,
+			}),
+		],
 		providers: [
 			{ provide: NgbActiveModal, useValue: modal },
 			{ provide: ExpenseBillsGateway, useValue: gateway },
@@ -95,7 +102,7 @@ describe('paying a supplier before the bill', () => {
 		await down.popup.start('advance', MSG91);
 		down.fixture.detectChanges();
 		expect(down.popup.banks()).toEqual([]);
-		expect(down.element.querySelector('.alert')?.textContent?.trim()).toBe('en.rf_ledgers_failed');
+		expect(down.element.querySelector('.alert')?.textContent?.trim()).toBe('rf_ledgers_failed');
 	});
 
 	it('moves what was used of a recharge, never more than is still prepaid', async () => {

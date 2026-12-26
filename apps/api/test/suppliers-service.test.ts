@@ -5,6 +5,9 @@ import { refuse } from '../src/purchasing/purchasing-support';
 import { SupplierDues } from '../src/purchasing/supplier-dues';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
 import { NO_OPENINGS } from './no-openings';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 /** Suppliers (s01–s03), with self-invoices on the statement (accounts brief D). Fakes for every store. */
 

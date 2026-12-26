@@ -29,6 +29,9 @@ import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { StockCountUndoService } from '../src/purchasing/stock-count-undo.service';
 import { StockCountsService } from '../src/purchasing/stock-counts.service';
 import { StockWriter } from '../src/purchasing/stock-writer';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('count_problem_', 'pur_problem_');
 
 /**
  * Reversing a posted stock count, on the real replica set, with each "copy" of the API its own services: a count that

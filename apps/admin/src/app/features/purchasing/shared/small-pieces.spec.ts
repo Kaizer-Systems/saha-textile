@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 
+import { TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -70,7 +71,12 @@ describe('the small popups', () => {
 	const mount = <T>(type: new () => T) => {
 		const modal = { close: vi.fn(), dismiss: vi.fn() };
 		TestBed.resetTestingModule();
-		TestBed.configureTestingModule({ providers: [{ provide: NgbActiveModal, useValue: modal }] });
+		TestBed.configureTestingModule({
+			providers: [
+				{ provide: NgbActiveModal, useValue: modal },
+				{ provide: TranslocoService, useValue: { translate: (key: string) => key } },
+			],
+		});
 		TestBed.overrideComponent(type, { set: { imports: [], template: '' } });
 		return { popup: TestBed.createComponent(type).componentInstance, modal };
 	};

@@ -4,6 +4,9 @@ import { PurchaseEntryBuilder, warningKey } from '../src/purchasing/purchase-ent
 import type { PurchaseLocations } from '../src/purchasing/purchase-locations';
 import { AGARTALA, MAIN, TRIPURA, purchasePlaces } from './purchase-places-memory';
 import { hsnRateTemplates } from './hsn-rates-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 const TODAY = '2026-11-24';
 
@@ -125,6 +128,21 @@ function build(parts: Parts = {}) {
 	);
 	return { builder, entries, bills };
 }
+
+describe('a bill the books could not hold on one entry (B-06)', () => {
+	it('is refused at Save, naming the most they hold', async () => {
+		const [line] = write().lines;
+		await expect(
+			build().builder.build(
+				write({ lines: [{ ...line, quantity: 1_000_000, unitPriceINR: 99_999_999 }] }) as never,
+				null,
+				null,
+			),
+		).rejects.toMatchObject({
+			response: { issues: [{ path: ['bill_too_large', 'lines'], params: { limitINR: expect.any(Number) } }] },
+		});
+	});
+});
 
 describe('purchase entry builder: Received at (brief §1, 7 Dec 2026)', () => {
 	const places = (over: Parameters<typeof purchasePlaces>[0] = {}) =>

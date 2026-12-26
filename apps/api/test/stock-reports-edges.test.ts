@@ -3,6 +3,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { StockReportsService } from '../src/purchasing/stock-reports.service';
 import { SupplierDues } from '../src/purchasing/supplier-dues';
 import { NO_OPENINGS } from './no-openings';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 const withCost = { userId: 'adm_1', permissions: ['stock.cost'] } as never;
 const noCost = { userId: 'adm_2', permissions: [] } as never;

@@ -4,6 +4,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { StockCountsService } from '../src/purchasing/stock-counts.service';
 import { StockCountsController } from '../src/purchasing/stock.controller';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 /**
  * A count at the year's end (FY 2025-26 V-17, audit 2 A-27; owner-approved 12 Dec 2026, second-pass review): the

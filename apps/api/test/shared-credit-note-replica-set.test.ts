@@ -16,6 +16,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { PurchaseReturnsService } from '../src/purchasing/purchase-returns.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 /**
  * One supplier credit note settling several purchase returns, on the real replica set, with each "copy" of the API its
@@ -165,6 +168,18 @@ describe.skipIf(!hasMongoEnv())('one supplier credit note for several purchase r
 		for (const run of runs) if (!run.ok) expect(reasonOf(run.error)).toContain('credit_note_over_total');
 		expect(await note()).toMatchObject({ totalPaise: 1_000_000, usedPaise: 600_000 });
 		expect(Object.values(await shares()).flat()).toEqual([6_000]);
+	});
+
+	it('refuses a total smaller than what the note already settles, naming both', async () => {
+		await settle('pr_1', 6_000);
+		await expect(settle('pr_2', 1_000, 5_000)).rejects.toMatchObject({
+			response: {
+				issues: [
+					{ path: ['credit_note_below_used', 'noteTotalINR'], params: { number: 'CN-5', usedINR: 6_000 } },
+				],
+			},
+		});
+		expect(await shares()).toEqual({ pr_1: [6_000], pr_2: [], pr_3: [] });
 	});
 
 	it('keeps one share of a settlement pressed twice at once', async () => {

@@ -8,6 +8,9 @@ import { DocumentNumbersService } from '../src/orders-setup/document-numbers.ser
 import { PurchaseReturnsService } from '../src/purchasing/purchase-returns.service';
 import type { PurchaseLocations } from '../src/purchasing/purchase-locations';
 import { AGARTALA, HOME, MAIN, purchasePlaces } from './purchase-places-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 /**
  * Purchase returns and debit notes (r01–r04), with the debit note and a supplier's refund in the books (Postings and
@@ -624,6 +627,11 @@ describe('return drafts', () => {
 		expect(changed.lines[1]?.['lineId']).toMatch(/^prl_/);
 		expect(changed).toMatchObject({ version: 3, createdBy: 'adm_a', origin: 'manual' });
 		expect(await setup().service.update('pr_1', write({ version: 7 }), null)).toMatchObject({ version: 8 });
+		// Pieces the goods check kept out did arrive, so their draft can't become a claim for a short supply.
+		const checked = setup({ returns: [returnOf({ origin: 'goods_check' })] });
+		expect(await refusal(checked.service.update('pr_1', write({ reason: 'short_supplied' }), null))).toEqual([
+			'return_pieces_arrived',
+		]);
 		const stale = setup({
 			saveFails: new StaleVersionError('purchase_return', 'pr_1', { version: 9, updatedAt: at, updatedBy: null }),
 		});
@@ -777,6 +785,8 @@ describe('settling a debit note', () => {
 		expect((await words(sent(), settle({ amountINR: 0 })))?.code).toBe('amount_positive');
 		expect((await words(sent(), settle({ date: '2026-11-30' })))?.code).toBe('settled_in_future');
 		expect((await words(sent(), settle({ date: '2026-11-19' })))?.code).toBe('settled_before_sent');
+		const theirs = settle({ how: 'credit_note', reference: 'CN-7', noteDate: '2026-12-02' });
+		expect((await words(sent(), theirs))?.code).toBe('note_date_in_future');
 		expect(
 			await refusal(
 				setup({ returns: [sent()], settings: { booksClosedUpTo: '2026-11-23' } }).service.settle(

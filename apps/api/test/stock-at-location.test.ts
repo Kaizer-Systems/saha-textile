@@ -7,6 +7,9 @@ import { StockService } from '../src/purchasing/stock.service';
 import { StockWriter, type StockChange } from '../src/purchasing/stock-writer';
 import { AGARTALA, MAIN, purchasePlaces } from './purchase-places-memory';
 import { hsnRateTemplates } from './hsn-rates-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 /**
  * Found while writing the brief "Locations, refunds and money from abroad" (§1, approved 7 Dec 2026): a write-off

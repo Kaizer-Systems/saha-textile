@@ -13,6 +13,9 @@ import { OPEN_REGISTER } from './bill-register-memory';
 import { SupplierDues } from '../src/purchasing/supplier-dues';
 import { payingCash } from './cash-memory';
 import { NO_OPENINGS } from './no-openings';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 /** The GST financial year, April to March. */
 const gstYear = (day: string) => financialYearOfDay(day, 4);
@@ -283,7 +286,9 @@ function setupEntries(o: Options = {}) {
 				nameOf: async (id: string | null) => (id ? 'Asha' : 'Someone'),
 				settings: async () => settings,
 				stepRoleProblem: async (_actor: string | null, step: string) =>
-					o.stepProblem === step ? { code: `step_role_${step}`, detail: 'Not your step' } : null,
+					o.stepProblem === step
+						? { code: `step_role_${step}`, detail: 'Not your step', values: { role: 'Store keeper' } }
+						: null,
 				staleConflict: async () => new ConflictException('stale'),
 				guardStale: async <T>(work: () => Promise<T>) => {
 					try {
@@ -394,10 +399,30 @@ describe('drafts', () => {
 		expect(await refusal(setupEntries({ stepProblem: 'draft' }).service.create({} as never, owner))).toEqual([
 			'step_role_draft',
 		]);
+		// The role chosen for the step was deleted since: nobody is let through, and the reason says so.
+		const gone = setupEntries();
+		Object.assign(Reflect.get(gone.service, 'support') as object, {
+			stepRoleProblem: async () => ({ code: 'step_role_gone', detail: 'Choose the role again.' }),
+		});
+		expect(await refusal(gone.service.create({} as never, owner))).toEqual(['step_role_gone']);
 		const twice = setupEntries({
 			duplicate: { id: 'pe_0', billNumber: 'B77', number: 'PE/26-27/000001', billDate: '2026-11-02' },
 		});
-		expect(await refusal(twice.service.create({} as never, owner))).toEqual(['duplicate_bill']);
+		const again = await twice.service.create({} as never, owner).catch((e: unknown) => e);
+		expect(issues(again)).toMatchObject([
+			{
+				path: ['duplicate_bill', 'pe_0'],
+				params: { supplier: 'Bose Textiles', bill: 'B77', number: 'PE/26-27/000001' },
+			},
+		]);
+		// The other one is a draft, so there is no number to name.
+		const draft = setupEntries({
+			duplicate: { id: 'pe_0', billNumber: 'B77', number: null, billDate: '2026-11-02' },
+		});
+		const drafted = await draft.service.create({} as never, owner).catch((e: unknown) => e);
+		expect(issues(drafted)).toMatchObject([
+			{ code: 'duplicate_bill_draft', params: { supplier: 'Bose Textiles', bill: 'B77' } },
+		]);
 	});
 
 	it('takes the same bill number from the supplier in another financial year (MC-03, rule 46(b))', async () => {
@@ -526,7 +551,24 @@ describe('the goods check', () => {
 				owner,
 			),
 		);
-		expect(wrong.length).toBeGreaterThan(0);
+		expect(wrong).toEqual(['goods_check_sum']);
+		const none = await setupEntries({
+			entries: [entryOf({ lines: [lineOf({ soldBy: 'metre' }), lineOf({ lineId: 'l2' })] })],
+		})
+			.service.checkGoods(
+				'pe_1',
+				body([
+					{ lineId: 'l1', accepted: 0, damaged: 8, missing: 0 },
+					{ lineId: 'l2', accepted: 0, damaged: 0, missing: 10 },
+				]),
+				owner,
+			)
+			.catch((e: unknown) => e);
+		expect(issues(none)).toMatchObject([
+			{ path: ['goods_check_sum', 'l1'], params: { countedQty: 8, billedQty: 10, soldBy: 'metre' } },
+			{ path: ['goods_check_reason', 'l1'] },
+			{ path: ['nothing_into_stock'] },
+		]);
 	});
 
 	it('saves good, damaged and missing per line and tells the story', async () => {
@@ -911,7 +953,12 @@ describe('voiding', () => {
 			.service.void('pe_1', reason, null)
 			.catch((e: unknown) => e);
 		expect(issues(sold)).toEqual([
-			{ path: ['void_stock_moved', 'SAR-1'], code: 'void_stock_moved', message: 'sold 3, returned 3' },
+			{
+				path: ['void_stock_moved', 'SAR-1'],
+				code: 'void_stock_moved',
+				message: 'sold 3, returned 3',
+				params: { soldBy: 'piece', soldQty: 3, reservedQty: 0, returnedQty: 3, elsewhereQty: 0 },
+			},
 		]);
 		const odd = setupEntries({ entries: [posted()], layers: [layer({ quantityRemaining: 12 })] });
 		expect(await refusal(odd.service.void('pe_1', reason, null))).toEqual(['void_stock_moved']);
@@ -1053,6 +1100,34 @@ describe('paying a bill', () => {
 	const posted = (o: Row = {}) => entryOf({ status: 'posted', number: 'PE/26-27/000007', postedBy: 'adm_a', ...o });
 	const write = (o: Row = {}) =>
 		({ amountINR: 500, paidOn: '2026-11-24', mode: 'upi', reference: 'UTR 1', proofAssetId: null, ...o }) as never;
+
+	it('says which part of the server is not set up when a payment needs one', async () => {
+		const without = (part: string) => {
+			const { service } = setupEntries({
+				entries: [posted()],
+				payments: [{ id: 'pay_1', purchaseEntryId: 'pe_1' }],
+			});
+			return Object.assign(service, { [part]: null });
+		};
+		const tds = { key: '194C', baseINR: 1_000 };
+		const unsupplied = setupEntries({
+			entries: [entryOf({ status: 'checked', lines: [lineOf({ accepted: 10 })] })],
+		});
+		Object.assign(unsupplied.service, { supplierStore: null });
+		expect([
+			await refusal(without('tds').recordPayment('pe_1', write({ tds }), null)),
+			await refusal(without('cashPayments').recordPayment('pe_1', write({ mode: 'cash' }), null)),
+			await refusal(without('paymentVouchers').reversePayment('pe_1', 'pay_1', 'Wrong bill', null)),
+			await refusal(
+				unsupplied.service.post('pe_1', { requestKey: 'post-key-1', acceptWarningCodes: [] } as never, owner),
+			),
+		]).toEqual([
+			['tds_unavailable'],
+			['cash_limit_unavailable'],
+			['payment_vouchers_unavailable'],
+			['supplier_store_unavailable'],
+		]);
+	});
 
 	it('lists a bill’s payments', async () => {
 		const { service } = setupEntries({ payments: [{ id: 'pay_1' }] });

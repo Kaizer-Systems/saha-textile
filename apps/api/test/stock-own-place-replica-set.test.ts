@@ -31,6 +31,9 @@ import {
 } from './accuracy/boot';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { oneStore } from './accuracy/one-store';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 /**
  * A place gives out only the pieces it has: a write-off approved after they left, two approvals at once for a store's

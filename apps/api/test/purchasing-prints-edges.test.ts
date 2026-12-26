@@ -3,6 +3,9 @@ import type { DocumentRenderRequest } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { MAX_LABELS, PurchasingPrints } from '../src/purchasing/purchasing-prints';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 const shopDetails = ShopDetails.parse({ legalName: '', gstin: null, address: '1 Lake Road' });
 const named = ShopDetails.parse({

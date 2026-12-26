@@ -8,7 +8,7 @@ import { firstValueFrom } from 'rxjs';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { ExpenseBillsGateway, expenseBillProblemKey } from '@core/purchasing/expense-bills.gateway';
 import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
-import { apiIssueParams, requestKey } from '@core/purchasing/purchasing-format';
+import { apiIssueParams, apiProblem, requestKey } from '@core/purchasing/purchasing-format';
 import { bankLedgers, cashLedgers } from '@features/accounts/cash-bank-ledgers';
 import { askingOverLimit } from '@features/accounts/cash-over-limit';
 import { rupees } from '@features/accounts/ledger-helpers';

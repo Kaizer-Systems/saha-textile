@@ -6,6 +6,9 @@ import {
 	StockAdjustmentPagesController,
 	stockAdjustmentData,
 } from '../src/purchasing/stock-adjustment-pages';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('sa_problem_', 'pur_problem_');
 
 /** A posted stock adjustment's page (accounts brief D5, E3): what it changed, Reverse and the print. */
 

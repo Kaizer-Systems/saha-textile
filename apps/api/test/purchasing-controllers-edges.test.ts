@@ -6,6 +6,9 @@ import { PurchaseReturnsController } from '../src/purchasing/purchase-returns.co
 import { PurchasingPrintsController } from '../src/purchasing/purchasing-prints.controller';
 import { StockController } from '../src/purchasing/stock.controller';
 import { SuppliersController } from '../src/purchasing/suppliers.controller';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 describe('purchases and stock controllers, edges', () => {
 	it('sends holds to the holds route and write-offs to the adjustments route', () => {

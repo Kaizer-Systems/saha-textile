@@ -1419,7 +1419,14 @@ export class PurchaseEntriesService {
 	 * issued with it cancelled, all in one transaction. The voucher's own page cancels it through here, so the two
 	 * never part whichever page it starts from. Pressed twice, the second finds the bill changed or the payment reversed.
 	 */
-	async reversePayment(id: string, paymentId: string, reason: string, actor: string | null): Promise<PurchaseEntry> {
+	async reversePayment(
+		id: string,
+		paymentId: string,
+		reason: string,
+		actor: string | null,
+		/** What the caller saves with the reversal, in its transaction (the edit log's line of a voucher cancelled). */
+		alongside?: (context: TransactionContext) => Promise<void>,
+	): Promise<PurchaseEntry> {
 		const entry = await this.load(id);
 		const payment = await this.payments.findById(paymentId);
 		if (!payment || payment.purchaseEntryId !== id) throw missing('Payment');
@@ -1449,6 +1456,7 @@ export class PurchaseEntriesService {
 					},
 					context,
 				);
+				await alongside?.(context);
 				return { ...next, version };
 			}),
 		);

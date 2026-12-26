@@ -6,6 +6,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	readdirSync,
 	rmSync,
 	statSync,
 	symlinkSync,
@@ -13,7 +14,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { UNSYNCED, installClock, tracking } from '../deploy/stand-in-clock.mjs';
@@ -43,6 +44,17 @@ const AGENT = {
 	'agent/compose.env': `AGENT_IMAGE=${AGENT_IMAGE}\n`,
 	'agent/env/agent.env': AGENT_ENV,
 };
+
+/** This machine's own commands without its chrony: a GitHub runner has a real one, and each test says what its server has. */
+const COMMANDS = mkdtempSync(join(tmpdir(), 'receive-commands-'));
+after(() => rmSync(COMMANDS, { recursive: true, force: true }));
+const linked = new Set();
+for (const folder of ['/usr/bin', '/bin', '/usr/sbin', '/sbin'])
+	for (const name of readdirSync(folder)) {
+		if (linked.has(name) || /^chrony/.test(name)) continue;
+		linked.add(name);
+		symlinkSync(join(folder, name), join(COMMANDS, name));
+	}
 
 /** Runs receive-console.sh as root would, with stand-in docker, id, mountpoint, chown, chgrp and stat, in `dir`. */
 function receive(dir, header, { files = {}, failOn = '', socket = true, link = false, clock = {} } = {}) {
@@ -91,7 +103,7 @@ function receive(dir, header, { files = {}, failOn = '', socket = true, link = f
 			// No systemd unless a test brings its own clock: this machine's own is never looked at.
 			SYSTEMD_RUN: join(dir, 'no-systemd'),
 			...clock,
-			PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`,
+			PATH: `${bin}:${COMMANDS}`,
 			CONSOLE_SERVER_ROOT: root,
 			CONSOLE_DATA_MOUNT: data,
 			CONSOLE_TUNNEL_UID: String(process.getuid?.() ?? 0),

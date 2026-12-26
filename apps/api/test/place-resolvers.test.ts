@@ -43,6 +43,7 @@ interface Books {
 	vouchers?: Rows;
 	employees?: Rows;
 	settlements?: Rows;
+	paperBooks?: Rows;
 	locations?: { id: string; active: boolean }[];
 }
 
@@ -78,6 +79,7 @@ const resolvers = (books: Books = {}) => {
 		get(books.employees),
 		get(books.settlements),
 		{ list: vi.fn(async () => books.locations ?? []) } as never,
+		get(books.paperBooks),
 	);
 };
 const placesOf = (books: Books, kind: PlaceKind, id = 'one', params: Record<string, unknown> = {}) =>
@@ -105,6 +107,7 @@ describe('a record at one location', () => {
 		['cashClaim', at('claims')],
 		['employee', at('employees')],
 		['settlement', at('settlements')],
+		['paperBook', at('paperBooks')],
 	];
 
 	it.each(kinds)('%s: its own location, and none yet for one not placed', async (kind, books) => {

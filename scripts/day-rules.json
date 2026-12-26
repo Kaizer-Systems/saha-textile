@@ -58,6 +58,13 @@
 			"payment.payment.bookOn": "free: offered",
 			"payment.payment.abroad.firaDate": "free: try"
 		},
+		"POST /admin/counter/quote": {
+			"paper.day": "paperLeaf.day"
+		},
+		"POST /admin/counter/sales": {
+			"paper.day": "paperLeaf.day",
+			"paper.booksOn": "free: offered"
+		},
 		"POST /admin/orders": {
 			"orderedOn": "order.orderedOn",
 			"payment.payment.receivedOn": "payment.receivedOn",

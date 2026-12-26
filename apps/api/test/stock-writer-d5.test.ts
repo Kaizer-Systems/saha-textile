@@ -179,6 +179,33 @@ describe('the stock writer', () => {
 		expect((await none.writer.apply(change({ action: 'add', unitCostINR: null }), ctx)).valueINR).toBe(0);
 	});
 
+	it('counts what is free at every place together, and keeps the input tax a found piece never had', async () => {
+		const { writer, created } = setup();
+		const asked: unknown[] = [];
+		const places = [
+			{ onHand: 4, held: 1, reserved: 0 },
+			// Kept for more orders than it holds.
+			{ onHand: 1, held: 0, reserved: 3 },
+		];
+		const at = (rows: object[]) =>
+			Object.assign((writer as unknown as { movement: object }).movement, {
+				locationStock: async (...args: unknown[]) => (asked.push(args), rows),
+			});
+		const own = { ...fact, onHand: 5, held: 1, reserved: 1 } as never;
+		at(places);
+		expect(await writer.freeInAll(own, ctx)).toBe(1);
+		// Not split by place yet: its own totals.
+		at([]);
+		expect(await writer.freeInAll(own)).toBe(3);
+		expect(asked).toEqual([
+			[['var_1'], ctx],
+			[['var_1'], undefined],
+		]);
+		await writer.apply(change({ action: 'add', inputTaxRatePct: 0 }), ctx);
+		await writer.apply(change({ action: 'add' }), ctx);
+		expect(created.map((layer) => layer['inputTaxRatePct'])).toEqual([0, undefined]);
+	});
+
 	it('holds pieces with a reason (quality check when none), and releases part or all of a hold', async () => {
 		const held = setup();
 		const done = await held.writer.apply(change({ action: 'hold', holdReason: 'damaged' }), ctx);

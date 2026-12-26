@@ -204,6 +204,8 @@ export const STOCK_OUT_NOTE_REPOSITORY = Symbol('StockOutNoteRepository');
 export const BANK_REPOSITORY = Symbol('BankRepository');
 /** Brief 26 revision 9: Settings › Payment methods. */
 export const PAYMENT_METHOD_REPOSITORY = Symbol('PaymentMethodRepository');
+/** The paper invoice books and their leaves (date rules, version 2, 26 Dec 2026). */
+export const PAPER_BOOK_REPOSITORY = Symbol('PaperBookRepository');
 export const BANK_STATEMENT_REPOSITORY = Symbol('BankStatementRepository');
 export const SETTLEMENT_REPOSITORY = Symbol('SettlementRepository');
 export const GST_RETURN_DRAFT_REPOSITORY = Symbol('GstReturnDraftRepository');

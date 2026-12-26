@@ -43,7 +43,7 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { DateRulesService } from '../date-rules/date-rules.service';
-import { paypalPaymentOf, paypalRefundFacts } from '../date-rules/records-money';
+import { afterPaymentFacts, paypalPaymentOf } from '../date-rules/records-money';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
 import { EditLogService } from '../ledger/edit-log';
@@ -56,8 +56,6 @@ const refuse = (code: string) => new ConflictException(accountsRefusal(code));
 interface Owed {
 	owedINR: number;
 	number: string | null;
-	/** The paper it pays, whose day the refund never comes before; none for a cancelled order's own payment. */
-	pays: Parameters<typeof paypalRefundFacts>[1];
 	locationId: string;
 	/** The customer's wallet gives the money up (it went there first, and is now paid in PayPal instead). */
 	fromWallet: boolean;
@@ -114,7 +112,7 @@ export class PaypalRefundsService {
 		// Whoever records it posts by hand already, so nobody's rights change its day.
 		await this.dates?.check('paypalRefund.date', write.date, {
 			person: null,
-			record: paypalRefundFacts(payment, owed.pays),
+			record: afterPaymentFacts(payment),
 			now,
 		});
 		const owner = owed.fromWallet ? walletOwner(order.buyer) : null;
@@ -248,7 +246,6 @@ export class PaypalRefundsService {
 			return {
 				owedINR,
 				number: note.number,
-				pays: { note },
 				locationId: note.locationId,
 				fromWallet: !due,
 				owedFrom: due ? { role: 'debtors_control' } : 'wallet',
@@ -292,7 +289,6 @@ export class PaypalRefundsService {
 			return {
 				owedINR: voucher.amountINR,
 				number: voucher.number,
-				pays: { voucher },
 				locationId: voucher.locationId,
 				fromWallet: true,
 				owedFrom: 'wallet',
@@ -308,7 +304,6 @@ export class PaypalRefundsService {
 		return {
 			owedINR: left,
 			number: order.orderNumber,
-			pays: {},
 			locationId,
 			fromWallet: false,
 			owedFrom: { role: 'customer_advances' },

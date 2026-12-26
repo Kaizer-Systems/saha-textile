@@ -72,7 +72,7 @@ export class DateRulesService {
 		const reader = this.records.of(id);
 		if (!meets([...reader.ask], principal.permissions)) throw new ForbiddenException('Insufficient permissions');
 		await this.mayLook(reader, asked, reach);
-		const record = await reader.read(asked, now);
+		const record = await reader.read(asked);
 		if (!record) throw new NotFoundException('That record does not exist');
 		const field = DATE_FIELDS[id];
 		const facts = await this.facts.read(field, datePersonOf(principal), now);

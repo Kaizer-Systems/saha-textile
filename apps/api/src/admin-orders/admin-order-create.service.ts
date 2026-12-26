@@ -487,7 +487,7 @@ export class AdminOrderCreateService {
 		if (typed?.received)
 			await this.dates?.check('payment.receivedOn', typed.receivedOn, {
 				person: actor.dates ?? null,
-				record: paymentFacts({ createdAt: now.toISOString() }),
+				record: paymentFacts(null),
 				now,
 				path: 'payment.payment.receivedOn',
 			});

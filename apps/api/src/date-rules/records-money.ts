@@ -5,7 +5,6 @@ import type {
 	Order,
 	OrderPayment,
 	PaymentDispute,
-	RefundVoucher,
 	Shipment,
 } from '@saha-textile/contracts';
 import {
@@ -15,7 +14,6 @@ import {
 	type DateRecordFacts,
 	type OrderPaymentRepository,
 	type PaymentDisputeRepository,
-	type RefundVoucherRepository,
 	type ShipmentRepository,
 } from '@saha-textile/core-domain';
 
@@ -25,14 +23,16 @@ import {
 	CREDIT_NOTE_REPOSITORY,
 	ORDER_PAYMENT_REPOSITORY,
 	PAYMENT_DISPUTE_REPOSITORY,
-	REFUND_VOUCHER_REPOSITORY,
 	SHIPMENT_REPOSITORY,
 } from '../infra/tokens';
 import type { DateReader } from './date-records';
 
-/** Money for an order comes in on or after the day the order was made (one being made now: today). */
-export const paymentFacts = (order: Pick<Order, 'createdAt'>): DateRecordFacts => ({
-	follows: [{ event: 'order', on: order.createdAt }],
+/**
+ * Money for an order comes in on or after the day the order was made. One being made now (null) has no day of its own to
+ * choose yet, and its money may have come in before it was keyed: a transfer of the evening before follows only the books.
+ */
+export const paymentFacts = (order: Pick<Order, 'createdAt'> | null): DateRecordFacts => ({
+	follows: order ? [{ event: 'order', on: order.createdAt }] : [],
 });
 
 /** The bank's certificate for money from abroad is made on or after the day the money came in. */
@@ -41,24 +41,13 @@ export const firaFacts = (receivedOn: string | null): DateRecordFacts => ({
 });
 
 type Paid = Pick<OrderPayment, 'receivedOn' | 'recordedAt'>;
-/** A payment's own day; one taken before that was kept has the day it was recorded. */
-const paidOn = (payment: Paid | undefined) => payment && (payment.receivedOn ?? payment.recordedAt);
-
-/** A refund made in PayPal follows the note or voucher it pays, and always the payment it gives back. */
-export const paypalRefundFacts = (
-	payment: Paid | undefined,
-	pays: { note?: Pick<CreditNote, 'date'> | null; voucher?: Pick<RefundVoucher, 'date'> | null } = {},
-): DateRecordFacts => ({
-	follows: [
-		{ event: 'credit_note', on: pays.note?.date },
-		{ event: 'refund_voucher', on: pays.voucher?.date },
-		{ event: 'received', on: paidOn(payment) },
-	],
-});
-
-/** A dispute is opened on or after the day of the payment it is about. */
-export const disputeOpenedFacts = (payment: Paid | undefined): DateRecordFacts => ({
-	follows: [{ event: 'received', on: paidOn(payment) }],
+/**
+ * A refund made in PayPal, and a dispute opened there, follow the payment they are about, never a paper of ours: the
+ * shop may give the money back a day or two before it writes the credit note, and the books take each on its own day
+ * (ruling 33). A payment taken before its own day was kept has the day it was recorded.
+ */
+export const afterPaymentFacts = (payment: Paid | undefined): DateRecordFacts => ({
+	follows: [{ event: 'received', on: payment && (payment.receivedOn ?? payment.recordedAt) }],
 });
 
 /** It is closed, paid back and written off on or after the day it was opened. */
@@ -90,14 +79,20 @@ export class MoneyDateRecords {
 		@Inject(ORDER_PAYMENT_REPOSITORY) payments: Pick<OrderPaymentRepository, 'listByOrder'>,
 		@Inject(BUSINESS_REPOSITORY) businesses: Pick<BusinessRepository, 'findById'>,
 		@Inject(CREDIT_NOTE_REPOSITORY) notes: Pick<CreditNoteRepository, 'get'>,
-		@Inject(REFUND_VOUCHER_REPOSITORY) vouchers: Pick<RefundVoucherRepository, 'get'>,
 		@Inject(PAYMENT_DISPUTE_REPOSITORY) disputes: Pick<PaymentDisputeRepository, 'get'>,
 		@Inject(SHIPMENT_REPOSITORY) shipments: Pick<ShipmentRepository, 'listByOrder'>,
 	) {
-		const order = async (id: string | undefined) => (id ? orders.findById(id) : null);
 		const paypal = async (orderId: string) => paypalPaymentOf(await payments.listByOrder(orderId));
 		const taken = { ask: ['order.payment', 'order.create'], enter: 'order.payment' } as const;
 		const books = { ask: ['accounts.post'], enter: 'accounts.post' } as const;
+		const afterPayment: DateReader = {
+			...books,
+			place: 'order',
+			read: async ({ record }) => {
+				const saved = record ? await orders.findById(record) : null;
+				return saved && afterPaymentFacts(await paypal(saved.id));
+			},
+		};
 		const disputeStep: DateReader = {
 			...books,
 			place: 'paymentDispute',
@@ -111,8 +106,9 @@ export class MoneyDateRecords {
 				...taken,
 				place: 'order',
 				// Create order: the order is made with its payment.
-				read: async ({ record }, now) => {
-					const saved = record ? await order(record) : { createdAt: now.toISOString() };
+				read: async ({ record }) => {
+					if (!record) return paymentFacts(null);
+					const saved = await orders.findById(record);
 					return saved && paymentFacts(saved);
 				},
 			},
@@ -120,7 +116,7 @@ export class MoneyDateRecords {
 			'payment.firaDate': {
 				...taken,
 				place: 'order',
-				read: async ({ record }) => (record && !(await order(record)) ? null : {}),
+				read: async ({ record }) => (record && !(await orders.findById(record)) ? null : {}),
 			},
 			'businessReceipt.receivedOn': {
 				...taken,
@@ -129,29 +125,8 @@ export class MoneyDateRecords {
 				// Money before any bill is an advance, so nothing but the books limits it.
 				read: async ({ record }) => (record && (await businesses.findById(record)) ? {} : null),
 			},
-			'paypalRefund.date': {
-				...books,
-				place: 'order',
-				// `row`: the credit note or refund voucher picked; a cancelled order's payment has none.
-				read: async ({ record, row }) => {
-					const saved = await order(record);
-					if (!saved) return null;
-					const ofOrder = <T extends { orderId: string }>(paper: T | null) =>
-						paper?.orderId === saved.id ? paper : null;
-					return paypalRefundFacts(await paypal(saved.id), {
-						note: row ? ofOrder(await notes.get(row)) : null,
-						voucher: row ? ofOrder(await vouchers.get(row)) : null,
-					});
-				},
-			},
-			'dispute.openedOn': {
-				...books,
-				place: 'order',
-				read: async ({ record }) => {
-					const saved = await order(record);
-					return saved && disputeOpenedFacts(await paypal(saved.id));
-				},
-			},
+			'paypalRefund.date': afterPayment,
+			'dispute.openedOn': afterPayment,
 			'dispute.closedOn': disputeStep,
 			'dispute.paidBackOn': disputeStep,
 			'dispute.writtenOffOn': disputeStep,

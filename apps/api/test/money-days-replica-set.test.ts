@@ -30,6 +30,7 @@ import {
 	PaymentDisputeConfirmWrite,
 	PaymentDisputeOpenWrite,
 	PaypalRefundWrite,
+	PriceAdjustmentWrite,
 	Product,
 	ProductVariant,
 	Shipment,
@@ -42,7 +43,7 @@ import { PaymentDisputesController } from '../src/disputes/payment-disputes.cont
 import { PaymentDisputesService } from '../src/disputes/payment-disputes.service';
 import { DEFAULT_SHIPPING_SETTINGS } from '../src/shipping/shipping-admin.service';
 import { PaypalRefundsController } from '../src/returns/paypal-refunds.controller';
-import { CreditNotesController } from '../src/returns/returns.controller';
+import { CreditNotesController, ReturnsController } from '../src/returns/returns.controller';
 import { bootOn, canRun, key, owner, principal, service, shutDown } from './accuracy/boot';
 import { ONE_STORE_GSTIN } from './accuracy/one-store';
 import { TwoAccounts } from './accuracy/two-accounts';
@@ -298,10 +299,10 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 			},
 		},
 		{
-			// The order is made with its payment, so today is the day it follows.
+			// The order is made now, and its money may have come in before it was keyed: a transfer of the evening before.
 			name: 'a payment typed at Create order',
-			first: TODAY,
-			event: 'order',
+			first: null,
+			event: null,
 			source: 'orderPayment',
 			ready: async () => {
 				shop.today(TODAY);
@@ -639,6 +640,60 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 			params: { field: 'dispute.openedOn', sent: TOMORROW },
 		});
 		expect(await confirm(await reported(DISPUTED, 'PP-day'))).toMatchObject({ status: 'open', openedOn: DISPUTED });
+	});
+
+	it('takes a refund made in PayPal before its credit note was written, and the books take each on its own day', async () => {
+		// Paid ₹2,100; the price of one saree is agreed ₹500 lower. PayPal gave it back on 5 January, the note followed on
+		// the 7th, and the refund was keyed on the 8th.
+		const [GIVEN, NOTED, KEYED] = ['2027-01-05', '2027-01-07', '2027-01-08'];
+		const id = await paidInPaypal();
+		shop.today(SENT);
+		await shop.invoice(id);
+		shop.today(NOTED);
+		const { id: note, version } = await at(ReturnsController).priceAdjustment(
+			id,
+			PriceAdjustmentWrite.parse({
+				lines: [{ lineId: `${id}_1`, lowerByINR: 500 }],
+				reason: 'A pulled thread',
+				refundTo: 'original_payment',
+			}),
+			owner,
+		);
+		await at(CreditNotesController).issue(note, { version }, owner);
+		shop.today(KEYED);
+		// What this customer owes by our books on a day, beside what stood there before (positive: they owe us).
+		const debtors = async (day: string) => (await shop.trial(day))['debtors_control'] ?? 0;
+		const before = await debtors('2027-01-04');
+		const refund = (date: string) =>
+			at(PaypalRefundsController).record(
+				id,
+				PaypalRefundWrite.parse({
+					transactionId: `TX${id}0000`,
+					date,
+					amount: 5,
+					rupeesDebitedINR: 500,
+					takenFrom: 'paypal_balance',
+					reason: 'A pulled thread',
+					against: { type: 'creditNote', id: note },
+				}),
+				owner,
+			);
+		expect(await refused(refund(ORDERED))).toMatchObject({
+			code: 'date_before_event',
+			params: { event: 'received', boundary: PAID },
+		});
+		await refund(GIVEN);
+		const papers = await JournalVoucherModel.find({ 'source.type': { $in: ['creditNote', 'paypalRefund'] } })
+			.sort({ date: 1 })
+			.lean();
+		expect(papers.filter(({ date }) => date >= GIVEN).map(({ date, source }) => [source.type, date])).toEqual([
+			['paypalRefund', GIVEN],
+			['creditNote', NOTED],
+		]);
+		const owed = async (day: string) => (await debtors(day)) - before;
+		expect([await owed(GIVEN), await owed('2027-01-06'), await owed(NOTED), await owed(KEYED)]).toEqual([
+			50_000, 50_000, 0, 0,
+		]);
 	});
 
 	it('is judged by India’s day, not by the server’s or the sender’s clock', async () => {

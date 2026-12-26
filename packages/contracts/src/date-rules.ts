@@ -81,9 +81,6 @@ export const DateEvent = z.enum([
 	'delivered',
 	/** The money came in: what a certificate, a refund in PayPal or a dispute is about. */
 	'received',
-	/** The credit note or the refund voucher a refund pays. */
-	'credit_note',
-	'refund_voucher',
 	/** The payment dispute was opened. */
 	'dispute',
 ]);

@@ -1926,12 +1926,17 @@ export class AdminOrdersService implements OnModuleInit {
 			throw new ConflictException(codedRefusal('order_cancelled', 'This order is cancelled', 'id'));
 		}
 		// One still on its way has no day yet: "Mark received" gives it one.
-		if (input.received) await this.checkReceivedOn(order, input.receivedOn, actor, now);
+		if (input.received)
+			await this.checkMoneyDay('payment.receivedOn', input.receivedOn, {
+				record: paymentFacts(order),
+				actor,
+				now,
+			});
 		const abroad = input.abroad ? await this.abroadOf(order, input) : null;
 		if (abroad)
-			await this.dates?.check('payment.firaDate', abroad.firaDate, {
-				person: actor.dates ?? null,
+			await this.checkMoneyDay('payment.firaDate', abroad.firaDate, {
 				record: firaFacts(input.receivedOn),
+				actor,
 				now,
 				path: 'abroad.firaDate',
 			});
@@ -2081,13 +2086,14 @@ export class AdminOrdersService implements OnModuleInit {
 		);
 	}
 
-	/** The day an order's money came in: from the day the order was made to today in India, whoever sends it. */
-	private async checkReceivedOn(order: Order, receivedOn: string, actor: Actor, now: Date): Promise<void> {
-		await this.dates?.check('payment.receivedOn', receivedOn, {
-			person: actor.dates ?? null,
-			record: paymentFacts(order),
-			now,
-		});
+	/** The day an order's money came in, or its certificate was made: the same limits its calendar shows, whoever sends it. */
+	private async checkMoneyDay(
+		field: 'payment.receivedOn' | 'payment.firaDate',
+		day: string,
+		how: { record: DateRecordFacts; actor: Actor; now: Date; path?: string },
+	): Promise<void> {
+		const { actor, ...rest } = how;
+		await this.dates?.check(field, day, { person: actor.dates ?? null, ...rest });
 	}
 
 	/** A bank transfer recorded as not yet arrived, now in the bank. */
@@ -2102,7 +2108,7 @@ export class AdminOrdersService implements OnModuleInit {
 				codedRefusal('payment_not_pending', 'That payment is not waiting', 'paymentId'),
 			);
 		}
-		await this.checkReceivedOn(order, input.receivedOn, actor, now);
+		await this.checkMoneyDay('payment.receivedOn', input.receivedOn, { record: paymentFacts(order), actor, now });
 		const at = now.toISOString();
 		const receipt = order.status !== 'awaiting_payment' ? ['payment_receipt'] : [];
 		const { saved, received } = await this.transactions.withTransaction(async (context) => {

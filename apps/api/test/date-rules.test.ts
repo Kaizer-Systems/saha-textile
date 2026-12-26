@@ -42,7 +42,6 @@ const NOTES = [
 	{ id: 'cn_2', orderId: 'ord_1', date: '2026-05-07', shipmentId: null },
 	{ id: 'cn_9', orderId: 'ord_9', date: '2026-05-07', shipmentId: null },
 ];
-const VOUCHERS = [{ id: 'rf_1', orderId: 'ord_1', date: '2026-05-06' }];
 const person = (...permissions: string[]): AuthenticatedPrincipal =>
 	({ userId: 'usr_1', sessionId: 's', audience: 'admin', role: 'staff', permissions }) as AuthenticatedPrincipal;
 const everywhere: PlaceReach = { see: EVERY_PLACE, act: EVERY_PLACE };
@@ -123,7 +122,6 @@ function setup(
 			{ listByOrder: async () => (over.payments ?? PAYMENTS) as never },
 			{ findById: async (id) => (id === 'biz_1' ? ({ id } as never) : null) },
 			{ get: async (id) => (NOTES.find((note) => note.id === id) ?? null) as never },
-			{ get: async (id) => (VOUCHERS.find((voucher) => voucher.id === id) ?? null) as never },
 			{ get: async (id) => (id === 'pdp_1' ? ({ id, openedOn: '2026-05-06' } as never) : null) },
 			{ listByOrder: async () => PARCELS as unknown as Shipment[] },
 		),
@@ -335,11 +333,12 @@ describe('the days of an order’s and a customer’s money', () => {
 	const first = async (field: DateFieldId, query: object, who = books, over = {}) =>
 		(await setup(over).service.bounds({ field, ...query }, who, everywhere, NOW)).first;
 
-	it('a payment follows its order; with an order being made, today', async () => {
+	it('a payment follows its order; with an order being made, only the books', async () => {
 		const till = person('order.payment', 'accounts.post');
 		const order = { why: 'before_event', event: 'order' };
 		expect(await first('payment.receivedOn', { record: ORDER.id }, till)).toEqual({ on: '2026-05-04', ...order });
-		expect(await first('payment.receivedOn', {}, till)).toEqual({ on: '2026-05-08', ...order });
+		// An order being made now: its money may have come in before it was keyed.
+		expect(await first('payment.receivedOn', {}, till)).toMatchObject({ why: 'before_books' });
 		await expect(first('payment.receivedOn', { record: 'ord_9' }, till)).rejects.toBeInstanceOf(NotFoundException);
 	});
 
@@ -363,14 +362,13 @@ describe('the days of an order’s and a customer’s money', () => {
 		await expect(first('businessReceipt.receivedOn', {}, till)).rejects.toBeInstanceOf(NotFoundException);
 	});
 
-	it('a refund made in PayPal follows the paper it pays and the payment it gives back, the later of the two', async () => {
-		const refund = (row?: string) => first('paypalRefund.date', { record: ORDER.id, ...(row ? { row } : {}) });
+	it('a refund made in PayPal follows the payment it gives back, never the note it pays', async () => {
+		const refund = (query = {}) => first('paypalRefund.date', { record: ORDER.id, ...query });
 		expect(await refund()).toEqual({ on: '2026-05-05', why: 'before_event', event: 'received' });
-		expect(await refund('cn_1')).toEqual({ on: '2026-05-07', why: 'before_event', event: 'credit_note' });
-		expect(await refund('rf_1')).toEqual({ on: '2026-05-06', why: 'before_event', event: 'refund_voucher' });
-		// Another order's paper says nothing here.
-		expect(await refund('cn_9')).toMatchObject({ event: 'received' });
-		await expect(first('paypalRefund.date', { record: 'ord_9' })).rejects.toBeInstanceOf(NotFoundException);
+		// The credit note of 7 May moves nothing: the money may have gone back before it was written.
+		expect(await refund({ row: 'cn_1' })).toEqual(await refund());
+		await expect(refund({ record: 'ord_9' })).rejects.toBeInstanceOf(NotFoundException);
+		await expect(refund({ record: undefined })).rejects.toBeInstanceOf(NotFoundException);
 	});
 
 	it('a dispute follows the payment made through PayPal, and its later days follow the dispute', async () => {

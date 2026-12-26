@@ -74,7 +74,7 @@ import { AdminOrdersService } from '../admin-orders/admin-orders.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CashReceiptLimit } from '../cash/cash-receipt-limit';
 import { DateRulesService } from '../date-rules/date-rules.service';
-import { disputeOpenedFacts, disputeStepFacts, paypalPaymentOf } from '../date-rules/records-money';
+import { afterPaymentFacts, disputeStepFacts, paypalPaymentOf } from '../date-rules/records-money';
 import {
 	ADMIN_ORDER_REPOSITORY,
 	CREDIT_NOTE_REPOSITORY,
@@ -1072,7 +1072,7 @@ export class PaymentDisputesService {
 	private async checkOpened(openedOn: string, payment: OrderPayment | undefined, now: Date): Promise<void> {
 		await this.dates?.check('dispute.openedOn', openedOn, {
 			person: null,
-			record: disputeOpenedFacts(payment),
+			record: afterPaymentFacts(payment),
 			now,
 		});
 	}

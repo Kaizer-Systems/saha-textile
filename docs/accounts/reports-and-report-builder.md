@@ -255,7 +255,7 @@ The day can be any day up to today, so a year-end schedule can be printed after 
 
 ## The audit report
 
-Accounts › Reports › **Audit report** lists every change across the books in a period, newest first, with who made it. It needs `accounts.lock`. A change is the books' when its action starts with one of the prefixes in `BOOKS_AUDIT_PREFIXES`: accounts, accounts templates, banks, set-offs between a business's two accounts, cash, the counter, credit and debit notes, document locks, e-documents, GST, payment vouchers, purchases, refund vouchers, returns, self-invoices, settlements, stock and transfers.
+Accounts › Reports › **Audit report** lists every change across the books in a period, newest first, with who made it. It needs `accounts.lock`. A change is the books' when its action starts with one of the prefixes in `BOOKS_AUDIT_PREFIXES`: accounts, accounts templates, banks, set-offs between a business's two accounts, cash, the counter, credit and debit notes, document locks, e-documents, GST, the days an order's parcels left and came, payment vouchers, purchases, refund vouchers, returns, self-invoices, settlements, stock and transfers.
 
 The chips narrow the list, each with its count:
 
@@ -268,6 +268,8 @@ The chips narrow the list, each with its count:
 | Unlocks     | It makes a month's lock looser, unlocks a document, or takes a return's filing back |
 | Take-overs  | Someone took a document over from another person                                    |
 | Super admin | A person who holds the Administrator role made it                                   |
+
+A parcel's row reads the parcel, the day it left or came, and, where it left before its tax invoice was made, that invoice with its day and the GST of the parcel's pieces ([The day a parcel left](../business-flows/order-fulfilment.md#the-day-a-parcel-left)).
 
 The search box matches the person, the action, the record and the change. **Export** saves every matching row. One report reads at most 10,000 audit records; narrow the period beyond that.
 

@@ -1,3 +1,7 @@
+import type { Shipment, TaxInvoice } from '@saha-textile/contracts';
+
+import { roundMoney } from '../pricing/money';
+
 /**
  * The day a parcel left, as staff type it (OS-16, audit verdict 23 Dec 2026; lead's decision). It is the parcel's own
  * fact: never before the day the order was made, never after today in India. A day earlier than the parcel's tax
@@ -17,7 +21,28 @@ export function shippedOnProblem(input: {
 	return null;
 }
 
-/** The parcel's invoices dated after the day it is said to have left: accepted, and listed for the accountant. */
-export function invoicesAfterShippedOn<T extends { date: string }>(shippedOn: string, invoices: readonly T[]): T[] {
-	return invoices.filter((invoice) => invoice.date > shippedOn);
+/**
+ * A parcel that left before the invoice its pieces are on was made: accepted, and listed for the accountant with those
+ * invoices, their days and the GST of the parcel's own lines on them. Null for a parcel whose invoice came first.
+ */
+export function leftBeforeInvoice(
+	parcel: Pick<Shipment, 'shippedOn' | 'lineIds'>,
+	invoices: readonly Pick<TaxInvoice, 'number' | 'date' | 'lines'>[],
+): { invoices: string; taxINR: number } | null {
+	const later = invoices
+		.map(({ number, date, lines }) => ({
+			number,
+			date,
+			lines: lines.filter(({ lineId }) => parcel.lineIds.includes(lineId)),
+		}))
+		.filter(({ date, lines }) => lines.length > 0 && date > parcel.shippedOn);
+	if (!later.length) return null;
+	return {
+		invoices: later.map(({ number, date }) => `${number} (${date})`).join(', '),
+		taxINR: roundMoney(
+			later
+				.flatMap(({ lines }) => lines)
+				.reduce((sum, { cgstINR, sgstINR, igstINR }) => sum + cgstINR + sgstINR + igstINR, 0),
+		),
+	};
 }

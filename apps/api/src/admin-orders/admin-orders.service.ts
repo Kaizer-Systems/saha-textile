@@ -38,6 +38,7 @@ import {
 	type ShippedWrite,
 	type StatusChangeWrite,
 	type StockOutNote,
+	type TaxInvoice,
 } from '@saha-textile/contracts';
 import {
 	cashBuyerOf,
@@ -65,7 +66,7 @@ import {
 	paymentCameIn,
 	replacedByOrders,
 	invoicedTotalINR,
-	invoicesAfterShippedOn,
+	leftBeforeInvoice,
 	leftOutOf,
 	lineFrom,
 	noteMoney,
@@ -1417,11 +1418,11 @@ export class AdminOrdersService implements OnModuleInit {
 					input.comment,
 					actor,
 					at,
+					shippedStamp,
 					context,
 				);
 				lines = leaving.parcel.lines;
 				parcelsAfter = [...parcelsAfter, leaving.parcel.shipment];
-				await this.listKeyedLate('order.shipped_on', order, [leaving.parcel.shipment], shippedStamp, actor);
 			}
 			if (input.delivered) {
 				for (const open of onTheWay) {
@@ -2183,7 +2184,12 @@ export class AdminOrdersService implements OnModuleInit {
 	}
 
 	/** The days typed as a parcel leaves: its own, and its shipping bill's when it goes abroad. Answers the parcel's stamp. */
-	private async checkLeaving(order: Order, shipped: ShippedWrite, actor: Actor, now: Date): Promise<DateStamp | null> {
+	private async checkLeaving(
+		order: Order,
+		shipped: ShippedWrite,
+		actor: Actor,
+		now: Date,
+	): Promise<DateStamp | null> {
 		if (shipped.export)
 			await this.dates?.check('shippingBill.date', shipped.export.shippingBillDate, {
 				person: actor.dates ?? null,
@@ -2199,16 +2205,36 @@ export class AdminOrdersService implements OnModuleInit {
 		});
 	}
 
+	/** One row for a parcel that left: named for its invoice where that was made later, else only when keyed late. */
+	private async listShipped(
+		order: Order,
+		shipment: Shipment,
+		invoices: readonly TaxInvoice[],
+		stamp: DateStamp | null,
+		actor: Actor,
+	): Promise<void> {
+		const before = leftBeforeInvoice(shipment, invoices);
+		await this.listKeyedLate(
+			before ? 'order.shipped_before_invoice' : 'order.shipped_on',
+			order,
+			[shipment],
+			stamp,
+			actor,
+			before ?? {},
+		);
+	}
+
 	/**
 	 * A day keyed after it happened goes into the audit log with how many days later, in the step's own transaction:
 	 * what the accountant's lists of backdated and late entries read. One keyed on its own day needs no row.
 	 */
 	private async listKeyedLate(
-		action: 'order.shipped_on' | 'order.delivered_on',
+		action: 'order.shipped_on' | 'order.shipped_before_invoice' | 'order.delivered_on',
 		order: Order,
 		parcels: readonly Shipment[],
 		stamp: DateStamp | null,
 		actor: Actor,
+		facts: Record<string, unknown> = {},
 	): Promise<void> {
 		if (!stamp?.keyedLate) return;
 		const parcel = parcels.map(({ number }) => number).join(', ');
@@ -2218,7 +2244,7 @@ export class AdminOrdersService implements OnModuleInit {
 			action,
 			'order',
 			order.id,
-			stamped({ orderNumber: order.orderNumber, parcel }, stamp),
+			stamped({ orderNumber: order.orderNumber, parcel, ...facts }, stamp),
 		);
 	}
 
@@ -2243,6 +2269,8 @@ export class AdminOrdersService implements OnModuleInit {
 		comment: string | null,
 		actor: Actor,
 		at: string,
+		/** The shipped day as checked, for its audit row. */
+		stamp: DateStamp | null,
 		context: TransactionContext,
 	): Promise<{ shipment: Shipment; lines: Order['lines'] }> {
 		// Decision 7: a parcel going abroad while export is on leaves with its shipping bill and port; otherwise none.
@@ -2357,20 +2385,14 @@ export class AdminOrdersService implements OnModuleInit {
 			context,
 		);
 		// OS-16: a shipped day earlier than the day of an invoice the parcel's pieces are on is accepted (the invoice
-		// was made after the courier took the parcel) and listed for the accountant in Governance › Audit.
-		const late = invoicesAfterShippedOn(
-			shipped.shippedOn,
-			[...issued, ...(invoice && !issued.some((i) => i.id === invoice.id) ? [invoice] : [])].filter((i) =>
-				i.lines.some((line) => shipment.lineIds.includes(line.lineId)),
-			),
+		// was made after the courier took the parcel) and listed for the accountant in Accounts › Reports › Audit report.
+		await this.listShipped(
+			order,
+			shipment,
+			[...issued, ...(invoice && !issued.some((i) => i.id === invoice.id) ? [invoice] : [])],
+			stamp,
+			actor,
 		);
-		if (late.length)
-			await auditOrdersChange(this.audit, actor.id, 'order.shipped_before_invoice', 'order', order.id, {
-				orderNumber: order.orderNumber,
-				parcel: shipment.number,
-				shippedOn: shipped.shippedOn,
-				invoices: late.map((i) => `${i.number} (${i.date})`).join(', '),
-			});
 		// Billed once: the parcels whose charge that invoice carries say so.
 		const extraINR = unbilled.reduce((sum, parcel) => sum + parcel.extraDeliveryINR, 0);
 		let billedBy: Shipment['extraBilledBy'] = invoice?.extraDeliveryINR
@@ -2523,10 +2545,10 @@ export class AdminOrdersService implements OnModuleInit {
 				input.comment,
 				actor,
 				at,
+				stamp,
 				context,
 			);
 			sent.shipment = parcel.shipment;
-			await this.listKeyedLate('order.shipped_on', order, [parcel.shipment], stamp, actor);
 			const next: Order = {
 				...order,
 				lines: parcel.lines,
@@ -2624,7 +2646,7 @@ export class AdminOrdersService implements OnModuleInit {
 			throw new BadRequestException(codedRefusal('delivered_on_needed', 'Give the delivery date', 'deliveredOn'));
 		}
 		// The day staff give is checked. A courier's own message is never refused, whatever day it names: the parcel has
-		// come, and a day that can't be is kept as it was sent and listed in Governance › Audit.
+		// come, and a day that can't be is kept as it was sent and listed in Accounts › Reports › Audit report.
 		const dayFacts = { record: deliveredOnFacts(order, [shipment]), path: 'deliveredOn', actor, now };
 		const day = input.to === 'delivered' ? input.deliveredOn : null;
 		const stamp = day && source === 'staff' ? await this.checkParcelDay('order.deliveredOn', day, dayFacts) : null;

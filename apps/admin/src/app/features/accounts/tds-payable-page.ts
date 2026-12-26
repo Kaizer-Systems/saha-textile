@@ -23,6 +23,8 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
 
+import { TdsFiledPopup } from './tds-filed-popup';
+
 import type { TdsPayableRow, TdsQuarter, TdsStatementImportResult } from '@saha-textile/contracts';
 import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
@@ -123,14 +125,53 @@ export class TdsPayablePage {
 		const offered = this.periods.data();
 		if (offered?.length && !this.quarter()) this.quarter.set(quarterOf(offered));
 	});
+	/** The quarter's first and last days, once the periods are known. */
+	private readonly days = computed(() => quarterDays(this.quarter(), this.periods.data() ?? []));
 	readonly deductions = injectQuery(() => ({
 		queryKey: TDS_KEYS.quarter(this.quarter()),
 		queryFn: () => firstValueFrom(this.gateway.quarter(this.quarter())),
 		enabled: !!this.quarter(),
 	}));
+	/** The quarter's return: whether it can be marked filed, and once it is, what changed in the quarter afterwards. */
+	readonly filing = injectQuery(() => ({
+		queryKey: TDS_KEYS.filing(this.quarter()),
+		queryFn: () => firstValueFrom(this.gateway.filing(this.quarter())),
+		enabled: !!this.quarter(),
+	}));
+	private readonly after = computed(() => this.filing.data()?.filing?.after ?? []);
+	/** The deductions entered after the return was filed: their rows in the quarter's table say so. */
+	readonly afterFiling = computed(() => new Set(this.after().map((row) => row.id)));
+	/** What came after, in one sentence: how many deductions and how much, or how many changes when some were undone. */
+	readonly afterNote = computed(() => {
+		const after = this.after();
+		const one = after.length === 1;
+		const key = after.every((row) => row.kind === 'deduction')
+			? one
+				? 'tds_after_note_one'
+				: 'tds_after_note'
+			: one
+				? 'tds_after_note_changes_one'
+				: 'tds_after_note_changes';
+		return { key, count: after.length, amount: this.inr(after.reduce((sum, row) => sum + row.amountINR, 0)) };
+	});
+
+	/** Marks the quarter's return as filed, or a correction of it once it is: the same window. */
+	openFiled(): void {
+		const state = this.filing.data();
+		const days = this.days();
+		if (!state || !days) return;
+		const popup = this.modals.open(TdsFiledPopup, { centered: true });
+		(popup.componentInstance as TdsFiledPopup).start({
+			quarter: this.quarter(),
+			to: days[1],
+			filed: state.filed,
+			lastFiledOn: state.filing?.filedOn ?? null,
+		});
+	}
+
 	/** Revision 10, H7: what customers deducted from us in the quarter, and whether our 26AS shows it. */
 	readonly receivables = injectQuery(() => {
-		const days = quarterDays(this.quarter(), this.periods.data() ?? []);
+		const days = this.days();
 		return {
 			queryKey: TDS_KEYS.receivable(this.quarter()),
 			queryFn: () => firstValueFrom(this.gateway.receivables(...(days as [string, string]))),

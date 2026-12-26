@@ -866,6 +866,9 @@
 		"POST /admin/accounts/tds/receivable/:id/26as": {
 			"on": "tdsReceivable.in26asOn"
 		},
+		"POST /admin/accounts/tds/filings": {
+			"filedOn": "tdsFiling.filedOn"
+		},
 		"POST /admin/settings/inventory": {
 			"booksClosedUpTo": "inventory.booksClosedUpTo"
 		},

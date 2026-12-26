@@ -14,6 +14,7 @@ export * from './expense-bills';
 export * from './tds';
 export * from './tds-rows';
 export * from './tds-due-rules';
+export * from './tds-filing';
 export * from './tds-statement';
 export * from './capital-account';
 export * from './gateway-clearing';

@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { RuleEntryRef } from './accounts-templates';
 import { EnteredINR, Id, IsoDateTime, PriceINR } from './common';
-import { DocumentUndone, YearMonth } from './ledger';
+import { DocumentUndone, VoucherAttachment, YearMonth } from './ledger';
 import { IsoDate } from './purchasing';
 
 /**
@@ -121,6 +121,11 @@ export const TdsDeduction = z.object({
 	challanId: Id.nullable().default(null),
 	reversed: z.boolean().default(false),
 	/**
+	 * When, by whom and why the deduction was undone with its payment: what a correction statement of a quarter already
+	 * filed is made from. Absent on one undone before this was kept.
+	 */
+	undone: DocumentUndone.pick({ at: true, by: true, reason: true }).optional(),
+	/**
 	 * The TDS sections entry (RS-TDS) the deduction was worked out under: the rule set's version and the entry in it.
 	 * Kept as issued on purpose: a later version of the rule set never changes what a deduction recorded, and what a
 	 * newer version would change is listed from here before anyone installs it. Absent on a deduction kept before the
@@ -235,7 +240,8 @@ export type TdsPayableRow = z.infer<typeof TdsPayableRow>;
  * the income-tax year that starts in 2026; which months that is comes from the TDS return rules (RS-TDS-DUE), so the
  * number runs as far as a year has periods.
  */
-export const Tds26qQuery = z.object({ quarter: z.string().regex(/^\d{4}-Q([1-9]|1[0-2])$/) });
+export const TdsQuarterName = z.string().regex(/^\d{4}-Q([1-9]|1[0-2])$/);
+export const Tds26qQuery = z.object({ quarter: TdsQuarterName });
 export type Tds26qQuery = z.infer<typeof Tds26qQuery>;
 
 /**
@@ -250,6 +256,93 @@ export const TdsQuarter = z.object({
 	current: z.boolean(),
 });
 export type TdsQuarter = z.infer<typeof TdsQuarter>;
+
+/**
+ * A quarter's TDS return, or a correction of it, as it was filed on the income-tax portal: the receipt, the day, and
+ * the deductions and challans it held. Kept as issued on purpose: what is entered or undone later never changes it, and
+ * is what the next correction is for.
+ */
+export const TdsFiledReturn = z.object({
+	receipt: z.string().trim().min(10).max(20),
+	filedOn: IsoDate,
+	acknowledgement: VoucherAttachment.nullable(),
+	count: z.number().int().nonnegative(),
+	amountINR: PriceINR,
+	deductionIds: z.array(Id),
+	challanIds: z.array(Id),
+	by: Id.nullable(),
+	/** The name of the day it was marked, kept as issued on purpose. */
+	byName: z.string(),
+	at: IsoDateTime,
+});
+export type TdsFiledReturn = z.infer<typeof TdsFiledReturn>;
+
+/** A quarter marked as filed: its return, then each correction, oldest first. Its days are those of the day it was filed. */
+export const TdsFiling = z.object({
+	quarter: TdsQuarterName,
+	from: IsoDate,
+	to: IsoDate,
+	returns: z.array(TdsFiledReturn).min(1),
+});
+export type TdsFiling = z.infer<typeof TdsFiling>;
+
+/**
+ * Marking a quarter's return, or its next correction, as filed. `filed` is how many were marked when the page was
+ * read (none for the return itself), and the count and amount are what the window showed: another click, another person
+ * or a payment entered meanwhile is then seen, never filed unread.
+ */
+export const TdsFilingWrite = z.object({
+	quarter: TdsQuarterName,
+	filed: z.number().int().nonnegative(),
+	receipt: TdsFiledReturn.shape.receipt,
+	filedOn: IsoDate,
+	acknowledgement: VoucherAttachment.nullable().default(null),
+	count: z.number().int().nonnegative(),
+	amountINR: PriceINR,
+});
+export type TdsFilingWrite = z.infer<typeof TdsFilingWrite>;
+
+/** What changed in a quarter after its return was filed: a payment entered later, or a deduction or a challan undone. */
+export const TdsFiledChange = z.object({
+	/** The deduction's or the challan's. */
+	id: Id,
+	kind: z.enum(['deduction', 'deduction_undone', 'challan_undone']),
+	/** The moment it was entered or undone. */
+	at: IsoDateTime,
+	/** The payment's number and day; for a challan its CIN and the day it was paid. */
+	number: z.string(),
+	day: IsoDate,
+	/** None for a challan, which pays several. */
+	partyName: z.string().nullable(),
+	amountINR: PriceINR,
+	/** Who entered or undid it, by name; empty when nobody was signed in. */
+	by: z.string(),
+});
+export type TdsFiledChange = z.infer<typeof TdsFiledChange>;
+
+/** The quarter to read, and the day the return or the correction was filed, today when none is given. */
+export const TdsFilingQuery = Tds26qQuery.extend({ on: IsoDate.optional() });
+export type TdsFilingQuery = z.infer<typeof TdsFilingQuery>;
+
+/** Where a quarter's TDS return stands: what one filed on the day asked for holds, and what came after the last one. */
+export const TdsFilingState = z.object({
+	/** The quarter is over and has a deduction to file. */
+	mayFile: z.boolean(),
+	count: z.number().int().nonnegative(),
+	amountINR: PriceINR,
+	/** How many were marked filed: the return, then each correction. */
+	filed: z.number().int().nonnegative(),
+	/** What stands on the portal: the last correction, else the return. Null until the return is filed. */
+	filing: TdsFiledReturn.pick({ filedOn: true, receipt: true, count: true, amountINR: true })
+		.extend({
+			by: z.string(),
+			/** The last day a correction is taken, by the law years rule set (RS-YEARS); null where it holds no limit. */
+			correctUntil: IsoDate.nullable(),
+			after: z.array(TdsFiledChange),
+		})
+		.nullable(),
+});
+export type TdsFilingState = z.infer<typeof TdsFilingState>;
 
 /**
  * The interest the law sets on TDS deducted or paid late, a month or part of a month, as the TDS sections rule set

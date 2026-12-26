@@ -7,6 +7,8 @@ import {
 	Tds26qQuery,
 	TdsChallanWrite,
 	TdsDayQuery,
+	TdsFilingQuery,
+	TdsFilingWrite,
 	TdsQuoteQuery,
 	TdsReceivableMark,
 	TdsStatementImport,
@@ -18,6 +20,7 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { seesBooks } from './may-post';
+import { TdsFilingService } from './tds-filing.service';
 import { TdsService, quoteWithoutTurnover } from './tds.service';
 import { EveryPlaceOnly, NotPlaceBound } from '../locations/place.decorator';
 
@@ -26,7 +29,10 @@ import { EveryPlaceOnly, NotPlaceBound } from '../locations/place.decorator';
 @Audience('admin')
 @Controller('admin/accounts/tds')
 export class TdsController {
-	constructor(private readonly tds: TdsService) {}
+	constructor(
+		private readonly tds: TdsService,
+		private readonly filing: TdsFilingService,
+	) {}
 
 	@NotPlaceBound('the TDS sections and rates are rule data of the whole company')
 	@Get('choices')
@@ -94,6 +100,32 @@ export class TdsController {
 	@ApiOperation({ operationId: 'tds26q', summary: 'A quarter’s deductions for the 26Q' })
 	quarter(@Query(new ZodValidationPipe(Tds26qQuery)) query: Tds26qQuery) {
 		return this.tds.quarter(query.quarter);
+	}
+
+	@EveryPlaceOnly('see')
+	@Get('filings')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.index')
+	@ApiOperation({
+		operationId: 'tdsFiling',
+		summary: 'Where a quarter’s TDS return stands: what one filed on a day holds, and what came after the last one',
+	})
+	filed(@Query(new ZodValidationPipe(TdsFilingQuery)) query: TdsFilingQuery) {
+		return this.filing.state(query);
+	}
+
+	@EveryPlaceOnly('act')
+	@Post('filings')
+	@RequirePermissions('accounts.edit')
+	@ApiOperation({
+		operationId: 'tdsFilingMark',
+		summary: 'Mark a quarter’s TDS return, or a correction of it, as filed on the income-tax portal',
+	})
+	markFiled(
+		@Body(new ZodValidationPipe(TdsFilingWrite)) body: TdsFilingWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.filing.mark(body, principal);
 	}
 
 	@NotPlaceBound('the interest rates on late TDS are rule data of the whole company')

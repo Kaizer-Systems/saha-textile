@@ -1426,7 +1426,7 @@ export class PurchaseEntriesService {
 				const reversed = { ...payment, reversedAt: now, reversedBy: actor, reverseReason: reason };
 				await this.payments.save(reversed, context);
 				const turned = await this.books.supplierPaymentReversed(reversed, context, actor);
-				await this.tds?.reverse('supplierPayment', payment.id, context);
+				await this.tds?.reverse('supplierPayment', payment.id, { at: now, by: actor, reason }, context);
 				await this.cancelPaperOf(reversed, turned?.id ?? null, context);
 				const paidINR = Math.max(0, roundMoney(entry.paidINR - payment.amountINR - payment.tdsINR));
 				const next: PurchaseEntry = { ...entry, paidINR, updatedAt: now, updatedBy: actor };

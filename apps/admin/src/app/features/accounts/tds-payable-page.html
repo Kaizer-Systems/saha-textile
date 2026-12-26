@@ -98,9 +98,9 @@
 
 	<div class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-2">
 		<h5 class="mb-0">{{ 'tds_26q_title' | transloco }}</h5>
-		<div class="d-flex gap-2">
+		<div class="d-flex flex-wrap gap-2">
 			<select
-				class="form-select"
+				class="form-select w-auto"
 				id="tds_quarter"
 				[attr.aria-label]="'tds_quarter' | transloco"
 				[ngModel]="quarter()"
@@ -120,8 +120,92 @@
 				<i class="ri-download-2-line"></i>
 				{{ 'export' | transloco }}
 			</button>
+			@if (filing.data(); as state) { @if (state.mayFile && !state.filing) {
+			<button
+				*hasPermission="'accounts.edit'"
+				type="button"
+				class="btn btn-theme"
+				id="tds_mark_filed"
+				(click)="openFiled()"
+			>
+				{{ 'tds_mark_filed' | transloco }}
+			</button>
+			} }
 		</div>
 	</div>
+	<!-- The return as it was filed, and what came after it: the list for the correction statement. -->
+	@if (filing.data()?.filing; as filed) {
+	<small
+		class="text-muted d-block mb-2"
+		id="tds_filed"
+	>
+		{{ (filed.count === 1 ? 'tds_filed_line_one' : 'tds_filed_line') | transloco: { day: day(filed.filedOn),
+		receipt: filed.receipt, count: filed.count, amount: inr(filed.amountINR), name: filed.by } }}
+	</small>
+	@if (filed.after.length) {
+	<div
+		class="alert alert-warning d-flex align-items-center justify-content-between flex-wrap gap-2 py-2"
+		id="tds_correction"
+		role="status"
+	>
+		<span>
+			{{ afterNote().key | transloco: { count: afterNote().count, amount: afterNote().amount } }} @if
+			(filed.correctUntil; as until) { {{ (until < today ? 'tds_after_until_over' : 'tds_after_until') |
+			transloco: { until: day(until) } }} }
+		</span>
+		<button
+			*hasPermission="'accounts.edit'"
+			type="button"
+			class="btn btn-sm btn-outline"
+			id="tds_mark_corrected"
+			(click)="openFiled()"
+		>
+			{{ 'tds_mark_corrected' | transloco }}
+		</button>
+	</div>
+	<h6 class="mb-2">{{ 'tds_after_title' | transloco }}</h6>
+	<div class="table-responsive datatable-wrapper border-table mb-3">
+		<table
+			class="all-package theme-table no-footer table-sm table"
+			id="tds_after"
+		>
+			<thead>
+				<tr>
+					<th class="holds-date">{{ 'tds_after_entered' | transloco }}</th>
+					<th class="holds-text">{{ 'tds_after_what' | transloco }}</th>
+					<th class="holds-name">{{ 'tds_deductee' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'tds_deducted' | transloco }}</th>
+					<th class="holds-person">{{ 'who' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (row of filed.after; track row.id) {
+				<tr>
+					<td class="text-nowrap">{{ day(row.at) }}</td>
+					<td>{{ 'tds_after_' + row.kind | transloco: { number: row.number, day: day(row.day) } }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="row.partyName ?? ''"
+						>
+							{{ row.partyName ?? '—' }}
+						</span>
+					</td>
+					<td class="text-end text-nowrap">{{ inr(row.amountINR) }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="row.by"
+						>
+							{{ row.by || '—' }}
+						</span>
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	} }
 	<div class="table-responsive datatable-wrapper border-table">
 		<table
 			class="all-package theme-table no-footer table-sm table"
@@ -162,7 +246,11 @@
 					<td class="text-end text-nowrap">{{ inr(d.taxedINR ?? d.baseINR) }}</td>
 					<td class="text-end">{{ d.ratePercent }}%</td>
 					<td class="text-end text-nowrap">{{ inr(d.amountINR) }}</td>
-					<td class="text-nowrap">{{ d.source.number }}</td>
+					<td class="text-nowrap">
+						{{ d.source.number }} @if (afterFiling().has(d.id)) {
+						<small class="text-warning d-block">{{ 'tds_after_row' | transloco }}</small>
+						}
+					</td>
 					<td>
 						@if (d.challan; as c) { CIN {{ c.cin }}
 						<small class="text-muted d-block">{{ day(c.paidOn) }}</small>

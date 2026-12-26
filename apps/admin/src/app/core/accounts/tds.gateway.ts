@@ -8,6 +8,8 @@ import type {
 	TdsChallan,
 	TdsChallanWrite,
 	TdsChoice,
+	TdsFilingState,
+	TdsFilingWrite,
 	TdsQuarterRow,
 	TdsInterestRates,
 	TdsPayableRow,
@@ -31,6 +33,8 @@ export const TDS_KEYS = {
 	quarters: ['tds', 'quarters'] as const,
 	interestRates: (day: string) => ['tds', 'interest-rates', day] as const,
 	quarter: (quarter: string) => ['tds', '26q', quarter] as const,
+	/** `on`: the day the return was filed, empty for today. */
+	filing: (quarter: string, on = '') => ['tds', 'filing', quarter, on] as const,
 	receivable: (quarter: string) => ['tds', 'receivable', quarter] as const,
 };
 
@@ -77,6 +81,16 @@ export class TdsGateway {
 
 	quarter(quarter: string): Observable<TdsQuarterRow[]> {
 		return this.http.get<TdsQuarterRow[]>(this.api('26q'), { params: { quarter } });
+	}
+
+	/** Where a quarter's return stands: what one filed on a day holds (today when none is given), and what came after. */
+	filing(quarter: string, on = ''): Observable<TdsFilingState> {
+		return this.http.get<TdsFilingState>(this.api('filings'), { params: { quarter, ...(on ? { on } : {}) } });
+	}
+
+	/** Marks a quarter's return, or its next correction, as filed on the portal. */
+	markFiled(write: TdsFilingWrite): Observable<TdsFilingState> {
+		return this.http.post<TdsFilingState>(this.api('filings'), write, QUIET);
 	}
 
 	/** Revision 10, H7: TDS customers deducted from us, dated from–to. */

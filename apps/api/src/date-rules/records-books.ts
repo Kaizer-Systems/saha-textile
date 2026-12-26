@@ -148,6 +148,10 @@ export const periodOverFacts = (lastDay: string): DateRecordFacts => ({
 	follows: [{ event: 'period_over', on: dayAfter(lastDay) }],
 });
 
+/** A TDS return is filed after its quarter; a correction of it on or after the day of what it puts right. */
+export const tdsFiledFacts = (quarterEnd: string, lastFiledOn: string | null): DateRecordFacts =>
+	lastFiledOn ? { follows: [{ event: 'return_filed', on: lastFiledOn }] } : periodOverFacts(quarterEnd);
+
 /** The last GSTR-3B filed elsewhere is for a month before the first return here. */
 export const beforeReturnFacts = (month: string): DateRecordFacts => ({
 	precedes: [{ event: 'before_return', on: monthPlus(month, -1) }],
@@ -375,6 +379,7 @@ export class BooksDateRecords {
 			},
 			// The month or year each is for comes from the page it is on.
 			'gstFiling.filedOn': plain('accounts.lock'),
+			'tdsFiling.filedOn': plain('accounts.edit'),
 			'gstOpening.lastPeriod': plain('accounts.edit'),
 			'gstr2b.month': plain('accounts.index'),
 			'bookPeriod.month': plain('accounts.lock'),

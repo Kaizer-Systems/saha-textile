@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 
-import { TdsChallan, TdsDeduction, TdsReceivable } from '@saha-textile/contracts';
+import { TdsChallan, TdsDeduction, TdsFiling, TdsReceivable, type TdsFiledReturn } from '@saha-textile/contracts';
 import type { TdsRepository, TransactionContext } from '@saha-textile/core-domain';
 
-import { TdsChallanModel, TdsDeductionModel, TdsReceivableModel } from '../models/cash.model';
+import { TdsChallanModel, TdsDeductionModel, TdsFilingModel, TdsReceivableModel } from '../models/cash.model';
 import type { AggregateDoc } from '../models/purchasing.model';
 import { sessionFrom } from '../transaction-manager';
 
@@ -47,10 +47,14 @@ export class MongoTdsRepository implements TdsRepository {
 		return doc ? deductionOf(doc) : null;
 	}
 
-	async markReversed(id: string, context?: TransactionContext): Promise<void> {
+	async markReversed(
+		id: string,
+		undone: NonNullable<TdsDeduction['undone']>,
+		context?: TransactionContext,
+	): Promise<void> {
 		await TdsDeductionModel.updateOne(
 			{ _id: id },
-			{ $set: { reversed: true } },
+			{ $set: { reversed: true, undone } },
 			{ session: sessionFrom(context) },
 		).exec();
 	}
@@ -125,6 +129,33 @@ export class MongoTdsRepository implements TdsRepository {
 			// Never without its filter: a path the schema does not declare must not be dropped from it.
 			.setOptions({ strictQuery: false })
 			.exec();
+	}
+
+	async filings(): Promise<TdsFiling[]> {
+		const docs = await TdsFilingModel.find({}).sort({ to: -1 }).lean<AggregateDoc[]>().exec();
+		return docs.map(({ _id, ...rest }) => TdsFiling.parse({ ...rest, quarter: _id }));
+	}
+
+	async insertFiling({ quarter, ...rest }: TdsFiling): Promise<boolean> {
+		// The quarter is the document's own key, so two presses at once leave one filing: the second writes nothing.
+		const { upsertedCount } = await TdsFilingModel.updateOne(
+			{ _id: quarter },
+			{ $setOnInsert: rest },
+			{ upsert: true },
+		).exec();
+		return upsertedCount === 1;
+	}
+
+	async addCorrection(quarter: string, filed: number, correction: TdsFiledReturn): Promise<boolean> {
+		// The claim: only while the quarter holds as many returns as the caller read, so two presses at once add one.
+		const { modifiedCount } = await TdsFilingModel.updateOne(
+			{ _id: quarter, returns: { $size: filed } },
+			{ $push: { returns: correction } },
+		)
+			// Never without its filter: a path the schema does not declare must not be dropped from it.
+			.setOptions({ strictQuery: false })
+			.exec();
+		return modifiedCount === 1;
 	}
 
 	async challans(): Promise<TdsChallan[]> {

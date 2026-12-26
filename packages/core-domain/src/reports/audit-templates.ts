@@ -93,6 +93,8 @@ export const AUDIT_REPORT_TEMPLATES: readonly AuditReportTemplate[] = [
 			'accounts.period.lock',
 			'accounts.gst.filed',
 			'accounts.gst.filing_taken_back',
+			'tds.return.filed',
+			'tds.return.corrected',
 			'attendance.month.lock',
 		),
 	),

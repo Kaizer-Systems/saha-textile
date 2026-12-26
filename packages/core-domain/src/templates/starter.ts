@@ -35,6 +35,7 @@ import {
 	LABOUR_LAW,
 	LAW_YEARS,
 	LAW_YEARS_V2,
+	LAW_YEARS_V3,
 	LIMITS_V3,
 	STOCK_COUNT_DEFAULTS,
 	TDS_CHALLAN_LINES,
@@ -745,6 +746,12 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				LAW_YEARS_V2,
 				'Adds the days a request to reopen a closed year waits before it lapses (the company’s own rule; owner, 24 December 2026; audit C-10).',
 				'2026-12-24',
+			),
+			version(
+				3,
+				LAW_YEARS_V3,
+				'Adds how long a correction of a TDS return is taken: two years after the tax year in which the return was due (Income-tax Act 2025 s.397(3)(f)); to be confirmed by the CA.',
+				'2026-12-26',
 			),
 		]),
 		template('RS-LABOUR', 'taxRules', 'Labour law values', { all: true, kinds: [] }, [

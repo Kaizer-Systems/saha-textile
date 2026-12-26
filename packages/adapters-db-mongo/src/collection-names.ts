@@ -233,6 +233,8 @@ export const COLLECTION_NAMES = {
 	/** Brief 26 B2, B3: TDS deducted on payments, and the challans that paid it. */
 	TdsDeduction: 'tdsDeductions',
 	TdsChallan: 'tdsChallans',
+	/** A quarter's TDS return marked filed, with its corrections: one document per quarter. */
+	TdsFiling: 'tdsFilings',
 	/** Brief 26 revision 10, H7: TDS customers deducted from what they paid us. */
 	TdsReceivable: 'tdsReceivables',
 	CashSheetLine: 'cashSheetLines',

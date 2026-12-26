@@ -114,7 +114,7 @@ The library ships these starter templates, each marked for CA review (`packages/
 - `RS-HSN-RATES`: the GST rate by HSN chapter and price band (and by SAC for a payment gateway's fee), with the 22 September 2025 change;
 - `RS-STOCK`: the year-end count window's default and the most days a full count may be worked back or forward to the year end (a company's own setting overrides both);
 - `RS-CARO` (companies): CARO 2020's exemption limits, the one person company exclusion, the small company limits and the 10% stock count threshold;
-- `RS-YEARS`: the month income tax's year, GST's financial year and a company's books year start in, and the day the Code on Wages came into force. Version 2 adds the days a request to reopen a closed year waits before it lapses, the company's own rule;
+- `RS-YEARS`: the month income tax's year, GST's financial year and a company's books year start in, and the day the Code on Wages came into force. Version 2 adds the days a request to reopen a closed year waits before it lapses, the company's own rule. Version 3 adds how many years a correction of a TDS return is taken;
 - `RS-LABOUR`: labour law values with dates: when wages and a leaver's dues are paid, when the bonus is paid, and the ages of work (payroll's own rule versions hold the slabs and rates);
 - `RS-ITC-BLOCKED`: the expense heads whose input tax the GST law usually allows no credit on, which petty cash asks about before it claims;
 - `RS-PARTNERS` (partnerships and LLPs): what a firm may deduct for its partners in a year, the most interest on capital and the scale of remuneration on book profit, read on the year's last day;

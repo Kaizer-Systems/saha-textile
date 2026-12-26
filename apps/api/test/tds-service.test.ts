@@ -629,14 +629,16 @@ describe('a payment’s deduction kept and dropped (B2)', () => {
 	});
 
 	it('drops the deduction of a payment reversed, once, and does nothing for a payment that had none', async () => {
+		// When, by whom and why goes with it: a quarter already filed lists it for the correction.
+		const undone = { at: '2026-12-01T06:00:00.000Z', by: 'adm_owner', reason: 'Paid twice' };
 		const reverse = async (found: TdsDeduction | null) => {
 			const built = build({ found });
-			await built.service.reverse('supplierPayment', 'pay_1', { session: 'tx' } as never);
+			await built.service.reverse('supplierPayment', 'pay_1', undone, { session: 'tx' } as never);
 			return built.store;
 		};
 		const live = await reverse(deduction('tds_1', '2026-11-05'));
 		expect(live.forSource).toHaveBeenCalledWith('supplierPayment', 'pay_1', { session: 'tx' });
-		expect(live.markReversed).toHaveBeenCalledWith('tds_1', { session: 'tx' });
+		expect(live.markReversed).toHaveBeenCalledWith('tds_1', undone, { session: 'tx' });
 		expect(
 			(await reverse(deduction('tds_1', '2026-11-05', { reversed: true }))).markReversed,
 		).not.toHaveBeenCalled();
@@ -982,7 +984,7 @@ describe('the TDS routes (B2, B3)', () => {
 					(...args: unknown[]) => [name, ...args],
 			},
 		);
-		const c = new TdsController(tds as never);
+		const c = new TdsController(tds as never, {} as never);
 		const quote = { key: 'rent_building', baseINR: 20_000, supplierId: 'sup_landlord', day: '2026-11-20' };
 		const write = {
 			month: '2026-11',

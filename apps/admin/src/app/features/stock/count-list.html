@@ -15,6 +15,40 @@
 			{{ 'start_a_stock_count' | transloco }}
 		</button>
 	</div>
+	@if (again.data(); as rows) { @if (rows.length) {
+	<div
+		class="alert alert-light d-flex align-items-start justify-content-between flex-wrap gap-2 border"
+		id="count_again_list"
+	>
+		<div>
+			<h6 class="mb-1">{{ 'count_again_title' | transloco }}</h6>
+			@for (row of rows; track row.entryId + row.item.variantId) {
+			<small class="d-block">
+				{{ row.item.sku }} · {{ row.item.title }}
+				<span class="text-muted d-block">
+					{{ 'count_again_why' | transloco: { qty: (row.units | stockQty: row.item.soldBy), goods:
+					(row.goodsOn | shortDate), count: row.countNumber, day: (row.countDay | shortDate) } }}
+					<a
+						class="theme-color"
+						[routerLink]="['/purchase-entries', row.entryId]"
+					>
+						{{ row.entryNumber }}
+					</a>
+				</span>
+			</small>
+			}
+		</div>
+		<button
+			*hasPermission="'stock_count.create'"
+			type="button"
+			class="btn btn-sm btn-theme"
+			id="count_again_start"
+			(click)="countAgain(rows)"
+		>
+			{{ 'count_again_start' | transloco }}
+		</button>
+	</div>
+	} }
 	<div class="d-flex mb-3 flex-wrap gap-2">
 		@for (item of filters; track item) {
 		<button

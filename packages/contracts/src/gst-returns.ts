@@ -317,6 +317,11 @@ export const GstSetOffPost = z.object({
 		.trim()
 		.transform((value) => value.toUpperCase().replace(/\s+/g, ''))
 		.pipe(z.string().regex(/^[A-Z0-9]{6,20}$/, { message: 'challan_shape' })),
+	/**
+	 * The first open day the person accepted ("Book it on <day>?") when the tax was paid in a shut month. The challan
+	 * keeps the day it was paid; only its entries in the books move. Left out, a shut month refuses it with the day.
+	 */
+	bookOn: IsoDate.nullable().optional(),
 	version: z.number().int().nonnegative(),
 });
 export type GstSetOffPost = z.infer<typeof GstSetOffPost>;

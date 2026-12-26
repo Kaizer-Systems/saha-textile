@@ -100,7 +100,7 @@ export class Gstr3bInputs {
 		/** Audit A-21: the bills booked late, by the day each claim voucher moved their credit in the books; without it, none. */
 		@Optional()
 		@Inject(LateInputClaims)
-		private readonly lateClaims: Pick<LateInputClaims, 'at'> | null = null,
+		private readonly lateClaims: Pick<LateInputClaims, 'at' | 'movedFrom'> | null = null,
 	) {}
 
 	async collect(gstRegistrationId: string, month: string): Promise<Gstr3bBooks> {
@@ -200,7 +200,8 @@ export class Gstr3bInputs {
 	 * What each supplier's document put in the books between two days, from every kind that books input tax: each on the
 	 * day the books took it (a purchase and a branch invoice the day the goods came in, an expense bill the bill's, a petty
 	 * cash bill the day it was paid) and an expense bill's credit notes on theirs, on a bill of an earlier year too, as far
-	 * back as credit may still be claimed (review R P10).
+	 * back as credit may still be claimed (review R P10). One whose day's month was shut counts on the first open day its
+	 * voucher went to, in that day's year.
 	 */
 	private async taxOfDocuments(
 		gstRegistrationId: string,
@@ -208,9 +209,10 @@ export class Gstr3bInputs {
 		to: string,
 	): Promise<{ on: string; tax: number; blocked: TaxHeads }[]> {
 		const [places, law] = await Promise.all([this.places.under(gstRegistrationId), gstLaw(this.templates)]);
-		const [documents, late] = await Promise.all([
+		const [documents, late, movedTo] = await Promise.all([
 			this.documents.of(gstRegistrationId, oldestOpenYearStart(from, law), to),
 			this.lateClaims?.at(places.here) ?? [],
+			this.lateClaims?.movedFrom(from) ?? new Map<string, string>(),
 		]);
 		// A-21: a bill booked late took its credit on the day its claim voucher is dated, not on its own day.
 		const claimed = new Map<string, { on: string; tax: number }[]>();
@@ -220,13 +222,14 @@ export class Gstr3bInputs {
 		return documents
 			.flatMap(({ booked }) => booked)
 			.flatMap(({ on, tax, blocked = none, sourceId }) => {
-				const moved = claimed.get(sourceId) ?? [];
-				const rest = tax - moved.reduce((sum, one) => sum + one.tax, 0);
+				const claims = claimed.get(sourceId) ?? [];
+				const rest = tax - claims.reduce((sum, one) => sum + one.tax, 0);
+				const booked = movedTo.get(sourceId) ?? on;
 				return [
-					{ on, tax: rest, blocked: none },
-					...moved.map((one) => ({ ...one, blocked: none })),
+					{ on: booked, tax: rest, blocked: none },
+					...claims.map((one) => ({ ...one, blocked: none })),
 					// The part that is never credit goes with the rest of the document's tax, into the same return.
-					{ on: moved.at(-1)?.on ?? on, tax: 0, blocked },
+					{ on: claims.at(-1)?.on ?? booked, tax: 0, blocked },
 				];
 			})
 			.filter(({ on }) => on >= from && on <= to);

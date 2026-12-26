@@ -19,7 +19,7 @@ import { DateRulesService } from '../date-rules/date-rules.service';
 import { taxPaidFacts } from '../date-rules/records-books';
 import { BANK_REPOSITORY, GST_RETURN_DRAFT_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
-import { LedgerService } from '../ledger/ledger.service';
+import { LedgerService, type PostingRequest } from '../ledger/ledger.service';
 import { GstLocations } from './gst-locations';
 import { GstReturnsService } from './gst-returns.service';
 
@@ -172,6 +172,14 @@ export class GstSetOffService {
 				...amounts,
 			}));
 		const posted = await this.transactions.withTransaction(async (context) => {
+			// A shut month: the first entry goes on the very day the person accepted, the return's others move with it.
+			let first = true;
+			const late = (): Pick<PostingRequest, 'late'> => {
+				if (!write.bookOn) return {};
+				const how = first ? { bookOn: write.bookOn } : ('automatic' as const);
+				first = false;
+				return { late: how };
+			};
 			const booked = expense.length
 				? await this.ledger.post(
 						{
@@ -181,6 +189,7 @@ export class GstSetOffService {
 							source: { type: 'compositionTax', id: draft.id, number: null },
 							idempotencyKey: postingKey('compositionTax', draft),
 							mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+							...late(),
 							lines: lines(expense),
 						},
 						context,
@@ -198,6 +207,7 @@ export class GstSetOffService {
 							// One day was typed for both: the challan's line says it, or this one's when no cash is paid.
 							stamp: cashPaise ? null : stamp,
 							mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+							...late(),
 							lines: lines(journal),
 						},
 						context,
@@ -214,6 +224,7 @@ export class GstSetOffService {
 							idempotencyKey: postingKey('gstChallan', draft),
 							stamp,
 							mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+							...late(),
 							lines: [
 								...lines(challan),
 								{ ledger: { id: bank.ledgerId }, locationId, creditPaise: cashPaise },

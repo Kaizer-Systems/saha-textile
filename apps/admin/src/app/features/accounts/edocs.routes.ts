@@ -70,6 +70,11 @@ export default [
 		path: 'vouchers/before-books',
 		loadComponent: () => import('./vouchers-before-books').then((m) => m.VouchersBeforeBooksPage),
 	},
+	// What was saved before the date rules on a day they refuse (before `vouchers/:id`).
+	{
+		path: 'vouchers/days-to-put-right',
+		loadComponent: () => import('./old-days-page').then((m) => m.OldDaysPage),
+	},
 	{
 		path: 'vouchers/drafts/:draftId',
 		data: asks('accounts.post'),

@@ -20,10 +20,11 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { menu } from '@shared/data/menu';
 
 import routes from './edocs.routes';
+import { TdsFiledPopup } from './tds-filed-popup';
 import { TdsPayablePage, quarterDays, quarterOf } from './tds-payable-page';
 
 import type { ReasonAsk } from '@features/purchasing/shared/reason-popup';
-import type { TdsQuarterRow, TdsPayableRow, TdsQuarter } from '@saha-textile/contracts';
+import type { TdsFiledChange, TdsFilingState, TdsPayableRow, TdsQuarter, TdsQuarterRow } from '@saha-textile/contracts';
 
 /**
  * Accounts › TDS payable (brief 26 B3): each month and section's TDS with its due date, paid by a challan from the
@@ -37,6 +38,18 @@ const WORDS = {
 	tds_unplaced: '{{left}} is on no line.',
 	tds_problem_tds_due_dates_not_installed: 'The TDS due-date rules are not installed.',
 	tds_challan_interest_rates: '{{paid}}% paid late, {{deducted}}% deducted late.',
+	tds_filed_line: 'Filed {{day}} · receipt {{receipt}} · {{count}} deductions, {{amount}} · marked by {{name}}',
+	tds_filed_line_one: 'Filed {{day}} · receipt {{receipt}} · {{count}} deduction, {{amount}} · marked by {{name}}',
+	tds_after_note: '{{count}} deductions, {{amount}}, came after.',
+	tds_after_note_one: '{{count}} deduction, {{amount}}, came after.',
+	tds_after_note_changes: '{{count}} changes came after.',
+	tds_after_note_changes_one: '{{count}} change came after.',
+	tds_after_until: 'It can be given until {{until}}.',
+	tds_after_until_over: 'It could be given until {{until}}.',
+	tds_after_deduction: 'New deduction: payment {{number}} of {{day}}',
+	tds_after_deduction_undone: 'Deduction undone: payment {{number}} of {{day}}',
+	tds_after_challan_undone: 'Challan undone: {{number}} of {{day}}',
+	tds_after_row: 'After the filing',
 };
 
 /** A row of a section with no lines, for all its payees. */
@@ -176,15 +189,23 @@ interface Options {
 	permissions?: string[];
 	mark?: () => unknown;
 	importStatement?: () => unknown;
+	/** Where the quarter's return stands. */
+	filing?: (quarter: string) => unknown;
+	today?: string;
 }
+
+/** A running quarter: nothing to mark filed yet. */
+const RUNNING: TdsFilingState = { mayFile: false, count: 2, amountINR: 2_500, filed: 0, filing: null };
 
 async function payable(options: Options = {}) {
 	TestBed.resetTestingModule();
 	document.body.querySelectorAll('.tds-test-modal').forEach((node) => node.remove());
 	vi.useFakeTimers({ toFake: ['Date'] });
-	vi.setSystemTime(new Date('2026-11-28T06:00:00.000Z'));
+	vi.setSystemTime(new Date(`${options.today ?? '2026-11-28'}T06:00:00.000Z`));
 	const views: EmbeddedViewRef<unknown>[] = [];
 	const ref = { close: vi.fn(), dismiss: vi.fn() };
+	/** What each pop-up that is a component of its own was opened with. */
+	const started: unknown[] = [];
 	const modals = {
 		dismissAll: vi.fn(),
 		open: vi.fn((content: unknown) => {
@@ -192,7 +213,10 @@ async function payable(options: Options = {}) {
 			if (!(content instanceof TemplateRef)) {
 				let close: (value: unknown) => void = () => undefined;
 				const result = new Promise((resolve) => (close = resolve));
-				const start = (ask: ReasonAsk) => void options.reason?.(ask).then(close);
+				const start = (ask: ReasonAsk) => {
+					started.push(ask);
+					void options.reason?.(ask).then(close);
+				};
 				return { componentInstance: { start }, result };
 			}
 			const view = content.createEmbeddedView({});
@@ -210,6 +234,7 @@ async function payable(options: Options = {}) {
 		payable: vi.fn(options.list ?? (() => of(options.rows ?? ROWS))),
 		quarters: vi.fn(() => of(QUARTERS)),
 		quarter: vi.fn(options.deductions ?? ((_quarter: string) => of(DEDUCTIONS))),
+		filing: vi.fn(options.filing ?? ((_quarter: string) => of(RUNNING))),
 		challan: vi.fn(options.challan ?? (() => of({ id: 'ch_1' }))),
 		undoChallan: vi.fn(() => of({ id: 'tdc_9' })),
 		interestRates: vi.fn(
@@ -315,6 +340,7 @@ async function payable(options: Options = {}) {
 		settle,
 		gateway,
 		modals,
+		started,
 		ref,
 		notifier,
 		invalidate,
@@ -715,6 +741,137 @@ describe('the 26Q working (B3)', () => {
 		vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
 		page.exportQuarter();
 		expect((await (files[0] as Blob).text()).replace(/^﻿/, '').split('\r\n')).toHaveLength(1);
+	});
+});
+
+describe('the quarter’s return, marked filed', () => {
+	const change = (id: string, over: Partial<TdsFiledChange> = {}): TdsFiledChange => ({
+		id,
+		kind: 'deduction',
+		at: '2027-02-03T06:00:00.000Z',
+		number: 'PV/26-27/0212',
+		day: '2026-12-20',
+		partyName: 'Bengal Carriers',
+		amountINR: 1_000,
+		by: 'Mou Ghosh',
+		...over,
+	});
+	const filed = (
+		after: TdsFiledChange[],
+		over: Partial<NonNullable<TdsFilingState['filing']>> = {},
+	): TdsFilingState => ({
+		mayFile: true,
+		count: 4,
+		amountINR: 9_000,
+		filed: 1,
+		filing: {
+			filedOn: '2027-01-25',
+			receipt: '123456789012345',
+			count: 3,
+			amountINR: 8_000,
+			by: 'Anil Dey',
+			correctUntil: '2029-03-31',
+			after,
+			...over,
+		},
+	});
+	const text = (el: HTMLElement, selector: string) =>
+		el.querySelector(selector)?.textContent?.replace(/\s+/g, ' ').trim();
+	const FEB_3 = '2027-02-03';
+
+	it('is offered once the quarter is over, to someone who may enter in the accounts, and opens the window', async () => {
+		const over = () => of({ ...RUNNING, mayFile: true });
+		const running = await payable();
+		expect(running.el.querySelector('#tds_mark_filed')).toBeNull();
+		const reader = await payable({ filing: over, permissions: ['accounts.index'] });
+		expect(reader.el.querySelector('#tds_mark_filed')).toBeNull();
+		const { el, gateway, modals, started } = await payable({ filing: over });
+		expect(gateway.filing).toHaveBeenCalledWith('2026-Q3');
+		expect(el.querySelector('#tds_filed')).toBeNull();
+		el.querySelector<HTMLButtonElement>('#tds_mark_filed')?.click();
+		expect(modals.open).toHaveBeenCalledExactlyOnceWith(TdsFiledPopup, { centered: true });
+		expect(started).toEqual([{ quarter: '2026-Q3', to: '2026-12-31', filed: 0, lastFiledOn: null }]);
+	});
+
+	it('then says when, with which receipt and what it held, and offers nothing while nothing came after', async () => {
+		const { el, rows } = await payable({ filing: () => of(filed([])), today: FEB_3 });
+		expect(text(el, '#tds_filed')).toBe(
+			'Filed 25 Jan 2027 · receipt 123456789012345 · 3 deductions, ₹8,000.00 · marked by Anil Dey',
+		);
+		expect(el.querySelector('#tds_mark_filed, #tds_correction, #tds_after')).toBeNull();
+		expect(rows('tds_26q').flat()).not.toContain('After the filing');
+		const one = await payable({ filing: () => of(filed([], { count: 1, amountINR: 500 })) });
+		expect(text(one.el, '#tds_filed')).toContain('1 deduction, ₹500.00');
+	});
+
+	it('lists what came after for the correction, marks its row in the quarter, and opens the window for it', async () => {
+		const { el, rows, started } = await payable({
+			filing: () => of(filed([change('d2')])),
+			today: FEB_3,
+		});
+		expect(text(el, '#tds_correction span')).toBe(
+			'1 deduction, ₹1,000.00, came after. It can be given until 31 Mar 2029.',
+		);
+		expect(rows('tds_after')).toEqual([
+			[
+				'3 Feb 2027',
+				'New deduction: payment PV/26-27/0212 of 20 Dec 2026',
+				'Bengal Carriers',
+				'₹1,000.00',
+				'Mou Ghosh',
+			],
+		]);
+		const marked = [...el.querySelectorAll('#tds_26q tbody tr')].map((row) =>
+			row.textContent?.includes('After the filing'),
+		);
+		expect(marked).toEqual([false, true]);
+		el.querySelector<HTMLButtonElement>('#tds_mark_corrected')?.click();
+		expect(started).toEqual([{ quarter: '2026-Q3', to: '2026-12-31', filed: 1, lastFiledOn: '2027-01-25' }]);
+	});
+
+	it('counts several, names what was undone, and says when the last day for a correction has gone by', async () => {
+		const undone = change('d1', { kind: 'deduction_undone', number: 'PV/26-27/0101', by: '' });
+		const challan = change('tdc_1', { kind: 'challan_undone', number: '0510308', partyName: null });
+		const note = async (after: TdsFiledChange[], today = FEB_3, correctUntil: string | null = '2029-03-31') => {
+			const shown = await payable({ filing: () => of(filed(after, { correctUntil })), today });
+			return { said: text(shown.el, '#tds_correction span'), rows: shown.rows('tds_after') };
+		};
+		expect((await note([change('d2'), change('d3', { amountINR: 250.5 })])).said).toBe(
+			'2 deductions, ₹1,250.50, came after. It can be given until 31 Mar 2029.',
+		);
+		const both = await note([undone, challan]);
+		expect(both.said).toBe('2 changes came after. It can be given until 31 Mar 2029.');
+		expect(both.rows.map((row) => [row[1], row[2], row[4]])).toEqual([
+			['Deduction undone: payment PV/26-27/0101 of 20 Dec 2026', 'Bengal Carriers', '—'],
+			['Challan undone: 0510308 of 20 Dec 2026', '—', 'Mou Ghosh'],
+		]);
+		// On the last day it is still taken; the day after, it could have been. With no limit in the rules, none is named.
+		expect((await note([undone], '2029-03-31')).said).toBe(
+			'1 change came after. It can be given until 31 Mar 2029.',
+		);
+		expect((await note([undone], '2029-04-01')).said).toBe(
+			'1 change came after. It could be given until 31 Mar 2029.',
+		);
+		expect((await note([undone], FEB_3, null)).said).toBe('1 change came after.');
+	});
+
+	it('shows the list without its button to someone who may only read, and opens nothing before it is read', async () => {
+		const reader = await payable({
+			filing: () => of(filed([change('d2')])),
+			today: FEB_3,
+			permissions: ['accounts.index'],
+		});
+		expect(reader.rows('tds_after')).toHaveLength(1);
+		expect(reader.el.querySelector('#tds_mark_corrected')).toBeNull();
+		const unread = await payable({ filing: () => NEVER });
+		unread.page.openFiled();
+		expect(unread.modals.open).not.toHaveBeenCalled();
+		// A quarter the API does not offer has no days to file it by.
+		const { page, settle, modals } = await payable({ filing: () => of(filed([])) });
+		page.quarter.set('2019-Q1');
+		await settle();
+		page.openFiled();
+		expect(modals.open).not.toHaveBeenCalled();
 	});
 });
 

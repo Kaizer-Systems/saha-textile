@@ -576,7 +576,13 @@ export class BusinessSetOffService {
 		const undone = { on: undo.on, reason: undo.reason, at, by: actor.id, number: reversal.number };
 		for (const bill of setOff.bills)
 			await this.bills.undo(bill.kind, bill.id, row.documentId, undone, { by: actor.id, at }, context);
-		if (setOff.tdsINR > 0) await this.tds.reverse('businessSetOff', row.documentId, context);
+		if (setOff.tdsINR > 0)
+			await this.tds.reverse(
+				'businessSetOff',
+				row.documentId,
+				{ at, by: actor.id, reason: undo.reason },
+				context,
+			);
 		if (setOff.tdsDeducted) await this.deducted.reverseReceivables(row.documentId, context);
 		for (const order of setOff.orders)
 			await this.orders.undo(

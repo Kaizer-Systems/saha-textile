@@ -60,6 +60,23 @@ describe('cash refused, in words', () => {
 		});
 	});
 
+	it('says that late cash does not fit the closed sheet, and names who may go on, never how much is short', () => {
+		const shut = { day: '2026-04-05', way: 'out' };
+		expect(booksRefusalKey('cash_sheet_shut_ask', { ...shut, names: 'Meera Pal, Anil Dey' })).toEqual({
+			key: 'books_cash_sheet_shut_ask_out_names',
+			params: { day: '5 Apr 2026', names: 'Meera Pal, Anil Dey' },
+		});
+		expect(booksRefusalKey('cash_sheet_shut_ask', { ...shut, way: 'in' })).toEqual({
+			key: 'books_cash_sheet_shut_ask_in',
+			params: { day: '5 Apr 2026', names: '' },
+		});
+		// Someone who may manage cash and closed the window that asks for a reason.
+		const closed = { ...shut, amountINR: 500, beforeINR: -300, afterINR: 200 };
+		expect(booksRefusalKey('cash_sheet_shut', closed)?.key).toBe('books_cash_sheet_shut_out');
+		expect(booksRefusalKey('cash_sheet_shut', { ...closed, way: 'in' })?.key).toBe('books_cash_sheet_shut_in');
+		expect(booksRefusalKey('cash_sheet_shut_ask')?.params).toEqual({ day: '—', names: '' });
+	});
+
 	it('refuses an exception that day’s list does not hold, and cash from a ledger that is not cash', () => {
 		expect(booksRefusalKey('cash_exception_not_offered')).toEqual({
 			key: 'books_cash_exception_not_offered',

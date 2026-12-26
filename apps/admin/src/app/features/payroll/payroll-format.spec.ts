@@ -3,11 +3,10 @@ import { resolve } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { refusedStep, said as shipped } from '@core/accounts/refused-screen.testing';
 import { setDateLanguage } from '@core/i18n/date-language';
 
-import { refusedStep, said as shipped } from '@core/accounts/refused-screen.testing';
-
-import { monthLabel, monthShortLabel, payrollRefusal, periodLabel, splitReturns } from './payroll-format';
+import { monthLabel, monthShortLabel, payrollRefusal, periodLabel, savedMonth, splitReturns } from './payroll-format';
 
 describe('why a payroll step was refused', () => {
 	const said = (message: string, params?: Record<string, string | number>) =>
@@ -54,6 +53,15 @@ describe('payroll’s months and returns in words', () => {
 		expect(monthLabel('2026-11', 'en')).toBe('November 2026');
 		expect(monthLabel('2026-11', 'bn')).toMatch(/2026$/);
 		expect(monthLabel('2026-11', 'bn')).not.toContain('November');
+	});
+
+	it('names a month there isn’t, saved before it was refused, by its number', () => {
+		const transloco = {
+			getActiveLang: () => 'en',
+			translate: (key: string, params?: Record<string, unknown>) => `${key} ${JSON.stringify(params)}`,
+		} as never;
+		expect(savedMonth('2026-11', transloco)).toBe('November 2026');
+		expect(savedMonth('2026-13', transloco)).toBe('old_days_month {"month":13,"year":"2026"}');
 	});
 
 	it('shortens a month for a toolbar short of room (K2 A)', () => {

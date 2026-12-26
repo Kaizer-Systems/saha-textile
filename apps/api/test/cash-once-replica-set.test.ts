@@ -22,7 +22,14 @@ import {
 	disconnectMongo,
 	getMongoose,
 } from '@saha-textile/adapters-db-mongo';
-import { CashBox, CashMoveRequest, JournalVoucher, OrderPayment, SupplierPayment } from '@saha-textile/contracts';
+import {
+	CashBox,
+	CashMoveRequest,
+	JournalVoucher,
+	OrderPayment,
+	SupplierPayment,
+	type CashSheet,
+} from '@saha-textile/contracts';
 import { CASH_EXCEPTIONS, entriesInForce, type TransactionContext } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -31,7 +38,9 @@ import { CashMovesService } from '../src/cash/cash-moves.service';
 import { CashPayments } from '../src/cash/cash-payments';
 import { CashReceiptLimit } from '../src/cash/cash-receipt-limit';
 import { CashService } from '../src/cash/cash.service';
+import { LateCashEntries } from '../src/cash/late-cash-entries';
 import { PettyService } from '../src/cash/petty.service';
+import { runWithRequest } from '../src/common/request-context';
 import type { LedgerService } from '../src/ledger/ledger.service';
 
 import { cashChart } from './cash-memory';
@@ -47,7 +56,9 @@ import { cashChart } from './cash-memory';
  * - two bills paid out of Cash, a ledger with no box, that together pass what it holds: one is posted;
  * - two petty payments to one person, from two boxes, that together pass the day's limit: one is paid, the other asked
  *   about; so are a petty payment and a supplier's bill paid to them at once;
- * - two tills taking cash from one buyer that together reach the income-tax limit: one takes it.
+ * - two tills taking cash from one buyer that together reach the income-tax limit: one takes it;
+ * - two payments entered late for one closed sheet, that each fit what it was short and together do not: one is taken, and
+ *   what a manager had written off is turned back once.
  *
  *   node scripts/secrets/test-login.mjs run saha_textile_cash_once_test -- pnpm --filter @saha-textile/api exec vitest run test/cash-once-replica-set.test.ts
  */
@@ -191,6 +202,18 @@ function copy() {
 				] as never,
 		},
 		store,
+		null,
+		null,
+		null,
+		null,
+		new LateCashEntries(
+			repo,
+			new MongoGeneralLedgerRepository(),
+			books as never,
+			{ holdersOf: async () => [] },
+			{ findById: async () => null },
+			log,
+		),
 	);
 	cash.onModuleInit();
 	const moves = new CashMovesService(store, repo, places as never, tx, cash, books as never, log as never);
@@ -583,5 +606,137 @@ describe.skipIf(!hasMongoEnv())('cash paid and taken at the same moment, on the 
 			response: { issues: [{ params: { limitINR: 200_000, takenINR: 120_000 } }] },
 		});
 		await expect(take(0, 79_999)).resolves.toBeTruthy();
+	});
+
+	/** ₹1,000 came into the till on 17 May. */
+	const saleBefore = () =>
+		first.tx.withTransaction((context) =>
+			first.books.post(
+				{
+					kind: 'receipt',
+					date: '2031-05-17',
+					narration: 'Counter sale',
+					lines: [
+						{ ledger: { id: TILL.ledgerId }, locationId: 'loc_gar', debitPaise: 100_000 },
+						{ ledger: { id: 'led_debtors' }, locationId: 'loc_gar', creditPaise: 100_000 },
+					],
+					source: { type: 'counterSale', id: 'sale_17' },
+					idempotencyKey: 'counterSale:17',
+				},
+				context,
+			),
+		);
+	/** The till's sheet of 18 May, counted at ₹700 where ₹1,000 should have been, and closed. */
+	const closedShort = (more: Partial<CashSheet> = {}) =>
+		first.repo.insertSheet({
+			id: 'sh_18',
+			boxId: TILL.id,
+			locationId: 'loc_gar',
+			date: '2031-05-18',
+			status: 'difference',
+			openedAt: '2031-05-18T05:00:00.000Z',
+			openedBy: 'adm_priya',
+			opening: { rows: [], totalPaise: 100_000, at: '2031-05-18T05:00:00.000Z', by: 'adm_priya' },
+			openingExpectedPaise: 100_000,
+			carried: [],
+			counts: [{ rows: [], totalPaise: 70_000, at: '2031-05-18T15:00:00.000Z', by: 'adm_priya' }],
+			closedAt: '2031-05-18T15:00:00.000Z',
+			closedBy: 'adm_priya',
+			closedLate: false,
+			expectedAtClosePaise: 100_000,
+			differencePaise: -30_000,
+			settlement: null,
+			version: 0,
+			updatedAt: '2031-05-18T15:00:00.000Z',
+			...more,
+		});
+	/** Two people at the counter enter a payment of 18 May at the same moment. */
+	const twoLatePayments = (paise: number) =>
+		race(2, (index) => {
+			const mine = copy();
+			const cashier = { ...manager, userId: `adm_${index}`, permissions: ['cash.count'] };
+			return runWithRequest({ id: `req_${index}`, principal: cashier, headers: {} } as never, () =>
+				mine.tx.withTransaction((context) =>
+					mine.books.post(
+						{
+							kind: 'payment',
+							date: '2031-05-18',
+							narration: 'Paid a supplier',
+							lines: [
+								{ ledger: { id: 'led_debtors' }, locationId: 'loc_gar', debitPaise: paise },
+								{ ledger: { id: TILL.ledgerId }, locationId: 'loc_gar', creditPaise: paise },
+							],
+							source: { type: 'supplierPayment', id: `late_${index}` },
+							idempotencyKey: `latePayment:${index}`,
+						},
+						context,
+						cashier.userId,
+					),
+				),
+			);
+		});
+
+	it('takes one of two late payments that together pass what the closed sheet was short', async () => {
+		await saleBefore();
+		await closedShort();
+		const { won, lost } = await twoLatePayments(20_000);
+		// The second is judged on the ₹100 the first left, not on the ₹300 the count found.
+		expect([won, lost]).toEqual([1, ['cash_sheet_shut_ask']]);
+		const sheet = await first.repo.sheet('sh_18');
+		expect(sheet).toMatchObject({ status: 'difference', differencePaise: -30_000, version: 1 });
+		expect(sheet?.explained?.map((row) => [row.outPaise, row.enteredOn])).toEqual([[20_000, TODAY]]);
+		expect((await first.repo.linesOf('sh_18')).map((row) => [row.outPaise, row.enteredOn])).toEqual([
+			[20_000, TODAY],
+		]);
+		expect(await balance(TILL.ledgerId)).toBe(80_000);
+	});
+
+	it('turns back what was written off once, for the late payment that explains it', async () => {
+		await saleBefore();
+		const written = await first.tx.withTransaction((context) =>
+			first.books.post(
+				{
+					date: '2031-05-19',
+					narration: 'Cash short settled',
+					lines: [
+						{ ledger: { role: 'cash_short_over' }, locationId: 'loc_gar', debitPaise: 30_000 },
+						{ ledger: { id: TILL.ledgerId }, locationId: 'loc_gar', creditPaise: 30_000 },
+					],
+					source: { type: 'cashSettlement', id: 'sh_18' },
+					idempotencyKey: 'cashSettlement:sh_18',
+				},
+				context,
+			),
+		);
+		await closedShort({
+			status: 'settled',
+			settlement: {
+				how: 'write_off',
+				note: '',
+				at: '2031-05-19T05:00:00.000Z',
+				by: 'adm_meera',
+				voucherId: written.id,
+				recount: null,
+				ledgerId: null,
+				bankLedgerId: null,
+				depositSlip: null,
+				depositDate: null,
+				staffUserId: null,
+				staffName: null,
+				repayBy: null,
+				policeReport: null,
+				insured: false,
+				noteDetails: null,
+				suspenseUntil: null,
+				releaseVoucherId: null,
+			},
+		});
+		const { won, lost } = await twoLatePayments(30_000);
+		expect([won, lost]).toEqual([1, ['cash_sheet_shut_ask']]);
+		expect(await first.repo.sheet('sh_18')).toMatchObject({ status: 'settled', settlement: null });
+		// ₹1,000, less the ₹300 written off, back again once, less the ₹300 paid.
+		const { booked } = await first.repo.ledgerDays('role_cash_short_over', '');
+		expect(booked.days.reduce((sum, day) => sum + day.paise, booked.beforePaise)).toBe(0);
+		expect(await balance(TILL.ledgerId)).toBe(70_000);
 	});
 });

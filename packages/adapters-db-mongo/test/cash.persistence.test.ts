@@ -204,6 +204,14 @@ describe.skipIf(!hasMongoEnv())('cash boxes, sheets, petty expenses and claims (
 		expect((await tx.withTransaction((context) => repo.openSheet('box_till', context)))?.id).toBe('sh_23');
 		expect((await repo.sheetOn('box_till', '2026-11-22'))?.status).toBe('difference');
 		expect(await tx.withTransaction((context) => repo.sheetOn('box_till', '2026-01-01', context))).toBeNull();
+		// The newest sheet of a day or before it, open or closed, of that box alone.
+		const lastOn = async (day: string) => (await repo.lastSheetOn('box_till', day))?.id;
+		expect([await lastOn('2026-11-22'), await lastOn('2026-11-30'), await lastOn('2026-11-21')]).toEqual([
+			'sh_22',
+			'sh_23',
+			undefined,
+		]);
+		expect(await tx.withTransaction((context) => repo.lastSheetOn('box_petty', '2026-11-30', context))).toBeNull();
 		expect((await repo.unsettled('box_till')).map((s) => s.id)).toEqual(['sh_22']);
 		expect(await tx.withTransaction((context) => repo.unsettled('box_petty', context))).toEqual([]);
 		expect((await repo.sheet('sh_23'))?.carried).toHaveLength(1);
@@ -264,6 +272,26 @@ describe.skipIf(!hasMongoEnv())('cash boxes, sheets, petty expenses and claims (
 			}),
 		);
 		expect(await repo.suspenseDue('2026-12-22')).toEqual([]);
+		expect((await repo.suspenseDue('2026-12-23')).map((s) => s.id)).toEqual(['sh_x']);
+		// Settled twice, since a late entry opened it again: the excess held first is let go in its turn too.
+		const twice = sheet('sh_z', {
+			boxId: 'box_x',
+			date: '2026-10-22',
+			status: 'settled',
+			settlement: { ...settlement, how: 'write_off', suspenseUntil: null },
+			earlierSettlements: [{ ...settlement, answersPaise: 10_000 }],
+		});
+		await repo.insertSheet(twice);
+		const due = await repo.suspenseDue('2026-12-23');
+		expect(due.map((s) => s.id).sort()).toEqual(['sh_x', 'sh_z']);
+		expect(due.find((s) => s.id === 'sh_z')?.earlierSettlements?.[0]?.answersPaise).toBe(10_000);
+		await tx.withTransaction((context) =>
+			repo.saveSheet(
+				{ ...twice, earlierSettlements: [{ ...settlement, releaseVoucherId: 'jv_z' }] },
+				twice.version,
+				context,
+			),
+		);
 		expect((await repo.suspenseDue('2026-12-23')).map((s) => s.id)).toEqual(['sh_x']);
 		expect((await repo.unfinishedIn('2026-11')).map((s) => s.id)).toEqual(['sh_22', 'sh_23']);
 		expect(await repo.unfinishedIn('2026-10')).toEqual([]);

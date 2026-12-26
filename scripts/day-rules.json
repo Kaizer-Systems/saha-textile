@@ -189,7 +189,8 @@
 			"openingOn": "free: version"
 		},
 		"POST /admin/accounts/banks/transfer": {
-			"date": "bankTransfer.date"
+			"date": "bankTransfer.date",
+			"bookOn": "free: offered"
 		},
 		"POST /admin/accounts/settlements/preview": {
 			"rows[].date": "free: try",
@@ -200,7 +201,8 @@
 			"rows[].salesDate": "settlement.salesDate"
 		},
 		"POST /admin/cash/sheets/:id/settle": {
-			"depositDate": "cashSheet.depositDate"
+			"depositDate": "cashSheet.depositDate",
+			"bookOn": "free: offered"
 		},
 		"POST /admin/cash/petty": {
 			"gst.billDate": "petty.billDate"
@@ -293,7 +295,8 @@
 			"month": "feeInvoice.month"
 		},
 		"POST /admin/accounts/gst/returns/:id/set-off": {
-			"paidOn": "gstSetOff.paidOn"
+			"paidOn": "gstSetOff.paidOn",
+			"bookOn": "free: offered"
 		},
 		"POST /admin/insights/charts": {
 			"spec.from": "free: view",
@@ -327,7 +330,8 @@
 		},
 		"POST /admin/accounts/tds/challans": {
 			"paidOn": "tdsChallan.paidOn",
-			"month": "tdsChallan.month"
+			"month": "tdsChallan.month",
+			"bookOn": "free: offered"
 		},
 		"POST /admin/locations": {
 			"biometricColumns.day": "free: column"
@@ -861,6 +865,9 @@
 		},
 		"POST /admin/accounts/tds/receivable/:id/26as": {
 			"on": "tdsReceivable.in26asOn"
+		},
+		"POST /admin/accounts/tds/filings": {
+			"filedOn": "tdsFiling.filedOn"
 		},
 		"POST /admin/settings/inventory": {
 			"booksClosedUpTo": "inventory.booksClosedUpTo"

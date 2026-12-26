@@ -106,7 +106,7 @@ describe.skipIf(!hasMongoEnv())('the challan each TDS deduction names (integrati
 		await andTie(month, (context) => store.insertChallan(challan('c3', month, 150), context));
 		expect(await named(month)).toEqual([['b1', 'c3']]);
 		await Promise.all([
-			andTie(month, (context) => store.markReversed(`${scope}b1`, context)),
+			andTie(month, (context) => store.markReversed(`${scope}b1`, { at, by: null, reason: 'wrong' }, context)),
 			andTie(month, (context) => store.insertDeduction(deduction('b2', month, '20', 150), context)),
 		]);
 		expect(Object.fromEntries(await named(month))).toMatchObject({ b2: 'c3' });

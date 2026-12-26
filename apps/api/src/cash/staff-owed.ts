@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { CashSheet, Employee } from '@saha-textile/contracts';
 import {
 	roundMoney,
+	settledAs,
 	shortageAdvanceId,
 	type EmployeeRepository,
 	type PayrollAdvanceRepository,
@@ -30,12 +31,12 @@ export class StaffOwed {
 	 * A shortage recovered from a staff member, inside its settlement's transaction: an advance of its amount in their
 	 * name, from the box, resting on the settlement's own entry (no second one), and the amount added to what they owe.
 	 * Repaid in cash it is kept apart from what the payroll may take; through the payroll it is recovered by the month,
-	 * at the monthly amount already agreed, or all of it when there is none. One sheet makes one advance (its id).
+	 * at the monthly amount already agreed, or all of it when there is none. One settlement makes one advance (its id).
 	 */
 	async shortage(
 		short: {
 			employeeId: string;
-			sheet: Pick<CashSheet, 'id' | 'date'>;
+			sheet: Pick<CashSheet, 'id' | 'date' | 'version' | 'explained'>;
 			box: { name: string; ledgerId: string };
 			amountPaise: number;
 			repayBy: 'cash' | 'payroll';
@@ -51,7 +52,7 @@ export class StaffOwed {
 		const at = short.now.toISOString();
 		await this.advances.insert(
 			{
-				id: shortageAdvanceId(short.sheet.id),
+				id: shortageAdvanceId(settledAs(short.sheet)),
 				employeeId: employee.id,
 				givenOn: short.on,
 				amountPaise: short.amountPaise,

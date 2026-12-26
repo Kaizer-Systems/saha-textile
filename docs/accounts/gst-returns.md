@@ -50,9 +50,9 @@ marked filed for a time before the GSTIN was registered (`gst_period_before_regi
 | Input service distributor | GSTR-6                                                      | —               | —                    |
 
 Due dates come from the installed due-date rule set `RS-DUE` (version 2 adds IFF on the 13th, PMT-06 on the 25th,
-CMP-08 on the 18th, GSTR-4 on 30 April and GSTR-6 on the 13th). A State-specific rule beats the general one, and a
-one-off extension for a period beats both. The calendar (Accounts › GST › Returns) lists each period's returns,
-their due dates and where each stands.
+CMP-08 on the 18th, GSTR-6 on the 13th and GSTR-4 on 30 April; in version 3 GSTR-4 is due on 30 June from the year
+2024-25). A State-specific rule beats the general one, and a one-off extension for a period beats both. The calendar
+(Accounts › GST › Returns) lists each period's returns, their due dates and where each stands.
 
 A quarterly return is keyed by the quarter's last month (`2026-09` is July–September); GSTR-4 by March.
 
@@ -124,7 +124,7 @@ from self-invoices, credit from the imported GSTR-2B's accepted lines, credit th
 (in the month after the one day 180 falls in) and reclaims, and credit an ISD distributed. A self-invoice's whole tax is
 claimed in 4(A)(2) (an import of services) or 4(A)(3), and the part its expense bill blocks under section 17(5) is taken
 back in 4(B)(1), as on [every other bill](#tax-that-is-never-credit). The set-off follows
-section 49 and rule 88A, using first the credit the last approved or filed GSTR-3B before the month carried forward ([the first one](#the-first-gstr-3b) starts from the portal's own figure); Post the set-off posts the journal and the challan's payment. **Paid on** is from the first day of the return's month (for a quarterly return, the quarter's last month) to today.
+section 49 and rule 88A, using first the credit the last approved or filed GSTR-3B before the month carried forward ([the first one](#the-first-gstr-3b) starts from the portal's own figure); Post the set-off posts the journal and the challan's payment. **Paid on** is from the first day of the return's month (for a quarterly return, the quarter's last month) to today. When that day's month is shut in the books, the first open day is [offered for the entries](./periods-and-locks.md#who-accepts-the-first-open-day); the return's challan keeps the day it was paid.
 
 - **Rule 37** looks at purchase entries and expense bills at the GSTIN's locations. A bill counts as paid by what
   reached the supplier and the TDS deducted from it, by an advance set against it, by a
@@ -427,7 +427,8 @@ A bill dated in a month whose GSTR-3B is filed posts on its true day with its in
 
 - **GSTR-3B.** Until a 2B shows the bill, the return lists it under the credit it does not claim (`waiting`): `late_bill_not_in_2b` when no 2B has it, `late_bill_not_accepted` when its line is marked not available, differs or was not accepted. The list stops nothing. `LateInputClaims` (`apps/api/src/gst/late-input-claims.ts`) reads the standing claim vouchers for it from the waiting ledger's own lines.
 - **2B.** The bill claims through its own 2B line, once.
-- **GSTR-9.** The year's credit by month, a figure of the books, counts the bill on its claim voucher's day.
+- **GSTR-9.** The year's credit by month, a figure of the books, counts the bill on its claim voucher's day, or on the day its own voucher went to when its month was shut.
+- **Said before it is posted.** A purchase entry's form and page name the return the credit goes to and why a month was passed over; the line of a bill in 2B whose goods came in a later month names that month's return ([Purchases and stock](../admin/purchases-and-stock.md)).
 - **Credit lost.** The bill reads as claimed in the month of the return whose list holds it, and as not claimed while none does.
 
 A filed month is not worked out again, so the credit never lands there. A claim turned round by its bill's cancel does not count.

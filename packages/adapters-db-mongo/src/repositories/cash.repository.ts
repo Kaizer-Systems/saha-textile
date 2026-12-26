@@ -658,6 +658,15 @@ export class MongoCashRepository implements CashRepository {
 		return doc ? sheetOf(doc) : null;
 	}
 
+	async lastSheetOn(boxId: string, day: string, context?: TransactionContext): Promise<CashSheet | null> {
+		const doc = await CashSheetModel.findOne({ boxId, date: { $lte: day } })
+			.sort({ date: -1 })
+			.session(session(context))
+			.lean<AggregateDoc>()
+			.exec();
+		return doc ? sheetOf(doc) : null;
+	}
+
 	async unsettled(boxId: string, context?: TransactionContext): Promise<CashSheet[]> {
 		const docs = await CashSheetModel.find({ boxId, status: 'difference' })
 			.sort({ date: 1 })
@@ -701,10 +710,16 @@ export class MongoCashRepository implements CashRepository {
 	}
 
 	async suspenseDue(today: string): Promise<CashSheet[]> {
+		const ended = { how: 'excess_suspense', suspenseUntil: { $lte: today }, releaseVoucherId: null };
 		const docs = await CashSheetModel.find({
-			'settlement.how': 'excess_suspense',
-			'settlement.suspenseUntil': { $lte: today },
-			'settlement.releaseVoucherId': null,
+			$or: [
+				{
+					'settlement.how': ended.how,
+					'settlement.suspenseUntil': ended.suspenseUntil,
+					'settlement.releaseVoucherId': null,
+				},
+				{ earlierSettlements: { $elemMatch: ended } },
+			],
 		})
 			.lean<AggregateDoc[]>()
 			.exec();

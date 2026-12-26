@@ -392,6 +392,7 @@ export class BanksService {
 					idempotencyKey: `bankTransfer:${id}`,
 					stamp,
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+					...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
 				},
 				context,
 				principal?.userId ?? null,
@@ -403,7 +404,7 @@ export class BanksService {
 					line.ledgerId === ledgerId && line.debitPaise === debitPaise && line.creditPaise === creditPaise,
 			);
 		if (
-			voucher.date !== write.date ||
+			(voucher.ownDate ?? voucher.date) !== write.date ||
 			(voucher.source?.number ?? '') !== write.reference ||
 			!booked(to.ledgerId, write.amountPaise, 0) ||
 			!booked(from.ledgerId, 0, write.amountPaise)

@@ -1,4 +1,4 @@
-import type { TdsChallan, TdsDeduction, TdsReceivable } from '@saha-textile/contracts';
+import type { TdsChallan, TdsDeduction, TdsFiledReturn, TdsFiling, TdsReceivable } from '@saha-textile/contracts';
 
 import type { TransactionContext } from './transaction-manager.port';
 
@@ -13,8 +13,8 @@ export interface TdsRepository {
 		id: string,
 		context?: TransactionContext,
 	): Promise<TdsDeduction | null>;
-	/** Marks the deduction of a reversed or cancelled payment. */
-	markReversed(id: string, context?: TransactionContext): Promise<void>;
+	/** Marks the deduction of a reversed or cancelled payment, with when, by whom and why. */
+	markReversed(id: string, undone: NonNullable<TdsDeduction['undone']>, context?: TransactionContext): Promise<void>;
 	/**
 	 * Keeps a challan. One stands once for its month, section, line, payees and CIN as compared (`cinKey`): a second is refused
 	 * with `tds_challan_already_recorded`, whatever the caller read before.
@@ -42,6 +42,12 @@ export interface TdsRepository {
 		undone: NonNullable<TdsChallan['undone']>,
 		context?: TransactionContext,
 	): Promise<TdsChallan | null>;
+	/** The quarters marked as filed, the latest first. */
+	filings(): Promise<TdsFiling[]>;
+	/** Keeps a quarter's return as filed, unless the quarter already has one; whether it was kept. */
+	insertFiling(filing: TdsFiling): Promise<boolean>;
+	/** Adds a correction, only while the quarter holds `filed` returns (the return and its corrections); whether it was added. */
+	addCorrection(quarter: string, filed: number, correction: TdsFiledReturn): Promise<boolean>;
 	/** Revision 10, H7: TDS customers deducted from what they paid us. */
 	insertReceivable(receivable: TdsReceivable, context?: TransactionContext): Promise<void>;
 	/** Dated from–to (inclusive), oldest first. */

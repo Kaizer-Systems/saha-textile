@@ -12,6 +12,7 @@ import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { dateRefusal } from '@core/date-rules/date-refusal';
 import { apiIssueParams, apiProblem, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
+import { BookOnDeclined } from '@features/accounts/book-on';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -151,6 +152,8 @@ export function gstProblemWords(
 	error: unknown,
 	transloco: Pick<TranslocoService, 'translate' | 'getActiveLang'>,
 ): string {
+	// A day offered for the entry of a payment in a shut month, and declined.
+	if (error instanceof BookOnDeclined) return transloco.translate(error.message);
 	const day = dateRefusal(error, (key, params) => transloco.translate(key, params));
 	if (day) return day;
 	const { used, paid } = apiIssueParams(error);

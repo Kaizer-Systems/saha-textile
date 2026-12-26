@@ -65,7 +65,6 @@ import {
 	expenseBillPosting,
 	addDays,
 	expenseBillTotals,
-	foreignPaymentPosting,
 	IMPORT_OF_SERVICES,
 	importChoiceOf,
 	importRateLines,
@@ -81,7 +80,6 @@ import {
 	toPaise,
 	VOUCHER_TITLES,
 	supplierCreditNotePosting,
-	supplierPaymentPosting,
 	termsOn,
 	type CompanyRepository,
 	type CurrencyRepository,
@@ -126,6 +124,7 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerModule } from '../ledger/ledger.module';
 import { LedgerService } from '../ledger/ledger.service';
+import { billPaymentLines } from '../ledger/paid-before-bill';
 import { TdsService } from '../ledger/tds.service';
 import { API_TAGS } from '../openapi-tags';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
@@ -186,7 +185,14 @@ export class ExpenseBillsService {
 		@Inject(LedgerService)
 		private readonly ledger: Pick<
 			LedgerService,
-			'post' | 'voucherByKey' | 'chart' | 'attachmentLinks' | 'reverseByKey' | 'undoHold' | 'undoByKeys'
+			| 'post'
+			| 'voucherByKey'
+			| 'chart'
+			| 'attachmentLinks'
+			| 'reverseByKey'
+			| 'undoHold'
+			| 'undoByKeys'
+			| 'ensureRoleLedger'
 		>,
 		@Inject(DocumentNumbersService)
 		private readonly numbers: Pick<DocumentNumbersService, 'issue' | 'issueMoney' | 'registrationAt'>,
@@ -1041,10 +1047,8 @@ export class ExpenseBillsService {
 		const tds = await this.tdsFor(write, bill.supplierId);
 		const tdsINR = tds?.amountINR ?? 0;
 		if (settledINR + tdsINR > billLeft(bill) + 0.005) throw refuse('overpayment', { leftINR: billLeft(bill) });
-		const stamp = await checkDay(this.dates, 'expenseBillPayment.paidOn', write.paidOn, principal, {
-			record: billPaidFacts(bill),
-			now,
-		});
+		// Before the bill's own day it is an advance, set against the bill on that day (`billPaymentLines`).
+		const stamp = await checkDay(this.dates, 'expenseBillPayment.paidOn', write.paidOn, principal, { now });
 		const from = await this.paidFrom(write, principal);
 		const by = principal?.userId ?? null;
 		const at = now.toISOString();
@@ -1088,13 +1092,24 @@ export class ExpenseBillsService {
 				{
 					date: write.paidOn,
 					narration: `${VOUCHER_TITLES[issued.paper]} ${number} · ${bill.supplierName} · ${bill.number ?? bill.billNumber}`,
-					lines: (foreign
-						? foreignPaymentPosting(settledINR, write.amountINR, from)
-						: supplierPaymentPosting(write.amountINR, from, tdsINR)
-					).map((line) => ({
-						...line,
-						locationId: bill.locationId,
-					})),
+					...(await billPaymentLines(
+						this.ledger,
+						{
+							key: `expenseBill:${bill.id}`,
+							day: bill.billDate,
+							called: `${bill.number ?? bill.billNumber} · ${bill.supplierName}`,
+						},
+						{
+							paidOn: write.paidOn,
+							amountINR: write.amountINR,
+							tdsINR,
+							settledINR: foreign ? settledINR : null,
+							from,
+						},
+						bill.locationId,
+						context,
+						by,
+					)),
 					source: { type: 'paymentVoucher', id: voucherId, number },
 					idempotencyKey: `paymentVoucher:${voucherId}`,
 					stamp,

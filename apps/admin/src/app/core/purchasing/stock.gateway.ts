@@ -13,6 +13,7 @@ import type {
 	AdjustmentDetail,
 	AdjustmentPreview,
 	AdjustmentRequest,
+	CountAgainItem,
 	AdjustmentRequestListQuery,
 	AdjustmentResult,
 	AgeingRow,
@@ -251,6 +252,10 @@ export class StockGateway {
 	}
 	finishCount(id: string): Observable<StockCount> {
 		return this.http.post<StockCount>(this.api(`stock-counts/${this.id(id)}/finish`), {}, QUIET);
+	}
+	/** Items to count again: goods that came before a count that didn't see them. */
+	toCountAgain(): Observable<CountAgainItem[]> {
+		return this.http.get<CountAgainItem[]>(this.api('stock-counts/again'));
 	}
 	recount(id: string, variantIds: readonly string[]): Observable<StockCount> {
 		return this.http.post<StockCount>(this.api(`stock-counts/${this.id(id)}/recount`), { variantIds }, QUIET);

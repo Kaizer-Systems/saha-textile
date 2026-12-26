@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { BOOKS_INR_MAX, EnteredINR, FormKey, hasAtMostTwoDecimals, Id, IsoDateTime } from './common';
 import { DocumentUndo, DocumentUndone, VoucherAttachment } from './ledger';
-import { BusinessSetOffShare, IsoDate } from './purchasing';
+import { BusinessSetOffShare, IsoDate, SavedDate } from './purchasing';
 import { RcmChoice, RemittanceRecord, SelfInvoicePayWrite } from './self-invoices';
 
 /**
@@ -134,6 +134,7 @@ export type ExpenseBillCreditNote = z.infer<typeof ExpenseBillCreditNote>;
 
 export const ExpenseBill = ExpenseBillWrite.extend({
 	id: Id,
+	billDate: SavedDate,
 	/** The supplier's name as it was when the bill was saved, for lists and statements. */
 	supplierName: z.string().default(''),
 	/** The supplier's GSTIN when the bill was saved, for GSTR-2B and rule 37. */

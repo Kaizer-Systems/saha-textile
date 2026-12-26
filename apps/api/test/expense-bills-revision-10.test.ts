@@ -99,6 +99,7 @@ function build(
 		post: vi.fn(async (_request: { lines: unknown[] }) => ({ id: 'jv_9' })),
 		// A cancel has the ledger turn the bill's own vouchers round, by their keys.
 		reverseByKey: vi.fn(async () => ({ id: 'jv_10' })),
+		voucherByKey: async () => null,
 		chart: async () => CHART,
 		attachmentLinks: vi.fn(async (files: { assetId: string; name: string }[]) =>
 			files.map((f) => ({ ...f, url: `https://cdn/${f.assetId}` })),

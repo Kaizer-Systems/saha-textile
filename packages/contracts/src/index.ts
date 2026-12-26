@@ -94,6 +94,7 @@ export * from './company';
 export * from './edocs';
 export * from './locations';
 export * from './ledger';
+export * from './old-days';
 export * from './order-routing';
 export * from './paper-returns';
 export * from './tax-invoice';

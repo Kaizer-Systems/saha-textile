@@ -120,8 +120,9 @@ describe.skipIf(!hasMongoEnv())('TDS and supplier payments (integration, rs0)', 
 		});
 
 		it('marks a deduction reversed, in a transaction or not, keeping it on the list', async () => {
-			await tds.markReversed(id('oct_first'));
-			await tx.withTransaction((context) => tds.markReversed(id('nov'), context));
+			const undone = { at: '2098-12-01T06:00:00.000Z', by: 'adm_accountant', reason: 'Paid twice' };
+			await tds.markReversed(id('oct_first'), undone);
+			await tx.withTransaction((context) => tds.markReversed(id('nov'), { ...undone, by: null }, context));
 			const october = await tds.deductions('2098-10-01', '2098-11-30');
 			expect(october.filter((d) => d.id.startsWith(P)).map((d) => [d.id, d.reversed])).toEqual([
 				[id('oct_first'), true],
@@ -130,7 +131,12 @@ describe.skipIf(!hasMongoEnv())('TDS and supplier payments (integration, rs0)', 
 				[id('oct_late'), false],
 				[id('nov'), true],
 			]);
-			await expect(tds.markReversed(id('never_made'))).resolves.toBeUndefined();
+			// When, by whom and why stays with it, for the correction of a return already filed.
+			const paid = (name: string) => tds.forSource('expenseBillPayment', id(`pay_${name}`));
+			expect((await paid('oct_first'))?.undone).toEqual(undone);
+			expect((await paid('nov'))?.undone).toEqual({ ...undone, by: null });
+			expect(await paid('oct_a')).not.toHaveProperty('undone');
+			await expect(tds.markReversed(id('never_made'), undone)).resolves.toBeUndefined();
 		});
 	});
 

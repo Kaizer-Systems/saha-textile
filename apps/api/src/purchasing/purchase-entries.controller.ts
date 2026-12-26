@@ -11,6 +11,9 @@ import {
 	PurchaseItemSearchQuery,
 	PurchaseItemsByVariantQuery,
 	PurchasePost,
+	PurchasePostPreviewQuery,
+	PurchaseTwoPlaces,
+	PurchaseTwoPlacesQuery,
 	PurchaseVoid,
 	SupplierPaymentReverse,
 	SupplierPaymentWrite,
@@ -193,6 +196,23 @@ export class PurchaseEntriesController {
 		return this.entries.differences(query);
 	}
 
+	@PlaceNamed('see', 'query', 'locationId', { required: false })
+	@Get('two-places')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('purchase.create')
+	@Returns(PurchaseTwoPlaces.nullable())
+	@ApiOperation({
+		operationId: 'purchaseTwoPlaces',
+		summary:
+			'Where a bill of these days would go: its day in the books and the return its GST credit is claimed in',
+	})
+	twoPlaces(
+		@Query(new ZodValidationPipe(PurchaseTwoPlacesQuery)) query: PurchaseTwoPlacesQuery,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+	) {
+		return this.entries.twoPlaces(query, principal);
+	}
+
 	@AtPlace('purchaseEntry', 'see')
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
@@ -264,8 +284,12 @@ export class PurchaseEntriesController {
 		operationId: 'previewPurchasePost',
 		summary: 'What posting will change, and the warnings to accept',
 	})
-	postPreview(@Param('id') id: string, @Principal() principal: AuthenticatedPrincipal | undefined) {
-		return this.entries.postPreview(id, principal);
+	postPreview(
+		@Param('id') id: string,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+		@Query(new ZodValidationPipe(PurchasePostPreviewQuery)) query: PurchasePostPreviewQuery = {},
+	) {
+		return this.entries.postPreview(id, principal, query.counted ? query.counted === 'true' : null);
 	}
 
 	@AtPlace('purchaseEntry', 'act')

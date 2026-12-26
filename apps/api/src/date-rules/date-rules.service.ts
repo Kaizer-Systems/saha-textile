@@ -22,7 +22,7 @@ import {
 
 import { AccessService } from '../access/access.service';
 import { type AuthenticatedPrincipal, meets } from '../auth/session.guard';
-import { adminNames } from '../common/admin-names';
+import { namesToAsk } from '../common/admin-names';
 import { ADMIN_USER_REPOSITORY } from '../infra/tokens';
 import { placeRefused } from '../locations/location-reach.guard';
 import { PlaceResolvers } from '../locations/place-resolvers';
@@ -43,10 +43,6 @@ export interface DateCheck {
 	/** Where the day stands in the request; the field's own name when left out. */
 	path?: string;
 }
-
-/** How many people are named as able to enter an older day, and how long a name may be there. */
-const NAMED = 3;
-const NAME_LENGTH = 36;
 
 /**
  * The date rules at the API: the limits a calendar shows and the check a write makes, both from core's `dateBounds` with
@@ -158,16 +154,9 @@ export class DateRulesService {
 		const both = (await this.access.holdersOf(this.records.of(id).enter)).filter(({ userId }) =>
 			posting.has(userId),
 		);
-		const names = await adminNames(
+		return namesToAsk(
 			this.admins,
 			both.map(({ userId }) => userId),
-		);
-		return (
-			[...names.values()]
-				.sort((a, b) => a.localeCompare(b))
-				.slice(0, NAMED)
-				.map((name) => name.slice(0, NAME_LENGTH))
-				.join(', ') || undefined
 		);
 	}
 

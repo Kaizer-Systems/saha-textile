@@ -185,7 +185,12 @@
 						(valueChange)="goodsReceivedOn.set($event); changed()"
 					/>
 					<p class="help-text">{{ 'pe_received_help' | transloco }}</p>
-					@if (fieldErrors()['goodsReceivedOn']; as problem) {
+					@if (twoPlaces(); as places) {
+					<app-two-places
+						id="pe_two_places"
+						[places]="places"
+					/>
+					} @if (fieldErrors()['goodsReceivedOn']; as problem) {
 					<div class="invalid-feedback d-block">{{ problem }}</div>
 					}
 				</app-form-fields>

@@ -4,7 +4,7 @@ wide: true
 description: How the admin home page reads its figures, how each widget is authorized, and the rules behind periods and stock states.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/admin/src/app/features/dashboard
     - apps/admin/src/app/shared/ui/period-picker

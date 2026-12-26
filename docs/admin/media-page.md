@@ -4,7 +4,7 @@ wide: true
 description: The admin Media page as a file manager — views kept in the address, picking items, the right-click and ⋮ menus, Move to, Rename, Trash with the in-use block, Undo, dragging onto folders, keyboard keys, uploading with the duplicate and storage checks, the upload tray, sharing, storage details, Preview and Download.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - packages/contracts/src/media-library.ts
     - packages/core-domain/src/media/library.ts
@@ -119,7 +119,7 @@ The Upload button at the top left offers Upload files, Upload a folder and New f
     - **Notes and refusals.** Notes in yellow (a different shape, smaller than the profile asks) need a confirmation before upload; refusals in red (too small for a refusing profile, over a profile's limit, a photo the browser cannot read, over 100 MB) keep that photo out. Photos over 100 MB are also listed in a popup before anything uploads.
     - **HEIC and HEIF** photos (iPhone, many Android phones) are turned into full-size JPEGs in the browser first, one at a time, at quality 100, which is never lowered, with the photo's own colour profile put back, so wide-colour reds and pinks keep their colour (`heicToJpeg`, shared rules in `core-domain/media-files`). The row says so, and the duplicate check uses the file as picked. The shop's review photos use the same conversion, stepping the quality down to 95 and 90 only when needed to fit their 25 MB.
     - **Other pictures.** A picture of any other type (an `image/…` file the worker does not read, such as a GIMP `.xcf`) is listed with its tick box off and a note that its type is not handled; the API refuses such an upload with `photo_type_waits`. Camera RAW files are not photos here; they upload as files.
-    - **Pasting.** A picture pasted with ⌘/Ctrl+V anywhere on the page except a text box opens the same popup, with the picture named `pasted-image-<day>-<month>-<year>-<hh>-<mm>`.
+    - **Pasting.** A picture pasted with ⌘/Ctrl+V anywhere on the page except a text box opens the same popup, with the picture named `pasted-image-<day>-<month>-<year>-<hh>-<mm>`, by the time in India.
     - **Tray stages.** A photo shows two stages in the tray: **Uploading**, then **Making versions** (a striped bar) until the image worker answers.
 2. **The duplicate check.** The browser counts each file's SHA-256 (files up to 256 MB, on HTTPS), and `POST /duplicates` answers, per file, a file with exactly the same bytes anywhere in Media and a different file with the same name in the target folder. Each match asks once: **Upload anyway** keeps both, the new one named “(1)”, and **Use the existing one** leaves the file out. “Same answer for the other N” answers the rest of that kind. Closing the question stops the whole upload. Files going into folders the upload makes have no neighbours, so only the same-bytes question applies to them.
 3. **The storage check.** One `POST /storage/check` covers the batch. Within the plan the upload goes and holds its bytes; past the plan a super admin is asked, with a box to also let other admins use on-demand storage; another admin is refused unless allowed, and is asked when allowed. The approval is given back when the batch's last file settles.

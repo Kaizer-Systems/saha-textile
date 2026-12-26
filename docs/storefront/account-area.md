@@ -4,7 +4,7 @@ wide: true
 description: The shop's sign-up, sign-in and recovery pages, the pages under My account, the wishlist and the compare list, with their routes, labels, data and limits.
 status: scaffolded
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: sign up register verify code otp sign in log in password forgot reset activate account verify email google facebook social sign-in methods step-up dashboard profile edit email phone saved address wallet gift cards offers notifications points bank details refund wishlist compare logout guard session
 source_of_truth:
     - apps/storefront/src/app/pages/auth

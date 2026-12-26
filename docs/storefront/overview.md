@@ -4,7 +4,7 @@ wide: true
 description: What the storefront is, what a shopper can do in it, how its code is organised, and which page of this section describes each part.
 status: scaffolded
 audience: [beginner, frontend]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/storefront/src/app
     - apps/storefront/vite.config.ts

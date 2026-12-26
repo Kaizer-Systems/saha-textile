@@ -3,7 +3,7 @@ title: Coverage screen
 description: The Ship › Code › Coverage screen of the Release Console; where its numbers come from, the tree and the map, a file's lines, gaps and tests, running a test file on the Mac, comparing runs, and its routes.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: release console coverage istanbul vitest tree map honeycomb gaps tests failures changed lines compare runs slowest tests run a test file coverage-final.json meta.json artifact floor
 source_of_truth:
     - apps/release-console/src/app/screens/coverage-screen.ts

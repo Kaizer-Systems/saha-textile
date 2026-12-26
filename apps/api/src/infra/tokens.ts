@@ -221,6 +221,8 @@ export const CALENDAR_DAY_REPOSITORY = Symbol('CalendarDayRepository');
 export const ISSUED_DOCUMENT_REPOSITORY = Symbol('IssuedDocumentRepository');
 export const PAYROLL_RUN_REPOSITORY = Symbol('PayrollRunRepository');
 export const PAYROLL_RULES_REPOSITORY = Symbol('PayrollRulesRepository');
+/** The States' minimum-wage notices, which may start in a month already paid. */
+export const WAGE_NOTICE_REPOSITORY = Symbol('WageNoticeRepository');
 export const SALARY_TEMPLATE_REPOSITORY = Symbol('SalaryTemplateRepository');
 export const STATUTORY_FILING_REPOSITORY = Symbol('StatutoryFilingRepository');
 export const PAYROLL_ADVANCE_REPOSITORY = Symbol('PayrollAdvanceRepository');

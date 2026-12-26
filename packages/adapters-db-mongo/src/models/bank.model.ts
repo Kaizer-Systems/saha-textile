@@ -234,6 +234,8 @@ export const PayrollRunModel = reuse('PayrollRun', PayrollRunSchema);
 const payrollModel = (name: string, collection: string) =>
 	reuse(name, new Schema<AggregateDoc>({ _id: { type: String, required: true } }, { ...loose, collection }));
 export const PayrollRulesModel = payrollModel('PayrollRules', COLLECTION_NAMES.PayrollRules);
+/** The States' minimum-wage notices, laid into the rule versions saved before them. */
+export const WageNoticeModel = payrollModel('WageNotice', COLLECTION_NAMES.WageNotice);
 export const SalaryTemplateModel = payrollModel('SalaryTemplate', COLLECTION_NAMES.SalaryTemplate);
 /** Brief 26 SR3: increment plans saved by name. */
 export const IncrementPlanModel = payrollModel('IncrementPlan', COLLECTION_NAMES.IncrementPlan);

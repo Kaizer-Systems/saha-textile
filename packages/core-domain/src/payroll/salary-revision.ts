@@ -158,6 +158,14 @@ export interface MinimumWages {
 	levels: Partial<Record<SkillLevel, number>>;
 }
 
+/** The minimum wages in force on a day: the last ones that start on or before it. */
+export function wagesInForce(wages: readonly MinimumWages[] | undefined, on: string): MinimumWages | undefined {
+	return [...(wages ?? [])]
+		.filter((w) => w.from <= on)
+		.sort((a, b) => a.from.localeCompare(b.from))
+		.at(-1);
+}
+
 /**
  * SR4, SR-D5: a structure under the State's minimum wage for the person's skill level: basic and DA (the minimum
  * rates of wages) against the figure in force; the shortfall, or 0. A State or level without a figure checks nothing.
@@ -169,11 +177,7 @@ export function minimumWageShortfall(
 	on: string,
 ): number {
 	if (!level) return 0;
-	const inForce = [...(wages ?? [])]
-		.filter((w) => w.from <= on)
-		.sort((a, b) => a.from.localeCompare(b.from))
-		.at(-1);
-	const least = inForce?.levels[level];
+	const least = wagesInForce(wages, on)?.levels[level];
 	if (!least) return 0;
 	return Math.max(0, least - structure.basic - structure.da);
 }

@@ -145,14 +145,16 @@ describe('minimum wages by skill (SR4)', () => {
 		refused(MinimumWagesSet.safeParse({ levels: set.levels }).success);
 	});
 
-	it('keeps up to 20 dated sets on a State, none on one saved before', () => {
+	it('keeps up to 100 dated sets on a State, none on one saved before', () => {
 		const state = { stateCode: '19', ptSlabs: [{ upToPaise: null, taxPaise: 200_00 }] };
 		expect(StatePayrollRules.parse(state)).not.toHaveProperty('minimumWages');
 		const set = { from: '2026-07-01', levels: { unskilled: 9_826_00 } };
 		accepted(
-			StatePayrollRules.safeParse({ ...state, minimumWages: Array.from({ length: 20 }, () => set) }).success,
+			StatePayrollRules.safeParse({ ...state, minimumWages: Array.from({ length: 100 }, () => set) }).success,
 		);
-		refused(StatePayrollRules.safeParse({ ...state, minimumWages: Array.from({ length: 21 }, () => set) }).success);
+		refused(
+			StatePayrollRules.safeParse({ ...state, minimumWages: Array.from({ length: 101 }, () => set) }).success,
+		);
 	});
 });
 

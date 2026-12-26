@@ -89,7 +89,7 @@ import { NotPlaceBound } from '../locations/place.decorator';
 const paise = (inr: number) => Math.round(inr * 100);
 const inr = (p: number) => p / 100;
 const HEADS: readonly WageHead[] = ['basic', 'da', 'hra', 'conveyance', 'special', 'other'];
-const paiseOf = (s: Employee['structure']): SalaryStructure => ({
+export const paiseOf = (s: Employee['structure']): SalaryStructure => ({
 	basic: paise(s.basic),
 	da: paise(s.da),
 	hra: paise(s.hra),
@@ -97,7 +97,7 @@ const paiseOf = (s: Employee['structure']): SalaryStructure => ({
 	conveyance: paise(s.conveyance),
 	other: paise(s.other),
 });
-const rupeesOf = (s: SalaryStructure): Employee['structure'] => ({
+export const rupeesOf = (s: SalaryStructure): Employee['structure'] => ({
 	basic: inr(s.basic),
 	da: inr(s.da),
 	hra: inr(s.hra),

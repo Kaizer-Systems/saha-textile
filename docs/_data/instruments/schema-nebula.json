@@ -2995,6 +2995,19 @@
 			"references": ["payrollRules"]
 		},
 		{
+			"id": "wageNotices",
+			"label": "wageNotices",
+			"cluster": "payroll",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["G"],
+			"blockingDecisions": [],
+			"purpose": "The States' minimum-wage notices, which may start in a month already paid.",
+			"source": "decisions § accounts, orders and wallet (date rules, 26 Dec 2026)",
+			"currentModel": "packages/adapters-db-mongo/src/models/bank.model.ts",
+			"references": ["payrollRules", "employees"]
+		},
+		{
 			"id": "incrementPlans",
 			"label": "incrementPlans",
 			"cluster": "payroll",

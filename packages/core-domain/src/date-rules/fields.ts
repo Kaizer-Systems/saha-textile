@@ -544,6 +544,8 @@ const PAYROLL_RULES_FIELDS = {
 		codes: { before_event: 'payroll_rules_before_approved' },
 	},
 	'payrollRules.wagesFrom': { meaning: 'ruledata', grain: 'day' },
+	// The day printed on the State's paper. It may name a day long before or after it for the pay.
+	'payrollRules.noticeDated': { meaning: 'theirdoc', grain: 'day', floor: null, shut: null },
 	// In December the whole list of the next year is entered.
 	'payrollRules.holiday': { meaning: 'ruledata', grain: 'day', ceiling: 'next_year' },
 	// The example is somebody with a year behind them: who joined today has earned no leave yet.

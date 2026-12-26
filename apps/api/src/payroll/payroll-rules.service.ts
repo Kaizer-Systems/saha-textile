@@ -29,6 +29,7 @@ import {
 	monthEnd,
 	istDay,
 	monthPlus,
+	wagesWithNotices,
 	type AuditLogRepository,
 	type CalendarDayRepository,
 	type EmployeeRepository,
@@ -43,6 +44,7 @@ import {
 	type PfCeilingPart,
 	type ShopDetailsRepository,
 	type StateRules,
+	type WageNoticeRepository,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
@@ -58,6 +60,7 @@ import {
 	PAYROLL_RULES_REPOSITORY,
 	PAYROLL_RUN_REPOSITORY,
 	SHOP_DETAILS_REPOSITORY,
+	WAGE_NOTICE_REPOSITORY,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 
@@ -247,6 +250,8 @@ export class PayrollRulesService {
 		@Inject(AccountsTemplatesService)
 		private readonly templates: Pick<AccountsTemplatesService, 'limitOn'> | null = null,
 		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
+		/** The States' minimum-wage notices: they may start in a month already paid, where no version may. */
+		@Inject(WAGE_NOTICE_REPOSITORY) private readonly notices: Pick<WageNoticeRepository, 'list'> | null = null,
 	) {}
 
 	/** The company's home State: its GST registration's (the shop's GSTIN's first two digits); null until one is saved. */
@@ -293,24 +298,45 @@ export class PayrollRulesService {
 	}
 
 	/**
+	 * What lays the States' minimum-wage notices into a version saved before them, and into every built-in one. A version
+	 * the company saved after a notice is a copy of the one before and holds it already, so what it says of that day stands.
+	 */
+	private async noticesLaidIn(without?: string): Promise<(version: PayrollRulesVersion) => PayrollRulesVersion> {
+		const notices = ((await this.notices?.list()) ?? []).filter(({ id }) => id !== without);
+		return (version) => ({
+			...version,
+			states: version.states.map((state) => {
+				const since = notices.filter(
+					(n) => n.stateCode === state.stateCode && (version.builtIn || n.createdAt > version.createdAt),
+				);
+				return since.length ? { ...state, minimumWages: wagesWithNotices(state.minimumWages, since) } : state;
+			}),
+		});
+	}
+
+	/**
 	 * Every version, oldest first. The built-in ones stand only until the company's own first version (audit R-03): one
 	 * starting on or after that day is never in force and is left out, so it can't take over from the company's own
-	 * rules (and their leave types) on its date.
+	 * rules (and their leave types) on its date. Minimum-wage notices are laid in, all but one that is about to be
+	 * replaced.
 	 */
-	async list(): Promise<PayrollRulesVersion[]> {
+	async list(withoutNotice?: string): Promise<PayrollRulesVersion[]> {
 		const stored = (await this.store.list()).sort((a, b) => a.from.localeCompare(b.from));
 		const [first] = stored;
 		const versions = [...BUILT_IN_VERSIONS.filter((v) => !first || v.from < first.from), ...stored];
 		const home = await this.homeState();
+		const withNotices = await this.noticesLaidIn(withoutNotice);
 		// TX2: a version saved before income tax was part of the rules shows (and uses) the built-in rules; one saved
 		// before States were kept shows its figures as the home State's set (owner lock: never a fixed State).
-		return versions.map((v) => ({
-			...v,
-			states: v.states?.length ? v.states : (rulesOf(v, home).states as StatePayrollRules[]),
-			incomeTax: v.incomeTax ?? BUILT_IN_INCOME_TAX,
-			bonus: v.bonus ?? { ...BONUS_2026 },
-			earnings: v.earnings ?? { salesCommission: { ...SALES_COMMISSION_COUNTS_2026 } },
-		}));
+		return versions.map((v) =>
+			withNotices({
+				...v,
+				states: v.states?.length ? v.states : (rulesOf(v, home).states as StatePayrollRules[]),
+				incomeTax: v.incomeTax ?? BUILT_IN_INCOME_TAX,
+				bonus: v.bonus ?? { ...BONUS_2026 },
+				earnings: v.earnings ?? { salesCommission: { ...SALES_COMMISSION_COUNTS_2026 } },
+			}),
+		);
 	}
 
 	/**
@@ -320,7 +346,8 @@ export class PayrollRulesService {
 	async forMonth(month: string): Promise<ReturnType<typeof rulesOf>> {
 		const [start, end] = [`${month}-01`, monthEnd(month)];
 		const versions = await this.list();
-		const inForce = versions.filter((v) => v.from <= end).at(-1) ?? builtInRulesOn(end);
+		const inForce =
+			versions.filter((v) => v.from <= end).at(-1) ?? (await this.noticesLaidIn())(builtInRulesOn(end));
 		const fromStart = versions.some((v) => v.from <= start) ? versions : [builtInRulesOn(start), ...versions];
 		return { ...rulesOf(inForce), pfCeilings: pfCeilingParts(month, fromStart) };
 	}

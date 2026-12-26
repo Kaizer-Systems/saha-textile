@@ -10,6 +10,7 @@ import {
 	MongoPayrollRulesRepository,
 	MongoSalaryTemplateRepository,
 	MongoStatutoryFilingRepository,
+	MongoWageNoticeRepository,
 } from '@saha-textile/adapters-db-mongo';
 
 import { APP_CONFIG } from '../config/app-config';
@@ -25,6 +26,7 @@ import {
 	PAYROLL_RULES_REPOSITORY,
 	SALARY_TEMPLATE_REPOSITORY,
 	STATUTORY_FILING_REPOSITORY,
+	WAGE_NOTICE_REPOSITORY,
 } from '../infra/tokens';
 import { CashModule } from '../cash/cash.module';
 import { CatalogModule } from '../catalog/catalog.module';
@@ -61,6 +63,7 @@ import {
 	StatutoryPaymentsController,
 	StatutoryPaymentsService,
 } from './statutory-payments';
+import { WageNoticesController, WageNoticesService } from './wage-notices';
 import { WorklistController, WorklistService } from './worklist';
 import { PenaltiesService } from './penalties';
 import { Form16Controller, Form16Service } from './form16';
@@ -107,6 +110,7 @@ export { employeeStoreFor };
 		SalaryRevisionsController,
 		Form16Controller,
 		IncrementsController,
+		WageNoticesController,
 		PayslipEditsController,
 		WorklistController,
 		StatutoryPaymentsController,
@@ -126,6 +130,7 @@ export { employeeStoreFor };
 		Form16Service,
 		PenaltiesService,
 		IncrementsService,
+		WageNoticesService,
 		PayslipEditsService,
 		EmployeeLoginsService,
 		PayrollDraftsService,
@@ -134,6 +139,7 @@ export { employeeStoreFor };
 		StatutoryPaymentsService,
 		StatutoryDuesService,
 		{ provide: PAYROLL_RULES_REPOSITORY, useClass: MongoPayrollRulesRepository },
+		{ provide: WAGE_NOTICE_REPOSITORY, useClass: MongoWageNoticeRepository },
 		{ provide: SALARY_TEMPLATE_REPOSITORY, useClass: MongoSalaryTemplateRepository },
 		{ provide: STATUTORY_FILING_REPOSITORY, useClass: MongoStatutoryFilingRepository },
 		{ provide: PAYROLL_ADVANCE_REPOSITORY, useClass: MongoPayrollAdvanceRepository },

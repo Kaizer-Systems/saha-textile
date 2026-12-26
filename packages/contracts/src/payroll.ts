@@ -1231,6 +1231,29 @@ export const MinimumWagesSet = z.object({
 });
 export type MinimumWagesSet = z.infer<typeof MinimumWagesSet>;
 
+/**
+ * A State's minimum-wage notice (developer, 26 Dec 2026): the only part of the rules that may start in a month already
+ * paid. A level left out keeps the figure in force before it. One notice a State and starting day: saved again, it
+ * replaces the figures.
+ */
+export const WageNoticeWrite = z.object({
+	stateCode: z.string().regex(/^\d{2}$/),
+	dated: IsoDate,
+	number: z.string().trim().min(1).max(100),
+	from: IsoDate,
+	levels: MinimumWagesSet.shape.levels.refine((levels) => Object.values(levels).some((paise) => !!paise), {
+		message: 'wage_notice_needs_a_level',
+	}),
+});
+export type WageNoticeWrite = z.infer<typeof WageNoticeWrite>;
+
+export const WageNotice = WageNoticeWrite.extend({
+	id: Id,
+	createdBy: z.string().nullable(),
+	createdAt: IsoDateTime,
+});
+export type WageNotice = z.infer<typeof WageNotice>;
+
 /** Brief 26 LV1, AT2: a holiday of a State, for every store in it (null) or one; it never uses up leave. */
 export const Holiday = z.object({
 	day: IsoDate,
@@ -1336,7 +1359,7 @@ export const StatePayrollRules = z
 			.refine((types) => new Set(types.map((t) => t.key)).size === types.length, { message: 'leave_key_twice' })
 			.optional(),
 		/** Brief 26 SR4: the State's minimum wages a month by skill level, each set dated by its notification. */
-		minimumWages: z.array(MinimumWagesSet).max(20).optional(),
+		minimumWages: z.array(MinimumWagesSet).max(100).optional(),
 		/** Brief 26 LV1, AT2: the State's holidays, for every store in it (null) or one; none in versions saved before. */
 		holidays: z.array(Holiday).max(60).optional(),
 		/** Brief 26 PN1, PN2: the State's penalty rule sets; at most one is the default for people with none chosen. */
@@ -2120,7 +2143,13 @@ export const IncrementRowsInput = z.object({
 	arrearsOn: ArrearsOn.optional(),
 	rows: z
 		.array(
-			z.object({ employeeId: Id, way: RevisionWay, rating: z.string().trim().max(10).nullable().default(null) }),
+			z.object({
+				employeeId: Id,
+				way: RevisionWay,
+				rating: z.string().trim().max(10).nullable().default(null),
+				/** A person's own day, when the cycle's can't be theirs: they joined, or their pay changed, since. */
+				from: IsoDate.optional(),
+			}),
 		)
 		.min(1)
 		.max(500),
@@ -2144,6 +2173,61 @@ export const IncrementRowPreview = z.object({
 	paidIn: z.string().default(''),
 });
 export type IncrementRowPreview = z.infer<typeof IncrementRowPreview>;
+
+/** Why a month's difference is paid by hand: no next pay after leaving, or a pay change since that a raise can't pass. */
+export const WageByHand = z.object({
+	why: z.enum(['left', 'changed']),
+	/** The day they left, or the day their present pay starts. */
+	on: IsoDate,
+	months: z.array(YearMonth),
+	inr: z.number(),
+});
+export type WageByHand = z.infer<typeof WageByHand>;
+
+/**
+ * One person below a notice's least pay: basic and DA now and the least, the raise that reaches it (for Increments), what
+ * the months already paid owe with the next pay, and what only a payment by hand can settle.
+ */
+export const WageNoticePerson = z.object({
+	employeeId: Id,
+	name: z.string(),
+	place: z.string(),
+	skillLevel: SkillLevel,
+	nowINR: z.number(),
+	leastINR: z.number(),
+	raise: z
+		.object({
+			from: IsoDate,
+			structure: SalaryStructureWrite,
+			pct: z.number(),
+			moreINR: z.number(),
+			months: z.array(YearMonth),
+			owedINR: z.number(),
+		})
+		.nullable(),
+	byHand: WageByHand.nullable(),
+});
+export type WageNoticePerson = z.infer<typeof WageNoticePerson>;
+
+/** A notice against the pay as it stands, before it is saved and after. Saving one raises nobody. */
+export const WageNoticeView = z.object({
+	id: Id,
+	stateCode: z.string(),
+	dated: IsoDate,
+	number: z.string(),
+	from: IsoDate,
+	/** The month whose pay the difference goes with; null when no month since the notice's day is paid. */
+	paidIn: YearMonth.nullable(),
+	months: z.array(YearMonth),
+	owedINR: z.number(),
+	byHandINR: z.number(),
+	people: z.array(WageNoticePerson),
+	/** People of the State with no skill level on their form: nothing to compare. */
+	unrated: z.array(z.string()),
+	/** The number of the notice this one takes the place of; null when the State has none from that day. */
+	replaces: z.string().nullable(),
+});
+export type WageNoticeView = z.infer<typeof WageNoticeView>;
 
 /** SR3: what Accept did with each row: saved, or the refusal. */
 export const IncrementRowResult = z.object({ employeeId: Id, ok: z.boolean(), problem: z.string().nullable() });

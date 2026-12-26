@@ -594,6 +594,9 @@ describe('the read a calendar makes when it opens', () => {
 		]);
 		const notice = await ask({ field: 'payrollRules.wagesFrom' }, everywhere, locker);
 		expect([notice.first, notice.last, notice.opensOn]).toEqual([null, null, '2026-05-08']);
+		// The day printed on the State's paper: any day up to today.
+		const printed = await ask({ field: 'payrollRules.noticeDated' }, everywhere, locker);
+		expect([printed.first, printed.last]).toEqual([null, { on: '2026-05-08', why: 'after_today' }]);
 		const holiday = await ask({ field: 'payrollRules.holiday' }, everywhere, locker);
 		expect([holiday.first, holiday.last]).toEqual([null, { on: '2027-12-31', why: 'beyond_next_year' }]);
 		const example = await ask({ field: 'payrollRules.triedJoiningOn' }, everywhere, locker);

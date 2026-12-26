@@ -12,6 +12,7 @@ export * from './attendance-days';
 export * from './attendance-calendars';
 export * from './leave-requests';
 export * from './salary-revision';
+export * from './wage-notice';
 export * from './staff-advance';
 export * from './employee-days';
 export * from './payslip-edits';

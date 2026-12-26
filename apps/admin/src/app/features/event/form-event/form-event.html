@@ -76,12 +76,14 @@
 									[for]="'starts_at'"
 									[required]="true"
 								>
-									<input
-										class="form-control"
-										id="starts_at"
-										type="datetime-local"
+									<app-date-box
+										boxId="starts_at"
+										field="saleEvent.startsAt"
 										formControlName="starts_at"
-										[readonly]="!editable()"
+										[record]="event()?.id"
+										[saved]="keptTimes().start"
+										[end]="type() === 'sale' ? form.controls.ends_at.value : null"
+										[required]="status() !== 'draft'"
 									/>
 									<p class="help-text">
 										{{ 'event_ist_help' | transloco }} {{ istText(form.controls.starts_at.value) }}
@@ -95,11 +97,14 @@
 									[for]="'ends_at'"
 									[required]="true"
 								>
-									<input
-										class="form-control"
-										id="ends_at"
-										type="datetime-local"
+									<app-date-box
+										boxId="ends_at"
+										field="saleEvent.endsAt"
 										formControlName="ends_at"
+										[record]="event()?.id"
+										[saved]="keptTimes().end"
+										[start]="form.controls.starts_at.value"
+										[required]="status() !== 'draft'"
 									/>
 									<p class="help-text">
 										{{ 'event_ist_help' | transloco }} {{ istText(form.controls.ends_at.value) }}

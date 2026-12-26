@@ -13,6 +13,8 @@ import { type Observable, Subject, catchError, debounceTime, forkJoin, map, of, 
 
 import { goLiveLabels } from '@core/catalog/go-live-report';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { dateRefusal } from '@core/date-rules/date-refusal';
+import { dateText } from '@core/date-rules/date-text';
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { istInputToUtc, utcToIstInput } from '@core/i18n/ist-time';
 import { focusField, gapsByLocale, type LanguageGap, LocalizedFields } from '@core/i18n/localized-fields';
@@ -30,6 +32,7 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 import { LanguageNamePipe, PluralPipe } from '@shared/pipes/language.pipes';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 import { Button } from '@shared/ui/button/button';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload, type PickedAttachment, ImageUploadValue, onePicture } from '@shared/ui/image-upload/image-upload';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
@@ -130,6 +133,7 @@ function flatten(rows: readonly ICategory[] = []): ICategory[] {
 		Select2,
 		NgxEditorModule,
 		Button,
+		DateBox,
 		ConfirmationModal,
 		HasPermissionDirective,
 		TagBox,
@@ -245,6 +249,12 @@ export class FormEvent {
 	readonly editable = computed(() => ['draft', 'scheduled'].includes(this.status()));
 	readonly runningSale = computed(() => this.status() === 'live' && this.type() === 'sale');
 	readonly readOnly = computed(() => !this.editable() && !this.runningSale());
+	/** The times a published event may keep as they are. A draft keeps none: Publish judges both of its times. */
+	readonly keptTimes = computed(() => {
+		const event = this.event();
+		const kept = (at?: string | null) => (at && event?.status !== 'draft' ? utcToIstInput(at) : null);
+		return { start: kept(event?.startsAt), end: kept(event?.endsAt) };
+	});
 
 	ngOnInit() {
 		this.route.params
@@ -342,6 +352,7 @@ export class FormEvent {
 					);
 		}
 		if (this.readOnly()) this.form.disable();
+		else if (this.runningSale()) this.form.controls.starts_at.disable();
 		this.loadReview();
 	}
 
@@ -711,6 +722,12 @@ export class FormEvent {
 			this.form.controls.name.markAsTouched();
 			return;
 		}
+		const { starts_at, ends_at } = this.form.controls;
+		// A draft holds any time. A published event isn't sent with one that can't be used: the box says why.
+		if (this.status() !== 'draft' && (starts_at.invalid || ends_at.invalid)) {
+			this.active = 'general';
+			return;
+		}
 		const open = this.event();
 		const id = open?.id;
 		const call = open ? this.save(open) : this.events.create(this.type(), this.body());
@@ -725,8 +742,17 @@ export class FormEvent {
 		});
 	}
 
-	/** The API's refusal carries one issue per problem; they are listed on the Review tab. */
+	/**
+	 * The API's refusal carries one issue per problem; they are listed on the Review tab. A time a published event can't
+	 * take is said in the calendar's own words, with the tab of its box in front.
+	 */
 	private refused(error: unknown) {
+		const day = dateRefusal(error, (key, params) => this.transloco.translate(key, params ?? {}));
+		if (day) {
+			this.active = 'general';
+			this.notifier.showError(day);
+			return;
+		}
 		const issues = (error as { error?: { issues?: { code?: string; path?: unknown[] }[] } })?.error?.issues ?? [];
 		// Nothing on the form is wrong: someone else, or the clock, changed the event since this form opened.
 		if (issues.some((issue) => issue.code === 'stale_revision')) {
@@ -760,6 +786,11 @@ export class FormEvent {
 				});
 			case 'not_ready':
 				return `${problem.detail}: ${goLiveLabels(problem.gaps, (key) => t(key)).join(', ')}`;
+			case 'too_far_ahead':
+				return t('event_problem_too_far_ahead', {
+					field: t(`date_field_saleEvent_${problem.target}`),
+					day: dateText(problem.detail),
+				});
 			case 'overlap':
 				return t('event_problem_overlap', { item: problem.detail });
 			case 'bad_rule':

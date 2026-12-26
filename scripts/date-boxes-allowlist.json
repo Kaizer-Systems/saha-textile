@@ -45,7 +45,6 @@
 		"apps/admin/src/app/features/commission/builder/crb-group.html",
 		"apps/admin/src/app/features/commission/builder/crb-try.html",
 		"apps/admin/src/app/features/coupon/coupon-builder.html",
-		"apps/admin/src/app/features/event/form-event/form-event.html",
 		"apps/admin/src/app/features/home-banners/banner-slot-form/banner-slot-form.html",
 		"apps/admin/src/app/features/inbox/inbox.html",
 		"apps/admin/src/app/features/inbox/mailbox-settings.html",

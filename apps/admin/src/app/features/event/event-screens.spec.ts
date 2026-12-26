@@ -490,6 +490,50 @@ describe('the event form: languages, saving and publishing', () => {
 		expect(words({ code: 'bad_rule', target: 'cat_1' })).toBe('event_problem_bad_rule(Sarees)');
 		expect(words({ code: 'unknown_item', target: 'p1' })).toBe('event_problem_unknown_item(Silk · S-1)');
 		expect(words({ code: 'no_items' } as never)).toBe('event_problem_no_items');
+		expect(words({ code: 'too_far_ahead', target: 'endsAt', detail: '2027-12-26' })).toBe(
+			'event_problem_too_far_ahead(date_field_saleEvent_endsAt|26 Dec 2027)',
+		);
+	});
+
+	it('lets a published event keep its times, and a draft keep none', () => {
+		expect(setup({ type: 'sale' }).c.keptTimes()).toEqual({ start: null, end: null });
+		expect(setup().c.keptTimes()).toEqual({ start: null, end: null });
+		const scheduled = setup({ id: 'evt_1' }, shopEvent({ status: 'scheduled' })).c;
+		expect(scheduled.keptTimes()).toEqual({ start: '2026-12-01T10:00', end: '2026-12-10T23:59' });
+		expect(scheduled.form.controls.starts_at.enabled).toBe(true);
+		const launch = setup({ id: 'evt_1' }, shopEvent({ type: 'launch', status: 'scheduled', endsAt: null })).c;
+		expect(launch.keptTimes().end).toBeNull();
+		// The start of a running sale is over: only its end moves.
+		const running = setup({ id: 'evt_1' }, shopEvent({ status: 'live' })).c;
+		expect([running.form.controls.starts_at.enabled, running.form.controls.ends_at.enabled]).toEqual([false, true]);
+	});
+
+	it('does not send a published event with a time its box refuses, and saves such a draft', () => {
+		for (const name of ['starts_at', 'ends_at'] as const) {
+			const published = setup({ id: 'evt_1' }, shopEvent({ status: 'scheduled' }));
+			published.c.active = 'review';
+			published.c.form.controls[name].setErrors({ date: true });
+			published.c.submit();
+			expect(published.events.save).not.toHaveBeenCalled();
+			expect(published.c.active).toBe('general');
+		}
+		const draft = setup();
+		draft.c.form.controls.starts_at.setErrors({ date: true });
+		draft.c.submit();
+		expect(draft.events.save).toHaveBeenCalledTimes(1);
+	});
+
+	it('says a time the API refused in the calendar’s words, with the tab of its box in front', () => {
+		const { c, events, notifier } = setup({ id: 'evt_1' }, shopEvent({ status: 'scheduled' }));
+		c.active = 'review';
+		const params = { field: 'saleEvent.endsAt', sent: '2028-01-01T05:00:00.000Z', boundary: '2027-12-26' };
+		events.save.mockReturnValueOnce(
+			throwError(() => ({ error: { issues: [{ code: 'date_beyond_horizon', path: ['endsAt'], params }] } })),
+		);
+		c.submit();
+		expect(c.active).toBe('general');
+		expect(c.problems()).toEqual([]);
+		expect(notifier.showError.mock.lastCall?.[0]).toMatch(/^date_refused_beyond_horizon\(/);
 	});
 
 	it('saves, reviews and asks before publishing, and stops on problems', () => {

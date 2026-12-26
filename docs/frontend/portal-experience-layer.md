@@ -107,7 +107,7 @@ Every file carries a `NEXT-GEN-UI` banner comment. To list the whole layer, run 
 | `src/components/CommerceJourneyAtlas`                              | The business-flow journey atlas.                                                   |
 | `src/components/BackendRequestAtlas`                               | The backend request atlas.                                                         |
 | `src/components/ChildToolGateway`                                  | The gateway page for the portal's child tools.                                     |
-| `src/components/EngineeringLiveContext`                            | The navbar entry for the engineering live context.                                 |
+| `src/components/EngineeringLiveContext`                            | The navbar's LIVE menu: ten documents tall, then its list scrolls inside it.       |
 | `src/theme/DocItem/Content`                                        | Every page's Copy page button and provenance bar (status, last verified, sources). |
 | `src/css/nextgen-theme.css`                                        | Shared theme tokens for the portal and its child tools.                            |
 | `src/data/command-verbs.ts`                                        | Typed adapter for palette commands.                                                |

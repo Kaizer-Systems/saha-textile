@@ -102,6 +102,24 @@ describe('a shopper’s own orders (bundle builder brief E05–E06)', () => {
 		});
 	});
 
+	it('counts a cut of cloth as one piece, and says its lines are in metres', () => {
+		// A saree, 2.3 m of lining and 1.5 m of it free: 3 pieces, not 1 + 23 + 15.
+		const cloth = Order.parse({
+			...order,
+			lines: [
+				line({ lineId: 'p', lineTotalPaid: 1600, unitPricePaid: 1600 }),
+				line({ lineId: 'c', soldBy: 'metre', quantity: 23, unitPricePaid: 160, lineTotalPaid: 368 }),
+				line({ lineId: 'c>f', role: 'free', parentLineId: 'c', soldBy: 'metre', quantity: 15 }),
+			],
+		});
+		expect(shopOrderSummary(cloth)).toMatchObject({ pieces: 3, freeItems: 1 });
+		expect(shopOrderView(cloth).lines.map((row) => [row.quantity, row.unitPrice, row.soldBy])).toEqual([
+			[1, 1600, undefined],
+			[23, 160, 'metre'],
+			[15, 0, 'metre'],
+		]);
+	});
+
 	it('takes a set’s first piece’s picture when the set has none, and leaves the time empty without a step', () => {
 		const bare = Order.parse({
 			...order,

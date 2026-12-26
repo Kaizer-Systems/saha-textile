@@ -17,6 +17,8 @@ export const ShopOrderLine = z.object({
 	/** Size, colour, add-ons and measurements, as the order kept them. */
 	details: z.array(z.string()),
 	quantity: z.number().int().positive(),
+	/** Cloth: every quantity of the line is in tenths of a metre, and `unitPrice` and `mrp` are for one metre. */
+	soldBy: z.literal('metre').optional(),
 	/** In the order's currency: a set's price from its pieces, a piece's share, 0 for a free item. */
 	unitPrice: z.number().nonnegative(),
 	lineTotal: z.number().nonnegative(),
@@ -54,7 +56,7 @@ export const ShopOrderSummary = z.object({
 	status: OrderStatus,
 	currency: z.string(),
 	total: z.number().nonnegative(),
-	/** What the order holds: sets, products of their own, every physical piece, and free items among them. */
+	/** What the order holds: sets, products of their own, every physical piece (a cut of cloth is one), and free items. */
 	sets: z.number().int().nonnegative(),
 	products: z.number().int().nonnegative(),
 	pieces: z.number().int().nonnegative(),

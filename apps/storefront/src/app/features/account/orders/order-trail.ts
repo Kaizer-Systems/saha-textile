@@ -43,17 +43,22 @@ export function lineParts(line: ShopOrderLine): LinePart[] {
 	}));
 }
 
-/** The words under a row that couldn't be sent: "1 of 3 couldn’t be sent: damaged", by what is known of it. */
-export function notSentKey(part: Pick<LinePart, 'ofOrdered' | 'reason'>): string {
-	if (part.ofOrdered) return part.reason ? 'my_order_not_sent_of_why' : 'my_order_not_sent_of';
+/**
+ * The words under a row that couldn't be sent: "1 of 3 couldn’t be sent: damaged", by what is known of it; a length of
+ * cloth in metres, "1.5 m of 4.0 m couldn’t be sent".
+ */
+export function notSentKey(part: Pick<LinePart, 'ofOrdered' | 'reason'>, soldBy?: 'metre'): string {
+	if (part.ofOrdered) return `my_order_not_sent_of${soldBy === 'metre' ? '_length' : ''}${part.reason ? '_why' : ''}`;
 	return part.reason ? 'my_order_not_sent_why' : 'my_order_not_sent';
 }
 
-/** Pieces of the order that couldn't be sent, over every line. */
+/**
+ * Pieces of the order that couldn't be sent, over every line. A cut of cloth is one piece, as the order's own count has
+ * it: one that goes shorter still goes, so only a cut left out whole counts.
+ */
 export function piecesNotSent(lines: readonly ShopOrderLine[]): number {
-	return lines.reduce(
-		(sum, line) =>
-			sum + (line.trail ?? []).reduce((count, row) => count + (row.part === 'left_out' ? row.quantity : 0), 0),
-		0,
-	);
+	return lines
+		.flatMap((line) => (line.trail ?? []).map((row) => ({ ...row, soldBy: line.soldBy })))
+		.filter((row) => row.part === 'left_out')
+		.reduce((sum, row) => sum + (row.soldBy !== 'metre' ? row.quantity : row.ofOrdered ? 0 : 1), 0);
 }

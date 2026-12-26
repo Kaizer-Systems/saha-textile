@@ -3,7 +3,7 @@ title: Email templates for MSG91
 description: The 30 HTML email templates registered with MSG91, their names and look, the rules each must pass, how the registrable HTML is built and filled, and what a template needs to be sent.
 status: scaffolded
 audience: [backend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - packages/email-templates/src/templates.mjs
     - packages/email-templates/src/layout.mjs
@@ -39,7 +39,7 @@ source_of_truth:
 | Shop      | `product_question_answered`, `back_in_stock`, `gift_card_received`, `gift_card_to_give`, `gift_card_reminder`                                                                                                                                                              |
 | Marketing | `shop_event_announcement`, `newsletter_issue`, `newsletter_confirm` (transactional: a guest's confirm link)                                                                                                                                                                |
 
-The three gift card templates are described in [Gift cards](/business-flows/gift-cards#issuing-and-sending); the card always goes by email, and `gift_card_received` and `gift_card_reminder` also go by SMS, to a mobile in any country, when their SMS rows hold an MSG91 template ID. `order_payment_link` and `payment_receipt` serve admin orders; `order_extra_delivery` is the template for a split shipment's extra delivery charge. `order_confirmed` has a `business_line` variable, empty for a personal order, that shows a "Business" row for an order bought as a business. Which messages go out on each order step is listed in [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones#customer-messages).
+The three gift card templates are described in [Gift cards](/business-flows/gift-cards#issuing-and-sending); the card always goes by email, and `gift_card_received` and `gift_card_reminder` also go by SMS, to a mobile in any country, when their SMS rows hold an MSG91 template ID. `order_payment_link` and `payment_receipt` serve admin orders; `order_extra_delivery` is the template for a split shipment's extra delivery charge. In the messages that list an order's items, `quantity` is a number of pieces, or a length of cloth with its unit ("2.3 m") beside the price for one metre. `order_confirmed` has a `business_line` variable, empty for a personal order, that shows a "Business" row for an order bought as a business. Which messages go out on each order step is listed in [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones#customer-messages).
 
 ## Registered names
 

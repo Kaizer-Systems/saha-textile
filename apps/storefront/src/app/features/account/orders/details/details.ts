@@ -6,6 +6,7 @@ import { ActivatedRoute, RouterModule } from '@angular/router';
 import { TranslocoModule } from '@jsverse/transloco';
 import { firstValueFrom, map } from 'rxjs';
 
+import { quantityIn, quantityText } from '@core/catalog/metre-length';
 import { orderGiftWords } from '@core/gift-cards/gift-card-words';
 import { ACTIVE_LOCALE } from '@core/i18n/active-locale';
 import { injectMyOrderQuery } from '@data-access/queries/order.queries';
@@ -173,6 +174,8 @@ export class OrderDetails {
 	/** Order to Invoice brief, picture 6: a line's rows (two when some of its pieces couldn't be sent). */
 	readonly parts = lineParts;
 	readonly notSentKey = notSentKey;
+	readonly quantityIn = quantityIn;
+	readonly quantityText = quantityText;
 	/** Pieces that couldn't be sent, and the pieces that go (the parcel chip counts only those). */
 	readonly notSentPieces = computed(() => piecesNotSent(this.order()?.lines ?? []));
 	readonly sentPieces = computed(() => (this.order()?.pieces ?? 0) - this.notSentPieces());

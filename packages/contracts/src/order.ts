@@ -182,6 +182,12 @@ export const OrderLine = z.object({
 	title: I18nString,
 	sku: z.string().min(1),
 	quantity: z.number().int().positive(),
+	/**
+	 * Cloth sold by the metre: `quantity` is in tenths of a metre and the unit prices are for one metre. Absent on
+	 * pieces, and on lines sold before orders carried it. Copied value, kept as sold on purpose: what a product is sold
+	 * by can't change once an order has it (P11).
+	 */
+	soldBy: z.literal('metre').optional(),
 	attributes: z.record(z.string(), z.string()).default({}),
 	addons: z.array(OrderLineAddon).default([]),
 	/** Primary picture reference at the time of sale. */

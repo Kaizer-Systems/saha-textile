@@ -147,15 +147,9 @@ describe.runIf(hasMongoEnv())('small repositories: the remaining reads and write
 				currency: 'INR',
 				lines,
 			});
-		await insertRaw(ProductModel as never, {
-			_id: `${P}cloth`,
-			slug: `${P}cloth`,
-			sku: `${P}cloth`,
-			soldBy: 'metre',
-		});
 		await order('sold', 'paid', [
 			line('alone', { quantity: 2, lineTotalINR: 3_200, ...inSale(2_000, 1_600) }),
-			line('cut', { productId: `${P}cloth`, quantity: 23, lineTotalINR: 368, ...inSale(200, 160) }),
+			line('cut', { soldBy: 'metre', quantity: 23, lineTotalINR: 368, ...inSale(200, 160) }),
 			line('regular', { pricing: { regularUnitINR: 100, saleUnitINR: null, saleEventId: null } }),
 			line('other', { pricing: { regularUnitINR: 100, saleUnitINR: 90, saleEventId: `${P}other-sale` } }),
 			line('set', {

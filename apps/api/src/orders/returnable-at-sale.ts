@@ -7,7 +7,7 @@ import { CATEGORY_REPOSITORY, PRODUCT_REPOSITORY } from '../infra/tokens';
 
 /**
  * Freezes on each line of a sale whether the buyer may return it (owner decision H2: "an order line freezes the answer
- * at purchase"). Everything that makes order lines passes them through here: the shop's checkout, Create order, lines
+ * at purchase"), and that its quantity is a length when it is cloth sold by the metre. Everything that makes order lines passes them through here: the shop's checkout, Create order, lines
  * added to an open order, and the counter, a counter exchange's new bill included.
  */
 @Injectable()
@@ -20,20 +20,24 @@ export class ReturnableAtSale {
 	/**
 	 * The lines, each with its own product's answer of this moment: a set's pieces, free items and extras each have their
 	 * own, never the set's. Copied value, kept as sold on purpose: a later change to the product or its category never
-	 * changes what the buyer was told when they bought it. The reads run one after the other, because a counter exchange
+	 * changes what the buyer was told when they bought it. `soldBy` is copied the same way, though nothing can change it
+	 * once an order has the product (P11). The reads run one after the other, because a counter exchange
 	 * sells inside a transaction and a session takes one operation at a time.
 	 */
 	async onLines(lines: readonly OrderLine[]): Promise<OrderLine[]> {
-		const answers = new Map<string, boolean>();
+		const answers = new Map<string, Pick<OrderLine, 'returnable' | 'soldBy'>>();
 		const out: OrderLine[] = [];
 		for (const line of lines) {
-			let returnable = answers.get(line.productId);
-			if (returnable === undefined) {
+			let answer = answers.get(line.productId);
+			if (!answer) {
 				const product = await this.products.findById(line.productId, 'admin');
-				returnable = await returnableNow(product ?? { returnable: null, categoryIds: [] }, this.categories);
-				answers.set(line.productId, returnable);
+				answer = {
+					returnable: await returnableNow(product ?? { returnable: null, categoryIds: [] }, this.categories),
+					...(product?.soldBy === 'metre' ? { soldBy: product.soldBy } : {}),
+				};
+				answers.set(line.productId, answer);
 			}
-			out.push({ ...line, returnable });
+			out.push({ ...line, ...answer });
 		}
 		return out;
 	}

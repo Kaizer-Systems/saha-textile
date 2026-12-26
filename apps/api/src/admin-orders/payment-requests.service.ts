@@ -985,7 +985,12 @@ export class PaymentRequestsService {
 				orderNumber: order.orderNumber,
 				currency: current.currency,
 				amount: current.amount,
-				items: order.lines.map((line) => ({ title: line.title.en, quantity: line.quantity, imageUrl: null })),
+				items: order.lines.map((line) => ({
+					title: line.title.en,
+					quantity: line.quantity,
+					...(line.soldBy ? { soldBy: line.soldBy } : {}),
+					imageUrl: null,
+				})),
 				deliveryCity: order.addresses?.delivery.city ?? null,
 				deliveryCountry: order.addresses?.delivery.countryCode ?? order.addresses?.delivery.country ?? null,
 				expiresAt: current.expiresAt,

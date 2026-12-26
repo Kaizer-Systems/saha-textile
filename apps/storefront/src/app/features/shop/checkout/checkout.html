@@ -633,7 +633,7 @@
 											<app-gift-card-bag-line [card]="line.giftCard" />
 											} @else { {{ line.title }} }
 										</h4>
-										<h5 class="text-theme">{{ money(line.unitPrice) }} X {{ line.quantity }}</h5>
+										<h5 class="text-theme">{{ money(line.unitPrice) }} X {{ qtyText(line) }}</h5>
 										<h5 class="price">{{ money(line.lineTotal) }}</h5>
 										@if (lineSub(line); as sub) {
 										<p class="small text-muted mb-0">{{ sub }}</p>

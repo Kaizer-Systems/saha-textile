@@ -111,6 +111,14 @@ describe('Shop checkout (shop01–shop17)', () => {
 		});
 	});
 
+	it('gives a length of cloth in metres beside its price for one metre', () => {
+		const { page } = render();
+		cartData.set({ lines: [{ ...CART.lines[0], soldBy: 'metre' }] });
+		expect(page.qtyText({ lineId: 'l1', quantity: 23 })).toMatch(/^2\.3 /);
+		expect(page.qtyText({ lineId: 'l2', quantity: 2 })).toBe('2');
+		cartData.set(CART);
+	});
+
 	it('words the shipping line, the MRP line and the Pay button as drawn (shop01, shop03)', () => {
 		const { page } = render();
 		quoteData.set(quote());

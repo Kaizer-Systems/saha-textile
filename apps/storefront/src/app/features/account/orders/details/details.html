@@ -225,8 +225,9 @@
 								<h6>{{ line.title }}</h6>
 								} @if (part.left) {
 								<small class="d-block text-danger fw-normal">
-									{{ notSentKey(part) | transloco: { count: part.quantity, of: part.ofOrdered, why:
-									part.reason ? ('my_order_why_' + part.reason | transloco) : '' } }}
+									{{ notSentKey(part, line.soldBy) | transloco: { count: quantityIn(part.quantity,
+									line.soldBy), of: quantityIn(part.ofOrdered ?? 0, line.soldBy), why: part.reason ?
+									('my_order_why_' + part.reason | transloco) : '' } }}
 								</small>
 								@for (other of o.notSent?.replacedBy ?? []; track other) {
 								<small class="d-block fw-normal">
@@ -283,10 +284,12 @@
 							</td>
 							<td>
 								@if (depth) {
-								<small class="text-content">× {{ part.quantity }}</small>
+								<small class="text-content">
+									× {{ quantityText(part.quantity, line.soldBy, 'unit_m' | transloco) }}
+								</small>
 								} @else {
 								<h6 class="text-content">{{ 'quantity' | transloco }}</h6>
-								<h6>{{ part.quantity }}</h6>
+								<h6>{{ quantityText(part.quantity, line.soldBy, 'unit_m' | transloco) }}</h6>
 								}
 							</td>
 							<td>

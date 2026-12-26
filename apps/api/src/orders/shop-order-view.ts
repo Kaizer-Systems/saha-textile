@@ -88,6 +88,7 @@ function line(order: Order, row: Order['lines'][number], trail: readonly LineTra
 			...(row.addons ?? []).map((addon) => `${addon.label ?? addon.code}: ${addon.value}`),
 		],
 		quantity: row.quantity,
+		...(row.soldBy ? { soldBy: row.soldBy } : {}),
 		unitPrice: isSet ? round2(total / row.quantity) : row.unitPricePaid,
 		lineTotal: total,
 		mrp: row.role === 'free' && rupees ? (row.pricing?.mrpUnitINR ?? null) : null,
@@ -95,6 +96,11 @@ function line(order: Order, row: Order['lines'][number], trail: readonly LineTra
 		set: isSet && row.set ? { heading: row.set.heading, saved: saved && saved > 0 ? saved : null } : null,
 		...buyerTrail(trailOf(trail, row)),
 	};
+}
+
+/** How many pieces these lines are; a cut of cloth is one, whatever its length. */
+function piecesOn(lines: Order['lines']): number {
+	return lines.reduce((sum, row) => sum + (row.soldBy === 'metre' ? 1 : row.quantity), 0);
 }
 
 /** What the list shows of one order; a split order says how many of its items have shipped (OD11). */
@@ -112,8 +118,8 @@ export function shopOrderSummary(order: Order, shipments: readonly Shipment[] = 
 		total: order.totalPaid,
 		sets: count('bundle'),
 		products: order.lines.filter((row) => row.role === 'product').length,
-		pieces: order.lines.filter((row) => row.role !== 'bundle').reduce((sum, row) => sum + row.quantity, 0),
-		freeItems: order.lines.filter((row) => row.role === 'free').reduce((sum, row) => sum + row.quantity, 0),
+		pieces: piecesOn(order.lines.filter((row) => row.role !== 'bundle')),
+		freeItems: piecesOn(order.lines.filter((row) => row.role === 'free')),
 		firstTitle: first ? (first.title['en'] ?? first.sku) : '',
 		firstImageUrl: first?.imageUrl ?? null,
 		thumbs: thumbs(order),

@@ -1,3 +1,5 @@
+import { quantityIn } from '@core/catalog/metre-length';
+
 import type { ShopOrderParcel, ShopOrderView } from '@saha-textile/contracts';
 
 /** A translated phrase: its key and what fills it. */
@@ -103,16 +105,19 @@ export function wherePieces(order: ShopOrderView): Record<string, Phrase[]> {
 		});
 		const left = line.quantity - places.reduce((sum, place) => sum + place.count, 0);
 		const whole = places.length + (left > 0 ? 1 : 0) === 1;
+		// A length of cloth in several places is said in metres ("1.5 m in parcel 1").
+		const said = line.soldBy === 'metre' ? 'length' : 'count';
+		const inUnits = (count: number) => (line.soldBy === 'metre' ? quantityIn(count, line.soldBy) : count);
 		const phrases: Phrase[] = places.map(({ count, n }) =>
 			whole
 				? { key: 'my_order_where_in', params: { n } }
-				: { key: 'my_order_where_in_count', params: { count, n } },
+				: { key: `my_order_where_in_${said}`, params: { count: inUnits(count), n } },
 		);
 		if (left > 0)
 			phrases.push(
 				whole
 					? { key: 'my_order_where_waiting', params: {} }
-					: { key: 'my_order_where_waiting_count', params: { count: left } },
+					: { key: `my_order_where_waiting_${said}`, params: { count: inUnits(left) } },
 			);
 		out[line.lineId] = phrases;
 	}

@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import { lengthProblem, lengthText, metreTotal, readLength, stepLength, type MetreRule } from './metre-length';
+import {
+	lengthProblem,
+	lengthText,
+	metreTotal,
+	quantityIn,
+	quantityText,
+	readLength,
+	stepLength,
+	type MetreRule,
+} from './metre-length';
 
 const rule: MetreRule = { shortestCutTenths: 10, stepTenths: 5, quickLengths: [], widthInches: 44 };
 
@@ -8,6 +17,15 @@ describe('metre lengths in the shop', () => {
 	it('shows tenths as metres with English digits', () => {
 		expect(lengthText(25, 'm')).toBe('2.5 m');
 		expect(lengthText(10, 'মি.')).toBe('1.0 মি.');
+	});
+
+	it('writes a quantity in what it is sold by', () => {
+		expect([quantityIn(23, 'metre'), quantityIn(23, 'piece'), quantityIn(2, undefined)]).toEqual([
+			'2.3',
+			'23',
+			'2',
+		]);
+		expect([quantityText(23, 'metre', 'মি.'), quantityText(2, undefined, 'm')]).toEqual(['2.3 মি.', '2']);
 	});
 
 	it('reads typed lengths, snapping to 0.1 m and saying so (M03)', () => {

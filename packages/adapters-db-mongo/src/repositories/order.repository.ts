@@ -134,13 +134,7 @@ export class MongoOrderRepository implements OrderRepository {
 		})
 			.lean<OrderDoc[]>()
 			.exec();
-		const orders = docs.map(toOrder);
-		const productIds = [...new Set(orders.flatMap((order) => order.lines.map((line) => line.productId)))];
-		// How a product is sold cannot change once an order has it (P11), so the product answers for its lines.
-		const cloth = new Set(
-			(await ProductModel.distinct('_id', { _id: { $in: productIds }, soldBy: 'metre' }).exec()).map(String),
-		);
-		return orders.flatMap((order) => {
+		return docs.map(toOrder).flatMap((order) => {
 			const itemOf = (line: Order['lines'][number]) => ({
 				lineId: line.lineId as string,
 				productId: line.productId,
@@ -160,7 +154,7 @@ export class MongoOrderRepository implements OrderRepository {
 					{
 						orderId: order.id,
 						...itemOf(line),
-						soldBy: cloth.has(line.productId) ? 'metre' : 'piece',
+						soldBy: line.soldBy ?? 'piece',
 						lineTotalINR: line.lineTotalINR,
 						regularUnitINR: pricing.regularUnitINR,
 						// The sale price stands on every line that names its sale.

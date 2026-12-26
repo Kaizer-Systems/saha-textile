@@ -696,4 +696,20 @@ describe.skipIf(!canRun())('the sale event on a sold line', { timeout: 120_000 }
 		await expect(giveBack(8_051.4)).rejects.toThrow('counter_price_changed');
 		expect((await giveBack(partOfInvoiceLine(line!.invoiced, 420))).backINR).toBe(8_050);
 	});
+
+	it('says which lines are cloth, whoever makes the order, a set’s cloth too', async () => {
+		const goods = [
+			{ productId: 'p_saree', quantity: 1 },
+			{ productId: 'p_lining', quantity: 23 },
+			{ productId: 'p_cloth_set', quantity: 1 },
+		];
+		for (const made of [await sell(goods), await staffOrder(goods)])
+			expect(made.lines.map((row) => [row.sku, row.quantity, row.soldBy])).toEqual([
+				['SKU-p_saree', 1, undefined],
+				['SKU-p_lining', 23, 'metre'],
+				['SKU-p_cloth_set', 1, undefined],
+				['SKU-p_saree', 1, undefined],
+				['SKU-p_lining', 20, 'metre'],
+			]);
+	});
 });

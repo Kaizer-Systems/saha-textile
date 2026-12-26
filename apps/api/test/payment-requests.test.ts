@@ -176,6 +176,15 @@ describe('payment requests and our pay link (pl01–pl05, oo07, K1)', () => {
 		});
 	});
 
+	it('tells the pay page which items are lengths of cloth', async () => {
+		const [saree] = order.lines;
+		const lining = { ...saree!, lineId: 'c', title: { en: 'Lining' }, soldBy: 'metre' as const, quantity: 23 };
+		const { svc } = harness([], { order: { ...order, lines: [saree!, lining] } });
+		const request = await svc.create('ord_1', { amountINR: 30_000, revision: 0 }, actor, NOW);
+		const page = await svc.payPage((request.ourUrl as string).split('/pay/')[1] as string, NOW);
+		expect(page).toMatchObject({ items: [{ quantity: 1 }, { title: 'Lining', quantity: 23, soldBy: 'metre' }] });
+	});
+
 	it('previews a request before it is sent: gateway, the order’s own rate, recipient and why it can’t go', async () => {
 		const { svc, requests } = harness();
 		const rupees = await svc.preview('ord_1', {});

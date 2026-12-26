@@ -570,7 +570,15 @@ export const PayPageView = z.discriminatedUnion('state', [
 		orderNumber: z.string(),
 		currency: z.string().length(3),
 		amount: z.number().positive(),
-		items: z.array(z.object({ title: z.string(), quantity: z.number().int(), imageUrl: z.string().nullable() })),
+		items: z.array(
+			z.object({
+				title: z.string(),
+				quantity: z.number().int(),
+				/** Cloth: `quantity` is in tenths of a metre. */
+				soldBy: z.literal('metre').optional(),
+				imageUrl: z.string().nullable(),
+			}),
+		),
 		deliveryCity: z.string().nullable(),
 		deliveryCountry: z.string().nullable(),
 		expiresAt: IsoDateTime,

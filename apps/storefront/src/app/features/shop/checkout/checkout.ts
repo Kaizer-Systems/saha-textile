@@ -21,7 +21,7 @@ import { injectQuery, keepPreviousData } from '@tanstack/angular-query-experimen
 import { firstValueFrom } from 'rxjs';
 
 import { refusalCode } from '@core/auth/refusal-code';
-import { lengthText } from '@core/catalog/metre-length';
+import { lengthText, quantityText } from '@core/catalog/metre-length';
 import { CheckoutGateway, followHandoff, type CheckoutCartLine } from '@core/checkout/checkout.gateway';
 import { injectGeoCountryQuery } from '@core/geo/geo.gateway';
 import { rupees2 } from '@core/gift-cards/gift-card-words';
@@ -503,6 +503,12 @@ export class Checkout {
 		const line: CheckoutCartLine | undefined = this.cartLines().get(lineId);
 		const roles = line?.image?.roles ?? {};
 		return roles['thumb']?.[0]?.url ?? roles['card']?.[0]?.url ?? 'assets/images/product.png';
+	}
+
+	/** A line's quantity beside its price: pieces as a number, cloth as "2.3 m", as the cart page says it. */
+	qtyText(line: Pick<CheckoutQuote['lines'][number], 'lineId' | 'quantity'>): string {
+		const soldBy = this.cartLines().get(line.lineId)?.soldBy;
+		return quantityText(line.quantity, soldBy, this.transloco.translate('unit_m'));
 	}
 
 	/** What is wrong with a line, in the cart page's own words: what stops Pay, and too few left once Pay was refused for it. */

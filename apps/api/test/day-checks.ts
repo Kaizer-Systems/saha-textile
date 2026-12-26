@@ -3,18 +3,17 @@ import { DATE_FIELDS, type DateFacts, dateBounds, dateProblem, dateStamp, istDay
 import { expect } from 'vitest';
 
 import type { DayChecks } from '../src/date-rules/check-day';
+import type { DateRulesService } from '../src/date-rules/date-rules.service';
 import { dateRefused } from '../src/date-rules/date-refusal';
 
 /**
  * The date rules for a service a test builds by hand: the real rule of every field and the real refusal, for an accountant
  * and over books that are open, unless `facts` says otherwise.
  */
-export const dayChecks = (facts: Partial<DateFacts> = {}): DayChecks => ({
-	async check(id, value, { record, saved, now = new Date(), path = id }) {
-		const field = DATE_FIELDS[id];
-		const today = istDay(facts.now ? new Date(facts.now) : now);
-		const bounds = dateBounds(
-			field,
+export const dayChecks = (facts: Partial<DateFacts> = {}): DayChecks & Pick<DateRulesService, 'limits'> => {
+	const limits: DateRulesService['limits'] = async (id, { record, now = new Date() }) =>
+		dateBounds(
+			DATE_FIELDS[id],
 			{
 				now: now.toISOString(),
 				booksStartOn: null,
@@ -30,11 +29,16 @@ export const dayChecks = (facts: Partial<DateFacts> = {}): DayChecks => ({
 			},
 			record,
 		);
-		const problem = dateProblem(value, bounds, saved);
-		if (problem) throw dateRefused(id, problem, { path, today });
-		return dateStamp(field, value, today);
-	},
-});
+	return {
+		limits,
+		async check(id, value, { person, record, saved, now = new Date(), path = id }) {
+			const today = istDay(facts.now ? new Date(facts.now) : now);
+			const problem = dateProblem(value, await limits(id, { person, record, now }), saved);
+			if (problem) throw dateRefused(id, problem, { path, today });
+			return dateStamp(DATE_FIELDS[id], value, today);
+		},
+	};
+};
 
 /** What the refusal of a day looks like to `toMatchObject`. */
 export const dayRefusal = (code: string) => ({ response: { issues: [expect.objectContaining({ code })] } });

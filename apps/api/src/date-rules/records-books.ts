@@ -352,6 +352,8 @@ export class BooksDateRecords {
 			'partyOpening.date': plain('accounts.edit'),
 			'partyOpening.dueOn': plain('accounts.edit'),
 			'partyOpeningPayment.paidOn': plain('accounts.edit'),
+			// The days stand in a sheet, which has no box: the load's own check says what each row may be.
+			'openingStock.receivedOn': plain('stock.opening'),
 			'bankTransfer.date': bank,
 			'bankStatement.lineDate': bank,
 			'bankAccount.openingOn': bank,

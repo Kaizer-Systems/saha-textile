@@ -82,6 +82,15 @@ const OPENING_ROWS_PER_LOAD = 400;
 /** The demo cost of opening stock: this share of the selling price, as the local opening-stock seed uses. */
 const OPENING_COST_PERCENT = 55;
 const SEED_GSTIN = '19AAKCS1234D1ZJ';
+/** What Settings › Company asks of a private limited company before it is saved. */
+const DEMO_COMPANY = {
+	kind: 'private_limited',
+	cin: 'U52100WB2025PTC123456',
+	directors: [
+		{ id: 'dir_demo_a', name: 'Arindam Demo', din: '01234567', since: BOOKS_FROM, paidAs: 'none' },
+		{ id: 'dir_demo_b', name: 'Rupa Demo', din: '07654321', since: BOOKS_FROM, paidAs: 'none' },
+	],
+};
 
 const BUSINESSES = [
 	{
@@ -175,6 +184,7 @@ export class DemoOrdersRun {
 	async setUp(): Promise<void> {
 		this.clock.set(DEMO_SETUP_AT);
 		await this.api.signIn();
+		await this.startBooks();
 		await this.openStock();
 		const registrations = rows(await this.ok('GET', '/admin/company/registrations'));
 		const registration =
@@ -221,9 +231,22 @@ export class DemoOrdersRun {
 		this.say('The demo shop is set up.');
 	}
 
+	/** The demo company, with the day its books start: opening stock stands on the day before. A saved one stays. */
+	private async startBooks(): Promise<void> {
+		const company = await this.ok<Json & { booksStartOn: string | null; updatedAt: string | null }>(
+			'GET',
+			'/admin/company',
+		);
+		if (company.booksStartOn) return;
+		await this.ok('PUT', '/admin/company', {
+			profile: { ...company, ...DEMO_COMPANY, booksStartOn: BOOKS_FROM },
+			expectedUpdatedAt: company.updatedAt,
+		});
+	}
+
 	/**
-	 * The demo catalogue's typed stock becomes opening stock on the books' first day, through the Opening stock check
-	 * and post, so every sale comes after the stock it sells. Then no load may be dated after that day: one loaded
+	 * The demo catalogue's typed stock becomes opening stock, keyed on the books' first day through the Opening stock
+	 * check and post, so every sale comes after the stock it sells. Then no load may be keyed after that day: one loaded
 	 * later (by the local opening-stock seed, say) would show stock sold before it existed, so the run stops.
 	 */
 	private async openStock(): Promise<void> {
@@ -236,7 +259,8 @@ export class DemoOrdersRun {
 					sku: row.sku,
 					quantity: row.quantity,
 					unitCostINR: Math.round(row.sellingINR * OPENING_COST_PERCENT) / 100,
-					receivedOn: BOOKS_FROM,
+					// The day before the books start.
+					receivedOn: null,
 					note: 'Demo opening stock',
 				}));
 				const checked = await this.ok<{ rows: Array<{ sku: string; result: string }> }>(
@@ -256,7 +280,9 @@ export class DemoOrdersRun {
 				this.openingValueINR += load.totalValueINR;
 			}
 			if (typed.length)
-				this.say(`Opening stock on ${BOOKS_FROM}: ${loaded} SKUs (${typed.length - loaded} refused).`);
+				this.say(
+					`Opening stock for books from ${BOOKS_FROM}: ${loaded} SKUs (${typed.length - loaded} refused).`,
+				);
 		}
 		const loads = rows(await this.ok('GET', '/admin/opening-stock')) as Array<{ number: string; postedAt: string }>;
 		const late = loads.find((load) => istDay(load.postedAt) > BOOKS_FROM);

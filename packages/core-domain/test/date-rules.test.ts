@@ -1187,6 +1187,23 @@ describe('fields, names and settings', () => {
 		expect(refusal('govCorrection.quarter', '2026-06')).toEqual(['not_ended', 'gc_period_running']);
 	});
 
+	it('the books: goods of the opening stock came on any day up to the one before the books start', () => {
+		const eve: DateRecordFacts = { precedes: [{ event: 'books_eve', on: '2026-03-31' }] };
+		const id = 'openingStock.receivedOn';
+		for (const day of ['2026-03-31', '2019-08-15']) expect(refusal(id, day, eve), day).toBeNull();
+		expect(refusal(id, '2026-04-01', eve)).toEqual(['after_event', 'date_after_event']);
+		// The day it is keyed on is no better, nor is one to come.
+		expect(refusal(id, '2026-05-08', eve)?.[0]).toBe('after_event');
+		expect(refusal(id, '2027-05-08', eve)?.[0]).toBe('after_event');
+		// A start still to come: goods can't have come tomorrow either way.
+		expect(refusal(id, '2026-05-09', { precedes: [{ event: 'books_eve', on: '2027-03-31' }] })?.[0]).toBe(
+			'after_today',
+		);
+		// A month that is locked, or books closed up to a day, don't stop a load.
+		const locks = (['purchases', 'journal'] as const).map((part) => lock('2026-03', 'locked', { part }));
+		expect(refusal(id, '2026-03-31', eve, { locks })).toBeNull();
+	});
+
 	it('the books: a policy starts from today on, an order comes from today on, and a balance is looked at from the eve', () => {
 		expect(refusal('assetFirstMonth.from', '2026-05-08')).toBeNull();
 		expect(refusal('assetFirstMonth.from', '2026-05-07')).toEqual(['before_now', 'asset_first_month_past']);

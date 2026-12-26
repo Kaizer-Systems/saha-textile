@@ -236,6 +236,7 @@ export const BOOKS_DATE_FIELDS = [
 	'partyOpening.billDate',
 	'partyOpening.date',
 	'partyOpening.dueOn',
+	'openingStock.receivedOn',
 	'partyOpeningPayment.paidOn',
 	'bankTransfer.date',
 	'bankStatement.lineDate',

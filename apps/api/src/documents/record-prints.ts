@@ -297,13 +297,15 @@ export function openingStockData(
 	seeCost: boolean,
 	seller: DocumentData['seller'],
 ): DocumentData {
+	// Its own day, whose year its number is of; a load keyed before loads had one, the day it was keyed.
+	const date = longDate(load.on ?? dayOf(load.postedAt));
 	return {
 		doc: 'openingStock',
 		title: 'Opening stock',
 		number: load.number,
-		date: longDate(dayOf(load.postedAt)),
+		date,
 		seller,
-		values: { openingNo: load.number, date: longDate(dayOf(load.postedAt)) },
+		values: { openingNo: load.number, date },
 		parties: {},
 		rows: load.rows.map((row, at) => {
 			const fact = titles.get(row.sku);

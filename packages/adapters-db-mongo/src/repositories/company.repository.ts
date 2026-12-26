@@ -1,8 +1,9 @@
 import { CompanyProfile, FeatureSwitches, GstRegistration } from '@saha-textile/contracts';
-import { type CompanyRepository, StaleVersionError } from '@saha-textile/core-domain';
+import { type CompanyRepository, StaleVersionError, type TransactionContext } from '@saha-textile/core-domain';
 
 import { CompanyProfileModel, FeatureSwitchesModel, GstRegistrationModel } from '../models/company.model';
 import type { AggregateDoc } from '../models/purchasing.model';
+import { sessionFrom } from '../transaction-manager';
 
 const strip = (doc: AggregateDoc): Record<string, unknown> => {
 	const { _id, ...rest } = doc;
@@ -21,10 +22,15 @@ async function guardedSave(
 	doc: Record<string, unknown>,
 	expectedUpdatedAt: string | null,
 	current: () => Promise<{ updatedAt: string | null; updatedBy?: string | null } | null>,
+	context?: TransactionContext,
 ): Promise<void> {
 	try {
 		const result = await model
-			.updateOne({ _id: id, updatedAt: expectedUpdatedAt }, { $set: doc }, { upsert: expectedUpdatedAt === null })
+			.updateOne(
+				{ _id: id, updatedAt: expectedUpdatedAt },
+				{ $set: doc },
+				{ upsert: expectedUpdatedAt === null, session: sessionFrom(context) },
+			)
 			.exec();
 		if (result.matchedCount === 1 || result.upsertedCount === 1) return;
 	} catch (error) {
@@ -44,9 +50,19 @@ export class MongoCompanyRepository implements CompanyRepository {
 		return doc ? CompanyProfile.parse(strip(doc)) : null;
 	}
 
-	saveProfile(profile: CompanyProfile, expectedUpdatedAt: string | null): Promise<void> {
-		return guardedSave(CompanyProfileModel, 'company', 'company_profile', profile, expectedUpdatedAt, () =>
-			this.getProfile(),
+	saveProfile(
+		profile: CompanyProfile,
+		expectedUpdatedAt: string | null,
+		context?: TransactionContext,
+	): Promise<void> {
+		return guardedSave(
+			CompanyProfileModel,
+			'company',
+			'company_profile',
+			profile,
+			expectedUpdatedAt,
+			() => this.getProfile(),
+			context,
 		);
 	}
 

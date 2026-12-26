@@ -58,7 +58,7 @@ The run also keeps every scheme whose Feature switch was off when it was prepare
 
 **Prepare** (`POST /admin/payroll/runs/:month`) works the month out. It needs the month's attendance locked (`payroll_attendance_not_locked`) and refuses a run that has left `draft` (`payroll_run_approved`). A draft is worked out again from scratch each time, keeping its payslip edits.
 
-From 06:00 on the 1st, India time, the timed job `payroll-drafts` (every 15 minutes, one API copy at a time under its lease) prepares the draft of the month just ended once its attendance is locked. A month locked later gets its draft then. The job never touches a run that exists.
+From 06:00 on the 1st, India time, the timed job `payroll-drafts` (every 15 minutes, one API copy at a time under its lease) prepares the draft of the month just ended once its attendance is locked. A month locked later gets its draft then, however late that is, the oldest month first (a later month's income tax reads the months before it). A month from before the books start gets none, and one that can't be prepared does not hold back the others. The job never touches a run that exists.
 
 For each row of the locked attendance, in order:
 

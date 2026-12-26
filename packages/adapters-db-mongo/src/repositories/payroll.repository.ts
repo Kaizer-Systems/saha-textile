@@ -358,6 +358,14 @@ export class MongoAttendanceRepository implements AttendanceRepository {
 		return Attendance.parse({ ...rest, month: _id });
 	}
 
+	async lockedMonths(): Promise<string[]> {
+		const locked = await PayrollAttendanceModel.find({ lockedAt: { $ne: null } }, { _id: 1 })
+			.sort({ _id: 1 })
+			.lean<{ _id: string }[]>()
+			.exec();
+		return locked.map((doc) => doc._id);
+	}
+
 	async save(
 		attendance: Attendance,
 		expectedVersion: number | null,
@@ -392,6 +400,10 @@ export class MongoPayrollRunRepository implements PayrollRunRepository {
 			const { _id, ...rest } = doc;
 			return PayrollRun.parse({ ...rest, id: _id });
 		});
+	}
+
+	async months(): Promise<string[]> {
+		return (await PayrollRunModel.distinct('month').exec()).map(String);
 	}
 
 	async get(month: string): Promise<PayrollRun | null> {

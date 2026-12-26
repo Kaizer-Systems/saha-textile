@@ -194,6 +194,13 @@ describe.skipIf(!hasMongoEnv())('payroll (integration, rs0)', () => {
 			await expect(repo.save(month('2099-01'), 0)).rejects.toThrow('attendance_changed');
 		});
 
+		it('names the locked months, oldest first', async () => {
+			await repo.save(month('2099-03', { lockedAt: at, lockedBy: 'adm_clerk' }), null);
+			await repo.save(month('2099-02'), null);
+			const mine = (await repo.lockedMonths()).filter((m) => MONTHS.includes(m));
+			expect(mine).toEqual(['2099-01', '2099-03']);
+		});
+
 		it('passes on any other failure to create', async () => {
 			const noMonth = repo.save({ ...month('2099-02'), month: undefined as never }, null);
 			await expect(noMonth).rejects.toThrow();
@@ -223,6 +230,7 @@ describe.skipIf(!hasMongoEnv())('payroll (integration, rs0)', () => {
 			expect(await repo.get('2099-03')).toBeNull();
 			const mine = (await repo.list()).filter((r) => r.id.startsWith('pay_dbtest_'));
 			expect(mine.map((r) => r.month)).toEqual(['2099-02', '2099-01']);
+			expect((await repo.months()).filter((m) => MONTHS.includes(m)).sort()).toEqual(['2099-01', '2099-02']);
 			await expect(repo.save(run('jan', '2099-01'), null)).rejects.toThrow('payroll_run_changed');
 			const noId = repo.save({ ...run('x', '2099-03'), id: undefined as never }, null);
 			await expect(noId).rejects.toThrow();

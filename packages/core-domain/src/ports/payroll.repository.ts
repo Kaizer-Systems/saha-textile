@@ -33,6 +33,8 @@ export interface EmployeeRepository {
 /** A month's attendance (S8). */
 export interface AttendanceRepository {
 	get(month: string): Promise<Attendance | null>;
+	/** Every month whose attendance is locked, oldest first. */
+	lockedMonths(): Promise<string[]>;
 	/** A first save (null) or over the version read; refused with `attendance_changed`. */
 	save(attendance: Attendance, expectedVersion: number | null, context?: TransactionContext): Promise<Attendance>;
 }
@@ -75,6 +77,8 @@ export interface CalendarDayRepository {
 /** Payroll runs (S5), one per month. */
 export interface PayrollRunRepository {
 	list(): Promise<PayrollRun[]>;
+	/** The months that have a run, at any status. */
+	months(): Promise<string[]>;
 	get(month: string): Promise<PayrollRun | null>;
 	/** A first save (null) or over the version read; refused with `payroll_run_changed`. */
 	save(run: PayrollRun, expectedVersion: number | null, context?: TransactionContext): Promise<PayrollRun>;

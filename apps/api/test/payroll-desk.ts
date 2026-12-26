@@ -82,6 +82,7 @@ export function memoryStores(people: readonly Employee[], sheets: readonly Atten
 		} satisfies EmployeeRepository,
 		attendance: {
 			get: async (month: string) => months.get(month) ?? null,
+			lockedMonths: async () => [...months.values()].flatMap((m) => (m.lockedAt ? [m.month] : [])).sort(),
 			save: async (sheet: Attendance, expected: number | null) => {
 				if ((months.get(sheet.month)?.version ?? null) !== expected) throw new Error('attendance_changed');
 				const saved = { ...sheet, version: expected === null ? 0 : expected + 1 };
@@ -91,6 +92,7 @@ export function memoryStores(people: readonly Employee[], sheets: readonly Atten
 		} satisfies AttendanceRepository,
 		runs: {
 			list: async () => [...runs.values()],
+			months: async () => [...runs.keys()],
 			get: async (month: string) => runs.get(month) ?? null,
 			save: async (run: PayrollRun, expected: number | null) => {
 				if ((runs.get(run.month)?.version ?? null) !== expected) throw new Error('payroll_run_changed');

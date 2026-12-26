@@ -308,7 +308,6 @@ export class BusinessPage {
 				kind: 'order',
 				id: paper.orderId,
 				number: paper.orderNumber,
-				from: null,
 				leftINR: paper.dueINR,
 			})),
 		);

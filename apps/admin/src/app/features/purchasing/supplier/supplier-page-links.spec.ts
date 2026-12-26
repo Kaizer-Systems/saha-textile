@@ -20,7 +20,7 @@ import { SupplierPage, statementLink } from './supplier-page';
 const actions = vi.hoisted(() => ({
 	exportSupplierStatement: vi.fn(),
 	recordSupplierPayment: vi.fn(async () => undefined),
-	setAgainstAdvance: vi.fn(async (_supplier: unknown, _held: number, deps: { t: (key: string) => string }) => {
+	setAgainstAdvance: vi.fn(async (_supplier: unknown, _ahead: object, deps: { t: (key: string) => string }) => {
 		deps.t('ahead_no_bill');
 		return true;
 	}),
@@ -250,7 +250,7 @@ describe('the supplier page', () => {
 		await page.useAdvance();
 		expect(actions.setAgainstAdvance).toHaveBeenCalledWith(
 			{ id: 'sup_1', name: 'Nila Traders' },
-			0,
+			{ heldINR: 0, from: null },
 			expect.objectContaining({ openings }),
 		);
 		expect(notifier.showSuccess).toHaveBeenCalledTimes(1);
@@ -276,6 +276,10 @@ describe('the supplier page', () => {
 		await vi.waitFor(() => expect(page.supplier()).toBeTruthy());
 		actions.setAgainstAdvance.mockClear();
 		await page.useAdvance();
-		expect(actions.setAgainstAdvance).toHaveBeenCalledWith({ id: 'sup_1', name: 'Nila' }, 0, expect.anything());
+		expect(actions.setAgainstAdvance).toHaveBeenCalledWith(
+			{ id: 'sup_1', name: 'Nila' },
+			{ heldINR: 0, from: null },
+			expect.anything(),
+		);
 	});
 });

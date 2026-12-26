@@ -1,27 +1,26 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
-import { todayInIndia } from '@saha-textile/core-domain/days';
 import { firstValueFrom, type Observable } from 'rxjs';
 
 import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
 import { requestKey, rupees } from '@core/purchasing/purchasing-format';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { openingProblem } from './opening-words';
 
 import type { AdvancePaperKind } from '@saha-textile/contracts';
+import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
 /** A bill or an order that money paid ahead can go on. */
 export interface AheadPaper {
 	kind: AdvancePaperKind | 'order';
 	id: string;
 	number: string;
-	/** The first day it can be dated: the day the bill entered the books. */
-	from: string | null;
 	leftINR: number;
 }
 
@@ -32,7 +31,7 @@ export interface AheadPaper {
  */
 @Component({
 	selector: 'app-money-ahead-popup',
-	imports: [FormsModule, NumberDirective, TranslocoModule],
+	imports: [DateBox, FormsModule, NumberDirective, TranslocoModule],
 	template: `
 		<div class="modal-header">
 			<h5
@@ -105,14 +104,14 @@ export interface AheadPaper {
 						>
 							{{ 'date' | transloco }}
 						</label>
-						<input
-							class="form-control"
-							id="ahead_date"
-							type="date"
-							[min]="paper()?.from ?? ''"
-							[max]="today"
-							[ngModel]="date()"
-							(ngModelChange)="date.set($event)"
+						<app-date-box
+							boxId="ahead_date"
+							field="advanceUse.date"
+							[record]="paperId()"
+							[follows]="follows()"
+							[required]="true"
+							[filled]="true"
+							[(value)]="date"
 						/>
 					</div>
 				}
@@ -152,9 +151,6 @@ export class MoneyAheadPopup {
 	private readonly gateway = inject(PartyOpeningsGateway);
 	private readonly transloco = inject(TranslocoService);
 
-	get today(): string {
-		return todayInIndia();
-	}
 	private readonly businessId = signal('');
 	readonly name = signal('');
 	readonly side = signal<'payable' | 'receivable'>('payable');
@@ -163,7 +159,11 @@ export class MoneyAheadPopup {
 	readonly papers = signal<readonly AheadPaper[]>([]);
 	readonly paperId = signal('');
 	readonly amount = signal('');
-	readonly date = signal(todayInIndia());
+	/** The day an advance goes on a bill; the box fills in today. */
+	readonly date = signal('');
+	/** The advance's own day; the bill's come from its record. */
+	readonly follows = signal<readonly DateThing[]>([]);
+	private readonly dateBox = viewChild(DateBox);
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
 	/** This form's own key, sent with every press: the money is used once. */
@@ -184,12 +184,14 @@ export class MoneyAheadPopup {
 		side: 'payable' | 'receivable',
 		heldINR: number,
 		papers: readonly AheadPaper[],
+		advancesFrom: string | null = null,
 	): void {
 		this.businessId.set(business.id);
 		this.name.set(business.name);
 		this.side.set(side);
 		this.held.set(heldINR);
 		this.papers.set(papers);
+		this.follows.set([{ event: 'advance', on: advancesFrom }]);
 		this.choose(side === 'payable' ? (papers[0]?.id ?? '') : '');
 	}
 
@@ -201,7 +203,9 @@ export class MoneyAheadPopup {
 	}
 
 	canSave(): boolean {
-		return !this.busy() && !!this.amountValue() && !this.tooMuch() && !!this.date();
+		// A customer's own money is used as of now: nothing asks for its day.
+		const dayFits = this.side() === 'receivable' || (!!this.date() && !this.dateBox()?.invalid());
+		return !this.busy() && !!this.amountValue() && !this.tooMuch() && dayFits;
 	}
 
 	private send(amountINR: number): Observable<unknown> {

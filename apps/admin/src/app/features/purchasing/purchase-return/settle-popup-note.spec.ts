@@ -1,12 +1,16 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { NEVER, Observable, Subject, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 
@@ -27,6 +31,7 @@ async function settling(gateway: Record<string, unknown>) {
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			{ provide: PurchasingGateway, useValue: gateway },
 			{ provide: LedgerGateway, useValue: { chart: () => NEVER } },
 			{ provide: AuthStore, useValue: { permissions: signal(['purchase_return.settle']) } },

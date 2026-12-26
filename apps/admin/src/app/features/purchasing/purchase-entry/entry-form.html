@@ -146,13 +146,15 @@
 					[labelClass]="'form-label-title col-sm-3 mb-0'"
 					[gridClass]="'col-sm-9'"
 				>
-					<input
-						class="form-control"
-						id="pe_bill_date"
-						type="date"
-						[class.is-invalid]="!!dates().refusal || !!fieldErrors()['billDate']"
-						[ngModel]="billDate()"
-						(ngModelChange)="billDate.set($event); changed()"
+					<app-date-box
+						boxId="pe_bill_date"
+						field="purchase.billDate"
+						[refused]="!!dates().refusal || !!fieldErrors()['billDate']"
+						[record]="entry()?.id"
+						[required]="true"
+						[filled]="isNew"
+						[value]="billDate()"
+						(valueChange)="billDate.set($event); changed()"
 					/>
 					@if (dates().refusal; as refusal) {
 					<div class="invalid-feedback d-block">{{ refusal.key | transloco: refusal.params }}</div>
@@ -172,14 +174,15 @@
 					[labelClass]="'form-label-title col-sm-3 mb-0'"
 					[gridClass]="'col-sm-9'"
 				>
-					<input
-						class="form-control"
-						id="pe_received"
-						type="date"
-						[max]="today"
-						[class.is-invalid]="!!fieldErrors()['goodsReceivedOn']"
-						[ngModel]="goodsReceivedOn()"
-						(ngModelChange)="goodsReceivedOn.set($event); changed()"
+					<app-date-box
+						boxId="pe_received"
+						field="purchase.goodsReceivedOn"
+						[refused]="!!fieldErrors()['goodsReceivedOn']"
+						[record]="entry()?.id"
+						[required]="true"
+						[filled]="isNew"
+						[value]="goodsReceivedOn()"
+						(valueChange)="goodsReceivedOn.set($event); changed()"
 					/>
 					<p class="help-text">{{ 'pe_received_help' | transloco }}</p>
 					@if (fieldErrors()['goodsReceivedOn']; as problem) {

@@ -1,10 +1,9 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChildren } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { todayInIndia } from '@saha-textile/core-domain/days';
-import { istDay, settlementOpen } from '@saha-textile/core-domain/purchasing';
+import { settlementOpen } from '@saha-textile/core-domain/purchasing';
 import { firstValueFrom } from 'rxjs';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
@@ -15,6 +14,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { readPayingLedgers } from '@features/accounts/cash-bank-ledgers';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { parseRupees } from '../shared/payment-popup';
 
@@ -31,7 +31,7 @@ export const SETTLE_HOWS: readonly SettlementHow[] = ['credit_note', 'refund', '
 @Component({
 	selector: 'app-settle-popup',
 	templateUrl: './settle-popup.html',
-	imports: [NumberDirective, FormsModule, RupeesPipe, TranslocoModule],
+	imports: [DateBox, NumberDirective, FormsModule, RupeesPipe, TranslocoModule],
 })
 export class SettlePopup {
 	readonly modal = inject(NgbActiveModal);
@@ -44,12 +44,12 @@ export class SettlePopup {
 	readonly doc = signal<PurchaseReturn | null>(null);
 	readonly how = signal<SettlementHow>('credit_note');
 	readonly reference = signal('');
-	readonly date = signal(istDay(new Date()));
+	readonly date = signal('');
 	readonly amount = signal('');
 	/** After a refusal less was left than was typed: what was typed, and what the amount came down to. */
 	readonly cameDown = signal<{ typed: string; left: string } | null>(null);
 	/** The credit note's own date and the total printed on it; what of it other returns already settle. */
-	readonly noteDate = signal(istDay(new Date()));
+	readonly noteDate = signal('');
 	readonly noteTotal = signal('');
 	readonly noteUse = signal<ReturnCreditNoteUse | null>(null);
 	/** It could not be read whether another return uses the note: said, since "not used" would be a guess. */
@@ -60,9 +60,7 @@ export class SettlePopup {
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
 	readonly hows = SETTLE_HOWS;
-	get today(): string {
-		return todayInIndia();
-	}
+	private readonly dayBoxes = viewChildren(DateBox);
 
 	readonly open = computed(() => {
 		const doc = this.doc();
@@ -100,6 +98,7 @@ export class SettlePopup {
 			this.amountValue() !== null &&
 			!this.problem() &&
 			!!this.date() &&
+			!this.dayBoxes().some((box) => box.invalid()) &&
 			(!this.choosesBank() || !!this.receivedIn()) &&
 			(!this.needsReference() ||
 				(!!this.reference().trim() && !!this.noteDate() && (this.noteTotalValue() ?? 0) > 0)),

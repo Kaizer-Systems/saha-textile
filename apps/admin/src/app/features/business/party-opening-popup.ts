@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChildren } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -10,10 +10,12 @@ import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
 import { requestKey, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { openingProblem } from './opening-words';
 
-import type { LedgerSide, PartyOpeningKind, PartyOpenings } from '@saha-textile/contracts';
+import type { DateFieldId, LedgerSide, PartyOpeningKind, PartyOpenings } from '@saha-textile/contracts';
+import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
 /**
  * "Add an opening balance" on a supplier's or a customer's page: one bill still unpaid, or money paid ahead, when the
@@ -22,7 +24,7 @@ import type { LedgerSide, PartyOpeningKind, PartyOpenings } from '@saha-textile/
  */
 @Component({
 	selector: 'app-party-opening-popup',
-	imports: [FormsModule, NumberDirective, TranslocoModule],
+	imports: [DateBox, FormsModule, NumberDirective, TranslocoModule],
 	template: `
 		<div class="modal-header">
 			<h5
@@ -106,13 +108,12 @@ import type { LedgerSide, PartyOpeningKind, PartyOpenings } from '@saha-textile/
 					>
 						{{ 'date' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="opening_date"
-						type="date"
-						[max]="last()"
-						[ngModel]="date()"
-						(ngModelChange)="date.set($event)"
+					<app-date-box
+						boxId="opening_date"
+						[field]="dateField()"
+						[precedes]="booksEve()"
+						[required]="true"
+						[(value)]="date"
 					/>
 				</div>
 				@if (kind() === 'bill') {
@@ -123,13 +124,12 @@ import type { LedgerSide, PartyOpeningKind, PartyOpenings } from '@saha-textile/
 						>
 							{{ 'po_due_day' | transloco }}
 						</label>
-						<input
-							class="form-control"
-							id="opening_due"
-							type="date"
-							[min]="date()"
-							[ngModel]="dueOn()"
-							(ngModelChange)="dueOn.set($event)"
+						<app-date-box
+							boxId="opening_due"
+							field="partyOpening.dueOn"
+							[follows]="billDay()"
+							[required]="true"
+							[(value)]="dueOn"
 						/>
 					</div>
 				}
@@ -226,6 +226,14 @@ export class PartyOpeningPopup {
 		const start = this.openings()?.booksStartOn;
 		return start ? dayBefore(start) : '';
 	});
+	readonly booksEve = computed((): DateThing[] => [{ event: 'books_eve', on: this.last() || null }]);
+	/** A supplier's bill is a paper of theirs, kept only so long; our own old invoice and money paid ahead are of any day. */
+	readonly dateField = computed((): DateFieldId =>
+		this.side() === 'payable' && this.kind() === 'bill' ? 'partyOpening.billDate' : 'partyOpening.date',
+	);
+	/** It falls due on its own day or after it. */
+	readonly billDay = computed((): DateThing[] => [{ event: 'bill', on: this.date() || null }]);
+	private readonly dayBoxes = viewChildren(DateBox);
 	/** The sums an import brought in that this side and kind can be a part of. */
 	readonly lines = computed(() =>
 		(this.openings()?.broughtIn ?? [])
@@ -255,7 +263,8 @@ export class PartyOpeningPopup {
 	canSave(): boolean {
 		const value = this.amountValue();
 		if (this.busy() || !value || !this.number().trim() || !this.date()) return false;
-		return this.kind() === 'advance' || this.dueOn() >= this.date();
+		if (this.dayBoxes().some((box) => box.invalid())) return false;
+		return this.kind() === 'advance' || !!this.dueOn();
 	}
 
 	async save(): Promise<void> {

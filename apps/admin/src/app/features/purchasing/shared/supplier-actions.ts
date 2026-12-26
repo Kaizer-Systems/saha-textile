@@ -157,7 +157,8 @@ export async function recordSupplierPayment(
  */
 export async function setAgainstAdvance(
 	supplier: { id: string; name: string },
-	heldINR: number,
+	/** What is held, and the day money was first paid ahead (null: before the books started). */
+	ahead: { heldINR: number; from: string | null },
 	deps: {
 		gateway: PurchasingGateway;
 		openings: PartyOpeningsGateway;
@@ -179,7 +180,6 @@ export async function setAgainstAdvance(
 					kind: 'purchaseEntry',
 					id: row.id,
 					number: row.number ?? '',
-					from: row.billDate,
 					leftINR: row.leftINR,
 				} satisfies AheadPaper,
 			}));
@@ -191,8 +191,6 @@ export async function setAgainstAdvance(
 					kind: 'openingBill',
 					id: row.id,
 					number: row.number,
-					// It stands in the books from the day before they start; an entry is dated from their first day.
-					from: opened.booksStartOn,
 					leftINR: Math.round((row.amountINR - row.paidINR) * 100) / 100,
 				} satisfies AheadPaper,
 			}))
@@ -209,7 +207,7 @@ export async function setAgainstAdvance(
 			windowClass: 'theme-modal',
 			ariaLabelledBy: 'money_ahead_title',
 		});
-		(popup.componentInstance as MoneyAheadPopup).start(supplier, 'payable', heldINR, papers);
+		(popup.componentInstance as MoneyAheadPopup).start(supplier, 'payable', ahead.heldINR, papers, ahead.from);
 		return !!(await popup.result.catch(() => null));
 	} catch (error) {
 		sayUnread(error, deps);

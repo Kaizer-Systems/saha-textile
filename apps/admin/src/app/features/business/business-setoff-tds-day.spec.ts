@@ -1,12 +1,16 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { of, throwError, type Observable } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { TdsGateway } from '@core/accounts/tds.gateway';
 import { BusinessesGateway } from '@core/business/businesses.gateway';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 
 import { BusinessSetOffPopup } from './business-setoff-popup';
 
@@ -76,6 +80,7 @@ async function open() {
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			{ provide: NgbActiveModal, useValue: { close: vi.fn(), dismiss: vi.fn() } },
 			{ provide: NgbModal, useValue: { open: vi.fn() } },
 			{
@@ -115,6 +120,14 @@ async function open() {
 }
 
 describe('a set-off with TDS, and then another day', () => {
+	it('is not recorded on a day outside its calendar', async () => {
+		const { c, pick, day } = await open();
+		await pick('both');
+		expect(c.canSave()).toBe(true);
+		await day('2099-01-01');
+		expect([c.loaded(), c.canSave()]).toEqual([true, false]);
+	});
+
 	it('keeps the tick and works the TDS out again for the new day, also across 1 April', async () => {
 		const { c, pick, day, quote, recordSetOff, page, tick } = await open();
 		expect([c.canSave(), !!page.querySelector('#tds_wait')]).toEqual([false, true]);

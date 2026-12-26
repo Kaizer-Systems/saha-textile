@@ -1,9 +1,12 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -12,6 +15,8 @@ import { refusedStep } from '@core/accounts/refused-screen.testing';
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
 import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 
 import { PayByLawNotice } from './pay-by-law';
@@ -87,6 +92,7 @@ function setup(
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			{ provide: NgbActiveModal, useValue: { close, dismiss: vi.fn() } },
 			{ provide: NgbModal, useValue: { open: vi.fn() } },
 			{ provide: SelfInvoicesGateway, useValue: { payPurchaseEntry } },
@@ -159,7 +165,7 @@ describe('paying an expense bill from the payment pop-up (EB2)', () => {
 		popup.start([EXPENSE]);
 		await redraw();
 		await enter(redraw, el(fixture, '#payment_amount'), '20000');
-		await enter(redraw, el(fixture, '#payment_paid_on'), '2026-11-24');
+		pickDay(el(fixture, '#payment_paid_on'), '2026-11-24');
 		await enter(redraw, el(fixture, '#payment_reference'), '  NEFT 77 ');
 		await enter(redraw, el(fixture, '#payment_paid_from'), 'hdfc');
 		(el(fixture, '#payment_save') as HTMLButtonElement).click();
@@ -262,7 +268,7 @@ describe('paying an expense bill from the payment pop-up (EB2)', () => {
 		const notice = () => fixture.debugElement.query(By.css('app-pay-by-law'));
 		expect(notice().properties).toMatchObject({ supplierId: 'biz_1', paperId: 'open_1' });
 		await enter(redraw, el(fixture, '#payment_amount'), '20000');
-		await enter(redraw, el(fixture, '#payment_paid_on'), '2026-11-24');
+		pickDay(el(fixture, '#payment_paid_on'), '2026-11-24');
 		await enter(redraw, el(fixture, '#payment_paid_from'), 'sbi');
 		await popup.save();
 		expect(popup.error()).toBe('purchasing_action_failed');

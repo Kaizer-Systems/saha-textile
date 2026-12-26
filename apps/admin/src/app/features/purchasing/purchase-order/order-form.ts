@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
@@ -20,6 +20,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PluralPipe } from '@shared/pipes/language.pipes';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 
 import { OrderSend } from './order-send';
@@ -140,6 +141,7 @@ export function orderEstimate(
 	templateUrl: './order-form.html',
 	imports: [
 		NumberDirective,
+		DateBox,
 		FormFields,
 		FormsModule,
 		HasPermissionDirective,
@@ -179,6 +181,7 @@ export class OrderForm {
 
 	readonly supplierId = signal<string>('');
 	readonly expectedBy = signal(addDays(istDay(new Date()), 10));
+	private readonly expectedBox = viewChild(DateBox);
 	readonly deliverToLocationId = signal('');
 	readonly noteToSupplier = signal('');
 	readonly internalNote = signal('');
@@ -225,7 +228,11 @@ export class OrderForm {
 		return problems;
 	});
 	readonly canSave = computed(
-		() => !this.saving() && this.headerProblems().length === 0 && this.lineProblems().every((problem) => !problem),
+		() =>
+			!this.saving() &&
+			this.headerProblems().length === 0 &&
+			!this.expectedBox()?.invalid() &&
+			this.lineProblems().every((problem) => !problem),
 	);
 
 	constructor() {

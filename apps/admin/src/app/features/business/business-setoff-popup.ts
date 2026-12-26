@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChildren } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -11,11 +11,13 @@ import { TdsDeduct, tdsWriteOf, type TdsPicked, type TdsWait } from '@features/a
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { CUSTOMER_TDS_SECTIONS } from './business-receipt-popup';
 import { setOffProblem } from './business-setoff-words';
 
 import type { Business, SetOffBillKind, SetOffChoices, SetOffWrite } from '@saha-textile/contracts';
+import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
 /** A standing agreement that covers today, or null (then a one-off entry needs its own signed copy). */
 export function standingAgreement(business: Business, today: string) {
@@ -163,13 +165,13 @@ export function oldestFirst(rows: readonly SetOffShareRow[], totalINR: number): 
 					>
 						{{ 'biz_col_date' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="setoff_on"
-						type="date"
-						[max]="today"
+					<app-date-box
+						boxId="setoff_on"
+						field="businessSetOff.on"
+						[required]="true"
+						[filled]="true"
 						[value]="on()"
-						(input)="setDay($any($event.target).value)"
+						(valueChange)="setDay($event)"
 					/>
 				</div>
 				<!-- TDS they deducted, as on a receipt (business-receipt-popup): their orders are settled by the amount and this. -->
@@ -268,13 +270,12 @@ export function oldestFirst(rows: readonly SetOffShareRow[], totalINR: number): 
 						>
 							{{ 'biz_setoff_signed_on' | transloco }}
 						</label>
-						<input
-							class="form-control"
-							id="setoff_signed_on"
-							type="date"
-							[max]="on()"
-							[value]="signedOn()"
-							(input)="signedOn.set($any($event.target).value)"
+						<app-date-box
+							boxId="setoff_signed_on"
+							field="businessAgreement.signedOn"
+							[precedes]="setOffDay()"
+							[required]="true"
+							[(value)]="signedOn"
 						/>
 					</div>
 				}
@@ -425,7 +426,7 @@ export function oldestFirst(rows: readonly SetOffShareRow[], totalINR: number): 
 			</div>
 		</div>
 	`,
-	imports: [NumberDirective, RupeesPipe, TdsDeduct, TranslocoModule],
+	imports: [DateBox, NumberDirective, RupeesPipe, TdsDeduct, TranslocoModule],
 })
 export class BusinessSetOffPopup {
 	readonly modal = inject(NgbActiveModal);
@@ -441,7 +442,11 @@ export class BusinessSetOffPopup {
 	get today(): string {
 		return todayInIndia();
 	}
-	readonly on = signal(todayInIndia());
+	/** Its day; the box fills in today, and only then are the papers of that day read. */
+	readonly on = signal('');
+	/** A one-off agreement is signed by the day of the set-off it is for. */
+	readonly setOffDay = computed((): DateThing[] => [{ event: 'set_off', on: this.on() || null }]);
+	private readonly dayBoxes = viewChildren(DateBox);
 	readonly letter = signal('');
 	/** The day the one-off agreement was signed. */
 	readonly signedOn = signal('');
@@ -635,6 +640,7 @@ export class BusinessSetOffPopup {
 			return false;
 		if (this.theirTds().trim() && parseRupees(this.theirTds()) === null) return false;
 		if (this.note().trim().length < 3 || this.splitProblem()) return false;
+		if (this.dayBoxes().some((box) => box.invalid())) return false;
 		return !!this.agreement() || (!!this.signedCopy() && !!this.letter().trim() && !!this.signedOn());
 	}
 

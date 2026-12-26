@@ -1,9 +1,12 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { CUSTOM_ELEMENTS_SCHEMA, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { Select2 } from 'ng-select2-component';
 import { NEVER, of, throwError } from 'rxjs';
@@ -14,6 +17,7 @@ import { speak } from '@core/accounts/cash-short.testing';
 import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { DAY_REFUSED_SAID, dayRefused } from '@core/date-rules/day-refused.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { setDateLanguage } from '@core/i18n/date-language';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
@@ -187,6 +191,7 @@ function mount(
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(queries),
 			provideRouter([]),
 			{
@@ -450,7 +455,7 @@ describe('a new expense bill (EB1)', () => {
 	});
 
 	it('is ready only with a supplier, a bill number, a day not after today, a location and every line complete', async () => {
-		const { page } = await filled();
+		const { fixture, page } = await filled();
 		expect(page.ready()).toBe(true);
 		const holds: [() => void, () => void][] = [
 			[() => page.supplierId.set(''), () => page.supplierId.set('sup_wb')],
@@ -464,8 +469,10 @@ describe('a new expense bill (EB1)', () => {
 		];
 		for (const [hold, release] of holds) {
 			hold();
+			fixture.detectChanges();
 			expect(page.ready()).toBe(false);
 			release();
+			fixture.detectChanges();
 			expect(page.ready()).toBe(true);
 		}
 		page.busy.set(true);

@@ -1,11 +1,15 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { of, throwError, type Observable } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BusinessesGateway } from '@core/business/businesses.gateway';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 
 import { BusinessSetOffPopup, oldestFirst } from './business-setoff-popup';
 import { setOffProblem } from './business-setoff-words';
@@ -82,6 +86,7 @@ function popup(answer: () => Observable<SetOffChoices> = () => of(choices())) {
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
+			dayRules(TODAY).provider,
 			{ provide: BusinessesGateway, useValue: gateway },
 			{ provide: NgbActiveModal, useValue: modal },
 			{ provide: NgbModal, useValue: modals },
@@ -92,7 +97,15 @@ function popup(answer: () => Observable<SetOffChoices> = () => of(choices())) {
 	const c = TestBed.createComponent(BusinessSetOffPopup).componentInstance;
 	return { c, gateway, modal, modals, picks: (value: Promise<unknown>) => (picked = value) };
 }
+const TODAY = istDay(new Date());
 const amounts = (c: BusinessSetOffPopup, key: 'bills' | 'orders') => c.shares()[key].map((row) => row.amount);
+
+/** Opened on a business, then on the day its box fills in. */
+async function open(c: BusinessSetOffPopup, of_: Business, day = TODAY): Promise<void> {
+	await c.start(of_);
+	c.setDay(day);
+	await new Promise((resolve) => setTimeout(resolve, 0));
+}
 
 describe('what a set-off settles', () => {
 	it('offers the smaller side, filled the oldest first on both, and sends an untouched split to be filled there', async () => {
@@ -106,8 +119,8 @@ describe('what a set-off settles', () => {
 			false,
 		]);
 		await c.save();
-		await c.start(business());
-		expect(gateway.setOffChoices).toHaveBeenCalledWith('biz_1', c.today);
+		await open(c, business());
+		expect(gateway.setOffChoices).toHaveBeenCalledWith('biz_1', TODAY);
 		expect([c.amount(), c.limit(), c.agreementLine()]).toEqual(['3540', 3_540, 'STS/1']);
 		expect([amounts(c, 'bills'), amounts(c, 'orders')]).toEqual([
 			['1180', '2360'],
@@ -126,7 +139,7 @@ describe('what a set-off settles', () => {
 			amountINR: 1_000,
 			basis: { kind: 'standingAgreement' },
 			note: 'Agreed on call',
-			on: c.today,
+			on: TODAY,
 			bills: [],
 			orders: [],
 			tds: null,
@@ -137,7 +150,7 @@ describe('what a set-off settles', () => {
 
 	it('keeps a split changed by hand, says when it does not add up, and sends it as picked', async () => {
 		const { c, gateway } = popup();
-		await c.start(business());
+		await open(c, business());
 		c.note.set('Agreed on call');
 		c.setAmount('1000');
 		c.setShare('bills', 0, '');
@@ -170,7 +183,7 @@ describe('what a set-off settles', () => {
 
 	it('says nothing about the split while the amount itself is wrong', async () => {
 		const { c } = popup();
-		await c.start(business());
+		await open(c, business());
 		c.note.set('Agreed');
 		for (const wrong of ['', '0', 'x', '3540.01']) {
 			c.setAmount(wrong);
@@ -194,7 +207,7 @@ describe('what a set-off settles', () => {
 			),
 		);
 		expect(c.leftOutLines()).toEqual([]);
-		await c.start(business());
+		await open(c, business());
 		expect(c.leftOutLines()).toEqual([
 			'biz_setoff_left_out_currency(ST-9)',
 			'biz_setoff_left_out_after_day(PE/8, PE/9)',
@@ -207,7 +220,7 @@ describe('what a set-off settles', () => {
 		const old = { ...bill('3', 700), kind: 'openingBill' as const, number: 'SW/77', billNumber: 'SW/77' };
 		const due = { ...order('3', 900), orderNumber: 'ST/41', invoiceNumbers: ['ST/41'], opening: true as const };
 		const { c } = popup(() => of(choices({ bills: [bill('1', 1_180), old], orders: [order('1', 3_000), due] })));
-		await c.start(business());
+		await open(c, business());
 		expect(c.shares().bills.map((row) => [row.number, row.sub])).toEqual([
 			['PE/1', 'B-1'],
 			['SW/77', 'biz_opening_balance'],
@@ -233,7 +246,7 @@ describe('what a set-off settles', () => {
 describe('the day and the TDS of a set-off', () => {
 	it('reads the papers of the day picked again, keeping an amount that was typed', async () => {
 		const { c, gateway } = popup();
-		await c.start(business());
+		await open(c, business());
 		c.setAmount('500');
 		gateway.setOffChoices.mockReturnValueOnce(of(choices({ on: '2026-11-10', orders: [order('1', 300)] })));
 		c.setDay('2026-11-10');
@@ -248,17 +261,25 @@ describe('the day and the TDS of a set-off', () => {
 		expect([c.loaded(), gateway.setOffChoices.mock.calls.length, c.agreement()]).toEqual([false, 2, STANDING]);
 	});
 
+	it('tells the signed copy’s calendar the day it is for, once there is one', () => {
+		const { c } = popup();
+		expect(c.setOffDay()).toEqual([{ event: 'set_off', on: null }]);
+		c.on.set('2026-11-10');
+		expect(c.setOffDay()).toEqual([{ event: 'set_off', on: '2026-11-10' }]);
+	});
+
 	it('drops the answer for a day that is no longer the one picked', async () => {
 		const { c } = popup();
-		const first = c.start(business());
+		await c.start(business());
+		c.setDay(TODAY);
 		c.on.set('2026-11-10');
-		await first;
+		await new Promise((resolve) => setTimeout(resolve, 0));
 		expect(c.loaded()).toBe(false);
 	});
 
 	it('takes the TDS from what we owe: the bills are settled by both', async () => {
 		const { c, gateway } = popup();
-		await c.start(business());
+		await open(c, business());
 		c.note.set('Agreed');
 		c.pickTds({ key: 'contractor', baseINR: 3_000, amountINR: 60 });
 		expect([c.limit(), c.amount(), amounts(c, 'bills'), amounts(c, 'orders')]).toEqual([
@@ -295,9 +316,9 @@ describe('the day and the TDS of a set-off', () => {
 describe('the agreement behind a set-off', () => {
 	it('names a standing agreement with its end, and asks a one-off for its signed copy, number and day', async () => {
 		const { c, gateway, modals, picks } = popup();
-		await c.start(business({ setOff: { ...STANDING, validUntil: '2099-12-31' } } as never));
+		await open(c, business({ setOff: { ...STANDING, validUntil: '2099-12-31' } } as never));
 		expect(c.agreementLine()).toBe('biz_setoff_agreement_line(STS/1|31 Dec 2099)');
-		await c.start(business({ setOff: { mode: 'never' } } as never));
+		await open(c, business({ setOff: { mode: 'never' } } as never));
 		c.note.set('Agreed on call');
 		expect([c.agreementLine(), c.canSave()]).toEqual(['', false]);
 		await c.pickCopy();
@@ -323,13 +344,13 @@ describe('a set-off that is refused', () => {
 	it('says why in words, when it is read and when it is saved', async () => {
 		const { c, gateway, modal } = popup();
 		gateway.setOffChoices.mockReturnValueOnce(refused('setoff_moreThanLeft'));
-		await c.start(business());
+		await open(c, business());
 		expect([c.error(), c.loaded(), c.sides().map((side) => side.rows.length)]).toEqual([
 			'biz_setoff_moreThanLeft!',
 			false,
 			[0, 0],
 		]);
-		await c.start(business());
+		await open(c, business());
 		expect(c.error()).toBeNull();
 		c.note.set('Agreed');
 		gateway.recordSetOff.mockReturnValueOnce(
@@ -356,7 +377,7 @@ describe('a set-off that is refused', () => {
 
 	it('settles their orders by the TDS they deducted too: the most, both splits, what is left and what is sent', async () => {
 		const { c, gateway } = popup(() => of(choices({ bills: [bill('1', 9_000)], weOweINR: 9_000 })));
-		await c.start(business());
+		await open(c, business());
 		c.note.set('Agreed on call');
 		// They owe 7,000 and kept 140 back as TDS: 6,860 is the most to set off, and settles all 7,000.
 		c.setTheirTds('140');

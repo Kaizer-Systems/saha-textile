@@ -209,27 +209,32 @@
 					>
 						{{ 'eb_bill_no_and_date' | transloco }}
 					</label>
-					<div class="input-group">
-						<input
-							class="form-control"
-							id="eb_bill_no"
-							maxlength="40"
-							autocomplete="off"
-							[placeholder]="'eb_their_bill' | transloco"
-							[disabled]="readOnly()"
-							[ngModel]="billNumber()"
-							(ngModelChange)="billNumber.set($event)"
-						/>
-						<input
-							class="form-control"
-							id="eb_bill_date"
-							type="date"
-							[max]="today"
-							[attr.aria-label]="'eb_bill_date' | transloco"
-							[disabled]="readOnly()"
-							[ngModel]="billDate()"
-							(ngModelChange)="billDate.set($event)"
-						/>
+					<div class="row g-2">
+						<div class="col-5">
+							<input
+								class="form-control"
+								id="eb_bill_no"
+								maxlength="40"
+								autocomplete="off"
+								[placeholder]="'eb_their_bill' | transloco"
+								[disabled]="readOnly()"
+								[ngModel]="billNumber()"
+								(ngModelChange)="billNumber.set($event)"
+							/>
+						</div>
+						<div class="col-7">
+							<app-date-box
+								boxId="eb_bill_date"
+								field="expenseBill.billDate"
+								[record]="id()"
+								[label]="'eb_bill_date' | transloco"
+								[required]="true"
+								[disabled]="readOnly()"
+								[filled]="!id()"
+								[saved]="bill.data()?.billDate"
+								[(value)]="billDate"
+							/>
+						</div>
 					</div>
 				</div>
 				<div class="col-md-4">
@@ -334,15 +339,17 @@
 									<option [value]="c.key">{{ 'asset_kind_' + c.key | transloco }}</option>
 									}
 								</select>
-								<input
-									class="form-control mb-1"
-									type="date"
-									[id]="'eb_asset_from_' + i"
-									[attr.aria-label]="'eb_asset_put_to_use' | transloco"
+								<app-date-box
+									class="d-block mb-1"
+									field="expenseBill.assetPutToUseOn"
+									[boxId]="'eb_asset_from_' + i"
+									[label]="'eb_asset_put_to_use' | transloco"
 									[title]="'eb_asset_put_to_use' | transloco"
+									[required]="true"
 									[disabled]="readOnly()"
-									[ngModel]="asset.putToUseOn"
-									(ngModelChange)="setAsset(i, { putToUseOn: $event })"
+									[saved]="bill.data()?.lines?.[i]?.asset?.putToUseOn"
+									[value]="asset.putToUseOn"
+									(valueChange)="setAsset(i, { putToUseOn: $event })"
 								/>
 								<select
 									class="form-select"
@@ -772,14 +779,14 @@
 					>
 						{{ 'date' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="eb_cn_date"
-						type="date"
-						[min]="v.billDate"
-						[max]="today"
-						[ngModel]="cnDate()"
-						(ngModelChange)="cnDate.set($event)"
+					<app-date-box
+						boxId="eb_cn_date"
+						field="expenseBillNote.date"
+						[record]="v.id"
+						[required]="true"
+						[filled]="true"
+						[(value)]="cnDate"
+						#noteDay
 					/>
 				</div>
 			</div>
@@ -829,8 +836,8 @@
 				type="button"
 				class="btn btn-theme"
 				id="eb_cn_save"
-				[disabled]="!cnReady()"
-				(click)="recordCreditNote(v)"
+				[disabled]="!cnReady() || noteDay.invalid()"
+				(click)="noteDay.invalid() || recordCreditNote(v)"
 			>
 				{{ 'eb_record_credit_note' | transloco }}
 			</button>
@@ -861,7 +868,7 @@
 					type="button"
 					class="btn btn-sm btn-theme"
 					id="eb_set_off"
-					[disabled]="busy()"
+					[disabled]="busy() || !paidOn() || payDay.invalid()"
 					(click)="setAgainst(v)"
 				>
 					{{ 'eb_set_off_amount' | transloco: { amount: inr(setOffAmount()) } }}
@@ -923,14 +930,14 @@
 					>
 						{{ 'paid_on' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="eb_pay_paid_on"
-						type="date"
-						[min]="v.billDate"
-						[max]="today"
-						[ngModel]="paidOn()"
-						(ngModelChange)="paidOn.set($event)"
+					<app-date-box
+						boxId="eb_pay_paid_on"
+						field="expenseBillPayment.paidOn"
+						[record]="v.id"
+						[required]="true"
+						[filled]="true"
+						[(value)]="paidOn"
+						#payDay
 					/>
 				</div>
 				<div class="col-md-4">
@@ -1074,8 +1081,8 @@
 				type="button"
 				class="btn btn-theme"
 				id="eb_pay_confirm"
-				[disabled]="!canConfirm()"
-				(click)="pay(v)"
+				[disabled]="!canConfirm() || payDay.invalid()"
+				(click)="payDay.invalid() || pay(v)"
 			>
 				{{ 'eb_pay_confirm' | transloco }}
 			</button>

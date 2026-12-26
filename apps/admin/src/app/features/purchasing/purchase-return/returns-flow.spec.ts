@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -5,11 +7,13 @@ import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -80,6 +84,7 @@ function render<T>(
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			{ provide: Router, useValue: router },
 			{
 				provide: ActivatedRoute,
@@ -580,6 +585,8 @@ describe('SettlePopup', () => {
 		expect(page.problem()).toBe('settle_more_than_open');
 		page.amount.set('600');
 		page.how.set('written_off');
+		expect(page.canSave()).toBe(false);
+		page.date.set('2026-12-10');
 		expect(page.canSave()).toBe(true);
 		await page.pickCopy();
 		await page.pickCopy();
@@ -595,6 +602,7 @@ describe('SettlePopup', () => {
 		page.copy.set(null);
 		page.reference.set(' CN/9 ');
 		page.how.set('credit_note');
+		page.noteDate.set('2026-12-08');
 		await page.save();
 		expect(settleReturn.mock.calls[1]?.[1]).toMatchObject({ reference: 'CN/9', attachmentAssetId: null });
 		expect(page.error()).toBe('purchasing_action_failed');
@@ -610,12 +618,14 @@ describe('SettlePopup', () => {
 			.mockReturnValueOnce(of(draft({ status: 'settled' })));
 		const one = render(SettlePopup, { settleReturn: vi.fn() });
 		one.page.start(draft());
+		one.page.date.set('2026-12-10');
 		await settle();
 		one.page.how.set('refund');
 		expect([one.page.choosesBank(), one.page.canSave()]).toEqual([false, true]);
 
 		const { page } = render(SettlePopup, { settleReturn }, {}, [], ['hdfc', 'sbi']);
 		page.start(draft());
+		page.date.set('2026-12-10');
 		await settle();
 		expect(page.choosesBank()).toBe(false);
 		page.how.set('refund');

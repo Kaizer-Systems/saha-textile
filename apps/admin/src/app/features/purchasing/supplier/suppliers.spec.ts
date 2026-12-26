@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -5,11 +7,13 @@ import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { EXPENSE_BILL_KEYS, ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -74,6 +78,7 @@ function render<T>(
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			{ provide: Router, useValue: router },
 			{
 				provide: ActivatedRoute,
@@ -551,7 +556,12 @@ describe('supplier page (s03)', () => {
 		modals.open.mockReturnValue({ componentInstance: popup, result: Promise.resolve({ id: 'pv_1' }) });
 		client.invalidateQueries.mockClear();
 		await page.prepay('advance');
-		expect(popup.start).toHaveBeenCalledWith('advance', { id: 'sup_1', name: 'Banaras Silk Weavers Co-op' }, 0);
+		expect(popup.start).toHaveBeenCalledWith(
+			'advance',
+			{ id: 'sup_1', name: 'Banaras Silk Weavers Co-op' },
+			0,
+			null,
+		);
 		expect(client.invalidateQueries).toHaveBeenCalledWith({ queryKey: EXPENSE_BILL_KEYS.prepayments('sup_1') });
 		expect(toasts.showSuccess).toHaveBeenCalledWith('supplier_prepay_done_advance');
 		summary.set({ supplier: row({ shortName: null }), statement: [] });
@@ -562,6 +572,7 @@ describe('supplier page (s03)', () => {
 			'use',
 			{ id: 'sup_1', name: 'Banaras Silk Weavers Co-operative Society Ltd' },
 			0,
+			null,
 		);
 		expect(toasts.showSuccess).not.toHaveBeenCalled();
 	});
@@ -591,6 +602,7 @@ describe('PaymentPopup (p11)', () => {
 		const { page } = render(PaymentPopup, {});
 		page.start(bills);
 		expect(page.amount()).toBe('183750');
+		page.paidOn.set('2026-12-10');
 		expect(page.canSave()).toBe(true);
 		page.amount.set('200000');
 		expect(page.amountProblem()).toBe('payment_amount_over');
@@ -623,6 +635,7 @@ describe('PaymentPopup (p11)', () => {
 		Object.assign(TestBed.inject(SelfInvoicesGateway), { payPurchaseEntry });
 		const close = TestBed.inject(NgbActiveModal).close as ReturnType<typeof vi.fn>;
 		page.start(bills, 'e1');
+		page.paidOn.set('2026-12-10');
 		page.amount.set('1,00,000');
 		page.mode.set('upi');
 		page.reference.set('  UPI123  ');

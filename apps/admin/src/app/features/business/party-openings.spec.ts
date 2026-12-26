@@ -1,13 +1,17 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -100,6 +104,7 @@ function setup<T>(
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			{ provide: NgbActiveModal, useValue: modal },
 			{ provide: NgbModal, useValue: modals },
 			{ provide: PartyOpeningsGateway, useValue: gateway },
@@ -239,6 +244,7 @@ describe('entering an opening balance', () => {
 		page.amount.set('47,200');
 		expect(page.canSave()).toBe(false);
 		page.dueOn.set('2026-02-09');
+		fixture.detectChanges();
 		expect(page.canSave()).toBe(false);
 		page.dueOn.set('2026-02-25');
 		page.note.set(' Loom parts ');
@@ -319,8 +325,8 @@ describe('entering an opening balance', () => {
 
 describe('money paid ahead put on what it pays', () => {
 	const papers: AheadPaper[] = [
-		{ kind: 'purchaseEntry', id: 'pe_1', number: 'PE/1', from: '2026-11-02', leftINR: 2_100 },
-		{ kind: 'openingBill', id: 'open_1', number: 'NT/118', from: '2026-04-01', leftINR: 4_000 },
+		{ kind: 'purchaseEntry', id: 'pe_1', number: 'PE/1', leftINR: 2_100 },
+		{ kind: 'openingBill', id: 'open_1', number: 'NT/118', leftINR: 4_000 },
 	];
 	const popup = (side: 'payable' | 'receivable', held: number, list = papers, gateway: object = {}) => {
 		const made = setup(MoneyAheadPopup, gateway);
@@ -361,8 +367,8 @@ describe('money paid ahead put on what it pays', () => {
 	it('a customer’s goes on the oldest first, or on the order picked', async () => {
 		const useAccountMoney = vi.fn(() => of({}) as unknown);
 		const orders: AheadPaper[] = [
-			{ kind: 'order', id: 'ord_1', number: 'ORD/1', from: null, leftINR: 1_000 },
-			{ kind: 'order', id: 'ord_2', number: 'ORD/2', from: null, leftINR: 1_500 },
+			{ kind: 'order', id: 'ord_1', number: 'ORD/1', leftINR: 1_000 },
+			{ kind: 'order', id: 'ord_2', number: 'ORD/2', leftINR: 1_500 },
 		];
 		const { page, element } = popup('receivable', 2_000, orders, { useAccountMoney });
 		expect(element.querySelector('#ahead_date')).toBeNull();

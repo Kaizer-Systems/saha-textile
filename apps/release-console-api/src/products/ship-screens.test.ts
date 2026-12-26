@@ -298,6 +298,7 @@ const MOMENTS = [
 const FREEZES = [
 	{ at: iso(NOW), detail: 'Freeze 2026-11-25 to 2026-11-27 on Production: Diwali sale (owner)' },
 	{ at: iso(NOW), detail: 'Freeze 2026-12-01 to 2026-12-02: year end' },
+	{ at: iso(NOW), detail: 'Freeze 2026-12-27 18:00 to 2026-12-28 24:00 on Staging: with times (owner)' },
 	{ at: iso(NOW), detail: 'Something else' },
 ];
 let n = 0;
@@ -381,37 +382,39 @@ describe('the Ship screens', () => {
 		log = '';
 	});
 
-	it('adds a freeze to one environment or all, and refuses bad dates or an unknown place', async () => {
+	it('adds a freeze to one environment or all, and refuses days that can’t be or an unknown place', async () => {
+		// Half past midnight on 27 December in India is still the 26th in UTC.
+		vi.useFakeTimers({ now: Date.parse('2026-12-26T19:00:00Z'), toFake: ['Date'] });
 		const freeze = calendarScreen.forms?.['freeze'];
 		const lone = {
 			...ctx(null),
 			repo: { id: 'shop', environments: [{ name: 'staging', label: '', domains: [] }] },
 		} as unknown as ProductCtx;
-		expect(JSON.stringify(await freeze?.read(lone))).toContain('"value":""');
-		await expect(
-			freeze?.send(ctx(null), write({ from: '2027-02-01', to: '2027-02-31', why: 'x' })),
-		).rejects.toThrow('Dates as YYYY-MM-DD');
-		await expect(
-			freeze?.send(ctx(null), write({ from: '2026-12-02', to: '2026-12-01', why: 'x' })),
-		).rejects.toThrow('Dates as');
-		await expect(
-			freeze?.send(ctx(null), write({ from: '2026-12-01', to: '2026-12-02', env: 'moon', why: 'x' })),
-		).rejects.toThrow('moon is not an environment');
-		expect(
-			(
-				await freeze?.send(
-					ctx(null),
-					write({ from: '2026-12-01', to: '2026-12-02', env: 'production', why: 'Sale: Diwali' }),
-				)
-			)?.message,
-		).toBe('Freeze 2026-12-01 to 2026-12-02 on Production: Sale  Diwali');
-		expect(
-			(await freeze?.send(lone, write({ from: '2026-12-01', to: '2026-12-02', env: 'staging', why: 'x' })))
-				?.message,
-		).toContain('on staging');
-		expect(
-			(await freeze?.send(ctx(null), write({ from: '2026-12-01', to: '2026-12-02', env: 3, why: 'x' })))?.message,
-		).toContain('on every environment');
+		const read = JSON.stringify(await freeze?.read(lone));
+		expect(read).toContain('"value":""');
+		expect(read).toContain('"calendar":{"today":"2026-12-27","first":"2026-12-27","last":null}');
+		const send = (when: unknown, env: unknown = '', on = ctx(null)) =>
+			freeze?.send(on, write({ when, env, why: 'Sale: Diwali' }));
+		const needed = 'Pick the first and the last day, with their times';
+		for (const [when, why] of [
+			[['2027-02-01T00:00', '2027-02-31T24:00'], '2027-02-31T24:00 is not a day'],
+			[['2027-01-02T00:00', '2027-01-01T24:00'], 'The last day is before the first'],
+			[['2026-12-28T18:00', '2026-12-28T18:00'], 'The end is not after the start'],
+			[['2026-12-26T18:00', '2026-12-28T24:00'], 'Not before Sun, 27 Dec 2026'],
+			[['2026-12-28T18:00'], needed],
+			[['2026-12-28', '2026-12-29'], needed],
+			[['2026-12-28T18:00', '2026-12-29T18:00', '2026-12-30T18:00'], needed],
+			['2026-12-28T18:00', needed],
+		] as const)
+			await expect(send(when)).rejects.toThrow(why);
+		const when = ['2026-12-27T18:00', '2026-12-28T24:00'];
+		await expect(send(when, 'moon')).rejects.toThrow('moon is not an environment');
+		expect((await send(when, 'production'))?.message).toBe(
+			'Freeze 2026-12-27 18:00 to 2026-12-28 24:00 on Production: Sale  Diwali',
+		);
+		expect((await send(when, 'staging', lone))?.message).toContain('on staging');
+		expect((await send(when, 3))?.message).toContain('on every environment');
+		vi.useRealTimers();
 	});
 
 	it('load-tests staging or a local stack in four stages, never production', async () => {

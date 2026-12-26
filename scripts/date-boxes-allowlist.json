@@ -90,8 +90,6 @@
 		"apps/admin/src/app/features/transfers/transfer-page.html",
 		"apps/admin/src/app/features/zone/zone-editor.html",
 		"apps/admin/src/app/shared/ui/ewb-actions/ewb-actions.html",
-		"apps/release-console/src/app/pages/connections.ts",
-		"apps/release-console/src/app/screens/code/code-history.ts",
 		"apps/storefront/src/app/features/shop/gift-cards/gift-card-page.html"
 	]
 }

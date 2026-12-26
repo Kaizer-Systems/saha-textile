@@ -51,3 +51,16 @@ export const isRealDay = (day: string): boolean => {
 	const at = /^\d{4}-\d{2}-\d{2}$/.test(day) ? Date.parse(`${day}T00:00:00Z`) : Number.NaN;
 	return !Number.isNaN(at) && new Date(at).toISOString().startsWith(day);
 };
+
+/** The day some days later, or earlier. */
+export const dayPlus = (day: string, days: number): string =>
+	new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+
+/** The same day some months later, or earlier; a day the month doesn't have is its last day (31 January to 28 February). */
+export function dayPlusMonths(day: string, months: number): string {
+	const at = Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7)) - 1 + months;
+	const month = (n: number) => `${Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, '0')}`;
+	const same = `${month(at)}-${day.slice(8, 10)}`;
+	const last = dayPlus(`${month(at + 1)}-01`, -1);
+	return same < last ? same : last;
+}

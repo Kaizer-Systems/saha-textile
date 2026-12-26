@@ -2171,3 +2171,131 @@ body {
 .rc-app .xtbl tbody tr[tabindex]:focus-visible td {
 	background: rgba(94, 214, 255, 0.06);
 }
+/* The console's date fields (rc-calendar, rc-time-list and rc-when-box): the panel is the palette's (.xpal) or the phone's
+   sheet, the head its small buttons and tabs, the times the palette's rows. Only the day cells and the way the parts
+   stand beside each other are their own. */
+.rc-when {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 14px;
+	margin: 10px 0;
+}
+.rc-cal {
+	flex: 1 1 260px;
+	display: grid;
+	gap: 10px;
+	align-content: start;
+}
+.rc-cal .hd {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+}
+.rc-cal .hd .btn {
+	padding: 8px 9px;
+}
+.rc-cal .hd .btn:disabled {
+	opacity: 0.3;
+}
+/* The kit's tabs are drawn as spans; here they are the buttons that open the month and the year list. */
+.rc-cal .hd .tabsr button {
+	padding: 7px 12px;
+	border-radius: 10px;
+	font: 600 12.5px/1 var(--f-body);
+	color: var(--t);
+}
+.rc-cal .hd .tabsr button:hover,
+.rc-cal .hd .tabsr button.on {
+	background: linear-gradient(135deg, rgba(94, 214, 255, 0.24), rgba(155, 123, 255, 0.18));
+}
+.rc-cal .ms {
+	display: grid;
+	grid-auto-flow: column;
+	grid-auto-columns: minmax(0, 1fr);
+	gap: 22px;
+}
+.rc-cal .mn {
+	text-align: center;
+	font: 600 12.5px/1.9 var(--f-hud);
+}
+.rc-cal .wk {
+	display: grid;
+	grid-template-columns: repeat(7, 1fr);
+}
+.rc-cal .wk .lbl {
+	text-align: center;
+	padding: 5px 0;
+}
+.rc-cal .d {
+	display: grid;
+	place-items: center;
+	height: 34px;
+	margin: 1px 0;
+	border-radius: 9px;
+	font: 500 13px/1 var(--f-body);
+	color: var(--t);
+}
+.rc-cal .d:hover {
+	background: rgba(94, 214, 255, 0.12);
+}
+.rc-cal .d.now {
+	box-shadow: inset 0 0 0 1px rgba(94, 214, 255, 0.55);
+}
+.rc-cal .d.mid {
+	background: rgba(94, 214, 255, 0.14);
+	border-radius: 0;
+}
+.rc-cal .d.on {
+	background: linear-gradient(135deg, var(--c), var(--v));
+	color: #030a12;
+	font-weight: 700;
+}
+.rc-cal .d[aria-disabled='true'],
+.rc-cal .d:disabled {
+	opacity: 0.32;
+	background: none;
+	text-decoration: line-through;
+}
+.rc-cal .ls {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: 8px;
+}
+.rc-cal .ls .d {
+	height: 46px;
+	border: 1px solid var(--ln);
+}
+.rc-times {
+	flex: 1 1 100px;
+	display: grid;
+	gap: 6px;
+	align-content: start;
+}
+.rc-times .rows {
+	height: 262px;
+	overflow-y: auto;
+	border: 1px solid var(--ln);
+	border-radius: 11px;
+	scrollbar-width: thin;
+}
+.rc-times .it {
+	grid-template-columns: auto minmax(0, 1fr);
+	display: grid;
+	gap: 8px;
+	padding: 8px 12px;
+	font: 500 13px var(--f-mono);
+	cursor: pointer;
+}
+.rc-times .it:hover {
+	background: rgba(94, 214, 255, 0.06);
+}
+.rc-times .it.on {
+	background: linear-gradient(90deg, rgba(94, 214, 255, 0.16), rgba(155, 123, 255, 0.08));
+	box-shadow: inset 2px 0 0 var(--c);
+}
+.rc-times .it .tm {
+	font: 500 10.5px var(--f-body);
+}
+.xsheet .rc-times .rows {
+	height: 150px;
+}

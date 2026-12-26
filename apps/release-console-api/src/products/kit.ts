@@ -323,6 +323,7 @@ export function field(
 		required: false,
 		min: null,
 		max: null,
+		calendar: null,
 		readOnly: false,
 		...more,
 	};

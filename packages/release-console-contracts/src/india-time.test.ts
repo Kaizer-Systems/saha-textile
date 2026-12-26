@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { codeHistoryQuerySchema } from './code.js';
 import {
+	dayPlus,
+	dayPlusMonths,
 	INDIA_TIME_ZONE,
 	indiaClock,
 	indiaDay,
@@ -51,6 +53,14 @@ describe('the console’s clock', () => {
 		},
 	);
 
+	it('moves by days and by months as the shop’s own helpers do, at a month’s end and a leap day too', () => {
+		for (const day of ['2027-01-31', '2028-01-31', '2028-02-29', '2026-12-26', '2026-12-31', '2027-03-01'])
+			for (const by of [-25, -12, -1, 0, 1, 2, 12, 13]) {
+				expect(dayPlus(day, by)).toBe(shop.addDays(day, by));
+				expect(dayPlusMonths(day, by)).toBe(shop.addMonths(day, by));
+			}
+	});
+
 	it('knows a day of the calendar, a leap year’s last of February too', () => {
 		for (const day of ['2028-02-29', '2027-02-28', '2026-12-26', '2027-12-31', '2000-02-29'])
 			expect(isRealDay(day)).toBe(true);
@@ -67,7 +77,8 @@ describe('the console’s clock', () => {
 			expect(isRealDay(day)).toBe(false);
 	});
 
-	it('takes only real days for a list of commits, the end not before the start', () => {
+	it('takes only real days up to today for a list of commits, the end not before the start', () => {
+		vi.useFakeTimers({ now: Date.parse('2028-02-29T18:29:59Z'), toFake: ['Date'] });
 		const asked = (since: string, until: string) =>
 			codeHistoryQuerySchema.safeParse({ ref: 'main', path: '', since, until }).success;
 		expect(asked('2028-02-29', '2028-02-29')).toBe(true);
@@ -76,6 +87,11 @@ describe('the console’s clock', () => {
 		expect(asked('2027-02-29', '')).toBe(false);
 		expect(asked('', '2027-02-30')).toBe(false);
 		expect(asked('2026-12-26', '2026-12-25')).toBe(false);
+		expect(asked('', '2028-03-01')).toBe(false);
+		// A second later it is 1 March in India.
+		vi.setSystemTime(Date.parse('2028-02-29T18:30:00Z'));
+		expect(asked('', '2028-03-01')).toBe(true);
+		vi.useRealTimers();
 	});
 
 	it('writes a dash for what is no time', () => {

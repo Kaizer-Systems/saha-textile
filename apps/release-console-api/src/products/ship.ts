@@ -8,8 +8,11 @@ import {
 	RELEASE_TAG,
 	deployFailureOf,
 	releaseTagTime,
+	pickedRefused,
 	indiaClock,
-	isRealDay,
+	indiaDay,
+	pickedParts,
+	type DayLimits,
 	type ServerTarget,
 } from '@saha-textile/release-console-contracts';
 
@@ -1177,19 +1180,23 @@ export const rollbackScreen: ProductScreen = {
 /* ===== Release calendar ===== */
 
 interface Freeze {
+	/** In India: a day and a time (`2026-12-28 18:00`), or a whole day in a freeze kept before it had times. */
 	from: string;
 	to: string;
 	why: string;
 	/** The environment it holds (owner, 23 Nov: labels on pages without the switch); older ones hold every one. */
 	env: string;
 }
+/** A freeze holds deploys back from now on: its days start today in India at the earliest. */
+const freezeDays = (): DayLimits => ({ first: indiaDay(Date.now()), last: null });
 const freezesOf = (ctx: ProductCtx): Freeze[] =>
 	ctx
 		.recent('calendar-freeze')
 		.map((e) => {
-			const m = /^Freeze (\d{4}-\d{2}-\d{2}) to (\d{4}-\d{2}-\d{2})(?: on ([^:]+))?: (.*)$/.exec(
-				e.detail.replace(/ \([^)]*\)$/, ''),
-			);
+			const m =
+				/^Freeze (\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?) to (\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?)(?: on ([^:]+))?: (.*)$/.exec(
+					e.detail.replace(/ \([^)]*\)$/, ''),
+				);
 			// The dates and the reason always take part in a match; the environment is optional.
 			return m
 				? { from: m[1] as string, to: m[2] as string, env: m[3] ?? 'every environment', why: m[4] as string }
@@ -1229,7 +1236,7 @@ export const calendarScreen: ProductScreen = {
 			const lead = (first.getUTCDay() + 6) % 7;
 			const cell = (d: number) => {
 				const day = `${month}-${String(d).padStart(2, '0')}`;
-				const fr = freezes.filter((f) => f.from <= day && day <= f.to);
+				const fr = freezes.filter((f) => f.from.slice(0, 10) <= day && day <= f.to.slice(0, 10));
 				return `${d}${fr.length ? ` ⛔ freeze · ${fr.map((f) => f.env).join(', ')}` : ''}${releasesOn(ctx, deps, day)}`;
 			};
 			const weeks: string[][] = [];
@@ -1308,8 +1315,10 @@ export const calendarScreen: ProductScreen = {
 						title: 'Add a release freeze',
 						submit: 'Add freeze',
 						fields: [
-							field('from', 'From (YYYY-MM-DD)', 'text', { required: true }),
-							field('to', 'To (YYYY-MM-DD)', 'text', { required: true }),
+							field('when', 'From and to', 'times', {
+								required: true,
+								calendar: { today: indiaDay(Date.now()), ...freezeDays() },
+							}),
 							field('env', 'Environment', 'select', {
 								value: ctx.repo.environments.some((e) => e.name === 'production') ? 'production' : '',
 								options: [
@@ -1325,16 +1334,18 @@ export const calendarScreen: ProductScreen = {
 					}),
 				),
 			async send(ctx, w) {
-				const from = text(w, 'from');
-				const to = text(w, 'to');
-				if (!isRealDay(from) || !isRealDay(to) || to < from)
-					throw new VendorError('Dates as YYYY-MM-DD, the end not before the start.', 400);
+				const sent = w.values['when'];
+				const [from, to, more] = Array.isArray(sent) ? sent : [];
+				if (!from || !to || more || !pickedParts(from).time || !pickedParts(to).time)
+					throw new VendorError('Pick the first and the last day, with their times.', 400);
+				const refused = pickedRefused([from, to], freezeDays());
+				if (refused) throw new VendorError(refused, 400);
 				const picked = typeof w.values['env'] === 'string' ? w.values['env'] : '';
 				const env = ctx.repo.environments.find((e) => e.name === picked);
 				if (picked && !env) throw new VendorError(`${picked} is not an environment of this repository.`, 400);
 				const why = text(w, 'why').replace(/:/g, ' ');
 				return {
-					message: `Freeze ${from} to ${to} on ${env ? env.label || env.name : 'every environment'}: ${why}`,
+					message: `Freeze ${from.replace('T', ' ')} to ${to.replace('T', ' ')} on ${env ? env.label || env.name : 'every environment'}: ${why}`,
 					productId: null,
 					follow: [],
 				};

@@ -76,6 +76,7 @@ const FILES = [
 
 function apiOf() {
 	return {
+		consoleMode: vi.fn(async () => ({ mode: 'mac', today: '2026-12-26' })),
 		codeHistory: vi.fn(async (_p: string, _r: string, q: Record<string, string>) =>
 			ok({ total: 101, next: q['after'] ? null : 'h2', commits: [commit(q['after'] ? 'b2' : 'a1')] }),
 		),
@@ -277,6 +278,27 @@ describe('history', () => {
 		waiting.codeHistory.mockReturnValue(new Promise(() => undefined) as never);
 		const w = await render(CodeHistoryTab, '/', { ref: 'main' }, waiting);
 		expect([w.c['failure']?.(), w.c['commits']?.()]).toEqual([null, []]);
+	});
+
+	it('asks for the days in the address, the last one alone too, and offers none after today in India', async () => {
+		const { c, el, router, settle, fixture } = await render(
+			CodeHistoryTab,
+			'/?tab=commits&since=2026-12-02&until=2026-12-05',
+			{ ref: 'main' },
+		);
+		expect(c['asked']?.()).toEqual(['2026-12-02', '2026-12-05']);
+		expect(c['today']?.()).toBe('2026-12-26');
+		expect(el.querySelector('input[type="date"]')).toBeNull();
+		await router.navigateByUrl('/?tab=commits&since=2026-12-02');
+		await settle();
+		expect(c['asked']?.()).toEqual(['2026-12-02']);
+		await router.navigateByUrl('/?tab=commits&until=2026-12-05');
+		await settle();
+		expect([c['asked']?.(), c['anyDay']?.()]).toEqual([[], 'up to Sat, 5 Dec 2026']);
+		await router.navigateByUrl('/?tab=commits');
+		await settle();
+		expect(c['anyDay']?.()).toBe('any day');
+		fixture.destroy();
 	});
 
 	it('opens one commit with its message, files and changes, and closes and opens its folders', async () => {

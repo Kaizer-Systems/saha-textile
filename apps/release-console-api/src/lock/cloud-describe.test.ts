@@ -33,6 +33,7 @@ const field = (over: Partial<ProductField> & Pick<ProductField, 'key' | 'label'>
 	required: false,
 	min: null,
 	max: null,
+	calendar: null,
 	readOnly: false,
 	...over,
 });

@@ -1567,6 +1567,14 @@ export const PayrollRulesWrite = z.object({
 export type PayrollRulesWrite = z.infer<typeof PayrollRulesWrite>;
 export type PayrollRulesWriteInput = z.input<typeof PayrollRulesWrite>;
 
+/** PT1: asks for the yearly most of professional tax on a day: a new rule version's first day. */
+export const PtYearCapQuery = z.object({ on: IsoDate });
+export type PtYearCapQuery = z.infer<typeof PtYearCapQuery>;
+
+/** PT1: the most professional tax one person may pay in a year on that day, from RS-LIMITS; null when it holds none. */
+export const PtYearCapView = z.object({ capINR: z.number().nonnegative().nullable() });
+export type PtYearCapView = z.infer<typeof PtYearCapView>;
+
 export const PayrollRulesVersion = PayrollRulesWrite.extend({
 	id: Id,
 	/** The built-in starting version, until a person adds one. */

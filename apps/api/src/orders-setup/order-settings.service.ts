@@ -123,7 +123,13 @@ export class OrderSettingsService {
 			unreadable.includes('paypalCancelChargePercent') ||
 			input.paypalCancelChargePercent !== current.paypalCancelChargePercent;
 		if (chargeChanges && !(await this.superAdmin(actor)))
-			throw new ForbiddenException('paypal_cancel_charge_super_admin_only');
+			throw new ForbiddenException(
+				codedRefusal(
+					'paypal_cancel_charge_super_admin_only',
+					'Only the Administrator role changes the PayPal cancellation charge',
+					'paypalCancelChargePercent',
+				),
+			);
 		const next = OrderSettings.parse({ ...input, updatedAt: new Date().toISOString(), updatedBy: actor });
 		const saved = await refuseStale(
 			() => this.settings.save(next, input.revision),

@@ -6,6 +6,7 @@ import {
 	OverpaymentRecord,
 	OverpaymentSettle,
 	PayrollRulesWrite,
+	PtYearCapQuery,
 	SalaryTemplateEdit,
 	SalaryTemplateWrite,
 	StatutoryFiling,
@@ -48,6 +49,14 @@ export class PayrollSetupController {
 	@ApiOperation({ operationId: 'payrollRules', summary: 'Payroll rule versions, oldest first' })
 	listRules() {
 		return this.rules.list();
+	}
+
+	@Get('rules/pt-year-cap')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('payroll.index')
+	@ApiOperation({ operationId: 'payrollPtYearCap', summary: 'The yearly most of professional tax on a day' })
+	ptYearCap(@Query(new ZodValidationPipe(PtYearCapQuery)) query: PtYearCapQuery) {
+		return this.rules.ptYearCap(query.on);
 	}
 
 	@Post('rules')

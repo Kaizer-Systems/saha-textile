@@ -10,6 +10,7 @@ import Fastify from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { bodyLimitFromRouteConfig } from '../src/common/route-body-limit';
+import { ZodValidationPipe } from '../src/common/zod-validation.pipe';
 import { DocumentsModule } from '../src/documents/documents.module';
 import {
 	ExportsController,
@@ -47,6 +48,30 @@ const request = (over: Partial<ExportRequest> = {}) =>
 		],
 		...over,
 	});
+
+describe('a list too long for one file', () => {
+	it('is refused with a code the screen has words for; the last row that fits still goes through', () => {
+		const asked = (rows: number) => ({
+			format: 'csv',
+			title: 'Stock',
+			fileName: 'stock',
+			columns: [{ key: 'sku', label: 'SKU' }],
+			rows: Array.from({ length: rows }, () => ({ sku: 'SAR-1' })),
+		});
+		const checked = new ZodValidationPipe(ExportRequest);
+		expect(checked.transform(asked(EXPORT_ROWS_MAX)).rows).toHaveLength(EXPORT_ROWS_MAX);
+		let refused: unknown;
+		try {
+			checked.transform(asked(EXPORT_ROWS_MAX + 1));
+		} catch (error) {
+			refused = error;
+		}
+		expect(refused).toMatchObject({
+			status: 400,
+			response: { issues: [{ path: 'rows', message: 'export_too_large' }] },
+		});
+	});
+});
 
 describe('Excel without filters or totals', () => {
 	it('names the sheet without the characters Excel forbids, cut to 31, and keeps a date it can’t read as written', async () => {

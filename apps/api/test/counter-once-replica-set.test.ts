@@ -33,6 +33,9 @@ import {
 } from './accuracy/boot';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { oneStore } from './accuracy/one-store';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('counter_problem_', 'ret_problem_', 'cash_problem_');
 
 /**
  * A counter bill and an exchange sent twice, on the real books: two presses at the same moment, then the same request

@@ -177,12 +177,36 @@ describe('why a step on an order was refused', () => {
 		await expect(inOrderWords(transloco, () => refused)).rejects.toThrow(its['ord_problem_order_missing']);
 	});
 
-	it('is said by the general notice for the calls to an order only', () => {
+	it.each(['en', 'bn'] as const)('names the paper that is not on the order, or can’t be made: %s', (lang) => {
+		const { page, its } = words(lang);
+		for (const code of [
+			'debit_note_not_found',
+			'delivery_challan_not_found',
+			'invoice_not_found',
+			'receipt_not_issued',
+			'debit_note_invoice_unknown',
+			'debit_note_invoice_cancelled',
+		])
+			expect([code, page(refusedOrder(code))]).toEqual([code, its[`ord_problem_${code}`]]);
+		expect(page(refusedOrder('payment_dispute_not_found'))).toBe(its['ret_problem_payment_dispute_not_found']);
+		expect(page(refusedOrder('x', {}, 'invoice_problem:just_invoiced'))).toBe(its['inv_problem_just_invoiced']);
+	});
+
+	it('is said by the general notice for the calls to an order and its papers only', () => {
 		const { notice, transloco, its } = words('bn');
 		const missing = refusedOrder('business_blocked');
 		expect(notice(missing, '/api/v1/admin/orders/ord_1/status')).toBe(its['ord_problem_business_blocked']);
 		expect(notice(missing, '/api/v1/admin/orders?page=1')).toBe(its['ord_problem_business_blocked']);
 		expect(notice(missing, '/api/v1/admin/businesses/biz_1')).toBe('In English');
+		for (const [url, code, key] of [
+			['returns/ret_1/pdf', 'return_not_found', 'ret_problem_return_not_found'],
+			['disputes/dp_1/lost-preview', 'payment_dispute_not_found', 'ret_problem_payment_dispute_not_found'],
+			['accounts/invoices/ti_1', 'invoice_not_found', 'ord_problem_invoice_not_found'],
+			['accounts/credit-notes/cn_1', 'credit_note_not_found', 'ret_problem_credit_note_not_found'],
+			['accounts/debit-notes/dn_1', 'debit_note_not_found', 'ord_problem_debit_note_not_found'],
+			['accounts/refund-vouchers/rf_1', 'refund_voucher_not_found', 'rf_problem_refund_voucher_not_found'],
+		] as const)
+			expect(notice(refusedOrder(code), `/api/v1/admin/${url}`)).toBe(its[key]);
 		expect(orderCallWords(null, transloco)).toBeNull();
 	});
 });

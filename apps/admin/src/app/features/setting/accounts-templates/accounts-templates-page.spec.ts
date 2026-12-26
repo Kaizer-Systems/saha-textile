@@ -214,7 +214,13 @@ describe('New template and Import (AT2)', () => {
 });
 
 it('has words for every refusal of a version waiting and of how law updates are installed', () => {
-	const codes = ['template_not_waiting', 'template_not_rule_set', 'law_updates_changed'];
+	const codes = [
+		'template_not_waiting',
+		'template_not_rule_set',
+		'law_updates_changed',
+		'template_not_found',
+		'template_version_not_found',
+	];
 	for (const lang of ['en', 'bn'] as const) {
 		const said = shippedWords(lang, /^at_problem_/);
 		for (const code of codes)

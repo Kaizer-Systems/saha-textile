@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	PT_ANYONE,
-	PT_YEAR_CAP_PAISE,
 	ageOn,
 	ptPersonOf,
 	ptPeriodMonths,
@@ -11,6 +10,8 @@ import {
 	type StateRules,
 } from '../src/payroll/state-rules';
 import { PT_STARTING_SETS, ptStartingSetsFor } from '../src/payroll/pt-starting-sets';
+import { LIMITS_V3 } from '../src/templates/law-packs';
+import { entryInForce } from '../src/templates/rule-lookup';
 
 /** Brief 26 PT1–PT4: women's slabs, a differing month, exemptions, actual-pay periods and the year's most. */
 const set = (over: Partial<StateRules>): StateRules => ({
@@ -161,9 +162,10 @@ describe('the year’s most (PT1)', () => {
 });
 
 describe('the starting sets (PT4)', () => {
-	it('stay within the Constitution’s ₹2,500 a year, and are found by State', () => {
-		for (const s of PT_STARTING_SETS)
-			expect(ptYearMost(set({ ...s.rules }))).toBeLessThanOrEqual(PT_YEAR_CAP_PAISE);
+	it('stay within the Constitution’s yearly most, as RS-LIMITS holds it, and are found by State', () => {
+		const capINR = entryInForce(LIMITS_V3.entries, 'professional_tax_year_cap', '2026-12-01')?.limitINR as number;
+		expect(capINR).toBe(2_500);
+		for (const s of PT_STARTING_SETS) expect(ptYearMost(set({ ...s.rules }))).toBeLessThanOrEqual(capINR * 100);
 		expect(ptStartingSetsFor('29').map((s) => s.label)).toEqual(['Karnataka']);
 		expect(ptStartingSetsFor('07')).toEqual([]);
 	});

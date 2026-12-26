@@ -6,6 +6,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { bucketSums, InsightsSalesService, titleOf, totalsOf } from '../src/insights/insights-sales.service';
 
 import { context, fakeRepo, NOW, principal, SETTINGS, sums } from './insights-fixtures';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ins_problem_');
 
 /** Business Insights: Overview, Sales, Customers, Money, and the Deep dive groups A, D, E, F and G. */
 

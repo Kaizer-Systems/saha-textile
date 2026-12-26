@@ -8,15 +8,15 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, Select2Data, Select2SearchEvent, Select2UpdateEvent } from 'ng-select2-component';
 import { Subject, debounceTime, firstValueFrom, switchMap } from 'rxjs';
 
+import { SETUP_PAGES, pageProblem } from '@core/accounts/page-refusals';
 import {
 	COUPONS_KEY,
 	CouponsGateway,
 	injectSwitchedOnCouponsQuery,
 	injectWelcomeCouponQuery,
 } from '@core/coupons/coupons.gateway';
-import { dateRefusal } from '@core/date-rules/date-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
-import { apiIssues, apiProblem, rupees } from '@core/purchasing/purchasing-format';
+import { rupees } from '@core/purchasing/purchasing-format';
 import { ICategory } from '@data-access/interfaces/category.interface';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
 import { injectProductTagOptionsQuery } from '@data-access/queries/product-tag.queries';
@@ -84,15 +84,6 @@ const FIELD_KEYS = [
 /** Only the coupon's own fields: no id, counts, switch or revision. */
 export function couponFieldsOf(source: CouponFields): CouponFields {
 	return Object.fromEntries(FIELD_KEYS.map((key) => [key, source[key]])) as CouponFields;
-}
-
-/** The builder's own words for a save refusal it can explain; null leaves the server's sentence. */
-export function couponProblemKey(error: unknown): string | null {
-	for (const issue of apiIssues(error)) {
-		if (issue.code === 'welcome_coupon_taken') return 'cpn_problem_welcome_coupon_taken';
-		if (issue.message === 'offers_not_for_businesses') return 'cpn_problem_offers_not_for_businesses';
-	}
-	return null;
 }
 
 /** The coupon in plain words, line by line (cp02 "In plain words"). */
@@ -305,7 +296,7 @@ export class CouponBuilder {
 			if (!copy) this.saved.set(coupon);
 			this.productOptions.update((rows) => this.keepChosen(rows));
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.error.set(pageProblem(error, this.transloco, SETUP_PAGES));
 		}
 	}
 
@@ -455,7 +446,7 @@ export class CouponBuilder {
 				),
 			);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(pageProblem(error, this.transloco, SETUP_PAGES));
 		} finally {
 			this.trying.set(false);
 		}
@@ -494,13 +485,7 @@ export class CouponBuilder {
 			);
 			void this.router.navigate(['/coupon']);
 		} catch (error) {
-			const key = couponProblemKey(error);
-			this.error.set(
-				dateRefusal(error, (key, params) => this.transloco.translate(key, params)) ??
-					(key
-						? this.transloco.translate(key)
-						: apiProblem(error, this.transloco.translate('ord_action_failed'))),
-			);
+			this.error.set(pageProblem(error, this.transloco, SETUP_PAGES));
 		} finally {
 			this.saving.set(false);
 		}

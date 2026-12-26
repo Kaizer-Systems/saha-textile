@@ -7,6 +7,9 @@ import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { CounterController } from '../src/counter/counter.controller';
 import { CounterModule } from '../src/counter/counter.module';
 import { CounterSalesService, counterAddress, counterLines } from '../src/counter/counter-sales.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('counter_problem_', 'ret_problem_', 'cash_problem_');
 
 /** Counter mode (accounts brief P1, P2): a sale over a store's counter, invoiced and paid at once. */
 

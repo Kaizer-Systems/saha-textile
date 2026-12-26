@@ -893,7 +893,7 @@ describe('a transfer’s page (N4–N6)', () => {
 		expect(page.stepAt(short as never, 'in_transit')).toBeNull();
 		expect([page.text(null, 'piece'), page.date(null)]).toEqual(['—', '—']);
 		await page.print(done as never);
-		expect(page.problem()).toEqual({ key: 'cash_failed', params: { code: 'transfer_not_dispatched' } });
+		expect(page.problem()).toEqual({ key: 'tr_problem_transfer_not_dispatched', params: {} });
 		// Revision 6, C1: a sent transfer's first step, a branch invoice's tax rows and what was lost on the way.
 		const sent = view({
 			status: 'received_short',
@@ -1016,10 +1016,9 @@ describe('the transfers gateway, words and routes', () => {
 			key: 'cash_problem_role',
 			params: { role: 'transit_loss' },
 		});
-		expect(transferProblemKey('voucher_problem:role_not_mapped')).toEqual({
-			key: 'cash_problem_role',
-			params: { role: '' },
-		});
+		expect(transferProblemKey('voucher_problem:period_locked').key).toBe('accounts_problem_period_locked');
+		// No answer at all, or one that sent no refusal.
+		expect(transferProblemKey('cash_failed').key).toBe('something_went_wrong_please_try_again');
 		expect(transferProblemKey('boom')).toEqual({ key: 'cash_failed', params: { code: 'boom' } });
 		// EW6C: a new bill's refusals, in the packing check's words.
 		expect([

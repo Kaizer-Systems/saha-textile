@@ -2,13 +2,11 @@ import { randomUUID } from 'node:crypto';
 
 import {
 	BadRequestException,
-	ConflictException,
-	ForbiddenException,
+	type ConflictException,
 	HttpException,
 	HttpStatus,
 	Inject,
 	Injectable,
-	NotFoundException,
 	Optional,
 } from '@nestjs/common';
 import type {
@@ -82,6 +80,7 @@ import {
 	STORAGE_PORT,
 } from '../infra/tokens';
 import { LanguageStore } from '../languages/language-store';
+import { gone, movedOn, notYours } from './page-builder-refusals';
 
 const WHOLE_PAGE = 'page';
 
@@ -318,14 +317,14 @@ export class PageBuilderService {
 		let sections: PageSection[] = [];
 		if (request.start === 'copy') {
 			const source = await this.requireLayout(request.copyOf ?? '');
-			if (source.pageType !== pageType) throw new NotFoundException('No such layout on this page');
+			if (source.pageType !== pageType) throw gone('layout_not_found');
 			const revision = await this.layouts.revision(source.draftRevisionId ?? source.lastLiveRevisionId ?? '');
 			sections = revision?.sections ?? [];
 		}
 		let template: string | null = null;
 		if (request.start === 'template') {
 			if (pageType !== 'home' || !isHomeTemplate(request.template ?? '')) {
-				throw new NotFoundException('No such template on this page');
+				throw gone('layout_template_not_found');
 			}
 			template = request.template;
 			sections = templateSections(
@@ -426,8 +425,8 @@ export class PageBuilderService {
 		ref: { pageType: string } | { layoutId: string },
 	): Promise<void> {
 		const pageType = 'pageType' in ref ? ref.pageType : (await this.requireLayout(ref.layoutId)).pageType;
-		if (!pageTypeRules(pageType)) throw new NotFoundException('No such page');
-		if (!mayDraftPage(permissions, pageType)) throw new ForbiddenException('You may not build this page');
+		if (!pageTypeRules(pageType)) throw gone('page_unknown');
+		if (!mayDraftPage(permissions, pageType)) throw notYours('page_draft_not_allowed');
 	}
 
 	/**
@@ -493,7 +492,7 @@ export class PageBuilderService {
 	 * holds it and since when, and can look and preview until it is free.
 	 */
 	async lock(actor: string | null, id: string, now = new Date()): Promise<LayoutLockResponse> {
-		if (!actor) throw new NotFoundException('No such layout');
+		if (!actor) throw gone('layout_not_found');
 		await this.requireLayout(id);
 		const held = await this.layouts.lock({
 			layoutId: id,
@@ -501,7 +500,7 @@ export class PageBuilderService {
 			at: now.toISOString(),
 			staleBefore: new Date(now.getTime() - LOCK_MS).toISOString(),
 		});
-		if (!held) throw new NotFoundException('No such layout');
+		if (!held) throw gone('layout_not_found');
 		return { granted: held.holder === actor, lock: await this.lockView(held, actor) };
 	}
 
@@ -550,17 +549,15 @@ export class PageBuilderService {
 		});
 		if (!saved) {
 			const current = await this.requireLayout(id);
-			throw new ConflictException(
-				codedRefusal(
-					'layout_moved_on',
-					'This layout was saved by someone else since you opened it',
-					'expectedDraftId',
-					{ savedBy: (await this.adminName(current.updatedBy)) ?? '', savedAt: current.updatedAt },
-				),
-			);
+			throw await this.movedOn(current);
 		}
 		await this.record(actor, 'page_layout.save_draft', layout.id, { revision: saved.number });
 		return this.layoutView(id, actor, now);
+	}
+
+	/** Refuses a step taken on an older draft, naming who saved the layout last and when. */
+	async movedOn(layout: Pick<PageLayout, 'updatedBy' | 'updatedAt'>): Promise<ConflictException> {
+		return movedOn({ savedBy: await this.adminName(layout.updatedBy), savedAt: layout.updatedAt });
 	}
 
 	async rename(
@@ -656,13 +653,13 @@ export class PageBuilderService {
 	}
 
 	private requireType(type: string): PageTypeKey {
-		if (!pageTypeRules(type)) throw new NotFoundException('No such page');
+		if (!pageTypeRules(type)) throw gone('page_unknown');
 		return type as PageTypeKey;
 	}
 
 	private async requireLayout(id: string): Promise<PageLayout> {
 		const layout = id ? await this.layouts.layout(id) : null;
-		if (!layout) throw new NotFoundException('No such layout');
+		if (!layout) throw gone('layout_not_found');
 		return layout;
 	}
 

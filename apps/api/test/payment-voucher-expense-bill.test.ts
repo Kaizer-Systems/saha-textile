@@ -4,6 +4,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { SelfInvoicesService } from '../src/self-invoices/self-invoices.service';
 import { NO_OPENINGS, paidAheadOf } from './no-openings';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('si_problem_', 'pur_problem_', 'eb_problem_', 'location_problem_');
 
 /**
  * Cancelling an expense bill's payment voucher (brief 25 EB2): the payment is reversed as any voucher's is, and the

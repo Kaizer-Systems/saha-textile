@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest';
 
 import { refundMethodWords } from '../src/documents/refund-voucher-print';
 import { RefundVouchersService } from '../src/returns/refund-vouchers.service';
+import { refusalsInWords } from './refusals-in-words';
 import { refundGateway, RefundMemory } from './selling-refund-memory';
+
+refusalsInWords('rf_problem_');
 
 /**
  * Brief "Refunds, fees and draft entries" §1 (owner, 16 Dec 2026; R1–R4 approved 18 Dec): one refund instruction per

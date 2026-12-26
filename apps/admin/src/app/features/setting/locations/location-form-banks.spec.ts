@@ -8,6 +8,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
+import { refusedStep } from '@core/accounts/refused-screen.testing';
 import { CompanyGateway } from '@core/company/company.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { StockGateway } from '@core/purchasing/stock.gateway';
@@ -223,31 +224,31 @@ describe('the bank accounts used at a location (B7)', () => {
 });
 
 describe('a location’s refusals in words (B8)', () => {
-	const refusal = (message: string) => ({ error: { error: { message } } });
-
 	it('lists everything still open there, names who still works a shift, and words any other refusal', async () => {
 		const { page } = await locationForm();
-		expect(page.problemText(refusal('location_problem:in_use:cash_sheet=1,stock=12'), 'location_save_failed')).toBe(
+		expect(page.problemText(refusedStep('in_use', { cash_sheet: 1, stock: 12 }), 'location_save_failed')).toBe(
 			'Still open here: 1 cash sheet, 12 items in stock',
 		);
 		expect(
-			page.problemText(refusal('location_problem:shift_in_use:S1=Priya Sen;Amit Das'), 'location_save_failed'),
+			page.problemText(
+				refusedStep('shift_in_use', { shift: 'S1', people: 'Priya Sen, Amit Das' }),
+				'location_save_failed',
+			),
 		).toBe('Shift S1 is still worked by Priya Sen, Amit Das');
-		expect(page.problemText(refusal('location_problem:shift_in_use:S2'), 'location_save_failed')).toBe(
-			'Shift S2 is still worked by ',
-		);
-		expect(page.problemText(refusal('location_problem:short_code_taken'), 'location_save_failed')).toBe(
+		expect(page.problemText(refusedStep('short_code_taken'), 'location_save_failed')).toBe(
 			'That short code is taken',
 		);
 		expect([
-			page.problemText(refusal('boom'), 'location_save_failed'),
+			page.problemText(refusedStep('boom', {}, 'boom_code'), 'location_save_failed'),
 			page.problemText(new Error('offline'), 'location_save_failed'),
 		]).toEqual(['Could not save', 'Could not save']);
 	});
 
 	it('says why a save was refused', async () => {
 		const { page, notifier, banks } = await locationForm({
-			gateway: { save: vi.fn(() => throwError(() => refusal('location_problem:shift_in_use:S1=Priya Sen'))) },
+			gateway: {
+				save: vi.fn(() => throwError(() => refusedStep('shift_in_use', { shift: 'S1', people: 'Priya Sen' }))),
+			},
 		});
 		page.tickBank('b2', true);
 		await page.save();
@@ -259,7 +260,7 @@ describe('a location’s refusals in words (B8)', () => {
 	});
 
 	it('keeps a location on when switching it off is refused, and says what is still open there', async () => {
-		const setActive = vi.fn(() => throwError(() => refusal('location_problem:in_use:stock=3')));
+		const setActive = vi.fn(() => throwError(() => refusedStep('in_use', { stock: 3 })));
 		const { fixture, notifier, invalidate } = await locationForm({ gateway: { setActive } });
 		invalidate.mockClear();
 		(fixture.nativeElement.querySelector('#location_toggle_active') as HTMLButtonElement).click();

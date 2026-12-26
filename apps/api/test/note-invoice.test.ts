@@ -5,6 +5,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { PieceHolds } from '../src/admin-orders/piece-holds';
 import { NoteInvoiceService } from '../src/stock-out-notes/note-invoice.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('sn_problem_', 'ord_problem_', 'inv_problem_');
 
 /** Order to Invoice brief (approved 22 Dec 2026), picture 2: the note becomes its place's one tax invoice. */
 

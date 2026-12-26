@@ -4,6 +4,14 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { OrderSettingsService } from '../src/orders-setup/order-settings.service';
 import { AdminBusinessesController, AdminCouponsController } from '../src/orders-setup/orders-setup.controller';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('setup_problem_', 'pur_problem_');
+
+const CHARGE_IS_THE_ADMINISTRATORS = {
+	status: 403,
+	response: { issues: [{ code: 'paypal_cancel_charge_super_admin_only' }] },
+};
 
 describe('orders setup: the last cases', () => {
 	it('reads the order settings and saves them with who and when', async () => {
@@ -63,7 +71,7 @@ describe('orders setup: the last cases', () => {
 				{ isAdministrator: async () => administrator } as never,
 			);
 		const { unreadable: _names, ...shown } = await make(false).getSettings();
-		await expect(make(false).saveSettings(shown, 'adm_1')).rejects.toThrow('paypal_cancel_charge_super_admin_only');
+		await expect(make(false).saveSettings(shown, 'adm_1')).rejects.toMatchObject(CHARGE_IS_THE_ADMINISTRATORS);
 		expect(save).not.toHaveBeenCalled();
 		expect(await make(true).saveSettings(shown, 'adm_boss')).toMatchObject({ paypalCancelChargePercent: 6 });
 	});
@@ -90,9 +98,7 @@ describe('orders setup: the last cases', () => {
 			[boss, null],
 			[null, 'adm_boss'],
 		] as const)
-			await expect(make(access).saveSettings(changed, actor)).rejects.toThrow(
-				'paypal_cancel_charge_super_admin_only',
-			);
+			await expect(make(access).saveSettings(changed, actor)).rejects.toMatchObject(CHARGE_IS_THE_ADMINISTRATORS);
 		expect(save).not.toHaveBeenCalled();
 		expect(await make(boss).saveSettings(changed, 'adm_boss')).toMatchObject({ paypalCancelChargePercent: 5 });
 	});

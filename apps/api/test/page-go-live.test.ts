@@ -7,6 +7,12 @@ import { PageBuilderService } from '../src/page-builder/page-builder.service';
 import { GO_LIVE_PERMISSION, PageGoLiveService } from '../src/page-builder/page-go-live.service';
 import { dateRulesOver, refusedDay } from './date-rules-memory';
 import { memoryLayouts } from './page-builder-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+/** The refusal the admin words by its code. */
+const refused = (code: string, status = 404) => ({ status, response: { issues: [{ code }] } });
+
+refusalsInWords('pb_refused_', 'pb_go_live_');
 
 const OWNER = [GO_LIVE_PERMISSION, 'theme_option.index', 'theme_option.edit'];
 const STAFF = ['theme_option.index', 'theme_option.edit'];
@@ -194,11 +200,15 @@ describe('Go Live (E2, Q10 A)', () => {
 		const h = harness();
 		const { id, draft } = await h.layout('Everyday', [letter]);
 		const now = { expectedDraftId: draft, from: null, until: null, handBackTo: null, whenReady: false };
-		await expect(h.goLive.goLive('adm_2', id, now, STAFF, T0)).rejects.toMatchObject({ status: 403 });
+		await expect(h.goLive.goLive('adm_2', id, now, STAFF, T0)).rejects.toMatchObject(
+			refused('page_go_live_not_allowed', 403),
+		);
 		await expect(
 			h.goLive.goLive('adm_1', id, { ...now, expectedDraftId: 'rev_old' }, OWNER, T0),
 		).rejects.toMatchObject({
 			status: 409,
+			// Who saved it last, and when, for the builder's own line.
+			response: { issues: [{ code: 'layout_moved_on', params: { savedAt: expect.any(String) } }] },
 		});
 		// The main heading is still empty in both languages.
 		await expect(h.goLive.goLive('adm_1', id, now, OWNER, T0)).rejects.toMatchObject({
@@ -307,7 +317,7 @@ describe('Go Live (E2, Q10 A)', () => {
 		expect(cancelled.schedule.map((entry) => entry.layoutId)).toEqual([today.id, today.id]);
 		await expect(
 			h.goLive.cancelSwitch('adm_1', 'home', { revisionId: today.draft, from: T0.toISOString() }, T0),
-		).rejects.toMatchObject({ status: 404 });
+		).rejects.toMatchObject(refused('switch_not_found'));
 	});
 
 	it('a start picked as “now” some minutes ago starts now, so what went live since then doesn’t win over it', async () => {
@@ -437,9 +447,9 @@ describe('Go Live by itself when pictures are ready (E5)', () => {
 		expect(page.schedule[0]?.from).toBe(later(2).toISOString());
 
 		await h.goLive.goLive('adm_1', id, { ...request, whenReady: true }, OWNER, later(3)).catch(() => null);
-		await expect(h.goLive.cancelWaiting('adm_1', 'home', 'lay_none', later(4))).rejects.toMatchObject({
-			status: 404,
-		});
+		await expect(h.goLive.cancelWaiting('adm_1', 'home', 'lay_none', later(4))).rejects.toMatchObject(
+			refused('go_live_not_waiting'),
+		);
 	});
 });
 
@@ -657,13 +667,15 @@ describe('who may change each page (SG-19)', () => {
 		await expect(h.builder.assertMayDraft(HOME_ONLY_DRAFT, { pageType: 'home' })).resolves.toBeUndefined();
 		await expect(h.builder.assertMayDraft(HOME_ONLY_DRAFT, { layoutId: id })).resolves.toBeUndefined();
 		await expect(h.builder.assertMayDraft(STAFF, { layoutId: id })).resolves.toBeUndefined();
-		await expect(h.builder.assertMayDraft(['theme_option.index'], { layoutId: id })).rejects.toMatchObject({
-			status: 403,
-		});
+		await expect(h.builder.assertMayDraft(['theme_option.index'], { layoutId: id })).rejects.toMatchObject(
+			refused('page_draft_not_allowed', 403),
+		);
 		await expect(
 			h.builder.assertMayDraft(['theme_option.index', 'page_builder.draft_about'], { pageType: 'home' }),
 		).rejects.toMatchObject({ status: 403 });
-		await expect(h.builder.assertMayDraft(STAFF, { pageType: 'about_us' })).rejects.toMatchObject({ status: 404 });
+		await expect(h.builder.assertMayDraft(STAFF, { pageType: 'about_us' })).rejects.toMatchObject(
+			refused('page_unknown'),
+		);
 	});
 
 	it('lets a role go live on Home with the page’s own code: the checks say so, and the switches are allowed', async () => {
@@ -673,8 +685,12 @@ describe('who may change each page (SG-19)', () => {
 		expect((await h.goLive.view(id, STAFF, T0)).canGoLive).toBe(false);
 		await expect(h.goLive.assertMayGoLive(HOME_ONLY_GO_LIVE, 'home')).resolves.toBeUndefined();
 		await expect(h.goLive.assertMayGoLive(OWNER, 'home')).resolves.toBeUndefined();
-		await expect(h.goLive.assertMayGoLive(STAFF, 'home')).rejects.toMatchObject({ status: 403 });
-		await expect(h.goLive.closeReview('adm_2', id, STAFF)).rejects.toMatchObject({ status: 403 });
+		await expect(h.goLive.assertMayGoLive(STAFF, 'home')).rejects.toMatchObject(
+			refused('page_go_live_not_allowed', 403),
+		);
+		await expect(h.goLive.closeReview('adm_2', id, STAFF)).rejects.toMatchObject(
+			refused('page_review_not_yours', 403),
+		);
 	});
 
 	it('shows each reviewer the review requests on the pages they may go live on', async () => {

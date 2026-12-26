@@ -31,12 +31,17 @@ export const ORDER_NAMED: Readonly<Record<string, string>> = {
 	location_unknown: 'counter_problem_location_unknown',
 	money_left_none: 'gb_none',
 	order_changed: 'ord_problem_stale_revision',
+	order_not_found: 'sn_problem_order_not_found',
 	payment_missing: 'undo_problem_payment_not_found',
+	payment_not_found: 'undo_problem_payment_not_found',
+	product_variant_missing: 'setup_problem_product_variant_missing',
 	receipt_card_needs_machine: 'ret_problem_payment_dispute_card_needs_machine',
 	refund_cancel_needs_cancel_and_refund: 'rf_problem_refund_cancel_needs_cancel_and_refund',
 	refund_cancel_needs_credit_note: 'rf_problem_refund_cancel_needs_credit_note',
+	refund_customer_account_business_only: 'ret_problem_refund_customer_account_business_only',
 	request_being_made: 'ord_request_problem_being_made',
 	stock_out_swap_no_spare: 'sn_problem_stock_out_swap_no_spare',
+	tax_invoices_off: 'sn_invoices_off',
 };
 
 /** Refusals that name a reason beside the code: the words of each reason, which the code's sentence holds as `{{why}}`. */
@@ -110,8 +115,12 @@ export async function inOrderWords<T>(transloco: Words, step: () => Promise<T>):
 	}
 }
 
-/** `orderWords` for the admin's one toast (`ErrorService`): null for a call that is not to an order. */
+/** An order's own addresses, and those of its papers: elsewhere the same code can be about another thing. */
+const ORDER_CALLS =
+	/\/admin\/(orders|returns|disputes|accounts\/(invoices|(credit|debit)-notes|refund-vouchers))(\/|\?|$)/;
+
+/** `orderWords` for the admin's one toast (`ErrorService`): null for a call that is not to an order or its papers. */
 export function orderCallWords(error: unknown, transloco: Words): string | null {
 	const { url } = (error ?? {}) as { url?: unknown };
-	return /\/admin\/orders(\/|\?|$)/.test(String(url)) ? orderWords(error, transloco) : null;
+	return ORDER_CALLS.test(String(url)) ? orderWords(error, transloco) : null;
 }

@@ -6,31 +6,15 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { ReturnsGateway } from '@core/accounts/returns.gateway';
-import { dateRefusal } from '@core/date-rules/date-refusal';
 import { dateWords } from '@core/i18n/date-language';
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { orderProblem } from '@core/orders/order-refusal';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { rupees } from './ledger-helpers';
 
 import type { NoLedgers } from './cash-bank-ledgers';
 import type { CreditNoteRefundUndoChecks, CreditNoteView, Ledger } from '@saha-textile/contracts';
-
-/** Refusals the pop-up words itself: why the server refused, or what was wrong with what was sent. */
-const UNDO_PROBLEMS = new Set([
-	'debit_note',
-	'gift_card_spent',
-	'set_off',
-	'books_locked',
-	'bank_matched',
-	'cash_sheet_closed',
-	'wallet_short',
-	'went_out',
-	'not_money',
-	'credit_note_refund_undo_not_paid',
-	'credit_note_refund_undo_date_needed',
-	'credit_note_refund_needs_cash_or_bank',
-]);
 
 /**
  * B7-ED5 (brief "Refunds, fees and draft entries", round 7, approved as drawn 22 Dec 2026): Reverse this refund on a
@@ -163,12 +147,7 @@ export class RefundUndoPopup {
 			);
 			this.modal.close(saved);
 		} catch (error) {
-			const code = apiProblem(error, '');
-			const why = code.replace('credit_note_refund_undo_refused:', '');
-			this.problem.set(
-				dateRefusal(error, (key, params) => this.transloco.translate(key, params ?? {})) ??
-					this.transloco.translate(UNDO_PROBLEMS.has(why) ? `cn_undo_problem_${why}` : 'cn_undo_failed'),
-			);
+			this.problem.set(orderProblem(error, this.transloco, 'cn_undo_problem_', 'cn_undo_failed'));
 		} finally {
 			this.busy.set(false);
 		}

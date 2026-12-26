@@ -7,6 +7,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { ExpenseBillsService } from '../src/expense-bills/expense-bills';
 import { bookedFrom, FeeInvoicesController, FeeInvoicesService, monthDays } from '../src/expense-bills/fee-invoices';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('accounts_problem_', 'undo_problem_');
 
 /** Brief 26 revision 10, H8: a provider's monthly fee invoice, matched to what its payouts booked. */
 
@@ -260,6 +263,9 @@ describe('saving a fee invoice', () => {
 		await expect(
 			setup({ insertFails: 'fee_invoice_month_taken' }).service.create(write(), principal),
 		).rejects.toThrow('fee_invoice_month_taken');
+		// Anything else the store answers is a fault, never a refusal with its text in it.
+		const down = setup({ insertFails: 'connection to the store lost' }).service.create(write(), principal);
+		await expect(down).rejects.toEqual(new Error('connection to the store lost'));
 		await expect(setup({ noLocation: true }).service.create(write(), principal)).rejects.toThrow(
 			'books_need_a_location',
 		);

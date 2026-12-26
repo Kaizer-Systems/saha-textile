@@ -406,7 +406,7 @@ export class AccountsTemplatesService {
 	async get(code: string): Promise<AccountsTemplate> {
 		await this.ensureLibrary();
 		const template = await this.templates.findByCode(code);
-		if (!template) throw new NotFoundException('template_not_found');
+		if (!template) throw new NotFoundException(accountsRefusal('template_not_found'));
 		return template;
 	}
 
@@ -587,7 +587,7 @@ export class AccountsTemplatesService {
 	async weigh(code: string, version?: number): Promise<RuleWeight> {
 		const template = await this.get(code);
 		const named = version === undefined ? null : template.versions.find((v) => v.version === version);
-		if (version !== undefined && !named) throw new NotFoundException('template_version_not_found');
+		if (version !== undefined && !named) throw new NotFoundException(accountsRefusal('template_version_not_found'));
 		const content = named ? named.content : template.draft?.content;
 		if (content?.kind !== 'taxRules') throw new BadRequestException(accountsRefusal('template_not_rule_set'));
 		const candidateVersion = named?.version ?? (template.versions.length ? latestVersion(template).version + 1 : 1);

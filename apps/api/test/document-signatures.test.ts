@@ -386,7 +386,7 @@ describe('saved signatures (PD6, revision 6)', () => {
 	it('saves only the picker’s 900 × 300 PNG, privately, and logs it', async () => {
 		const { service, saved, storage, audit } = signatures();
 		await expect(service.save({ png: png(600, 600), name: '', title: '' }, owner)).rejects.toMatchObject({
-			response: { code: 'document_signature_wrong_size' },
+			response: { message: 'document_signature_wrong_size' },
 		});
 		await expect(
 			service.save(
@@ -452,7 +452,7 @@ describe('saved signatures (PD6, revision 6)', () => {
 		).rejects.toBeInstanceOf(NotFoundException);
 		await expect(
 			service.use('dfm_packingSlip_standard', { blockId: 'signature', signatureId: null }, owner),
-		).rejects.toMatchObject({ response: { code: 'document_signature_no_place' } });
+		).rejects.toMatchObject({ response: { message: 'document_signature_no_place' } });
 		await expect(
 			service.use('dfm_taxInvoice_standard', { blockId: 'nothing', signatureId: null }, owner),
 		).rejects.toBeInstanceOf(BadRequestException);

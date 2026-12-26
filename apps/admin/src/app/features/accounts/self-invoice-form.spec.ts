@@ -8,11 +8,15 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { SelfInvoiceFormPage } from './self-invoice-form';
+
+/** The words the admin ships for a refusal; every other key comes back as itself. */
+const REFUSED = shippedWords('en', /^(si|pur)_problem_/);
 
 const h = vi.hoisted(() => ({ reason: 'A second shop' as string | null, asked: vi.fn() }));
 vi.mock('@features/purchasing/shared/popups', async (original) => ({
@@ -96,7 +100,14 @@ function setup(
 	};
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
-		imports: [SelfInvoiceFormPage, TranslocoTestingModule.forRoot({ langs: { en: {} } })],
+		imports: [
+			SelfInvoiceFormPage,
+			TranslocoTestingModule.forRoot({
+				langs: { en: REFUSED },
+				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+				preloadLangs: true,
+			}),
+		],
 		providers: [
 			provideTanStackQuery(new QueryClient()),
 			{
@@ -201,12 +212,12 @@ describe('a reverse-charge supply (D2)', () => {
 		await page.save();
 		expect(gateway.save).toHaveBeenLastCalledWith('si_1', expect.objectContaining({ taxableINR: 0, version: 4 }));
 		for (const [fail, shown] of [
-			['supplier_has_gstin', 'si_problem_supplier_has_gstin'],
+			['supplier_has_gstin', REFUSED['si_problem_supplier_has_gstin']],
 			['Network down', 'Network down'],
 		]) {
 			const refused = setup({ fail });
 			await refused.page.save();
-			expect(refused.notifier.showError).toHaveBeenCalledWith(expect.stringContaining(shown));
+			expect(refused.notifier.showError).toHaveBeenCalledWith(shown);
 			expect(refused.page.busy()).toBe(false);
 		}
 	});
@@ -310,7 +321,7 @@ describe('a second self-invoice of the same supplier, service and month', () => 
 		const { act } = h.asked.mock.calls[0]?.[0] as { act: (reason: string) => Promise<unknown> };
 		gateway.issue.mockReturnValueOnce(refusal('month_locked') as never);
 		await expect(act('again')).rejects.toEqual({
-			error: { message: expect.stringContaining('si_problem_month_locked') },
+			error: { message: REFUSED['si_problem_month_locked'] },
 		});
 	});
 
@@ -336,6 +347,6 @@ describe('a second self-invoice of the same supplier, service and month', () => 
 		gateway.issue.mockReturnValueOnce(refusal('month_locked') as never);
 		await page.issue();
 		expect(h.asked).not.toHaveBeenCalled();
-		expect(notifier.showError).toHaveBeenCalledWith(expect.stringContaining('si_problem_month_locked'));
+		expect(notifier.showError).toHaveBeenCalledWith(REFUSED['si_problem_month_locked']);
 	});
 });

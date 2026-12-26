@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Every refusal the accounts, banks, cash, date rule, gift card, GST, opening balance, orders, payroll, purchases, set-off,
- * stock and TDS services can send has words in the admin (in the shop, where a shopper reads it), in both languages.
+ * Every refusal the services in `FOLDERS` can send has words in the admin (in the shop, where a shopper reads it), in both
+ * languages.
  *
  * These services refuse a step with a code (`accountsRefusal('bank_account_off')`), never a sentence; the screen turns
  * the code into a word key (`bank_problem_bank_account_off`). A code with no words reaches the person raw, or as
@@ -12,8 +12,9 @@
  *   not-listed      the screen keeps a list of the codes it has words for, and the code is not on it
  *   unreadable      a refusal whose code the check cannot read (a value typed as plain text with no entry in `ELSEWHERE`)
  *   no-screen       a file this check reads that no entry of `SCREENS` covers
- *   not-sent        a code thrown as plain text (`new NotFoundException('voucher_not_found')`): the API answers it with
- *                   its general sentence, so the screen never learns the code
+ *   not-sent        a code thrown as plain text (`new NotFoundException('voucher_not_found')`) or as a bare
+ *                   `{ code: 'voucher_not_found' }`: the API answers it with its general sentence, so the screen never
+ *                   learns the code
  *
  * How a code is read. TypeScript's own type checker gives the type of the code handed to `accountsRefusal`,
  * `codedRefusal` or `refusalIssue`, or to a helper that passes its parameter on to them (`refuse('…')`), or the `code`
@@ -45,17 +46,35 @@ export const WORDS = ['apps/admin/public/assets/i18n/en.json', 'apps/admin/publi
 export const SHOP_WORDS = ['apps/storefront/public/assets/i18n/en.json', 'apps/storefront/public/assets/i18n/bn.json'];
 /** The folders whose refusals are read. */
 export const FOLDERS = [
+	'accounts-templates',
 	'admin-orders',
+	'assets',
 	'banks',
 	'business-set-off',
 	'cash',
+	'counter',
 	'date-rules',
+	'disputes',
+	'documents',
+	'expense-bills',
+	'exports',
 	'gift-cards',
 	'gst',
+	'insights',
+	'invoicing',
 	'ledger',
+	'locations',
+	'mailboxes',
+	'orders-setup',
+	'page-builder',
 	'party-openings',
 	'payroll',
 	'purchasing',
+	'reports',
+	'returns',
+	'self-invoices',
+	'stock-out-notes',
+	'transfers',
 ];
 const MAKERS = new Set(['accountsRefusal', 'codedRefusal', 'refusalIssue']);
 
@@ -64,8 +83,9 @@ const MAKERS = new Set(['accountsRefusal', 'codedRefusal', 'refusalIssue']);
  * these functions of the file throw (a document's undo shows its refusals in its own pop-up). `strip`: text the screen
  * takes off the code first. `also`: the prefix the screen tries when its own has no words for a code. `listed`: the
  * screen's own list of the codes it has words for (file, name). `named`: the screen's own map of the codes whose key is
- * not built from the prefix (file, name). `contracts`: request checks the same screen shows, by the start of their code.
- * `words`: the word files the screen reads, when they are not the admin's.
+ * not built from the prefix (file, name). `papers`: the screen says a code of an order's papers (its tax invoice, returns,
+ * credit notes, refunds and disputes) as every order page does (`paperKey`). `contracts`: request checks the same screen
+ * shows, by the start of their code. `words`: the word files the screen reads, when they are not the admin's.
  */
 export const SCREENS = [
 	// `orderProblem` (core/orders/order-refusal.ts) on every page and pop-up of an order; the pop-ups that ask for a
@@ -96,6 +116,47 @@ export const SCREENS = [
 		prefix: 'date_refused_',
 		strip: /^date_/,
 		named: [`${ADMIN}/core/date-rules/date-refusal.ts`, 'DATE_NAMED'],
+	},
+	// The same on the pages of an order's papers; the pop-up that reverses a credit note's refund says its own first, and
+	// what an undone gift card gives back is asked for on the card's page.
+	{
+		file: 'returns/refund-vouchers.service.ts',
+		by: ['giftCardParts'],
+		prefix: 'gc_refusal_',
+		named: [`${ADMIN}/core/gift-cards/gift-card-refusal.ts`, 'GIFT_CARD_NAMED'],
+	},
+	{
+		file: 'returns/returns.service.ts',
+		by: ['undoRefund'],
+		prefix: 'cn_undo_problem_',
+		papers: true,
+	},
+	...['returns/', 'disputes/', 'invoicing/', 'documents/order-documents.controller.ts'].map((file) => ({
+		file,
+		prefix: 'ord_problem_',
+		named: [`${ADMIN}/core/orders/order-refusal.ts`, 'ORDER_NAMED'],
+		papers: true,
+	})),
+	// Settings › Document formats: what a layout's own check finds is listed above the page (`LAYOUT_PROBLEMS`), any other
+	// refusal is said as `DOCUMENT_FORMATS_PAGES` (core/accounts/page-refusals.ts) says it.
+	{
+		file: 'documents/document-formats.service.ts',
+		by: ['check'],
+		prefix: 'docf_problem_',
+		listed: [`${ADMIN}/features/setting/document-formats/format-builder/format-builder.ts`, 'LAYOUT_PROBLEMS'],
+	},
+	{
+		file: 'documents/',
+		prefix: 'docf_problem_',
+		named: [`${ADMIN}/core/accounts/page-refusals.ts`, 'DOCUMENT_FORMATS_NAMED'],
+	},
+	// Settings › Mailboxes and the Inbox (`MAILBOXES_PAGES`). A label or a conversation the page itself forgot to send is
+	// no refusal a person meets, and the contact form's links are the shop's.
+	{
+		file: 'mailboxes/',
+		prefix: 'mbx_problem_',
+		named: [`${ADMIN}/core/accounts/page-refusals.ts`, 'MAILBOXES_NAMED'],
+		contracts: { files: ['mailbox.ts'], start: /^(label_name_|criteria_|action_|message_|end_before_)/ },
 	},
 	{ file: 'banks/settlements.service.ts', by: ['undo', 'refuseFeeInvoiced', 'get'], prefix: 'undo_problem_' },
 	{
@@ -195,6 +256,13 @@ export const SCREENS = [
 		strip: /^gift_card_/,
 		words: SHOP_WORDS,
 	},
+	// Money given back to a card is taken off it again only while a credit note's refund is reversed.
+	{
+		file: 'gift-cards/gift-cards.service.ts',
+		by: ['takeBackRefund', 'takeBackPromo'],
+		prefix: 'cn_undo_problem_',
+		papers: true,
+	},
 	// `giftCardRefusal` (core/gift-cards/gift-card-refusal.ts) on the admin's gift card pages.
 	{
 		file: 'gift-cards/gift-card-pictures.service.ts',
@@ -216,6 +284,106 @@ export const SCREENS = [
 		file: 'payroll/',
 		prefix: 'payroll_problem_',
 		contracts: { files: ['payroll.ts', 'attendance-calendars.ts', 'leave-requests.ts'], start: /_/ },
+	},
+	// Settings › Document numbering (its page keeps a list); a number refused while a document is posted is the books' to
+	// say, on whatever page posts it.
+	{
+		file: 'orders-setup/order-settings.service.ts',
+		by: ['administratorOnly', 'saveNumbering', 'confirmOpening', 'setOpeningNumber'],
+		prefix: 'doc_numbering_err_',
+		listed: [`${ADMIN}/core/orders/numbering.gateway.ts`, 'KNOWN_REFUSALS'],
+	},
+	// `pageProblem` (core/accounts/page-refusals.ts) on the pages of businesses, price zones, coupons and order settings.
+	{
+		file: 'orders-setup/',
+		prefix: 'setup_problem_',
+		also: 'pur_problem_',
+		named: [`${ADMIN}/core/accounts/page-refusals.ts`, 'SETUP_NAMED'],
+	},
+	// A record that isn't there or belongs to a location the person doesn't have: `placedRecordKey` on any screen without
+	// words of its own.
+	{
+		file: 'locations/place-resolvers.ts',
+		prefix: 'location_problem_',
+		named: [`${ADMIN}/shared/util/place-refusal.ts`, 'PLACED_RECORD_WORDS'],
+	},
+	{
+		file: 'locations/',
+		prefix: 'location_problem_',
+		named: [`${ADMIN}/core/accounts/page-refusals.ts`, 'LOCATIONS_NAMED'],
+	},
+	{ file: 'insights/insights-report-sources.ts', prefix: 'report_problem_' },
+	{ file: 'insights/', prefix: 'ins_problem_', named: [`${ADMIN}/core/accounts/page-refusals.ts`, 'INSIGHTS_NAMED'] },
+	{
+		file: 'page-builder/',
+		prefix: 'pb_refused_',
+		named: [`${ADMIN}/core/accounts/page-refusals.ts`, 'PAGE_BUILDER_NAMED'],
+	},
+	{
+		file: 'stock-out-notes/',
+		prefix: 'sn_problem_',
+		named: [`${ADMIN}/features/order/details/order-stock-out-notes.ts`, 'NOTE_ERRORS'],
+		papers: true,
+	},
+	{ file: 'accounts-templates/', prefix: 'at_problem_' },
+	// The asset register (`assetProblem`), its undos (`askUndo`), and an asset taken out with the bill that bought it.
+	{ file: 'assets/asset-undo.service.ts', prefix: 'undo_problem_' },
+	{ file: 'assets/assets.service.ts', by: ['undoDay', 'undoDisposal'], prefix: 'undo_problem_' },
+	{
+		file: 'assets/assets.service.ts',
+		by: ['cancelWithBill'],
+		prefix: 'eb_problem_',
+		named: [`${ADMIN}/core/purchasing/purchase-refusal.ts`, 'PURCHASE_NAMED'],
+	},
+	{ file: 'assets/recurring.service.ts', prefix: 'recurring_problem_' },
+	{ file: 'assets/', prefix: 'assets_problem_' },
+	{
+		file: 'reports/',
+		prefix: 'report_problem_',
+		named: [`${ADMIN}/core/accounts/page-refusals.ts`, 'REPORTS_NAMED'],
+	},
+	// The save of a set (`setRefusalKey` in core/catalog/set-refusal.ts), said by the admin's one toast.
+	{ file: 'catalog/', prefix: 'prod_problem_', contracts: { files: ['product-bundle.ts'], start: /^bundle_/ } },
+	// Export ▾ on every list (`exportRefusal`).
+	{
+		file: 'exports/',
+		prefix: 'export_problem_',
+		named: [`${ADMIN}/shared/ui/export-menu/export-menu.ts`, 'EXPORT_NAMED'],
+		contracts: { files: ['exports.ts'], start: /^export_/ },
+	},
+	// `transferProblem` (core/transfers/transfers.gateway.ts), and the till's `counterProblemKey`, which says a refusal
+	// of the cash box or its day's sheet as the cash screens do.
+	{
+		file: 'transfers/',
+		prefix: 'tr_problem_',
+		named: [`${ADMIN}/core/transfers/transfers.gateway.ts`, 'TRANSFER_NAMED'],
+		listed: [`${ADMIN}/core/transfers/transfers.gateway.ts`, 'TRANSFER_CODES'],
+	},
+	{
+		file: 'counter/',
+		prefix: 'counter_problem_',
+		also: 'cash_problem_',
+		named: [`${ADMIN}/core/counter/counter-refusal.ts`, 'COUNTER_NAMED'],
+		listed: [`${ADMIN}/core/counter/counter-refusal.ts`, 'COUNTER_CODES'],
+	},
+	// The undo's own pop-up (`askUndo`): a supplier's credit note, a set-off, a prepaid use, a matched fee invoice.
+	...['undoCreditNote', 'undoSetOff', 'undoUse', 'unmatch'].map((by) => ({
+		file: 'expense-bills/',
+		by: [by],
+		prefix: 'undo_problem_',
+	})),
+	{ file: 'expense-bills/fee-invoices.ts', prefix: 'accounts_problem_' },
+	{
+		file: 'expense-bills/',
+		prefix: 'eb_problem_',
+		also: 'pur_problem_',
+		named: [`${ADMIN}/core/purchasing/purchase-refusal.ts`, 'PURCHASE_NAMED'],
+	},
+	{
+		file: 'self-invoices/',
+		prefix: 'si_problem_',
+		also: 'pur_problem_',
+		named: [`${ADMIN}/core/purchasing/purchase-refusal.ts`, 'PURCHASE_NAMED'],
 	},
 	// `purchaseRefusal` (core/purchasing/purchase-refusal.ts) on every purchases and stock page; the pop-ups that undo a
 	// step give it their own prefix.
@@ -240,6 +408,15 @@ export const ELSEWHERE = {
 	'cash/cash-moves.service.ts#decide': { from: [`${CORE}/cash/cash-moves.ts#moveApprovalProblem`] },
 	'cash/cash.service.ts#counted': { from: [`${CORE}/cash/cash-rules.ts#countOf`] },
 	'cash/cash.service.ts#settle': { from: [`${CORE}/cash/cash-rules.ts#settlementProblem`] },
+	'disputes/payment-disputes.service.ts#landsBy': {
+		from: [`${CORE}/ledger/money-postings.ts#bankLanding`],
+	},
+	'disputes/payment-disputes.service.ts#roleLedger': {
+		prefix: 'voucher_problem:',
+		from: [`${CORE}/ledger/roles.ts#resolveRole`],
+	},
+	'reports/report-builder.service.ts#run': { from: [`${CORE}/reports/report-engine.ts#specProblems`] },
+	'reports/report-builder.service.ts#checkSpec': { from: [`${CORE}/reports/report-engine.ts#specProblems`] },
 	'gst/gst-returns.service.ts#filedOutside': { from: [`${CORE}/ledger/gst-filing-order.ts#markFiledProblem`] },
 	'gst/gst-returns.service.ts#step': { from: [`${CORE}/ledger/gst-filing-order.ts#markFiledProblem`] },
 	'ledger/ledger.service.ts#byRole': { prefix: 'voucher_problem:', from: [`${CORE}/ledger/roles.ts#resolveRole`] },
@@ -261,6 +438,22 @@ export const ELSEWHERE = {
 	},
 	'ledger/money-landing.ts#save': { codes: ['money_landing_changed'] },
 	'ledger/tds.service.ts#markIn26as': { codes: ['tds_receivable_unknown'] },
+	'returns/refund-vouchers.service.ts#answer': { codes: ['refund_voucher_changed'] },
+	'returns/returns.service.ts#deleteDraft': { codes: ['credit_note_not_draft'] },
+	'self-invoices/self-invoices.service.ts#build': {
+		from: [`${CORE}/invoicing/self-invoice-rules.ts#selfInvoiceProblems`],
+	},
+	'self-invoices/self-invoices.service.ts#pay': {
+		from: [`${CORE}/invoicing/self-invoice-rules.ts#selfInvoicePaymentDayProblem`],
+	},
+	'self-invoices/self-invoices.service.ts#cancel': {
+		from: [`${CORE}/invoicing/self-invoice-rules.ts#selfInvoiceCancelProblems`],
+		codes: ['self_invoice_from_bill', 'self_invoice_set_off'],
+	},
+	'self-invoices/self-invoices.service.ts#cancelPaymentVoucher': {
+		from: [`${CORE}/invoicing/self-invoice-rules.ts#paymentVoucherCancelProblems`],
+		codes: ['payment_voucher_advance_used'],
+	},
 	'payroll/payroll-rules.service.ts#stillUsed': { from: [`${CORE}/payroll/rules-in-use.ts#rulesInUseCode`] },
 };
 
@@ -439,14 +632,24 @@ export function refusalsThrown(files = serviceFiles(), root = ROOT) {
 	return found;
 }
 
-/** The codes thrown as plain text, which never leave the API: `HttpExceptionFilter` sends only a refusal's issues. */
+/** What an exception is given: its text, or the `code` of a bare `{ code: '…' }`. */
+function thrownText(node) {
+	const code =
+		node && ts.isObjectLiteralExpression(node) ? node.properties.find((p) => p.name?.text === 'code') : null;
+	return textsOf(code ? code.initializer : node);
+}
+
+/**
+ * The codes thrown as plain text or as a bare `{ code }`, which never leave the API: `HttpExceptionFilter` sends only a
+ * refusal's issues.
+ */
 export function plainCodes(files = serviceFiles(), root = ROOT) {
 	return files.flatMap((file) => {
 		const source = sourceOf(root, file);
 		const found = [];
 		each(source, (node) => {
 			if (!ts.isNewExpression(node) || !/Exception$/.test(node.expression.getText(source))) return;
-			for (const code of textsOf(node.arguments?.[0]))
+			for (const code of thrownText(node.arguments?.[0]))
 				if (/^[a-z0-9]+(_[a-z0-9]+)+(:|$)/.test(code))
 					found.push({
 						file: file.slice(API.length + 1),
@@ -482,6 +685,10 @@ const BOOKS_NAMED = {
 	payment_needs_a_bank_ledger: 'books_payment_needs_a_bank_ledger',
 	payment_choose_bank_ledger: 'books_payment_choose_bank_ledger',
 	cash_box_below_zero: 'cash_problem_cash_box_below_zero',
+	number_already_issued: 'doc_numbering_err_number_already_issued',
+	number_year_unknown: 'doc_numbering_err_number_year_unknown',
+	numbering_settings_unreadable: 'doc_numbering_err_numbering_settings_unreadable',
+	series_full: 'doc_numbering_err_series_full',
 };
 
 /** The words the books' own refusals have on every screen (`booksRefusalKey` in the admin's `books-refusal.ts`). */
@@ -494,6 +701,20 @@ function booksKey(code) {
 	if (landing) return `books_no_bank_${landing[1]}`;
 	if (code === 'books_need_a_location') return code;
 	return BOOKS_NAMED[code] ?? null;
+}
+
+/**
+ * The words an order's pages have for a code of its papers (`invoiceProblemKey`, `returnProblemKey` and `refundProblemKey`
+ * in the admin, asked by `orderWords`).
+ */
+function paperKey(code) {
+	// A piece's SKU stands behind the reason, joined to it where the service adds it only when it knows one.
+	const [name, reason] = code.replace(/\{\}/g, '').split(':');
+	if (name === 'invoice_problem') return `inv_problem_${reason}`;
+	if (name === 'credit_note_problem') return `ret_problem_${reason}`;
+	if (name === 'credit_note_refund_undo_refused') return `cn_undo_problem_${reason}`;
+	if (/^(return|credit_note|payment_dispute|paypal_refund)_/.test(name)) return `ret_problem_${name}`;
+	return /^(nothing_to_refund$|refund_|set_off_)/.test(name) ? `rf_problem_${name}` : null;
 }
 
 /** The entry of `SCREENS` a refusal is shown by. */
@@ -565,16 +786,20 @@ export function judge(refusals, { root = ROOT, screens = SCREENS, elsewhere = EL
 		const inWords = (key) => (ownWords.get(screen) ?? said).every((language) => language[key]);
 		// What follows a colon is a value (an amount, a period), put into the words or left out.
 		const code = refusal.code.split(':')[0];
-		const named = maps.get(screen)?.get(code);
+		// A screen's own map may name a reason with its code (`counter_line_problem:out_of_stock`).
+		const names = maps.get(screen);
+		const named = names?.get(refusal.code.replace(/:\{\}$/, '')) ?? names?.get(code);
 		const first = `${screen.prefix}${screen.strip ? code.replace(screen.strip, '') : code}`;
-		const own = named ?? (screen.also && !inWords(first) ? `${screen.also}${code}` : first);
+		const paper = screen.papers && !inWords(first) ? paperKey(refusal.code) : null;
+		const own = named ?? paper ?? (screen.also && !inWords(first) ? `${screen.also}${code}` : first);
 		// An undo has words of its own for a refusal of the books (`undo_problem_voucher_problem_period_locked`).
 		const whole = `${screen.prefix}${refusal.code.replace(/:/g, '_')}`;
 		const general = booksKey(refusal.code);
 		const books = general !== own && (inWords(own) || inWords(whole)) ? null : general;
 		const key = books ?? (inWords(own) ? own : inWords(whole) ? whole : own);
 		if (!inWords(key)) return { ...at, key, problem: 'no-words', words: screen.words ?? WORDS };
-		if (lists.has(screen) && !books && !named && !lists.get(screen).has(code))
+		const listed = lists.get(screen);
+		if (listed && !books && !named && own === first && !listed.has(code))
 			return { ...at, key, problem: 'not-listed', list: `${screen.listed[1]} in ${screen.listed[0]}` };
 		return { ...at, key, problem: null };
 	});
@@ -585,7 +810,8 @@ const SAYS = {
 	'not-listed': (one) => `its words are there, but the screen doesn't use them: add it to ${one.list}`,
 	unreadable: () => "the code can't be read: type it, or name the function that decides it in ELSEWHERE",
 	'no-screen': () => 'no entry of SCREENS says which screen shows it',
-	'not-sent': () => 'thrown as plain text, so the screen never gets it: throw accountsRefusal(code)',
+	'not-sent': () =>
+		'thrown as plain text or a bare { code }, so the screen never gets it: throw accountsRefusal(code)',
 };
 
 function main() {
@@ -597,7 +823,7 @@ function main() {
 	const wrong = judged.filter((one) => one.problem);
 	if (!wrong.length) {
 		console.log(
-			`check-refusal-words: OK (${judged.length} refusals of accounts, banks, cash, gift cards, GST, orders, payroll, purchases, stock and TDS, each in words)`,
+			`check-refusal-words: OK (${judged.length} refusals of ${new Set(judged.map(({ file }) => file.split('/')[0])).size} areas, each in words)`,
 		);
 		return;
 	}

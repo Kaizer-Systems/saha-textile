@@ -55,7 +55,7 @@ export class CouponsService {
 
 	async get(id: string): Promise<Coupon> {
 		const coupon = await this.coupons.findById(id);
-		if (!coupon) throw new NotFoundException('That coupon does not exist');
+		if (!coupon) throw new NotFoundException(codedRefusal('coupon_not_found', 'That coupon does not exist'));
 		return coupon;
 	}
 
@@ -178,7 +178,9 @@ export class CouponsService {
 		} catch (error) {
 			if (error instanceof DuplicateCouponCodeError) {
 				throw new ConflictException(
-					codedRefusal('coupon_code_taken', `The code ${code} is already used by another coupon`, 'code'),
+					codedRefusal('coupon_code_taken', `The code ${code} is already used by another coupon`, 'code', {
+						code,
+					}),
 				);
 			}
 			if (error instanceof WelcomeCouponTakenError) {

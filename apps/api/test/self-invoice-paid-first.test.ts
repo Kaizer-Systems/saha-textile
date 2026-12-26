@@ -5,6 +5,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { SelfInvoicesService } from '../src/self-invoices/self-invoices.service';
 import { payingCash } from './cash-memory';
 import { NO_OPENINGS } from './no-openings';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('si_problem_', 'pur_problem_', 'eb_problem_', 'location_problem_');
 
 /**
  * Audit C4-1.11: rent of ₹30,000 received on 1 June is paid on 25 June and its self-invoice made on 10 July 2026. The

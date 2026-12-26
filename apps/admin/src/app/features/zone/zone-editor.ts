@@ -8,8 +8,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, Select2Data, Select2SearchEvent, Select2UpdateEvent } from 'ng-select2-component';
 import { Subject, debounceTime, firstValueFrom, switchMap } from 'rxjs';
 
-import { dateRefusal } from '@core/date-rules/date-refusal';
-import { apiProblem } from '@core/purchasing/purchasing-format';
+import { SETUP_PAGES, pageProblem } from '@core/accounts/page-refusals';
 import { AuthStore } from '@core/state/auth.store';
 import {
 	ZONE_TIERS,
@@ -41,22 +40,13 @@ function flatten(rows: readonly ICategory[] = [], depth = 0): Array<{ id: string
 	]);
 }
 
-/**
- * The rules the server flagged (refusal `zone_rule_problems`, params `{ problems: [{ ruleId, problem }] }`),
- * read from the error body as the API sends it (directly or wrapped once).
- */
+/** The rules the server flagged: it sends one issue for each mistake (`zone_rule_problems`), naming its rule. */
 export function zoneProblemsOf(error: unknown): Map<string, string[]> {
 	const map = new Map<string, string[]>();
-	const outer = (error as { error?: unknown } | null)?.error;
-	const wrapped = outer && typeof outer === 'object' ? (outer as { error?: unknown }).error : undefined;
-	const body = (wrapped && typeof wrapped === 'object' ? wrapped : outer) as { issues?: unknown } | undefined;
-	const issues = Array.isArray(body?.issues) ? body.issues : [];
-	for (const issue of issues as Array<{ params?: { problems?: unknown } }>) {
-		const rows = Array.isArray(issue?.params?.problems) ? issue.params.problems : [];
-		for (const row of rows as Array<{ ruleId?: unknown; problem?: unknown }>) {
-			if (typeof row.ruleId !== 'string' || typeof row.problem !== 'string') continue;
-			map.set(row.ruleId, [...(map.get(row.ruleId) ?? []), row.problem]);
-		}
+	for (const { code, params } of apiIssues(error)) {
+		if (code !== 'zone_rule_problems') continue;
+		const rule = String(params?.['rule'] ?? '');
+		map.set(rule, [...(map.get(rule) ?? []), String(params?.['problem'] ?? '')]);
 	}
 	return map;
 }
@@ -201,7 +191,7 @@ export class ZoneEditor {
 			this.rules.set(zone.rules);
 			this.productOptions.update((rows) => this.withChosen(rows));
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.error.set(pageProblem(error, this.transloco, SETUP_PAGES));
 		}
 	}
 
@@ -343,7 +333,7 @@ export class ZoneEditor {
 				),
 			);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(pageProblem(error, this.transloco, SETUP_PAGES));
 		} finally {
 			this.trying.set(false);
 		}
@@ -419,10 +409,7 @@ export class ZoneEditor {
 			return saved;
 		} catch (error) {
 			this.readProblems(error);
-			this.error.set(
-				dateRefusal(error, (key, params) => this.transloco.translate(key, params)) ??
-					apiProblem(error, this.transloco.translate('ord_action_failed')),
-			);
+			this.error.set(pageProblem(error, this.transloco, SETUP_PAGES));
 			return null;
 		} finally {
 			this.saving.set(false);
@@ -446,7 +433,7 @@ export class ZoneEditor {
 			this.notifier.showSuccess(this.transloco.translate(`zone_status_saved_${status}`));
 		} catch (error) {
 			this.readProblems(error);
-			this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.error.set(pageProblem(error, this.transloco, SETUP_PAGES));
 		} finally {
 			this.saving.set(false);
 		}

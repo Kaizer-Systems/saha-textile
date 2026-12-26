@@ -15,6 +15,9 @@ import { SupplierDues } from '../src/purchasing/supplier-dues';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
 import { inputTaxDocuments } from './input-tax-documents';
 import { NO_OPENINGS } from './no-openings';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('eb_problem_', 'pur_problem_', 'undo_problem_');
 
 /**
  * Posted expense bills in the rest of the books (brief 25 EB2): what each supplier is owed and their statement, the

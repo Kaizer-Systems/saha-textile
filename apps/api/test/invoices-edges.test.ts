@@ -6,6 +6,9 @@ import { describe, expect, it } from 'vitest';
 import { orderReceiptData } from '../src/documents/record-prints';
 import { InvoicesService } from '../src/invoicing/invoices.service';
 import { hsnRateTemplates } from './hsn-rates-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('inv_problem_', 'ord_problem_');
 
 /** Every fallback of issuing and reading tax invoices (accounts brief D1, Q5), one case each. */
 
@@ -367,6 +370,13 @@ describe('issuing a tax invoice: every fallback (D1)', () => {
 		expect(await ship(order, 'shp_3', ['a'])).toBeNull();
 	});
 
+	it('says the pieces went on another invoice meanwhile; a fault of the store stays a fault', async () => {
+		await expect(setup({ insertError: 'tax_invoice_line_taken' }).ship(orderOf())).rejects.toMatchObject({
+			response: { issues: [{ code: 'invoice_problem:just_invoiced' }] },
+		});
+		await expect(setup({ insertError: 'db_down' }).ship(orderOf())).rejects.toThrow('db_down');
+	});
+
 	it('ties a waiting invoice to the parcel and invoices only the lines added since', async () => {
 		const { service, ship, stored } = setup();
 		const waiting = await service.issueBeforeDispatch(orderOf(), null, '2026-11-23T09:00:00.000Z');
@@ -413,7 +423,7 @@ describe('issuing a tax invoice: every fallback (D1)', () => {
 		// Another copy of the API saved its invoice in between: the store's own rule refuses this one.
 		expect(await refusal(setup({ insertError: 'tax_invoice_line_taken' }), orderOf())).toMatchObject({
 			status: 409,
-			response: { issues: [{ code: 'invoice_problem:line_already_invoiced' }] },
+			response: { issues: [{ code: 'invoice_problem:just_invoiced' }] },
 		});
 		// Anything else that goes wrong while saving is told as it is.
 		expect(await refusal(setup({ insertError: 'connection lost' }), orderOf())).toMatchObject({

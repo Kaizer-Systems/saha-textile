@@ -93,7 +93,10 @@ interface Popup {
 	view: EmbeddedViewRef<unknown>;
 }
 
-async function editing(states: StatePayrollRules[] = [state('19')]) {
+async function editing(
+	states: StatePayrollRules[] = [state('19')],
+	ptYearCap = vi.fn((_on: string) => of<{ capINR: number | null }>({ capINR: 2_500 })),
+) {
 	TestBed.resetTestingModule();
 	document.body.querySelectorAll('.pt-test-modal').forEach((node) => node.remove());
 	const popups: Popup[] = [];
@@ -109,7 +112,10 @@ async function editing(states: StatePayrollRules[] = [state('19')]) {
 		providers: [
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
-			{ provide: PayrollGateway, useValue: { rules: vi.fn(() => of([version(states)])), addRules: vi.fn() } },
+			{
+				provide: PayrollGateway,
+				useValue: { rules: vi.fn(() => of([version(states)])), addRules: vi.fn(), ptYearCap },
+			},
 			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
 			{ provide: AuthStore, useValue: { permissions: signal(['accounts.index', 'accounts.lock']) } },
 			{
@@ -139,6 +145,7 @@ async function editing(states: StatePayrollRules[] = [state('19')]) {
 	const redraw = async () => {
 		popup.view.detectChanges();
 		await new Promise((resolve) => setTimeout(resolve, 0));
+		await fixture.whenStable();
 		popup.view.detectChanges();
 	};
 	await redraw();
@@ -402,11 +409,37 @@ describe('the State tax section of the pop-up (PT1–PT4)', () => {
 		expect(page.yearMost()).toBe(rupees(2_700));
 		expect(year().classList.contains('text-danger')).toBe(true);
 		expect(year().textContent).toContain('payroll_pt_year_over');
+		expect(page.yearCapText()).toBe('2,500');
 		(top().querySelector('select') as HTMLSelectElement).selectedIndex = 0;
 		top().querySelector('select')?.dispatchEvent(new Event('change'));
 		await redraw();
 		expect(page.picked()?.ptSlabs[1]?.otherMonth).toBeNull();
 		expect(top().querySelector('input[aria-label="payroll_pt_other_tax"]')).toBeNull();
+	});
+
+	it('holds the year’s most to the rule on the version’s own first day, and says nothing where none is installed', async () => {
+		const ptYearCap = vi.fn((on: string) =>
+			of<{ capINR: number | null }>({ capINR: on < '2027-04-01' ? 2_300 : on < '2028-04-01' ? 2_500 : null }),
+		);
+		const { page, redraw } = await editing(undefined, ptYearCap);
+		for (const [from, over, cap] of [
+			['2027-03-01', true, '2,300'],
+			['2027-04-01', false, '2,500'],
+			['2028-04-01', false, null],
+		] as const) {
+			page.patch({ from });
+			await redraw();
+			await redraw();
+			expect(ptYearCap).toHaveBeenLastCalledWith(from);
+			expect(page.overYearCap()).toBe(over);
+			if (cap) expect(page.yearCapText()).toBe(cap);
+			expect(modal('#pr_pt_year_most')?.classList.contains('text-danger')).toBe(over);
+		}
+		// No first day typed yet: nothing is asked and nothing is said.
+		const asked = ptYearCap.mock.calls.length;
+		page.patch({ from: '' });
+		await redraw();
+		expect([page.overYearCap(), ptYearCap.mock.calls.length]).toEqual([false, asked]);
 	});
 
 	it('has nothing to work out, and no women’s slabs to switch, once no State is left', async () => {

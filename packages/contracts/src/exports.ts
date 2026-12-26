@@ -47,7 +47,7 @@ export const ExportRequest = z.object({
 		.max(20)
 		.default([]),
 	columns: z.array(ExportColumn).min(1).max(40),
-	rows: z.array(z.record(z.string(), Cell)).max(EXPORT_ROWS_MAX),
+	rows: z.array(z.record(z.string(), Cell)).max(EXPORT_ROWS_MAX, { message: 'export_too_large' }),
 	/** A totals row, by column key, written last in bold. */
 	totals: z.record(z.string(), Cell).nullable().default(null),
 	/** Accounts exports are written to the edit log (who, what, which filters). */

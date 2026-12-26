@@ -202,7 +202,8 @@ who have every location, and anyone else gets `403 location_out_of_scope`
 The statement carries the layout's `rows` and, for the screens and files, `kind`, `from`, `to`, `compare`
 (`{ from, to, blank }` or null), `booksStartOn`, `financialYear` (`{ from, to, label }`, the company's financial year
 its last day falls in), `location`, `company` (the header), `lines`, `notes` and `checks`. Profit and loss by location
-carries `financialYear` too. A period that ends before it starts is refused with `report_period_backwards`.
+carries `financialYear` too. A period that ends before it starts is refused with `report_period_backwards`, and a
+statement whose layout isn't installed (Settings › Accounts templates) with `statement_not_installed`.
 
 ### Outstanding with ageing as at a day
 

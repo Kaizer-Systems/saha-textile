@@ -10,6 +10,7 @@ import { refusalWords } from '@core/accounts/books-refusal';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { ExportRefusal } from '@core/lists/every-row';
 import { apiIssues, saveBlob } from '@core/purchasing/purchasing-format';
+import { PAGE_EXPLAINS_ERRORS } from '@core/shipping/shipping.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { cellText, filterText, type ExportFilter, type Translate } from './export-words';
@@ -47,6 +48,11 @@ export function captured(
 	return out;
 }
 
+/** A refusal of an export whose words are another page's. */
+export const EXPORT_NAMED: Readonly<Record<string, string>> = {
+	export_too_large: 'import_problem_export_too_large',
+};
+
 /** The request itself was over the server's size: a 413 that names no reason (a list too long for a PDF names its own). */
 const tooMany = (error: unknown): boolean =>
 	error instanceof HttpErrorResponse && error.status === 413 && !apiIssues(error).length;
@@ -60,7 +66,7 @@ export function exportRefusal(error: unknown, transloco: Pick<TranslocoService, 
 		tooMany(error) ? new ExportRefusal('export_too_large') : error,
 		'export_problem_',
 		(word, values) => transloco.translate(word, values),
-		{ named: { export_too_large: 'import_problem_export_too_large' } },
+		{ named: EXPORT_NAMED },
 	);
 	return transloco.translate(key, params);
 }
@@ -178,7 +184,10 @@ export class ExportMenu {
 			if (source.rows.length > EXPORT_ROWS_MAX) throw new ExportRefusal('export_too_large');
 			const request = exportRequest(source, format, (key, params) => this.transloco.translate(key, params));
 			const blob = await firstValueFrom(
-				this.http.post(`${runtimeConfig.apiUrl}/admin/exports`, request, { responseType: 'blob' }),
+				this.http.post(`${runtimeConfig.apiUrl}/admin/exports`, request, {
+					...PAGE_EXPLAINS_ERRORS,
+					responseType: 'blob',
+				}),
 			);
 			saveBlob(`${request.fileName}.${format}`, blob);
 		} catch (error) {

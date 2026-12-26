@@ -255,7 +255,7 @@ export class InvoicesService {
 
 	async get(id: string): Promise<TaxInvoice> {
 		const invoice = await this.invoices.get(id);
-		if (!invoice) throw new NotFoundException('invoice_not_found');
+		if (!invoice) throw new NotFoundException(accountsRefusal('invoice_not_found'));
 		return invoice;
 	}
 
@@ -639,7 +639,7 @@ export class InvoicesService {
 		});
 		await this.invoices.insert(invoice, context).catch((error: Error) => {
 			if (error.message === 'tax_invoice_line_taken')
-				throw new ConflictException(accountsRefusal('invoice_problem:line_already_invoiced'));
+				throw new ConflictException(accountsRefusal('invoice_problem:just_invoiced'));
 			throw error;
 		});
 		// OS-09: an order on account is charged from this invoice; its hold is let go of by as much, and wholly once

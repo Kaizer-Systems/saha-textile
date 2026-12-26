@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest';
 
 import type { DocumentData } from '../src/documents/document-data';
 import { BusinessDocuments } from '../src/orders-setup/business-documents';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('setup_problem_', 'pur_problem_');
 
 const business = {
 	id: 'biz_1',
@@ -157,7 +160,11 @@ describe('a business account’s documents as PDF', () => {
 	});
 
 	it('refuses an unknown business, an unknown document, and an entry that prints with its order', async () => {
-		await expect(documents([], false).service.pdf('biz_x', 'doc_1')).rejects.toBeInstanceOf(NotFoundException);
+		const refused = await documents([], false)
+			.service.pdf('biz_x', 'doc_1')
+			.catch((error: unknown) => error);
+		expect(refused).toBeInstanceOf(NotFoundException);
+		expect(refused).toMatchObject({ response: { issues: [{ code: 'business_not_found' }] } });
 		await expect(documents([]).service.pdf('biz_1', 'doc_1')).rejects.toBeInstanceOf(NotFoundException);
 		await expect(
 			documents([entry({ documentType: 'order' })]).service.pdf('biz_1', 'doc_1'),

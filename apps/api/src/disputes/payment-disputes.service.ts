@@ -626,7 +626,7 @@ export class PaymentDisputesService {
 	async recoveryReceipt(id: string, index: number): Promise<{ order: Order; payment: ReceiptPayment }> {
 		const record = await this.get(id);
 		const recovery = record.recoveries[index];
-		if (!recovery?.receiptNumber) throw new NotFoundException({ code: 'receipt_not_issued' });
+		if (!recovery?.receiptNumber) throw new NotFoundException(accountsRefusal('receipt_not_issued'));
 		return {
 			order: await this.order(record.orderId),
 			payment: {
@@ -706,7 +706,7 @@ export class PaymentDisputesService {
 		try {
 			return resolveRole(chart.ledgers, role).id;
 		} catch (error) {
-			throw new BadRequestException(accountsRefusal((error as Error).message));
+			throw new BadRequestException(accountsRefusal(`voucher_problem:${(error as Error).message}`));
 		}
 	}
 
@@ -1100,13 +1100,13 @@ export class PaymentDisputesService {
 
 	private async order(id: string): Promise<Order> {
 		const order = await this.orders.findById(id);
-		if (!order) throw new NotFoundException('order_not_found');
+		if (!order) throw new NotFoundException(accountsRefusal('order_not_found'));
 		return order;
 	}
 
 	private async get(id: string): Promise<PaymentDispute> {
 		const record = await this.records.get(id);
-		if (!record) throw new NotFoundException('payment_dispute_not_found');
+		if (!record) throw new NotFoundException(accountsRefusal('payment_dispute_not_found'));
 		return record;
 	}
 

@@ -72,6 +72,10 @@ describe('returns gateway (accounts brief B)', () => {
 			key: 'ret_problem_past_deadline',
 			params: { sku: '' },
 		});
+		expect(returnProblemKey('credit_note_refund_undo_refused:wallet_short')).toEqual({
+			key: 'cn_undo_problem_wallet_short',
+			params: { sku: '' },
+		});
 		expect(returnProblemKey('credit_note_changed')).toEqual({
 			key: 'ret_problem_credit_note_changed',
 			params: { sku: '' },

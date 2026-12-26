@@ -6,7 +6,8 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { SETUP_PAGES, pageProblem } from '@core/accounts/page-refusals';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { ZONES_KEY, ZonesGateway, injectZonesQuery } from '@core/zones/zones.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askConfirm } from '@features/purchasing/shared/popups';
@@ -151,7 +152,7 @@ export class ZoneList {
 			void this.queryClient.invalidateQueries({ queryKey: [...ZONES_KEY] });
 			this.notifier.showSuccess(this.transloco.translate('zone_deleted'));
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(pageProblem(error, this.transloco, SETUP_PAGES));
 		}
 	}
 }

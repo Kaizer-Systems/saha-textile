@@ -10,6 +10,9 @@ import { SupplierAdvances } from '../src/purchasing/supplier-advances';
 import { payingCash } from './cash-memory';
 import { paidAheadOf } from './no-openings';
 import { dayChecks, dayRefusal } from './day-checks';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('eb_problem_', 'pur_problem_', 'undo_problem_');
 
 /** Brief 26 revision 10, H3: paying a supplier before their bill, chosen per supplier (R10-D3). */
 
@@ -645,7 +648,13 @@ describe('Used this month', () => {
 			);
 		expect((await again()).used).toEqual([booked]);
 		for (const changed of [{ amountINR: 90 }, { date: '2026-11-29' }, { note: '' }])
-			await expect(again(changed)).rejects.toThrow('supplier_prepaid_already_used');
+			await expect(again(changed)).rejects.toMatchObject({
+				response: {
+					issues: [
+						{ code: 'supplier_prepaid_already_used', params: { dateOn: '2026-11-30', amountINR: 100 } },
+					],
+				},
+			});
 		expect([ledger.post.mock.calls.length, uses.length]).toEqual([0, 0]);
 	});
 

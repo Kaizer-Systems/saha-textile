@@ -378,7 +378,7 @@ describe('MailboxesAdminService', () => {
 
 	it('says it is not set up without a key or an admin address', async () => {
 		expect(make(mailConfig({ tokenKey: undefined })).configured).toBe(false);
-		await expect(make(mailConfig({ adminUrl: undefined })).connectUrl('a')).rejects.toThrow('not set up');
+		await expect(make(mailConfig({ adminUrl: undefined })).connectUrl('a')).rejects.toThrow('gmail_not_set_up');
 		expect(service.configured).toBe(true);
 	});
 

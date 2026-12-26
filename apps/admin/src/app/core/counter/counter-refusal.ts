@@ -20,6 +20,13 @@ export const COUNTER_CODES: ReadonlySet<string> = new Set([
 	'tax_invoices_off',
 ]);
 
+/** A line that can't be sold, by the reason the counter's own check found. */
+export const COUNTER_NAMED: Readonly<Record<string, string>> = {
+	'counter_line_problem:noZonePrice': 'counter_problem_line_noZonePrice',
+	'counter_line_problem:out_of_stock': 'counter_problem_line_out_of_stock',
+	'counter_line_problem:unavailable': 'counter_problem_line_unavailable',
+};
+
 /** A whole-rupee figure as the counter's words show it: `₹50,000`. */
 const rupeeWords = (amount: number) => `₹${amount.toLocaleString('en-IN')}`;
 
@@ -55,7 +62,8 @@ export function counterProblemKey(
 			},
 		};
 	const [code, what = '', sku = ''] = message.split(':');
-	if (code === 'counter_line_problem') return { key: `counter_problem_line_${what}`, params: { sku } };
+	const line = COUNTER_NAMED[`${code}:${what}`];
+	if (line) return { key: line, params: { sku } };
 	// A return refused (an exchange's "coming back" half) says so in the returns screens' own words.
 	if (code.startsWith('return_')) return { key: `ret_problem_${code}`, params: { sku: what } };
 	if (code === 'invoice_problem') return { key: `counter_problem_invoice_${what}`, params: { sku } };

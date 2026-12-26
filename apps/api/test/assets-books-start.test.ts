@@ -6,6 +6,9 @@ import { AssetsController } from '../src/assets/assets.controller';
 import { AssetsService } from '../src/assets/assets.service';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { dayChecks, dayRefusal } from './day-checks';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('assets_problem_', 'undo_problem_', 'eb_problem_');
 
 /**
  * Fixed assets the books start with (FY 2025-26 audit V-14, CA round 4 K1.1 a; F-06): an asset used before the books

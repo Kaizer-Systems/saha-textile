@@ -9,7 +9,6 @@ import {
 	CODE_ON_WAGES_FROM,
 	CODE_WAGE_HEADS,
 	HEALTH_126_2026,
-	PT_YEAR_CAP_PAISE,
 	RENT_CITIES_2026,
 	ptStartingSetsFor,
 	ptYearMost,
@@ -809,13 +808,24 @@ export class PayrollRulesPage {
 	/** PT4: the sets the State being added can start from, and the one picked ('' for blank). */
 	readonly startingSets = computed<PtStartingSet[]>(() => ptStartingSetsFor(this.stateToAdd()));
 	readonly startFrom = signal('');
-	/** PT1: the most one person can pay in a year under the State as typed, and whether it passes ₹2,500. */
+	/** PT1: the most one person can pay in a year under the State as typed, and whether it passes the year's cap. */
 	readonly yearMost = computed(() => {
 		const st = this.picked();
 		return st ? yearMostOf(st) : 0;
 	});
-	readonly overYearCap = computed(() => this.yearMost() > PT_YEAR_CAP_PAISE);
+	/** The yearly most the limits rule set holds on the version's first day; until it is known, or with none, nothing is said. */
+	readonly yearCap = injectQuery(() => {
+		const from = this.form()?.from ?? '';
+		return {
+			queryKey: PAYROLL_KEYS.ptYearCap(from),
+			queryFn: () => firstValueFrom(this.gateway.ptYearCap(from)),
+			enabled: from !== '',
+		};
+	});
+	private readonly yearCapINR = computed(() => this.yearCap.data()?.capINR ?? Infinity);
+	readonly overYearCap = computed(() => inr(this.yearMost()) > this.yearCapINR());
 	readonly yearMostText = computed(() => num(inr(this.yearMost())));
+	readonly yearCapText = computed(() => num(this.yearCapINR()));
 
 	/** TX2: the income-tax slab tables and surcharge tiers in the form. */
 	readonly slabGroups = SLAB_GROUPS;

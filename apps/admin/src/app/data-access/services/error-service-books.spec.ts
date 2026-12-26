@@ -31,6 +31,10 @@ describe('the error notice for a books refusal', () => {
 			'Set a bank account first.',
 		);
 		expect(service.getClientErrorMessage({ error: { code: 'x', message: 'Readable' } })).toBe('Readable');
+		// A sentence beside the code: the code is what is looked up, for the books and for a record that isn't there.
+		const beside = (code: string) => ({ error: { error: { issues: [{ code, message: 'In English' }] } } });
+		expect(service.getClientErrorMessage(beside('books_need_a_location'))).toBe('books_need_a_location');
+		expect(service.getClientErrorMessage(beside('voucher_not_found'))).toBe('location_problem_not_found');
 	});
 
 	it('puts the codes of the cash pages, the counter and a bill already in the books in words', () => {

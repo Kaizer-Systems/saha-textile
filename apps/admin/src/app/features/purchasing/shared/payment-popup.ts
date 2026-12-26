@@ -10,9 +10,9 @@ import { firstValueFrom } from 'rxjs';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
 import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
-import { ExpenseBillsGateway, expenseBillProblemKey } from '@core/purchasing/expense-bills.gateway';
-import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
-import { RupeesPipe, apiIssueParams, apiProblem, rupees } from '@core/purchasing/purchasing-format';
+import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
+import { EXPENSE_BILL, purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { RupeesPipe, rupees } from '@core/purchasing/purchasing-format';
 import { BookOnDeclined, sendOrBookOn } from '@features/accounts/book-on';
 import { bankLedgers, cashLedgers } from '@features/accounts/cash-bank-ledgers';
 import { askingOverLimit } from '@features/accounts/cash-over-limit';
@@ -282,13 +282,8 @@ export class PaymentPopup {
 				this.error.set(openingProblem(this.transloco, error));
 				return;
 			}
-			const known =
-				bill.expenseBillVersion === undefined
-					? null
-					: expenseBillProblemKey(apiProblem(error, ''), apiIssueParams(error));
-			this.error.set(
-				known ? this.transloco.translate(known.key, known.params) : purchaseRefusal(error, this.transloco),
-			);
+			const own = bill.expenseBillVersion === undefined ? null : EXPENSE_BILL;
+			this.error.set(purchaseRefusal(error, this.transloco, own));
 		} finally {
 			this.saving.set(false);
 		}

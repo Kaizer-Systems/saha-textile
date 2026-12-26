@@ -1,10 +1,8 @@
 import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
-import { booksRefusalKey } from '@core/accounts/books-refusal';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { QUIET_ERRORS } from '@core/interceptors/request-flags';
-import { billSeenKey } from '@core/purchasing/bill-seen';
 
 import type {
 	GstHsnRates,
@@ -160,76 +158,4 @@ export class ExpenseBillsGateway {
 	}
 	private readonly supplier = (id: string, rest: string) =>
 		`${runtimeConfig.apiUrl}/admin/suppliers/${encodeURIComponent(id)}${rest}`;
-}
-
-/** The API's refusals with words of their own (`eb_problem_…`). */
-const KNOWN = new Set([
-	'expense_bill_not_found',
-	'expense_bill_not_draft',
-	'expense_bill_changed',
-	'expense_bill_cancelled',
-	'expense_bill_not_an_expense',
-	'expense_bill_no_gstin',
-	'expense_bill_composition_no_credit',
-	'expense_bill_reverse_charge_ask',
-	'expense_bill_reverse_charge_mixed',
-	'expense_bill_reverse_charge_two_rules',
-	'expense_bill_reverse_charge_rule_unknown',
-	'expense_bill_self_invoice_filed',
-	'self_invoices_unavailable',
-	'expense_bill_paid',
-	// Part of it was settled by a set-off with the same business's customer account.
-	'expense_bill_set_off',
-	'expense_bill_not_posted',
-	'expense_bill_paid_before_bill',
-	'overpayment',
-	'paid_in_future',
-	'payment_needs_a_bank_ledger',
-	'payment_choose_bank_ledger',
-	'use_self_invoice',
-	'supplier_unknown',
-	'location_unknown',
-	// Revision 10, H3.
-	'expense_bill_advance_short',
-	'supplier_not_prepaid',
-	'supplier_prepaid_short',
-	// The form's key already booked an advance or a use with other details.
-	'supplier_advance_already_booked',
-	'supplier_prepaid_already_used',
-	// H4.
-	'expense_bill_note_reverse_charge',
-	'expense_bill_note_before_bill',
-	'expense_bill_note_line_unknown',
-	'expense_bill_note_over_line',
-	'expense_bill_has_credit_notes',
-	'expense_bill_against_unknown',
-	// H5.
-	'expense_bill_assets_unavailable',
-	// A-19: an asset the bill made is no longer untouched (`tag` names it).
-	'expense_bill_asset_depreciated',
-	'expense_bill_asset_disposed',
-	'expense_bill_asset_corrected',
-	// H3: a recharge whose credits were moved out as used.
-	'expense_bill_prepaid_used',
-	// Audit F-12: a payment to a supplier abroad without Form 15CA, 15CB or "not needed".
-	'expense_bill_remittance_needed',
-	// B-06: a bill whose total is more than the books hold on one entry.
-	'expense_bill_too_large',
-]);
-
-/**
- * A refusal as a word key: the bill's own (`eb_problem_<code>`), or the books' (a locked month, a missing ledger) as
- * every posting screen words them. Null for anything else, which is shown as it came.
- */
-export function expenseBillProblemKey(
-	message: string,
-	values: Readonly<Record<string, string | number>> = {},
-): { key: string; params: Record<string, string> } | null {
-	if (KNOWN.has(message))
-		return {
-			key: `eb_problem_${message}`,
-			params: Object.fromEntries(Object.entries(values).map(([name, value]) => [name, String(value)])),
-		};
-	// The supplier bill (or their credit note) is already in the books as another document, named in the words.
-	return billSeenKey(message) ?? booksRefusalKey(message, values);
 }

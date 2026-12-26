@@ -4,6 +4,9 @@ import { DuplicateCouponCodeError, WelcomeCouponTakenError } from '@saha-textile
 import { describe, expect, it, vi } from 'vitest';
 
 import { CouponsService } from '../src/orders-setup/coupons.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('setup_problem_', 'pur_problem_');
 
 const write = { code: 'TEN', title: 'Ten off', kind: 'percentOff', value: 10 } as never;
 
@@ -26,7 +29,9 @@ describe('coupons', () => {
 		const { svc, repo } = setup();
 		await svc.list({ filter: 'all', page: 1, pageSize: 20 } as never);
 		expect(repo.list).toHaveBeenCalled();
-		await expect(svc.get('cpn_none')).rejects.toBeInstanceOf(NotFoundException);
+		const refused = await svc.get('cpn_none').catch((error: unknown) => error);
+		expect(refused).toBeInstanceOf(NotFoundException);
+		expect(refused).toMatchObject({ response: { issues: [{ code: 'coupon_not_found' }] } });
 	});
 
 	it('creates and updates a coupon, needing the revision that was edited', async () => {
@@ -45,7 +50,11 @@ describe('coupons', () => {
 				throw new DuplicateCouponCodeError('TEN');
 			},
 		});
-		await expect(taken.svc.create(write, 'adm')).rejects.toBeInstanceOf(ConflictException);
+		const refused = await taken.svc.create(write, 'adm').catch((error: unknown) => error);
+		expect(refused).toBeInstanceOf(ConflictException);
+		expect(refused).toMatchObject({
+			response: { issues: [{ code: 'coupon_code_taken', params: { code: 'TEN' } }] },
+		});
 		const broken = setup({
 			save: async () => {
 				throw new Error('database down');

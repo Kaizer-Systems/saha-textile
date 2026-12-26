@@ -1,7 +1,7 @@
 import type { ExpenseBill } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
-import { BillTaxDay } from '../src/self-invoices/reverse-charge-tax-day';
+import { BillTaxDay, changedMeanwhile } from '../src/self-invoices/reverse-charge-tax-day';
 
 /**
  * The day the tax on a bill under reverse charge counts on, when the bill is paid with money the supplier already held.
@@ -168,5 +168,22 @@ describe('whether the return holding a bill’s reverse-charge tax is filed', ()
 		expect(await filed({ filings }, { selfInvoiceId: null })).toBe(false);
 		expect(await filed({ filings, invoice: null })).toBe(false);
 		expect(await filed({ filings, invoice: { date: null } })).toBe(false);
+	});
+});
+
+describe('a save that did not go through', () => {
+	it('is refused when someone else’s came first; any other error of the store stays a fault', () => {
+		const refused = (code: string) => {
+			try {
+				return changedMeanwhile(new Error(code));
+			} catch (error) {
+				return error;
+			}
+		};
+		for (const code of ['self_invoice_changed', 'payment_voucher_changed'])
+			expect(refused(code)).toMatchObject({ status: 409, response: { message: code } });
+		const down = new Error('connection closed');
+		expect(() => changedMeanwhile(down)).toThrow(down);
+		expect(() => changedMeanwhile('down')).toThrow('down');
 	});
 });

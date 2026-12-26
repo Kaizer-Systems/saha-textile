@@ -252,7 +252,11 @@ describe('the timed jobs read', () => {
 		]);
 		expect(history.runs).toHaveBeenCalledWith(PAYPAL, RUNS_SHOWN, true);
 		expect(OpsTimedJobRuns.parse(await service.one('worker-zip-sweep')).job.title).toBe('Old photo downloads');
-		await expect(controller.one('nothing')).rejects.toBeInstanceOf(NotFoundException);
+		const gone: unknown = await controller.one('nothing').catch((error: unknown) => error);
+		expect(gone).toBeInstanceOf(NotFoundException);
+		expect((gone as NotFoundException).getResponse()).toMatchObject({
+			issues: [{ code: 'timed_job_not_found', message: 'No server here runs a timed job of that name.' }],
+		});
 		expect((await controller.list()).jobs.length).toBeGreaterThan(1);
 	});
 });

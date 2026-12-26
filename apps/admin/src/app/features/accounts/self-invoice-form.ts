@@ -12,8 +12,9 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
-import { SELF_INVOICE_KEYS, SelfInvoicesGateway, selfInvoiceProblemKey } from '@core/accounts/self-invoices.gateway';
-import { apiIssueParams, apiIssues, apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { SELF_INVOICE_KEYS, SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
+import { SELF_INVOICE, purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { apiIssueParams, apiIssues, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { monthLabel } from '@features/payroll/payroll-format';
@@ -23,7 +24,6 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { injectLocationReach } from '@shared/util/location-reach';
-import { placeRefusalKey } from '@shared/util/place-refusal';
 
 import { rupees } from './ledger-helpers';
 
@@ -198,14 +198,7 @@ export class SelfInvoiceFormPage {
 
 	/** A refusal in words. */
 	private problem(error: unknown): string {
-		const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
-		const known = selfInvoiceProblemKey(message);
-		const place = placeRefusalKey(error);
-		return place
-			? this.transloco.translate(place)
-			: known
-				? this.transloco.translate(known.key, known.params)
-				: message;
+		return purchaseRefusal(error, this.transloco, SELF_INVOICE);
 	}
 
 	/**

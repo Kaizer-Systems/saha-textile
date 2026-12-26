@@ -8,6 +8,9 @@ import { AccountsTemplatesModule } from '../src/accounts-templates/accounts-temp
 import { AccountsTemplatesService } from '../src/accounts-templates/accounts-templates.service';
 
 import { installRow, memoryTemplateStores } from './accounts-templates-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('at_problem_');
 
 /** Accounts templates (owner-approved 2026-11-24, steps T2 and D4): the library, lock state, what the books start from. */
 

@@ -89,7 +89,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1380 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1381 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1587,6 +1587,7 @@ Payroll runs, employees, pay revisions, attendance and the worklist.
 | `DELETE` | `/admin/attendance/leave/:employeeId/requests/:day`                    | `attendance.index`                        | Withdraw a leave request I asked for (L A)                                                                 |
 | `GET`    | `/admin/payroll/opening-pay`                                           | `payroll.index`                           | The months before the books start to bring pay in for, and what is brought in against the opening balances |
 | `GET`    | `/admin/payroll/rules`                                                 | `payroll.index`                           | Payroll rule versions, oldest first                                                                        |
+| `GET`    | `/admin/payroll/rules/pt-year-cap`                                     | `payroll.index`                           | The yearly most of professional tax on a day                                                               |
 | `POST`   | `/admin/payroll/rules`                                                 | `accounts.lock`                           | Add a dated payroll rule version                                                                           |
 | `GET`    | `/admin/payroll/schemes/:month`                                        | `payroll.index`                           | Which schemes apply in a month                                                                             |
 | `GET`    | `/admin/payroll/structures`                                            | `payroll.index`                           | Salary structure templates                                                                                 |

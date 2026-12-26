@@ -2,7 +2,10 @@ import type { OrderPayment, RefundVoucher } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { RefundVouchersService } from '../src/returns/refund-vouchers.service';
+import { refusalsInWords } from './refusals-in-words';
 import { refundGateway, RefundMemory } from './selling-refund-memory';
+
+refusalsInWords('gc_refusal_', 'rf_problem_');
 
 /** Gift card money in refund vouchers (brief "Gift cards", 7 Dec 2026): back to the gift card balance as new lots. */
 

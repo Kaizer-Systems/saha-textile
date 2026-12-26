@@ -20,6 +20,9 @@ import { ReportsModule } from '../src/reports/reports.module';
 import { StatementFilesService } from '../src/reports/statement-files.service';
 import { StatementsController } from '../src/reports/statements.controller';
 import { StatementsService } from '../src/reports/statements.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('report_problem_', 'import_problem_');
 
 /** The custom report builder and saved reports (accounts brief V1, V2). */
 

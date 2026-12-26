@@ -12,6 +12,9 @@ import { TransfersService } from '../src/transfers/transfers.service';
 import { dateRulesCopy } from './date-rules-copy';
 import { refusedDay } from './date-rules-memory';
 import { hsnRateTemplates } from './hsn-rates-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('tr_problem_');
 
 /** Stock transfers between locations (accounts brief N1–N8). */
 

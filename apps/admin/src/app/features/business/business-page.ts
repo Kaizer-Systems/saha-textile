@@ -9,6 +9,7 @@ import { injectQueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { SETUP_PAGES, pageWords } from '@core/accounts/page-refusals';
 import {
 	BUSINESSES_KEY,
 	BusinessesGateway,
@@ -223,11 +224,12 @@ export class BusinessPage {
 	async printDocument(row: LedgerStatementRow): Promise<void> {
 		const id = this.id();
 		if (!id) return;
-		const blob = await firstValueFrom(this.gateway.documentPdf(id, row.documentId)).catch(() => null);
-		if (!blob) {
-			this.notifier.showError(this.transloco.translate('print_failed'));
-			return;
-		}
+		const blob = await firstValueFrom(this.gateway.documentPdf(id, row.documentId)).catch((error: unknown) => {
+			const why = pageWords(error, this.transloco, SETUP_PAGES) ?? this.transloco.translate('print_failed');
+			this.notifier.showError(why);
+			return null;
+		});
+		if (!blob) return;
 		const url = URL.createObjectURL(blob);
 		window.open(url, '_blank', 'noopener');
 		setTimeout(() => URL.revokeObjectURL(url), 60_000);

@@ -5,6 +5,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { AuthenticatedPrincipal } from '../src/auth/session.guard';
 import { ReportBuilderService } from '../src/reports/report-builder.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('report_problem_', 'import_problem_');
 
 /** Business Insights B3: the report builder reads its new sources from Insights and pivots them. */
 

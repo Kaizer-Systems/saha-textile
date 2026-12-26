@@ -8,6 +8,9 @@ import { DateRulesService } from '../src/date-rules/date-rules.service';
 import { CreditNotesController } from '../src/returns/returns.controller';
 import { ReturnsService } from '../src/returns/returns.service';
 import { WalletService } from '../src/wallet/wallet.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('cn_undo_problem_', 'ret_problem_');
 
 /**
  * B7-ED5 (brief "Refunds, fees and draft entries", round 7): Reverse this refund on a credit note. CN/25-26/000002 as

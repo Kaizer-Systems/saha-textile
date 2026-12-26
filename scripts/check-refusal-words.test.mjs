@@ -64,6 +64,9 @@ const FILES = {
 			old() {
 				throw new ConflictException('entry_not_found');
 			}
+			bare() {
+				throw new ConflictException({ code: 'receipt_missing', message: 'In English' });
+			}
 		}`,
 	'apps/admin/src/app/bank.ts': `
 		export const LISTED = new Set(['account_off', 'account_in_use', 'rule_needs_words', 'rule_too_long', 'line_empty', 'line_twice', 'row_needs_price']);
@@ -73,7 +76,7 @@ for (const [file, text] of Object.entries(FILES)) {
 	mkdirSync(dirname(join(root, file)), { recursive: true });
 	writeFileSync(join(root, file), text);
 }
-// Every folder the check reads, so a folder added to its list needs no change here.
+// Every folder the check reads, so one added to its list needs no change here.
 for (const folder of FOLDERS) mkdirSync(join(root, 'apps/api/src', folder), { recursive: true });
 
 const files = serviceFiles(root);
@@ -131,10 +134,13 @@ describe('what the guard reads', () => {
 		assert.deepEqual(codesGivenBy('packages/core-domain/src/bank/rules.ts#read', root), ['file_unreadable']);
 	});
 
-	test('a code thrown as plain text never reaches a screen', () => {
+	test('a code thrown as plain text or as a bare { code } never reaches a screen', () => {
 		assert.deepEqual(
 			plainCodes(files, root).map(({ code, problem }) => [code, problem]),
-			[['entry_not_found', 'not-sent']],
+			[
+				['entry_not_found', 'not-sent'],
+				['receipt_missing', 'not-sent'],
+			],
 		);
 	});
 });
@@ -145,6 +151,38 @@ describe('what the guard says', () => {
 			['payout_empty', 'not-listed'],
 			['payout_negative', 'not-listed'],
 		]);
+	});
+
+	test('a reason named with its code in the screen’s own map is said by it; any other reason of the code by the code', () => {
+		const list = 'apps/admin/src/app/till.ts';
+		mkdirSync(dirname(join(root, list)), { recursive: true });
+		writeFileSync(
+			join(root, list),
+			"export const TILL_NAMED = { 'line_problem:out_of_stock': 'till_sold_out', unavailable: 'till_unavailable' };",
+		);
+		const screens = [{ file: 'banks/', prefix: 'bank_', named: [list, 'TILL_NAMED'] }];
+		const keys = [
+			'line_problem:out_of_stock',
+			'line_problem:out_of_stock:{}',
+			'line_problem:{}',
+			'unavailable',
+		].map(
+			(code) =>
+				judge([{ file: 'banks/banks.service.ts', by: 'one', line: 1, code }], {
+					root,
+					screens,
+					words: [said([])],
+				})[0].key,
+		);
+		assert.deepEqual(keys, ['till_sold_out', 'till_sold_out', 'bank_line_problem', 'till_unavailable']);
+	});
+
+	test('a code said with the words of the screen beside it needs no place on the screen’s own list', () => {
+		const refusal = { file: 'banks/banks.service.ts', by: 'one', line: 1, code: 'box_closed' };
+		const of = (words) =>
+			judge([refusal], { root, screens: [{ ...SCREEN, also: 'box_' }], words: [said(words)] })[0];
+		assert.equal(of(['box_box_closed']).problem, null);
+		assert.equal(of(['bank_box_closed']).problem, 'not-listed');
 	});
 
 	test('a code with words in one language only has no words', () => {
@@ -179,6 +217,37 @@ describe('what the guard says', () => {
 		const one = judged({ screens: [{ ...screen, words: [shop('en'), shop('bn')] }], words: [said([]), said([])] });
 		assert.deepEqual(problems(one), [['account_off', 'no-words']]);
 		assert.deepEqual(one.find(({ problem }) => problem)?.words, [shop('en'), shop('bn')]);
+	});
+
+	test("a refusal of an order's papers has the words every order page has for it", () => {
+		const keyOf = (code, words = []) => {
+			const refusal = { file: 'banks/banks.service.ts', by: 'one', line: 1, code };
+			const screens = [{ file: 'banks/', prefix: 'ord_', papers: true }];
+			return judge([refusal], { root, screens, words: [said(words)] })[0].key;
+		};
+		assert.deepEqual(
+			[
+				'invoice_problem:hsn_missing{}',
+				'credit_note_problem:past_deadline',
+				'credit_note_refund_undo_refused:went_out',
+				'return_changed',
+				'payment_dispute_changed',
+				'nothing_to_refund',
+				'set_off_unavailable',
+				'order_line_missing:{}',
+			].map((code) => keyOf(code)),
+			[
+				'inv_problem_hsn_missing',
+				'ret_problem_past_deadline',
+				'cn_undo_problem_went_out',
+				'ret_problem_return_changed',
+				'ret_problem_payment_dispute_changed',
+				'rf_problem_nothing_to_refund',
+				'rf_problem_set_off_unavailable',
+				'ord_order_line_missing',
+			],
+		);
+		assert.equal(keyOf('return_changed', ['ord_return_changed']), 'ord_return_changed');
 	});
 
 	test("the books' own refusals have their words on every screen", () => {

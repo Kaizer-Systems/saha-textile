@@ -145,5 +145,7 @@ export function returnProblemKey(message: string): { key: string; params: { sku:
 		return { key: `rf_problem_${code}`, params: { sku: first } };
 	if (!code.startsWith('return_') && !code.startsWith('credit_note_')) return null;
 	if (code === 'credit_note_problem') return { key: `ret_problem_${first}`, params: { sku: second } };
+	// Reversing a refund: why the way picked isn't offered, in the pop-up's own words.
+	if (code === 'credit_note_refund_undo_refused') return { key: `cn_undo_problem_${first}`, params: { sku: '' } };
 	return { key: `ret_problem_${code}`, params: { sku: first } };
 }

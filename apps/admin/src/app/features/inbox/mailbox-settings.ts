@@ -19,7 +19,8 @@ import { Select2 } from 'ng-select2-component';
 import { Editor, NgxEditorModule, type Toolbar, toHTML } from 'ngx-editor';
 import { type Subscription, firstValueFrom } from 'rxjs';
 
-import { dateSaid } from '@core/date-rules/date-refusal';
+import { type RefusalWords } from '@core/accounts/books-refusal';
+import { MAILBOXES_PAGES, pageRefusal } from '@core/accounts/page-refusals';
 import { INBOX_KEY, MailboxGateway } from '@core/mailboxes/mailbox.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { DateBox } from '@shared/ui/date-box/date-box';
@@ -44,13 +45,8 @@ import type { InboxLabel, MailboxFilter, MailboxVacation } from '@saha-textile/c
 
 const statusOf = (error: unknown): number => (error instanceof HttpErrorResponse ? error.status : 0);
 
-/** Why a settings change failed, by the API's status, as a translation key. */
-const SAVE_FAILED: Readonly<Record<number, string>> = {
-	400: 'inbox_filter_need',
-	403: 'inbox_filter_forwarding',
-	404: 'inbox_filter_gone',
-	409: 'inbox_settings_reconnect',
-};
+/** What the form itself finds wrong, as the page shows a refusal. */
+const found = (key: string): RefusalWords => ({ key, params: {} });
 
 /**
  * A mailbox's Gmail settings (G1), inside the Inbox for people with the mailbox's Settings right:
@@ -78,9 +74,7 @@ export class MailboxSettingsPanel {
 	readonly prefill = input<Partial<FilterForm> | null>(null);
 
 	readonly tab = signal<'filters' | 'vacation' | 'signature'>('filters');
-	readonly problem = signal<string | null>(null);
-	/** A day of the automatic reply the API refused, in words, for the problem that says it. */
-	readonly refusedDay = signal('');
+	readonly problem = signal<RefusalWords | null>(null);
 	readonly busy = signal(false);
 	readonly filterMatch = filterMatch;
 	readonly istDay = istDay;
@@ -100,10 +94,7 @@ export class MailboxSettingsPanel {
 	/** Why the settings could not be read: reconnect, no right, or Gmail not answering. */
 	readonly failure = computed(() => {
 		if (!this.query.isError() || this.query.data()) return null;
-		const status = statusOf(this.query.error());
-		if (status === 409) return 'inbox_settings_reconnect';
-		if (status === 403) return 'inbox_settings_no_right';
-		return 'inbox_gmail_unavailable';
+		return pageRefusal(this.query.error(), this.transloco, MAILBOXES_PAGES);
 	});
 	readonly userLabels = computed(() => this.labels().filter((label) => label.kind === 'label'));
 	/** "Apply a label" as a theme dropdown (brief "Dropdowns, alerts and screen polish", dd-b2_ib_filter). */
@@ -140,7 +131,7 @@ export class MailboxSettingsPanel {
 		const form = this.filterEdit();
 		const write = form ? filterWrite(form) : null;
 		if (!write) {
-			this.problem.set('inbox_filter_need');
+			this.problem.set(found('inbox_filter_need'));
 			return;
 		}
 		if (await this.run(() => firstValueFrom(this.gateway.addFilter(this.mailboxId(), write)))) {
@@ -182,12 +173,12 @@ export class MailboxSettingsPanel {
 		const vacation = this.vacation();
 		if (!vacation) return;
 		if (vacation.enabled && !vacation.message.trim()) {
-			this.problem.set('inbox_vacation_need_message');
+			this.problem.set(found('inbox_vacation_need_message'));
 			return;
 		}
 		if (this.replyBoxes().some((box) => box.invalid())) return;
 		if (vacation.startTime && vacation.endTime && vacation.endTime < vacation.startTime) {
-			this.problem.set('inbox_vacation_end_before_start');
+			this.problem.set(found('inbox_vacation_end_before_start'));
 			return;
 		}
 		await this.run(() => firstValueFrom(this.gateway.saveVacation(this.mailboxId(), vacation)));
@@ -259,9 +250,7 @@ export class MailboxSettingsPanel {
 		try {
 			await change();
 		} catch (error) {
-			const day = dateSaid(error, (key, params) => this.transloco.translate(key, params ?? {}));
-			this.refusedDay.set(day?.params['why'] ?? '');
-			this.problem.set(day?.key ?? SAVE_FAILED[statusOf(error)] ?? 'inbox_settings_failed');
+			this.problem.set(pageRefusal(error, this.transloco, MAILBOXES_PAGES, 'inbox_settings_failed'));
 			if (statusOf(error) === 404) void this.query.refetch();
 			return false;
 		} finally {

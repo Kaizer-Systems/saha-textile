@@ -13,6 +13,7 @@ import { runtimeConfig } from '@core/config/runtime-config';
 import { everyRow } from '@core/lists/every-row';
 import { LOCATION_KEYS, LocationsGateway, type LocationRow } from '@core/locations/locations.gateway';
 import { openPdf } from '@core/purchasing/purchasing-format';
+import { PAGE_EXPLAINS_ERRORS } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -155,7 +156,10 @@ export class LocationsListPage {
 			);
 			openPdf(
 				await firstValueFrom(
-					this.http.post(`${runtimeConfig.apiUrl}/admin/exports`, request, { responseType: 'blob' }),
+					this.http.post(`${runtimeConfig.apiUrl}/admin/exports`, request, {
+						...PAGE_EXPLAINS_ERRORS,
+						responseType: 'blob',
+					}),
 				),
 			);
 		} catch (error) {

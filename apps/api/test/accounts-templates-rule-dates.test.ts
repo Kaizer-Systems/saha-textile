@@ -8,6 +8,9 @@ import { AccountsTemplatesService } from '../src/accounts-templates/accounts-tem
 import { RuleUseRegistry } from '../src/accounts-templates/rule-use-registry';
 
 import { memoryTemplateStores } from './accounts-templates-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('at_problem_');
 
 /**
  * F-01 (owner, 12 Dec 2026): look-ups use the installed rule set and take each entry by its own law dates against the

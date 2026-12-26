@@ -208,13 +208,14 @@ describe('a refund voucher’s page (C2)', () => {
 	});
 
 	it('says why a retry was refused, in words when it knows the refusal', async () => {
-		for (const [fail, shown] of [
+		for (const [fail = '', shown = ''] of [
 			['refund_voucher_already_refunded', 'rf_problem_refund_voucher_already_refunded'],
 			['Gateway down', 'Gateway down'],
 		]) {
 			const { page, notifier } = setup({ fail });
+			const words = speak('en');
 			await page.retry();
-			expect(notifier.showError).toHaveBeenCalledWith(expect.stringContaining(shown));
+			expect(notifier.showError).toHaveBeenCalledWith(words[shown] ?? shown);
 			expect(page.busy()).toBe(false);
 		}
 	});

@@ -31,6 +31,9 @@ import { buy } from './accuracy/buying';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { addPlace, receiveStock, sendStock } from './accuracy/moving';
 import { ONE_STORE_PAN, oneStore, supplierOf } from './accuracy/one-store';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('tr_problem_');
 
 /**
  * Pieces moved between locations still go back to their supplier: from the location they are at, out of the cost layers

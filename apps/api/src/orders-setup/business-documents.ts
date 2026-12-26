@@ -17,7 +17,7 @@ export class BusinessDocuments {
 
 	async pdf(businessId: string, documentId: string): Promise<{ fileName: string; data: Uint8Array }> {
 		const business = await this.businesses.findById(businessId);
-		if (!business) throw new NotFoundException('That business does not exist');
+		if (!business) throw new NotFoundException(codedRefusal('business_not_found', 'That business does not exist'));
 		// The document's own rows, however long the account is: the customer side first, then the supplier side.
 		const [rows, setOffs] = await Promise.all([
 			this.ledger.forDocument(documentId),

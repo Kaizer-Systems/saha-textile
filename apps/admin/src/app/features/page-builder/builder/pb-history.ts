@@ -2,9 +2,9 @@ import { Component, inject, signal } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
-import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { lastValueFrom } from 'rxjs';
 
+import { PAGE_BUILDER_PAGES, pageProblem } from '@core/accounts/page-refusals';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { type RevisionRow, PageBuilderGateway } from '@core/page-builder/page-builder.gateway';
@@ -58,8 +58,7 @@ export class PbHistory {
 		this.readOnly.set(input.readOnly);
 		this.gateway.history(input.layoutId).subscribe({
 			next: (answer) => this.revisions.set(answer.revisions),
-			error: (error) =>
-				this.error.set(readApiErrorMessage(error) ?? this.transloco.translate('pb_action_failed')),
+			error: (error) => this.error.set(pageProblem(error, this.transloco, PAGE_BUILDER_PAGES)),
 		});
 	}
 
@@ -76,7 +75,7 @@ export class PbHistory {
 			}
 		} catch (error) {
 			tab?.close();
-			this.error.set(readApiErrorMessage(error) ?? this.transloco.translate('pb_action_failed'));
+			this.error.set(pageProblem(error, this.transloco, PAGE_BUILDER_PAGES));
 		}
 	}
 

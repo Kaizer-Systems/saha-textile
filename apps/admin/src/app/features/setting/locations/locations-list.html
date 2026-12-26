@@ -102,11 +102,7 @@
 					}
 					<td>{{ l.people }}</td>
 					<td>
-						<div
-							class="d-inline-block"
-							[class.status-success]="l.active"
-							[class.status-pending]="!l.active"
-						>
+						<div [class]="l.active ? 'status-success' : 'status-pending'">
 							<span>{{ (l.active ? 'active' : 'location_switched_off') | transloco }}</span>
 						</div>
 					</td>

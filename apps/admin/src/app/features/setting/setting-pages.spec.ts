@@ -8,6 +8,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { BehaviorSubject, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { refusedStep, said } from '@core/accounts/refused-screen.testing';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -47,8 +48,13 @@ const put = (key: readonly unknown[], value: unknown) => {
 	h.bump();
 };
 
+/** Every key as itself with its values, but a location's refusal in the words the admin ships. */
 const t = (key: string, params?: Record<string, unknown>) =>
-	params && Object.keys(params).length ? `${key}(${Object.values(params).join('|')})` : key;
+	key.startsWith('location_problem_')
+		? said('en', key, params)
+		: params && Object.keys(params).length
+			? `${key}(${Object.values(params).join('|')})`
+			: key;
 
 const gateway = {
 	list: vi.fn(() => of([])),
@@ -224,11 +230,9 @@ describe('Settings › Locations', () => {
 		expect(gateway.save).toHaveBeenCalledWith('loc_1', expect.objectContaining({ pettyCashFloatINR: 500 }));
 		await c.toggleActive();
 		expect(gateway.setActive).toHaveBeenCalledWith('loc_1', false);
-		gateway.save.mockReturnValueOnce(
-			throwError(() => ({ error: { error: { message: 'location_problem:state_gst' } } })),
-		);
+		gateway.save.mockReturnValueOnce(throwError(() => refusedStep('gstin_other_state')));
 		await c.save();
-		expect(notifier.showError).toHaveBeenCalledWith('location_problem_state_gst');
+		expect(notifier.showError).toHaveBeenCalledWith(said('en', 'location_problem_gstin_other_state'));
 		gateway.save.mockReturnValueOnce(throwError(() => new Error('down')));
 		await c.save();
 		expect(notifier.showError).toHaveBeenCalledWith('location_save_failed');

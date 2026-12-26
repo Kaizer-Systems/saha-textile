@@ -80,7 +80,12 @@ export function refundLookup(records: readonly RefundRecord[] | null, reference:
  * waiting, `lookup` is what the gateway's refund list said when it was read for this request: only "none exists" or
  * "not made" lets the bank transfer through (owner's rule: bank transfer never on an unanswered gateway refund).
  */
-export function payByBankRefusal(voucher: Voucher, lookup: RefundLookup | null): string | null {
+export function payByBankRefusal(
+	voucher: Voucher,
+	lookup: RefundLookup | null,
+):
+	| `refund_voucher_${'already_refunded' | 'set_off' | 'to_balance' | 'gateway_refunded' | 'gateway_unanswered'}`
+	| null {
 	if (voucher.status === 'refunded' || voucher.status === 'kept') return 'refund_voucher_already_refunded';
 	if (voucher.how === 'set_off') return 'refund_voucher_set_off';
 	if (TO_ITSELF.has(voucher.how)) return 'refund_voucher_to_balance';

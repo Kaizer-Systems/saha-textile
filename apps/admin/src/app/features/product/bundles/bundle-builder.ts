@@ -15,10 +15,12 @@ import { DomSanitizer, type SafeResourceUrl } from '@angular/platform-browser';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { BUNDLE_CATEGORY_MAX } from '@saha-textile/contracts/values';
 import { indiaMoment, istDay } from '@saha-textile/core-domain/days';
 import { Editor, NgxEditorModule } from 'ngx-editor';
 import { firstValueFrom } from 'rxjs';
 
+import { categoryLimitRefusal, mostTaken, takeRefusal } from '@core/catalog/set-refusal';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { dateRefusal } from '@core/date-rules/date-refusal';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
@@ -140,6 +142,11 @@ export class BundleBuilder {
 	readonly method = computed(() => this.methods().find((row) => row.id === this.draft()?.pricing.methodId) ?? null);
 	readonly anySale = computed(() => [...this.items().values()].some((item) => item.saleINR !== null));
 	readonly errors = computed(() => this.checks().filter((check) => check.severity === 'error'));
+	/** A level's two number boxes: the most each may be, and why the save would refuse what is typed. */
+	readonly mostTaken = mostTaken;
+	readonly takeRefusal = takeRefusal;
+	readonly categoryMost = BUNDLE_CATEGORY_MAX;
+	readonly categoryLimitRefusal = categoryLimitRefusal;
 	/** The set's own rules in plain words (C04), read when drawn so they follow the language once it has loaded. */
 	ruleWords(): string[] {
 		const t = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
@@ -262,7 +269,7 @@ export class BundleBuilder {
 		try {
 			this.apply(await firstValueFrom(this.bundles.draft(this.productId, draft)));
 		} catch {
-			// A half-made level (no items yet) is fine to keep editing; the checks say what is missing.
+			// A half-made set is fine to keep editing: `draft` says nothing, and the save says what is still wrong.
 		}
 	}
 

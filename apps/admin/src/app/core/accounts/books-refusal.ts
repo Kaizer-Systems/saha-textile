@@ -7,6 +7,7 @@ import {
 	rupees,
 	shortDate,
 } from '@core/purchasing/purchasing-format';
+import { placedRecordKey } from '@shared/util/place-refusal';
 
 import type { TranslocoService } from '@jsverse/transloco';
 
@@ -29,7 +30,11 @@ import type { TranslocoService } from '@jsverse/transloco';
  * - `payment_needs_a_cash_ledger`, `payment_needs_a_bank_ledger` → a payment from a ledger that is not cash, or not a
  *   bank; `payment_choose_bank_ledger` → the books have several banks and none was named;
  * - `tds_…`, `income_tax_year_not_installed` → the TDS deducted from a payment, wherever it is paid (a supplier's bill, an
- *   expense bill, a self-invoice): the words of Accounts › TDS payable.
+ *   expense bill, a self-invoice): the words of Accounts › TDS payable;
+ * - `number_…`, `series_full` → a document that could not be given its number, whatever it is: the words of Settings ›
+ *   Document numbering;
+ * - `documents_unavailable`, `document_format_missing` → a document that could not be drawn, whatever it is: the words of
+ *   Settings › Document formats.
  */
 export function booksRefusalKey(
 	message: string,
@@ -81,12 +86,24 @@ export function booksRefusalKey(
 		return { key: `pm_refused_${message}`, params: {} };
 	if (/^tds_[a-z_]+$/.test(message) || message === 'income_tax_year_not_installed')
 		return { key: `tds_problem_${message}`, params: tdsValues(values) };
+	if (/^(number_already_issued|number_year_unknown|numbering_settings_unreadable|series_full)$/.test(message))
+		return { key: `doc_numbering_err_${message}`, params: numberValues(values) };
+	if (/^(documents_unavailable|document_format_missing)$/.test(message))
+		return { key: `docf_problem_${message}`, params: {} };
 	return null;
 }
 
 /** What a challan's month and section still owe, as the refusal of a larger one names it; nothing for any other. */
 function tdsValues(values: Readonly<Record<string, string | number>>): Record<string, string> {
 	return typeof values['owedINR'] === 'number' ? { owed: rupees(values['owedINR']) } : {};
+}
+
+/** The number already taken, or the day no GST year covers, as the numbering refusals name them. */
+function numberValues({ number, day }: Readonly<Record<string, string | number>>): Record<string, string> {
+	return {
+		...(number === undefined ? {} : { number: String(number) }),
+		...(day === undefined ? {} : { day: shortDate(String(day)) }),
+	};
 }
 
 /** A refusal as a word key and its values. */
@@ -121,7 +138,8 @@ export function apiSentence(error: unknown, failed: string): string {
 /**
  * A refused step in the reader's words: a day that may not be used, with the days that work; else the screen's own
  * (`<prefix><code>`, or the key `named` gives the code), else the books' (a locked month, no ledger for a role, cash
- * that is not there), else `failed`. The values a refusal carries are written as the screens write theirs
+ * that is not there), else a record that isn't there or is at a location the reader doesn't have, else `failed` (left
+ * empty by a caller that has other words to try). The values a refusal carries are written as the screens write theirs
  * (`refusalValues`). A code is never shown: `pnpm check:refusal-words` keeps the words of every code the accounts
  * services can send.
  */
@@ -141,7 +159,8 @@ export function refusalWords(
 	const key = named[code] ?? `${prefix}${code}`;
 	if (translate(key) !== key)
 		return { key, params: refusalValues(values, (word, params) => translate(word, params)) };
-	return booksRefusalKey(full, values) ?? { key: failed, params: {} };
+	const books = booksRefusalKey(full, values);
+	return books ?? { key: (failed && placedRecordKey(error)) || failed, params: {} };
 }
 
 /** `refusalWords` as the sentence itself, for a page that shows the refusal and nothing else. */

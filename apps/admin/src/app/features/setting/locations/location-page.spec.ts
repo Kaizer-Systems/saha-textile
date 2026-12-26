@@ -8,6 +8,7 @@ import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query-exper
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { refusedStep } from '@core/accounts/refused-screen.testing';
 import { ReportsGateway } from '@core/accounts/reports.gateway';
 import { CashGateway } from '@core/cash/cash.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
@@ -249,7 +250,7 @@ describe('a location’s page (K3)', () => {
 				() =>
 					new HttpErrorResponse({
 						status: 400,
-						error: { error: { message: 'location_problem:in_use:openOrders=3,openSheets=1' } },
+						...refusedStep('in_use', { openOrders: 3, openSheets: 1 }),
 					}),
 			),
 		);
@@ -295,21 +296,21 @@ describe('a location’s refusal in words (K2, K3)', () => {
 			],
 		});
 		const t = TestBed.inject(TranslocoService);
-		const refusal = (message: string) => ({ error: { error: { message } } });
-		expect(locationProblemText(t, refusal('location_problem:short_code_taken'), 'location_save_failed')).toBe(
+		expect(locationProblemText(t, refusedStep('short_code_taken'), 'location_save_failed')).toBe(
 			'Short code taken',
 		);
 		expect(
 			locationProblemText(
 				t,
-				refusal('location_problem:shift_in_use:Morning=Priya;Arjun'),
+				refusedStep('shift_in_use', { shift: 'Morning', people: 'Priya, Arjun' }),
 				'location_save_failed',
 			),
 		).toBe('Morning is worked by Priya, Arjun');
-		expect(locationProblemText(t, refusal('location_problem:shift_in_use:Morning'), 'location_save_failed')).toBe(
-			'Morning is worked by ',
-		);
-		expect(locationProblemText(t, refusal('something_else'), 'location_save_failed')).toBe('Couldn’t save');
+		// A code this admin doesn't know: the API's own sentence, or the screen's fallback when it sent none.
+		expect(locationProblemText(t, refusedStep('something_else'), 'location_save_failed')).toBe('In English');
+		expect(
+			locationProblemText(t, refusedStep('something_else', {}, 'something_else'), 'location_save_failed'),
+		).toBe('Couldn’t save');
 		expect(locationProblemText(t, new Error('offline'), 'location_save_failed')).toBe('Couldn’t save');
 	});
 });

@@ -11,12 +11,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { speak } from '@core/accounts/cash-short.testing';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { DAY_REFUSED_SAID, dayRefused } from '@core/date-rules/day-refused.testing';
 import { setDateLanguage } from '@core/i18n/date-language';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { SelfInvoicePage } from './self-invoice-page';
+
+/** The words the admin ships for a refusal; every other key comes back as itself. */
+const REFUSED = shippedWords('en', /^(si|pur)_problem_/);
 
 /** D3: an issued self-invoice, paid with a payment voucher. */
 
@@ -111,7 +115,14 @@ function setup(
 	};
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
-		imports: [SelfInvoicePage, TranslocoTestingModule.forRoot({ langs: { en: {} } })],
+		imports: [
+			SelfInvoicePage,
+			TranslocoTestingModule.forRoot({
+				langs: { en: REFUSED },
+				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+				preloadLangs: true,
+			}),
+		],
 		providers: [
 			provideRouter([]),
 			provideTanStackQuery(new QueryClient()),
@@ -281,12 +292,12 @@ describe('an issued self-invoice (D3)', () => {
 
 	it('says why a payment was refused, in words when it knows the refusal', async () => {
 		for (const [fail, shown] of [
-			['overpayment', 'si_problem_overpayment'],
+			['self_invoice_changed', REFUSED['si_problem_self_invoice_changed']],
 			['Network down', 'Network down'],
 		]) {
 			const { page, notifier } = setup({ fail });
 			await page.pay(invoice() as never);
-			expect(notifier.showError).toHaveBeenCalledWith(expect.stringContaining(shown));
+			expect(notifier.showError).toHaveBeenCalledWith(shown);
 			expect(page.busy()).toBe(false);
 		}
 	});
@@ -314,7 +325,7 @@ describe('an issued self-invoice (D3)', () => {
 		await refused.page.cancel(invoice() as never);
 		const refusedAsk = refused.asked.start.mock.calls[0]?.[0] as { act: (reason: string) => Promise<unknown> };
 		await expect(refusedAsk.act('x')).rejects.toMatchObject({
-			error: { message: expect.stringContaining('si_problem_only_super_admin') },
+			error: { message: REFUSED['si_problem_only_super_admin'] },
 		});
 	});
 });

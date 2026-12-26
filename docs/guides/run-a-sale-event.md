@@ -146,7 +146,7 @@ Only a draft can be deleted. A published event is cancelled instead.
 
 ## Read the results
 
-Open an ended sale and go to the **Review** tab. **Results** shows the sale's **Orders**, **Units sold**, **Revenue** and **Discount given**, counted from paid orders placed while it ran, and then a row per product with its normal price, sale price, units, revenue and discount. For cloth sold by the metre the two prices are for a metre and the units are tenths of a metre: 2.3 m counts as 23. The record keeps the prices themselves, so it reads the same after products change.
+Open an ended sale and go to the **Review** tab. **Results** shows the sale's **Orders**, **Units sold**, **Revenue** and **Discount given**, counted from what was sold at this sale's price on paid orders, and then a row per product with its normal price, sale price, units, revenue and discount. Something sold at another price while the sale ran, such as a business's own price, is not in it. For cloth sold by the metre the two prices are for a metre, and each cut is one unit: 2.3 m counts as 1. A set the sale lowered is one unit, with its pieces' money. The record keeps the prices themselves, so it reads the same after products change.
 
 ## A launch instead of a sale
 

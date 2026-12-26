@@ -124,7 +124,7 @@ An exchange takes pieces back and gives other pieces in their place. Left with n
 
 1. Open **Cash › Exchange at the counter**.
 2. Type the **Bill number**: the order number or the tax invoice number printed on the bill. Press **Find the bill**.
-3. Under **Coming back**, type the quantity of each piece the buyer returns. Under **Goes**, choose **Back to stock (for sale)** or **Damaged, keep it**.
+3. Under **Coming back**, type the quantity of each piece the buyer returns; cloth is typed in metres, such as 2.3. Under **Goes**, choose **Back to stock (for sale)** or **Damaged, keep it**.
 4. Choose **Why it came back**. A piece that was sold as not returnable says so under its name, and its box opens only for **Damaged on arrival**, **Wrong item sent** or **Not as described**.
 5. Under **Going out instead**, scan the SKU of each piece the buyer takes. Leave it empty for a plain return.
 6. Check **Sold by**. It starts with the old bill's salesman; choose another when someone else serves the buyer.

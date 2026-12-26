@@ -82,7 +82,7 @@ A return (`OrderReturn`, numbered `ST-2611-482190/R1`) holds the order, its invo
 
 The money still goes back without the piece. A defect or the wrong piece is a price adjustment of the piece's full price (`price_adjustment`): no goods come back and stock does not change. A parcel the courier lost or damaged is a `lost_in_transit` note. The card on the order page names both.
 
-**Lines sold as not returnable.** Each order line carries `returnable`, frozen when it is sold: the product's own answer, else its main category's (`ReturnableAtSale`, core `productReturnable`). The shop's checkout, Create order, lines added to an open order, and the counter write it, and each piece, free item and extra of a set carries its own product's answer. A change to the product later never changes a line already sold. Core `returnTaken` decides at the returns desk:
+**Lines sold as not returnable.** Each order line carries `returnable`, frozen when it is sold: the product's own answer, else its main category's (`ReturnableAtSale`, core `productReturnable`). The shop's checkout, Create order, lines added to an open order, and the counter write it, and each piece, free item and extra of a set carries its own product's answer. A change to the product later never changes a line already sold. The same step writes `soldBy: 'metre'` on a line of cloth, so whatever shows the order knows its quantity is a length in tenths of a metre. Core `returnTaken` decides at the returns desk:
 
 | Line's `returnable` | `damaged_on_arrival`, `wrong_item`, `not_as_described` | `size_or_fit`, `changed_mind`, `other` |
 | ------------------- | ------------------------------------------------------ | -------------------------------------- |

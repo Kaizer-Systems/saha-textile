@@ -47,7 +47,7 @@ A set's price is split over its pieces in proportion to their Price in this set 
 
 ## Orders as a tree
 
-Checkout and staff orders expand a set into one order line for the set (`role: bundle`, no amount, no stock) and child lines (`piece`, `free`, `extra`) with `parentLineId`. Stock is held and sold per piece; shipping weighs the set by its pieces (`order-tree.ts`). The admin order page shows the tree with Set, Free and Extra chips.
+Checkout and staff orders expand a set into one order line for the set (`role: bundle`, no amount, no stock) and child lines (`piece`, `free`, `extra`) with `parentLineId`. Stock is held and sold per piece; shipping weighs the set by its pieces (`order-tree.ts`). A piece that is cloth keeps its price for one metre, as cloth sold on its own does. A sale event that set the price is named on the set's line and on its pieces ([What an order keeps of the sale](../business-flows/events.md#what-an-order-keeps-of-the-sale)). The admin order page shows the tree with Set, Free and Extra chips.
 
 On **Orders › Create order**, a set's card shows "N sets possible" and **Configure**, which opens a pop-up to pick each level's pieces, sizes and extras and shows the set price before **Add to order**. The cart lists the set's pieces beneath it. An order made at a location counts the pieces' free stock in every location; the shop counts only the stock offered on the website.
 

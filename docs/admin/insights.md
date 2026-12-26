@@ -108,7 +108,7 @@ The repository hands stock, stock on order, goods received and supplier figures 
 - With a filter on, couriers, running costs and the gateways' charges are left out, because the books keep them for the whole shop only. PayPal's fees are read from that part's own payments. The card says so, and its last step reads "Left before couriers and running costs".
 - Parcels paid for from petty cash (the Courier and postage head) count with the couriers.
 - Pieces written off keep their cost in the profit: they were bought and are gone.
-- The Returns charts elsewhere count returned lines at their price on the day the return was asked for, so they can differ from this step.
+- The Returns charts elsewhere count what comes back at its part of the sold line's total, on the day the return was asked for, so they can differ from this step.
 
 A line's GST is what its issued tax invoice charges on that line. Issuing or cancelling an invoice lists its order for the next refresh in the same write. Before there is an invoice, `chargesNoGst` (`core-domain/src/insights/sale-tax.ts`) applies the invoice's own rules:
 

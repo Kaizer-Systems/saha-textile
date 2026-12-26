@@ -107,6 +107,23 @@ An entry applies from the sale's start to its end by the clock, whatever the sto
 
 The cart and checkout are priced by the server, so a cart re-prices on its next read when a sale starts or ends. Search, price filters and sorting are re-indexed for the touched products at each start and end. The product page reads `saleEndsAt` from the catalogue to show its "Hurry up! Sale ends in" timer for the soonest-ending sale on that product.
 
+### What an order keeps of the sale
+
+An order line keeps the sale that set its price: `pricing.saleUnitINR` and `pricing.saleEventId`, beside `pricing.regularUnitINR`, the price before the sale. The price and its event come from one answer of `SalePriceBook`, carried with the price from the product page or the staff's cart to the line, never read again when the order is placed. `saleOnLine` (`apps/api/src/orders/sale-on-line.ts`) writes the sale price and its event together, or neither: a line names a sale only when that sale's price is what was charged. A business's zone price, a price typed by staff, and a sale price no lower than the product's own name none.
+
+Every way of making an order keeps it: the shop's checkout, Create order, items added to an open order, the counter, and what goes out in a counter exchange. It is kept as sold: a sale changed, ended or cancelled later changes no order.
+
+A set's own line holds no money, so its pieces carry the sale:
+
+| How the set came to its price                                             | What names the sale                                                                     |
+| ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| The sale lowers sets, and lowered this one                                | The set's line (`set.saleEventId`) and each piece at its share: ₹2,700 for a ₹3,000 set |
+| The set costs what its pieces cost bought separately, one of them on sale | That piece alone, at its share                                                          |
+| The set's own price is lower than its pieces, one of them on sale or not  | None: the sale had no part in the price                                                 |
+| Free items, extras, and a piece whose share is ₹0                         | None                                                                                    |
+
+Commission's sale event condition and its "leave out pieces on a sale event", the split by sale event in Insights, and the sale's own record all read these fields. Orders placed before lines kept them name no sale, and are not rewritten.
+
 ## Publish
 
 `shopEventPublishProblems` in core-domain and the API's catalogue checks list everything that stops Publish, one problem per line:
@@ -131,7 +148,7 @@ The problems travel as field issues, which the API's error filter passes to the 
 Each start and end is one conditional write (`scheduled → live`, `live → ended`). When two passes meet at the same moment (two API copies, or the clock and an admin change in another copy), only the one whose write succeeds runs the step.
 
 - **Launch start.** The launch's draft categories go live in their canonical place on the shop menu. Every draft product in them or with one of the launch's tags, except the held ones, and every product picked alone is checked against Go Live again. The list is worked out once, at the start: a product that gets the tag later is not put live by it. A product edited since Publish so that it fails Go Live stays draft. A product someone put live by hand is left alone. `launchReport` lists what went live, what was skipped and what failed, with gaps.
-- **Sale end.** `saleRecord` keeps each SKU's normal price, sale price, units sold, revenue and discount from paid orders in the sale's window, with totals and the product's English title. Revenue is what the sold lines cost before coupons, and the discount is what the same goods cost at the normal price, less that. Cloth sold by the metre is priced per metre; its units sold are counted in tenths of a metre. The record holds the prices themselves, so it does not depend on the sale's rules.
+- **Sale end.** `saleRecord` keeps each SKU's normal price, sale price, units sold, revenue and discount, with totals and the product's English title, from the paid order lines that name the sale (`saleRecordOf` in core-domain). Revenue is what those lines cost before coupons, and the discount is their price before the sale less their price in it. A cut of cloth is one unit; its prices are per metre. A set the sale lowered is one unit too, with its pieces' money. A SKU of the sale that sold nothing has its row at 0, and one sold in the sale and taken out of it since has a row. The record holds the prices themselves, so it does not depend on the sale's rules.
 
 Every clock step and every admin write leaves an audit record.
 

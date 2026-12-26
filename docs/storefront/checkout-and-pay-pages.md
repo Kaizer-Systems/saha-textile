@@ -100,7 +100,7 @@ The step says how the rest is paid, in one of these forms:
 
 ### The summary
 
-The box headed **Checkout** lists each line with its picture, unit price and quantity, then the totals:
+The box headed **Checkout** lists each line with its picture, unit price and quantity (cloth in metres, "× 2.3 m", beside its price for one metre), then the totals:
 
 | Row                   | When it shows                                                                                |
 | --------------------- | -------------------------------------------------------------------------------------------- |
@@ -210,7 +210,7 @@ The page (`features/shop/pay/pay-page.ts`) reads `GET /storefront/pay/:token` an
 
 | State     | The page shows                                                                                                                                                                                             |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `payable` | **Pay for your order**, the order number and the link's end, the delivery city and country, the items, the total, the wallet step when the customer has a balance, and **Pay**                             |
+| `payable` | **Pay for your order**, the order number and the link's end, the delivery city and country, the items (cloth in metres), the total, the wallet step when the customer has a balance, and **Pay**           |
 | `paid`    | **This order is paid**: "Order … is paid. Thank you!"                                                                                                                                                      |
 | `expired` | **This payment link has expired**: "Nothing was taken from your card or bank. Ask us for a new link and we'll send it straight away.", with **Call us** and **Email us** from the store's contact settings |
 | Not found | "This payment link doesn't exist. Please check the link, or ask us for a new one."                                                                                                                         |

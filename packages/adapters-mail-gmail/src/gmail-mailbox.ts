@@ -38,6 +38,7 @@ import {
 } from './gmail-message.js';
 import { cleanComposedHtml, htmlToText } from './clean-html.js';
 import { buildImport, buildOutgoing, toRaw } from './mime.js';
+import { indiaSearchDays } from './search-days.js';
 
 const AUTH = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN = 'https://oauth2.googleapis.com/token';
@@ -906,7 +907,7 @@ function placeParams(
 	const params = new URLSearchParams({ maxResults: String(pageSize) });
 	const label = place.label ?? FOLDER_LABELS[place.folder];
 	if (label) params.set('labelIds', label);
-	if (place.query) params.set('q', place.query);
+	if (place.query) params.set('q', indiaSearchDays(place.query));
 	if (!place.label && (place.folder === 'spam' || place.folder === 'trash')) params.set('includeSpamTrash', 'true');
 	return params;
 }

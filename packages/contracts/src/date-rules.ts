@@ -109,6 +109,9 @@ export const DateEvent = z.enum([
 	'birth',
 	'leaving',
 	'payChange',
+	/** The first day a new pay change can start: the day after the last one, or after the joining where there is none. */
+	'afterPayChange',
+	'afterJoining',
 	/** The last day of the financial year an income-tax regime was chosen for. */
 	'taxYearEnd',
 ]);
@@ -175,6 +178,8 @@ export const EMPLOYEE_DATE_FIELDS = [
 	'employee.regimeChosenOn',
 	'employee.leaveAsOf',
 ] as const;
+/** The day a pay change starts (one person's, or a cycle's for many), and the day that says who a cycle is for. */
+export const PAY_CHANGE_DATE_FIELDS = ['payChange.from', 'payChange.joinedBefore'] as const;
 export const DATE_FIELD_IDS = [
 	...ORDER_DATE_FIELDS,
 	...SALE_EVENT_DATE_FIELDS,
@@ -183,6 +188,7 @@ export const DATE_FIELD_IDS = [
 	...AGREEMENT_DATE_FIELDS,
 	...PAYROLL_MONEY_DATE_FIELDS,
 	...EMPLOYEE_DATE_FIELDS,
+	...PAY_CHANGE_DATE_FIELDS,
 ] as const;
 export const DateFieldId = z.enum(DATE_FIELD_IDS);
 export type DateFieldId = z.infer<typeof DateFieldId>;

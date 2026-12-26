@@ -52,6 +52,7 @@ import { z } from 'zod';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { refusalCodeOf } from '../common/coded-refusal';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { AUDIT_LOG_REPOSITORY, COMPANY_REPOSITORY, EMPLOYEE_REPOSITORY, PAYROLL_RUN_REPOSITORY } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
@@ -319,11 +320,7 @@ export class PayslipEditsService {
 				}
 				out.push({ employeeId: id, ok: true, problem: null });
 			} catch (error) {
-				out.push({
-					employeeId: id,
-					ok: false,
-					problem: (error as { response?: { message?: unknown } }).response?.message?.toString() ?? 'failed',
-				});
+				out.push({ employeeId: id, ok: false, problem: refusalCodeOf(error) });
 			}
 		}
 		return out;

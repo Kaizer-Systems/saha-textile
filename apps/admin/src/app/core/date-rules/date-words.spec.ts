@@ -32,9 +32,18 @@ afterEach(() => setDateLanguage('en'));
 
 /**
  * Never offered as a quick row: a day that only ever comes after the one picked, a birth, on which nobody joins, and the
- * day an agreement was signed, since none ends on it.
+ * first day a pay change could start, which says nothing of when it should, and the day an agreement was signed, since none
+ * ends on it.
  */
-const NO_ROW = new Set<DateEvent>(['agreementSigned', 'birth', 'leaving', 'payChange', 'taxYearEnd']);
+const NO_ROW = new Set<DateEvent>([
+	'agreementSigned',
+	'birth',
+	'leaving',
+	'payChange',
+	'afterPayChange',
+	'afterJoining',
+	'taxYearEnd',
+]);
 
 describe('every date has its words', () => {
 	it('in English and in Bengali: each field, reason and thing a day follows', () => {

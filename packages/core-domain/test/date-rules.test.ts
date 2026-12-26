@@ -881,11 +881,11 @@ describe('fields, names and settings', () => {
 			const { meaning } = DATE_FIELDS[id];
 			expect([id, dateBounds(DATE_FIELDS[id], facts()).last?.on.slice(0, 4)]).toEqual([
 				id,
-				// A plan ends with the horizon, and so do a joining and a leaving, which may lie ahead.
-				meaning === 'validity'
-					? undefined
-					: meaning === 'plan' || dateFieldOf(id).ceiling === 'horizon'
-						? '2027'
+				// A plan ends with the horizon, and so do a joining, a leaving and a pay change, which may lie ahead.
+				meaning === 'plan' || dateFieldOf(id).ceiling === 'horizon'
+					? '2027'
+					: meaning === 'validity'
+						? undefined
 						: '2026',
 			]);
 		}

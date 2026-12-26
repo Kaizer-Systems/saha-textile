@@ -187,6 +187,15 @@ The heads then re-split under the CTC by the person's structure: the CTC structu
 
 After the figures appear any head can be typed over (`typed`). With **Keep the CTC fixed while heads are typed over** ticked (`lockCtc`), the rest moves to keep the total; otherwise the CTC follows the heads.
 
+### The first day of the new pay
+
+**From** is picked in the calendar, which opens on the first day of next month by the API's clock. It takes the days the API takes (`payChange.from`):
+
+- from the day after the person's last revision, or after their joining day when there is none (`revision_not_after_last`);
+- to their leaving day, when they have one (`revision_after_leaving`), and never further ahead than the planning horizon of Settings › Date rules (`date_beyond_horizon`).
+
+A day in a month already paid is taken; its difference is [arrears](#arrears).
+
 ### The breakup and its checks
 
 `POST /admin/payroll/employees/:id/revision/preview` returns the breakup before anything is saved: each head now and new with its change, the gross, the employer's share, the CTC, the take-home (a 30-day month's net by the rules in force), the change in percent, the arrears, and the checks.
@@ -205,7 +214,7 @@ The minimum wage is the newest of the State's notifications dated on or before t
 
 `POST /admin/payroll/employees/:id/revision` works the revision out again and then, in order:
 
-1. Refuses a blocking check with `revision_<code>`, for example `revision_decrease_needs_agreement`.
+1. Refuses a day the pay can't start on ([the first day of the new pay](#the-first-day-of-the-new-pay)), then a blocking check with `revision_<code>`, for example `revision_decrease_needs_agreement`.
 2. Refuses with `revision_arrears_choice_needed` when an extra working day would be topped up and no arrears choice was sent ([extra-day arrears](#extra-days-in-a-rise-dated-back)).
 3. Starts the person's salary history, when they have none, with the salary they joined on.
 4. Appends the new version (`from`, `structure`, `ctcYearINR`, `reason`, `decrease`, who accepted it and when, the month its arrears go with) and makes it the person's salary.
@@ -244,7 +253,7 @@ A top-up is the day's figure at the salary in force less what the day paid and a
 
 Payroll › Increments revises many people from one day for one reason.
 
-1. Filter the people by **Location**, **Department** and **Joined before**, and set **From** and **Why**.
+1. Filter the people by **Location**, **Department** and **Joined before**, and set **From** (1 April of the next financial year unless another day is picked, no further ahead than the planning horizon) and **Why**.
 2. Pick how the cycle raises pay: **By rating** (a percentage per rating band), **Everyone the same %**, or **Everyone the same amount** (a month). A row's percentage can be typed over.
 3. Read each row: the CTC a year now and new, the change a month and its checks. A row with a blocking check stays unselected, as does a person whose last revision is on or after the cycle's day. The page totals the cycle's cost a year for the rows selected.
 4. Press **Accept** for the rows selected.
@@ -368,6 +377,7 @@ The overpayment routes are in the table above.
 | `salary_template_not_found` (404), `salary_template_changed` (409)                            | The structure is gone, or was saved by someone else                                                               |
 | `structure_head_twice`, `structure_rest_twice`, `structure_over_100`                          | The structure's lines break a rule                                                                                |
 | `revision_not_after_last`, `revision_rest_below_zero`, `revision_decrease_needs_agreement`    | A blocking check of the revision                                                                                  |
+| `revision_after_leaving`, `date_beyond_horizon`                                               | The new pay starts after the person's leaving day, or further ahead than the planning horizon                     |
 | `revision_arrears_choice_needed`                                                              | An extra day would be topped up and no choice was sent                                                            |
 | `revision_letter_not_found` (404)                                                             | No revision is saved from that day                                                                                |
 | `increment_rating_twice`                                                                      | A plan names a rating twice                                                                                       |

@@ -67,12 +67,11 @@
 			>
 				{{ 'inc_joined_before' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				type="date"
-				id="inc_joined"
-				[ngModel]="joinedBefore()"
-				(ngModelChange)="joinedBefore.set($event)"
+			<app-date-box
+				boxId="inc_joined"
+				field="payChange.joinedBefore"
+				[value]="joinedBefore()"
+				(valueChange)="joinedBefore.set($event)"
 			/>
 		</div>
 		<div class="col-md-6 col-xl-3">
@@ -82,12 +81,13 @@
 			>
 				{{ 'rev_from' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				type="date"
-				id="inc_from"
-				[ngModel]="from()"
-				(ngModelChange)="from.set($event)"
+			<app-date-box
+				boxId="inc_from"
+				field="payChange.from"
+				[required]="true"
+				[value]="from()"
+				(valueChange)="from.set($event)"
+				#fromBox
 			/>
 		</div>
 		<div class="col-md-6 col-xl-3">

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { EmployeeDayRulesController } from '../src/date-rules/date-rules.controller';
 import { PersonDaysCheck } from '../src/date-rules/person-days';
-import { PeopleDateRecords, type PersonDays } from '../src/date-rules/records-people';
+import { payFromFacts, PeopleDateRecords, type PersonDays } from '../src/date-rules/records-people';
 import { dateRulesOver, refusedDay } from './date-rules-memory';
 
 /** A person's own days (date rules, Part 9): joined, left, born, the tax regime chosen, the opening leave's day. */
@@ -76,6 +76,22 @@ describe('what a calendar asks of a person’s days', () => {
 			precedes: [{ event: 'taxYearEnd', on: '2027-03-31' }],
 		});
 		expect([await regime.read({ record: 'emp_asha' }), await regime.read({})]).toEqual([null, null]);
+	});
+
+	it('a pay change: after the last one, or after the joining day before any; a cycle for many asks nobody', async () => {
+		const { readers } = setup().records;
+		const from = readers['payChange.from'];
+		expect(await from.read({})).toEqual({});
+		expect(await from.read({ about: 'emp_gone' })).toBeNull();
+		expect(await from.read({ about: ASHA.id })).toEqual({
+			first: [{ on: '2026-10-02', why: 'before_event', event: 'afterPayChange' }],
+			precedes: [{ event: 'leaving', on: null }],
+		});
+		expect(payFromFacts({ joinedOn: '2026-12-01', leftOn: '2027-01-31' })).toEqual({
+			first: [{ on: '2026-12-02', why: 'before_event', event: 'afterJoining' }],
+			precedes: [{ event: 'leaving', on: '2027-01-31' }],
+		});
+		expect(await readers['payChange.joinedBefore'].read({})).toEqual({});
 	});
 
 	it('the form reads the ages for work and India’s day in one go', async () => {

@@ -231,6 +231,20 @@ const EMPLOYEE_FIELDS = {
 	'employee.leaveAsOf': { meaning: 'identity', grain: 'day', ceiling: 'now' },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
+/**
+ * A pay change may start in a month already paid (its difference goes with the next run) or ahead, as far as plans go;
+ * whose pay it is says the rest. Somebody may have joined long before the books start.
+ */
+const PAY_CHANGE_FIELDS = {
+	'payChange.from': {
+		meaning: 'validity',
+		grain: 'day',
+		ceiling: 'horizon',
+		codes: { before_event: 'revision_not_after_last', after_event: 'revision_after_leaving' },
+	},
+	'payChange.joinedBefore': { meaning: 'view', grain: 'day', floor: null },
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
 /** Every date field and its rule. A field id with no rule here does not compile. */
 export const DATE_FIELDS = {
 	...ORDER_FIELDS,
@@ -240,6 +254,7 @@ export const DATE_FIELDS = {
 	...AGREEMENT_FIELDS,
 	...PAYROLL_MONEY_FIELDS,
 	...EMPLOYEE_FIELDS,
+	...PAY_CHANGE_FIELDS,
 } as const satisfies Record<DateFieldId, DateField>;
 
 /** What a box has to know of its field before it asks for the limits: its grain, and whether it ends a range. */

@@ -1,7 +1,14 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { DateFieldId, Employee, EMPLOYEE_DATE_FIELDS, EmployeeDayRules } from '@saha-textile/contracts';
+import type {
+	DateFieldId,
+	Employee,
+	EMPLOYEE_DATE_FIELDS,
+	EmployeeDayRules,
+	PAY_CHANGE_DATE_FIELDS,
+} from '@saha-textile/contracts';
 import {
 	type DateRecordFacts,
+	dayAfter,
 	employeeDays,
 	type EmployeeRepository,
 	financialYearMonths,
@@ -15,6 +22,7 @@ import type { DateReader } from './date-records';
 import { DateRulesSettingsService } from './date-rules-settings.service';
 
 type PersonField = Extract<DateFieldId, (typeof EMPLOYEE_DATE_FIELDS)[number]>;
+type PayChangeField = Extract<DateFieldId, (typeof PAY_CHANGE_DATE_FIELDS)[number]>;
 export type PersonDays = Pick<
 	Employee,
 	'joinedOn' | 'joinedOnApproximate' | 'leftOn' | 'dateOfBirth' | 'taxDeclarations' | 'openingLeave'
@@ -32,6 +40,21 @@ export const regimeFacts = (year: string): DateRecordFacts => ({
 	precedes: [{ event: 'taxYearEnd', on: monthEnd(financialYearMonths(year).at(-1) as string) }],
 });
 
+/** A pay change starts after the one before it, or after the joining day, and never past the leaving day. */
+export function payFromFacts(person: Pick<Employee, 'joinedOn' | 'leftOn' | 'salaryHistory'>): DateRecordFacts {
+	const last = person.salaryHistory?.at(-1)?.from;
+	return {
+		first: [
+			{
+				on: dayAfter(last ?? person.joinedOn),
+				why: 'before_event',
+				event: last ? 'afterPayChange' : 'afterJoining',
+			},
+		],
+		precedes: [{ event: 'leaving', on: person.leftOn }],
+	};
+}
+
 const YEAR = /^\d{4}-\d{2}$/;
 
 /**
@@ -41,7 +64,7 @@ const YEAR = /^\d{4}-\d{2}$/;
  */
 @Injectable()
 export class PeopleDateRecords {
-	readonly readers: Readonly<Record<PersonField, DateReader>>;
+	readonly readers: Readonly<Record<PersonField | PayChangeField, DateReader>>;
 
 	constructor(
 		@Inject(EMPLOYEE_REPOSITORY) private readonly people: Pick<EmployeeRepository, 'get'>,
@@ -66,6 +89,16 @@ export class PeopleDateRecords {
 				read: async ({ record }) => (record && YEAR.test(record) ? regimeFacts(record) : null),
 			},
 			'employee.leaveAsOf': inTheForm,
+			// A cycle is about many people: each one's own days are judged on their row when it is accepted.
+			'payChange.from': {
+				...form,
+				read: async ({ about }) => {
+					if (!about) return {};
+					const person = await this.people.get(about);
+					return person && payFromFacts(person);
+				},
+			},
+			'payChange.joinedBefore': { ...form, ask: ['payroll.index', 'payroll.edit'], read: async () => ({}) },
 		};
 	}
 

@@ -9,6 +9,7 @@ import { NEVER, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
+import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -114,6 +115,7 @@ async function increments(options: Options = {}) {
 		providers: [
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
+			dayLimits('2026-11-26', { last: { on: '2027-11-26', why: 'beyond_horizon' } }).provider,
 			{ provide: PayrollGateway, useValue: gateway },
 			{
 				provide: LocationsGateway,
@@ -166,6 +168,10 @@ async function increments(options: Options = {}) {
 		box?.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
 		await wait();
 	};
+	const start = async (box: string, day: string) => {
+		pickDay(find(box), day);
+		await wait();
+	};
 	const lastInput = () => (gateway.incrementsPreview.mock.lastCall as unknown as [IncrementRowsInputValue])[0];
 	return {
 		fixture,
@@ -175,6 +181,7 @@ async function increments(options: Options = {}) {
 		popups,
 		find,
 		enter,
+		start,
 		lastInput,
 		settle: wait,
 	};
@@ -184,19 +191,22 @@ const text = (node: Element | null | undefined) => node?.textContent?.replace(/\
 const values = (select: HTMLSelectElement | null) => [...(select?.options ?? [])].map((o) => o.value);
 
 describe('the start of the next cycle', () => {
-	it('is 1 April of the coming financial year in India', () => {
-		expect(nextCycleStart(new Date('2026-11-26T06:00:00.000Z'))).toBe('2027-04-01');
-		expect(nextCycleStart(new Date('2027-03-10T06:00:00.000Z'))).toBe('2027-04-01');
-		// 31 March, 19:00 UTC is already 1 April in India: the next cycle is a year on.
-		expect(nextCycleStart(new Date('2027-03-31T19:00:00.000Z'))).toBe('2028-04-01');
+	it('is 1 April of the coming financial year', () => {
+		// On 1 April itself the next cycle is a year on.
+		expect(['2026-11-26', '2027-03-31', '2027-04-01'].map(nextCycleStart)).toEqual([
+			'2027-04-01',
+			'2027-04-01',
+			'2028-04-01',
+		]);
 		expect(STARTING_BANDS.map((b) => `${b.rating} ${b.pct}`)).toEqual(['A+ 12', 'A 8', 'B 3', 'C 0']);
 	});
 });
 
 describe('Payroll › Increments (SR3)', () => {
 	beforeEach(() => {
+		// The computer's clock is years ahead: every day comes from the API's.
 		vi.useFakeTimers({ toFake: ['Date'] });
-		vi.setSystemTime(new Date('2026-11-26T06:00:00.000Z'));
+		vi.setSystemTime(new Date('2031-05-20T06:00:00.000Z'));
 	});
 	afterEach(() => vi.useRealTimers());
 
@@ -228,7 +238,7 @@ describe('Payroll › Increments (SR3)', () => {
 	});
 
 	it('narrows the cycle by store, department and joining date', async () => {
-		const { page, find, enter } = await increments();
+		const { page, find, enter, start } = await increments();
 		expect(values(find('#inc_store'))).toEqual(['', 'l1', 'l2']);
 		// Departments of current staff only: Accounts had only a leaver.
 		expect(values(find('#inc_department'))).toEqual(['', 'Sales', 'Stores']);
@@ -237,7 +247,7 @@ describe('Payroll › Increments (SR3)', () => {
 		await enter(find('#inc_department'), 'Sales');
 		expect(page.people().map((e) => e.id)).toEqual(['e1']);
 		await enter(find('#inc_department'), '');
-		await enter(find('#inc_joined'), '2024-01-01');
+		await start('#inc_joined', '2024-01-01');
 		expect(page.people().map((e) => e.id)).toEqual(['e3']);
 		await enter(find('#inc_store'), 'l2');
 		expect(page.people()).toEqual([]);
@@ -499,7 +509,7 @@ describe('Payroll › Increments (SR3)', () => {
 		]);
 	});
 
-	it('accepts only a breakup of what is typed now, dimming one still to come, kept from before, or for a part date', async () => {
+	it('accepts only a breakup of what is typed now, dimming one still to come, kept from before, or from a day that can’t be', async () => {
 		const waiting = await increments({ waiting: true, gateway: { incrementsPreview: vi.fn(() => NEVER) } });
 		waiting.page.reason.set('FY27 cycle');
 		await waiting.settle();
@@ -509,20 +519,20 @@ describe('Payroll › Increments (SR3)', () => {
 			dimmed(waiting.find),
 			waiting.find<HTMLButtonElement>('#inc_accept')?.disabled,
 		]).toEqual([false, true, true]);
-		const { page, gateway, find, enter, settle, fixture } = await increments();
+		const { page, gateway, find, start, settle, fixture } = await increments();
 		page.reason.set('FY27 cycle');
 		await settle();
 		const accept = find<HTMLButtonElement>('#inc_accept') as HTMLButtonElement;
 		expect([page.current(), dimmed(find), accept.disabled]).toEqual([true, false, false]);
-		// A part date: the rows kept from before stay, dimmed, and Accept waits.
-		await enter(find('#inc_from'), '');
+		// A day no cycle can start on: the rows kept from before stay, dimmed, and Accept waits.
+		await start('#inc_from', '2027-11-27');
 		expect([page.preview.data() !== undefined, page.current(), dimmed(find), accept.disabled]).toEqual([
 			true,
 			false,
 			true,
 			true,
 		]);
-		await enter(find('#inc_from'), '2027-04-01');
+		await start('#inc_from', '2027-04-01');
 		expect([page.current(), accept.disabled]).toEqual([true, false]);
 		// While a new plan is worked out, the last rows show dimmed.
 		gateway.incrementsPreview.mockReturnValue(NEVER);

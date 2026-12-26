@@ -155,7 +155,7 @@ describe('an order closed with what is short', () => {
 		for (const status of ['draft', 'received', 'cancelled'])
 			await expect(
 				build({ found: order({ status }) }).service.closeShort('po_1', 'Short', null),
-			).rejects.toMatchObject(refusal('wrong_status'));
+			).rejects.toMatchObject(refusal('order_short_open_only'));
 		const { service, save } = build({ waiting: ['BW/7', 'BW/9'] });
 		await expect(service.closeShort('po_1', 'Short', null)).rejects.toMatchObject({
 			response: {
@@ -197,7 +197,7 @@ describe('an order cancelled', () => {
 			refusal('order_part_received'),
 		);
 		await expect(cancel({ found: order({ status: 'closed_short' }) })).rejects.toMatchObject(
-			refusal('wrong_status'),
+			refusal('order_already_closed'),
 		);
 		await expect(cancel({ waiting: ['BW/7'] })).rejects.toMatchObject({
 			response: { issues: [{ message: expect.stringContaining('before you cancel the order') }] },
@@ -235,7 +235,7 @@ describe('the prices of an order', () => {
 		const { service, save } = build();
 		await expect(
 			service.create(write([{ quantity: 999_999, agreedPriceINR: 99_999_999 }]), 'adm_1'),
-		).rejects.toMatchObject(refusal('amount_too_large'));
+		).rejects.toMatchObject(refusal('order_too_large'));
 		expect(save).not.toHaveBeenCalled();
 	});
 

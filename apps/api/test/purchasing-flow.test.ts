@@ -630,7 +630,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			expect(first.totals.igstINR).toBe(Math.round((6 * 8_600 + 4 * 9_000 + 1_800) * 0.05 * 100) / 100);
 			expect(first.lines.reduce((sum, line) => sum + line.freightShareINR, 0)).toBe(1_800);
 			expect(await refusalCode(entries.create(entryWrite({ billNumber: 'bsw 2026 27 0418' }), owner))).toBe(
-				'duplicate_bill',
+				'duplicate_bill_draft',
 			);
 		});
 
@@ -1142,7 +1142,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			if (!hold) throw new Error('hold');
 			expect(
 				await refusalCode(stock.adjust(writeOff('wo-key-0003', { variantId: ids.red, quantity: 1 }), owner)),
-			).toBe('adjust_over_stock');
+			).toBe('adjust_held_first');
 			const done = await stock.adjust(
 				writeOff('wo-key-0004', { variantId: ids.red, quantity: 1, holdId: hold.id }),
 				owner,

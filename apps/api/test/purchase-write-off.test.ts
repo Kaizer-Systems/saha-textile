@@ -225,7 +225,7 @@ describe('writing it off', () => {
 		};
 		await refused({ doc: kept({ origin: 'manual' }) }, 'return_write_off_not_allowed');
 		await refused({ doc: kept({ status: 'cancelled', writeOff: written() }) }, 'return_already_written_off');
-		await refused({ entry: { status: 'checked' } }, 'entry_not_posted');
+		await refused({ entry: { status: 'checked' } }, 'return_entry_not_posted');
 		const claim = { kind: 'short_supply', reason: 'short_supplied' };
 		await refused({ doc: kept(claim), others: [kept({ ...claim, id: 'pr_2' })] }, 'return_claimed_again');
 		await refused({ shut: ['purchaseReturn'] }, 'return_books_locked');

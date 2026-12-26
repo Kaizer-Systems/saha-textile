@@ -213,7 +213,10 @@ describe('where a count is taken', () => {
 		expect(await one.controller.start({ locationId: 'loc_aga' } as never, by)).toBe('started');
 		expect(one.place).toHaveBeenCalledWith('loc_aga', by, 'locationId');
 		await expect(one.controller.start({ locationId: null } as never, by)).rejects.toMatchObject({
-			response: { message: 'location_required', issues: [{ message: 'Pick one of your locations to count.' }] },
+			response: {
+				message: 'count_place_required',
+				issues: [{ message: 'Pick one of your locations to count.' }],
+			},
 		});
 		expect(one.start).toHaveBeenCalledTimes(1);
 		const all = setup(true);
@@ -254,7 +257,7 @@ describe('a change that no longer fits when it is decided', () => {
 			service.approve('adj_1', { userId: 'adm_1', permissions: ['stock.approve'] } as never),
 		).rejects.toMatchObject({
 			response: {
-				message: 'adjustment_refused',
+				message: 'adjust_over_hold',
 				issues: [{ message: expect.stringMatching(/^Only 1.* is held there\.$/) }],
 			},
 		});
@@ -385,7 +388,7 @@ describe('small refusals and numbers', () => {
 		};
 		await expect(builder.build(bill as never, null, null)).rejects.toMatchObject({
 			response: {
-				message: 'amount_too_large',
+				message: 'bill_too_large',
 				issues: [{ message: expect.stringContaining('This bill comes to more than the books hold') }],
 			},
 		});

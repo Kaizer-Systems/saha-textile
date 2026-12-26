@@ -3,7 +3,7 @@ title: Logs, traces and monitoring
 description: The Overview, Run and Watch screens that read a running environment in the Release Console; services, machine figures, live logs, the traffic map, APM, traces and how tracing is turned on, the database monitor, health, uptime and the console's own checks, on this Mac and on a server.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-24'
+last_verified: '2026-12-26'
 search_keywords: release console overview health orb services parts map server infrastructure processes live logs request id traffic map apm p95 apdex traces victoriatraces tracing diagnose database monitor slow queries health uptime checks check-history observer digitalocean monitoring
 source_of_truth:
     - apps/release-console/src/app/screens/overview-screen.ts

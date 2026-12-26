@@ -4,7 +4,7 @@ wide: true
 description: How staff moderate product reviews and questions, write FAQ entries, and set the home page hero layout, promo banners and newsletter popup image.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/admin/src/app/features/review
     - apps/admin/src/app/features/faq
@@ -115,7 +115,7 @@ Each banner form holds:
 - **Image contains text**. Off is recommended: upload a photo without text and type the heading, so it can be translated and stays readable. On means the words are part of the image, and a different image can be set per language.
 - **Heading**, **Subheading**, **Button label** and **Alt text** for each active language. When the image contains words, the alt text repeats them.
 - **Link** and **Opens another website**.
-- **Show from** and **Show until**.
+- **Show from** and **Show until**, both in India's time.
 - **Status**: **Draft**, **Live** or **Archived**.
 - **Save** and **Delete**.
 

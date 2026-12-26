@@ -3,7 +3,7 @@ title: Developing the Release Console
 description: How the Release Console's code is organised and how to change it; its four packages, running it for development, how a screen is built and where a new screen, vendor, alert rule or push kind goes, and the checks and browser tests that guard it.
 status: implemented
 audience: [frontend, backend]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: release console develop packages angular nestjs contracts add a screen menu data icons loaders product screen registry vendor adapter kit blocks check:console e2e:console playwright ci console job tests
 source_of_truth:
     - apps/release-console/package.json
@@ -148,6 +148,8 @@ A product screen is one object in `apps/release-console-api/src/products`, regis
 | `forms`         | Form key → how the form is read and how it is sent                                             |
 
 A tab function receives a context with the read key, a function for the change key (asked for only by a form that changes something), the repository, the open product's `id`, the time range, the helper, the shop's operations address and the audit. A form's send answers a message and, where the vendor works on, the steps the console follows until it is finished.
+
+Vendors answer in UTC. A tab writes a time with the kit's `when` and takes a day from its `india`, which move the moment to India's time first; a day alone stays as it is.
 
 Reads go through the kit's cache (20 seconds per key). A form that changes something forgets the key's cached reads.
 

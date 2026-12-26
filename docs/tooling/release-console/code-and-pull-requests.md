@@ -3,7 +3,7 @@ title: Code, pull requests and pipelines
 description: The GitHub screens of the Release Console under Ship; the repository's Code screen, pull requests and each one's page, pipelines and job logs, dependencies and images, where their data comes from and how changes are made.
 status: implemented
 audience: [operator, frontend, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: release console code files commits branches tags releases compare activity blame search pull requests merge review checks files changed base branch pipelines workflow runs job logs dependencies dependabot images ghcr repository copy git
 source_of_truth:
     - apps/release-console/src/app/screens/code

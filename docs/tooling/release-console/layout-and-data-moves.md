@@ -3,7 +3,7 @@ title: Layout and data moves
 description: Run › Layout in the Release Console; which server runs which parts, the guideline checks, accepted warnings, saving a layout, moving the database, Redis or search to another server, the 30-minute watch after a move, and the notice the shop admin shows while jobs are paused.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: release console layout servers plan firewall guideline checks accepted warning save layout plan only move a part mongo redis search move watch put back undo move remove old copy background jobs paused layout check
 source_of_truth:
     - apps/release-console/src/app/screens/layout-screen.ts
@@ -71,7 +71,7 @@ The plan runs every check. A **stop** refuses the layout. A **warning** lets it 
 
 ### Accepted warnings
 
-A warning is accepted with a reason, a tick and the device check. The file records it by its check and its exact words.
+A warning is accepted with a reason, a tick and the device check. The file records it by its check and its exact words, with today in India as its date, also in the lines the plan offers to paste.
 
 - Each server a warning was accepted for carries an amber chip on its card and the line "Accepted in writing on" the day, what the layout leaves as it is, the reason, and how it ends ("It ends on its own once a volume is attached.").
 - A warning counts only while the plan of the branch's layout still finds it. The chip goes once the layout meets the guideline, and a warning that comes back must be accepted again.

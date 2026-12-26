@@ -3,7 +3,7 @@ title: Alerts and push notifications
 description: The alert rules the Release Console judges on this Mac and on servers, the Watch › Problems › Alerts screen, acknowledging and snoozing, and push notifications; every kind that is pushed, its level, quiet hours, each device's choice and what lock screens show.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: release console alerts rules firing acknowledge snooze told deliveries push notifications web push vapid quiet hours critical warning info what gets pushed show server and container names inbox attention
 source_of_truth:
     - apps/release-console-api/src/local/local-alerts.ts

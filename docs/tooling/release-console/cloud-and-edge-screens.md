@@ -47,6 +47,7 @@ Each screen names the platform it reads.
 
 - Reads are cached for 20 seconds per key in the API and 30 seconds in the app, so a screen opened again shows its last answer at once and refreshes behind it.
 - While a tab reads, the loading banner holds its place.
+- Times in the tables, and the day a new snapshot's name offers, are India's. Cloudflare's traffic by day keeps Cloudflare's own days, which are UTC.
 - Switching the product or the range keeps the last answer on screen with "Refreshing…".
 - A refused Cloudflare read names the token permission it needs, in Cloudflare's own words (for example Zone › DNS › Edit).
 

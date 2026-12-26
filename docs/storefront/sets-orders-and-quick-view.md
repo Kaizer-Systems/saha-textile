@@ -4,7 +4,7 @@ wide: true
 description: How the shop shows sets on cards, in the cart and in orders, how a shopper's own orders read on phones and laptops, and how the quick view reuses the product page.
 status: implemented
 audience: [beginner, frontend]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - packages/contracts/src/catalog-read.ts
     - packages/contracts/src/shop-orders.ts
@@ -46,7 +46,7 @@ A set is one cart line with its children (`CartViewLine.children`): pieces at th
 
 ## My orders (`/account/order`)
 
-`GET /orders/mine` answers with the shopper's own orders only (`ShopOrderSummary`: number, date, status and when it began, total, counts of sets, products, pieces and free items, up to four pictures).
+`GET /orders/mine` answers with the shopper's own orders only (`ShopOrderSummary`: number, date, status and when it began, total, counts of sets, products, pieces and free items, up to four pictures). Its dates, like those on an order's own page, are days in India, whatever zone the shopper's device is set to.
 
 - **Phones and tablets:** each order is a card (`OrderCard`): number and date, the pictures fanned out beside the first item's name and "+ N more", chips for sets, pieces and free items, the status pill with "since" or "on" its date, a five-step progress bar (`OrderProgress`) and the total. The whole card opens the order. Tablets show two per row.
 - **Laptops:** the table, with the picture stack (`ThumbStack`) in the Items column and the progress bar under the status.

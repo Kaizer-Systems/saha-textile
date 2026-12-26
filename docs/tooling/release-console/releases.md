@@ -3,7 +3,7 @@ title: Releases, approvals and rollback
 description: How Ship › Release works in the Release Console; Live deploy on this computer and on a server, deploys in waves, deploying with blank values, approving a deploy, reading a failed release, the reachable check, rolling back and the release calendar.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-24'
+last_verified: '2026-12-26'
 search_keywords: release console live deploy deploy.yml local pipeline approve reject rollback deploy an older version release tag waves allow blank may-deploy-blank reachable origin pulls what changed release calendar approvals ship page
 source_of_truth:
     - apps/release-console/src/app/screens/server-deploy-screen.ts
@@ -186,7 +186,7 @@ A restart's GitHub deployment record is never taken for a release: the release l
 
 ## The release calendar
 
-**Ship › Plan › Release calendar** on a desktop shows the month as day tiles, with the current day lit. The phone keeps the list. Each freeze holds one environment or every one, and each day lists its releases by environment from GitHub's deployments.
+**Ship › Plan › Release calendar** on a desktop shows the month as day tiles, with the current day lit. The phone keeps the list. Each freeze holds one environment or every one, and each day lists its releases by environment from GitHub's deployments. Months and days are India's: a release made at 01:30 stands on the day that has just begun.
 
 ## Limitations
 

@@ -3,7 +3,7 @@ title: Servers
 description: Creating a server from the Release Console step by step, the tools server and a layout's servers, what first boot sets up, the observer login, deploy tokens, the DNS switch, destroying a server, and reaching a server over SSH, SFTP or a phone.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-24'
+last_verified: '2026-12-26'
 search_keywords: release console create droplet server digitalocean first boot tunnel access ssh list origin pulls cloud firewall dns switch destroy observer deploy token renew token finish setup tools server layout server warp cloudflare one client recovery console sftp
 source_of_truth:
     - apps/release-console/src/app/screens/do-create.ts

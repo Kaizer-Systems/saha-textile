@@ -202,7 +202,8 @@ export class PayslipEditPage {
 
 	readonly row = computed(() => this.run.data()?.rows.find((r) => r.employeeId === this.employeeId()) ?? null);
 	readonly employee = computed(() => this.employees.data()?.find((e) => e.id === this.employeeId()) ?? null);
-	readonly version = computed(() => inForce(this.versions.data() ?? [], monthEnd(this.month())));
+	private readonly versionsRead = computed(() => this.versions.data() ?? []);
+	readonly version = computed(() => inForce(this.versionsRead(), monthEnd(this.month())));
 	readonly stateRules = computed(
 		() =>
 			(this.version()?.states?.find((s) => s.stateCode === this.row()?.stateCode) as unknown as StateRules) ??
@@ -292,7 +293,7 @@ export class PayslipEditPage {
 			// The admin's compiler reads the contract's nested fields as optional; the version parsed by the API has them.
 			rules: v as unknown as Parameters<typeof payslipFromLines>[0]['rules'],
 			// A month a new PF ceiling starts inside is worked in parts, as the run works it.
-			...pfMonthOf(pfCeilingParts(this.month(), this.versions.data() ?? []), row.employed),
+			...pfMonthOf(pfCeilingParts(this.month(), this.versionsRead()), row.employed),
 			ptFor: this.ptFor,
 			tdsPaise: base.tdsPaise,
 			// The year's tax worked again on the pay as edited, by the rules in force.

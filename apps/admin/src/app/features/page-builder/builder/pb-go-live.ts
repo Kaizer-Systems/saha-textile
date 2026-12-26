@@ -3,10 +3,10 @@ import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { languageName } from '@saha-textile/core-domain/languages';
-import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { lastValueFrom } from 'rxjs';
 
-import { dateRefusal, problemText } from '@core/date-rules/date-refusal';
+import { PAGE_BUILDER_PAGES, pageProblem, pageWords } from '@core/accounts/page-refusals';
+import { problemText } from '@core/date-rules/date-refusal';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { istInputToUtc } from '@core/i18n/ist-time';
 import {
@@ -239,7 +239,7 @@ export class PbGoLive {
 			}
 			// Something changed meanwhile (a link went off the shop): show the checks again, each in its own words.
 			if (status === 400) await this.refresh();
-			this.error.set(dateRefusal(error, this.say) ?? this.transloco.translate(this.refusalKey(error)));
+			this.error.set(this.refusal(error));
 		} finally {
 			this.busy.set(false);
 			this.asking.set(false);
@@ -252,17 +252,18 @@ export class PbGoLive {
 			await lastValueFrom(this.gateway.askReview(this.layoutId, this.note().trim()));
 			this.modal.close({ kind: 'reviewed' } satisfies GoLiveOutcome);
 		} catch (error) {
-			this.error.set(readApiErrorMessage(error) ?? this.transloco.translate('pb_action_failed'));
+			this.error.set(pageProblem(error, this.transloco, PAGE_BUILDER_PAGES));
 		} finally {
 			this.busy.set(false);
 		}
 	}
 
-	/** Why Go Live was refused: the layout to go back to, or what the checks above now show. */
-	private refusalKey(error: unknown): string {
-		const code = apiIssues(error)[0]?.code;
-		if (!code) return 'pb_action_failed';
-		return code === 'hand_back_refused' ? 'pb_go_live_hand_back' : 'pb_go_live_held';
+	/** Why Go Live was refused: the time, the layout to go back to, or what the checks above now show. */
+	private refusal(error: unknown): string {
+		return (
+			pageWords(error, this.transloco, PAGE_BUILDER_PAGES) ??
+			this.transloco.translate(apiIssues(error).length ? 'pb_go_live_held' : 'pb_action_failed')
+		);
 	}
 
 	private async refresh(): Promise<void> {

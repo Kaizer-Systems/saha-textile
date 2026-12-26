@@ -321,13 +321,13 @@ describe('suppliers', () => {
 	it('adds and changes suppliers, refusing a GSTIN another supplier has', async () => {
 		const { service, saved, records, repo } = setup();
 		await expect(service.create(write(), 'u1')).rejects.toMatchObject({ response: { message: 'gstin_taken' } });
-		// Free when checked, taken by another save in the same moment: the same refusal, naming who has it by now.
+		// Free when checked, taken by another save in the same moment, and nobody found under it: no name to give.
 		repo.save.mockRejectedValueOnce(new GstinTakenError(SAME_PAN));
 		const late = write({ gstin: SAME_PAN, stateCode: '10' });
 		await expect(service.create(late, 'u1')).rejects.toMatchObject({
 			response: {
-				message: 'gstin_taken',
-				issues: [{ message: `Another business already has GSTIN ${SAME_PAN}.` }],
+				message: 'gstin_taken_elsewhere',
+				issues: [{ message: `Another business already has GSTIN ${SAME_PAN}.`, params: { gstin: SAME_PAN } }],
 			},
 		});
 		for (const failure of [new Error('db down'), new GstinTakenError(null)]) {

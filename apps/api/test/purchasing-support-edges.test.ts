@@ -117,14 +117,23 @@ describe('purchasing support: who may do a step (P1)', () => {
 	it('lets anyone when the step has no role, the super admin and holders of the role', async () => {
 		expect(await build().support.stepRoleProblem('adm_1', 'post')).toBeNull();
 		const stepRules = { postRoleId: 'role_1' };
-		const problem = (access: Parts['access'], actor: string | null = 'adm_1') =>
-			build({ stepRules, access }).support.stepRoleProblem(actor, 'post');
+		const roles = { role_1: { label: 'Purchase desk' } };
+		const problem = (access: Parts['access'], actor: string | null = 'adm_1', live: Parts['roles'] = roles) =>
+			build({ stepRules, access, roles: live }).support.stepRoleProblem(actor, 'post');
 		expect(await problem({ administrator: true, roles: [] })).toBeNull();
 		expect(await problem({ administrator: false, roles: [{ id: 'role_9' }, { id: 'role_1' }] })).toBeNull();
 		// Another role, an account that is no longer live, and a step with nobody signed in.
-		expect(await problem({ administrator: false, roles: [{ id: 'role_9' }] })).toMatchObject({ code: 'step_role' });
-		expect(await problem(null)).toMatchObject({ code: 'step_role' });
-		expect(await problem({ administrator: true, roles: [] }, null)).toMatchObject({ code: 'step_role' });
+		const refused = {
+			code: 'step_role_post',
+			detail: 'Only people with the role Purchase desk may post to stock (Settings › Purchases and stock).',
+			values: { role: 'Purchase desk' },
+		};
+		const otherRole = { administrator: false, roles: [{ id: 'role_9' }] };
+		expect(await problem(otherRole)).toEqual(refused);
+		expect(await problem(null)).toEqual(refused);
+		expect(await problem({ administrator: true, roles: [] }, null)).toEqual(refused);
+		// The role was deleted after it was chosen: the refusal says who must choose again.
+		expect(await problem(otherRole, 'adm_1', {})).toMatchObject({ code: 'step_role_gone' });
 	});
 
 	it('names the role someone lacks, or says the chosen role is gone', async () => {

@@ -44,10 +44,12 @@ describe('suppliers as the API reads them', () => {
 					message:
 						'Anjali Traders is not set up as a supplier yet. Open it under Businesses, tick "Sells to us" and save its GST kind and payment terms.',
 					code: 'supplier_incomplete',
+					params: { supplier: 'Anjali Traders' },
 				},
 			],
 		});
 		expect(await answer(new SupplierIncompleteError('biz_1', '', ['kind', 'legalName']))).toMatchObject({
+			message: 'supplier_incomplete_unnamed',
 			issues: [{ message: expect.stringMatching(/^This business is not set up as a supplier yet\./) }],
 		});
 		const down = new Error('db down');

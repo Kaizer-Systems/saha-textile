@@ -170,7 +170,7 @@ describe('payroll rule versions (S1)', () => {
 		const runs = [run('2026-10', 'approved'), run('2026-09', 'paid'), run('2026-11', 'draft')];
 		expect(await refusedDay(rulesBuild({ runs }).service.add(write, ca))).toEqual({
 			code: 'payroll_rules_before_approved',
-			path: '',
+			path: 'from',
 			field: 'payrollRules.from',
 			sent: '2026-10-31',
 			first: '2026-11-01',

@@ -5,6 +5,7 @@ import { AccountsTemplatesService } from '../src/accounts-templates/accounts-tem
 import { RuleUseRegistry } from '../src/accounts-templates/rule-use-registry';
 import { TemplateInstallsService } from '../src/accounts-templates/template-installs.service';
 import { CompanyService } from '../src/company/company.service';
+import { DateRulesService } from '../src/date-rules/date-rules.service';
 import {
 	ACCOUNTS_TEMPLATE_REPOSITORY,
 	ADMIN_USER_REPOSITORY,
@@ -21,8 +22,8 @@ import {
 
 /**
  * F-01, DT-03, RI: the rule-set, template installs and company services as Nest builds them. Their optional parameters
- * (period locks, the rule-use registry, the audit log, the people, the ledger, the roles) each name their token, so Nest
- * passes the real provider, never a silent null (memory: nest-pick-injection-and-boot-check).
+ * (period locks, the rule-use registry, the audit log, the people, the ledger, the roles, the date rules) each name their
+ * token, so Nest passes the real provider, never a silent null (memory: nest-pick-injection-and-boot-check).
  */
 describe('the rule-set and company services as Nest builds them', () => {
 	it('gets every optional provider it names', async () => {
@@ -44,6 +45,7 @@ describe('the rule-set and company services as Nest builds them', () => {
 				{ provide: ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY, useValue: value('assignments') },
 				{ provide: ADMIN_USER_REPOSITORY, useValue: value('admins') },
 				{ provide: LAW_UPDATES_REPOSITORY, useValue: value('lawUpdates') },
+				{ provide: DateRulesService, useValue: value('dates') },
 			],
 		}).compile();
 		const templates = moduleRef.get(AccountsTemplatesService) as unknown as Record<string, unknown>;
@@ -59,10 +61,11 @@ describe('the rule-set and company services as Nest builds them', () => {
 		]);
 		const company = moduleRef.get(CompanyService) as unknown as Record<string, unknown>;
 		expect(company['templates']).toBe(moduleRef.get(AccountsTemplatesService));
-		expect([company['books'], company['roles'], company['assignments']]).toEqual([
+		expect([company['books'], company['roles'], company['assignments'], company['dates']]).toEqual([
 			value('ledger'),
 			value('roles'),
 			value('assignments'),
+			value('dates'),
 		]);
 	});
 });

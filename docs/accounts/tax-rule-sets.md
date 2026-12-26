@@ -208,7 +208,7 @@ The sections below list each set's keys. Rates, limits and dates are in the entr
 
 ### RS-RCM: reverse-charge list
 
-One entry per service a self-invoice can be raised for: its SAC, rate, the expense role it posts to, the kinds it applies to, and in `reverseCharge` whose supplies it is for (`supplier`: `unregistered` or `any`), which buyers it leaves out (`exceptBuyers`) and which paper a supply from a supplier with a GSTIN takes (`registeredPaper`: `self_invoice` or `supplier_bill`). Keys: `shop_rent`, `house_rent`, `goods_transport`, `advocate_fees`, `security_services`, `sponsorship`, `director_services`, and `import_of_services` for a bill from a supplier outside India, which holds no code, rate or role: the bill's own lines give them, and no form offers it. Publishing checks that each expense role has a ledger in the chart of every kind the entry applies to. See [Self-invoices](./self-invoices.md#the-reverse-charge-list).
+One entry per service a self-invoice can be raised for: its SAC, rate, the expense role it posts to, the kinds it applies to, and in `reverseCharge` whose supplies it is for (`supplier`: `unregistered` or `any`), which buyers it leaves out (`exceptBuyers`) and which paper a supply from a supplier with a GSTIN takes (`registeredPaper`: `self_invoice` or `supplier_bill`). Keys: `shop_rent`, `house_rent`, `goods_transport`, `advocate_fees`, `security_services`, `sponsorship`, `director_services`, and `import_of_services` for a bill from a supplier outside India, which holds no code, rate or role: the bill's own lines give them, and no form offers it. From version 4 `sponsorship` has two entries: from any supplier until 15 January 2025, and only from one that is not a body corporate since. Publishing checks that each expense role has a ledger in the chart of every kind the entry applies to. See [Self-invoices](./self-invoices.md#the-reverse-charge-list).
 
 ### RS-TDS: TDS sections
 
@@ -281,7 +281,7 @@ Due-day rules with `due.returnType` of `TDS-PAYMENT` (a month's TDS paid by chal
 
 ### RS-DUE: GST return due dates
 
-One rule per return and scheme: `gstr1_monthly`, `gstr1_qrmp`, `gstr3b_monthly`, `gstr3b_qrmp_22`, `gstr3b_qrmp_24`, `gstr9_annual`, `iff_qrmp`, `pmt06_qrmp`, `cmp08_quarter`, `gstr4_annual`, `gstr6_monthly`. A rule may list States. An extension for one month is an entry with `due.period`, which wins over the standing rule for that month. See [GST returns](./gst-returns.md).
+One rule per return and scheme: `gstr1_monthly`, `gstr1_qrmp`, `gstr3b_monthly`, `gstr3b_qrmp_22`, `gstr3b_qrmp_24`, `gstr9_annual`, `iff_qrmp`, `pmt06_qrmp`, `cmp08_quarter`, `gstr4_annual`, `gstr6_monthly`. From version 3 `gstr4_annual` has two entries: 30 April for the years up to 2023-24, and 30 June from 2024-25. A rule may list States. An extension for one month is an entry with `due.period`, which wins over the standing rule for that month. See [GST returns](./gst-returns.md).
 
 ### RS-GST: GST law values
 

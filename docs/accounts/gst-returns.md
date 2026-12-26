@@ -50,9 +50,9 @@ marked filed for a time before the GSTIN was registered (`gst_period_before_regi
 | Input service distributor | GSTR-6                                                      | —               | —                    |
 
 Due dates come from the installed due-date rule set `RS-DUE` (version 2 adds IFF on the 13th, PMT-06 on the 25th,
-CMP-08 on the 18th, GSTR-4 on 30 April and GSTR-6 on the 13th). A State-specific rule beats the general one, and a
-one-off extension for a period beats both. The calendar (Accounts › GST › Returns) lists each period's returns,
-their due dates and where each stands.
+CMP-08 on the 18th, GSTR-6 on the 13th and GSTR-4 on 30 April; in version 3 GSTR-4 is due on 30 June from the year
+2024-25). A State-specific rule beats the general one, and a one-off extension for a period beats both. The calendar
+(Accounts › GST › Returns) lists each period's returns, their due dates and where each stands.
 
 A quarterly return is keyed by the quarter's last month (`2026-09` is July–September); GSTR-4 by March.
 

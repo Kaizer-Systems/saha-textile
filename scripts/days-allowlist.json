@@ -233,6 +233,13 @@
 			"reason": "STILL TO MOVE to the shared helpers"
 		},
 		{
+			"path": "apps/api/src/catalog/product-builder.service.ts",
+			"line": 310,
+			"kind": "last",
+			"text": "return sent && { from: from && firstMomentOf(from), to: to && indiaMoment(to, '23:59') };",
+			"reason": "an end is kept to the minute as a person writes it, and 11:59 pm counts to midnight (`endMoment`)"
+		},
+		{
 			"path": "apps/api/src/gst/gst-returns.service.ts",
 			"line": 92,
 			"kind": "copy",

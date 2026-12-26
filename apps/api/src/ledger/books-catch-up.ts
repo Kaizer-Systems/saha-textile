@@ -18,6 +18,7 @@ import {
 	type CatchUpKind,
 	type JournalVoucher,
 	type LedgerEntry,
+	type Order,
 	OrderListQuery,
 	type PaymentMethod,
 } from '@saha-textile/contracts';
@@ -145,7 +146,8 @@ export class BooksCatchUpService implements OnModuleInit {
 		private readonly ledger: LedgerService,
 		private readonly books: BooksPostingService,
 		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: Pick<AdminOrderRepository, 'list'>,
-		@Inject(ORDER_PAYMENT_REPOSITORY) private readonly payments: Pick<OrderPaymentRepository, 'listByOrder'>,
+		@Inject(ORDER_PAYMENT_REPOSITORY)
+		private readonly payments: Pick<OrderPaymentRepository, 'listByOrder' | 'findById' | 'claimForPayout'>,
 		@Inject(PURCHASE_ENTRY_REPOSITORY) private readonly entries: Pick<PurchaseEntryRepository, 'list'>,
 		@Inject(SUPPLIER_PAYMENT_REPOSITORY)
 		private readonly supplierPayments: Pick<SupplierPaymentRepository, 'forEntry'>,
@@ -209,10 +211,27 @@ export class BooksCatchUpService implements OnModuleInit {
 						key: `receipt:${payment.id}`,
 						number: payment.receiptNumber ?? order.orderNumber,
 						date: payment.receivedOn ?? istDay(payment.recordedAt),
-						post: (context, by) =>
-							this.books.paymentReceived(payment, order, context, by, { keepCustomerPayment: false }),
+						post: (context, by) => this.paymentInTurn(payment.id, order, context, by),
 					});
 		return waiting;
+	}
+
+	/**
+	 * Posts an order's payment in that payment's own turn: a write on its record, which the undo that voids it makes too.
+	 * Of the two at once the second starts again and reads what the first one did. Nothing when another press posted it
+	 * since it was counted, or when it was taken back.
+	 */
+	private async paymentInTurn(
+		paymentId: string,
+		order: Order,
+		context: TransactionContext,
+		by: string | null,
+	): Promise<unknown> {
+		await this.payments.claimForPayout([paymentId], context);
+		if (await this.ledger.voucherByKey(`receipt:${paymentId}`, context)) return [];
+		const current = await this.payments.findById(paymentId);
+		if (!current || !CAME_IN.has(current.state)) return [];
+		return this.books.paymentReceived(current, order, context, by, { keepCustomerPayment: false });
 	}
 
 	private async purchases(): Promise<Waiting[]> {

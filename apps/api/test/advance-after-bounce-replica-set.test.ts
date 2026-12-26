@@ -8,10 +8,13 @@ import {
 import { ManualPaymentWrite, MoneyLandingWrite, Order, ReceiptBounced } from '@saha-textile/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
+import { AccountsTemplatesService } from '../src/accounts-templates/accounts-templates.service';
 import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
 import { ReceiptUndoService } from '../src/admin-orders/receipt-undo.service';
 import { CompanyService } from '../src/company/company.service';
 import { InvoicesService } from '../src/invoicing/invoices.service';
+import { BooksCatchUpService } from '../src/ledger/books-catch-up';
 import { BooksPostingService } from '../src/ledger/books-posting';
 import { MoneyLandingService } from '../src/ledger/money-landing';
 import { bootOn, type Books, canRun, OWNER_ID, owner, rs, service, shutDown } from './accuracy/boot';
@@ -209,5 +212,94 @@ describe.skipIf(!canRun())('an order’s advance once its receipt is taken back'
 		expect(await owed()).toEqual([advances, (debtors as number) + rs(10_500)]);
 		await pay('later');
 		expect(await owed()).toEqual([advances, debtors]);
+	});
+
+	/**
+	 * "Post them" and an undo at the same moment, on a payment of ₹10,500 the books never took. Whichever is first, the
+	 * bank ends with nothing of it and the order is owed ₹10,500 again: on Customers when its invoice was made, and
+	 * nowhere yet when it was not.
+	 */
+	describe('taken back while "Post them" posts it', () => {
+		const post = () => service(app, BooksCatchUpService).run(owner);
+		const money = async () => {
+			const trial = await books.trial(DAY);
+			return ['HDFC current account', 'Customer advances', 'Customers'].map((name) => (trial[name] ?? 0) / 100);
+		};
+		/** Received while the books took nothing, as before they were set up. */
+		const paidUnposted = async (id: string) => {
+			await placed(id);
+			const setUp = vi.spyOn(service(app, AccountsTemplatesService), 'booksSetUp').mockResolvedValue(false);
+			await pay(id);
+			setUp.mockRestore();
+			return paymentId(id);
+		};
+		const together = async (undo: () => Promise<unknown>) => {
+			const results = await raceAtOnce<unknown>(2, (copy) => (copy ? undo() : post()));
+			expect(results.filter((one) => !one.ok)).toEqual([]);
+		};
+		const moved = async (before: number[]) => (await money()).map((inr, at) => inr - (before[at] as number));
+		const due = async (id: string) => (await orders.findById(id))?.balance?.dueINR;
+
+		it.each(['bounce1', 'bounce2', 'bounce3'])('a cheque that bounces after its invoice (%s)', async (id) => {
+			await post();
+			const before = await money();
+			const payment = await paidUnposted(id);
+			await invoice(id);
+			await together(() =>
+				service(app, ReceiptUndoService).paymentBounced(
+					id,
+					payment,
+					ReceiptBounced.parse({ returnedOn: DAY, reason: 'Funds insufficient' }),
+					owner,
+					ACTOR,
+				),
+			);
+			expect([await moved(before), await due(id)]).toEqual([[0, 0, 10_500], 10_500]);
+			expect((await post()).posted).toMatchObject({ receipts: 0, takenBackReceipts: 0 });
+			expect(await moved(before)).toEqual([0, 0, 10_500]);
+		});
+
+		it.each(['wrong1', 'wrong2', 'wrong3'])('a payment entered wrongly, with no invoice yet (%s)', async (id) => {
+			await post();
+			const before = await money();
+			const payment = await paidUnposted(id);
+			await together(() =>
+				service(app, ReceiptUndoService).paymentEnteredWrongly(
+					id,
+					payment,
+					{ reason: 'Typed on the wrong order' },
+					owner,
+					ACTOR,
+				),
+			);
+			expect([await moved(before), await due(id)]).toEqual([[0, 0, 0], 10_500]);
+			expect((await post()).posted).toMatchObject({ receipts: 0, takenBackReceipts: 0 });
+			expect(await moved(before)).toEqual([0, 0, 0]);
+		});
+
+		it('an undo asked for a day before the payment’s own entry is dated with that entry', async () => {
+			const before = await money();
+			await placed('early');
+			await pay('early');
+			expect(
+				await service(app, ReceiptUndoService).paymentEnteredWrongly(
+					'early',
+					await paymentId('early'),
+					{ reason: 'Typed on the wrong order', on: '2026-11-09' },
+					owner,
+					ACTOR,
+				),
+			).toMatchObject({ on: '2026-11-09', bookedOn: DAY });
+			expect(await moved(before)).toEqual([0, 0, 0]);
+		});
+
+		it('pressed twice at once on one that stands: posted once, and counted once', async () => {
+			await post();
+			const before = await money();
+			await paidUnposted('stands');
+			const runs = await Promise.all([post(), post()]);
+			expect(runs.map((one) => one.posted.receipts).reduce((a, b) => a + b)).toBe(1);
+			expect(await moved(before)).toEqual([10_500, -10_500, 0]);
+		});
 	});
 });

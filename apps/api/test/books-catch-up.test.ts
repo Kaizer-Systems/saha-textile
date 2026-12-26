@@ -20,6 +20,8 @@ function setup(
 		/** More rows of the first business's account, and those a document has once a posting takes the account's turn. */
 		rows?: Row[];
 		since?: Record<string, Row[]>;
+		/** An order's payment as it stands once its posting takes its turn; null: no longer there. */
+		paymentNow?: Record<string, Row | null>;
 	} = {},
 ) {
 	const posted = new Set(options.posted ?? []);
@@ -154,6 +156,7 @@ function setup(
 		biz_2: [],
 	};
 	const takeTurns = vi.fn(async (turns: string[]) => void calls.push(...turns));
+	const claimForPayout = vi.fn(async (_ids: string[]) => undefined);
 	const service = new BooksCatchUpService(
 		{
 			isSuperAdmin: async () => options.superAdmin ?? true,
@@ -167,7 +170,14 @@ function setup(
 				total: orders.length,
 			}),
 		} as never,
-		{ listByOrder: async (id: string) => payments[id] ?? [] } as never,
+		{
+			listByOrder: async (id: string) => payments[id] ?? [],
+			claimForPayout,
+			findById: async (id: string) => {
+				const standing = Object.values(payments).flatMap((rows) => rows.filter((row) => row['id'] === id))[0];
+				return options.paymentNow && id in options.paymentNow ? options.paymentNow[id] : standing;
+			},
+		} as never,
 		{ list: async () => ({ items: entries, total: entries.length, counts: {} }) } as never,
 		{ forEntry: async (id: string) => supplierPayments[id] ?? [] } as never,
 		{ forEntry: async (id: string) => returns[id] ?? [] } as never,
@@ -199,7 +209,7 @@ function setup(
 		{ booksSetUp: async () => !options.notSetUp } as never,
 		{ takeTurns } as never,
 	);
-	return { service, books, calls, posted, takeTurns };
+	return { service, books, calls, posted, takeTurns, claimForPayout };
 }
 
 const owner = { userId: 'adm_owner' } as never;
@@ -307,6 +317,20 @@ describe('documents saved before the books took them', () => {
 		expect(books.owedAgain).toHaveBeenCalledWith(left.ord_1[0]?.payment, 'ST-1', '2026-11-20', {}, 'adm_owner');
 		// A payment posted just now may be what an advance was short of: it is read after every document.
 		expect(calls.slice(-3)).toEqual(['left:ord_1', 'left:ord_2', 'left:ord_3']);
+	});
+
+	it('an order’s payment taken back, or posted by another press, since it was counted: not posted, not counted', async () => {
+		const taken = { id: 'pay_1', method: 'gateway', state: 'void', recordedAt: at };
+		const { service, books, posted, claimForPayout } = setup({ paymentNow: { pay_1: taken, pay_4: null } });
+		const before = (await service.summary(owner)).waiting.receipts;
+		// Another press posts this one while ours waits its turn.
+		claimForPayout.mockImplementation(async ([id]) =>
+			id === 'pay_5' ? void posted.add('receipt:pay_5') : undefined,
+		);
+		const result = await service.run(owner);
+		expect([before, result.posted.receipts]).toEqual([4, 1]);
+		expect(books.paymentReceived.mock.calls.map(([payment]) => (payment as Row)['id'])).toEqual(['pay_6']);
+		expect(result.skipped.filter((row) => row.kind === 'receipts')).toEqual([]);
 	});
 
 	describe('a business’s receipt taken back before the books took it', () => {

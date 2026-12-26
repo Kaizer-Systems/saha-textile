@@ -569,10 +569,12 @@ export class ReceiptUndoService {
 	): Promise<ReceiptUndone> {
 		const payment = await this.paymentOf(orderId, paymentId);
 		const key = paymentKey(payment.id);
-		const original = await this.books.voucherByKey(key);
-		const postOn = original && original.date > write.postOn ? original.date : write.postOn;
 		const standing = async () => (await this.paymentOf(orderId, paymentId)).voided?.why ?? null;
 		return this.once(way, write.on, key, standing, async (context) => {
+			// Read in this transaction: "Post them" may post the payment at this moment. It writes the payment's record, as
+			// the void below does, so whichever is second starts again and reads what the first one did.
+			const original = await this.books.voucherByKey(key, context);
+			const postOn = original && original.date > write.postOn ? original.date : write.postOn;
 			const reversal = await this.books.reverseByKey(
 				key,
 				{

@@ -38,6 +38,7 @@ source_of_truth:
     - apps/admin/src/app/features/product/gift-card/gift-card-tabs.ts
     - apps/admin/src/app/shared/ui/gift-card-preview/gift-card-preview.ts
     - apps/storefront/src/app/shared/ui/gift-card-preview/gift-card-preview.ts
+    - apps/storefront/src/app/features/shop/gift-cards/gift-card-page.ts
     - apps/api/src/gift-cards/gift-card-files.ts
     - scripts/check-gift-card-words-side.mjs
     - packages/email-templates/src/templates.mjs
@@ -81,7 +82,7 @@ The amount is any multiple of 100 in the shop's currency. Its rupee value must l
 
 The card goes in the bag as its own line: product `gift-card`, its design as the variation, quantity 1. At checkout it becomes one of the order's `giftCards`, kept apart from the order's lines, so no stock, parcel, tax invoice or return touches it. The order's total counts it (`OrderBalance.giftCardsINR`).
 
-**The day it goes.** A card can be set to go at any moment still to come, up to the end of the furthest day a plan may have: the **Planning horizon** of [Settings › Date rules](../admin/date-rules.md), 12 months from today at the start. The page's day box ends on that day (`sendUntil` on the page's own answer) and says it when a later one is typed ("Pick a day up to 26 Dec 2027."). The server asks the same rule (`giftCard.sendAt`) when the card goes in the bag and again at the checkout: a moment gone is refused with `gift_card_send_time_past`, one past the last day with `date_beyond_horizon`.
+**The day it goes.** A card can be set to go at any moment still to come, up to the end of the furthest day a plan may have: the **Planning horizon** of [Settings › Date rules](../admin/date-rules.md), 12 months from today at the start. The day and the time are picked, never typed, from the shop's own calendar and time list. The calendar ends on that day (`sendUntil` on the page's own answer) and names its first and last day under the month; the times are India's, every 15 minutes. Today's list starts at the next one still to come, by the server's clock, and in the last quarter hour of a day the calendar starts at tomorrow. A time that passes while the page is open is said at once ("That time has passed. Pick a time to come.") and the card stays out of the bag until another is picked. The server asks the same rule (`giftCard.sendAt`) when the card goes in the bag and again at the checkout: a moment gone is refused with `gift_card_send_time_past`, one past the last day with `date_beyond_horizon`.
 
 ## Issuing and sending
 

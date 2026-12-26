@@ -212,4 +212,57 @@ test.describe('Date rules', () => {
 			await api.try('POST', `/admin/events/${id}/cancel`);
 		}
 	});
+
+	test('the company sets its own numbers on Settings › Date rules, and the calendars follow them', async ({
+		page,
+	}) => {
+		const api = new AdminApi(page.request);
+		const PATH = '/admin/settings/date-rules';
+		interface Saved {
+			settings: { horizonMonths: number; revision: number };
+			law: { youngestAge: number };
+		}
+		const lastDay = async () =>
+			(await api.ok<{ last: { on: string } }>('GET', '/admin/date-rules/bounds?field=saleEvent.endsAt')).last.on;
+		const before = await api.ok<Saved>('GET', PATH);
+		const months = before.settings.horizonMonths;
+		const ends = await lastDay();
+
+		await page.goto(`${ADMIN}/setting/date-rules`);
+		const horizon = page.locator('#date_set_horizonMonths');
+		const save = page.locator('#date_rules_save');
+		await expect(horizon).toHaveValue(String(months));
+		// What the law and the books fix has a lock and no box.
+		await expect(page.locator('#date_law_rows li')).toHaveCount(9);
+		await expect(page.locator('#date_law_rows input')).toHaveCount(0);
+
+		// Below the law's age: said at the box, and nothing can be saved.
+		const age = page.locator('#date_set_youngestAge');
+		await age.fill(String(before.law.youngestAge - 1));
+		await expect(save).toBeDisabled();
+		await age.fill(String(before.law.youngestAge));
+
+		try {
+			// Longer, never shorter: other specs plan their sales meanwhile.
+			await horizon.fill(String(months + 6));
+			await save.click();
+			await expect.poll(async () => (await api.ok<Saved>('GET', PATH)).settings.horizonMonths).toBe(months + 6);
+			await page.reload();
+			await expect(horizon).toHaveValue(String(months + 6));
+			expect((await lastDay()) > ends).toBe(true);
+
+			// A script that saves over it, or goes below the law, is refused by name.
+			const { updatedAt: _at, updatedBy: _by, ...own } = before.settings as Record<string, unknown>;
+			const old = await api.try('PUT', PATH, { ...own, countRollDays: null });
+			expect([old.status, issueOf(old)?.code]).toEqual([409, 'stale_revision']);
+			const now = (await api.ok<Saved>('GET', PATH)).settings.revision;
+			const young = { ...own, revision: now, countRollDays: null, youngestAge: before.law.youngestAge - 1 };
+			const low = await api.try('PUT', PATH, young);
+			expect([low.status, issueOf(low)?.code]).toEqual([400, 'age_below_law']);
+		} finally {
+			await horizon.fill(String(months));
+			await save.click();
+			await expect.poll(async () => (await api.ok<Saved>('GET', PATH)).settings.horizonMonths).toBe(months);
+		}
+	});
 });

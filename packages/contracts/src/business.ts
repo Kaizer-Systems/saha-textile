@@ -217,7 +217,20 @@ export type BusinessStandingWrite = z.infer<typeof BusinessStandingWrite>;
 export const BusinessZoneWrite = z.object({ zoneId: Id });
 export type BusinessZoneWrite = z.infer<typeof BusinessZoneWrite>;
 
-export const SetOffSettingWrite = SetOffSetting;
+const REFERENCE_NEEDED = { message: 'setoff_reference_required' };
+const SIGNED_ON_NEEDED = { message: 'setoff_signed_on_required' };
+const COPY_NEEDED = { message: 'setoff_copy_required' };
+/** What a save sends: an agreement comes whole, and is refused by name for each part that is missing. */
+export const SetOffSettingWrite = z.discriminatedUnion('mode', [
+	z.object({ mode: z.literal('never') }),
+	z.object({
+		mode: z.literal('agreement'),
+		reference: z.string(REFERENCE_NEEDED).trim().min(1, REFERENCE_NEEDED).max(80),
+		signedOn: z.string(SIGNED_ON_NEEDED).min(1, SIGNED_ON_NEEDED).pipe(IsoDate),
+		validUntil: IsoDate.nullable().default(null),
+		mediaId: z.string(COPY_NEEDED).min(1, COPY_NEEDED).pipe(Id),
+	}),
+]);
 export type SetOffSettingWrite = z.infer<typeof SetOffSettingWrite>;
 
 /* ---------------------------------------------------------------------------------------------- */

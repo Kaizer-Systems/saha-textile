@@ -1,6 +1,7 @@
 import {
 	DEFAULT_DOCUMENT_NUMBERING,
 	PriceZone,
+	SetOffSettingWrite,
 	ZoneRule,
 	type Coupon,
 	type DocumentNumberingSettings,
@@ -8,6 +9,7 @@ import {
 import { LAW_YEARS } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
+import { ZodValidationPipe } from '../src/common/zod-validation.pipe';
 import { BusinessesService, entryMoment } from '../src/orders-setup/businesses.service';
 import { CouponsService } from '../src/orders-setup/coupons.service';
 import { OrderSettingsService } from '../src/orders-setup/order-settings.service';
@@ -463,6 +465,21 @@ describe('businesses (bz02, bz05, so02; DEC-B2B-ZONES)', () => {
 		expect((await service.setSetOff('x', agreement, 'adm')).setOff).toEqual(agreement);
 		on = undefined;
 		expect(await service.setOffOpen()).toBe(false);
+	});
+
+	it('refuses an agreement that lacks a part, by the part’s own code', () => {
+		const sent = new ZodValidationPipe(SetOffSettingWrite);
+		expect(() => sent.transform({ mode: 'agreement', reference: '', signedOn: '2026-04-01' })).toThrow(
+			expect.objectContaining({
+				response: {
+					message: 'Validation failed',
+					issues: [
+						{ path: 'reference', message: 'setoff_reference_required' },
+						{ path: 'mediaId', message: 'setoff_copy_required' },
+					],
+				},
+			}),
+		);
 	});
 
 	it('judges the days of an agreement whoever sends them, and leaves the saved ones alone', async () => {

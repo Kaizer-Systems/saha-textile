@@ -647,6 +647,8 @@ describe('business form: saving (bz02, bz05, so01)', () => {
 		const incomplete = await ready();
 		incomplete.c.setOffMode.set('agreement');
 		await incomplete.c.save();
+		// Nothing is saved without the agreement it asks for, neither the setting nor the business.
+		expect(incomplete.gateway.save).not.toHaveBeenCalled();
 		expect(incomplete.gateway.setSetOff).not.toHaveBeenCalled();
 		const supplierOnly = await ready();
 		supplierOnly.c.form.controls.buysFromUs.setValue(false);

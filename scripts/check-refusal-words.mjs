@@ -118,7 +118,11 @@ export const SCREENS = [
 	},
 	// `setOffProblem` (features/business/business-setoff-words.ts): a set-off between a business's two accounts.
 	{ file: 'business-set-off/business-set-off.service.ts', by: ['refuseHeld'], prefix: 'undo_problem_' },
-	{ file: 'business-set-off/', prefix: 'biz_' },
+	{
+		file: 'business-set-off/',
+		prefix: 'biz_',
+		contracts: { files: ['business.ts'], start: /^setoff_/ },
+	},
 	// `openingProblem` (features/business/opening-words.ts): opening balances and money paid ahead.
 	{ file: 'party-openings/party-openings.service.ts', by: ['keepImport'], prefix: 'import_problem_' },
 	{ file: 'party-openings/', prefix: 'po_problem_' },

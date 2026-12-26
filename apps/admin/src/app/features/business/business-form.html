@@ -543,12 +543,16 @@
 						<input
 							class="form-control"
 							id="setoff_reference"
+							[class.is-invalid]="setOffTried() && setOffLacks().reference"
 							maxlength="80"
 							[placeholder]="'biz_setoff_reference' | transloco"
 							[attr.aria-label]="'biz_setoff_reference' | transloco"
 							[value]="setOffReference()"
 							(input)="setOffReference.set($any($event.target).value)"
 						/>
+						@if (setOffTried() && setOffLacks().reference) {
+						<div class="invalid-feedback d-block">{{ 'biz_setoff_reference_required' | transloco }}</div>
+						}
 					</div>
 					<div
 						class="col-sm-6 col-xl-4"
@@ -563,6 +567,9 @@
 							[value]="setOffSignedOn()"
 							(valueChange)="setOffSignedOn.set($event)"
 						/>
+						@if (setOffTried() && setOffLacks().signedOn) {
+						<div class="invalid-feedback d-block">{{ 'biz_setoff_signed_on_required' | transloco }}</div>
+						}
 					</div>
 					<div
 						class="col-sm-6 col-xl-4"
@@ -594,6 +601,9 @@
 						{{ (setOffCopy() ? 'biz_replace' : 'biz_choose_signed_copy') | transloco }}
 					</a>
 				</div>
+				@if (setOffTried() && setOffLacks().copy) {
+				<div class="invalid-feedback d-block">{{ 'biz_setoff_copy_required' | transloco }}</div>
+				}
 				<p class="help-text">{{ 'biz_setoff_agreement_help' | transloco }}</p>
 			</app-form-fields>
 			}

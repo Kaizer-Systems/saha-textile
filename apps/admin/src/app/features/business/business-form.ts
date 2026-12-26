@@ -290,6 +290,18 @@ export class BusinessForm {
 		return saved?.signedOn === this.setOffSignedOn() ? saved.validUntil : null;
 	});
 	private readonly dateBoxes = viewChildren(DateBox);
+	/** What the agreement still lacks. Each part says so under its box once Save was pressed. */
+	readonly setOffLacks = computed(() => ({
+		reference: !this.setOffReference().trim(),
+		signedOn: !this.setOffSignedOn(),
+		copy: !this.setOffCopy(),
+	}));
+	readonly setOffTried = signal(false);
+	/** Whether the form shows the setting: with both sides on, for whoever may record a set-off. */
+	private setOffAsked(): boolean {
+		const { buysFromUs, sellsToUs } = this.form.getRawValue();
+		return buysFromUs && sellsToUs && this.auth.permissions().includes('business.settle');
+	}
 
 	/** The setting as the API takes it, or null while an agreement is missing a part. */
 	setOffSetting(): SetOffSettingWrite | null {
@@ -524,6 +536,9 @@ export class BusinessForm {
 	async save(): Promise<void> {
 		this.form.markAllAsTouched();
 		if (!this.canSave()) return;
+		const setOff = this.setOffAsked() ? this.setOffSetting() : undefined;
+		this.setOffTried.set(setOff === null);
+		if (setOff === null) return;
 		const standing = this.form.controls.standing.value;
 		const before = this.loaded?.roles.customer?.standing ?? 'active';
 		let reason: string | null = null;
@@ -544,14 +559,7 @@ export class BusinessForm {
 		try {
 			let saved = await firstValueFrom(this.gateway.save(this.id(), this.body()));
 			if (reason) saved = await firstValueFrom(this.gateway.setStanding(saved.id, { standing, reason }));
-			const setOff = this.setOffSetting();
-			if (
-				setOff &&
-				this.form.controls.buysFromUs.value &&
-				this.form.controls.sellsToUs.value &&
-				this.auth.permissions().includes('business.settle') &&
-				this.setOffChanged(setOff)
-			) {
+			if (setOff && this.setOffChanged(setOff)) {
 				saved = await firstValueFrom(this.gateway.setSetOff(saved.id, setOff));
 			}
 			// A new business: the delivery addresses typed before it existed are saved now (bz02).

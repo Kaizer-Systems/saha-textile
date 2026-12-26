@@ -65,8 +65,12 @@ const ROY = {
 	revision: 4,
 } as unknown as Business;
 
-async function mount() {
-	const gateway = { get: vi.fn(() => of(ROY)), save: vi.fn(() => of(ROY)), setSetOff: vi.fn((..._sent) => of(ROY)) };
+async function mount(business = ROY) {
+	const gateway = {
+		get: vi.fn(() => of(business)),
+		save: vi.fn(() => of(ROY)),
+		setSetOff: vi.fn((..._sent) => of(ROY)),
+	};
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	const upToToday = dayLimits(TODAY).provider.useValue;
 	const anyDay = dayLimits(TODAY, { last: null }).provider.useValue;
@@ -117,7 +121,7 @@ async function mount() {
 		return gateway.setSetOff.mock.calls.at(-1)?.[1] as Record<string, unknown> | undefined;
 	};
 	const why = (id: string) => page.querySelector(`#setoff_${id}_note`)?.textContent?.trim();
-	return { gateway, notifier, box, pick, save, why, shown };
+	return { gateway, notifier, page, form: fixture.componentInstance, box, pick, save, why, shown };
 }
 
 describe('the days of a set-off agreement', () => {
@@ -158,6 +162,49 @@ describe('the days of a set-off agreement', () => {
 		expect(gateway.save).not.toHaveBeenCalled();
 		await pick('signed_on', TODAY);
 		expect(await save()).toMatchObject({ signedOn: TODAY, validUntil: null });
+	});
+
+	it('an agreement that lacks a part is not saved, and each box says what is missing', async () => {
+		const never = { ...ROY, setOff: { mode: 'never' } } as Business;
+		const { page, form, pick, save, shown, gateway } = await mount(never);
+		const said = () => [...page.querySelectorAll('.invalid-feedback')].map((at) => at.textContent?.trim());
+		const [reference, signedOn, copy] = [
+			'Type the agreement’s reference.',
+			'Pick the day the agreement was signed.',
+			'Choose the signed copy of the agreement.',
+		];
+		(page.querySelector('#setoff_agreement') as HTMLInputElement).click();
+		await shown();
+		// Nothing is blamed before Save was pressed.
+		expect(said()).toEqual([]);
+		await save();
+		await shown();
+		expect(said()).toEqual([reference, signedOn, copy]);
+		await pick('signed_on', '2026-04-01');
+		expect(said()).toEqual([reference, copy]);
+		const typed = page.querySelector('#setoff_reference') as HTMLInputElement;
+		typed.value = 'STS/2026/04';
+		typed.dispatchEvent(new Event('input'));
+		await save();
+		await shown();
+		expect(said()).toEqual([copy]);
+		expect([gateway.save.mock.calls.length, gateway.setSetOff.mock.calls.length]).toEqual([0, 0]);
+		form.setOffCopy.set({ assetId: 'med_2', name: 'agreement.pdf' });
+		expect(await save()).toEqual({
+			mode: 'agreement',
+			reference: 'STS/2026/04',
+			signedOn: '2026-04-01',
+			validUntil: null,
+			mediaId: 'med_2',
+		});
+	});
+
+	it('"Off" lacks nothing', async () => {
+		const { page, save, shown, gateway } = await mount();
+		(page.querySelector('#setoff_never') as HTMLInputElement).click();
+		await shown();
+		expect(await save()).toEqual({ mode: 'never' });
+		expect(gateway.save).toHaveBeenCalledTimes(1);
 	});
 
 	it('says the API’s refusal in the same words', async () => {

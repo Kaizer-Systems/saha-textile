@@ -46,6 +46,7 @@ import { LedgerModule } from '../ledger/ledger.module';
 import { OrderRoutingModule } from '../routing/order-routing.module';
 import { FxModule } from '../fx/fx.module';
 import { GiftCardsModule } from '../gift-cards/gift-cards.module';
+import { GstModule } from '../gst/gst.module';
 import { LocationsModule } from '../locations/locations.module';
 import { OrderStock } from './order-stock';
 import { PieceHolds } from './piece-holds';
@@ -81,6 +82,8 @@ import { RupeeOrderService } from './rupee-order.service';
 		LocationsModule,
 		// B10-PROMO: a cancelled order's promotional gift card money goes back to its cards.
 		GiftCardsModule,
+		// The return a parcel's challan goes into when the parcel is keyed after its month's GSTR-1 (`PaperMonths`).
+		GstModule,
 		// A-65: cash staff take on an order or a business's account, against the limit on cash from one person.
 		CashModule,
 		// Part 9: the days a parcel left and came, the days money may be given, and the day an order was taken.

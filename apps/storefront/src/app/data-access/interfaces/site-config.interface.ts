@@ -164,7 +164,6 @@ export interface IProductThemeOption {
 	banner_enable: boolean;
 	banner_image_url: string;
 	safe_checkout: boolean;
-	safe_checkout_image: string;
 	secure_checkout: boolean;
 	secure_checkout_image: string;
 	encourage_order: boolean;

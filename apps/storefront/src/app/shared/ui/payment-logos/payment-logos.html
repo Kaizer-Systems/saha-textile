@@ -1,0 +1,13 @@
+@for (logo of logos(); track logo.name) {
+<div class="overflow-hidden rounded border">
+	<img
+		class="d-block"
+		loading="lazy"
+		[src]="logo.url"
+		[srcset]="logo.srcset"
+		[alt]="logo.name"
+		[width]="logo.width"
+		[height]="logo.height"
+	/>
+</div>
+}

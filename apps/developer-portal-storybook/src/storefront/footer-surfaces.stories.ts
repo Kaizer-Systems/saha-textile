@@ -7,8 +7,8 @@ import { Contact } from '../../../storefront/src/app/layout/footer/widgets/conta
 import { Copyright } from '../../../storefront/src/app/layout/footer/widgets/copyright/copyright';
 import { Links } from '../../../storefront/src/app/layout/footer/widgets/links/links';
 import { FooterLogo } from '../../../storefront/src/app/layout/footer/widgets/logo/logo';
-import { PaymentOptions } from '../../../storefront/src/app/layout/footer/widgets/payment-options/payment-options';
 import { SocialLinks } from '../../../storefront/src/app/layout/footer/widgets/social-links/social-links';
+import { PaymentLogos } from '../../../storefront/src/app/shared/ui/payment-logos/payment-logos';
 
 import { siteConfig } from '../fixtures/storefront-products';
 
@@ -24,7 +24,7 @@ const meta = {
 				Copyright,
 				Links,
 				FooterLogo,
-				PaymentOptions,
+				PaymentLogos,
 				SocialLinks,
 			],
 		}),
@@ -53,7 +53,7 @@ const meta = {
 				</div>
 				<div class="storybookComponentGrid">
 					<app-footer-social-links [data]="data" />
-					<app-footer-payment-options />
+					<app-payment-logos />
 					<app-footer-copyright [data]="data" />
 				</div>
 			</footer>

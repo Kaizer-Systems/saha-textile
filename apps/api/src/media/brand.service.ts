@@ -28,6 +28,7 @@ import {
 
 import { ChangeSignals, type SignalledCache, SignalledValue } from '../infra/cluster/change-signals';
 import { MEDIA_ASSET_REPOSITORY, MEDIA_ROLE_REPOSITORY, SITE_SETTINGS_REPOSITORY, STORAGE_PORT } from '../infra/tokens';
+import { paymentLogos } from './payment-logos';
 
 /** The profiles a Brand Kit picture comes from: the logos and seals, and the browser icon (R4-2, D17). */
 const BRAND_PROFILES = ['logo_keep_shape', 'browser_icon_1x1'];
@@ -215,6 +216,7 @@ export class BrandService {
 			themeColor: value.themeColor ?? EMPTY.themeColor,
 			adminThemeColor: value.adminThemeColor ?? EMPTY.adminThemeColor,
 			loaders: this.activeLoaders(value),
+			paymentLogos: paymentLogos((key) => this.storage.getUrl(key)),
 		};
 		return brand;
 	}

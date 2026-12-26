@@ -3957,3 +3957,21 @@ part of code is changed in the PR."
 - **An area's part of the code** includes the shared packages it is built from. A changed price rule tests the shop too,
   since that change could break it.
 - **Tests at 100% coverage** stays as the last job and answers for all six.
+
+## Developer decision (2026-12-26) — the brands' own payment logos, in place of the theme's pictures
+
+About the shop's footer strip, which named Stripe and American Express: "do it now. keep original amex applicable logo
+wherever required. if someone answers amex cant be used then you remove it. stripe yes remove." And: "procure the exact
+logos as applicable and to be used in the specific scenario only; no other version."
+
+- **What shows, and where.** The bottom of every page and the product page's Safe checkout block: Visa, Mastercard, RuPay,
+  American Express, BHIM UPI and CCAvenue to a shopper paying in rupees, PayPal alone in any other currency. This replaces
+  the 24 December line that American Express and CCAvenue wait for a written answer: they show now, and one that is refused
+  comes out.
+- **Straight to Spaces, with no upload form.** The pictures are made on the developer's computer with the worker's own image
+  code and uploaded under `brand/payment-logos/`.
+- **The Secure checkout block stays hidden**, its switch off ("hidden for now").
+- **The theme's versions of these logos are gone** from both apps; the vendor folder keeps its own.
+- **The checkout no longer says that PayPal prices include 6%** ("do not explicitly say"). The 6% itself stays, and PayPal is
+  not asked about it ("no need").
+- How it works: `docs/storefront/sharing-and-brand.md` (Payment logos).

@@ -1,10 +1,10 @@
 ---
 title: Sharing and brand
 wide: true
-description: How the product share button builds its message and pictures, how link previews, short addresses and Media share links work, and how the shop reads the Brand Kit for logos, icons, colours, profiles and app badges.
+description: How the product share button builds its message and pictures, how link previews, short addresses and Media share links work, how the shop reads the Brand Kit for logos, icons, colours, profiles and app badges, and which payment logos it shows.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/storefront/src/app/features/shop/product-detail/widgets/product-social-share
     - apps/storefront/src/app/core/catalog/short-address.ts
@@ -14,6 +14,9 @@ source_of_truth:
     - apps/storefront/src/server/middleware/web-manifest.ts
     - apps/storefront/src/app/layout/layout.ts
     - apps/api/src/media/brand.service.ts
+    - apps/api/src/media/payment-logos.ts
+    - apps/storefront/src/app/core/brand/payment-logos.ts
+    - apps/storefront/src/app/shared/ui/payment-logos
     - packages/core-domain/src/media/loader-file.ts
     - apps/admin/src/app/features/setting/brand-kit/brand-loaders
     - apps/storefront/src/app/shared/ui/loader
@@ -93,6 +96,7 @@ The page uses the browser's `fetch` rather than the app's HTTP client, which alw
 | App store links          | A Google Play or App Store badge in the footer, shown only when its link is saved                                        |
 | Shop name and icons      | The web manifest (`/manifest.webmanifest`), built on the server from the Brand Kit                                       |
 | Loading animations       | The loader on the screens the Brand Kit names; see [Loading animations](#loading-animations)                             |
+| Payment logos            | The bottom of every page and the product page's Safe checkout block; see [Payment logos](#payment-logos)                 |
 
 ## Loading animations
 
@@ -106,8 +110,25 @@ Admin › Settings › Brand Kit › Loading animations holds the shop's loaders
 - **Reduce motion.** For a shopper whose device is set to reduce motion (iPhone Reduce Motion, Android Remove animations, the same switch on Mac and Windows), the loader shows the Brand Kit's still seal instead of the animated file, the dark seal in dark mode where there is one. The loader's `<picture>` offers the seal under `(prefers-reduced-motion: reduce)` (`REDUCED_MOTION` in `core/brand/loader-art.ts`), so the browser chooses, as the header chooses its seal, and a loader drawn by the server is right before the page wakes. The warm-up then fetches the seal at the loader's size instead of the animated file. Without a seal in the Brand Kit, the animated file plays for everyone.
 - **First page loads** never show a loader: the server sends the page's content in its first response, the same for shoppers, Google and other crawlers. There is no progress bar at the top of the page on a page change.
 
+## Payment logos
+
+The bottom of every page and the product page's **Guaranteed Safe Checkout** block show the logos of the ways the shopper can pay. They are the payment brands' own files, not part of the Brand Kit that staff edit; `GET /storefront/brand` carries them in `paymentLogos`.
+
+| The shopper pays in | Logos, in this order                                          |
+| ------------------- | ------------------------------------------------------------- |
+| Rupees              | Visa, Mastercard, RuPay, American Express, BHIM UPI, CCAvenue |
+| Any other currency  | PayPal                                                        |
+
+- **The list** is `apps/api/src/media/payment-logos.ts`: each logo's name, its size on screen and its files. A logo is added or withdrawn there, in one line.
+- **The files** are WebP pictures in Spaces under `brand/payment-logos/`, public, with a one-year immutable cache. A file's name ends in its content's hash, so a changed picture has a new name. Each logo has a file for ordinary, double and triple pixel density (`srcset`); CCAvenue's has two, because its largest published file is no sharper.
+- **One version for light and dark mode.** Each logo stands on its own white plate, which is part of the picture, so the same file is right in both. These are the full-colour versions, made for white: without the plate, Visa, RuPay, BHIM UPI and CCAvenue would be hard to read on a dark page.
+- **One height.** All are 36 px high, because the card brands ask that none is shown larger than the others.
+- **The shop** draws them with `shared/ui/payment-logos`; `injectPaymentLogos()` picks the list for the currency in use. With no logos (a brand answer kept from before they existed, or an API that cannot be reached), the product page's block and its heading are left out.
+- **Each environment has its own bucket.** The files have to be in the bucket of the environment that serves the shop; `pnpm spaces:copy` carries them from development to staging, and from staging to production.
+
 ## Limitations
 
 - Chrome does not pass the reduce-motion setting into a picture, so an animated loader file cannot calm itself; the still seal stands in for it (see Reduce motion), and with no seal in the Brand Kit the file keeps moving.
 - Whether Instagram offers Stories for a shared picture depends on the phone and app version.
 - A picture processed without a sharing size gets it only when it is reprocessed.
+- The payment logos do not follow the payment settings: a method switched off at the gateway keeps its logo until its line is taken out.

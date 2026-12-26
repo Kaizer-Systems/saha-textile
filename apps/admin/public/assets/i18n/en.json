@@ -15156,6 +15156,7 @@
 	"payroll_problem_revision_decrease_needs_agreement": "A decrease needs the employee's agreement or notice first.",
 	"payroll_problem_revision_not_after_last": "A revision must start after the last one.",
 	"payroll_problem_revision_cut_inside_month": "A cut starts only on the 1st of a month: from this day it would also cut the days before it.",
+	"payroll_problem_revision_rise_inside_month": "A rise that starts inside a month is paid for the whole of it.",
 	"payroll_problem_revision_after_leaving": "This person leaves before that day.",
 	"payroll_problem_revision_arrears_choice_needed": "Choose how to pay the arrears for extra days first.",
 	"payroll_my_attendance": "My attendance",

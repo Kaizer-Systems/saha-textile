@@ -15156,6 +15156,7 @@
 	"payroll_problem_revision_decrease_needs_agreement": "বেতন কমাতে আগে কর্মীর সম্মতি বা নোটিস লাগবে।",
 	"payroll_problem_revision_not_after_last": "সংশোধন আগেরটির পরে শুরু হতে হবে।",
 	"payroll_problem_revision_cut_inside_month": "বেতন কমানো শুরু হয় শুধু মাসের 1 তারিখ থেকে: এই দিন থেকে শুরু করলে আগের দিনগুলির বেতনও কমে যেত।",
+	"payroll_problem_revision_rise_inside_month": "মাসের মাঝখান থেকে বেতন বাড়লে পুরো মাসের বেতনই নতুন হারে দেওয়া হয়।",
 	"payroll_problem_revision_after_leaving": "এই কর্মী ওই দিনের আগেই ছেড়ে যাচ্ছেন।",
 	"payroll_problem_revision_arrears_choice_needed": "আগে বেছে নিন অতিরিক্ত দিনের বকেয়া কীভাবে দেওয়া হবে।",
 	"payroll_my_attendance": "আমার হাজিরা",

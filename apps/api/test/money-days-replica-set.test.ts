@@ -21,6 +21,7 @@ import {
 	ChargebackWriteOffApprove,
 	CourierClaimWrite,
 	CreditNote,
+	type JournalVoucher,
 	ManualPaymentWrite,
 	MarkPaymentReceivedWrite,
 	Order,
@@ -685,7 +686,7 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 		await refund(GIVEN);
 		const papers = await JournalVoucherModel.find({ 'source.type': { $in: ['creditNote', 'paypalRefund'] } })
 			.sort({ date: 1 })
-			.lean();
+			.lean<Pick<JournalVoucher, 'date' | 'source'>[]>();
 		expect(papers.filter(({ date }) => date >= GIVEN).map(({ date, source }) => [source.type, date])).toEqual([
 			['paypalRefund', GIVEN],
 			['creditNote', NOTED],

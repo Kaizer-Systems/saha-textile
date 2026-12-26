@@ -178,7 +178,7 @@ describe('Settings › Date rules: a save', () => {
 		const refused = await service.save(write({ youngestAge: 13 }), 'adm_1', NOW).catch((error: unknown) => error);
 		expect(refused).toBeInstanceOf(BadRequestException);
 		expect((refused as BadRequestException).getResponse()).toMatchObject({
-			issues: [{ code: 'age_below_law', path: ['youngestAge'], params: { age: 14 } }],
+			issues: [{ code: 'age_below_law', path: 'youngestAge', params: { age: 14 } }],
 		});
 		expect(saved).not.toHaveBeenCalled();
 		expect((await service.save(write({ youngestAge: 14 }), 'adm_1', NOW)).settings.youngestAge).toBe(14);

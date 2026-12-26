@@ -9,6 +9,7 @@ import { Select2, Select2Data, Select2SearchEvent, Select2UpdateEvent } from 'ng
 import { Subject, debounceTime, firstValueFrom, switchMap } from 'rxjs';
 
 import { SETUP_PAGES, pageProblem } from '@core/accounts/page-refusals';
+import { apiIssues } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import {
 	ZONE_TIERS,

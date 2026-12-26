@@ -746,7 +746,8 @@ describe('TDS payable and its challans (B3)', () => {
 			cin: '0510308-05122026-00007',
 			paidFromLedgerId: 'led_hdfc',
 		};
-		const challan = await service.challan(write, owner);
+		// Recorded on 26 December, 21 days after it was paid.
+		const challan = await service.challan(write, owner, new Date('2026-12-26T06:00:00.000Z'));
 		expect(challan).toMatchObject({ ...write, voucherId: 'jv_challan', createdBy: 'adm_owner' });
 		expect(challan.id).toMatch(/^tdc_[0-9a-f-]{36}$/);
 		expect(ledger.post).toHaveBeenCalledWith(

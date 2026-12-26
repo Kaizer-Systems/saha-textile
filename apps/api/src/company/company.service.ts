@@ -42,7 +42,6 @@ import {
 	type GstReturnRepository,
 	type RoleRepository,
 	type ShopDetailsRepository,
-	StaleVersionError,
 	booksFactsOf,
 	booksStartForPosting,
 	booksStartMoveProblem,
@@ -78,7 +77,7 @@ import {
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { lutFacts, termsFacts } from '../date-rules/records-books';
-import { accountsRefusal } from '../ledger/accounts-refusal';
+import { accountsRefusal, savedMeanwhile } from '../ledger/accounts-refusal';
 import { booksStartOf } from './books-start';
 
 const refuse = (codes: readonly string[]) =>
@@ -87,13 +86,6 @@ const refuse = (codes: readonly string[]) =>
 		issues: codes.map((code) => ({ path: [code], message: code, code })),
 	});
 
-/** Somebody saved since the page was read: nothing is written, and the answer is a conflict the page has words for. */
-const savedMeanwhile =
-	(code: string) =>
-	(error: unknown): never => {
-		if (error instanceof StaleVersionError) throw new ConflictException(accountsRefusal(code));
-		throw error;
-	};
 const profileChanged = savedMeanwhile('company_profile_changed');
 
 /**

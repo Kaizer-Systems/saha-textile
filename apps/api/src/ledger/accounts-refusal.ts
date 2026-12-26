@@ -1,3 +1,6 @@
+import { ConflictException } from '@nestjs/common';
+import { StaleVersionError } from '@saha-textile/core-domain';
+
 import { type CodedRefusalIssue, codedRefusal } from '../common/coded-refusal';
 
 /**
@@ -14,3 +17,16 @@ export function accountsRefusal(
 ): { message: string; issues: CodedRefusalIssue[] } {
 	return { ...codedRefusal(code, code, 'request', params), message: code };
 }
+
+/**
+ * For a save of settings read some time before: somebody saved since, so nothing is written, and the answer is a conflict
+ * the page has words for. Any other failure stays itself.
+ *
+ *   await this.repo.saveSettings(next, expectedUpdatedAt).catch(savedMeanwhile('edoc_settings_changed'));
+ */
+export const savedMeanwhile =
+	(code: string) =>
+	(error: unknown): never => {
+		if (error instanceof StaleVersionError) throw new ConflictException(accountsRefusal(code));
+		throw error;
+	};

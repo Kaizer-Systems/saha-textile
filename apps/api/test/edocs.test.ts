@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { OrderSettings, TaxInvoice, type EDocCall, type EDocSettings, type EDocument } from '@saha-textile/contracts';
 import {
 	EDocUnavailableError,
@@ -11,8 +11,9 @@ import {
 	type EInvoiceResult,
 	type OrderSettingsRepository,
 	type ShopDetailsRepository,
+	StaleVersionError,
 } from '@saha-textile/core-domain';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { AnyEDocGateway, EDocGatewayFactory } from '../src/edocs/edoc-gateways';
 import { EDocsOrderBridge } from '../src/edocs/edocs-order-bridge';
@@ -251,6 +252,64 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 		const { service } = setup({ keysAvailable: false });
 		expect((await service.view()).keysAvailable).toBe(false);
 		await expect(service.saveKeys(irisKeys, 'usr_1')).rejects.toThrow('edoc_keys_key_missing');
+	});
+
+	it('is a conflict in words when somebody saved since the page was read, whatever was pressed', async () => {
+		const { service, repo } = setup();
+		await service.saveKeys(irisKeys, 'usr_1');
+		const newer = new StaleVersionError('edoc_settings', GSTIN, {
+			version: 2,
+			updatedAt: '2026-12-26T04:30:00.000Z',
+			updatedBy: 'usr_2',
+		});
+		const store = vi.spyOn(repo, 'saveSettings').mockRejectedValue(newer);
+		const write = {
+			eInvoicePath: 'manual' as const,
+			eWayBillPath: 'manual' as const,
+			eWayBillWithEInvoice: true,
+			eInvoiceEnabledFrom: null,
+			eWayBillThresholdINR: 50_000,
+		};
+		const presses = [
+			() => service.saveSettings(write, '2026-12-01T04:30:00.000Z', 'usr_1'),
+			() => service.saveKeys(irisKeys, 'usr_1'),
+			() => service.test('irpDirect', 'usr_1'),
+			() => service.removeKeys('irpDirect'),
+		];
+		for (const press of presses) {
+			const refused = await press().catch((error: unknown) => error);
+			expect(refused).toBeInstanceOf(ConflictException);
+			expect(refused).toMatchObject({ response: { issues: [{ code: 'edoc_settings_changed' }] } });
+		}
+		// Any other failure of the store stays itself.
+		const down = new Error('the store is down');
+		store.mockRejectedValue(down);
+		for (const press of presses.slice(0, 2)) await expect(press()).rejects.toBe(down);
+	});
+
+	it('names every refusal by its code in the answer, so that the page can say it', async () => {
+		const { service } = setup();
+		const code = async (press: Promise<unknown>) => {
+			const refused = (await press.catch((error: unknown) => error)) as { getResponse: () => unknown };
+			return (refused.getResponse() as { issues: { code: string }[] }).issues[0]?.code;
+		};
+		const automatic = {
+			eInvoicePath: 'irpDirect' as const,
+			eWayBillPath: 'manual' as const,
+			eWayBillWithEInvoice: true,
+			eInvoiceEnabledFrom: null,
+			eWayBillThresholdINR: 50_000,
+		};
+		expect(await code(service.saveSettings(automatic, null, 'usr_1'))).toBe(
+			'edoc_path_needs_tested_keys:irpDirect',
+		);
+		expect(await code(service.saveKeys({ ...irisKeys, publicKeyPem: undefined }, 'usr_1'))).toBe(
+			'edoc_keys_incomplete',
+		);
+		expect(await code(service.test('irpDirect', 'usr_1'))).toBe('edoc_keys_needed');
+		expect(await code(setup({ keysAvailable: false }).service.saveKeys(irisKeys, 'usr_1'))).toBe(
+			'edoc_keys_key_missing',
+		);
 	});
 
 	it('records a failed Test with its reason and keeps the path by hand', async () => {

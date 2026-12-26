@@ -64,7 +64,7 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
-import { accountsRefusal } from './accounts-refusal';
+import { accountsRefusal, savedMeanwhile } from './accounts-refusal';
 import { LedgerService } from './ledger.service';
 import { EveryPlaceOnly } from '../locations/place.decorator';
 
@@ -341,8 +341,11 @@ export class ConvertService {
 			),
 		);
 
-		// 4. The kind changes (only Convert may), and the new kind's templates are recorded as installed.
-		await this.company.saveProfile({ ...profile, kind: write.kind, updatedAt: now }, profile.updatedAt);
+		// 4. The kind changes (only Convert may), and the new kind's templates are recorded as installed. When somebody saved
+		// Settings › Company meanwhile, their save stays: Convert is pressed again, and the steps above do nothing twice.
+		await this.company
+			.saveProfile({ ...profile, kind: write.kind, updatedAt: now }, profile.updatedAt)
+			.catch(savedMeanwhile('convert_company_changed'));
 		await this.templates.installUnlocked(by);
 		await this.audit.append({
 			id: `aud_${randomUUID()}`,

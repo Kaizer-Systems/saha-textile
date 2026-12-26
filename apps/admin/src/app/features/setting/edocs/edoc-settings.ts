@@ -8,6 +8,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { dateRefusal } from '@core/date-rules/date-refusal';
 import { EDOC_KEYS, EDocsGateway, type EDocSettingsView } from '@core/edocs/edocs.gateway';
+import { apiProblem } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -174,7 +175,7 @@ export class EDocSettingsPage {
 			this.notifier.showSuccess(this.transloco.translate(success));
 			return true;
 		} catch (error) {
-			const code = (error as { error?: { error?: { message?: string } } }).error?.error?.message ?? '';
+			const code = apiProblem(error, '');
 			const key = code.startsWith('edoc_') ? code.split(':')[0]! : 'edoc_save_failed';
 			const day = dateRefusal(error, (word, params) => this.transloco.translate(word, params));
 			this.notifier.showError(day ?? this.transloco.translate(key));

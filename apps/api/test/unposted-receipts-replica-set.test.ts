@@ -1,6 +1,12 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { LedgerEntryModel, MongoTransactionManager } from '@saha-textile/adapters-db-mongo';
-import { BookPart, BusinessReceiptWrite, PeriodLockWrite, ReceiptBounced } from '@saha-textile/contracts';
+import {
+	BankAccountWrite,
+	BookPart,
+	BusinessReceiptWrite,
+	PeriodLockWrite,
+	ReceiptBounced,
+} from '@saha-textile/contracts';
 import { rolesOf } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -8,6 +14,7 @@ import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { AccountsTemplatesService } from '../src/accounts-templates/accounts-templates.service';
 import { BusinessReceiptsService } from '../src/admin-orders/business-receipts.service';
 import { ReceiptUndoService } from '../src/admin-orders/receipt-undo.service';
+import { BanksService } from '../src/banks/banks.service';
 import { BooksCatchUpService } from '../src/ledger/books-catch-up';
 import { BooksPostingService } from '../src/ledger/books-posting';
 import { LedgerService } from '../src/ledger/ledger.service';
@@ -457,6 +464,36 @@ describe.skipIf(!canRun())('a business’s receipt taken back', { timeout: 120_0
 		expect(runs.map((one) => one.posted.bouncedReceipts).reduce((a, b) => a + b)).toBe(2);
 		await openingStands('olderFirst', { customers: 400, bank: -10_000, tds: 0, charges: -500 });
 		expect((await catchUp().run(owner)).posted).toEqual(nothing);
+	});
+
+	it('received in the second bank, as its receipt was marked: it goes back out of that bank, bounced early or late', async () => {
+		const second = await service(app, BanksService).add(
+			BankAccountWrite.parse({
+				kind: 'current',
+				ifsc: 'SBIN0000001',
+				bankName: 'State Bank of India',
+				holder: 'Saha Textile',
+				number: '33334444555',
+				shortName: 'SBI 4555',
+				locationIds: [shop.storeId],
+			}),
+			owner,
+		);
+		const setUp = vi.spyOn(service(app, AccountsTemplatesService), 'booksSetUp').mockResolvedValue(false);
+		const marked = { ...opening, methodId: 'pm_cheque', instrumentId: second.id };
+		await paid('secondBank', marked, false);
+		await paid('secondBankLate', marked, false);
+		await bounce('secondBankLate', { ...returned, charge: null });
+		setUp.mockRestore();
+		await bounce('secondBank', { ...returned, charge: null });
+		await catchUp().run(owner);
+		for (const name of ['secondBank', 'secondBankLate']) {
+			const booked = await entries(name);
+			expect(booked.map((entry) => entry.date)).toEqual(['2026-04-05']);
+			const credited = booked[0]?.lines.filter((line) => line.creditPaise > 0);
+			expect(credited).toMatchObject([{ ledgerId: second.ledgerId, creditPaise: 1_000_000 }]);
+			expect(second.ledgerId).not.toBe(shop.bankId);
+		}
 	});
 
 	it('returned before the books start too: the opening balances hold both, and nothing is booked', async () => {

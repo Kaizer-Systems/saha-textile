@@ -1,6 +1,6 @@
 import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { Coupon, readOrderSettings, type CheckoutRequest, type Order } from '@saha-textile/contracts';
-import { orderSettingsInUse } from '@saha-textile/core-domain';
+import { gstStateCodeOf, orderSettingsInUse } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
 import { ShopCheckoutService } from '../src/shop-checkout/shop-checkout.service';
@@ -105,9 +105,11 @@ function harness(options: Options = {}) {
 		{ current: async () => ({ lines: options.lines ?? [cartLine()] }) } as never,
 		{
 			refuseNotOffered: async () => undefined,
-			check: async (input: { countryCode: string }) => {
+			check: async (input: { countryCode: string; state?: string }) => {
 				if (options.checkFails) throw options.checkFails;
-				return { ...input, country: input.countryCode, state: '' };
+				// The address check answers with the State's GST code, from the country data.
+				const state = input.state ?? '';
+				return { ...input, country: input.countryCode, state, gstStateCode: gstStateCodeOf(state) };
 			},
 			add: async () => undefined,
 		} as never,
@@ -367,6 +369,26 @@ describe('shop checkout: the last cases', () => {
 		await expect(
 			harness({ convertFails: true }).svc.quote(ask({ currency: 'XYZ' }), shopper, NOW),
 		).rejects.toBeInstanceOf(BadRequestException);
+	});
+
+	it('keeps the delivery address for the invoice of a person whose parcel goes to another State (CA B1.1)', async () => {
+		const billedIn = (state: string) =>
+			({ kind: 'new', address: { ...typedAddress('IN'), state }, saveAs: null }) as never;
+		const placed = async (buyer: CheckoutRequest['buyer']) => {
+			const { svc, created } = harness();
+			const request = { ...ask({ buyer, delivery: billedIn('Assam'), billing: billedIn('West Bengal') }) };
+			await payAsShown(svc, { ...request, idempotencyKey: 'key-2' } as never, shopper, 'en', NOW);
+			return created[0]?.addresses?.invoice;
+		};
+		expect(await placed({ kind: 'personal' })).toMatchObject({ source: 'delivery', address: { state: 'Assam' } });
+		// A buyer with a GST number keeps the billing address until the CA answers B1.4.
+		const business = {
+			kind: 'business',
+			businessName: 'Rang Mahal',
+			gstin: '19AAAAA0000A1ZZ',
+			taxId: null,
+		} as const;
+		expect(await placed(business)).toMatchObject({ source: 'billing', address: { state: 'West Bengal' } });
 	});
 
 	it('places an order to a saved address abroad, billed there too, with its India address, coupon and no rate inverse', async () => {

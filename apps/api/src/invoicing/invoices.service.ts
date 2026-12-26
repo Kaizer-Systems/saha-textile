@@ -185,7 +185,8 @@ export class InvoicesService {
 
 	/**
 	 * The address the invoice is made out to and its GST State, by the same rule as checkout and the order page
-	 * (decideInvoiceAddress). Under export off: the billing address in India, else the delivery address in India, else the
+	 * (decideInvoiceAddress). A buyer without a GST number whose own parcel goes to another State is billed at the
+	 * delivery address. Else, under export off: the billing address in India, else the delivery address in India, else the
 	 * Indian address staff added or the one given at checkout; none of those refuses the invoice. Place of supply 96 is
 	 * only for standard export, for goods going abroad (decision 7); goods staying at home under it are billed as any
 	 * sale. An order saved before addresses were kept takes the seller's State.
@@ -215,6 +216,7 @@ export class InvoicesService {
 		const decision = decideInvoiceAddress({
 			policy: exportOn(settings.abroadPolicy) && !exporting ? 'indiaOnly' : settings.abroadPolicy,
 			homeCountry: settings.homeCountry,
+			buyerGstin: order.buyer?.gstin ?? null,
 			billing: withCountry(billing) as never,
 			delivery: withCountry(addresses.delivery) as never,
 			givenAtCheckout: (addresses.addressInIndia as never) ?? null,

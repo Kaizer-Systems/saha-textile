@@ -858,6 +858,7 @@ export class ShopCheckoutService {
 		const decision = decideInvoiceAddress({
 			policy: shippingSettings.abroadPolicy,
 			homeCountry: shippingSettings.homeCountry,
+			buyerGstin: business.details.gstin,
 			billing: { ...billing, country: billingCountry },
 			delivery: { ...delivery, country: deliveryCountry },
 			givenAtCheckout: india,

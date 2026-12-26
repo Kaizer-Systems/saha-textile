@@ -154,7 +154,18 @@ This applies to the invoice print, credit and debit notes, the return note, and 
 
 Every invoice is marked `ratesPendingCa`, because the rates are not confirmed by the CA. The admin screens show it ("Rates wait for the CA" on the order's invoice card, and in the invoice's Checks); the printed copies don't carry it.
 
-The place of supply is the invoice address's State. An order sent abroad is invoiced to its Indian invoice address: the billing address when it is in India, else the delivery address in India, else the Indian address staff added or the customer gave at checkout. With none of those, issuing is refused (`invoice_problem:invoice_address_needed`) rather than reporting an export. The same State as the seller's registration means CGST and SGST, split in half; another State means IGST. The order's delivery charge goes on its first invoice, taxed at the highest rate on that invoice. A split order's extra delivery charge goes on the invoice of the parcel sent separately (`extraDeliveryINR`, taxed with that parcel's goods at their highest rate); when that parcel has no new pieces to invoice, a [debit note](./returns-and-credit-notes.md#an-extra-charge-on-an-earlier-invoice) bills it, printed as a **supplementary invoice** on its own format (Settings › Document formats › Sales › Supplementary invoice) that names this invoice and its date.
+The place of supply is the invoice address's State. Which address that is (`decideInvoiceAddress`, core shipping):
+
+| Buyer                                                                                                  | Invoice address             |
+| ------------------------------------------------------------------------------------------------------ | --------------------------- |
+| No GST number, and the parcel goes to the same person in another State than the billing address's      | The delivery address        |
+| No GST number, and the delivery address carries another name (it may be a gift; question B1.3 is open) | The billing address         |
+| A GST number (question B1.4 is open)                                                                   | The billing address         |
+| Delivered abroad                                                                                       | An Indian address, as below |
+
+The first row follows section 10(1)(ca) of the IGST Act and paragraph 4 of Circular 209/3/2024-GST (26 June 2024): for a buyer with no GST number the delivery address on the invoice is the place of supply, and it may be recorded as the recipient's address. When a State can't be read from the delivery address, the billing address is used.
+
+An order sent abroad is invoiced to its Indian invoice address: the billing address when it is in India, else the delivery address in India, else the Indian address staff added or the customer gave at checkout. With none of those, issuing is refused (`invoice_problem:invoice_address_needed`) rather than reporting an export. The same State as the seller's registration means CGST and SGST, split in half; another State means IGST. The order's delivery charge goes on its first invoice, taxed at the highest rate on that invoice. A split order's extra delivery charge goes on the invoice of the parcel sent separately (`extraDeliveryINR`, taxed with that parcel's goods at their highest rate); when that parcel has no new pieces to invoice, a [debit note](./returns-and-credit-notes.md#an-extra-charge-on-an-earlier-invoice) bills it, printed as a **supplementary invoice** on its own format (Settings › Document formats › Sales › Supplementary invoice) that names this invoice and its date.
 
 A business buyer is billed by its name with its GSTIN printed; a business abroad gives its own tax ID instead (`taxId`), which is printed and carries no GST input credit.
 

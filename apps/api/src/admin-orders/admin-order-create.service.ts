@@ -1045,6 +1045,7 @@ export class AdminOrderCreateService {
 		const decision = decideInvoiceAddress({
 			policy: shippingSettings.abroadPolicy,
 			homeCountry: shippingSettings.homeCountry,
+			buyerGstin: buyer.kind === 'business' ? buyer.business.gstin : null,
 			billing: { ...billing, country: billing.countryCode ?? billing.country },
 			delivery: { ...delivery, country: delivery.countryCode ?? delivery.country },
 			givenAtCheckout: addressInIndia,

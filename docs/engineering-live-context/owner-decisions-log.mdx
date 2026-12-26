@@ -809,7 +809,7 @@ constrain design and are not to be re-litigated inside a build session. The ques
 
 - Place of supply is a stored, snapshotted field on the order and on the tax invoice. It is never recomputed at read time.
 - Every order persists billing address State and PIN, shipping address State and PIN, and the customer GSTIN where one is supplied.
-- Place of supply for an unregistered (B2C) customer derives from the recipient address recorded on the invoice under Section 10(1)(ca). It may **not** be taken from the shipping PIN alone. Which stored address fills the recipient role when billing and shipping differ is still open (round-2 item `B1.1`).
+- Place of supply for an unregistered (B2C) customer derives from the recipient address recorded on the invoice under Section 10(1)(ca). It may **not** be taken from the shipping PIN alone. When billing and delivery are in different States, the delivery address fills the recipient role (round-2 item `B1.1`, settled on 2026-12-26; see the decision of that date). A parcel sent to somebody else is still open (`B1.3`).
 - Place of supply for a registered (B2B) customer, where goods are moved, is where the movement terminates for delivery.
 - Tax determination is binary: place of supply West Bengal → CGST + SGST; every other State **and** Union Territory → IGST.
 - CGST + UTGST never arises for Saha Textile and is not modelled anywhere. A supply from West Bengal to a Union Territory is inter-State and attracts IGST.
@@ -3957,6 +3957,22 @@ part of code is changed in the PR."
 - **An area's part of the code** includes the shared packages it is built from. A changed price rule tests the shop too,
   since that change could break it.
 - **Tests at 100% coverage** stays as the last job and answers for all six.
+
+## Developer decision (2026-12-26) — an ordinary customer is taxed in the State their parcel goes to (question B1.1)
+
+Question B1.1 is the first one verified for building. Told that the law had been read and that the code did not follow
+it, the developer: "fine, do it yourself."
+
+- **The law.** Section 10(1)(ca) of the IGST Act, and paragraph 4 of Circular 209/3/2024-GST of 26 June 2024: when a buyer
+  with no GST number gives a delivery address in another State than the billing address, the delivery address on the
+  invoice is the place of supply, and the supplier may record it as the recipient's address.
+- **What changed.** The tax invoice of such an order is made out to the delivery address, and its State decides between
+  CGST with SGST and IGST. Before, the billing address did. The order page says "From the delivery address".
+- **What did not change**, because those questions are not verified: a buyer with a GST number (`B1.4`), and a parcel to
+  another name than the billing address's, which may be a gift (`B1.3`). An order has no gift mark, so the name is what
+  tells the two apart.
+- **Invoices already issued stay as they are.** An order placed before the change keeps the address source stored with it
+  on its page; its invoice, if not made yet, follows the new rule.
 
 ## Developer decision (2026-12-26) — the brands' own payment logos, in place of the theme's pictures
 

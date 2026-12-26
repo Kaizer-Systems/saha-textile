@@ -42,7 +42,7 @@ const london = {
 const checkedOf = (address: Record<string, unknown>) => ({
 	...address,
 	state: address.countryCode === 'IN' ? 'West Bengal' : null,
-	gstStateCode: address.countryCode === 'IN' ? '19' : null,
+	gstStateCode: address.countryCode === 'IN' ? (address.subdivisionCode === 'AS' ? '18' : '19') : null,
 	country: address.countryCode,
 	phone: null,
 	altMobile: null,
@@ -488,6 +488,22 @@ describe('Try it on the coupon builder', () => {
 });
 
 describe('the checkout quote', () => {
+	it('invoices a person to the State their parcel goes to; a GST number keeps the billing address (CA B1.1, B1.4)', async () => {
+		const guwahati = { ...kolkata, city: 'Guwahati', subdivisionCode: 'AS', postalCode: '781024' };
+		const away = {
+			delivery: { kind: 'new' as const, address: guwahati as never, saveAs: null },
+			billing: { kind: 'new' as const, address: kolkata as never, saveAs: null },
+		};
+		const forPerson = await harness({ zone: null }).svc.quote(
+			input(link, { ...away, buyer: toPerson }),
+			rights,
+			NOW,
+		);
+		expect(forPerson.invoiceAddress).toEqual({ source: 'delivery', needed: false });
+		const forBusiness = await harness().svc.quote(input(link, away), rights, NOW);
+		expect(forBusiness.invoiceAddress).toEqual({ source: 'billing', needed: false });
+	});
+
 	it('invoices to the delivery address in India, or the address in India given at checkout, or asks for one', async () => {
 		const abroadBilling = await harness().svc.quote(
 			input(link, { billing: { kind: 'new', address: london as never, saveAs: null } }),

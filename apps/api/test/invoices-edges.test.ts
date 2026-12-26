@@ -1,7 +1,9 @@
 import { NotFoundException } from '@nestjs/common';
 import type { Order, TaxInvoice } from '@saha-textile/contracts';
+import { gstPlaceName } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
+import { orderReceiptData } from '../src/documents/record-prints';
 import { InvoicesService } from '../src/invoicing/invoices.service';
 import { hsnRateTemplates } from './hsn-rates-memory';
 
@@ -261,6 +263,52 @@ describe('issuing a tax invoice: every fallback (D1)', () => {
 			addresses: { delivery: { fullName: 'A', line1: 'X', city: 'Y', country: 'IN' } },
 		});
 		expect(await setup().ship(unknownState)).toMatchObject({ placeOfSupply: '19', interState: false });
+	});
+
+	// CA B1.1: IGST Act s.10(1)(ca), CBIC Circular 209/3/2024-GST.
+	it('taxes a buyer without a GST number in the State their parcel goes to, and makes the invoice out to it', async () => {
+		const at = (fullName: string, city: string, postalCode: string, gstStateCode: string) => ({
+			fullName,
+			line1: '5 Zoo Road',
+			city,
+			postalCode,
+			gstStateCode,
+			country: 'IN',
+		});
+		const kolkata = at('Rina Basu', 'Kolkata', '700045', '19');
+		const guwahati = at('Rina Basu', 'Guwahati', '781024', '18');
+		const person = { kind: 'person', name: 'Rina Basu', gstin: null } as unknown as Order['buyer'];
+		const sent = (billing: object, delivery: object, buyer = person) =>
+			setup().ship(orderOf({ buyer, addresses: { billing, delivery } as never }));
+
+		// Billed in our own State, sent to another: IGST, not CGST and SGST.
+		const away = await sent(kolkata, guwahati);
+		expect(away).toMatchObject({
+			placeOfSupply: '18',
+			interState: true,
+			buyer: { address: '5 Zoo Road, Guwahati, 781024', stateCode: '18' },
+			cgstINR: 0,
+			sgstINR: 0,
+		});
+		expect(away?.igstINR).toBeGreaterThan(0);
+		// The receipt voucher for the money paid before names the same State as the invoice.
+		const paidOrder = orderOf({ buyer: person, addresses: { billing: kolkata, delivery: guwahati } as never });
+		const paid = { recordedAt: '2026-11-22T06:00:00.000Z', amountINR: 10_605, method: 'upi' };
+		const receipt = orderReceiptData(paidOrder, paid as never, { lines: [] } as never, 'IN');
+		expect(receipt.values['placeOfSupply']).toBe(gstPlaceName(away?.placeOfSupply ?? ''));
+		// The other way round: CGST and SGST, for the same money.
+		const home = await sent(guwahati, kolkata);
+		expect(home).toMatchObject({ placeOfSupply: '19', interState: false, igstINR: 0, totalINR: away?.totalINR });
+
+		// Still open with the CA, so as before: somebody else's parcel (B1.3) and a buyer with a GST number (B1.4).
+		const billedAtHome = {
+			placeOfSupply: '19',
+			interState: false,
+			buyer: { address: '5 Zoo Road, Kolkata, 700045' },
+		};
+		expect(await sent(kolkata, { ...guwahati, fullName: 'Mitali Basu' })).toMatchObject(billedAtHome);
+		const business = { ...person, kind: 'business', gstin: '19AAAAA0000A1ZZ' } as unknown as Order['buyer'];
+		expect(await sent(kolkata, guwahati, business)).toMatchObject(billedAtHome);
 	});
 
 	it('reads the HSN from the product when the line has none, and names the piece when it can’t', async () => {

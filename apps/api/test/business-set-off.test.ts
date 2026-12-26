@@ -619,6 +619,8 @@ describe('recording and undoing a set-off', () => {
 		const undone = { documentId: ROW.documentId, number: 'JV/2', reason: 'Wrong business', date: '2026-11-12' };
 		expect(audit.append).toHaveBeenCalledWith(
 			expect.objectContaining({ action: 'business.setoff_reversed', metadata: undone }),
+			// In the undo's own transaction.
+			CONTEXT,
 		);
 	});
 
@@ -670,6 +672,7 @@ describe('recording and undoing a set-off', () => {
 		// Nothing of it is in the books, so its own row says the day.
 		expect(audit.append).toHaveBeenCalledWith(
 			expect.objectContaining({ metadata: expect.objectContaining({ date: '2026-11-20', keyedLate: 0 }) }),
+			CONTEXT,
 		);
 	});
 });

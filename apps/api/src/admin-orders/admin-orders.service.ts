@@ -1503,6 +1503,24 @@ export class AdminOrdersService implements OnModuleInit {
 			// B-11: the coupon follows the order in this same step, placed or cancelled (Cancel and refund comes here too).
 			if (this.coupons && input.to === 'placed') await spendCouponUses(this.coupons, updated, context);
 			if (this.coupons) await giveCouponUsesBack(this.coupons, updated, parcelsBefore.length, context);
+			// Refused above without `cancel`, so a cancelled order always carries its reason.
+			const cancel = input.to === 'cancelled' ? input.cancel : undefined;
+			if (cancel)
+				await auditOrdersChange(
+					this.audit,
+					actor.id,
+					'order.cancel',
+					'order',
+					id,
+					{
+						orderNumber: order.orderNumber,
+						reason: cancel.reason,
+						note: cancel.note ?? '',
+						totalINR: order.totalINR,
+						...again,
+					},
+					context,
+				);
 			return leaving.parcel && leaving.parcel.shipment.extraDeliveryINR > 0
 				? this.chargeSplit(updated, leaving.parcel, actor, at, context)
 				: updated;
@@ -1511,16 +1529,6 @@ export class AdminOrdersService implements OnModuleInit {
 			...(await this.parcelFacts(saved, leaving.parcel?.shipment ?? null)),
 			...noticeFacts,
 		});
-		// Refused above without `cancel`, so a cancelled order always carries its reason.
-		const cancel = input.to === 'cancelled' ? input.cancel : undefined;
-		if (cancel)
-			await auditOrdersChange(this.audit, actor.id, 'order.cancel', 'order', id, {
-				orderNumber: order.orderNumber,
-				reason: cancel.reason,
-				note: cancel.note ?? '',
-				totalINR: order.totalINR,
-				...again,
-			});
 		return this.detail(id, now);
 	}
 
@@ -2746,13 +2754,21 @@ export class AdminOrdersService implements OnModuleInit {
 			await this.shipments.save(moved, context);
 			await this.listKeyedLate('order.delivered_on', order, [shipment], stamp, actor, context);
 			if (oddDay)
-				await auditOrdersChange(this.audit, actor.id, 'order.courier_day_off', 'order', order.id, {
-					orderNumber: order.orderNumber,
-					parcel: shipment.number,
-					deliveredOn: day,
-					why: oddDay.why,
-					boundary: oddDay.boundary,
-				});
+				await auditOrdersChange(
+					this.audit,
+					actor.id,
+					'order.courier_day_off',
+					'order',
+					order.id,
+					{
+						orderNumber: order.orderNumber,
+						parcel: shipment.number,
+						deliveredOn: day,
+						why: oddDay.why,
+						boundary: oddDay.boundary,
+					},
+					context,
+				);
 			const entry = historyEntry(actor, at, 'shipment', {
 				comment: input.comment,
 				// OD11 Q4: a parcel delivered before the last sends email only.

@@ -195,14 +195,22 @@ export class PaypalRefundsService {
 							: error;
 					});
 			await owed.settle(record, actorId, context);
-			await this.log.append(actorId, 'paypalRefund.record', 'order', orderId, [], {
-				kind: record.kind,
-				transactionId: record.transactionId,
-				against: `${record.against.type}:${record.against.id}`,
-				number: record.against.number,
-				owedINR: record.owedINR,
-				rupeesDebitedINR: record.rupeesDebitedINR,
-			});
+			await this.log.append(
+				actorId,
+				'paypalRefund.record',
+				'order',
+				orderId,
+				[],
+				{
+					kind: record.kind,
+					transactionId: record.transactionId,
+					against: `${record.against.type}:${record.against.id}`,
+					number: record.against.number,
+					owedINR: record.owedINR,
+					rupeesDebitedINR: record.rupeesDebitedINR,
+				},
+				context,
+			);
 			return record;
 		});
 	}

@@ -236,7 +236,7 @@ const LISTED_ALREADY = { bookOn: null, dayListed: true };
 
 describe('saving a fee invoice', () => {
 	it('keeps it as typed with its supplier, the GST split their State gives and what the payouts booked', async () => {
-		const { service, inserted, log } = setup({ payouts: [payout('p1')] });
+		const { service, store, inserted, log } = setup({ payouts: [payout('p1')] });
 		const saved = await service.create(write(), principal, NOW);
 		expect(saved).toMatchObject({
 			provider: 'Pine Labs',
@@ -250,13 +250,23 @@ describe('saving a fee invoice', () => {
 			matchedAt: null,
 		});
 		expect(inserted).toHaveLength(1);
-		expect(log.append).toHaveBeenCalledWith('adm_1', 'feeInvoice.save', 'feeInvoice', saved.id, [], {
-			provider: 'Pine Labs',
-			month: '2026-11',
-			date: '2026-12-05',
-			keyedLate: 0,
-			lateKind: 'supplierBills',
-		});
+		// In the invoice's own transaction: a step run again leaves one line, and one that fails none.
+		expect(store.insertFeeInvoice).toHaveBeenCalledWith(saved, { tx: 1 });
+		expect(log.append).toHaveBeenCalledExactlyOnceWith(
+			'adm_1',
+			'feeInvoice.save',
+			'feeInvoice',
+			saved.id,
+			[],
+			{
+				provider: 'Pine Labs',
+				month: '2026-11',
+				date: '2026-12-05',
+				keyedLate: 0,
+				lateKind: 'supplierBills',
+			},
+			{ tx: 1 },
+		);
 		// Keyed 45 days after its day: the line holds what the list of late entries shows, as it was that day.
 		const late = setup();
 		const kept = await late.service.create(write(), principal, new Date('2027-01-19T06:00:00.000Z'));

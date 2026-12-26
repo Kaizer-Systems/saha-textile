@@ -472,7 +472,7 @@ export class BusinessSetOffService {
 			path: 'on',
 		});
 		await this.refuseHeld(documentId, on, today);
-		const { entries, booked } = await this.transactions.withTransaction(async (context) => {
+		return this.transactions.withTransaction(async (context) => {
 			// Read again and written in the account's turn, so two presses can never both find it standing; each reversing
 			// row's id is made from the row it turns, and the database refuses a second one.
 			await this.turns.takeTurns([accountTurn(id)], null, context);
@@ -510,26 +510,21 @@ export class BusinessSetOffService {
 						context,
 					),
 				);
-			return { entries: written, booked: !!setOff };
+			await auditOrdersChange(
+				this.audit,
+				actor.id,
+				'business.setoff_reversed',
+				'business',
+				id,
+				stamped(
+					{ documentId, number: reversal.number, reason: write.reason, date: on },
+					// The reversing entry's own line says the day; here only for a set-off from before one entered the books.
+					setOff ? null : stamp,
+				),
+				context,
+			);
+			return written;
 		});
-		await auditOrdersChange(
-			this.audit,
-			actor.id,
-			'business.setoff_reversed',
-			'business',
-			id,
-			stamped(
-				{
-					documentId,
-					number: (entries as [LedgerEntry])[0].documentNumber,
-					reason: write.reason,
-					date: on,
-				},
-				// The reversing entry's own line says the day; here only for a set-off from before one entered the books.
-				booked ? null : stamp,
-			),
-		);
-		return entries;
 	}
 
 	/** Refuses an undo the books hold back: a day after today, or before the entry's own. */

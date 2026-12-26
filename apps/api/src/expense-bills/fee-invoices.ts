@@ -363,7 +363,15 @@ export class FeeInvoicesService {
 		await this.transactions
 			.withTransaction(async (context) => {
 				await this.store.insertFeeInvoice(invoice, context);
-				await this.log.append(invoice.createdBy, 'feeInvoice.save', 'feeInvoice', invoice.id, [], facts);
+				await this.log.append(
+					invoice.createdBy,
+					'feeInvoice.save',
+					'feeInvoice',
+					invoice.id,
+					[],
+					facts,
+					context,
+				);
 			})
 			.catch((error: Error) => {
 				if (error.message !== 'fee_invoice_month_taken') throw error;

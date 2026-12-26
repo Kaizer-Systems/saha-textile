@@ -1,12 +1,22 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { AuditLogModel, JournalVoucherModel } from '@saha-textile/adapters-db-mongo';
-import { JournalVoucherWrite, KeyedLateQuery, type KeyedLateRow, VoucherEdit } from '@saha-textile/contracts';
+import { AuditLogModel, getMongoose, JournalVoucherModel } from '@saha-textile/adapters-db-mongo';
+import {
+	FeeInvoiceWrite,
+	JournalVoucherWrite,
+	KeyedLateQuery,
+	type KeyedLateRow,
+	PaymentMethodFeesWrite,
+	VoucherEdit,
+} from '@saha-textile/contracts';
 import { EVERY_PLACE, type PlaceReach } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
+import { FeeInvoicesService } from '../src/expense-bills/fee-invoices';
+import { EditLogService } from '../src/ledger/edit-log';
 import { KeyedLateService } from '../src/ledger/keyed-late';
 import { LedgerService } from '../src/ledger/ledger.service';
+import { PaymentMethodsService } from '../src/payment-methods/payment-methods.service';
 import { bootOn, canRun, key, OWNER_ID, owner, principal, rs, service, shutDown } from './accuracy/boot';
 import { TwoAccounts } from './accuracy/two-accounts';
 
@@ -149,5 +159,42 @@ describe.skipIf(!canRun())('entries keyed late', { timeout: 90_000 }, () => {
 		fails = false;
 		await post('2026-11-01');
 		expect(await listed()).toHaveLength(before + 1);
+	});
+
+	it('lists a provider’s invoice once when the database runs its save again, and not one that was refused', async () => {
+		const methods = service(app, PaymentMethodsService);
+		const row = (await methods.rows()).find((one) => one.gateway === 'ccavenue');
+		if (!row) throw new Error('no gateway row');
+		await methods.setFees(
+			row.id,
+			PaymentMethodFeesWrite.parse({ feeInvoicesFrom: supplierId, chargesLedgerId: null, version: row.version }),
+			null,
+		);
+		// Nothing is posted before its Match, so its own line in the log is what the list reads.
+		const save = (number: string) =>
+			service(app, FeeInvoicesService).create(
+				FeeInvoiceWrite.parse({
+					methodRowId: row.id,
+					month: '2026-09',
+					number,
+					date: '2026-09-30',
+					lines: [{ what: 'Charges', taxableINR: 100, gstINR: 18, how: 'keptFromPayouts' }],
+				}),
+				owner,
+			);
+		const log = service(app, EditLogService);
+		const append = log.append.bind(log);
+		const lostStep = new (getMongoose().mongo.MongoError)('the step was lost after its line was written');
+		lostStep.addErrorLabel('TransientTransactionError');
+		const spied = vi.spyOn(log, 'append').mockImplementationOnce(async (...line) => {
+			await append(...line);
+			throw lostStep;
+		});
+		const invoice = await save('CCA/9');
+		expect(spied).toHaveBeenCalledTimes(2);
+		spied.mockRestore();
+		expect(await lineOf('CCA/9')).toMatchObject([{ documentId: invoice.id, daysLate: 51, amountINR: 118 }]);
+		await expect(save('CCA/10')).rejects.toThrow('fee_invoice_month_taken');
+		expect(await lineOf('CCA/10')).toEqual([]);
 	});
 });

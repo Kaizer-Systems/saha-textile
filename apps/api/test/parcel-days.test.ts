@@ -72,6 +72,7 @@ function build(
 	let stored = placed;
 	const parcels: Shipment[] = [];
 	const audit: AuditLog[] = [];
+	const auditedIn: unknown[] = [];
 	const facts = new DateFactsReader(
 		{ get: async () => DateRulesSettings.parse({}) },
 		{ getProfile: async () => ({ financialYearStartMonth: 4, booksStartOn: '2025-04-01' }) as never },
@@ -107,7 +108,12 @@ function build(
 	put(12, { withTransaction: async (work: (context: unknown) => Promise<unknown>) => work({ tx: 1 }) });
 	put(13, { release: async () => undefined, sell: async () => new Map() });
 	put(17, { enabled: async () => true, currentFor: async () => null, issueAtDispatch: async () => atDispatch });
-	put(19, { append: async (row: AuditLog) => void audit.push(row) });
+	put(19, {
+		append: async (row: AuditLog, context?: unknown) => {
+			audit.push(row);
+			auditedIn.push(context);
+		},
+	});
 	put(24, { listForOrder: async () => invoices });
 	put(42, dates);
 	const service = new AdminOrdersService(...(parts as ConstructorParameters<typeof AdminOrdersService>));
@@ -126,6 +132,7 @@ function build(
 	return {
 		parcels,
 		status: () => stored.status,
+		auditedIn,
 		listed: () => audit.map(({ action, actorUserId, metadata }) => ({ action, by: actorUserId, ...metadata })),
 		ship: (shippedOn: string, lineIds?: string[], actor = STAFF) =>
 			service.changeStatus(
@@ -350,5 +357,7 @@ describe('the day a parcel came', () => {
 				boundary: '2026-05-08',
 			},
 		]);
+		// Written in the step's own transaction.
+		expect(wrong.auditedIn).toEqual([{ tx: 1 }]);
 	});
 });

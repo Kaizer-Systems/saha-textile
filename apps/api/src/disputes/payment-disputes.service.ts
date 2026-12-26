@@ -250,7 +250,15 @@ export class PaymentDisputesService {
 				null,
 				'recorded',
 			);
-			await this.log.append(actorId, 'paymentDispute.open', 'order', orderId, [], { caseId: write.caseId });
+			await this.log.append(
+				actorId,
+				'paymentDispute.open',
+				'order',
+				orderId,
+				[],
+				{ caseId: write.caseId },
+				context,
+			);
 			return record;
 		});
 	}
@@ -289,7 +297,15 @@ export class PaymentDisputesService {
 			});
 			await this.insert(record, context);
 			await this.noteOnOrder(order, record, 'draft', { amount: notice.amount }, null, at, context, null, 'draft');
-			await this.log.append(null, 'paymentDispute.draft', 'order', order.id, [], { caseId: notice.caseId });
+			await this.log.append(
+				null,
+				'paymentDispute.draft',
+				'order',
+				order.id,
+				[],
+				{ caseId: notice.caseId },
+				context,
+			);
 			return record;
 		});
 	}
@@ -627,10 +643,15 @@ export class PaymentDisputesService {
 					throw error instanceof StaleRevisionError ? refuse('payment_dispute_changed') : error;
 				},
 			);
-			await this.log.append(actorId, 'paymentDispute.letGo', 'order', record.orderId, [], {
-				caseId: record.caseId,
-				reason: write.reason,
-			});
+			await this.log.append(
+				actorId,
+				'paymentDispute.letGo',
+				'order',
+				record.orderId,
+				[],
+				{ caseId: record.caseId, reason: write.reason },
+				context,
+			);
 			return record;
 		});
 	}
@@ -892,12 +913,20 @@ export class PaymentDisputesService {
 				context,
 				reason.trim() || null,
 			);
-			await this.log.append(by, 'paymentDispute.writeOffDeclined', 'order', record.orderId, [], {
-				caseId: record.caseId,
-				amountINR: writeOff.amountINR,
-				reason,
-				requestedBy: writeOff.requestedBy,
-			});
+			await this.log.append(
+				by,
+				'paymentDispute.writeOffDeclined',
+				'order',
+				record.orderId,
+				[],
+				{
+					caseId: record.caseId,
+					amountINR: writeOff.amountINR,
+					reason,
+					requestedBy: writeOff.requestedBy,
+				},
+				context,
+			);
 			return this.save({ ...record, writeOff: null }, record.version, context);
 		});
 	}
@@ -924,12 +953,20 @@ export class PaymentDisputesService {
 				{ type: 'chargebackWriteOff', stamp, party: order.buyer?.name },
 			);
 			await this.noteOnOrder(order, record, 'writtenOff', { amountINR: writeOff.amountINR }, by, at, context);
-			await this.log.append(by, 'paymentDispute.writeOff', 'order', record.orderId, [], {
-				caseId: record.caseId,
-				amountINR: writeOff.amountINR,
-				reason: writeOff.reason,
-				requestedBy: writeOff.requestedBy,
-			});
+			await this.log.append(
+				by,
+				'paymentDispute.writeOff',
+				'order',
+				record.orderId,
+				[],
+				{
+					caseId: record.caseId,
+					amountINR: writeOff.amountINR,
+					reason: writeOff.reason,
+					requestedBy: writeOff.requestedBy,
+				},
+				context,
+			);
 			const saved = await this.save(
 				{ ...record, writeOff: { ...writeOff, approvedAt: at, approvedBy: by, on, voucherId: voucher } },
 				version,

@@ -123,6 +123,13 @@ bill. A paper with no number has no paper key; its photo covers it.
   first, and lists each paper entered twice with the document it repeats, for staff to cancel through its own Cancel,
   Void or undo.
 
+### A refused save of a purchase entry
+
+A refused save names what it is about: the box (`supplierId`, `purchaseOrderId`, `billDate`, `goodsReceivedOn`,
+`locationId`), a line by its place on the bill counted from 0, or `lines` for the bill as a whole. The form shows the
+reason beside that box, under that line or over the lines, and in the toast. The words go at the next change
+(`fieldErrors` in `entry-form.ts`). A bill entered already, and a copy someone else saved first, keep their own notices.
+
 ### Purchase papers keep their parties as issued
 
 A purchase entry keeps the supplier as it was posted, a purchase return as it was sent, and a purchase order as it was

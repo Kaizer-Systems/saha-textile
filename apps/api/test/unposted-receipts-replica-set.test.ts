@@ -394,9 +394,9 @@ describe.skipIf(!canRun())('a business’s receipt taken back', { timeout: 120_0
 			bookedOn: '2026-04-05',
 			voucherId: (await entries('older'))[0]?.id,
 		});
-		// Its TDS stays where the opening balances have it, and "Post them" says so.
+		// Its TDS stays where the opening balances have it, and "Post them" says so; nothing else of it is left to post.
 		const { posted, skipped } = await catchUp().run(owner);
-		expect(posted).toEqual({ ...nothing, bouncedReceipts: 1 });
+		expect(posted).toEqual(nothing);
 		expect(skipped).toContainEqual(beforeBooks('older'));
 		await openingStands('older', { customers: 400, bank: -10_000, tds: 0, charges: -500 });
 	});

@@ -17,19 +17,20 @@ const render = (token: string | null = 't1') => {
 	const gateway = { acceptInvite: vi.fn(() => of<unknown>({})) };
 	const router = { navigateByUrl: vi.fn(async () => true) };
 	const notification = { showSuccess: vi.fn() };
+	const translate = vi.fn((key: string, _params?: object) => key);
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
 			{ provide: AdminAuthGateway, useValue: gateway },
 			{ provide: Router, useValue: router },
 			{ provide: NotificationService, useValue: notification },
-			{ provide: TranslocoService, useValue: { translate: (key: string) => key } },
+			{ provide: TranslocoService, useValue: { translate } },
 			{ provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: { get: () => token } } } },
 		],
 	});
 	TestBed.overrideComponent(AcceptInvite, { set: { imports: [], template: '' } });
 	const page = TestBed.createComponent(AcceptInvite).componentInstance;
-	return { page, gateway, router, notification };
+	return { page, gateway, router, notification, translate };
 };
 const filled = (token?: string | null) => {
 	const parts = render(token);
@@ -118,6 +119,18 @@ describe('AcceptInvite', () => {
 		expect(gateway.acceptInvite).toHaveBeenCalledWith({ token: 't1', password });
 		expect(notification.showSuccess).toHaveBeenCalledWith('account_created_sign_in');
 		expect(router.navigateByUrl).toHaveBeenCalledWith('/auth/login');
+	});
+
+	it('shows the staff ID the account was given, and asks to sign in when none is answered', async () => {
+		const { page, gateway, translate, notification } = filled();
+		gateway.acceptInvite.mockReturnValue(of({ staffId: 'priya07' }));
+		await page.submit();
+		expect(translate).toHaveBeenCalledWith('ur_account_created_staff_id', { staffId: 'priya07' });
+		expect(notification.showSuccess).toHaveBeenCalledWith('ur_account_created_staff_id');
+		const bare = filled();
+		bare.gateway.acceptInvite.mockReturnValue(of(undefined));
+		await bare.page.submit();
+		expect(bare.notification.showSuccess).toHaveBeenCalledWith('account_created_sign_in');
 	});
 
 	it('sends a PIN, with the chosen login method', async () => {

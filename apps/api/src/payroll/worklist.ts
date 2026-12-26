@@ -284,8 +284,12 @@ export class WorklistService {
 	}
 
 	/** IB-3: each voucher whose "Reverse on" day has gone by with no reversal, opened to be reversed or put right. */
-	private async reversalRows(principal: AuthenticatedPrincipal | undefined, today: string): Promise<WorklistRow[]> {
-		const waiting = (await this.ledger?.reversalsWaiting(principal, today)) ?? [];
+	private async reversalRows(
+		ledger: Pick<LedgerService, 'reversalsWaiting'>,
+		principal: AuthenticatedPrincipal | undefined,
+		today: string,
+	): Promise<WorklistRow[]> {
+		const waiting = await ledger.reversalsWaiting(principal, today);
 		return waiting.map((v) => ({
 			id: `reversal_waiting:${v.id}`,
 			kind: 'reversal_waiting',
@@ -300,8 +304,8 @@ export class WorklistService {
 	}
 
 	/** Live products whose HSN gives no GST rate today, opened at the code. A rate can end after a product went live. */
-	private async unratedRows(now: Date): Promise<WorklistRow[]> {
-		const unrated = (await this.hsnRates?.liveWithoutRate(WorklistService.SHORT_ROWS, now)) ?? [];
+	private async unratedRows(hsnRates: Pick<HsnRateCheck, 'liveWithoutRate'>, now: Date): Promise<WorklistRow[]> {
+		const unrated = await hsnRates.liveWithoutRate(WorklistService.SHORT_ROWS, now);
 		return unrated.map(({ product, hsn, skus, onVariant }) => ({
 			id: `hsn_no_rate:${product.id}`,
 			kind: 'hsn_no_rate',
@@ -316,8 +320,11 @@ export class WorklistService {
 	}
 
 	/** Live products whose measurement template was deleted, opened at the field that chooses another. */
-	private async templateGoneRows(now: Date): Promise<WorklistRow[]> {
-		const gone = (await this.products?.listLiveWithoutAddonTemplate(WorklistService.SHORT_ROWS)) ?? [];
+	private async templateGoneRows(
+		products: Pick<ProductRepository, 'listLiveWithoutAddonTemplate'>,
+		now: Date,
+	): Promise<WorklistRow[]> {
+		const gone = await products.listLiveWithoutAddonTemplate(WorklistService.SHORT_ROWS);
 		return gone.map((product) => ({
 			id: `addon_template_gone:${product.id}`,
 			kind: 'addon_template_gone',
@@ -369,13 +376,13 @@ export class WorklistService {
 	private static readonly SINCE = '2020-01-01';
 
 	/** N2: transfers asked for between locations, waiting for approval. */
-	private async transferRows(principal: AuthenticatedPrincipal | undefined, today: string): Promise<WorklistRow[]> {
+	private async transferRows(principal: AuthenticatedPrincipal, today: string): Promise<WorklistRow[]> {
 		if (!this.transfers) return [];
 		// Work to do, so only where the person works: without the place guard's reach the list keeps to those
 		// locations (with it, it would also show the ones they may only look at).
 		const page = await this.transfers.list(
 			{ from: WorklistService.SINCE, to: today, chip: 'requested', search: '', page: 1, pageSize: 100 },
-			principal ? { ...principal, reach: undefined } : principal,
+			{ ...principal, reach: undefined },
 		);
 		return page.items.map((t) => ({
 			id: `transfer_request:${t.id}`,
@@ -549,7 +556,7 @@ export class WorklistService {
 			);
 		const today = istDay(now);
 		// Audit IB-2: this asked for 'transfer.approve', which no role can hold; deciding a transfer is transfer.manage.
-		if (may('transfer.manage')) out.push(...(await this.transferRows(principal, today)));
+		if (principal && may('transfer.manage')) out.push(...(await this.transferRows(principal, today)));
 		if (may('cash.manage')) out.push(...(await this.claimRows(principal, today)));
 		if (may('setting.edit') && this.setup) out.push(...(await this.setup.rows(now)));
 		if ((may('cash.count') || may('cash.manage')) && this.cashMoves)
@@ -564,7 +571,7 @@ export class WorklistService {
 			);
 		if (may('accounts.post') && this.ledger)
 			out.push(
-				...(await this.reversalRows(principal, today).catch((error: unknown) => {
+				...(await this.reversalRows(this.ledger, principal, today).catch((error: unknown) => {
 					this.logger.warn(`Reversal rows left out of the worklist: ${String(error)}`);
 					return [];
 				})),
@@ -578,14 +585,14 @@ export class WorklistService {
 			);
 		if (may('product.edit') && this.hsnRates)
 			out.push(
-				...(await this.unratedRows(now).catch((error: unknown) => {
+				...(await this.unratedRows(this.hsnRates, now).catch((error: unknown) => {
 					this.logger.warn(`Product rows left out of the worklist: ${String(error)}`);
 					return [];
 				})),
 			);
 		if (may('product.edit') && this.products)
 			out.push(
-				...(await this.templateGoneRows(now).catch((error: unknown) => {
+				...(await this.templateGoneRows(this.products, now).catch((error: unknown) => {
 					this.logger.warn(`Measurement template rows left out of the worklist: ${String(error)}`);
 					return [];
 				})),
@@ -624,8 +631,8 @@ export class WorklistService {
 	 * asked, penalty corrections, stock write-offs and counts, transfers and expense claims.
 	 */
 	async mine(principal: AuthenticatedPrincipal | undefined, now = new Date()): Promise<WorklistRow[]> {
-		const me = principal?.userId;
-		if (!me) return [];
+		if (!principal?.userId) return [];
+		const me = principal.userId;
 		const out: WorklistRow[] = [];
 		const waiting = (
 			id: string,

@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
@@ -32,7 +33,7 @@ const link = (state: string, extra: object = {}) => ({
 	...extra,
 });
 
-const setup = (answer: object, stopAnswer: 'yes' | 'no' = 'yes') => {
+const setup = (answer: object, stopAnswer: 'yes' | 'no' = 'yes', permissions = ['attachment.share']) => {
 	const modals = {
 		open: vi.fn(() => ({ result: stopAnswer === 'yes' ? Promise.resolve('yes') : Promise.reject('cancel') })),
 	};
@@ -51,6 +52,7 @@ const setup = (answer: object, stopAnswer: 'yes' | 'no' = 'yes') => {
 			{ provide: NgbActiveModal, useValue: { close: vi.fn(), dismiss: vi.fn() } },
 			{ provide: NgbModal, useValue: modals },
 			{ provide: QueryClient, useValue: { invalidateQueries: vi.fn() } },
+			{ provide: AuthStore, useValue: { permissions: signal(permissions) } },
 			{
 				provide: TranslocoService,
 				useValue: { translate: (key: string) => key, selectTranslation: () => of({}) },
@@ -102,6 +104,14 @@ describe('Share (A35–A35D)', () => {
 			// To the end of that day in India, wherever the admin's computer is.
 			expiresAt: '2026-12-31T18:29:59.999Z',
 		});
+	});
+
+	it('making, changing and stopping a link ask Make share links, not Edit files (23 Dec 2026)', () => {
+		const may = (permission: string) => {
+			setup({ links: [] }, 'yes', [permission]);
+			return TestBed.createComponent(FmShare).componentInstance.canShare();
+		};
+		expect([may('attachment.share'), may('attachment.edit')]).toEqual([true, false]);
 	});
 
 	it('asks before stopping a link, and a no keeps it', async () => {

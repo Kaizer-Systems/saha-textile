@@ -258,6 +258,17 @@ describe('the orders of a set-off', () => {
 				leftINR: 100,
 			},
 		]);
+		// Two of one day stand in the order of their numbers.
+		const sameDay = await orders({
+			invoices: ['INV/8', 'INV/7'].map((number) => ({
+				id: number,
+				number,
+				status: 'issued',
+				date: '2026-11-02',
+				totalINR: 50,
+			})),
+		}).service.unpaid('biz_1', '2026-11-20');
+		expect(sameDay.orders[0]?.invoiceNumbers).toEqual(['INV/7', 'INV/8']);
 	});
 
 	it('leaves an order in another currency to its payment, and one invoiced after the day for a later day', async () => {

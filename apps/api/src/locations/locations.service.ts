@@ -490,7 +490,9 @@ export class LocationsService {
 	}
 
 	/** The header chip (L2, L3). */
-	async chip(principal: Pick<AuthenticatedPrincipal, 'userId'> | undefined): Promise<LocationChip> {
+	async chip(
+		principal: Pick<AuthenticatedPrincipal, 'userId'> | undefined,
+	): Promise<LocationChip & Required<Pick<LocationChip, 'lookOnly'>>> {
 		const scope = await this.scope(principal);
 		const user = principal ? await this.repo.adminUserLocations(principal.userId) : null;
 		const superAdmin = await this.isSuperAdmin(principal);
@@ -529,7 +531,7 @@ export class LocationsService {
 		const chip = await this.chip(principal);
 		// The pill only narrows what the screens show, so anyone may put it on "All my locations" (null) or on any
 		// location they may see, a Can only look one included. A location with no access is not theirs to pick.
-		if (locationId !== null && ![...chip.choices, ...(chip.lookOnly ?? [])].some((c) => c.id === locationId))
+		if (locationId !== null && ![...chip.choices, ...chip.lookOnly].some((c) => c.id === locationId))
 			throw new ForbiddenException(
 				codedRefusal('location_switch_refused', 'That location is not one of yours.', 'locationId'),
 			);

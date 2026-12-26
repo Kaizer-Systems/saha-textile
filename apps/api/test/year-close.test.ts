@@ -8,222 +8,25 @@ import { PersistenceModule } from '../src/infra/persistence.module';
 import { YEAR_CLOSE_REPOSITORY } from '../src/infra/tokens';
 import { LedgerModule } from '../src/ledger/ledger.module';
 import { YearCloseController, YearCloseService } from '../src/ledger/year-close';
+import {
+	ALL_RUNS,
+	BALANCES,
+	CHART,
+	SETTLED,
+	WANTED,
+	YEAR,
+	at,
+	build,
+	ca,
+	now,
+	record,
+	refusal,
+	stateOf,
+	terms,
+	type Options,
+} from './year-close-harness';
 
 /** Closing a financial year (accounts brief T3): the ten checks, the closing entries, and the year locked. */
-
-const YEAR = '2026-27';
-const at = '2027-04-20T06:00:00.000Z';
-const now = new Date(at);
-const refusal = (code: string) => ({ response: { message: code } });
-const ca = { userId: 'adm_ca', permissions: ['accounts.lock'] } as never;
-
-const CHART = {
-	groups: [
-		{ id: 'g_inc', parentId: null, nature: 'income', systemKey: 'sales_accounts', name: 'Sales' },
-		{ id: 'g_exp', parentId: null, nature: 'expense', systemKey: 'indirect_expenses', name: 'Expenses' },
-		{ id: 'g_res', parentId: null, nature: 'equity', systemKey: 'reserves_and_surplus', name: 'Reserves' },
-		{ id: 'g_susp', parentId: null, nature: 'asset', systemKey: 'suspense_account', name: 'Suspense' },
-		{ id: 'g_susp_inner', parentId: 'g_susp', nature: 'asset', systemKey: null, name: 'Unknown receipts' },
-		// A group under one the chart no longer has.
-		{ id: 'g_stray', parentId: 'g_missing', nature: 'asset', systemKey: null, name: 'Stray' },
-		{ id: 'g_ca', parentId: null, nature: 'asset', systemKey: 'current_assets', name: 'Current assets' },
-	],
-	ledgers: [
-		{ id: 'led_sales', groupId: 'g_inc', roles: [] },
-		{ id: 'led_rent', groupId: 'g_exp', roles: [] },
-		{ id: 'led_pl', groupId: 'g_res', roles: ['profit_and_loss'] },
-		{ id: 'led_susp', groupId: 'g_susp', roles: [] },
-		{ id: 'led_susp_inner', groupId: 'g_susp_inner', roles: [] },
-		{ id: 'led_gateway', groupId: 'g_ca', roles: ['gateway_clearing'] },
-		{ id: 'led_stray', groupId: 'g_stray', roles: [] },
-		{ id: 'led_lost', groupId: 'g_gone', roles: [] },
-		{ id: 'led_cash', groupId: 'g_ca', roles: [] },
-	],
-};
-/** Sales of ₹1,000 and rent of ₹400 at the bar; nothing moved at the shop. */
-const BALANCES: Record<string, Record<string, number>> = {
-	'2027-03-31|loc_bar': { led_sales: -100_000, led_rent: 40_000 },
-	'2027-03-31|': { led_susp: -500, led_susp_inner: 300, led_gateway: 200, led_stray: 7_000, led_cash: 9_999 },
-};
-/** The closing lines those balances need: ₹600 of profit to the Profit and loss account. */
-const WANTED = [
-	{ ledgerId: 'led_sales', locationId: 'loc_bar', debitPaise: 100_000, creditPaise: 0 },
-	{ ledgerId: 'led_rent', locationId: 'loc_bar', debitPaise: 0, creditPaise: 40_000 },
-	{ ledgerId: 'led_pl', locationId: 'loc_bar', debitPaise: 0, creditPaise: 60_000 },
-];
-
-const record = (over: Partial<YearCloseRecord> = {}): YearCloseRecord => ({
-	year: YEAR,
-	accrualsConfirmedBy: 'adm_acc',
-	accrualsConfirmedAt: '2027-04-10T06:00:00.000Z',
-	suspenseNote: 'Carried: unidentified deposit',
-	closingVoucherId: null,
-	profitPaise: null,
-	closedBy: null,
-	closedAt: null,
-	updatedAt: '2027-04-10T06:00:00.000Z',
-	...over,
-});
-const terms = (from: string, over: Record<string, unknown> = {}) => ({
-	from,
-	kind: 'regular',
-	scheme: 'monthly',
-	...over,
-});
-
-interface Options {
-	saved?: YearCloseRecord | null;
-	chart?: typeof CHART;
-	balances?: Record<string, Record<string, number>>;
-	banks?: unknown[];
-	summary?: Record<string, { lastDate: string | null }>;
-	bankLines?: Record<string, { status: string }[]>;
-	/** A-27: what the year-end stock service makes of the year (every warehouse settled by default). */
-	stock?: { stock: unknown; posted: number; open: number; unsettled: number };
-	/** The locations; the bar a warehouse, the shop not, by default. */
-	locations?: unknown[];
-	assets?: unknown[];
-	runs?: unknown[];
-	/** Who is on the books (B13 note 5); one person all year by default. */
-	employees?: { joinedOn: string; leftOn: string | null }[];
-	registrations?: unknown[];
-	filings?: unknown[];
-	cashOpen?: number;
-	moving?: number;
-	vouchers?: Record<string, unknown>;
-	profile?: unknown;
-	/** Whether the person is a super admin (the owner). */
-	superAdmin?: boolean;
-}
-
-/** Every month of the year, its payroll posted. */
-const ALL_RUNS = [
-	'2026-04',
-	'2026-05',
-	'2026-06',
-	'2026-07',
-	'2026-08',
-	'2026-09',
-	'2026-10',
-	'2026-11',
-	'2026-12',
-	'2027-01',
-	'2027-02',
-	'2027-03',
-].map((month) => ({ month, status: 'posted' }));
-const SETTLED = { stock: { yearEnd: '2027-03-31', locations: [] }, posted: 1, open: 0, unsettled: 0 };
-
-/** Every check done: banks reconciled, a year-end count posted, March's payroll posted, accruals and suspense settled. */
-function build(options: Options = {}) {
-	let saved = options.saved === undefined ? record() : options.saved;
-	const vouchers = new Map(Object.entries(options.vouchers ?? {}));
-	const store = {
-		get: vi.fn(async (_year: string) => saved),
-		list: vi.fn(async () => (saved ? [saved] : [])),
-		save: vi.fn(async (next: YearCloseRecord) => void (saved = next)),
-	};
-	const books = {
-		balancesAt: vi.fn(
-			async (day: string, ids: readonly string[]) =>
-				(options.balances ?? BALANCES)[`${day}|${ids.join(',')}`] ?? {},
-		),
-		getVoucher: vi.fn(async (id: string) => vouchers.get(id) ?? null),
-		balanceBefore: vi.fn(async () => 0),
-		statementLines: vi.fn(async () => []),
-	};
-	const statements = {
-		summary: async () =>
-			options.summary ?? { bank_1: { lastDate: '2027-03-31' }, bank_2: { lastDate: '2027-04-05' } },
-		inPeriod: vi.fn(async (id: string) => (options.bankLines ?? {})[id] ?? [{ status: 'accepted' }]),
-	};
-	let posted = 0;
-	const ledger = {
-		chart: async () => options.chart ?? CHART,
-		post: vi.fn(
-			async (
-				request: {
-					lines: { ledger: { id: string }; locationId: string; debitPaise?: number; creditPaise?: number }[];
-				},
-				_context: unknown,
-				_by: string | null,
-			) => {
-				const id = `jv_close_${++posted}`;
-				vouchers.set(id, {
-					id,
-					reversedById: null,
-					lines: request.lines.map((l) => ({
-						ledgerId: l.ledger.id,
-						locationId: l.locationId,
-						debitPaise: l.debitPaise ?? 0,
-						creditPaise: l.creditPaise ?? 0,
-					})),
-				});
-				return { id };
-			},
-		),
-		reverse: vi.fn(async (id: string) => {
-			vouchers.set(id, { ...(vouchers.get(id) as object), reversedById: 'jv_undo' });
-			return { id: 'jv_undo' };
-		}),
-		lockPeriods: vi.fn(async () => []),
-		ensureRoleLedger: vi.fn(async (role: string) => `led_made_${role}`),
-		isSuperAdmin: vi.fn(async () => options.superAdmin ?? true),
-		nameOf: vi.fn(async (id: string) => `Name of ${id}`),
-	};
-	const yearEndStock = {
-		evaluate: vi.fn(async (..._args: unknown[]) => options.stock ?? SETTLED),
-		workedBack: vi.fn(async (...args: unknown[]) => ['workedBack', ...args]),
-	};
-	const transactions = {
-		withTransaction: vi.fn(async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' })),
-	};
-	const service = new YearCloseService(
-		store as never,
-		books as never,
-		{
-			list: async () =>
-				options.locations ?? [
-					{
-						id: 'loc_bar',
-						name: 'Bar',
-						active: true,
-						warehouse: true,
-						createdAt: '2026-01-01T00:00:00.000Z',
-					},
-					{
-						id: 'loc_shop',
-						name: 'Shop',
-						active: true,
-						warehouse: false,
-						createdAt: '2026-02-01T00:00:00.000Z',
-					},
-				],
-		} as never,
-		{
-			unfinishedIn: async (month: string) => (month === '2026-06' ? Array(options.cashOpen ?? 0).fill({}) : []),
-		} as never,
-		{ list: async () => options.banks ?? [{ id: 'bank_1' }, { id: 'bank_2' }] } as never,
-		statements as never,
-		yearEndStock as never,
-		{
-			inTransitFrom: async (month: string) => (month === '2027-03' ? Array(options.moving ?? 0).fill({}) : []),
-		} as never,
-		{ list: async () => options.assets ?? [] } as never,
-		{ list: async () => options.runs ?? ALL_RUNS } as never,
-		{
-			listRegistrations: async () => options.registrations ?? [],
-			getProfile: async () => options.profile ?? null,
-		} as never,
-		{ list: async () => options.filings ?? [] } as never,
-		ledger as never,
-		transactions as never,
-		{ list: async () => options.employees ?? [{ joinedOn: '2025-06-01', leftOn: null }] } as never,
-		{ ruleSetEntries: async () => [] } as never,
-	);
-	return { service, store, books, statements, ledger, transactions, vouchers, yearEndStock, saved: () => saved };
-}
-const stateOf = async (service: YearCloseService, key: string) =>
-	(await service.view(YEAR)).checks.find((c) => c.key === key);
 
 describe('the year’s checks (T3)', () => {
 	it('starts from a blank record, so accruals wait and suspense left over is a warning', async () => {
@@ -478,36 +281,82 @@ describe('posting the closing entries (T3)', () => {
 		expect([context, by]).toEqual([{ session: 'tx' }, 'adm_ca']);
 		expect(saved()).toMatchObject({ closingVoucherId: 'jv_close_1', profitPaise: 60_000, updatedAt: at });
 		expect(view.checks.find((c) => c.key === 'closing')?.state).toBe('ok');
-		expect(ledger.reverse).not.toHaveBeenCalled();
+		expect(ledger.reverseForDocument).not.toHaveBeenCalled();
 	});
 
 	it('reverses closing entries gone out of date before posting them again, skipping ones already reversed or gone', async () => {
-		const stale = { id: 'jv_old', reversedById: null, lines: WANTED.slice(1) };
-		const { service, ledger } = build({
-			saved: record({ closingVoucherId: 'jv_old' }),
+		const source = { type: 'yearClose', id: YEAR, number: null };
+		const stale = { id: 'jv_old', source, reversedById: null, lines: WANTED.slice(1) };
+		const { service, ledger, saved } = build({
+			saved: record({ closingVoucherId: 'jv_old', closingRun: 1 }),
 			vouchers: { jv_old: stale },
 		});
-		await service.postClosing(YEAR, undefined, now);
-		expect(ledger.reverse).toHaveBeenCalledWith(
-			'jv_old',
-			{
-				date: '2027-03-31',
-				reason: 'The year changed after its closing entries; posted again',
-				idempotencyKey: 'yearCloseUndo:jv_old',
-			},
-			undefined,
-		);
-		expect(ledger.post.mock.calls[0]?.[2]).toBeNull();
+		await service.postClosing(YEAR, ca, now);
+		// One transaction turns the old entry round and posts the new one, under the run's own key (NB-30).
+		expect(ledger.reverseForDocument.mock.calls).toEqual([
+			[
+				'jv_old',
+				{
+					date: '2027-03-31',
+					reason: 'The year changed after its closing entries; posted again',
+					idempotencyKey: 'yearCloseUndo:jv_old',
+				},
+				{ session: 'tx' },
+				'adm_ca',
+				true,
+				{ yearEndStep: true },
+			],
+		]);
+		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({ idempotencyKey: 'yearClose:2026-27:2' });
+		expect(saved()).toMatchObject({ closingVoucherId: 'jv_close_1', closingRun: 2 });
 		const undone = build({
 			saved: record({ closingVoucherId: 'jv_old' }),
 			vouchers: { jv_old: { ...stale, reversedById: 'jv_undo' } },
 		});
 		await undone.service.postClosing(YEAR, ca, now);
-		expect(undone.ledger.reverse).not.toHaveBeenCalled();
+		expect(undone.ledger.reverseForDocument).not.toHaveBeenCalled();
 		const gone = build({ saved: record({ closingVoucherId: 'jv_gone' }) });
-		await gone.service.postClosing(YEAR, ca, now);
-		expect(gone.ledger.reverse).not.toHaveBeenCalled();
+		await gone.service.postClosing(YEAR, undefined, now);
+		expect(gone.ledger.reverseForDocument).not.toHaveBeenCalled();
 		expect(gone.ledger.post).toHaveBeenCalledTimes(1);
+		expect(gone.ledger.post.mock.calls[0]?.[2]).toBeNull();
+	});
+
+	it('finds an entry an unfinished earlier run left standing by its source, and only the Administrator turns it round (NB-30)', async () => {
+		const left = {
+			id: 'jv_left',
+			source: { type: 'yearClose', id: YEAR, number: null },
+			reversedById: null,
+			lines: WANTED,
+		};
+		// The record never heard of it.
+		const { service, ledger, saved } = build({ vouchers: { jv_left: left } });
+		await service.postClosing(YEAR, undefined, now);
+		expect(ledger.reverseForDocument.mock.calls[0]?.slice(0, 1)).toEqual(['jv_left']);
+		expect(ledger.reverseForDocument.mock.calls[0]?.[4]).toBe(false);
+		expect(saved()?.closingVoucherId).toBe('jv_close_1');
+		const manager = build({ vouchers: { jv_left: left }, superAdmin: false });
+		await expect(manager.service.postClosing(YEAR, ca, now)).rejects.toMatchObject(
+			refusal('reverse_super_admin_only'),
+		);
+		expect(manager.ledger.post).not.toHaveBeenCalled();
+		expect(manager.store.save).not.toHaveBeenCalled();
+	});
+
+	it('refuses the second of two people posting at the same moment, before anything is posted (NB-30)', async () => {
+		const { service, store, ledger } = build();
+		const read = store.get.getMockImplementation() as (year: string) => Promise<YearCloseRecord | null>;
+		// The other person's claim lands between this person's read and their save.
+		store.get.mockImplementation(async (year) => {
+			const found = await read(year);
+			return found && { ...found, revision: 7 };
+		});
+		await expect(service.postClosing(YEAR, ca, now)).rejects.toMatchObject(refusal('year_close_changed'));
+		expect(ledger.post).not.toHaveBeenCalled();
+		// Anything else the store says is passed on as it is.
+		const broken = build();
+		broken.store.save.mockRejectedValueOnce(new Error('the database is away'));
+		await expect(broken.service.postClosing(YEAR, ca, now)).rejects.toThrow('the database is away');
 	});
 
 	it('refuses while checks are open, once posted, and when the year has nothing to close', async () => {

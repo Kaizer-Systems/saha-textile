@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { ModalDismissReasons, NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ACTIVE_LOCALE } from '@core/i18n/active-locale';
@@ -91,6 +91,14 @@ describe('modal details', () => {
 		await chart.modal.openModal(guide);
 		expect(chart.modal.guide()).toBe(guide);
 		expect(chart.modal.unit()).toBe('in');
+	});
+
+	it('opens nothing when the returns page cannot be read', () => {
+		const { modal, open } = render(DeliveryReturnModal);
+		vi.spyOn(TestBed.inject(PageService), 'getPage').mockReturnValue(throwError(() => new Error('offline')));
+		modal.openReturns();
+		expect(open).not.toHaveBeenCalled();
+		expect(modal.modalOpen).toBe(false);
 	});
 
 	it('shows a measure in the chosen unit, the way the language writes numbers', async () => {

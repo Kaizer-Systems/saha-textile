@@ -254,6 +254,13 @@ describe('cancelling a sent purchase return (B7-ED5)', () => {
 			layerFound: false,
 			allowed: false,
 		});
+		// Drawn from two layers when it was sent, and one of them is no longer the entry's: not all there.
+		const drawn = [
+			{ layerId: 'layer_pe9_1', quantity: 1 },
+			{ layerId: 'layer_gone', quantity: 1 },
+		];
+		const partly = setup({ doc: { lines: [line({ drawn })] } });
+		expect((await partly.service.checks('pr_1', undefined)).layerFound).toBe(false);
 		// A claim for goods that never came moved no stock, so it needs no layer.
 		const claim = setup({ doc: { kind: 'short_supply' }, layers: [] });
 		expect((await claim.service.checks('pr_1', undefined)).layerFound).toBe(true);
@@ -492,7 +499,10 @@ describe('cancelling a sent purchase return (B7-ED5)', () => {
 		const undos = { checks: vi.fn(async () => 'checks'), undo: vi.fn(async () => 'undo') };
 		const c = new PurchaseReturnUndoController(undos as never);
 		expect(await c.checks('pr_1', { on: TODAY })).toBe('checks');
-		expect(undos.checks).toHaveBeenCalledWith('pr_1', TODAY);
+		// A-22: whether the person may post into a month closed for staff goes with it.
+		expect(undos.checks).toHaveBeenLastCalledWith('pr_1', TODAY, false);
+		await c.checks('pr_1', { on: TODAY }, { userId: 'adm_ca', permissions: ['accounts.lock'] } as never);
+		expect(undos.checks).toHaveBeenLastCalledWith('pr_1', TODAY, true);
 		expect(await c.undo('pr_1', write(), undefined)).toBe('undo');
 		const perm = (m: keyof PurchaseReturnUndoController) =>
 			new Reflector().get(PERMISSIONS_KEY, PurchaseReturnUndoController.prototype[m]);

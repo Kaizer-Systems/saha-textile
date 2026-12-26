@@ -99,7 +99,7 @@ export function injectLocationReach(): SignedInReach {
 		const at = current();
 		if (at && works().has(at.id)) return at.id;
 		const only = worksAt();
-		return only.length === 1 ? (only[0]?.id ?? null) : null;
+		return only.length === 1 ? only[0].id : null;
 	});
 	const ready = computed(() => !!chip.data());
 	return {

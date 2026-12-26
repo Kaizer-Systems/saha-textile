@@ -797,4 +797,33 @@ describe('the GST audit fixes in 3B’s inputs (V-02, V-03, V-04, V-05, V-16, au
 		expect(await year(after, '2026-04-01', '2027-03-31')).toEqual({ '2027-03': 2_000_00 });
 		expect(await year(after, '2027-04-01', '2028-03-31')).toEqual({});
 	});
+
+	it('counts a bill booked late in the month its claim moved the credit to, once (A-21)', async () => {
+		const claim = (billId: string, date: string, paise: number): LateInputClaim => ({
+			billId,
+			sourceType: 'purchaseEntry',
+			date,
+			tax: { igst: paise, cgst: 0, sgst: 0 },
+		});
+		const credit = async (late: LateInputClaim[]) => {
+			const { inputs } = wide({
+				entries: [
+					entry('pe_late', { billDate: '2026-04-10', locationId: 'loc_bar' }),
+					entry('pe_apr', { billDate: '2026-04-12', locationId: 'loc_bar' }),
+				],
+				late,
+			});
+			return Object.fromEntries(await inputs.creditTaken('reg_wb', '2026-04-01', '2027-03-31'));
+		};
+		expect(await credit([])).toEqual({ '2026-04': 36_000 });
+		expect(await credit([claim('pe_late', '2026-06-01', 18_000)])).toEqual({
+			'2026-04': 18_000,
+			'2026-06': 18_000,
+		});
+		// In two claims, and one of them after the year.
+		expect(await credit([claim('pe_late', '2026-06-01', 10_000), claim('pe_late', '2027-04-01', 8_000)])).toEqual({
+			'2026-04': 18_000,
+			'2026-06': 10_000,
+		});
+	});
 });

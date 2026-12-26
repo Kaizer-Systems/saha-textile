@@ -2,7 +2,7 @@ import type { GstRegistration, GstReturnDraft, GstReturnPrepare } from '@saha-te
 import { GST_LAW, LAW_YEARS } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
-import { GstSchemesService } from '../src/gst/gst-schemes.service';
+import { GstSchemesService, quarterCredit } from '../src/gst/gst-schemes.service';
 
 /**
  * The other kinds of taxpayer's returns (accounts brief G1–G3, G7): QRMP's IFF, quarterly GSTR-1 and GSTR-3B and
@@ -294,6 +294,20 @@ describe('preparing a scheme’s return', () => {
 	});
 });
 
+describe('a quarter’s credit list', () => {
+	it('is its months’ one after another, with what the last leaves unclaimed', () => {
+		const month = (billId: string, waits: string) =>
+			({ credit: [{ billId }], waiting: [{ billId: waits }] }) as unknown as Parameters<
+				typeof quarterCredit
+			>[0][0];
+		expect(quarterCredit([month('pe_1', 'pe_2'), month('pe_2', 'pe_3')])).toEqual({
+			credit: [{ billId: 'pe_1' }, { billId: 'pe_2' }],
+			waiting: [{ billId: 'pe_3' }],
+		});
+		expect(quarterCredit([])).toEqual({ credit: [], waiting: [] });
+	});
+});
+
 describe('PMT-06', () => {
 	it('by fixed sum: 35% of a QRMP quarter’s cash, all of a monthly one’s, nothing without a last quarter', async () => {
 		const cash = { igst: 10_000, cgst: 0, sgst: 0 };
@@ -498,6 +512,23 @@ describe('GSTR-6 for an input service distributor', () => {
 		expect(work.inward6a).toEqual(FILE);
 		expect(work.inward6a).not.toBe(FILE);
 		expect(work.setOff).toBeNull();
+		// Prepared again, each recipient keeps the ISD invoice number it was given.
+		const numbers = (one: typeof work) =>
+			one.isdShares?.map((share) => [share.registrationId, share.invoiceNumber]);
+		const given = (work.isdShares ?? []).map((share) => ({
+			...share,
+			invoiceNumber: `KEPT/${share.registrationId}`,
+		}));
+		const again = await service.work(
+			ISD,
+			prepare('GSTR-6', '2026-11'),
+			draft('reg_isd', 'GSTR-6', '2026-11', { inward6a: FILE, isdShares: given }),
+			between(),
+		);
+		expect(numbers(again)).toEqual([
+			['reg_kol', 'KEPT/reg_kol'],
+			['reg_mum', 'KEPT/reg_mum'],
+		]);
 	});
 
 	it('asks for 6A’s invoices to be booked to the ISD as expense bills, with the same tax (brief 25 EB2)', async () => {

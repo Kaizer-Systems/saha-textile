@@ -297,8 +297,7 @@ export class DocumentNumbersService {
 	async previousInSeries(type: NumberedDocumentType, number: string): Promise<string | false> {
 		const [line] = await this.allocator.findIssued([type], number);
 		if (!line || line.count <= 1) return '';
-		const digits = /\d+$/.exec(number)?.[0] ?? '';
-		const before = `${number.slice(0, number.length - digits.length)}${String(line.count - 1).padStart(digits.length, '0')}`;
+		const before = number.replace(/\d+$/, (digits) => String(line.count - 1).padStart(digits.length, '0'));
 		const sameSeries = (await this.allocator.findIssued([type], before)).some(
 			(other) => other.scope === line.scope && other.year === line.year && other.count === line.count - 1,
 		);

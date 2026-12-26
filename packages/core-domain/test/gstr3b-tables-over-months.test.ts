@@ -262,6 +262,9 @@ describe('credit taken back and claimed again by hand (C-16)', () => {
 		expect(problems(june)).toEqual([]);
 		expect(problems(of('2026-06', 30_000, { toReclaim }, [again(6_001)]))).toEqual(['reclaim_over_reversed']);
 		expect(problems(of('2026-06', 30_000, { toReclaim }, [again(1_000, 's17_5')]))).toEqual(['reclaim_ground']);
+		// One typed before grounds were asked for names none, so nothing says it may come back.
+		const { reversal: _, ...older } = again(1_000);
+		expect(problems(of('2026-06', 30_000, { toReclaim }, [older as Gstr3bAdjustment]))).toEqual(['reclaim_ground']);
 	});
 
 	it('a deposit used after credit pays output tax first, then the credit taken back', () => {
@@ -314,5 +317,12 @@ describe('the first GSTR-3B here (V-01)', () => {
 			'4D2': 14,
 			'4A': 0,
 		});
+	});
+});
+
+describe('a return after one approved without its figures', () => {
+	it('says which month they are missing for', () => {
+		const { problems } = of('2026-06', 30_000, { earlierWithoutFigures: '2026-04' });
+		expect(problems).toContainEqual({ table: '4A', problem: 'earlier_figures_missing', document: '2026-04' });
 	});
 });

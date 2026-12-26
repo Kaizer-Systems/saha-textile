@@ -19,7 +19,8 @@ interface Parts {
 	stepRules?: Record<string, string | null>;
 	admins?: Record<string, unknown>;
 	failingAdmin?: boolean;
-	held?: string[];
+	/** The person as the one place that works out access gives them; null for nobody live. */
+	access?: { administrator: boolean; roles: { id: string }[] } | null;
 	roles?: Record<string, { label: string }>;
 	assets?: unknown[];
 	audit?: unknown[];
@@ -50,7 +51,12 @@ function build(parts: Parts = {}) {
 		{ getUrl: (key: string) => `https://cdn.test/${key}` } as never,
 		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({}) } as never,
 		{ findById: async (id: string) => parts.roles?.[id] ?? null } as never,
-		{ listActiveForUser: async () => (parts.held ?? []).map((roleId) => ({ roleId })) } as never,
+		{ listActiveForUser: async () => [] } as never,
+		null,
+		null,
+		null,
+		null,
+		parts.access === undefined ? null : ({ of: async () => parts.access } as never),
 	);
 	return { support, admins };
 }
@@ -110,23 +116,33 @@ describe('purchasing support: the home State (audit MC-05)', () => {
 describe('purchasing support: who may do a step (P1)', () => {
 	it('lets anyone when the step has no role, the super admin and holders of the role', async () => {
 		expect(await build().support.stepRoleProblem('adm_1', 'post')).toBeNull();
-		const rules = { postRoleId: 'role_1' };
-		expect(
-			await build({ stepRules: rules, admins: { adm_1: { role: 'admin' } } }).support.stepRoleProblem(
-				'adm_1',
-				'post',
-			),
-		).toBeNull();
-		expect(await build({ stepRules: rules, held: ['role_1'] }).support.stepRoleProblem('adm_2', 'post')).toBeNull();
+		const stepRules = { postRoleId: 'role_1' };
+		const roles = { role_1: { label: 'Purchase desk' } };
+		const problem = (access: Parts['access'], actor: string | null = 'adm_1', live: Parts['roles'] = roles) =>
+			build({ stepRules, access, roles: live }).support.stepRoleProblem(actor, 'post');
+		expect(await problem({ administrator: true, roles: [] })).toBeNull();
+		expect(await problem({ administrator: false, roles: [{ id: 'role_9' }, { id: 'role_1' }] })).toBeNull();
+		// Another role, an account that is no longer live, and a step with nobody signed in.
+		const refused = {
+			code: 'step_role_post',
+			detail: 'Only people with the role Purchase desk may post to stock (Settings › Purchases and stock).',
+			values: { role: 'Purchase desk' },
+		};
+		const otherRole = { administrator: false, roles: [{ id: 'role_9' }] };
+		expect(await problem(otherRole)).toEqual(refused);
+		expect(await problem(null)).toEqual(refused);
+		expect(await problem({ administrator: true, roles: [] }, null)).toEqual(refused);
+		// The role was deleted after it was chosen: the refusal says who must choose again.
+		expect(await problem(otherRole, 'adm_1', {})).toMatchObject({ code: 'step_role_gone' });
 	});
 
-	it('names the role someone lacks, or says the chosen role is gone; a failing lookup is not the super admin', async () => {
+	it('names the role someone lacks, or says the chosen role is gone', async () => {
 		const rules = { checkRoleId: 'role_1' };
 		expect(
 			await build({
 				stepRules: rules,
 				roles: { role_1: { label: 'Store keeper' } },
-				failingAdmin: true,
+				access: { administrator: false, roles: [] },
 			}).support.stepRoleProblem('adm_2', 'check'),
 		).toEqual({
 			code: 'step_role_check',

@@ -254,9 +254,10 @@ describe('saving pay from before the books start', () => {
 				metadata: { year: '2026-27', reason: 'The old payroll, April to August' },
 			}),
 		);
-		await service.log(before, { ...before, openingPay: [] }, may(), now);
+		await service.log(before, { ...before, openingPay: [] }, undefined, now);
 		expect(audit.append).toHaveBeenLastCalledWith(
 			expect.objectContaining({
+				actorUserId: null,
 				diffs: [expect.objectContaining({ after: null })],
 				metadata: { year: '2026-27', reason: '' },
 			}),
@@ -296,6 +297,9 @@ describe('what the form is told', () => {
 		});
 		expect(balances).toHaveBeenCalledWith('2026-08-31', expect.anything());
 		expect((await service.setup(may('payroll.index'))).books).toBeNull();
+		// A ledger nothing was brought in on stands at nothing.
+		balances.mockResolvedValueOnce({} as never);
+		expect((await service.setup(may('accounts.index'))).books).toEqual({ salariesPaise: 0, tdsPayablePaise: 0 });
 		// Books that start with the year ask for nothing; so do books whose start is not set.
 		expect(await build({ start: '2026-04-01' }).service.setup(may('accounts.index'))).toMatchObject({
 			months: [],

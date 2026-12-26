@@ -7,6 +7,7 @@ import {
 	PurchaseReturnUndoWrite,
 	PurchaseReturnWrite,
 } from '@saha-textile/contracts';
+import { istDay } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { CompanyService } from '../src/company/company.service';
@@ -49,7 +50,8 @@ describe.skipIf(!canRun())('pieces moved between locations go back to their supp
 	let shop = '';
 	let otherGstin = '';
 	let supplierId = '';
-	const today = () => new Date().toISOString().slice(0, 10);
+	/** Today in India, where the books are kept: before 05:30 it is still yesterday in UTC. */
+	const today = () => istDay(new Date());
 
 	beforeAll(async () => {
 		app = await bootOn(DATABASE);

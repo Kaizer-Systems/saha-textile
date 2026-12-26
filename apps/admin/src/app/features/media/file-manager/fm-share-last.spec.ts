@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
@@ -54,6 +55,7 @@ const setup = (
 			{ provide: NgbActiveModal, useValue: { close: vi.fn(), dismiss: vi.fn() } },
 			{ provide: NgbModal, useValue: modals },
 			{ provide: QueryClient, useValue: { invalidateQueries: vi.fn() } },
+			{ provide: AuthStore, useValue: { permissions: signal(['attachment.share']) } },
 			{
 				provide: TranslocoService,
 				useValue: { translate: (key: string) => key, selectTranslation: () => of({}) },

@@ -122,6 +122,20 @@ describe.skipIf(!hasMongoEnv())('staff advances off their entries (integration, 
 		expect((await advances.list()).filter((one) => one.id.startsWith(scope) && one.undone)).toEqual([]);
 	});
 
+	it('speaks only of the amount when an entry was edited and none was reversed', async () => {
+		await entry('more', 400_000, {
+			supersededById: `${scope}jv_more_2`,
+			reversedById: `${scope}jv_more_back`,
+			replaced: true,
+		});
+		await entry('more', 450_000, { id: `${scope}jv_more_2`, version: 2, firstVersionId: `${scope}jv_more` });
+		await give('more', 400_000);
+		const said = await listAdvancesOffTheirEntries();
+		expect(said).toContain('changed on the voucher page: PMT/2099-00/more of 2099-12-01, ₹4000.00, now ₹4500.00.');
+		expect(said).not.toContain('reversed on the voucher page');
+		expect(said).toMatch(/Nothing was changed$/);
+	});
+
 	it('names ten and counts the rest', async () => {
 		for (let n = 0; n < 12; n += 1) {
 			await entry(`m${n}`, 100_000, { reversedById: `${scope}jv_back_${n}` });

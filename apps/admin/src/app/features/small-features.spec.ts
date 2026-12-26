@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { FormGroup } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 
+import { TranslocoService } from '@jsverse/transloco';
 import { ModalDismissReasons, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { BehaviorSubject, firstValueFrom, of, throwError } from 'rxjs';
@@ -306,6 +307,8 @@ describe('Media page', () => {
 			{ provide: MediaGateway, useValue: gateway },
 			{ provide: QueryClient, useValue: client },
 			{ provide: NotificationService, useValue: notification },
+			// The words come from the language files (24 Dec 2026), so the page asks for them by key.
+			{ provide: TranslocoService, useValue: { translate: (key: string) => key } },
 		]).componentInstance;
 		return { page, gateway, client, notification };
 	};
@@ -317,6 +320,9 @@ describe('Media page', () => {
 		expect(page.images).toHaveLength(1);
 		page.onActionClicked('deleteAll');
 		expect(page.images).toEqual([]);
+		// A box that hands back one image on its own is a selection of one.
+		page.selectImage({ id: 2 } as never);
+		expect(page.images).toEqual([{ id: 2 }]);
 	});
 
 	it('deletes one image and refreshes', async () => {
@@ -328,13 +334,16 @@ describe('Media page', () => {
 		expect(client.invalidateQueries).toHaveBeenCalledOnce();
 	});
 
-	it('shows a refusal, or the generic message', async () => {
-		const { page, gateway, notification } = render();
+	it('shows a refusal, or the generic message in the reader’s language, and keeps the image chosen', async () => {
+		const { page, gateway, client, notification } = render();
+		page.images = [{ id: 1 }] as never;
 		gateway.remove.mockReturnValueOnce(throwError(() => ({ error: { message: 'In use' } })));
 		await page.deleteImage(1);
 		expect(notification.showError).toHaveBeenCalledWith('In use');
 		gateway.remove.mockReturnValueOnce(throwError(() => new Error('down')));
 		await page.deleteImage(1);
-		expect(notification.showError).toHaveBeenLastCalledWith('Delete failed');
+		expect(notification.showError).toHaveBeenLastCalledWith('media_delete_failed');
+		expect(page.images).toEqual([{ id: 1 }]);
+		expect(client.invalidateQueries).not.toHaveBeenCalled();
 	});
 });

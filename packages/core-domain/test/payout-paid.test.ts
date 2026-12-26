@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { paidBeyond, rowsPaidBeyond, stillToPayOut } from '../src/settlements/payout-paid';
+import { paidBeyond, rowsPaidBeyond, stillToPayOut, stillWaiting } from '../src/settlements/payout-paid';
 
 /** Audit C-13: when a payout row pays a payment more than is left of it. */
 const rupees = { amountINR: 1_000, currency: 'INR', amount: 1_000 };
@@ -107,6 +107,22 @@ describe('the rows of a payout file against the payouts before them', () => {
 				},
 				null,
 			],
+		]);
+	});
+});
+
+describe('payments a gateway still owes', () => {
+	it('adds up what each payment’s payouts paid, and leaves out one paid in full', () => {
+		const payment = (id: string) => ({ id, ...rupees });
+		expect(
+			stillWaiting([payment('p1'), payment('p2'), payment('p3')], [
+				{ paymentId: 'p1', paise: 30_000 },
+				{ paymentId: 'p1', paise: 20_000 },
+				{ paymentId: 'p2', paise: 100_000 },
+			] as never).map((one) => [one.payment.id, one.paidPaise, one.leftPaise]),
+		).toEqual([
+			['p1', 50_000, 50_000],
+			['p3', 0, 100_000],
 		]);
 	});
 });

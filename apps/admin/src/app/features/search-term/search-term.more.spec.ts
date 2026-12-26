@@ -26,8 +26,10 @@ vi.mock('@data-access/queries/product.queries', () => ({
 	injectCatalogProductsQuery: (params: () => unknown) => (params(), { data: () => undefined }),
 }));
 
+const translate = (key: string, params?: { words?: string }) => (params?.words ? `${key}: ${params.words}` : key);
+
 function render<T>(type: Type<T>, service: Record<string, unknown>, routeId?: string) {
-	const toasts = { showError: vi.fn(), showSuccess: vi.fn() };
+	const toasts = { showError: vi.fn(), showSuccess: vi.fn(), showWarning: vi.fn() };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
@@ -42,7 +44,7 @@ function render<T>(type: Type<T>, service: Record<string, unknown>, routeId?: st
 			{ provide: SearchTermService, useValue: service },
 			{ provide: QueryClient, useValue: { invalidateQueries: vi.fn() } },
 			{ provide: NotificationService, useValue: toasts },
-			{ provide: TranslocoService, useValue: { translate: (key: string) => key } },
+			{ provide: TranslocoService, useValue: { translate } },
 		],
 	});
 	TestBed.overrideComponent(type, { set: { imports: [], template: '' } });
@@ -79,6 +81,18 @@ describe('the search word form edges', () => {
 		page.form.patchValue({ products: null, status: false });
 		page.submit();
 		expect(save).toHaveBeenCalledWith(null, expect.objectContaining({ productIds: [], status: 'draft' }));
+	});
+
+	it('saves a word other search words use too, and names each with the word it is shared with', () => {
+		const shared = [
+			{ word: 'puja', with: 'Durga Puja' },
+			{ word: 'festive', with: 'Festival' },
+		];
+		const { page, toasts } = render(FormSearchTerm, { save: () => of({ shared }) });
+		page.fields.load({ name: { en: 'Puja' }, spellings: {} });
+		page.submit();
+		expect(toasts.showWarning.mock.calls).toEqual([['search_word_shared: puja (Durga Puja), festive (Festival)']]);
+		expect(toasts.showSuccess).not.toHaveBeenCalled();
 	});
 
 	it('names what Go Live misses without moving language for a gap in the whole word', () => {

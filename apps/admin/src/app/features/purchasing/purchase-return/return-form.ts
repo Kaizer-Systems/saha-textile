@@ -243,9 +243,10 @@ export class ReturnForm {
 			// The check's own lines were never in stock: what stock has free says nothing about them.
 			const shown =
 				doc && keptOutAtCheck(doc)
-					? lines
-							.filter((line) => typed.has(line.entryLineId))
-							.map((line) => ({ ...line, freeToReturn: typed.get(line.entryLineId) ?? 0 }))
+					? lines.flatMap((line) => {
+							const units = typed.get(line.entryLineId);
+							return units === undefined ? [] : [{ ...line, freeToReturn: units }];
+						})
 					: lines;
 			this.rows.set(
 				shown.map((line) => {

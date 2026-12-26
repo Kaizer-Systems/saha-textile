@@ -15,8 +15,8 @@ import { GovCorrectionsService } from '../src/gov-corrections/gov-corrections.se
  */
 
 const NOW = new Date('2026-12-19T06:30:00.000Z');
-const owner = { userId: 'adm_owner' } as never;
-const limited = { userId: 'adm_limited' } as never;
+const owner = { userId: 'adm_owner', permissions: ['accounts.post'] } as never;
+const limited = { userId: 'adm_limited', permissions: ['accounts.post'] } as never;
 const write = (over: Record<string, unknown> = {}) => ({
 	tax: 'income_tax',
 	form: 'assessment_order',

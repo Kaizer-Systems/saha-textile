@@ -56,10 +56,17 @@ const detail = (patch: { status?: string; payments?: unknown[]; lines?: number[]
 		allowedNext: patch.allowedNext ?? [option('processing'), option('cancelled')],
 	}) as unknown as AdminOrderDetail;
 
+/** The pop-up reads the order again as it opens (owner, 23 Dec 2026), then what a cancel needs; all of it has come back. */
+const settled = () => new Promise<void>((done) => setTimeout(done));
+/** A step picked in the dropdown; nothing is picked when the pop-up opens. */
+const pick = (popup: OrderStatusPopup, value: string | null) => popup.pickStatus({ value } as never);
+
 /** W24: what the set-off read answers (nothing owed by default), or 'down' when it fails. */
 function setup(fail: unknown = null, setOff: SetOffView | 'down' | null = null) {
 	const close = vi.fn();
 	const orders = {
+		// The server still has the order as the page shows it.
+		detail: vi.fn((_id: string) => of(popup.detail())),
 		changeStatus: vi.fn((..._args: [string, { shipped?: { extraDeliveryINR?: number } }, ...unknown[]]) =>
 			fail ? throwError(() => fail) : of({ id: 'ord_1' }),
 		),
@@ -108,13 +115,13 @@ function setup(fail: unknown = null, setOff: SetOffView | 'down' | null = null) 
 			},
 		],
 	});
-	const popup = TestBed.createComponent(OrderStatusPopup).componentInstance;
+	const popup: OrderStatusPopup = TestBed.createComponent(OrderStatusPopup).componentInstance;
 	return { popup, orders, refunds, chart, close };
 }
 
 describe('Update status (st01–st05)', () => {
-	it('starts on the first allowed step and says what the customer will be told', () => {
-		const { popup } = setup();
+	it('opens with nothing picked, and says of each step what the customer will be told', async () => {
+		const { popup, orders } = setup();
 		expect(popup.toldLine()).toBeNull();
 		popup.start(
 			detail({
@@ -127,29 +134,36 @@ describe('Update status (st01–st05)', () => {
 				],
 			}),
 		);
-		expect(popup.to()).toBe('processing');
-		expect(popup.toldLine()).toContain('ord_told_nothing_for');
-		popup.to.set(null);
+		await settled();
+		expect([popup.to(), orders.detail.mock.calls]).toEqual([null, [['ord_1']]]);
 		expect(popup.toldLine()).toContain('ord_told_add_invoice_first');
+		pick(popup, 'processing');
+		expect(popup.toldLine()).toContain('ord_told_nothing_for');
 		for (const [to, key] of [
 			['shipped', 'ord_told_shipped'],
 			['delivered', 'ord_told_delivered'],
 		] as const) {
-			popup.to.set(to);
+			pick(popup, to);
 			expect(popup.toldLine()).toContain(key);
 		}
-		popup.to.set('cancelled');
+		pick(popup, 'cancelled');
 		expect(popup.toldLine()).toBeNull();
 		const blocked = setup().popup;
 		blocked.start(detail({ allowedNext: [option('packed', { allowed: false })] }));
-		expect([blocked.to(), blocked.toldLine()]).toEqual([null, null]);
+		await settled();
+		// A greyed step is never taken, and a step the order doesn't offer isn't either.
+		pick(blocked, 'packed');
+		expect([blocked.to(), blocked.toldLine(), blocked.canSave()]).toEqual([null, null, false]);
+		pick(blocked, 'shipped');
+		expect(blocked.to()).toBeNull();
 	});
 
-	it('hints until when an order can be cancelled, and what cancelling an unpaid order does', () => {
+	it('hints until when an order can be cancelled, and what cancelling an unpaid order does', async () => {
 		const { popup } = setup();
 		expect(popup.cancelHint()).toBeNull();
 		for (const status of ['placed', 'processing', 'packed']) {
 			popup.start(detail({ status }));
+			await settled();
 			expect(!!popup.cancelHint()).toBe(status !== 'packed');
 		}
 		expect(popup.cancelView()).toBeNull();
@@ -160,35 +174,42 @@ describe('Update status (st01–st05)', () => {
 			[[2, 3], 'ord_cancel_stock_other'],
 		] as const) {
 			popup.start(detail({ lines: [...lines] }));
+			await settled();
 			popup.to.set('cancelled');
 			expect(popup.cancelView()).toMatchObject({ refund: null, stock: expect.stringContaining(key) });
 		}
 		popup.start(detail({ payments: [{ ...gatewayPayment, method: 'upi', gateway: null }] }));
+		await settled();
 		popup.to.set('cancelled');
 		expect(popup.cancelView()?.refund).toContain('ord_cancel_refund_manual');
 		popup.start(detail({ payments: [gatewayPayment] }));
+		await settled();
 		popup.to.set('cancelled');
 		expect(popup.cancelView()?.refund).toContain('ord_cancel_refund_gateway');
 	});
 
-	it('asks for what each step needs before it can be saved', () => {
+	it('asks for what each step needs before it can be saved', async () => {
 		const { popup } = setup();
 		expect(popup.canSave()).toBe(false);
 		popup.start(detail({ allowedNext: [option('shipped', { needs: ['courier'] }), option('delivered')] }));
+		await settled();
+		pick(popup, 'shipped');
 		expect(popup.needs('courier')).toBe(true);
 		expect(popup.needs('proof')).toBe(false);
 		expect(popup.canSave()).toBe(false);
 		popup.courierName.set('DTDC');
 		popup.trackingNumber.set('D475');
 		expect(popup.canSave()).toBe(true);
-		popup.to.set('delivered');
+		pick(popup, 'delivered');
 		expect(popup.canSave()).toBe(true);
 		popup.deliveredOn.set('');
 		expect(popup.canSave()).toBe(false);
-		popup.to.set('cancelled');
+		pick(popup, null);
 		expect(popup.needs('courier')).toBe(false);
+		pick(popup, 'delivered');
+		popup.deliveredOn.set('2026-11-24');
+		expect(popup.canSave()).toBe(true);
 		popup.busy.set(true);
-		popup.to.set('delivered');
 		expect(popup.canSave()).toBe(false);
 		expect(indiaToday()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 	});
@@ -196,6 +217,8 @@ describe('Update status (st01–st05)', () => {
 	it('saves each step with its fields', async () => {
 		const shipped = setup();
 		shipped.popup.start(detail({ allowedNext: [option('shipped')] }));
+		await settled();
+		pick(shipped.popup, 'shipped');
 		await shipped.popup.save();
 		expect(shipped.orders.changeStatus).not.toHaveBeenCalled();
 		shipped.popup.courierName.set(' DTDC ');
@@ -205,6 +228,8 @@ describe('Update status (st01–st05)', () => {
 			'ord_1',
 			expect.objectContaining({
 				to: 'shipped',
+				// The status the pop-up showed: the server refuses the step once the order has moved on.
+				from: 'placed',
 				shipped: expect.objectContaining({ courierName: 'DTDC', trackingUrl: null }),
 				delivered: null,
 				cancel: null,
@@ -223,6 +248,8 @@ describe('Update status (st01–st05)', () => {
 		);
 		const delivered = setup();
 		delivered.popup.start(detail({ allowedNext: [option('delivered')] }));
+		await settled();
+		pick(delivered.popup, 'delivered');
 		delivered.popup.receivedBy.set('Ananya');
 		await delivered.popup.save();
 		expect(delivered.orders.changeStatus).toHaveBeenLastCalledWith(
@@ -236,6 +263,8 @@ describe('Update status (st01–st05)', () => {
 		await delivered.popup.save();
 		const cancelled = setup();
 		cancelled.popup.start(detail({ allowedNext: [option('cancelled')] }));
+		await settled();
+		pick(cancelled.popup, 'cancelled');
 		cancelled.popup.cancelNote.set('Asked by phone');
 		await cancelled.popup.save();
 		expect(cancelled.orders.changeStatus).toHaveBeenLastCalledWith(
@@ -256,6 +285,8 @@ describe('Update status (st01–st05)', () => {
 		]) {
 			const { popup } = setup({ error: { error: { message } } });
 			popup.start(detail({ allowedNext: [option('processing')] }));
+			await settled();
+			pick(popup, 'processing');
 			await popup.save();
 			expect(popup.error()).toContain(shown);
 			expect(popup.busy()).toBe(false);
@@ -267,6 +298,7 @@ describe('Cancel and refund a paid order (C1)', () => {
 	it('refunds through the gateway when every payment came that way', async () => {
 		const { popup, refunds, close, chart } = setup();
 		popup.start(detail({ payments: [gatewayPayment, { ...gatewayPayment, id: 'pay_x', receiptNumber: null }] }));
+		await settled();
 		popup.to.set('cancelled');
 		expect(popup.refunding()).toEqual({ paidINR: 2_600, amount: '₹2,600', receipts: 'RC/26-27/000013' });
 		expect([popup.refundsOnCancel(), popup.canSave(), popup.paymentLines()]).toEqual([
@@ -276,6 +308,7 @@ describe('Cancel and refund a paid order (C1)', () => {
 		]);
 		await popup.save();
 		expect(refunds.cancelAndRefund).toHaveBeenCalledWith('ord_1', {
+			from: 'placed',
 			comment: null,
 			cancel: { reason: 'customerAsked', note: null },
 			revision: 4,
@@ -289,6 +322,7 @@ describe('Cancel and refund a paid order (C1)', () => {
 	it('sends UPI money back by UPI from our bank with its UTR, or in cash when Change picks it', async () => {
 		const { popup, refunds } = setup();
 		popup.start(detail({ payments: [{ ...gatewayPayment, method: 'upi', gateway: null }] }));
+		await settled();
 		await vi.waitFor(() => expect(popup.bankLedgers().map((l) => l.id)).toEqual(['led_hdfc']));
 		expect(popup.cashLedgers().map((l) => l.id)).toEqual(['led_cash']);
 		popup.to.set('cancelled');
@@ -314,6 +348,7 @@ describe('Cancel and refund a paid order (C1)', () => {
 		const unpaid = setup().popup;
 		expect(unpaid.refunding()).toMatchObject({ paidINR: 0 });
 		unpaid.start(detail({ payments: [{ ...gatewayPayment, amountINR: 0 }] }));
+		await settled();
 		expect(unpaid.refundsOnCancel()).toBe(false);
 	});
 
@@ -321,6 +356,7 @@ describe('Cancel and refund a paid order (C1)', () => {
 		const { popup, chart } = setup();
 		chart.mockReturnValueOnce(throwError(() => new Error('down')));
 		popup.start(detail({ payments: [{ ...gatewayPayment, method: 'upi', gateway: null }] }));
+		await settled();
 		popup.to.set('cancelled');
 		await vi.waitFor(() => expect(chart).toHaveBeenCalled());
 		popup.rowChoices.set({ pay_1: { ...ownChoice('upi'), reference: 'UTR0001' } });
@@ -389,6 +425,8 @@ describe('Cancel and refund a paid order (C1)', () => {
 		it('fills in every piece still here, so one parcel is the default (A1)', async () => {
 			const { popup, orders } = setup();
 			popup.start(parcelDetail());
+			await settled();
+			pick(popup, 'shipped');
 			expect(popup.pieceRows()).toEqual([
 				expect.objectContaining({
 					lineId: 'a',
@@ -412,6 +450,8 @@ describe('Cancel and refund a paid order (C1)', () => {
 		it('splits by lowering a number, with the extra charge prefilled ₹0 (A2)', async () => {
 			const { popup, orders } = setup();
 			popup.start(parcelDetail());
+			await settled();
+			pick(popup, 'shipped');
 			typed(popup);
 			popup.setCount('a', 1);
 			popup.setCount('b', 'x');
@@ -436,18 +476,23 @@ describe('Cancel and refund a paid order (C1)', () => {
 			expect(popup.canSave()).toBe(false);
 		});
 
-		it('ships an order whose lines carry no ids whole', () => {
+		it('ships an order whose lines carry no ids whole', async () => {
 			const { popup } = setup();
 			popup.start(detail({ allowedNext: [option('shipped')] }));
+			await settled();
+			pick(popup, 'shipped');
 			typed(popup);
 			expect([popup.pieceRows(), popup.canSave()]).toEqual([[], true]);
 		});
 
-		it('reads lines the order page sent no counts for: none left once a parcel has gone', () => {
+		it('reads lines the order page sent no counts for: none left once a parcel has gone', async () => {
 			const { popup } = setup();
 			popup.start(parcelDetail({ parcels: undefined }));
+			await settled();
 			expect(popup.pieceRows().map((row) => row.left)).toEqual([2, 1]);
 			popup.start(parcelDetail({ ...afterP1, parcels: undefined }));
+			await settled();
+			pick(popup, 'shipped');
 			expect(popup.pieceRows().map((row) => row.left)).toEqual([0, 0]);
 			expect(popup.toldLine()).toContain('ord_told_shipped');
 			popup.detail.set(null);
@@ -457,6 +502,7 @@ describe('Cancel and refund a paid order (C1)', () => {
 		it('sends another parcel with the rest filled in (A3)', async () => {
 			const { popup, orders, close } = setup();
 			popup.startParcel(parcelDetail(afterP1));
+			await settled();
 			expect([popup.mode(), popup.nextParcel(), popup.parcelItems()]).toEqual(['parcel', 'P2', 1]);
 			expect(popup.toldLine()).toContain('ord_told_parcel_more_one');
 			expect(popup.canSave()).toBe(false);
@@ -472,6 +518,7 @@ describe('Cancel and refund a paid order (C1)', () => {
 			popup.startParcel(
 				parcelDetail({ ...afterP1, parcels: { ...afterP1.parcels, leftByLine: { a: 1, b: 1 } } }),
 			);
+			await settled();
 			expect(popup.toldLine()).toContain('ord_told_parcel_more');
 			expect(popup.toldLine()).not.toContain('_one');
 		});
@@ -479,20 +526,24 @@ describe('Cancel and refund a paid order (C1)', () => {
 		it('updates one parcel: its next steps, its courier and the button (A4)', async () => {
 			const { popup, orders } = setup();
 			const blocked = [option('out_for_delivery', { allowed: false, reason: 'onlyFromCourier' })];
-			popup.startUpdateParcel(
-				parcelDetail({ ...afterP1, allowedNext: blocked }),
-				parcel('p1', { trackingUrl: 'https://t.example/D1' }) as never,
-			);
+			const p1 = parcel('p1', { trackingUrl: 'https://t.example/D1' });
+			popup.startUpdateParcel(parcelDetail({ ...afterP1, shipments: [p1], allowedNext: blocked }), p1 as never);
+			await settled();
 			expect(popup.parcelOptions()).toEqual([
 				{ to: 'out_for_delivery', allowed: false },
 				{ to: 'delivered', allowed: true },
 			]);
 			expect([popup.parcelTo(), popup.courierName(), popup.trackingUrl(), popup.parcelItemsOf()]).toEqual([
-				'delivered',
+				null,
 				'DTDC',
 				'https://t.example/D1',
 				2,
 			]);
+			// Nothing picked and nothing corrected: there is nothing to save yet.
+			expect([popup.canSave(), popup.parcelButton()]).toEqual([false, expect.stringContaining('save')]);
+			popup.pickParcelTo({ value: 'out_for_delivery' } as never);
+			expect(popup.parcelTo()).toBeNull();
+			popup.pickParcelTo({ value: 'delivered' } as never);
 			expect([popup.delivering(), popup.parcelButton(), popup.toldLine()]).toEqual([
 				true,
 				expect.stringContaining('ord_parcel_mark_delivered'),
@@ -511,6 +562,7 @@ describe('Cancel and refund a paid order (C1)', () => {
 				podReference: null,
 				comment: null,
 				revision: 4,
+				from: 'shipped',
 			});
 			// The dropdown cleared keeps the status: a correction only, telling no one.
 			popup.pickParcelTo({ value: null } as never);
@@ -529,10 +581,6 @@ describe('Cancel and refund a paid order (C1)', () => {
 				receivedBy: null,
 				courier: { trackingNumber: 'D2', trackingUrl: null },
 			});
-			popup.pickParcelTo({ value: 'out_for_delivery' } as never);
-			expect(popup.parcelButton()).toContain('ord_parcel_mark_out_for_delivery');
-			popup.parcel.set(null);
-			expect(popup.parcelButton()).toContain('ord_parcel_mark_out_for_delivery');
 			popup.trackingNumber.set(' ');
 			expect(popup.canSave()).toBe(false);
 		});
@@ -541,11 +589,13 @@ describe('Cancel and refund a paid order (C1)', () => {
 			const { popup } = setup();
 			const page = parcelDetail({ ...afterP1, allowedNext: [] });
 			popup.startUpdateParcel(page, parcel('p1') as never);
+			await settled();
 			expect(popup.parcelOptions()).toEqual([
 				{ to: 'out_for_delivery', allowed: true },
 				{ to: 'delivered', allowed: true },
 			]);
-			expect(popup.parcelTo()).toBe('out_for_delivery');
+			popup.pickParcelTo({ value: 'out_for_delivery' } as never);
+			expect(popup.parcelButton()).toContain('ord_parcel_mark_out_for_delivery');
 			popup.parcel.set(parcel('p1', { status: 'out_for_delivery' }) as never);
 			expect(popup.parcelOptions()).toEqual([{ to: 'delivered', allowed: true }]);
 			popup.parcel.set(parcel('p1', { status: null, deliveredOn: '2026-11-22' }) as never);
@@ -554,28 +604,35 @@ describe('Cancel and refund a paid order (C1)', () => {
 			expect(popup.parcelOptions()).toHaveLength(2);
 			popup.parcel.set(null);
 			expect([popup.parcelOptions(), popup.parcelItemsOf()]).toEqual([[], 0]);
-			// A delivered parcel has no step left: its details only (refused on the server).
-			popup.startUpdateParcel(page, parcel('p1', { status: 'delivered' }) as never);
-			expect(popup.parcelTo()).toBeNull();
+			// A parcel found delivered when it was read again: no step, and no correction to save.
+			const delivered = parcel('p1', { status: 'delivered' });
+			popup.startUpdateParcel(parcelDetail({ ...afterP1, shipments: [delivered] }), parcel('p1') as never);
+			await settled();
+			popup.courierName.set('Blue Dart');
+			expect([popup.parcelOptions(), popup.parcelTo(), popup.canSave()]).toEqual([[], null, false]);
 			// One item in the parcel, delivered with no proof typed.
 			const one = setup();
 			one.popup.startUpdateParcel(
 				parcelDetail({ ...afterP1, parcels: { ...afterP1.parcels, itemsByShipment: { p1: 1 } } }),
 				parcel('p1') as never,
 			);
+			await settled();
 			one.popup.pickParcelTo({ value: 'delivered' } as never);
 			expect(one.popup.toldLine()).toContain('ord_told_parcel_delivered_one');
 			await one.popup.save();
 			expect(one.orders.moveParcel.mock.lastCall?.[2]).toMatchObject({ to: 'delivered', receivedBy: null });
 			// A parcel the page has no count for, and a page with no parcel facts.
 			popup.startUpdateParcel(parcelDetail({ ...afterP1, parcels: undefined }), parcel('p9') as never);
+			await settled();
 			popup.pickParcelTo({ value: 'delivered' } as never);
 			expect([popup.parcelItemsOf(), popup.toldLine()]).toEqual([0, expect.stringContaining('_delivered')]);
 		});
 
-		it('delivers the whole order with one parcel out, and says why Delivered waits (A5–A7)', () => {
+		it('delivers the whole order with one parcel out, and says why Delivered waits (A5–A7)', async () => {
 			const { popup } = setup();
 			popup.start(parcelDetail({ ...afterP1, allowedNext: [option('delivered')] }));
+			await settled();
+			pick(popup, 'delivered');
 			expect([popup.deliversParcel(), popup.toldLine()]).toEqual([
 				'P1',
 				expect.stringContaining('ord_told_delivered_all'),
@@ -590,6 +647,7 @@ describe('Cancel and refund a paid order (C1)', () => {
 					allowedNext: [option('delivered', { allowed: false, reason: 'parcelsNotDelivered' })],
 				}),
 			);
+			await settled();
 			expect([popup.deliversParcel(), popup.toldLine()]).toEqual([
 				null,
 				expect.stringContaining('ord_told_parcels_each'),
@@ -597,14 +655,17 @@ describe('Cancel and refund a paid order (C1)', () => {
 			popup.start(
 				parcelDetail({ allowedNext: [option('delivered', { allowed: false, reason: 'piecesNotShipped' })] }),
 			);
+			await settled();
 			expect(popup.toldLine()).toContain('ord_told_pieces_waiting');
 			popup.start(parcelDetail({ allowedNext: [option('delivered', { allowed: false, reason: 'notYet' })] }));
+			await settled();
 			expect(popup.toldLine()).toBeNull();
 		});
 
 		it('cancels pieces still at the shop with their money back (A11, Q2 B)', async () => {
 			const { popup, refunds, close } = setup();
 			popup.startCancelPieces(parcelDetail(afterP1));
+			await settled();
 			expect([popup.mode(), popup.choosingPieces(), popup.cancelling(), popup.shipping()]).toEqual([
 				'cancelPieces',
 				true,
@@ -637,7 +698,7 @@ describe('Cancel and refund a paid order (C1)', () => {
 			expect(popup.canSave()).toBe(false);
 		});
 
-		it('drops a split’s extra charge with the last waiting pieces, and gives back what was paid of it (SC6)', () => {
+		it('drops a split’s extra charge with the last waiting pieces, and gives back what was paid of it (SC6)', async () => {
 			const { popup } = setup();
 			const charged = parcelDetail({
 				...afterP1,
@@ -648,6 +709,7 @@ describe('Cancel and refund a paid order (C1)', () => {
 				],
 			});
 			popup.startCancelPieces(charged);
+			await settled();
 			// P1's charge is for parcel 2; P2's was billed already, so it stays.
 			expect(popup.droppedExtra()).toEqual([{ parcel: 2, amountINR: 150 }]);
 			// Nothing due: all of it was paid, so it comes back with the pieces.
@@ -660,16 +722,18 @@ describe('Cancel and refund a paid order (C1)', () => {
 			popup.setCount('a', 0);
 			expect(popup.droppedExtra()).toEqual([]);
 			popup.startParcel(charged);
+			await settled();
 			expect(popup.droppedExtra()).toEqual([]);
 			popup.mode.set('cancelPieces');
 			popup.detail.set(null);
 			expect(popup.droppedExtra()).toEqual([]);
 			// An order page that sent no parcel counts: nothing has left, so there is no charge to drop.
 			popup.startCancelPieces(parcelDetail({ parcels: undefined }));
+			await settled();
 			expect(popup.droppedExtra()).toEqual([]);
 		});
 
-		it('asks for one tick to send the parcel whose extra charge isn’t paid yet (SC5)', () => {
+		it('asks for one tick to send the parcel whose extra charge isn’t paid yet (SC5)', async () => {
 			const { popup } = setup();
 			const base = parcelDetail({
 				...afterP1,
@@ -684,24 +748,30 @@ describe('Cancel and refund a paid order (C1)', () => {
 				],
 			} as unknown as AdminOrderDetail;
 			popup.startParcel(due);
+			await settled();
 			expect(popup.unpaidExtra()).toEqual({ amountINR: 150, linkOn: shortDate('2026-11-30T05:00:00.000Z') });
 			typed(popup);
 			expect(popup.canSave()).toBe(false);
 			popup.sendAnyway.set(true);
 			expect(popup.canSave()).toBe(true);
 			popup.startParcel({ ...due, requests: [] } as AdminOrderDetail);
+			await settled();
 			expect(popup.unpaidExtra()).toEqual({ amountINR: 150, linkOn: null });
 			// Paid, billed already, nothing owed on record, or not a parcel being sent: no warning.
 			popup.startParcel({ ...due, order: { ...due.order, balance: { dueINR: 0 } } } as AdminOrderDetail);
+			await settled();
 			expect(popup.unpaidExtra()).toBeNull();
 			popup.startParcel({ ...base, requests: [] } as unknown as AdminOrderDetail);
+			await settled();
 			expect(popup.unpaidExtra()).toBeNull();
 			popup.startParcel({
 				...due,
 				shipments: [parcel('p1', { extraDeliveryINR: 150, extraBilledBy: { kind: 'debitNote', id: 'dn_1' } })],
 			} as AdminOrderDetail);
+			await settled();
 			expect(popup.unpaidExtra()).toBeNull();
 			popup.startCancelPieces(due);
+			await settled();
 			expect(popup.unpaidExtra()).toBeNull();
 			popup.mode.set('parcel');
 			popup.detail.set(null);
@@ -722,6 +792,7 @@ describe('Cancel and refund a paid order (C1)', () => {
 				order: { ...base.order, currencyRecord: { markupPercent: 6 } },
 				payments: [paypal],
 			} as AdminOrderDetail);
+			await settled();
 			// Wallet brief version 4: the customer asked, so the pieces' rupee value goes back and the mark-up stays.
 			expect(popup.walletRefund()).toEqual({
 				percent: 6,
@@ -736,7 +807,7 @@ describe('Cancel and refund a paid order (C1)', () => {
 			expect(refunds.cancelWaitingPieces.mock.lastCall?.[1]).toMatchObject({ refund: { how: 'wallet' } });
 		});
 
-		it('gives a gift card its share of waiting pieces, over its lots as the server would (brief "Gift cards" A3)', () => {
+		it('gives a gift card its share of waiting pieces, over its lots as the server would (brief "Gift cards" A3)', async () => {
 			const { popup } = setup();
 			const base = parcelDetail(afterP1);
 			const card = {
@@ -760,6 +831,7 @@ describe('Cancel and refund a paid order (C1)', () => {
 				payments: [card, { ...gatewayPayment, amountINR: 1_300 }],
 				giftCardRefunds: { pay_gc: [lot('BBBB', 300, '2027-12-31'), lot('AAAA', 1_000, '2027-06-30')] },
 			} as unknown as AdminOrderDetail);
+			await settled();
 			// ₹1,000 of pieces, half paid by the card: ₹500, the latest expiry first.
 			expect(popup.giftCardRefund()?.backINR).toBe(500);
 			// Option B (owner, 12 Dec 2026): one row per card, the latest expiry first, then the rupee money.
@@ -771,7 +843,7 @@ describe('Cancel and refund a paid order (C1)', () => {
 			expect([popup.rupeeShown(), popup.paymentLines()]).toEqual([true, ['rf_change_payment_gateway']]);
 		});
 
-		it('leaves out pieces of a set and lines with pieces under them, and counts each piece after its coupon', () => {
+		it('leaves out pieces of a set and lines with pieces under them, and counts each piece after its coupon', async () => {
 			const { popup } = setup();
 			const detail = parcelDetail(afterP1);
 			const withSet = {
@@ -786,28 +858,33 @@ describe('Cancel and refund a paid order (C1)', () => {
 				},
 			} as AdminOrderDetail;
 			popup.startCancelPieces(withSet);
+			await settled();
 			expect(popup.pieceRows().map((row) => [row.lineId, row.unitINR])).toEqual([['a', 900]]);
 		});
 
-		it('asks for the UTR when the money came by UPI to our account', () => {
+		it('asks for the UTR when the money came by UPI to our account', async () => {
 			const { popup } = setup();
 			const upi = { ...gatewayPayment, method: 'upi', gateway: null };
 			popup.startCancelPieces({ ...parcelDetail(afterP1), payments: [upi] } as AdminOrderDetail);
+			await settled();
 			expect([popup.refundsOnCancel(), popup.canSave()]).toEqual([true, false]);
 			// With no rupee money there is no way to choose, so nothing is asked.
 			const none = setup().popup;
 			none.startCancelPieces({ ...parcelDetail(afterP1), payments: [] } as AdminOrderDetail);
+			await settled();
 			expect([none.refundsOnCancel(), none.canSave()]).toEqual([false, true]);
 		});
 
 		it('says why a parcel was refused, in words', async () => {
 			const { popup } = setup({ error: { issues: [{ code: 'parcel_lineAlreadyShipped' }] } });
 			popup.startParcel(parcelDetail(afterP1));
+			await settled();
 			typed(popup);
 			await popup.save();
 			expect(popup.error()).toContain('ord_problem_parcel_lineAlreadyShipped');
 			const none = setup({ status: 0 });
 			none.popup.startParcel(parcelDetail(afterP1));
+			await settled();
 			typed(none.popup);
 			await none.popup.save();
 			expect(none.popup.error()).toContain('ord_action_failed');
@@ -828,6 +905,7 @@ describe('Cancel and refund a PayPal order: to the customer’s wallet (wallet b
 		const { popup, refunds } = setup();
 		const order = detail({ payments: [paypal] });
 		popup.start({ ...order, order: { ...order.order, currencyRecord: { markupPercent: 6 } } } as AdminOrderDetail);
+		await settled();
 		popup.to.set('cancelled');
 		// The customer asked: the rupee value of the £106 goes back and the 6% mark-up stays with us.
 		expect(popup.walletRefund()).toEqual({
@@ -863,6 +941,7 @@ describe('Cancel and refund a PayPal order: to the customer’s wallet (wallet b
 		const wallet = { ...gatewayPayment, id: 'pay_w', method: 'wallet', amountINR: 3_000, gateway: null };
 		const upi = { ...gatewayPayment, id: 'pay_u', method: 'upi', amountINR: 7_000, gateway: null };
 		popup.start(detail({ payments: [wallet, upi] }));
+		await settled();
 		popup.to.set('cancelled');
 		// The wallet's own share never carried a mark-up; an order with no rate on record has none to give back.
 		expect(popup.walletRefund()).toEqual({
@@ -922,6 +1001,7 @@ describe('Cancel and refund a PayPal order: to the customer’s wallet (wallet b
 		it('sets all of the paid money off, preselected, and cancels with no refund route', async () => {
 			const { popup, refunds } = setup(null, owes());
 			popup.start(business());
+			await settled();
 			await vi.waitFor(() => expect(popup.setOffView()).not.toBeNull());
 			expect(refunds.setOff).toHaveBeenCalledWith('ord_1');
 			expect(popup.setOffShown()).toBe(false);
@@ -945,6 +1025,7 @@ describe('Cancel and refund a PayPal order: to the customer’s wallet (wallet b
 		it('sets off what is owed and sends the rest back the way picked, or all of it when Refund it is picked', async () => {
 			const { popup, refunds } = setup(null, owes([row('INV/26-27/000041', 1_000)], { owedINR: 1_000 }));
 			popup.start(business());
+			await settled();
 			await vi.waitFor(() => expect(popup.setOffView()).not.toBeNull());
 			popup.to.set('cancelled');
 			expect(popup.setOffPlan()).toMatchObject({ offINR: 1_000, restINR: 1_600 });
@@ -969,6 +1050,7 @@ describe('Cancel and refund a PayPal order: to the customer’s wallet (wallet b
 		it('greys set-off for PayPal money while its switch is off, and offers none to a shopper, an unpaid order, pieces or a failed read', async () => {
 			const blocked = setup(null, owes(undefined, { paypal: true, blocked: 'paypal_set_off_off' }));
 			blocked.popup.start(business());
+			await settled();
 			await vi.waitFor(() => expect(blocked.popup.setOffView()).not.toBeNull());
 			blocked.popup.to.set('cancelled');
 			expect([blocked.popup.setOffShown(), blocked.popup.settingOff(), blocked.popup.payoutShown()]).toEqual([
@@ -981,8 +1063,10 @@ describe('Cancel and refund a PayPal order: to the customer’s wallet (wallet b
 
 			const shopper = setup(null, owes());
 			shopper.popup.start(detail({ payments: [gatewayPayment] }));
+			await settled();
 			const unpaid = setup(null, owes());
 			unpaid.popup.start(business([]));
+			await settled();
 			expect([shopper.refunds.setOff, unpaid.refunds.setOff].map((read) => read.mock.calls.length)).toEqual([
 				0, 0,
 			]);
@@ -990,16 +1074,18 @@ describe('Cancel and refund a PayPal order: to the customer’s wallet (wallet b
 
 			const down = setup(null, 'down');
 			down.popup.start(business());
+			await settled();
 			await vi.waitFor(() => expect(down.refunds.setOff).toHaveBeenCalled());
 			down.popup.to.set('cancelled');
 			expect([down.popup.setOffView(), down.popup.setOffShown()]).toEqual([null, false]);
 		});
 	});
 
-	it('has no wallet part for a rupee order, nor before the order is read', () => {
+	it('has no wallet part for a rupee order, nor before the order is read', async () => {
 		const { popup } = setup();
 		expect(popup.walletRefund()).toBeNull();
 		popup.start(detail({ payments: [gatewayPayment] }));
+		await settled();
 		expect(popup.walletRefund()).toBeNull();
 	});
 });
@@ -1016,6 +1102,7 @@ describe('Cancel and refund a rupee order: to the wallet only when the buyer ask
 	it('offers the way it was paid first, then the wallet with the buyer’s words, and sends their request', async () => {
 		const { popup, refunds } = setup();
 		popup.start(withBuyer([gatewayPayment]));
+		await settled();
 		popup.to.set('cancelled');
 		expect(popup.refundAmount()).toBe('₹2,600');
 		expect(popup.refundTable()?.rows[0]?.label).toContain('rf_choose_original');
@@ -1056,6 +1143,7 @@ describe('Cancel and refund a rupee order: to the wallet only when the buyer ask
 			gateway: { ...gatewayPayment.gateway, id: 'paypal' },
 		};
 		popup.start(withBuyer([paypal, gatewayPayment]));
+		await settled();
 		popup.to.set('cancelled');
 		popup.rowChoices.set({ pay_1: { ...ownChoice('gateway'), open: true, how: 'wallet' } });
 		expect(popup.toWalletAskedINR()).toBe(3_600);
@@ -1064,13 +1152,16 @@ describe('Cancel and refund a rupee order: to the wallet only when the buyer ask
 		expect([popup.refundAmount(), popup.toWalletAskedINR()]).toEqual(['₹0', 0]);
 	});
 
-	it('doesn’t offer the wallet to an order with no customer account, and names a business account’s', () => {
+	it('doesn’t offer the wallet to an order with no customer account, and names a business account’s', async () => {
 		const { popup } = setup();
 		popup.start(withBuyer([gatewayPayment], null));
+		await settled();
 		expect(popup.walletAskable()).toBe(false);
 		popup.start(withBuyer([gatewayPayment], { kind: 'business', customerId: null, businessId: 'biz_1' }));
+		await settled();
 		expect(popup.walletAskable()).toBe(true);
 		popup.start(withBuyer([gatewayPayment], { kind: 'business', customerId: 'cus_1', businessId: null }));
+		await settled();
 		expect(popup.walletAskable()).toBe(false);
 		popup.detail.set(null);
 		expect(popup.walletAskable()).toBe(false);
@@ -1108,6 +1199,7 @@ describe('Cancel and refund an order paid with gift card balance (brief "Gift ca
 		// B10-PROMO screens: before it starts there is no table, so nothing to say about promotional money.
 		expect(popup.promoChanges()).toEqual([]);
 		popup.start(paid([card]));
+		await settled();
 		popup.to.set('cancelled');
 		expect(popup.giftCardRefund()).toEqual({ backINR: 750, keptINR: 0, cards: '' });
 		// Option B (owner, 12 Dec 2026): a one-row table, the card's row with its date and why.
@@ -1147,6 +1239,7 @@ describe('Cancel and refund an order paid with gift card balance (brief "Gift ca
 	it('with rupee money too, sends the card its share and asks how the rest goes back', async () => {
 		const { popup, refunds } = setup();
 		popup.start(paid([card, gatewayPayment]));
+		await settled();
 		popup.to.set('cancelled');
 		expect(popup.paidText()).toBe('en.rf_paid_gift_card + ₹2,600 · en.ord_method_gateway');
 		// The way it was paid names the online payment only, never the gift card it was also paid with.
@@ -1167,6 +1260,7 @@ describe('Cancel and refund an order paid with gift card balance (brief "Gift ca
 		expect([popup.toWalletAsked(), popup.toWalletLine(), popup.toWalletAskedINR()]).toEqual([true, true, 2_600]);
 		const byHand = setup().popup;
 		byHand.start(paid([card, { ...gatewayPayment, method: 'upi', gateway: null }]));
+		await settled();
 		expect([byHand.paidText(), byHand.refundTable()?.rows.at(-1)?.own]).toEqual([
 			'en.rf_paid_gift_card + ₹2,600 · en.ord_method_upi',
 			'upi',
@@ -1177,6 +1271,7 @@ describe('Cancel and refund an order paid with gift card balance (brief "Gift ca
 		const { popup, refunds } = setup();
 		const wallet = { ...gatewayPayment, id: 'pay_w', method: 'wallet', amountINR: 250, gateway: null };
 		popup.start(detail({ payments: [card, wallet] }));
+		await settled();
 		popup.to.set('cancelled');
 		expect(popup.giftCardRefund()).toEqual({ backINR: 750, keptINR: 0, cards: '' });
 		// No dates from the server: the card's row without one, and the wallet's own row.
@@ -1192,7 +1287,7 @@ describe('Cancel and refund an order paid with gift card balance (brief "Gift ca
 		);
 	});
 
-	it('names a PayPal share by PayPal beside the card', () => {
+	it('names a PayPal share by PayPal beside the card', async () => {
 		const { popup } = setup();
 		const paypal = {
 			...gatewayPayment,
@@ -1203,8 +1298,10 @@ describe('Cancel and refund an order paid with gift card balance (brief "Gift ca
 			gateway: { ...gatewayPayment.gateway, id: 'paypal' },
 		};
 		popup.start(paid([card, paypal]));
+		await settled();
 		expect(popup.paidText()).toBe('en.rf_paid_gift_card + en.rf_paid_paypal');
 		popup.start(detail({ payments: [paypal] }));
+		await settled();
 		expect(popup.paidText()).toBe('en.rf_paid_paypal');
 	});
 });

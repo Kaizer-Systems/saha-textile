@@ -14,6 +14,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { MediaSharingService } from '../src/media/media-sharing.service';
 
+// Its own database: other test files run beside this one and empty theirs.
+process.env.MONGODB_DB_NAME = 'saha_textile_it_share_link_stop';
+
 /**
  * A share link stopped while a colleague changes its date stays stopped, raced on the replica set.
  *

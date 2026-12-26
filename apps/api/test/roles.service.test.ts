@@ -1,221 +1,218 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
-import type { Role } from '@saha-textile/contracts';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ExtraAlreadyGivenError } from '@saha-textile/core-domain';
+import { describe, expect, it } from 'vitest';
 
-import { AccessService } from '../src/access/access.service';
-import { RolesService } from '../src/admin/roles.service';
+import { office, roleOf } from './office-memory';
 
-const ACTOR = 'user_actor';
-
-const roleFixture = (overrides: Partial<Role> = {}): Role => ({
-	id: 'role_1',
-	key: 'catalog-editor',
-	label: 'Catalog editor',
-	description: null,
-	baseRole: 'staff',
-	permissions: ['product.index'],
-	isSystem: false,
-	createdAt: '2026-01-01T00:00:00.000Z',
-	updatedAt: '2026-01-01T00:00:00.000Z',
-	...overrides,
-});
-
+/**
+ * Role definitions (Users and Roles, 23 Dec 2026): making or changing a role is a grant like any other, so it needs what
+ * it adds; its holders re-read what they hold in the same transaction; and only a role nobody holds is deleted.
+ */
 describe('RolesService', () => {
-	const roles = {
-		findById: vi.fn(),
-		findByKey: vi.fn(),
-		listAll: vi.fn(),
-		create: vi.fn(),
-		update: vi.fn(),
-		deleteById: vi.fn(),
-	};
-	const assignments = { listActiveForRole: vi.fn(async (): Promise<unknown[]> => []) };
-	const users = { bumpPermissionsVersion: vi.fn(async () => 2) };
-	const audit = { append: vi.fn(async (entry: unknown) => entry) };
+	const NEW = { key: 'catalog-editor', label: 'Catalog editor', baseRole: 'staff', permissions: ['product.index'] };
 
-	const service = () =>
-		new RolesService(
-			roles as never,
-			assignments as never,
-			users as never,
-			audit as never,
-			{ withTransaction: async (work: (context: object) => unknown) => work({}) } as never,
-			new AccessService(
-				roles as never,
-				assignments as never,
-				{ listLiveForUser: async () => [] } as never,
-				users as never,
-				{} as never,
-			),
-		);
-
-	beforeEach(() => {
-		vi.clearAllMocks();
-		roles.findByKey.mockResolvedValue(null);
-		roles.create.mockImplementation(async (role: Role) => role);
-		assignments.listActiveForRole.mockResolvedValue([]);
+	it('lists and reads', async () => {
+		const o = office();
+		expect((await o.rolesService.list()).map((role) => role.key)).toEqual([
+			'administrator',
+			'store-manager',
+			'packer',
+		]);
+		expect((await o.rolesService.get('r_packer')).label).toBe('Packer');
+		expect(await o.refused(o.rolesService.get('gone'))).toBe('Role not found');
 	});
 
 	describe('create', () => {
 		it('persists and audits a new role', async () => {
-			const created = await service().create(
-				ACTOR,
-				{ key: 'catalog-editor', label: 'Catalog editor', baseRole: 'staff', permissions: ['product.index'] },
-				'req_1',
-			);
-
-			expect(created.key).toBe('catalog-editor');
-			expect(audit.append).toHaveBeenCalledTimes(1);
-			expect(audit.append.mock.calls[0]?.[0]).toMatchObject({
-				action: 'admin.role.create',
-				entityType: 'role',
-				actorUserId: ACTOR,
-				severity: 'warn',
-				retentionTier: 'financial_security',
-				requestId: 'req_1',
-			});
+			const o = office();
+			const created = await o.rolesService.create('keeper', NEW as never, 'req_1');
+			expect([created.key, created.description, o.roles.get(created.id)?.label]).toEqual([
+				'catalog-editor',
+				null,
+				'Catalog editor',
+			]);
+			expect(o.rows).toMatchObject([
+				{
+					action: 'admin.role.create',
+					entityType: 'role',
+					actorUserId: 'keeper',
+					severity: 'warn',
+					retentionTier: 'financial_security',
+					requestId: 'req_1',
+				},
+			]);
 		});
 
-		/**
-		 * A caller who could set this would be minting a role the administration surface then
-		 * refuses to delete — an undeletable rogue role, created through the screen meant to
-		 * control them.
-		 */
+		/** A caller who could set this would be minting a role this page then refuses to delete. */
 		it('never accepts isSystem from the caller', async () => {
-			const created = await service().create(
-				ACTOR,
-				{ key: 'x', label: 'X', baseRole: 'staff', permissions: [], isSystem: true } as never,
-				null,
-			);
-
+			const o = office();
+			const created = await o.rolesService.create('boss', { ...NEW, isSystem: true } as never, null);
 			expect(created.isSystem).toBe(false);
 		});
 
 		it('answers 409 rather than letting the unique index surface as a 500', async () => {
-			roles.findByKey.mockResolvedValue(roleFixture());
+			const o = office();
+			expect(await o.refused(o.rolesService.create('boss', { ...NEW, key: 'packer' } as never, null))).toBe(
+				'role_key_taken',
+			);
+			expect(o.rolesRepo.create).not.toHaveBeenCalled();
+		});
 
-			await expect(
-				service().create(
-					ACTOR,
-					{ key: 'catalog-editor', label: 'X', baseRole: 'staff', permissions: [] },
-					null,
-				),
-			).rejects.toBeInstanceOf(ConflictException);
-			expect(roles.create).not.toHaveBeenCalled();
+		it('refuses a permission or a level beyond the actor’s own, and an actor no longer active', async () => {
+			const o = office();
+			const make = (actor: string, over: object) =>
+				o.refused(o.rolesService.create(actor, { ...NEW, ...over } as never, null));
+			expect(await make('keeper', { permissions: ['payroll.index'] })).toBe('grant_beyond_own');
+			expect(await make('keeper', { baseRole: 'admin' })).toBe('grant_above_own_level');
+			o.hire('away', 'r_admin', { status: 'disabled' });
+			expect([await make('away', {}), await make('nobody', {})]).toEqual([
+				'Your account is not active',
+				'Your account is not active',
+			]);
 		});
 	});
 
 	describe('update', () => {
 		it('refuses a system role with a reason rather than a silent miss', async () => {
-			roles.findById.mockResolvedValue(roleFixture({ isSystem: true }));
-
-			await expect(service().update(ACTOR, 'role_1', { label: 'Hijacked' }, null)).rejects.toBeInstanceOf(
-				ConflictException,
+			const o = office();
+			expect(await o.refused(o.rolesService.update('boss', 'r_admin', { label: 'Hijacked' }, null))).toBe(
+				'system_role_closed',
 			);
-			expect(roles.update).not.toHaveBeenCalled();
+			expect(o.rolesRepo.update).not.toHaveBeenCalled();
 		});
 
-		it('answers 404 for a role that does not exist', async () => {
-			roles.findById.mockResolvedValue(null);
-
-			await expect(service().update(ACTOR, 'missing', { label: 'X' }, null)).rejects.toBeInstanceOf(
-				NotFoundException,
+		it('answers 404 for a role that does not exist, or went while it was being changed', async () => {
+			const o = office();
+			expect(await o.refused(o.rolesService.update('boss', 'missing', { label: 'X' }, null))).toBe(
+				'Role not found',
+			);
+			o.rolesRepo.update.mockResolvedValueOnce(null);
+			expect(await o.refused(o.rolesService.update('boss', 'r_packer', { label: 'X' }, null))).toBe(
+				'Role not found',
 			);
 		});
 
-		/**
-		 * The invalidation rule. A permission change must re-authorize live holders, or their
-		 * sessions keep running on the authority they held a moment ago.
-		 */
+		/** Otherwise the holders' screens would keep showing what they could do a moment ago. */
 		it('invalidates every live holder when the permission set changes', async () => {
-			roles.findById.mockResolvedValue(roleFixture({ permissions: ['product.index'] }));
-			roles.update.mockResolvedValue(roleFixture({ permissions: ['product.index', 'order.index'] }));
-			assignments.listActiveForRole.mockResolvedValue([{ userId: 'u1' }, { userId: 'u2' }]);
-
-			const result = await service().update(
-				ACTOR,
-				'role_1',
+			const o = office();
+			o.hire('second', 'r_packer');
+			o.hire('third', 'r_packer');
+			const result = await o.rolesService.update(
+				'boss',
+				'r_packer',
 				{ permissions: ['product.index', 'order.index'] },
 				null,
 			);
-
-			expect(result.invalidatedSessions).toBe(2);
-			expect(users.bumpPermissionsVersion).toHaveBeenCalledWith('u1');
-			expect(users.bumpPermissionsVersion).toHaveBeenCalledWith('u2');
+			expect([result.invalidatedSessions, result.role.permissions]).toEqual([
+				3,
+				['product.index', 'order.index'],
+			]);
+			expect(['packer', 'second', 'third', 'keeper'].map((id) => o.people.get(id)?.permissionsVersion)).toEqual([
+				2, 2, 2, 1,
+			]);
+			expect(o.rows.at(-1)).toMatchObject({ action: 'admin.role.update', metadata: {} });
 		});
 
 		/** The other half: a rename must not force everyone through a token rotation. */
-		it('does not invalidate anybody for a label-only edit', async () => {
-			roles.findById.mockResolvedValue(roleFixture());
-			roles.update.mockResolvedValue(roleFixture({ label: 'Renamed' }));
-			assignments.listActiveForRole.mockResolvedValue([{ userId: 'u1' }]);
-
-			const result = await service().update(ACTOR, 'role_1', { label: 'Renamed' }, null);
-
-			expect(result.invalidatedSessions).toBe(0);
-			expect(users.bumpPermissionsVersion).not.toHaveBeenCalled();
+		it('does not invalidate anybody for a new name or description', async () => {
+			const o = office();
+			const result = await o.rolesService.update(
+				'boss',
+				'r_packer',
+				{ label: 'Renamed', description: 'Packs' } as never,
+				null,
+			);
+			expect([result.invalidatedSessions, o.people.get('packer')?.permissionsVersion]).toEqual([0, 1]);
+			expect(o.rolesRepo.update).toHaveBeenCalledWith(
+				'r_packer',
+				{ label: 'Renamed', description: 'Packs' },
+				expect.anything(),
+			);
 		});
 
 		it('does not invalidate when the same permissions are resent in another order', async () => {
-			roles.findById.mockResolvedValue(roleFixture({ permissions: ['order.index', 'product.index'] }));
-			roles.update.mockResolvedValue(roleFixture({ permissions: ['product.index', 'order.index'] }));
-			assignments.listActiveForRole.mockResolvedValue([{ userId: 'u1' }]);
-
-			const result = await service().update(
-				ACTOR,
-				'role_1',
-				{ permissions: ['product.index', 'order.index'] },
+			const o = office();
+			const { permissions } = o.roles.get('r_store') as { permissions: string[] };
+			const result = await o.rolesService.update(
+				'boss',
+				'r_store',
+				{ permissions: [...permissions].reverse() } as never,
 				null,
 			);
-
 			expect(result.invalidatedSessions).toBe(0);
 		});
 
-		/**
-		 * One unbumpable account must not abandon the operation half-applied, leaving the role
-		 * changed while some holders were invalidated and others silently were not.
-		 */
-		it('continues invalidating after a single holder fails', async () => {
-			roles.findById.mockResolvedValue(roleFixture({ permissions: [] }));
-			roles.update.mockResolvedValue(roleFixture({ permissions: ['order.index'] }));
-			assignments.listActiveForRole.mockResolvedValue([{ userId: 'u1' }, { userId: 'u2' }, { userId: 'u3' }]);
-			users.bumpPermissionsVersion.mockRejectedValueOnce(new Error('write conflict'));
+		/** One transaction: a holder that can't be written fails the whole change, so nobody is left half reached. */
+		it('fails as a whole when a holder cannot be written, with no audit row', async () => {
+			const o = office();
+			o.usersRepo.bumpPermissionsVersions.mockRejectedValueOnce(new Error('write conflict'));
+			expect(await o.refused(o.rolesService.update('boss', 'r_packer', { permissions: [] }, null))).toBe(
+				'write conflict',
+			);
+			expect(o.rows).toEqual([]);
+		});
 
-			const result = await service().update(ACTOR, 'role_1', { permissions: ['order.index'] }, null);
+		it('leaves a See with each holder whose extra needs it, and says how many before the save', async () => {
+			const o = office();
+			// Two people hold an order extra on this role; one of them has the See by another role as well.
+			o.extra('packer', 'order.edit');
+			o.hire('second', 'r_packer');
+			o.extra('second', 'order.edit');
+			o.roles.set('r_more', roleOf({ id: 'r_more', permissions: ['order.index'] }));
+			o.give('second', 'r_more');
+			o.hire('third', 'r_packer');
+			o.extra('third', 'product.edit');
+			expect(await o.rolesService.seeKept('r_packer', ['order.index'])).toEqual({ people: 1 });
+			const result = await o.rolesService.update('boss', 'r_packer', { permissions: [] }, 'req_1');
+			expect(result.invalidatedSessions).toBe(3);
+			expect(await o.holds('packer')).toEqual(expect.arrayContaining(['order.edit', 'order.index']));
+			expect(o.rows).toMatchObject([
+				{
+					action: 'admin.user.extra.give',
+					targetUserId: 'packer',
+					metadata: { reason: 'see_kept_for_extras', sees: ['order.index'], roleKey: 'packer' },
+				},
+				{ action: 'admin.role.update', metadata: { peopleKeepingSee: 1 } },
+			]);
+		});
 
-			expect(result.invalidatedSessions).toBe(2);
-			expect(users.bumpPermissionsVersion).toHaveBeenCalledTimes(3);
+		it('is run once more when another request gave the same See at that moment, and skips a person gone', async () => {
+			const o = office();
+			o.extra('packer', 'order.edit');
+			o.extrasRepo.give.mockRejectedValueOnce(new ExtraAlreadyGivenError('packer', 'order.index'));
+			await o.rolesService.update('boss', 'r_packer', { permissions: [] }, null);
+			expect(o.rolesRepo.update).toHaveBeenCalledTimes(2);
+			o.usersRepo.findStanding.mockResolvedValue(null);
+			o.roles.set('r_packer', { ...o.roles.get('r_packer'), permissions: ['order.index'] } as never);
+			o.extras.splice(0, o.extras.length);
+			o.extra('packer', 'order.edit');
+			expect(await o.rolesService.seeKept('r_packer', ['order.index'])).toEqual({ people: 0 });
 		});
 	});
 
 	describe('delete', () => {
 		it('refuses a system role', async () => {
-			roles.findById.mockResolvedValue(roleFixture({ isSystem: true }));
-
-			await expect(service().remove(ACTOR, 'role_1', null)).rejects.toBeInstanceOf(ConflictException);
-			expect(roles.deleteById).not.toHaveBeenCalled();
+			const o = office();
+			expect(await o.refused(o.rolesService.remove('boss', 'r_admin', null))).toBe('system_role_closed');
+			expect(o.rolesRepo.deleteById).not.toHaveBeenCalled();
 		});
 
-		/**
-		 * Deleting already removes the authority — a dangling assignment resolves to nothing —
-		 * but a live session keeps its minted version until something forces a re-derive.
-		 */
-		it('invalidates holders as well as deleting', async () => {
-			roles.findById.mockResolvedValue(roleFixture());
-			roles.deleteById.mockResolvedValue(true);
-			assignments.listActiveForRole.mockResolvedValue([{ userId: 'u1' }]);
-
-			const result = await service().remove(ACTOR, 'role_1', null);
-
-			expect(result.invalidatedSessions).toBe(1);
-			expect(users.bumpPermissionsVersion).toHaveBeenCalledWith('u1');
-			expect(audit.append.mock.calls[0]?.[0]).toMatchObject({ action: 'admin.role.delete' });
+		/** With one role per person, deleting a role in use would leave its holders with none. */
+		it('refuses a role someone still holds, and deletes one nobody holds, audited', async () => {
+			const o = office();
+			expect(await o.refused(o.rolesService.remove('boss', 'r_packer', null))).toBe('role_in_use');
+			o.roles.set('r_old', roleOf({ id: 'r_old', key: 'old', permissions: ['order.index'] }));
+			expect(await o.rolesService.remove('boss', 'r_old', null)).toEqual({ invalidatedSessions: 0 });
+			expect([o.roles.has('r_old'), o.rows.map((row) => row.action)]).toEqual([false, ['admin.role.delete']]);
+			// The role's own record is written first, so it can't be given and deleted at the same moment.
+			expect(o.rolesRepo.markHoldersChanging).toHaveBeenLastCalledWith('r_old', expect.anything());
 		});
 
-		it('answers 404 for a role that does not exist', async () => {
-			roles.findById.mockResolvedValue(null);
-
-			await expect(service().remove(ACTOR, 'missing', null)).rejects.toBeInstanceOf(NotFoundException);
+		it('answers 404 for a role that does not exist, or went at that moment', async () => {
+			const o = office();
+			expect(await o.refused(o.rolesService.remove('boss', 'missing', null))).toBe('Role not found');
+			o.roles.set('r_old', roleOf({ id: 'r_old' }));
+			o.rolesRepo.deleteById.mockResolvedValueOnce(false);
+			expect(await o.refused(o.rolesService.remove('boss', 'r_old', null))).toBe('Role not found');
 		});
 	});
 });

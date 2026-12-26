@@ -51,6 +51,19 @@ describe('the order tree shared by the shop and staff orders (bundle builder bri
 		]);
 	});
 
+	it('weighs a line read before sets existed as itself, and cloth by the metre as one parcel unit', () => {
+		const cloth = { productId: 'cloth', variationId: null, unitPriceINR: 450, mrpINR: null };
+		expect(
+			parcelUnits([
+				{ ...cloth, id: 'old', quantity: 3 },
+				{ ...cloth, id: 'cut', quantity: 3, soldBy: 'metre' },
+			]),
+		).toEqual([
+			{ cartIndex: 0, productId: 'cloth', variationId: null, quantity: 3 },
+			{ cartIndex: 1, productId: 'cloth', variationId: null, quantity: 1 },
+		]);
+	});
+
 	it('holds stock for pieces and products, never for a set’s own line or made-to-order work', () => {
 		expect(keepsStock({ role: 'bundle' } as never)).toBe(false);
 		expect(keepsStock({ role: 'piece' } as never)).toBe(true);

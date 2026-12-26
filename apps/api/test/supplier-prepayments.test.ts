@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ExpenseBillsController, SupplierPrepaymentsController } from '../src/expense-bills/expense-bills';
 import { prepaidPut, SupplierPrepaymentsService } from '../src/expense-bills/supplier-prepayments';
+import { SupplierAdvances } from '../src/purchasing/supplier-advances';
 import { payingCash } from './cash-memory';
 import { paidAheadOf } from './no-openings';
 import { dayChecks, dayRefusal } from './day-checks';
@@ -188,6 +189,76 @@ describe('the supplier page’s money paid before their bills', () => {
 		await expect(setup().service.view('sup_gone')).rejects.toThrow('supplier_unknown');
 	});
 
+	it('counts an advance from before the books, lists set-offs by their day, and names each other use of the money', async () => {
+		const { service } = setup({
+			vouchers: [advance('a1', 20_000)],
+			bills: [
+				bill({
+					setOffs: [
+						{ date: '2026-11-28', amountINR: 300, journalVoucherId: 'jv_2' },
+						{ date: '2026-11-26', amountINR: 200, journalVoucherId: 'jv_1' },
+					],
+				}),
+			],
+		});
+		const share = (setOffId: string, amountINR: number, over = {}) => ({
+			setOffId,
+			number: `SO/${setOffId}`,
+			date: '2026-11-27',
+			amountINR,
+			from: 'advance',
+			...over,
+		});
+		const entries = [
+			{ id: 'pe_1', number: 'PE/26-27/000004', businessSetOffs: [share('so_1', 4_000)] },
+			{ id: 'pe_2', number: 'PE/26-27/000005' },
+		];
+		const paidBefore = { side: 'payable', kind: 'advance', status: 'standing', amountINR: 1_500.1 };
+		const openings = [
+			{ ...paidBefore, id: 'po_1', number: 'ADV-1' },
+			{ ...paidBefore, id: 'po_2', number: 'ADV-2', amountINR: 900.2 },
+			{ ...paidBefore, id: 'po_3', number: 'ADV-3', status: 'undone' },
+			{
+				...paidBefore,
+				id: 'po_4',
+				number: 'SR/OLD/7',
+				kind: 'bill',
+				businessSetOffs: [
+					share('so_2', 700),
+					share('so_3', 100, { undone: { on: '2026-11-28' } }),
+					share('so_4', 50, { from: undefined }),
+				],
+			},
+		];
+		Object.assign(service, {
+			paidAhead: new SupplierAdvances(
+				{ forSupplier: async () => [advance('a1', 20_000)] } as never,
+				(service as unknown as { bills: never }).bills,
+				{ forSupplier: async () => entries } as never,
+				{ forBusiness: async () => openings } as never,
+			),
+		});
+		const page = await service.view('sup_ship');
+		expect(page.openingINR).toBe(2_400.3);
+		// 20,000 + 2,400.30 paid ahead, less 500 on the bill, 4,000 on the entry and 700 on the opening bill.
+		expect(page.advanceHeldINR).toBe(17_200.3);
+		expect(page.setOffs.map(({ date, amountINR }) => [date, amountINR])).toEqual([
+			['2026-11-26', 200],
+			['2026-11-28', 300],
+		]);
+		expect(page.uses).toEqual([
+			{
+				useId: 'so_1',
+				kind: 'purchaseEntry',
+				id: 'pe_1',
+				number: 'PE/26-27/000004',
+				date: '2026-11-27',
+				amountINR: 4_000,
+			},
+			{ useId: 'so_2', kind: 'openingBill', id: 'po_4', number: 'SR/OLD/7', date: '2026-11-27', amountINR: 700 },
+		]);
+	});
+
 	it('puts a recharge billed at once into Prepaid expenses, with any tax kept in its cost', () => {
 		const lines = [
 			{ expenseLedgerId: 'led_prepaid', taxableINR: 10_000, gstRatePct: 18, credit: 'claim' },
@@ -277,6 +348,27 @@ describe('Pay in advance', () => {
 		expect([ledger.post, vouchers.insert, log.append].map((made) => made.mock.calls.length)).toEqual([0, 0, 0]);
 	});
 
+	it('knows a form sent again that named neither a reference nor a bank, and takes no cash it can’t check', async () => {
+		const plain = { ...pay, mode: 'cash' as const, reference: null };
+		const first = {
+			...advance('pv_advance-1', 20_000),
+			supplierId: 'sup_ship',
+			mode: 'cash',
+		} as unknown as PaymentVoucher;
+		const { service, ledger } = setup({ vouchers: [first] });
+		const paidFrom = { role: 'cash' };
+		expect(await service.payAdvance('sup_ship', plain, paidFrom, principal, NOW)).toBe(first);
+		await expect(
+			service.payAdvance('sup_ship', { ...plain, reference: 'CASH 7' }, paidFrom, principal, NOW),
+		).rejects.toMatchObject({ status: 409 });
+		const unchecked = setup();
+		Object.assign(unchecked.service, { cashPayments: null });
+		await expect(unchecked.service.payAdvance('sup_ship', plain, paidFrom, principal, NOW)).rejects.toMatchObject({
+			response: { message: 'cash_limit_unavailable' },
+		});
+		expect([ledger.post, unchecked.ledger.post].map((post) => post.mock.calls)).toEqual([[], []]);
+	});
+
 	it('refuses a payment dated ahead, an unknown supplier, and books with no stock location', async () => {
 		await expect(
 			setup().service.payAdvance('sup_ship', { ...pay, paidOn: '2026-12-01' }, { role: 'cash' }, principal, NOW),
@@ -352,6 +444,7 @@ describe('Set against the advance', () => {
 		await expect(attempt({}, { amountINR: 16_521 })).rejects.toThrow('overpayment');
 		await expect(attempt({}, { date: '2026-12-01' })).rejects.toThrow('paid_in_future');
 		await expect(attempt({}, { date: '2026-11-24' })).rejects.toThrow('expense_bill_paid_before_bill');
+		await expect(attempt({ selfInvoiceId: 'si_1' })).rejects.toThrow('self_invoices_unavailable');
 		await expect(attempt({}, { amountINR: 16_000 }).catch(() => null)).resolves.not.toBeNull();
 		const short = setup({ vouchers: [advance('a1', 50)], bills: [bill()] });
 		await expect(

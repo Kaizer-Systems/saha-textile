@@ -48,9 +48,19 @@ describe('HttpAdminAuthGateway calls', () => {
 	it.each<[string, () => unknown]>([
 		['forgot', () => gateway.requestPasswordReset('a')],
 		['invite', () => gateway.createInvite({ email: 'a' } as never)],
-		['accept', () => gateway.acceptInvite({ token: 't' } as never)],
 	])('%s hides the answer', async (_name, call) => {
 		await expect(firstValueFrom(call() as never)).resolves.toBeUndefined();
+	});
+
+	it('accepting an invitation answers with the staff ID the account was given, or none', async () => {
+		http.post.mockReturnValueOnce(of({ staffId: 'priya07' }));
+		await expect(firstValueFrom(gateway.acceptInvite({ token: 't' } as never))).resolves.toEqual({
+			staffId: 'priya07',
+		});
+		http.post.mockReturnValueOnce(of(null));
+		await expect(firstValueFrom(gateway.acceptInvite({ token: 't' } as never))).resolves.toEqual({
+			staffId: null,
+		});
 	});
 
 	it('lists the sessions', async () => {

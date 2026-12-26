@@ -164,7 +164,11 @@ export class FormEvent {
 	);
 
 	private readonly tagsQuery = injectProductTagOptionsQuery();
-	private readonly tagNames = computed(() => new Map((this.tagsQuery.data() ?? []).map((tag) => [tag.id, tag.name])));
+	/** Null until the tags are read. */
+	private readonly tagNames = computed(() => {
+		const tags = this.tagsQuery.data();
+		return tags ? new Map(tags.map((tag) => [tag.id, tag.name])) : null;
+	});
 	/** How many products each tag of the sale has, once read ("Tag, 6 products"). */
 	readonly tagCounts = signal<Readonly<Record<string, number>>>({});
 
@@ -377,8 +381,8 @@ export class FormEvent {
 
 	/** A tag's name as it is now; one deleted since an ended event says so. */
 	tagName(id: string): string {
-		if (!this.tagsQuery.data()) return '';
-		return this.tagNames().get(id) ?? this.transloco.translate('tag_deleted');
+		const names = this.tagNames();
+		return names ? (names.get(id) ?? this.transloco.translate('tag_deleted')) : '';
 	}
 
 	/** A sale row's heading, and what its key is: one category or one tag. */

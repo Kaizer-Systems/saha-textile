@@ -61,7 +61,7 @@ const chart = {
 } as unknown as ChartOfAccounts;
 
 describe('the Held card (Order to Invoice brief, picture 3)', () => {
-	function card(permissions: string[] = ['order.edit', 'refund.action'], query: Record<string, string> = {}) {
+	function card(permissions: string[] = ['order.index', 'refund.action'], query: Record<string, string> = {}) {
 		const open = vi.fn();
 		const navigate = vi.fn(() => Promise.resolve(true));
 		TestBed.resetTestingModule();
@@ -103,14 +103,14 @@ describe('the Held card (Order to Invoice brief, picture 3)', () => {
 	});
 
 	it('names the buyer from the delivery address, and words the card by who looks and whose money it is', () => {
-		const { fixture, c } = card(['order.edit']);
+		const { fixture, c } = card(['order.index', 'order.edit']);
 		fixture.componentRef.setInput('detail', detail({}, { buyer: null }));
 		// Order › Edit alone may not give money back: the card says who can, and shows no button (OA-07, OA-18).
 		expect([c.name(), c.rights().giveBack, c.bodyKey()]).toEqual(['Delivery Name', false, 'mh_body_look']);
 		fixture.componentRef.setInput('detail', detail({}, { buyer: null, addresses: {} }));
 		expect([c.name(), c.first()]).toEqual(['', '']);
 		// A guest's money can only be refunded; a business's waits on the business's page (OA-08, OA-19).
-		const full = card(['order.edit', 'refund.action', 'order.create']);
+		const full = card(['order.index', 'refund.action', 'order.create']);
 		full.fixture.componentRef.setInput('detail', detail({}, { buyer: { name: 'Guest', kind: 'person' } }));
 		expect([full.c.bodyKey(), full.c.rights().wallet, full.c.rights().another]).toEqual([
 			'mh_body_guest',
@@ -126,6 +126,8 @@ describe('the Held card (Order to Invoice brief, picture 3)', () => {
 			true,
 			true,
 		]);
+		full.fixture.componentRef.setInput('detail', detail({}, { buyer: { name: 'Asha', customerId: 'cus_1' } }));
+		expect([full.c.bodyKey(), full.c.rights().wallet, full.c.rights().another]).toEqual(['mh_body', true, true]);
 	});
 
 	it('opens "Give back" on the way pressed, and says so once the money went back', async () => {
@@ -158,7 +160,7 @@ describe('the Held card (Order to Invoice brief, picture 3)', () => {
 			return made.c.rights().another;
 		};
 		expect(another()).toBe(false);
-		expect(another(['order.edit', 'refund.action', 'order.create'])).toBe(true);
+		expect(another(['order.index', 'refund.action', 'order.create'])).toBe(true);
 		expect(another(['order.create'])).toBe(false);
 	});
 
@@ -260,6 +262,24 @@ describe('the "Give back" pop-up', () => {
 		expect([c.bankLedgers(), c.cashLedgers()]).toEqual([[], []]);
 	});
 
+	it('starts on the way it was paid when the wallet was pressed for a buyer with no account', async () => {
+		const { c } = popup();
+		await c.start(detail({}, { buyer: { kind: 'person', name: 'Guest' } }), 'wallet');
+		expect([c.walletAskable(), c.rowChoices(), c.ready()]).toEqual([false, {}, false]);
+	});
+
+	it('stays open and says so when the order can’t be read again after it changed: nothing is given back on a guess', async () => {
+		const { c, http, modal } = popup(
+			() => throwError(() => ({ error: { error: { issues: [{ code: 'order_changed' }] } } })),
+			undefined,
+			() => throwError(() => new Error('down')),
+		);
+		await c.start(detail({ payments: [pay('w1', 'wallet', 6300)] }), 'own');
+		await c.give();
+		expect([http.post.mock.calls.length, modal.dismiss.mock.calls.length, c.saving()]).toEqual([1, 0, false]);
+		expect(c.error()).toBe('ord_changed_unread');
+	});
+
 	it('gives the money back, one instruction per payment', async () => {
 		const { c, http, modal } = popup();
 		await c.give();
@@ -352,9 +372,19 @@ describe('the "Give back" pop-up', () => {
 describe('opening "Give back"', () => {
 	it('starts the pop-up on the way and tells whether money went back', async () => {
 		const start = vi.fn(() => Promise.resolve());
-		const open = vi.fn(() => ({ componentInstance: { start }, result: Promise.resolve(undefined) }));
+		const instance = { start, saving: () => sending };
+		let sending = true;
+		const open = vi.fn((..._args: [unknown, { beforeDismiss: () => boolean }]) => ({
+			componentInstance: instance,
+			result: Promise.resolve(undefined),
+		}));
 		expect(await openGiveBack({ open } as unknown as NgbModal, detail(), 'own')).toBe(false);
 		expect(open).toHaveBeenCalledWith(OrderGiveBack, expect.objectContaining({ ariaLabelledBy: 'gb_title' }));
+		// Esc and a click outside wait while the refund is on its way (OA-05).
+		const beforeDismiss = open.mock.calls[0]?.[1].beforeDismiss as () => boolean;
+		expect(beforeDismiss()).toBe(false);
+		sending = false;
+		expect(beforeDismiss()).toBe(true);
 	});
 });
 

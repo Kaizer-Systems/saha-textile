@@ -92,6 +92,13 @@ describe('what the goods check kept out, written off', () => {
 		for (const reason of Object.keys(RETURN_REASON_AS_LOSS) as PurchaseReturnReason[])
 			expect(keptOutWriteOffPosting(LOCAL, true, reason).inputTaxINR).toBe(10);
 	});
+
+	it('asks the law’s list of losses, and takes nothing back for a reason that list does not know', () => {
+		// A reason a later version of the admin could send: its pieces are written off, its tax is left as claimed.
+		const posting = keptOutWriteOffPosting(LOCAL, true, 'lent_out' as PurchaseReturnReason);
+		expect(said(posting.stock)).toEqual(['stock_loss Dr 20000', 'stock_in_hand Cr 20000']);
+		expect([posting.inputTaxINR, posting.tax]).toEqual([0, []]);
+	});
 });
 
 const writeOff: NonNullable<PurchaseReturn['writeOff']> = {

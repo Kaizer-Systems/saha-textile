@@ -5,6 +5,9 @@ vi.mock('../src/config/app-config', async (load) => ({
 	loadConfig: () => ({ search: { host: 'http://search.test', apiKey: 'k', index: 'products' }, locales: ['en'] }),
 }));
 
+// The first test loads the script's whole database package.
+vi.setConfig({ testTimeout: 60_000 });
+
 describe('the search index a release script uses', () => {
 	it('carries the languages the store holds when the index is built', async () => {
 		const { releaseSearch } = await import('../src/search/search-release.js');

@@ -971,14 +971,18 @@ describe('an entry with tax lines, edited (B6-ED3)', () => {
 
 	it('refuses an entry whose tax came as a figure, and tax lines it can’t tie to one charge line', async () => {
 		const { service } = setup();
-		const payout = await posted(service, 'settlement', 'settlement:stl_1');
-		expect(await service.taxRate(payout.id, '2026-05-14')).toEqual({
-			date: '2026-05-14',
-			rated: false,
-			ratePercent: null,
-		});
-		await expect(service.edit(payout.id, edit(fee([424, 38, 38, 500])), owner)).rejects.toThrow(
+		// A petty expense takes the GST inside its bill's total, at the rate the person picked.
+		const petty = await posted(service, 'pettyExpense', 'pettyExpense:pex_1');
+		const notRated = { date: '2026-05-14', rated: false, ratePercent: null };
+		expect(await service.taxRate(petty.id, '2026-05-14')).toEqual(notRated);
+		await expect(service.edit(petty.id, edit(fee([424, 38, 38, 500])), owner)).rejects.toThrow(
 			'voucher_problem:tax_not_worked_out',
+		);
+		// NB-01: a payout's entry is no longer edited here at all, only through the payout.
+		const payout = await posted(service, 'settlement', 'settlement:stl_1');
+		expect(await service.taxRate(payout.id, '2026-05-14')).toEqual(notRated);
+		await expect(service.edit(payout.id, edit(fee([424, 38, 38, 500]), { n: 7 }), owner)).rejects.toThrow(
+			'voucher_posted_by_document',
 		);
 		const v1 = await posted(service);
 		const twoCharges = [

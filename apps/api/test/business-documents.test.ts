@@ -32,6 +32,7 @@ const entry = (over: Record<string, unknown>) => ({
 function documents(rows: Record<string, unknown>[], found = true) {
 	const rendered: string[] = [];
 	const printed: DocumentData[] = [];
+	const asked: unknown[][] = [];
 	const service = new BusinessDocuments(
 		{ findById: async () => (found ? business : null) } as never,
 		{
@@ -40,7 +41,7 @@ function documents(rows: Record<string, unknown>[], found = true) {
 		} as never,
 		{
 			sellerOf: async () => null,
-			issuedReceipt: async () => null,
+			issuedReceipt: async (...args: unknown[]) => (asked.push(args), null),
 			renderActive: async (doc: string, data: DocumentData) => {
 				rendered.push(doc);
 				printed.push(data);
@@ -48,13 +49,14 @@ function documents(rows: Record<string, unknown>[], found = true) {
 			},
 		} as never,
 	);
-	return { service, rendered, printed };
+	return { service, rendered, printed, asked };
 }
 
 describe('a business account’s documents as PDF', () => {
 	it('prints a receipt on the receipt format, named by its number', async () => {
-		const { service, rendered } = documents([entry({})]);
+		const { service, rendered, asked } = documents([entry({})]);
 		expect((await service.pdf('biz_1', 'doc_1')).fileName).toBe('receipt-RC-26-27-000001.pdf');
+		expect(asked).toEqual([['RC/26-27/000001', 'doc_1']]);
 		expect(rendered).toEqual(['receipt']);
 	});
 

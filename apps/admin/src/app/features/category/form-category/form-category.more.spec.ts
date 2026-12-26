@@ -44,6 +44,7 @@ interface Options {
 	exceptions?: unknown[] | 'fails';
 	impact?: unknown;
 	saveBlog?: () => unknown;
+	permissions?: string[];
 }
 
 function render(options: Options = {}) {
@@ -59,10 +60,11 @@ function render(options: Options = {}) {
 		saveTerm: vi.fn(options.saveBlog ?? (() => of({ id: 'bcat_1' }))),
 	};
 	const shipping = {
-		categoryUsage: () =>
+		categoryUsage: vi.fn(() =>
 			options.usage === 'fails'
 				? throwError(() => new Error('no permission'))
 				: of({ products: 3, ownCharges: 0 }),
+		),
 		exceptions: () =>
 			options.exceptions === 'fails'
 				? throwError(() => new Error('no permission'))
@@ -77,7 +79,8 @@ function render(options: Options = {}) {
 			{
 				provide: AuthStore,
 				useValue: {
-					permissions: () => ['product.price', 'product.publish', 'shipping.index', 'setting.index'],
+					permissions: () =>
+						options.permissions ?? ['product.price', 'product.publish', 'shipping.index', 'setting.index'],
 				},
 			},
 			{ provide: CategoryService, useValue: service },
@@ -103,7 +106,7 @@ function render(options: Options = {}) {
 	fixture.componentRef.setInput('categoryType', options.type ?? 'product');
 	fixture.detectChanges();
 	TestBed.tick();
-	return { page: fixture.componentInstance, service, blogs, toasts, modals };
+	return { page: fixture.componentInstance, service, blogs, toasts, modals, shipping };
 }
 
 describe('the category form: loading', () => {
@@ -128,6 +131,12 @@ describe('the category form: loading', () => {
 			{ zone: 'domestic', label: 'Heavy parcels', cantShip: false },
 			{ zone: 'international', label: 'rs_gone', cantShip: false },
 		]);
+	});
+
+	it('asks nothing about shipping for someone who may not see it', () => {
+		const { page, shipping } = render({ id: 'cat_1', permissions: ['product.price'] });
+		expect(shipping.categoryUsage).not.toHaveBeenCalled();
+		expect([page.id, page.shippingUsage(), page.zoneExceptions()]).toEqual(['cat_1', null, []]);
 	});
 
 	it('shows no usage or exceptions when the shipping screens are not allowed', () => {

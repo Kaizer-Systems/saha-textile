@@ -367,7 +367,8 @@ export class SupplierPrepaymentsService {
 		const bill = await this.bills.get(billId);
 		if (!bill) throw new NotFoundException(accountsRefusal('expense_bill_not_found'));
 		const undoKey = `advanceSetOff:${entryId}:undo`;
-		const setOff = (bill.setOffs ?? []).find((row) => row.journalVoucherId === entryId);
+		const setOffs = bill.setOffs ?? [];
+		const setOff = setOffs.find((row) => row.journalVoucherId === entryId);
 		if (!setOff) {
 			if (await this.ledger.voucherByKey(undoKey)) return bill;
 			throw new NotFoundException(accountsRefusal('expense_bill_set_off_not_found'));
@@ -398,7 +399,7 @@ export class SupplierPrepaymentsService {
 				{
 					...bill,
 					paidINR: round2(bill.paidINR - setOff.amountINR),
-					setOffs: (bill.setOffs ?? []).filter((row) => row !== setOff),
+					setOffs: setOffs.filter((row) => row !== setOff),
 					updatedAt: at,
 				},
 				bill.version,

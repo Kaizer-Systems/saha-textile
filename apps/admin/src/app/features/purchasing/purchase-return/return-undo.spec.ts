@@ -35,7 +35,10 @@ vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	injectQuery: (options: () => { queryKey: unknown[]; queryFn: () => Promise<unknown> }) => {
 		const read = options();
 		void read.queryFn().catch(() => null);
-		return { data: read.queryKey.includes('one') ? viewDoc : () => [], isError: () => false };
+		// The header pill's answer: the reader works at the warehouse the return left from.
+		const pill = () => ({ choices: [{ id: 'loc_kol', name: 'Kolkata warehouse', shortCode: 'KOL' }] });
+		const data = read.queryKey.includes('one') ? viewDoc : read.queryKey.includes('chip') ? pill : () => [];
+		return { data, isError: () => false };
 	},
 }));
 

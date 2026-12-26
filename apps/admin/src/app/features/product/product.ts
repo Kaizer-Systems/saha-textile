@@ -63,8 +63,7 @@ const BULK: Readonly<Record<string, ProductBulkAction>> = {
 	bulk_delete: 'delete',
 };
 
-const escapeHtml = (text: string | null | undefined): string =>
-	(text ?? '').replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
 @Component({
 	selector: 'app-product',

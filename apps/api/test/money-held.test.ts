@@ -33,6 +33,8 @@ function setup(
 		payments?: Record<string, unknown[]>;
 		reach?: { all: boolean; ids: string[] };
 		mode?: string | null;
+		/** Tax invoices on credit nobody has sent. */
+		unsent?: unknown[];
 	} = {},
 ) {
 	const asked: unknown[] = [];
@@ -55,6 +57,11 @@ function setup(
 			scope: async (who: unknown) => (asked.push(['scope', who]), options.reach ?? { all: true, ids: [] }),
 		} as never,
 		options.mode === null ? null : ({ get: async () => ({ mode: options.mode ?? 'auto' }) } as never),
+		options.unsent
+			? ({
+					listOnCredit: async (filter: unknown) => (asked.push(['credit', filter]), options.unsent),
+				} as never)
+			: null,
 	);
 	return { service, asked };
 }
@@ -294,6 +301,67 @@ describe('where held money waits (round 4)', () => {
 		const refundOnly = setup({ held: [order('257560')], waiting });
 		expect(await refundOnly.service.worklistRows(principal(['refund.action']))).toEqual([]);
 		expect(await refundOnly.service.worklistRows(undefined)).toEqual([]);
+	});
+
+	it('shows no held money to someone who works at no location', async () => {
+		const { service } = setup({
+			reach: { all: false, ids: [] },
+			held: [order('1', { shipsFromLocationId: null })],
+		});
+		expect(await service.worklistRows(principal(['order.index', 'refund.action']))).toEqual([]);
+		// An order with no place yet is anybody's who works at one.
+		const one = setup({ reach: { all: false, ids: ['loc_x'] }, held: [order('1', { shipsFromLocationId: null })] });
+		expect(await one.service.worklistRows(principal(['order.index', 'refund.action']))).toHaveLength(1);
+	});
+
+	it('names a tax invoice on credit nobody has sent, for those who may send it, at their locations', async () => {
+		const unsent = [
+			{
+				id: 'inv_9',
+				number: 'TI/26-27/000009',
+				orderId: 'ord_9',
+				orderNumber: 'ST-2612-000009',
+				buyer: { name: 'Boutique Nila' },
+				credit: { days: 30, dueOn: '2027-01-21' },
+				createdAt: '2026-12-22T05:00:00.000Z',
+			},
+			{
+				id: 'inv_8',
+				number: 'TI/26-27/000008',
+				orderId: 'ord_8',
+				orderNumber: 'ST-2612-000008',
+				buyer: { name: 'Loom House' },
+				credit: null,
+				createdAt: '2026-12-21T05:00:00.000Z',
+			},
+		];
+		const { service, asked } = setup({ unsent, reach: { all: false, ids: ['loc_hp'] } });
+		const rows = await service.worklistRows(principal(['order.index', 'order.send']));
+		expect(asked).toContainEqual(['credit', { sent: false, locationIds: ['loc_hp'], limit: 50 }]);
+		expect(rows).toEqual([
+			{
+				id: 'invoice_not_sent:inv_9',
+				kind: 'invoice_not_sent',
+				needs: 'check',
+				area: 'orders',
+				params: {
+					invoiceNumber: 'TI/26-27/000009',
+					orderNumber: 'ST-2612-000009',
+					name: 'Boutique Nila',
+					dueOn: '2027-01-21',
+				},
+				askedBy: null,
+				since: '2026-12-22T05:00:00.000Z',
+				open: { path: ['/order/details', 'ord_9'], query: {} },
+				answerable: false,
+			},
+			expect.objectContaining({
+				id: 'invoice_not_sent:inv_8',
+				params: expect.objectContaining({ name: 'Loom House', dueOn: '' }),
+			}),
+		]);
+		for (const codes of [['order.index'], ['order.send']])
+			expect(await setup({ unsent }).service.worklistRows(principal(codes))).toEqual([]);
 	});
 
 	it('answers the customer and business pages from the same read', async () => {

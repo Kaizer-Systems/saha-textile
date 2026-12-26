@@ -99,6 +99,38 @@ describe('coupons', () => {
 	});
 });
 
+describe('a coupon that chooses by tag', () => {
+	const byTags = { ...(write as object), scope: { kind: 'tags', tagIds: ['tag_puja', 'tag_silk'] } } as never;
+	const saving = (hold: ((ids: string[]) => Promise<string[]>) | null) => {
+		const steps: string[] = [];
+		const repo = {
+			save: async (coupon: Coupon) => (steps.push('save'), coupon),
+			clearWelcome: async () => void steps.push('clear'),
+		};
+		const transactions = { withTransaction: async <T>(work: () => Promise<T>) => (steps.push('begin'), work()) };
+		const tags = hold && { hold: async (ids: string[]) => (steps.push(`hold:${ids.join()}`), hold(ids)) };
+		return { svc: new CouponsService(repo as never, null, transactions as never, tags as never), steps };
+	};
+
+	it('holds its tags in the save’s own transaction, so none is deleted from under it', async () => {
+		const { svc, steps } = saving(async (ids) => ids);
+		expect((await svc.create(byTags, 'adm')).scope).toMatchObject({
+			kind: 'tags',
+			tagIds: ['tag_puja', 'tag_silk'],
+		});
+		expect(steps).toEqual(['begin', 'hold:tag_puja,tag_silk', 'save']);
+	});
+
+	it('is refused, unsaved, when one of its tags was deleted meanwhile', async () => {
+		const { svc, steps } = saving(async () => ['tag_silk']);
+		await expect(svc.create(byTags, 'adm')).rejects.toMatchObject({
+			status: 400,
+			response: { issues: [{ code: 'product_tag_missing', path: 'scope' }] },
+		});
+		expect(steps).not.toContain('save');
+	});
+});
+
 describe('the welcome coupon mark (consent brief, 23 Dec 2026)', () => {
 	const welcome = { ...(write as object), newsletterWelcome: true } as never;
 

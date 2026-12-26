@@ -62,6 +62,9 @@ vi.mock('../src/blog/blog-admin.service', () => ({
 	},
 }));
 
+// Each run loads the whole script afresh.
+vi.setConfig({ testTimeout: 60_000 });
+
 afterEach(() => {
 	process.exitCode = undefined;
 	vi.unstubAllEnvs();

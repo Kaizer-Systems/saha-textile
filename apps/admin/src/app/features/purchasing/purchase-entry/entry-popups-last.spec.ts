@@ -96,6 +96,7 @@ describe('Post this entry: the confirmation (p09)', () => {
 			acceptWarningCodes: ['margin_floor:l1', 'lookalike_bill:', 'margin_floor:l9'],
 			requestKey: expect.stringMatching(/^post-/),
 			version: 4,
+			bookOn: null,
 		});
 		expect(close).toHaveBeenCalledWith({ id: 'pe_1', status: 'posted' });
 	});

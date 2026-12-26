@@ -13,7 +13,7 @@ const now = new Date('2026-11-25T06:00:00.000Z');
 const me = { userId: 'adm_rina', permissions: [] } as never;
 const approver = {
 	userId: 'adm_boss',
-	permissions: ['attendance.approve', 'transfer.approve', 'cash.manage'],
+	permissions: ['attendance.approve', 'transfer.manage', 'cash.manage'],
 } as never;
 
 const TRANSFERS = [

@@ -127,10 +127,18 @@ describe('Settings › Order routing', () => {
 		http.put.mockReturnValueOnce(throwError(() => new Error('down')));
 		await c.save();
 		expect(notifier.showError).toHaveBeenCalledWith('routing_save_failed');
+		// Someone else saved meanwhile: the settings are read again, and the words say so.
+		queryClient.invalidateQueries.mockClear();
+		http.put.mockReturnValueOnce(
+			throwError(() => ({ error: { error: { issues: [{ code: 'routing_changed' }] } } })),
+		);
+		await c.save();
+		expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['settings', 'order-routing'] });
+		expect(notifier.showError).toHaveBeenLastCalledWith('ships_from_routing_changed');
 		expect(c.saving()).toBe(false);
 		const reader = make(OrderRoutingPage, {}, []);
 		await reader.c.save();
-		expect(http.put).toHaveBeenCalledTimes(2);
+		expect(http.put).toHaveBeenCalledTimes(3);
 		empty.c.set('auto');
 		expect(empty.c.form()).toBeNull();
 		for (const options of h.options) await options().queryFn();

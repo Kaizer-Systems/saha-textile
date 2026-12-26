@@ -199,6 +199,9 @@ describe('a sale entered late, or on an asset that joined late', () => {
 		// All but ₹10 came from the earlier books: only the ₹10 can come back.
 		const mostlyEarlier = { ...old, earlierPaise: old.accumulatedPaise - 1_000 };
 		expect(depreciationToDay(mostlyEarlier, '2026-10-20', APRIL).adjustPaise).toBe(-1_000);
+		// All of it did: these books have nothing to give back.
+		const allEarlier = { ...old, earlierPaise: old.accumulatedPaise };
+		expect(Object.is(depreciationToDay(allEarlier, '2026-10-20', APRIL).adjustPaise, 0)).toBe(true);
 	});
 
 	it('charges the months the asset was left out of with the days of the last one', () => {

@@ -891,3 +891,85 @@ describe('a gateway payment waits in its gateway’s own clearing (brief 26 revi
 		}
 	});
 });
+
+describe('goods kept out at the goods check that the supplier will not take back', () => {
+	/** Two damaged sarees of ₹2,400 the pair, ₹120 of GST on them. */
+	const kept = (over: Record<string, unknown> = {}) =>
+		({
+			id: 'pr_1',
+			supplierName: 'Bose Textiles',
+			purchaseEntryNumber: 'PE/26-27/000004',
+			locationId: 'loc_shop',
+			reason: 'damaged_on_arrival',
+			taxableINR: 2_400,
+			cgstINR: 60,
+			sgstINR: 60,
+			igstINR: 0,
+			totalINR: 2_520,
+			writeOff: { id: 'wo_1', on: '2026-12-10' },
+			...over,
+		}) as never;
+
+	it('are written off with their input tax, each in an entry of its own, at the return’s place', async () => {
+		const { service, posted } = setup();
+		const numbers = await service.keptOutWrittenOff(kept(), true, ctx, 'adm_1', true);
+		expect(numbers).toEqual(['JV/26-27/000013', 'JV/26-27/000013']);
+		expect(
+			posted().map((p: Record<string, unknown>) => [
+				p['date'],
+				p['source'],
+				p['mayPostWhenClosed'],
+				p['narration'],
+			]),
+		).toEqual([
+			[
+				'2026-12-10',
+				{ type: 'purchaseReturn', id: 'pr_1', number: null },
+				true,
+				'Not taken back by the supplier, written off: PE/26-27/000004 · Bose Textiles',
+			],
+			[
+				'2026-12-10',
+				{ type: 'purchaseItcReversal', id: 'pr_1', number: null },
+				true,
+				'Input tax reversed on goods the supplier did not take back: PE/26-27/000004 · Bose Textiles, s.17(5)(h)',
+			],
+		]);
+		expect(posted()[1]?.lines).toEqual([
+			{ ledger: { role: 'stock_loss' }, debitPaise: 120_00, locationId: 'loc_shop' },
+			{ ledger: { role: 'input_cgst' }, creditPaise: 60_00, locationId: 'loc_shop' },
+			{ ledger: { role: 'input_sgst' }, creditPaise: 60_00, locationId: 'loc_shop' },
+		]);
+	});
+
+	it('leave the tax alone when none was claimed, and say "the bill" for an entry with no number', async () => {
+		const { service, posted } = setup();
+		const numbers = await service.keptOutWrittenOff(kept({ purchaseEntryNumber: null }), false, ctx, null);
+		expect(numbers).toHaveLength(1);
+		expect(posted().map((p: Record<string, unknown>) => p['narration'])).toEqual([
+			'Not taken back by the supplier, written off: the bill · Bose Textiles',
+		]);
+		const before = setup({ notSetUp: true });
+		expect(await before.service.keptOutWrittenOff(kept(), true, ctx, null)).toEqual([]);
+		expect(before.ledger.post).not.toHaveBeenCalled();
+	});
+});
+
+describe('a payment whose month is shut', () => {
+	it('is posted on the open day the person accepted, and never on one nobody chose', async () => {
+		const { service, posted } = setup();
+		const payment = {
+			id: 'pay_9',
+			mode: 'bank_transfer',
+			amountINR: 1_050,
+			tdsINR: 0,
+			paidOn: '2026-10-14',
+		} as never;
+		await service.supplierPaid(payment, entry, ctx, 'adm_1', { bookOn: '2026-12-01', mayPostWhenClosed: true });
+		await service.supplierPaid(payment, entry, ctx, 'adm_1');
+		expect(posted().map((p: Record<string, unknown>) => [p['date'], p['late'], p['mayPostWhenClosed']])).toEqual([
+			['2026-10-14', { bookOn: '2026-12-01' }, true],
+			['2026-10-14', undefined, undefined],
+		]);
+	});
+});

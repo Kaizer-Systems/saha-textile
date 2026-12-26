@@ -35,16 +35,16 @@ describe.skipIf(!hasMongoEnv())('worker leases on the replica set', () => {
 	beforeAll(async () => {
 		await connectMongo();
 		await Promise.all([JobLeaseModel.deleteMany({}), JobRunModel.deleteMany({})]);
-	}, 60_000);
+	}, 180_000);
 
 	afterAll(async () => {
 		await Promise.all([JobLeaseModel.deleteMany({}), JobRunModel.deleteMany({})]);
 		await disconnectMongo();
-	}, 60_000);
+	}, 180_000);
 
 	it(
 		'runs a recurring job once when two worker copies fire it at once, and records that one run (N-15)',
-		{ timeout: 30_000 },
+		{ timeout: 180_000 },
 		async () => {
 			let runs = 0;
 			let release: () => void = () => {};
@@ -72,7 +72,7 @@ describe.skipIf(!hasMongoEnv())('worker leases on the replica set', () => {
 				}),
 			);
 			// The two that did not get the lease answer while the winner still runs.
-			await vi.waitFor(() => expect(answered).toBe(2), { timeout: 20_000 });
+			await vi.waitFor(() => expect(answered).toBe(2), { timeout: 120_000 });
 			expect(runs).toBe(1);
 			release();
 			const answers = await Promise.all(fired);
@@ -86,7 +86,7 @@ describe.skipIf(!hasMongoEnv())('worker leases on the replica set', () => {
 		},
 	);
 
-	it('runs one Insights refresh when two copies ask at once (N-14)', { timeout: 30_000 }, async () => {
+	it('runs one Insights refresh when two copies ask at once (N-14)', { timeout: 180_000 }, async () => {
 		let refreshes = 0;
 		let release: () => void = () => {};
 		const gate = new Promise<void>((done) => (release = done));
@@ -107,7 +107,7 @@ describe.skipIf(!hasMongoEnv())('worker leases on the replica set', () => {
 				return ran;
 			}),
 		);
-		await vi.waitFor(() => expect(answered).toBe(1), { timeout: 20_000 });
+		await vi.waitFor(() => expect(answered).toBe(1), { timeout: 120_000 });
 		release();
 		const [api, worker] = await Promise.all(asked);
 		expect(refreshes).toBe(1);

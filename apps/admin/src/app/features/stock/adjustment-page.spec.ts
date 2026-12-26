@@ -575,7 +575,7 @@ describe('Adjust stock: what happens to removed pieces (E1)', () => {
 
 	it('writes off by default, keeps pieces as damaged when chosen, and never asks that of held pieces', async () => {
 		const { fixture, popup: p } = popup();
-		await p.start(row);
+		await p.start(row, { locationId: 'loc_mad' });
 		p.quantity.set('2');
 		p.note.set('Two stained.');
 		expect(p.body()).toMatchObject({ action: 'remove', outcome: 'writtenOff' });
@@ -604,7 +604,7 @@ describe('Adjust stock: what happens to removed pieces (E1)', () => {
 
 	it('shows the number, voucher and input tax a write-off would take, or the voucher alone', async () => {
 		const { fixture, popup: p, preview } = popup(['stock.approve']);
-		await p.start(row);
+		await p.start(row, { locationId: 'loc_mad' });
 		p.quantity.set('2');
 		p.preview.set(preview as never);
 		fixture.detectChanges();

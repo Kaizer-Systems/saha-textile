@@ -1,7 +1,7 @@
 import type { Role, AdminUserRoleAssignment } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { isWithinTier, resolveEffectivePermissions } from '../src/auth/effective-permissions';
+import { isAdministrator, isWithinTier, resolveEffectivePermissions } from '../src/auth/effective-permissions';
 
 const role = (overrides: Partial<Role> & Pick<Role, 'id'>): Role => ({
 	key: `role-${overrides.id}`,
@@ -171,5 +171,36 @@ describe('resolveEffectivePermissions', () => {
 				roles: [a, b],
 			}),
 		).toEqual(['order.index', 'refund.index']);
+	});
+});
+
+describe('roles given twice, extras taken away, and Administrators', () => {
+	it('counts a role once however often it was given, and never an extra taken away', () => {
+		const seller = role({ id: 'r1', permissions: ['order.index'] as never });
+		expect(
+			resolveEffectivePermissions({
+				role: 'staff',
+				assignments: [assignment('r1'), assignment('r1', { id: 'ura_again' })],
+				roles: [seller],
+				extras: [
+					...extras('order.edit'),
+					{ code: 'order.refund' as never, takenAwayAt: '2026-12-20T10:00:00.000Z' },
+				],
+			}),
+		).toEqual(['order.edit', 'order.index']);
+	});
+
+	it('knows an active account holding the system’s Administrator role', () => {
+		const administrator = role({ id: 'r0', key: 'administrator', baseRole: 'admin', isSystem: true });
+		const person = {
+			role: 'admin' as const,
+			status: 'active',
+			assignments: [assignment('r0')],
+			roles: [administrator],
+		};
+		expect(isAdministrator(person)).toBe(true);
+		expect(isAdministrator({ ...person, status: 'suspended' })).toBe(false);
+		expect(isAdministrator({ ...person, roles: [{ ...administrator, isSystem: false }] })).toBe(false);
+		expect(isAdministrator({ ...person, roles: [{ ...administrator, key: 'manager' }] })).toBe(false);
 	});
 });

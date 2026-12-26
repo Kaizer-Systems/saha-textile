@@ -69,21 +69,29 @@ interface Options {
 	/** The sold variant's own HSN, and its product's main category's. */
 	variantHsn?: string;
 	categoryHsn?: string;
-	listed?: unknown[];
+	/** What the register of issued numbers says stands before a number: its text, '' for none, false for a gap. */
+	previous?: string | false;
 	voucher?: unknown;
 	chart?: unknown;
+	/** The businesses on file, for an order on account. */
+	businesses?: Record<string, unknown>;
+	/** What the store of invoices answers when the new one is saved. */
+	insertError?: string;
 }
 
 function setup(options: Options = {}) {
 	const stored: TaxInvoice[] = [...(options.issued ?? [])];
 	const posted: { lines: { role: string }[] }[] = [];
+	const asked: string[][] = [];
 	const service = new InvoicesService(
 		{
 			findByShipment: async (id: string) => stored.find((i) => i.shipmentId === id) ?? null,
 			listForOrder: async () => [...stored],
-			insert: async (invoice: TaxInvoice) => void stored.push(invoice),
+			insert: async (invoice: TaxInvoice) => {
+				if (options.insertError) throw new Error(options.insertError);
+				stored.push(invoice);
+			},
 			get: async (id: string) => stored.find((i) => i.id === id) ?? null,
-			list: async () => ({ items: options.listed ?? [], total: 0 }),
 			linkShipment: async (id: string, shipmentId: string) => {
 				const invoice = stored.find((i) => i.id === id);
 				if (invoice) invoice.shipmentId = shipmentId;
@@ -106,7 +114,13 @@ function setup(options: Options = {}) {
 				return options.product ?? { hsnCode: null };
 			},
 		} as never,
-		{ issue: async () => `TI/26-27/00000${stored.length + 1}` } as never,
+		{
+			issue: async () => `TI/26-27/00000${stored.length + 1}`,
+			previousInSeries: async (type: string, number: string) => (
+				asked.push([type, number]),
+				options.previous ?? ''
+			),
+		} as never,
 		{
 			post: async (request: { lines: { role: string }[] }) => (posted.push(request), { id: 'jv_1' }),
 			voucher: async () => {
@@ -120,7 +134,9 @@ function setup(options: Options = {}) {
 		hsnRateTemplates,
 		undefined,
 		undefined,
-		undefined,
+		options.businesses
+			? ({ findById: async (id: string) => options.businesses?.[id] ?? null } as never)
+			: undefined,
 		{
 			findById: async () => (options.variantHsn ? { taxProfile: { hsnCode: options.variantHsn } } : null),
 		} as never,
@@ -131,7 +147,7 @@ function setup(options: Options = {}) {
 			{ order, shipmentId, lineIds, actorId: null, at: '2026-11-23T10:00:00.000Z' },
 			{} as never,
 		);
-	return { service, stored, posted, ship };
+	return { service, stored, posted, asked, ship };
 }
 
 describe('issuing a tax invoice: every fallback (D1)', () => {
@@ -363,6 +379,60 @@ describe('issuing a tax invoice: every fallback (D1)', () => {
 		expect(await service.issueBeforeDispatch(grown, null)).toMatchObject({ id: second?.id });
 	});
 
+	it('invoices only the lines the parcel itself sells, when the caller names them (OS-05)', async () => {
+		const order = orderOf({ lines: [saree(), saree({ lineId: 'b', sku: 'ST-TNT-0420' })] });
+		const send = (sellNow: string[]) => {
+			const { service, stored } = setup();
+			const parcel = { order, shipmentId: 'shp_1', lineIds: ['a', 'b'], sellNow, actorId: null };
+			return service
+				.issueAtDispatch({ ...parcel, at: '2026-11-23T10:00:00.000Z' }, {} as never)
+				.then((invoice) => ({ lines: invoice?.lines.map((line) => line.lineId), stored }));
+		};
+		expect((await send(['b'])).lines).toEqual(['b']);
+		// Both pieces are on a stock-out note: its invoice is to come, and this parcel makes none.
+		expect(await send([])).toEqual({ lines: undefined, stored: [] });
+	});
+
+	it('refuses to invoice a line twice, whether the first invoice is read or only the store knows of it (OS-05)', async () => {
+		const place = { locationId: 'loc_bar', quantities: new Map([['a', 1]]) };
+		const refusal = (made: ReturnType<typeof setup>, order: Order) =>
+			made.service.issueFromNote(order, place, null, '2026-11-23T10:00:00.000Z', {} as never).then(
+				() => null,
+				(error: unknown) => error as { status?: number; message: string; response?: { issues: unknown[] } },
+			);
+		// The line is on an issued invoice already: the refusal names the piece, and nothing is posted.
+		const read = setup();
+		const first = await read.ship(orderOf());
+		expect(first?.lines.map((line) => line.lineId)).toEqual(['a']);
+		const before = read.posted.length;
+		expect(await refusal(read, orderOf())).toMatchObject({
+			status: 409,
+			response: { issues: [{ code: 'invoice_problem:line_already_invoiced:ST-KAT-0901' }] },
+		});
+		expect([read.stored.length, read.posted.length]).toEqual([1, before]);
+		// Another copy of the API saved its invoice in between: the store's own rule refuses this one.
+		expect(await refusal(setup({ insertError: 'tax_invoice_line_taken' }), orderOf())).toMatchObject({
+			status: 409,
+			response: { issues: [{ code: 'invoice_problem:line_already_invoiced' }] },
+		});
+		// Anything else that goes wrong while saving is told as it is.
+		expect(await refusal(setup({ insertError: 'connection lost' }), orderOf())).toMatchObject({
+			message: 'connection lost',
+		});
+	});
+
+	it('keeps the credit days of the business an order on account is for, and none for a business no longer on file', async () => {
+		const onAccount = orderOf({
+			buyer: { kind: 'business', name: 'Das Boutique', gstin: null, businessId: 'biz_1' },
+			placedWith: 'onAccount',
+		});
+		const known = setup({ businesses: { biz_1: { roles: { customer: { creditDays: 30 } } } } });
+		expect((await known.ship(onAccount))?.credit).toEqual({ days: 30, dueOn: '2026-12-23' });
+		expect((await setup({ businesses: {} }).ship(onAccount))?.credit).toEqual({ days: 0, dueOn: '2026-11-23' });
+		// An order paid as it is placed carries no credit days.
+		expect((await setup({ businesses: {} }).ship(orderOf()))?.credit).toBeUndefined();
+	});
+
 	it('issues nothing before dispatch when every line is already invoiced', async () => {
 		const { service, ship } = setup();
 		await ship(orderOf());
@@ -472,17 +542,19 @@ describe('reading a tax invoice and its books view: every fallback (Q5)', () => 
 		});
 	});
 
-	it('finds the number before it in the same series, a gap, or none for a number without a counter', async () => {
-		const previous = { number: 'TI/26-27/000004', gstin: REG.gstin };
-		const found = await base({ listed: [previous] }, { number: 'TI/26-27/000005' });
-		expect((await found.service.accounting(found.id)).checks[1]).toEqual({
+	it('says what the register of issued numbers holds before it: a number, a gap, or none for the first', async () => {
+		const check = async (previous?: string | false) => {
+			const made = await base({ previous }, { number: 'TI/26-27/000005' });
+			const { checks } = await made.service.accounting(made.id);
+			expect(made.asked).toEqual([['taxInvoice', 'TI/26-27/000005']]);
+			return checks.find((row) => row.key === 'number_in_series');
+		};
+		expect(await check('TI/26-27/000004')).toEqual({
 			key: 'number_in_series',
 			ok: true,
 			params: { previous: 'TI/26-27/000004' },
 		});
-		const gap = await base({ listed: [{ ...previous, gstin: '16AAAAA0000A1Z5' }] }, { number: 'TI/26-27/000005' });
-		expect((await gap.service.accounting(gap.id)).checks[1]).toMatchObject({ ok: false, params: {} });
-		const plain = await base({}, { number: 'TI/NO-COUNTER' });
-		expect((await plain.service.accounting(plain.id)).checks[1]).toMatchObject({ ok: true, params: {} });
+		expect(await check(false)).toMatchObject({ ok: false, params: {} });
+		expect(await check()).toMatchObject({ ok: true, params: {} });
 	});
 });

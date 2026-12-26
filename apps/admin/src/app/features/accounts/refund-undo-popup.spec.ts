@@ -177,6 +177,17 @@ describe('Reverse this refund (B7-ED5)', () => {
 		expect(active.close).toHaveBeenCalled();
 	});
 
+	it('counts what the note gave back until the checks have their own figure, and nothing before a note', async () => {
+		const down = { refundUndoChecks: vi.fn(() => throwError(() => new Error('down'))), undoRefund: vi.fn() };
+		const { page } = mount(down);
+		expect(page.movedINR()).toBe(0);
+		await page.start(note({ refundedINR: 2_100 }), '', [CASH]).catch(() => undefined);
+		expect(page.movedINR()).toBe(2_100);
+		const read = mount({ refundUndoChecks: vi.fn(() => of(checks({ amountINR: 1_900 }))), undoRefund: vi.fn() });
+		await read.page.start(note({ refundedINR: 2_100 }), '', [CASH]);
+		expect(read.page.movedINR()).toBe(1_900);
+	});
+
 	it('"The buyer returned the money" asks the day on the calendar, the ledger and the UTR', async () => {
 		const gateway = { refundUndoChecks: vi.fn(() => of(checks())), undoRefund: vi.fn(() => of(note())) };
 		const { fixture, page } = mount(gateway);

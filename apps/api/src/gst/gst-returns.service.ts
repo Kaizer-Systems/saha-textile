@@ -451,7 +451,7 @@ export class GstReturnsService {
 			challanVoucherId: null,
 			inward6a: result.inward6a,
 			isdShares: result.isdShares,
-			...(result.credit ? { credit: result.credit, waiting: result.waiting ?? [] } : {}),
+			...(result.credit ? { credit: result.credit, waiting: result.waiting } : {}),
 			...this.keptRuns(existing),
 			version: existing?.version ?? 0,
 		};

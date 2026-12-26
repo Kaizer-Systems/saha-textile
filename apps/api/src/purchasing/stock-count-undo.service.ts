@@ -194,16 +194,16 @@ export class StockCountUndoService {
 						updatedBy: actor,
 					};
 					const version = await this.counts.save(next, count.version, context);
-					const soldBy = new Map(count.lines.map((line) => [line.variantId, line.soldBy]));
+					// What the count's own lines turned round, each in the unit it is sold by.
+					const turned = count.lines.flatMap(({ difference, soldBy }) =>
+						difference ? [{ units: Math.abs(difference), soldBy, back: difference < 0 }] : [],
+					);
 					const moved = [
-						{ rows: lines.filter((line) => line.quantityDelta > 0), what: 'put back' },
-						{ rows: lines.filter((line) => line.quantityDelta < 0), what: 'taken out' },
+						{ rows: turned.filter((line) => line.back), what: 'put back' },
+						{ rows: turned.filter((line) => !line.back), what: 'taken out' },
 					]
 						.filter(({ rows }) => rows.length)
-						.map(
-							({ rows, what }) =>
-								`${describeUnits(rows.map((line) => ({ units: Math.abs(line.quantityDelta), soldBy: soldBy.get(line.variantId) ?? 'piece' })))} ${what}`,
-						)
+						.map(({ rows, what }) => `${describeUnits(rows)} ${what}`)
 						.join(', ');
 					await this.support.record(
 						{

@@ -5,7 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AccessService } from '../src/access/access.service';
 import type { SessionRefusal } from '../src/auth/session-refusal';
-import { AUDIENCE_KEY, IDENTITY_PROBE_KEY, SessionGuard } from '../src/auth/session.guard';
+import {
+	AUDIENCE_KEY,
+	BINDS_TO_PERSON_KEY,
+	IDENTITY_PROBE_KEY,
+	PUBLIC_ROUTE_KEY,
+	SessionGuard,
+} from '../src/auth/session.guard';
 import type { SessionService } from '../src/auth/session.service';
 import { cookieNames } from '../src/common/cookies';
 import { loadConfig } from '../src/config/app-config';
@@ -42,13 +48,12 @@ describe('SessionGuard — AuthSession sid binding', () => {
 	const sessions = {
 		findLiveById: vi.fn(),
 	};
-	/**
-	 * No assignments by default, which is the state every existing account is in. That is what
-	 * makes these suites assert the EQUIVALENCE: with nothing assigned, the guard must behave
-	 * exactly as it did before assignments existed.
-	 */
+	/** No role and no extra by default: such a person holds nothing (Users and Roles, 23 Dec 2026). */
 	const roles = {
-		findById: vi.fn(),
+		listAll: vi.fn(async (): Promise<unknown[]> => []),
+	};
+	const extras = {
+		listLiveForUser: vi.fn(async (): Promise<unknown[]> => []),
 	};
 	const assignments = {
 		// Typed explicitly: `async () => []` infers `never[]`, so a mocked assignment would
@@ -72,13 +77,7 @@ describe('SessionGuard — AuthSession sid binding', () => {
 			auth as never,
 			customerAuth as never,
 			adminAuth as never,
-			new AccessService(
-				roles as never,
-				assignments as never,
-				{ listLiveForUser: async () => [] } as never,
-				adminAuth as never,
-				{} as never,
-			),
+			new AccessService(roles as never, assignments as never, extras as never, adminAuth as never, {} as never),
 			sessions as unknown as SessionService,
 		);
 
@@ -158,6 +157,16 @@ describe('SessionGuard — AuthSession sid binding', () => {
 			(reflector.getAllAndOverride as ReturnType<typeof vi.fn>).mockImplementation(
 				(key: unknown) => key === IDENTITY_PROBE_KEY,
 			);
+			expect(await guardWith().canActivate(contextFor({}))).toBe(true);
+			(reflector.getAllAndOverride as ReturnType<typeof vi.fn>).mockImplementation(() => undefined);
+		});
+
+		/** A cart merge or a consent: treating a lapsed sign-in as a guest would file it under nobody. */
+		it('answers expired, never as a guest, on a public route that binds to the person', async () => {
+			(reflector.getAllAndOverride as ReturnType<typeof vi.fn>).mockImplementation(
+				(key: unknown) => key === BINDS_TO_PERSON_KEY || key === PUBLIC_ROUTE_KEY,
+			);
+			expect(await reasonFrom({ [names.refresh]: 'refresh-token' })).toBe('session_expired');
 			expect(await guardWith().canActivate(contextFor({}))).toBe(true);
 			(reflector.getAllAndOverride as ReturnType<typeof vi.fn>).mockImplementation(() => undefined);
 		});
@@ -244,9 +253,8 @@ describe('SessionGuard — AuthSession sid binding', () => {
 	});
 
 	/**
-	 * Effective permissions (auth pass 5c.2). Two sources exist during the migration from
-	 * embedded grants to explicit assignments, and the union is what makes introducing
-	 * assignments incapable of taking access away.
+	 * Effective permissions (Users and Roles, 23 Dec 2026): a person holds what their role and their extras give, and
+	 * nothing from a list on the account itself. One answer, worked out for every admin request.
 	 */
 	describe('effective permissions', () => {
 		const PERMISSION_KEY = 'auth:permissions';
@@ -258,14 +266,39 @@ describe('SessionGuard — AuthSession sid binding', () => {
 			);
 		};
 
-		const staffUser = (permissions: string[]) => ({
+		/** `old`: the account's own list from before the roles build, which gives nothing now. */
+		const staffUser = (old: string[] = []) => ({
 			id: 'adm_a',
 			status: 'active',
 			role: 'staff',
-			permissions,
+			permissions: old,
 			tokenVersion: 1,
 			permissionsVersion: 1,
 		});
+		const roleGives = (permissions: string[], over: object = {}) => {
+			assignments.listActiveForUser.mockResolvedValue([
+				{ id: 'ura_1', userId: 'adm_a', roleId: 'r1', revokedAt: null },
+			]);
+			roles.listAll.mockResolvedValue([
+				{ id: 'r1', key: 'packer', isSystem: false, baseRole: 'staff', permissions, ...over },
+			]);
+		};
+		/** A signed-in request, and what the guard attaches to it. */
+		const admitting = () => {
+			const request = { cookies: { [names.access]: 'jwt' }, headers: {} } as {
+				principal?: { permissions: string[]; administrator?: boolean };
+			};
+			const context = {
+				getHandler: () => ({}),
+				getClass: () => ({}),
+				switchToHttp: () => ({ getRequest: () => request }),
+			} as unknown as ExecutionContext;
+			return { context, request };
+		};
+		const extrasGive = (...codes: string[]) =>
+			extras.listLiveForUser.mockResolvedValue(
+				codes.map((code) => ({ id: `xp_${code}`, userId: 'adm_a', code, takenAwayAt: null })),
+			);
 
 		beforeEach(() => {
 			sessions.findLiveById.mockResolvedValue({
@@ -281,24 +314,31 @@ describe('SessionGuard — AuthSession sid binding', () => {
 				permissionsVersion: 1,
 			});
 			assignments.listActiveForUser.mockResolvedValue([]);
+			roles.listAll.mockResolvedValue([]);
+			extras.listLiveForUser.mockResolvedValue([]);
 		});
 
 		afterEach(() => {
 			(reflector.getAllAndOverride as ReturnType<typeof vi.fn>).mockImplementation(() => undefined);
 		});
 
-		/**
-		 * The cost claim. No route requires a permission today, so the common path must not
-		 * have grown two queries — the resolution is conditional, not eager.
-		 */
-		it('does not touch roles or assignments when no permission is required', async () => {
-			customerAuth.findAuthStateById.mockResolvedValue(undefined);
+		/** Every admin request reads the same answer, so a handler that looks at it never reads an old list. */
+		it('works out what the person holds when no permission is required, reading no role for someone without one', async () => {
 			adminAuth.findAuthStateById.mockResolvedValue(staffUser(['admin_user.index']));
+			extrasGive('order.index');
+			const { context, request } = admitting();
+			await expect(guardWith().canActivate(context)).resolves.toBe(true);
+			expect([request.principal?.permissions, request.principal?.administrator]).toEqual([
+				['order.index'],
+				false,
+			]);
+			expect(roles.listAll).not.toHaveBeenCalled();
+		});
 
-			await expect(guardWith().canActivate(contextFor({ [names.access]: 'jwt' }))).resolves.toBe(true);
-
-			expect(assignments.listActiveForUser).not.toHaveBeenCalled();
-			expect(roles.findById).not.toHaveBeenCalled();
+		it('fails the request, never open, when what they hold cannot be read', async () => {
+			adminAuth.findAuthStateById.mockResolvedValue(staffUser());
+			assignments.listActiveForUser.mockRejectedValue(new Error('no database'));
+			await expect(guardWith().canActivate(contextFor({ [names.access]: 'jwt' }))).rejects.toThrow('no database');
 		});
 
 		/**
@@ -307,31 +347,23 @@ describe('SessionGuard — AuthSession sid binding', () => {
 		 */
 		it('works out the full permissions for a route that says it reads them, and refuses nothing there', async () => {
 			adminAuth.findAuthStateById.mockResolvedValue(staffUser([]));
-			assignments.listActiveForUser.mockResolvedValue([
-				{ id: 'ura_1', userId: 'adm_a', roleId: 'r1', revokedAt: null },
-			]);
-			roles.findById.mockResolvedValue({ id: 'r1', baseRole: 'staff', permissions: ['setting.edit'] });
+			roleGives(['setting.edit']);
 			(reflector.getAllAndOverride as ReturnType<typeof vi.fn>).mockImplementation((key: string) =>
 				key === 'auth:resolve-permissions' ? true : undefined,
 			);
-			const request = { cookies: { [names.access]: 'jwt' }, headers: {} } as {
-				principal?: { permissions: string[] };
-			};
-			const context = {
-				getHandler: () => ({}),
-				getClass: () => ({}),
-				switchToHttp: () => ({ getRequest: () => request }),
-			} as unknown as ExecutionContext;
+			const { context, request } = admitting();
 
 			await expect(guardWith().canActivate(context)).resolves.toBe(true);
 			expect(request.principal?.permissions).toEqual(['setting.edit']);
 		});
 
-		/** Equivalence: with nothing assigned, the embedded grants decide exactly as before. */
-		it('honours an embedded grant with no assignments at all', async () => {
-			adminAuth.findAuthStateById.mockResolvedValue(staffUser(['admin_user.index']));
+		it('honours an extra permission with no role at all, and never the account’s old own list', async () => {
 			requiring('admin_user.index');
-
+			adminAuth.findAuthStateById.mockResolvedValue(staffUser(['admin_user.index']));
+			await expect(guardWith().canActivate(contextFor({ [names.access]: 'jwt' }))).rejects.toThrow(
+				'Insufficient permissions',
+			);
+			extrasGive('admin_user.index');
 			await expect(guardWith().canActivate(contextFor({ [names.access]: 'jwt' }))).resolves.toBe(true);
 		});
 
@@ -340,10 +372,12 @@ describe('SessionGuard — AuthSession sid binding', () => {
 			(reflector.getAllAndOverride as ReturnType<typeof vi.fn>).mockImplementation((key: string) =>
 				key === PERMISSION_KEY ? [['attendance.index', 'attendance.export']] : undefined,
 			);
-			adminAuth.findAuthStateById.mockResolvedValue(staffUser(['attendance.export']));
+			adminAuth.findAuthStateById.mockResolvedValue(staffUser());
+			extrasGive('attendance.export');
 			await expect(guardWith().canActivate(contextFor({ [names.access]: 'jwt' }))).resolves.toBe(true);
 
-			adminAuth.findAuthStateById.mockResolvedValue(staffUser(['attendance.use']));
+			adminAuth.findAuthStateById.mockResolvedValue(staffUser());
+			extrasGive('attendance.use');
 			await expect(guardWith().canActivate(contextFor({ [names.access]: 'jwt' }))).rejects.toThrow(
 				'Insufficient permissions',
 			);
@@ -351,7 +385,8 @@ describe('SessionGuard — AuthSession sid binding', () => {
 			(reflector.getAllAndOverride as ReturnType<typeof vi.fn>).mockImplementation((key: string) =>
 				key === PERMISSION_KEY ? [['attendance.index', 'attendance.export'], 'accounts.index'] : undefined,
 			);
-			adminAuth.findAuthStateById.mockResolvedValue(staffUser(['attendance.index']));
+			adminAuth.findAuthStateById.mockResolvedValue(staffUser());
+			extrasGive('attendance.index');
 			await expect(guardWith().canActivate(contextFor({ [names.access]: 'jwt' }))).rejects.toThrow(
 				'Insufficient permissions',
 			);
@@ -368,10 +403,7 @@ describe('SessionGuard — AuthSession sid binding', () => {
 
 		it('honours a permission that only an active assignment grants', async () => {
 			adminAuth.findAuthStateById.mockResolvedValue(staffUser([]));
-			assignments.listActiveForUser.mockResolvedValue([
-				{ id: 'ura_1', userId: 'adm_a', roleId: 'r1', revokedAt: null },
-			]);
-			roles.findById.mockResolvedValue({ id: 'r1', baseRole: 'staff', permissions: ['admin_user.index'] });
+			roleGives(['admin_user.index']);
 			requiring('admin_user.index');
 
 			await expect(guardWith().canActivate(contextFor({ [names.access]: 'jwt' }))).resolves.toBe(true);
@@ -383,10 +415,7 @@ describe('SessionGuard — AuthSession sid binding', () => {
 		 */
 		it('refuses a permission from a role above the holder’s tier', async () => {
 			adminAuth.findAuthStateById.mockResolvedValue(staffUser([]));
-			assignments.listActiveForUser.mockResolvedValue([
-				{ id: 'ura_1', userId: 'adm_a', roleId: 'r1', revokedAt: null },
-			]);
-			roles.findById.mockResolvedValue({ id: 'r1', baseRole: 'admin', permissions: ['role.destroy'] });
+			roleGives(['role.destroy'], { baseRole: 'admin' });
 			requiring('role.destroy');
 
 			await expect(guardWith().canActivate(contextFor({ [names.access]: 'jwt' }))).rejects.toThrow(
@@ -395,11 +424,11 @@ describe('SessionGuard — AuthSession sid binding', () => {
 		});
 
 		it('survives an assignment whose role has been deleted', async () => {
-			adminAuth.findAuthStateById.mockResolvedValue(staffUser(['admin_user.index']));
+			adminAuth.findAuthStateById.mockResolvedValue(staffUser());
 			assignments.listActiveForUser.mockResolvedValue([
 				{ id: 'ura_1', userId: 'adm_a', roleId: 'gone', revokedAt: null },
 			]);
-			roles.findById.mockResolvedValue(null);
+			extrasGive('admin_user.index');
 			requiring('admin_user.index');
 
 			await expect(guardWith().canActivate(contextFor({ [names.access]: 'jwt' }))).resolves.toBe(true);

@@ -284,6 +284,30 @@ describe('leaseScheduledHandlers', () => {
 		expect(rows).toEqual([expect.objectContaining({ job: 'worker-media-gc', outcome: 'done' })]);
 	});
 
+	it('asks again two seconds later when no other pause is given', async () => {
+		vi.useFakeTimers();
+		try {
+			const { port, held } = memoryLeases();
+			const { runs } = records();
+			await port.acquire('worker-media-gc', 'worker-b:dead');
+			const gc = vi.fn(async () => 'done');
+			const handlers = leaseScheduledHandlers(handlersWith({ gc }), {
+				leases: port,
+				runs,
+				holder: 'worker-a',
+				warn: vi.fn(),
+			});
+			const run = handlers.gc({ type: 'gc' });
+			await vi.advanceTimersByTimeAsync(1_999);
+			held.delete('worker-media-gc');
+			expect(gc).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1);
+			expect(await run).toBe('done');
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('a waiting job whose lease is still held after the lease’s own time is running elsewhere: skipped, never run twice', async () => {
 		const { port } = memoryLeases();
 		const { rows, runs } = records();

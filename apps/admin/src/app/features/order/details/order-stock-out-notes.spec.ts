@@ -141,6 +141,8 @@ describe('the stock-out note card (Order to Invoice brief, pictures 1 and 7)', (
 		expect(c.leftWords(folded)).toBe('Cream Kalamkari Print Saree, “Tear near border”; Teal');
 		expect(c.several()).toBe(true);
 		expect([c.canCheck(), c.canInvoice(), c.canMark(note())]).toEqual([true, true, true]);
+		// A place the person doesn't work at is looked at, not marked: the server says so with the note (OA-18).
+		expect(c.canMark(note({ mine: false }))).toBe(false);
 		expect(c.pieces(note())).toBe(26);
 		// Order › Update alone no longer marks or invoices: the server asks Check pieces and Make the tax invoice.
 		const looking = card({ permissions: ['order.update'] }).c;
@@ -234,13 +236,114 @@ describe('the stock-out note card (Order to Invoice brief, pictures 1 and 7)', (
 			expect(refused.notifier.showError).toHaveBeenCalledWith(key);
 			// The radios follow the note again, as read.
 			expect(refused.c.marks()).toEqual({});
-			// A place the person doesn't work at is looked at, not marked.
-			expect(refused.c.canMark(note())).toBe(message !== 'location_out_of_scope');
 		}
 		const broken = card();
 		broken.http.get.mockReturnValueOnce(throwError(() => new Error('down')) as never);
 		await broken.c.print(note());
 		expect(broken.notifier.showError).toHaveBeenCalledWith('sn_print_failed');
+	});
+
+	it('marks and adds photos to nothing before its notes are read, nor on a piece that has gone', async () => {
+		const early = card();
+		early.c.choose('sn_1', 'a~1', { check: 'good' });
+		await early.c.addPhotos('sn_1', 'a~1');
+		const { c, http, popup } = await read();
+		c.choose('sn_1', 'z~9', { check: 'good' });
+		await c.addPhotos('sn_9', 'a~1');
+		expect([early.c.marks(), c.marks(), popup.componentInstance.start.mock.calls]).toEqual([{}, {}, []]);
+		// The piece went from the note while the file manager was open.
+		let choose = (_picked: unknown) => {};
+		popup.result = new Promise((done) => (choose = done));
+		const photos = c.addPhotos('sn_1', 'a~1');
+		http.get.mockReturnValue(of([note({ rows: [row('b~1')] })]) as never);
+		await c.notes.refetch();
+		await vi.waitFor(() => expect(c.shown()[0]?.rows.map((r) => r.rowId)).toEqual(['b~1']));
+		choose([{ assetId: 'img_1', name: 'tear.jpg' }]);
+		await photos;
+		expect([early.http.put.mock.calls, http.put.mock.calls]).toEqual([[], []]);
+	});
+
+	it('sends one save for a piece marked twice at once: the last thing chosen', async () => {
+		const { c, http } = await read();
+		c.choose('sn_1', 'a~1', { check: 'cant_go' });
+		c.choose('sn_1', 'a~1', { check: 'good' });
+		await settled(c);
+		expect(http.put.mock.calls.map((call) => (call as unknown[])[1])).toEqual([
+			expect.objectContaining({ check: 'good' }),
+		]);
+	});
+
+	it('keeps a mark made while the notes are read again, and saves it over the last answer', async () => {
+		const { c, http } = await read();
+		const client = TestBed.inject(QueryClient);
+		vi.spyOn(client, 'invalidateQueries').mockImplementationOnce(async () => {
+			c.choose('sn_1', 'b~1', { check: 'good' });
+		});
+		c.choose('sn_1', 'a~1', { check: 'good' });
+		await settled(c);
+		expect(http.put.mock.calls.map((call) => (call as unknown[])[0])).toEqual([
+			expect.stringContaining('/rows/a~1'),
+			expect.stringContaining('/rows/b~1'),
+		]);
+		expect(sent(http)).toMatchObject({ revision: 3 });
+		expect(c.marks()).toEqual({});
+	});
+
+	it('still saves the next piece, and lets go of the marks, when the notes can’t be read again', async () => {
+		const stale = () => throwError(() => ({ error: { error: { message: 'stock_out_note_changed' } } }));
+		const { c, http } = await read();
+		vi.spyOn(TestBed.inject(QueryClient), 'invalidateQueries').mockRejectedValue(new Error('down'));
+		http.put.mockImplementationOnce(stale);
+		c.choose('sn_1', 'a~1', { check: 'good' });
+		c.choose('sn_1', 'b~1', { check: 'good' });
+		await settled(c);
+		expect(http.put).toHaveBeenCalledTimes(2);
+		expect([c.marks(), c.saving()]).toEqual([{}, false]);
+	});
+
+	it('offers the Features page while tax invoices are off only to whoever may switch them on', () => {
+		expect(card().c.mayFeatures()).toBe(false);
+		expect(card({ permissions: ['setting.index', 'company.edit'] }).c.mayFeatures()).toBe(true);
+	});
+
+	describe('closing a note none of whose pieces can go (OS-06)', () => {
+		const nothing = note({ ready: true, nothingToInvoice: true });
+
+		it('asks first, then closes it at the newest revision and says so', async () => {
+			const { c, http, notifier } = await read({ notes: [nothing], picked: true });
+			c.choose('sn_1', 'a~1', { check: 'cant_go' });
+			await settled(c);
+			await c.close(nothing);
+			expect(http.post).toHaveBeenCalledWith(expect.stringContaining('/stock-out-notes/sn_1/close'), {
+				revision: 3,
+			});
+			expect(notifier.showSuccess).toHaveBeenCalledWith('sn_closed_done');
+			expect(c.busy()).toBeNull();
+			const untouched = await read({ notes: [nothing], picked: true });
+			untouched.http.post.mockReturnValue(of({ nothingToSend: true }));
+			await untouched.c.close(nothing);
+			expect(untouched.http.post).toHaveBeenCalledWith(expect.anything(), { revision: 2 });
+			// No place can send anything: the order is cancelled from Update status.
+			expect(untouched.notifier.showWarning).toHaveBeenCalledWith('sn_nothing_to_send');
+			expect(untouched.notifier.showSuccess).not.toHaveBeenCalled();
+		});
+
+		it('leaves it open when the person says no, and says why when it is refused', async () => {
+			const no = await read({ notes: [nothing], picked: false });
+			await no.c.close(nothing);
+			expect(no.http.post).not.toHaveBeenCalled();
+			const refused = await read({ notes: [nothing], picked: true });
+			refused.http.post.mockReturnValue(
+				throwError(() => ({ error: { error: { message: 'stock_out_note_has_good_pieces' } } })) as never,
+			);
+			await refused.c.close(nothing);
+			expect(refused.notifier.showError).toHaveBeenCalledWith('sn_problem_stock_out_note_has_good_pieces');
+			// An answer with no reason in it: the plain words.
+			refused.http.post.mockReturnValue(throwError(() => new Error('down')) as never);
+			await refused.c.close(nothing);
+			expect(refused.notifier.showError).toHaveBeenLastCalledWith('sn_failed');
+			expect(refused.c.busy()).toBeNull();
+		});
 	});
 });
 
@@ -257,30 +360,33 @@ describe('the "Make the tax invoice" pop-up (picture 2)', () => {
 			payments: [{ state: 'received', method: 'upi' }],
 			...over,
 		}) as unknown as AdminOrderDetail;
-	const ALL = ['order.edit', 'refund.action', 'order.create'];
-	function popup(post: () => unknown = () => of({}), permissions: string[] = ALL) {
+	const ALL = ['order.index', 'refund.action', 'order.create'];
+	function popup(post: () => unknown = () => of({}), permissions: string[] = ALL, fresh = detail()) {
 		const http = { post: vi.fn(post), get: vi.fn(() => of([] as StockOutNoteView[])) };
 		const modal = { close: vi.fn(), dismiss: vi.fn() };
 		const notifier = { showError: vi.fn() };
+		const navigate = vi.fn();
 		TestBed.resetTestingModule();
 		TestBed.configureTestingModule({
 			providers: [
 				provideTanStackQuery(new QueryClient()),
 				{ provide: HttpClient, useValue: http },
 				{ provide: NgbActiveModal, useValue: modal },
-				{ provide: OrdersGateway, useValue: { detail: vi.fn(() => of(detail())) } },
+				{ provide: OrdersGateway, useValue: { detail: vi.fn(() => of(fresh)) } },
 				{ provide: NotificationService, useValue: notifier },
-				{ provide: Router, useValue: { navigate: vi.fn() } },
+				{ provide: Router, useValue: { navigate } },
 				{ provide: TranslocoService, useValue: { translate: t } },
 				{ provide: AuthStore, useValue: { permissions: signal(permissions) } },
 			],
 		});
 		TestBed.overrideComponent(OrderMakeInvoice, { set: { imports: [], template: '' } });
 		const c = TestBed.createComponent(OrderMakeInvoice).componentInstance;
-		return { c, http, modal, notifier };
+		return { c, http, modal, notifier, navigate };
 	}
 	const checked = note({
 		ready: true,
+		// Counted by the server (core `noteHeldAs`): the swapped stained piece is held as damaged too.
+		preview: { ...note().preview, heldAs: { damaged: 2, missing: 2, check: 1 } },
 		rows: [
 			row('a~1', { check: 'good' }),
 			row('b~1', { check: 'cant_go', reason: 'stained', outcome: 'swap' }),
@@ -295,7 +401,7 @@ describe('the "Make the tax invoice" pop-up (picture 2)', () => {
 		all.start(detail(), checked);
 		expect(all.choices()).toEqual(['hold', 'refund_own', 'wallet', 'bank_transfer', 'different_item']);
 		// Round 4, Q1: a different item also needs Order › Create.
-		const noCreate = popup(undefined, ['order.edit', 'refund.action']).c;
+		const noCreate = popup(undefined, ['order.index', 'refund.action']).c;
 		noCreate.start(detail(), checked);
 		expect(noCreate.choices()).toEqual(['hold', 'refund_own', 'wallet', 'bank_transfer']);
 		// Someone who may make the invoice and not refund: "Hold it" alone.
@@ -310,8 +416,9 @@ describe('the "Make the tax invoice" pop-up (picture 2)', () => {
 
 	it('shows the buyer, how they paid, the good pieces and how the rest are held', () => {
 		const { c } = popup();
-		// Before it starts: nothing to show.
+		// Before it starts: nothing to show, and no buyer's wallet to offer.
 		expect([c.goodPieces(), c.held(), c.via(), c.first()]).toEqual([0, [], null, '']);
+		expect([c.due(), c.rights().account]).toEqual([null, false]);
 		c.start(detail(), checked);
 		expect([c.name(), c.first(), c.via(), c.goodPieces(), c.left()]).toEqual([
 			'Ananya Sen',
@@ -321,7 +428,6 @@ describe('the "Make the tax invoice" pop-up (picture 2)', () => {
 			2100,
 		]);
 		expect(c.held()).toEqual([
-			// The swapped stained piece is held as damaged too.
 			{ way: 'damaged', count: 2 },
 			{ way: 'missing', count: 2 },
 			{ way: 'check', count: 1 },
@@ -344,6 +450,18 @@ describe('the "Make the tax invoice" pop-up (picture 2)', () => {
 		expect([c.name(), c.via()]).toEqual(['Ritu Agarwal', 'ord_via_inr_gateway']);
 		c.start(detail({ payments: [] }), note({ preview: { ...checked.preview, leftINR: null } }));
 		expect([c.via(), c.left()]).toEqual([null, null]);
+	});
+
+	it('names what the order still owes when no money is left over (a buyer on credit, OA-19)', () => {
+		const { c } = popup();
+		const owing = detail({ order: { id: 'o', lines: [], balance: { dueINR: 4200 } } });
+		c.start(owing, note({ preview: { ...checked.preview, leftINR: 0 } }));
+		expect([c.left(), c.due()]).toEqual([null, 4200]);
+		// Money left over is said instead, and a paid order owes nothing.
+		c.start(owing, checked);
+		expect([c.left(), c.due()]).toEqual([2100, null]);
+		c.start(detail(), note({ preview: { ...checked.preview, leftINR: 0 } }));
+		expect(c.due()).toBeNull();
 	});
 
 	it('makes the invoice with what happens to money left, and only "hold" when nothing is left', async () => {
@@ -414,6 +532,36 @@ describe('the "Make the tax invoice" pop-up (picture 2)', () => {
 		await gone.c.make();
 		expect(gone.notifier.showError).toHaveBeenCalledWith('sn_changed');
 		expect(gone.modal.dismiss).toHaveBeenCalled();
+		// It can't be read again: the pop-up stays and says so, and nothing is invoiced on a guess.
+		const down = popup(stale);
+		down.http.get.mockReturnValue(throwError(() => new Error('down')) as never);
+		down.c.start(detail(), checked);
+		await down.c.make();
+		expect([down.http.post.mock.calls.length, down.modal.dismiss.mock.calls.length]).toEqual([1, 0]);
+		expect(down.c.error()?.message).toBe('ord_changed_unread');
+	});
+
+	it('goes back to "Hold it" when the order read again no longer offers the way chosen', async () => {
+		const guest = detail({ order: { id: 'ord_1', buyer: { name: 'Guest' }, lines: [] } });
+		const { c, http } = popup(
+			() => throwError(() => ({ error: { error: { message: 'order_changed' } } })),
+			ALL,
+			guest,
+		);
+		http.get.mockReturnValue(of([checked]));
+		c.start(detail(), checked);
+		c.choice.set('wallet');
+		await c.make();
+		expect([c.choice(), c.choices()]).toEqual(['hold', ['hold', 'refund_own', 'bank_transfer']]);
+	});
+
+	it('closes and opens the page that puts a refusal right', () => {
+		const { c, modal, navigate } = popup();
+		c.follow({ label: 'Features', link: '/setting/features' });
+		expect(modal.dismiss).toHaveBeenCalledTimes(1);
+		expect(navigate).toHaveBeenLastCalledWith(['/setting/features'], {});
+		c.follow({ label: 'Locations', link: '/setting/locations', query: { add: '1' } });
+		expect(navigate).toHaveBeenLastCalledWith(['/setting/locations'], { queryParams: { add: '1' } });
 	});
 
 	it('says so when the note could not be read again, and stays open with the choice made', async () => {

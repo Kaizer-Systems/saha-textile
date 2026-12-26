@@ -1,0 +1,179 @@
+import type { AuditLog, Customer } from '@saha-textile/contracts';
+import { DuplicateIdentifierError, type SignInAddressChange } from '@saha-textile/core-domain';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { CustomerLifecycleService } from '../src/admin/customer-lifecycle.service';
+
+/**
+ * Staff change a customer's sign-in email or mobile: the write and its record together, every way in ended before and
+ * after it, and the old details warned. Two saves at once are in `sign-in-address-change-replica-set.test.ts`.
+ */
+
+const ACTOR = { actorUserId: 'adm_1', requestId: 'req-1' };
+const held = (over: Partial<Customer> = {}): Customer => ({
+	id: 'cus_1',
+	email: 'old@example.test',
+	emailVerified: true,
+	phone: '+91 98300 12345',
+	phoneVerified: true,
+	displayName: 'Asha',
+	status: 'active',
+	identities: [],
+	addresses: [],
+	contacts: [],
+	savedSizes: [],
+	measurementProfiles: [],
+	guestCartId: null,
+	...over,
+});
+
+describe('a customer’s sign-in address changed by staff', () => {
+	const steps: string[] = [];
+	const transactions = {
+		withTransaction: vi.fn(async (work: (context: object) => Promise<unknown>) => work({ session: 'tx' })),
+	};
+	const customers = {
+		findById: vi.fn(async (): Promise<Customer | null> => held()),
+		findByEmail: vi.fn(async (): Promise<{ id: string } | null> => null),
+		changeSignInAddress: vi.fn(async (_id: string, change: SignInAddressChange): Promise<Customer | null> => {
+			steps.push('written');
+			return held({
+				...(change.email ? { email: change.email.to } : {}),
+				...(change.phone ? { phone: change.phone.to } : {}),
+			});
+		}),
+	};
+	const sessions = { revokeAllForUser: vi.fn(async () => (steps.push('sessions ended'), 1)) };
+	const linksEnded = { revokeAllForUser: vi.fn(async () => 0) };
+	const otps = { revokeOpenFor: vi.fn(async () => 0) };
+	const pending = { findByCustomerId: vi.fn(async () => null), deleteByCustomerId: vi.fn(async () => true) };
+	const audit = { append: vi.fn(async (_entry: AuditLog, _context: unknown) => undefined) };
+	const consents = { contactChanged: vi.fn(async () => undefined) };
+	const notifications = { send: vi.fn(async (_message: Record<string, unknown>) => ({ status: 'sent' }) as unknown) };
+	const countries = { refuseMobile: vi.fn(async () => undefined) };
+
+	const service = (wired: { notifications?: unknown; consents?: unknown; countries?: unknown } = {}) =>
+		new CustomerLifecycleService(
+			transactions as never,
+			customers as never,
+			{} as never,
+			sessions as never,
+			linksEnded as never,
+			linksEnded as never,
+			otps as never,
+			pending as never,
+			audit as never,
+			(wired.consents === undefined ? consents : wired.consents) as never,
+			(wired.notifications === undefined ? notifications : wired.notifications) as never,
+			(wired.countries === undefined ? countries : wired.countries) as never,
+		);
+	const codeOf = (work: Promise<unknown>) =>
+		work.then(
+			() => 'saved',
+			(error: { response?: { issues?: { code: string }[] }; message: string }) =>
+				error.response?.issues?.[0]?.code ?? error.message,
+		);
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		steps.length = 0;
+	});
+
+	it('writes both with one record, ends every way in before and after, stops offers there and warns the old details', async () => {
+		const after = await service().changeSignInAddress(
+			'cus_1',
+			{ email: ' New@Example.test ', phone: ' +919000000001 ' },
+			ACTOR,
+		);
+		expect(after).toMatchObject({ email: 'new@example.test', phone: '+919000000001' });
+		expect(steps).toEqual(['sessions ended', 'written', 'sessions ended']);
+		expect(countries.refuseMobile).toHaveBeenCalledWith('+919000000001', 'phone', '+91 98300 12345');
+		const [entry, context] = audit.append.mock.calls[0] as [AuditLog, unknown];
+		expect(context).toEqual({ session: 'tx' });
+		expect(entry).toMatchObject({ action: 'customer.contact.change', actorUserId: 'adm_1', targetUserId: 'cus_1' });
+		expect(entry.diffs).toEqual([
+			{ field: 'email', before: 'old@example.test', after: 'new@example.test' },
+			{ field: 'phone', before: '+91 98300 12345', after: '+919000000001' },
+		]);
+		expect(consents.contactChanged.mock.calls).toEqual([
+			['cus_1', 'email', 'new@example.test'],
+			['cus_1', 'sms', '+919000000001'],
+		]);
+		// Each goes to what the account held before, never to the new address.
+		expect(notifications.send.mock.calls.map(([message]) => [message['channel'], message['destination']])).toEqual([
+			['email', 'old@example.test'],
+			['sms', '+91 98300 12345'],
+			['email', 'old@example.test'],
+		]);
+	});
+
+	it('changes one alone, and keeps the change when the warning cannot be delivered', async () => {
+		notifications.send.mockRejectedValue(new Error('bounced'));
+		await service().changeSignInAddress('cus_1', { email: 'new@example.test' }, ACTOR);
+		expect((audit.append.mock.lastCall?.[0] as AuditLog).diffs.map((diff) => diff.field)).toEqual(['email']);
+		expect(consents.contactChanged).toHaveBeenCalledTimes(1);
+		await service({ consents: null, countries: null }).changeSignInAddress(
+			'cus_1',
+			{ phone: '+919000000001' },
+			ACTOR,
+		);
+		expect((audit.append.mock.lastCall?.[0] as AuditLog).diffs.map((diff) => diff.field)).toEqual(['phone']);
+		expect(customers.findByEmail).toHaveBeenCalledTimes(1);
+		await service({ consents: null }).changeSignInAddress('cus_1', { email: 'other@example.test' }, ACTOR);
+		expect(consents.contactChanged).toHaveBeenCalledTimes(1);
+		notifications.send.mockResolvedValue({ status: 'sent' });
+	});
+
+	it('does nothing for the same details written another way', async () => {
+		const same = { email: 'OLD@example.test', phone: '+919830012345' };
+		expect(await service().changeSignInAddress('cus_1', same, ACTOR)).toEqual(held());
+		expect(await service().changeSignInAddress('cus_1', {}, ACTOR)).toEqual(held());
+		expect(sessions.revokeAllForUser).not.toHaveBeenCalled();
+	});
+
+	it('is refused for no account, a closed one, an address somebody else holds, and where nobody can be warned', async () => {
+		const change = () => service().changeSignInAddress('cus_1', { email: 'new@example.test' }, ACTOR);
+		customers.findById.mockResolvedValueOnce(null);
+		expect(await codeOf(change())).toBe('Customer not found');
+		customers.findById.mockResolvedValueOnce(held({ status: 'deleted' }));
+		expect(await codeOf(change())).toBe('Customer not found');
+		customers.findByEmail.mockResolvedValueOnce({ id: 'cus_2' });
+		expect(await codeOf(change())).toBe('A customer with that email already exists');
+		const silent = service({ notifications: null });
+		expect(await codeOf(silent.changeSignInAddress('cus_1', { email: 'new@example.test' }, ACTOR))).toBe(
+			'customer_contact_change_unavailable',
+		);
+		expect(customers.changeSignInAddress).not.toHaveBeenCalled();
+		// The account itself holding it already (its proof still pending) is no reason to refuse.
+		customers.findByEmail.mockResolvedValueOnce({ id: 'cus_1' });
+		expect(await codeOf(change())).toBe('saved');
+	});
+
+	it('says an address was taken in the same moment, and passes any other failure on', async () => {
+		customers.changeSignInAddress.mockRejectedValueOnce(new DuplicateIdentifierError('email'));
+		const change = () => service().changeSignInAddress('cus_1', { email: 'new@example.test' }, ACTOR);
+		expect(await codeOf(change())).toBe('customer_identifier_taken');
+		customers.changeSignInAddress.mockRejectedValueOnce(new Error('the database did not answer'));
+		expect(await codeOf(change())).toBe('the database did not answer');
+		expect(audit.append).not.toHaveBeenCalled();
+	});
+
+	it('leaves the record and the warning to the save that moved it first, and answers what the account holds now', async () => {
+		const now = held({ email: 'theirs@example.test' });
+		const change = () => service().changeSignInAddress('cus_1', { email: 'new@example.test' }, ACTOR);
+		for (const [current, answer] of [
+			[now, 'saved'],
+			[null, 'Customer not found'],
+			[held({ status: 'deleted' }), 'Customer not found'],
+		] as const) {
+			customers.changeSignInAddress.mockResolvedValueOnce(null);
+			customers.findById.mockResolvedValueOnce(held()).mockResolvedValueOnce(current);
+			expect(await codeOf(change())).toBe(answer);
+		}
+		customers.changeSignInAddress.mockResolvedValueOnce(null);
+		customers.findById.mockResolvedValueOnce(held()).mockResolvedValueOnce(now);
+		expect(await change()).toBe(now);
+		expect(audit.append).not.toHaveBeenCalled();
+		expect(notifications.send).not.toHaveBeenCalled();
+	});
+});

@@ -42,6 +42,8 @@ function setup(
 	options: {
 		current?: Record<string, unknown>;
 		fail?: string | null;
+		/** What a refusal names with it: a shut month's first open day. */
+		failParams?: object;
 		permissions?: string[];
 		banks?: number;
 		cancelResult?: unknown;
@@ -51,7 +53,8 @@ function setup(
 	const notifier = { showError: vi.fn(), showSuccess: vi.fn() };
 	const opened: unknown[] = [];
 	const asked: { start: ReturnType<typeof vi.fn> } = { start: vi.fn() };
-	const fail = () => throwError(() => ({ error: { error: { message: options.fail } } }));
+	const issues = options.failParams && [{ code: options.fail, message: options.fail, params: options.failParams }];
+	const fail = () => throwError(() => ({ error: { error: { message: options.fail, issues } } }));
 	const gateway = {
 		get: () => of(invoice(options.current)),
 		log: () =>
@@ -134,6 +137,20 @@ function setup(
 afterEach(() => setDateLanguage('en'));
 
 describe('an issued self-invoice (D3)', () => {
+	it('says why the payment’s own month could not take it when the first open day offered is declined', async () => {
+		const { page, gateway, notifier } = setup({
+			fail: 'voucher_problem:period_locked',
+			failParams: { bookOn: '2026-12-01' },
+			cancelResult: 'dismissed',
+		});
+		page.setAmount('60,000');
+		await page.pay(invoice() as never);
+		expect(gateway.pay).toHaveBeenCalledTimes(1);
+		expect(notifier.showError).toHaveBeenCalledWith(expect.stringContaining('book_on_declined_period_locked'));
+		expect(notifier.showSuccess).not.toHaveBeenCalled();
+		expect(page.monthWords('2026-11')).toBe('November 2026');
+	});
+
 	it('shows the day it was made on, what is owed, and offers Pay and Cancel to the right people', async () => {
 		const { fixture, page } = setup();
 		expect([page.madeOnDay(), page.owed(), page.canPay(), page.canCancel(), page.history()]).toEqual([

@@ -167,6 +167,10 @@ describe('a purchase entry’s page', () => {
 		await vi.waitFor(() => expect(gateway.returnsForEntry).toHaveBeenCalledWith('pe_31'));
 	});
 
+	it('names the month a late entry’s input tax was claimed in', () => {
+		expect(setup().page.monthWords('2027-01-31')).toBe('January 2027');
+	});
+
 	it('goes to edit, check, return and labels', () => {
 		const { page, router } = setup();
 		page.edit();

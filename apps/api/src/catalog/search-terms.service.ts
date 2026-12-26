@@ -135,7 +135,8 @@ export class SearchTermsService {
 	async save(id: string | null, body: SearchTermWrite, actorUserId: string | null): Promise<SearchTermSaveResult> {
 		const existing = id ? await this.requireTerm(id) : null;
 		const name = cleanText(body.name);
-		if (!name['en']) throw new BadRequestException('A name in English is required');
+		const english = name['en'];
+		if (!english) throw new BadRequestException('A name in English is required');
 		await this.requireTags(body.categoryIds, body.productIds);
 		const term = SearchTerm.parse({
 			id: existing?.id ?? `sterm_${randomUUID()}`,
@@ -154,14 +155,9 @@ export class SearchTermsService {
 			throw new ConflictException(
 				written.reason === 'stale'
 					? codedRefusal('stale_revision', 'Someone else changed this search word first', 'revision')
-					: codedRefusal(
-							'search_word_name_taken',
-							`There is a search word "${term.name['en']}" already`,
-							'name',
-							{
-								name: term.name['en'] ?? '',
-							},
-						),
+					: codedRefusal('search_word_name_taken', `There is a search word "${english}" already`, 'name', {
+							name: english,
+						}),
 			);
 		await this.record(actorUserId, 'catalog.search_term.save', term.id, {
 			name: term.name['en'],

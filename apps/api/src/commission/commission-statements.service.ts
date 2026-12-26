@@ -83,6 +83,11 @@ export class CommissionStatementsService {
 		};
 	}
 
+	/** Every place's name by its id. */
+	private async placeNames(): Promise<Map<string, string>> {
+		return new Map((await this.locations.list()).map((place) => [place.id, place.name] as const));
+	}
+
 	/**
 	 * Everyone with commission whom the reader may see (their own shops' people), each with their entries, by shop and
 	 * then by name: the month page's rows, and the people its Print prints.
@@ -90,13 +95,12 @@ export class CommissionStatementsService {
 	private async peopleInReach(
 		principal: AuthenticatedPrincipal | undefined,
 	): Promise<{ people: Employee[]; byPerson: Map<string, CommissionEntry[]>; placeName: Map<string, string> }> {
-		const [scope, everyone, places, entries] = await Promise.all([
+		const [scope, everyone, placeName, entries] = await Promise.all([
 			this.reach.scope(principal),
 			this.employees.list(),
-			this.locations.list(),
+			this.placeNames(),
 			this.repo.entriesFor(null),
 		]);
-		const placeName = new Map(places.map((place) => [place.id, place.name] as const));
 		const byPerson = new Map<string, CommissionEntry[]>();
 		for (const entry of entries.filter(shown))
 			byPerson.set(entry.employeeId, [...(byPerson.get(entry.employeeId) ?? []), entry]);
@@ -174,11 +178,11 @@ export class CommissionStatementsService {
 	}
 
 	/** What every statement reads beside the person's entries, read once however many statements are made. */
-	private async setting(placeName?: ReadonlyMap<string, string>): Promise<StatementSetting> {
-		const [approved, settings, places] = await Promise.all([
+	private async setting(known?: ReadonlyMap<string, string>): Promise<StatementSetting> {
+		const [approved, settings, placeName] = await Promise.all([
 			this.approved(),
 			this.repo.getSettings(),
-			placeName ? null : this.locations.list(),
+			known ?? this.placeNames(),
 		]);
 		const ruleSetName = new Map<string, string>();
 		const names = new Map<string, string | null>();
@@ -192,7 +196,7 @@ export class CommissionStatementsService {
 		return {
 			approved: approved.months,
 			commissionOn: !!settings?.enabled,
-			placeName: placeName ?? new Map((places ?? []).map((place) => [place.id, place.name] as const)),
+			placeName,
 			ruleSetName,
 		};
 	}

@@ -26,6 +26,9 @@ import { refusalsInWords } from './refusals-in-words';
 
 refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
+// Its own database: other test files run beside this one and empty theirs.
+process.env.MONGODB_DB_NAME = 'saha_textile_it_dispute_hold';
+
 /**
  * Audit A-46 on the real replica set: a chargeback holds its order. Orders, payments, disputes and stock-out notes are
  * the Mongo repositories with their transactions; the books, the wallet and the stock are stand-ins that count.

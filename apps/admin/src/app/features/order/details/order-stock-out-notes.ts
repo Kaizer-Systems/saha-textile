@@ -178,10 +178,10 @@ export class OrderStockOutNotes {
 	}
 
 	/** A refusal in words; one that means the screen's copy is old reads the notes again first. */
-	private async refused(error: unknown, noteId: string | null, fallback: string): Promise<void> {
+	private async refused(error: unknown, noteId: string, fallback: string): Promise<void> {
 		const code = apiIssues(error)[0]?.code ?? '';
 		if (NOTE_STALE.includes(code)) {
-			if (noteId) this.revisions.delete(noteId);
+			this.revisions.delete(noteId);
 			await this.refresh();
 		}
 		const own = NOTE_ERRORS[code];

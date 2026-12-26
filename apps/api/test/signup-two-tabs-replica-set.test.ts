@@ -16,6 +16,9 @@ import {
 	shopper,
 } from './shopper-identity-stack';
 
+// Its own database: other test files run beside this one and empty theirs.
+process.env.MONGODB_DB_NAME = 'saha_textile_it_signup_two_tabs';
+
 /**
  * One browser, two tabs, one sign-up, on the replica set.
  *

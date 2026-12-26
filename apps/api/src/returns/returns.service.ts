@@ -2560,13 +2560,14 @@ export class ReturnsService {
 		});
 	}
 
-	/** A refund that was started and made nothing: its claims go back to their payments and the note is free again. */
+	/**
+	 * A refund that was started and made nothing: its claims go back to their payments and the note is free again. Only
+	 * ever asked of a note whose refund is being sent.
+	 */
 	private async dropSending(note: CreditNote): Promise<CreditNote> {
-		const pending = note.refund?.sending;
-		if (!pending) return note;
+		const { claims } = note.refund?.sending as NonNullable<CreditNoteRefund['sending']>;
 		return this.tx.withTransaction(async (context) => {
-			for (const claim of pending.claims)
-				await this.payments.releaseRefund(claim.paymentId, claim.paise, context);
+			for (const claim of claims) await this.payments.releaseRefund(claim.paymentId, claim.paise, context);
 			return this.saveNote(
 				CreditNote.parse({ ...note, refund: { ...note.refund, sending: null } }),
 				note.version,

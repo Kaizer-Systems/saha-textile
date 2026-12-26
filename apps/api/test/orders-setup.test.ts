@@ -5,6 +5,7 @@ import {
 	ZoneRule,
 	type Coupon,
 	type DocumentNumberingSettings,
+	type NumberSeriesKey,
 } from '@saha-textile/contracts';
 import { LAW_YEARS } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
@@ -267,10 +268,22 @@ describe('document numbers (DEC-NUMBERING)', () => {
 					return current;
 				},
 			} as never,
-			{ peek: async () => 1, highestRunningNumber: async () => null, openingNumbers: async () => [] } as never,
+			{
+				peek: async () => 1,
+				highestRunningNumber: async () => null,
+				openingNumbers: async () => [],
+				// No series has issued a number yet: each one's next is 1.
+				stands: async (keys: NumberSeriesKey[]) =>
+					keys.map((key) => ({ key, nextCount: 1, last: null, opening: null })),
+			} as never,
 			{ listRegistrations: async () => [] } as never,
 			// GST's year by the shipped RS-YEARS, the books year from April.
 			{ years: async () => ({ gstYears: LAW_YEARS.entries, booksStartMonth: 4 }) } as never,
+			null,
+			null,
+			null,
+			// Only the Administrator role changes a number format.
+			{ isAdministrator: async (id: string | null) => id === 'adm' } as never,
 		);
 	}
 

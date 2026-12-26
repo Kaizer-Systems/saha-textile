@@ -75,6 +75,8 @@ function harness(
 		auditFails?: boolean;
 		/** The shared limits are spent. */
 		limited?: boolean;
+		/** The channel a code cannot go to anybody by: switched off, or no template yet. */
+		codesOff?: 'email' | 'sms';
 		/** Staff changed the address between the read and the write. */
 		movedMeanwhile?: boolean;
 		/** The consent store, when the change must also end that channel's offers (consent brief, 23 Dec 2026). */
@@ -120,7 +122,7 @@ function harness(
 			result.sent.push(input);
 			return 'sent';
 		},
-		canSend: async () => true,
+		canSend: async (_purpose: string, channel: string) => channel !== options.codesOff,
 		tryOtp: async ({ identifier, purpose, code }: { identifier: string; purpose: string; code: string }) => {
 			// Keyed on the destination AND the purpose, as the real store is: a code is only
 			// good for the value it was sent to.
@@ -297,6 +299,14 @@ describe('proof is required before anything happens', () => {
 	 * Ordering, stated on its own: the proof is checked BEFORE a message is dispatched, so this
 	 * route cannot be used to mail an arbitrary address without a credential.
 	 */
+	it('refuses a change whose code cannot go to anybody, before a limit is spent or anything is parked', async () => {
+		const h = harness({ codesOff: 'email' });
+		expect(await refusalCodeOf(startEmail(h))).toBe('otp_not_sent');
+		expect([h.reserved, h.sent, h.pending]).toEqual([[], [], null]);
+		// The other channel still works.
+		expect(await refusalCodeOf(startEmail(harness({ codesOff: 'sms' })))).toBe('did-not-throw');
+	});
+
 	it('proves the caller before it will send anywhere', async () => {
 		const h = harness();
 		await expect(startEmail(h, { proof: { password: 'wrong' } })).rejects.toThrow();

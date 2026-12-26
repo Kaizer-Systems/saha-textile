@@ -26,6 +26,9 @@ import type { AdminProductCard } from '@saha-textile/contracts';
 
 const h = vi.hoisted(() => ({ currencies: undefined as unknown, fetching: false }));
 const cart = signal<unknown>(undefined);
+/** Picture 11: where each line would go from, and whether that is an older cart's answer still on show. */
+const places = signal<unknown>(undefined);
+const older = signal(false);
 vi.mock('@data-access/queries/category.queries', async () => {
 	const { signal: make } = await import('@angular/core');
 	return {
@@ -44,6 +47,10 @@ vi.mock('@core/orders/orders.gateway', async (original) => ({
 	injectAdminCartQuery: (body: () => unknown) => {
 		body();
 		return { data: cart, isFetching: () => h.fetching };
+	},
+	injectAdminCartPlacesQuery: (body: () => unknown) => {
+		body();
+		return { data: places, isPlaceholderData: older };
 	},
 	injectOrderCurrenciesQuery: () => ({ data: () => h.currencies }),
 }));
@@ -85,7 +92,7 @@ const gateway = {
 	addOpenLines: vi.fn(() => of({})),
 };
 const coupons = { checkoutOptions: vi.fn(() => of([{ code: 'A' }])) };
-const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
+const notifier = { showSuccess: vi.fn(), showError: vi.fn(), showWarning: vi.fn() };
 const router = { navigate: vi.fn(async () => true) };
 const activeModal = { close: vi.fn() };
 let answer: unknown = null;
@@ -146,6 +153,8 @@ afterEach(() => {
 	vi.useRealTimers();
 	vi.clearAllMocks();
 	cart.set(undefined);
+	places.set(undefined);
+	older.set(false);
 	h.currencies = undefined;
 	h.fetching = false;
 	sessionStorage.clear();
@@ -436,6 +445,8 @@ describe('Create order: the cart (oc01–oc04, oo02)', () => {
 			const quiet = make(CreateOrder, { heldFrom: 'ord_9' });
 			await settle();
 			expect(quiet.draft.heldFrom()).toBeNull();
+			// OA-08: it says why, so the cart on the page isn't taken for the held money's.
+			expect(notifier.showWarning).toHaveBeenLastCalledWith('ord_held_start_none(ST-9)');
 		}
 		started.draft.clear();
 		gateway.detail.mockReturnValueOnce(
@@ -444,10 +455,65 @@ describe('Create order: the cart (oc01–oc04, oo02)', () => {
 		const gone = make(CreateOrder, { heldFrom: 'ord_9' });
 		await settle();
 		expect(gone.draft.heldFrom()).toBeNull();
+		expect(notifier.showWarning).toHaveBeenLastCalledWith('ord_held_start_guest(ST-9)');
 		gateway.detail.mockReturnValueOnce(throwError(() => new Error('down')) as never);
 		make(CreateOrder, { heldFrom: 'ord_10' });
 		await settle();
 		expect(notifier.showError).toHaveBeenLastCalledWith('ord_action_failed');
+	});
+
+	it('says where each line would go from, and that two places mean two parcels (picture 11)', () => {
+		const { c, draft } = make(CreateOrder);
+		for (const productId of ['p1', 'p2']) draft.add({ productId, variationId: null, quantity: 1, soldBy: 'piece' });
+		cart.set({
+			subtotal: 8_100,
+			lines: [
+				{ problem: null, lineTotal: 6_800 },
+				{ problem: 'limited', lineTotal: 1_300 },
+			],
+		});
+		const shown = () =>
+			c.shownRows().map((row) => [row.amount, row.quantity, row.scanned, row.problem, row.goesFrom]);
+		// Not known yet: no place is named.
+		expect([shown(), c.goesFromTwo()]).toEqual([
+			[
+				['₹6,800', '1', false, null, null],
+				['₹1,300', '1', false, 'limited', null],
+			],
+			false,
+		]);
+		places.set({
+			places: ['loc_bar', 'loc_gar'],
+			lines: [{ locationName: 'Barasat warehouse' }, { locationName: null }],
+		});
+		expect([c.shownRows().map((row) => row.goesFrom), c.goesFromTwo()]).toEqual([
+			['Barasat warehouse', null],
+			true,
+		]);
+		// The answer for the cart as it was, still on show while the new one is asked, names nothing.
+		older.set(true);
+		expect([c.shownRows().map((row) => row.goesFrom), c.goesFromTwo()]).toEqual([[null, null], false]);
+		older.set(false);
+		draft.add({ productId: 'p3', variationId: null, quantity: 1, soldBy: 'piece' });
+		expect(c.shownRows().map((row) => [row.amount, row.goesFrom])).toEqual([
+			['—', null],
+			['—', null],
+			['—', null],
+		]);
+	});
+
+	it('takes a card’s Add and the cart’s − and + to the order while the counter is off, and scans nothing', async () => {
+		const { c, draft } = make(CreateOrder);
+		await c.addCard(card());
+		const key = draft.lines()[0]?.key as string;
+		c.step(key, 1);
+		expect(draft.lines().map((line) => [line.productId, line.quantity])).toEqual([['p1', 2]]);
+		c.step(key, -1);
+		expect(draft.count()).toBe(1);
+		c.term.setValue('TANT-MAR-01');
+		const preventDefault = vi.fn();
+		await c.scanTerm({ preventDefault } as unknown as Event);
+		expect([preventDefault.mock.calls.length, c.term.value]).toEqual([0, 'TANT-MAR-01']);
 	});
 
 	it('adds the cart to the open order only when it can, and shows a refusal', async () => {

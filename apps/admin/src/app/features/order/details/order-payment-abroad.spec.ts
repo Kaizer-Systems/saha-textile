@@ -197,6 +197,8 @@ describe('Record payment › From abroad', () => {
 			proofMediaId: null,
 			collector: null,
 			collectedBy: null,
+			// Its own day's month is open, so no other day to book it on.
+			bookOn: null,
 			abroad: {
 				currency: 'USD',
 				amountSent: 1200,

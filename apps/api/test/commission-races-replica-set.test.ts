@@ -10,7 +10,7 @@ import {
 	getMongoose,
 } from '@saha-textile/adapters-db-mongo';
 import type { Attendance, CommissionEntry, CreditNote, Employee, Order, TaxInvoice } from '@saha-textile/contracts';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { CommissionEntriesService } from '../src/commission/commission-entries.service';
@@ -34,6 +34,9 @@ import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.se
  *   node scripts/secrets/test-login.mjs run saha_textile_test -- pnpm --filter @saha-textile/api exec vitest run test/commission-races-replica-set.test.ts
  */
 process.env.MONGODB_DB_NAME = 'saha_textile_it_commission_races';
+
+// Dropping the database and building its indexes takes longer than the usual limit while other files run beside it.
+vi.setConfig({ testTimeout: 240_000, hookTimeout: 180_000 });
 
 function hasMongoEnv(): boolean {
 	if (process.env.RUN_DB_IT !== '1') return false;

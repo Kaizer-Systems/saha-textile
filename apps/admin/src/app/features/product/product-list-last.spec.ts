@@ -134,6 +134,18 @@ describe('Product list: the last cases', () => {
 		h.page = undefined;
 	});
 
+	it('draws the words of a pill as words, whatever signs a language’s own text holds', () => {
+		h.page = { items: [listRow({ showOnShop: true })], total: 1 };
+		const { page } = make();
+		vi.spyOn(TestBed.inject(TranslocoService), 'translate').mockImplementation(((key: string) =>
+			key === 'shown' ? 'Shown <to all> & sold' : key) as never);
+		TestBed.tick();
+		expect(page.tableConfig().data[0]?.shop).toBe(
+			'<div class="status-in_stock"><span>Shown &#60;to all&#62; &#38; sold</span></div>',
+		);
+		h.page = undefined;
+	});
+
 	it('on the server: no drafts read, and Edit keeps no queue', () => {
 		const { page, drafts, router } = make(undefined, 'server');
 		expect(drafts.list).not.toHaveBeenCalled();

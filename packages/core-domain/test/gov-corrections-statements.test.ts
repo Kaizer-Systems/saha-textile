@@ -223,3 +223,37 @@ describe('the starter data (CH-COMMON v13, the layouts)', () => {
 		);
 	});
 });
+
+const NO_BALANCES = { closing: {}, opening: {} };
+
+describe('a line that catches what no other line reads', () => {
+	it('names a group the books lack, and leaves out only ledgers it can find', () => {
+		const rest = (key: string, except: ReportLine['except'] = []) =>
+			line('others', null, { sources: [{ kind: 'rest', key }], except });
+		expect(reportRows(report([rest('nowhere')]), books, NO_BALANCES, null).problems).toEqual([
+			'report_source_unknown:rest:nowhere',
+		]);
+		const except = [{ kind: 'rest' as const, key: 'indirect_expenses' }, ...PRIOR];
+		const caught = reportRows(report([rest('indirect_expenses', except)]), books, column, null);
+		expect(caught.problems.filter((problem) => problem.startsWith('report_source_unknown'))).toEqual([]);
+		// Rent alone: the prior-period ledgers are left for another line to read.
+		expect(caught.rows.map((row) => [row.key, Math.abs(row.thisYearPaise)])).toEqual([['others', 2_000_000]]);
+	});
+});
+
+describe('the note about the year’s close', () => {
+	it('comes last, in words, and only when it says something', () => {
+		const view = (texts: string[]) =>
+			statementView({
+				kind: 'profitLoss',
+				rows: [],
+				lines: [],
+				firstNote: 3,
+				yearClose: { kind: 'yearNotClosed', texts },
+			} as never).notes;
+		expect(view([])).toEqual([]);
+		expect(view(['The year is open.'])).toEqual([
+			expect.objectContaining({ number: 3, key: 'yearNotClosed', texts: ['The year is open.'], paise: 0 }),
+		]);
+	});
+});

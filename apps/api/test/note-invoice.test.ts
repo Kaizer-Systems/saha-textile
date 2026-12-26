@@ -95,6 +95,9 @@ type Setup = {
 	others?: StockOutNote[];
 	scope?: { all: boolean; ids: string[] };
 	earlier?: { id: string; status: string; totalINR: number }[];
+	/** What is on hand at each place, by variant; nothing said: plenty at Barasat. */
+	onHand?: { variantId: string; locationId: string; onHand: number }[];
+	giftCards?: object;
 };
 function setup(options: Setup = {}) {
 	const order = options.order === undefined ? makeOrder() : options.order;
@@ -109,6 +112,7 @@ function setup(options: Setup = {}) {
 		move: async (m: { variantId: string; heldDelta: number }) =>
 			void calls.push(`hold ${m.variantId} ${m.heldDelta}`),
 		locationStock: async (ids: string[]) =>
+			options.onHand?.map((r) => ({ held: 0, reserved: 0, ...r })) ??
 			ids.map((variantId) => ({ variantId, locationId: 'loc_bar', onHand: 9, held: 0, reserved: 0 })),
 	};
 	const orderStock = {
@@ -163,7 +167,8 @@ function setup(options: Setup = {}) {
 			}),
 			summary: async () => ({}),
 		} as never,
-		{ letGo: async () => undefined, invoiced: async () => undefined } as never,
+		{ letGo: async (_o: Order, why: string) => void calls.push(`let go of credit: ${why}`) } as never,
+		(options.giftCards ?? null) as never,
 	);
 	return { service, calls, holds, update, saved: () => saved, savedNote: () => savedNote };
 }
@@ -174,10 +179,11 @@ describe('making the tax invoice from a stock-out note', () => {
 	it('sells the good pieces, holds the bad ones, invoices only the good, and packs the order with money held', async () => {
 		const { service, calls, holds, saved, savedNote } = setup();
 		const done = await service.invoice('ord_1', 'sn_1', write(), OWNER, new Date('2026-12-22T00:52:00Z'));
-		expect(calls).toEqual(['hold v_b 1', 'release c×1', 'hold v_c 1', 'sell a×1,b×1,c×2']);
+		// The order lets go of what is left out first, then a swapped piece's bad twin is held from what is free.
+		expect(calls).toEqual(['release c×1', 'hold v_c 1', 'hold v_b 1', 'sell a×1,b×1,c×2']);
 		expect(holds.map((h) => [h['variantId'], h['reason'], h['note'], h['locationId']])).toEqual([
-			['v_b', 'damaged', 'stained: Spot · SN/26-27/000001', 'loc_bar'],
 			['v_c', 'damaged', 'damaged or torn: Pulled thread · SN/26-27/000001', 'loc_bar'],
+			['v_b', 'damaged', 'stained: Spot · SN/26-27/000001', 'loc_bar'],
 		]);
 		expect(done.invoice.number).toBe('TI/26-27/000007');
 		expect(savedNote()).toMatchObject({ status: 'invoiced', invoiceId: 'ti_7' });
@@ -322,5 +328,205 @@ describe('making the tax invoice from a stock-out note', () => {
 		const broken = setup();
 		broken.update.mockRejectedValueOnce(new Error('database down'));
 		await expect(broken.service.invoice('ord_1', 'sn_1', write(), OWNER)).rejects.toThrow('database down');
+	});
+});
+
+describe('a swap, once the note is decided (OS-12)', () => {
+	const swapped = (over: Partial<StockOutNote['rows'][number]> = {}) =>
+		row('b~1', 'b', { check: 'cant_go', reason: 'stained', outcome: 'swap', ...over });
+
+	it('needs a free piece of the same at the note’s own place, one for each piece swapped', async () => {
+		const press = (rows: StockOutNote['rows'], onHand: Setup['onHand']) =>
+			setup({ note: note({ rows }), onHand }).service.invoice('ord_1', 'sn_1', write(), OWNER);
+		const short = { message: 'stock_out_swap_no_spare' };
+		// None on record there; one at another shop only; one there for two bad pieces.
+		await expect(press([swapped()], [])).rejects.toMatchObject(short);
+		await expect(
+			press([swapped()], [{ variantId: 'v_b', locationId: 'loc_mad', onHand: 5 }]),
+		).rejects.toMatchObject(short);
+		const one = [{ variantId: 'v_b', locationId: 'loc_bar', onHand: 1 }];
+		await expect(press([swapped(), swapped({ rowId: 'b~2' })], one)).rejects.toMatchObject(short);
+		await expect(press([swapped()], one)).resolves.toMatchObject({ invoice: { id: 'ti_7' } });
+	});
+
+	it('is never possible for a made-to-order piece', async () => {
+		const order = makeOrder({ lines: [saree('a'), saree('b', 1, { madeToOrder: true })] });
+		const { service, update } = setup({ order, note: note({ rows: [row('a~1', 'a'), swapped()] }) });
+		await expect(service.invoice('ord_1', 'sn_1', write(), OWNER)).rejects.toMatchObject({
+			message: 'stock_out_swap_made_to_order',
+		});
+		expect(update).not.toHaveBeenCalled();
+	});
+});
+
+describe('a note none of whose pieces can go (OS-06)', () => {
+	const failed = (over: Partial<StockOutNote> = {}) =>
+		note({
+			rows: [
+				row('a~1', 'a', { check: 'cant_go', reason: 'damaged', outcome: 'leave_out' }),
+				row('b~1', 'b', { check: 'cant_go', reason: 'missing', outcome: 'leave_out' }),
+			],
+			...over,
+		});
+	const two = (over: Record<string, unknown> = {}) => makeOrder({ lines: [saree('a'), saree('b')], ...over });
+
+	it('is closed with no invoice: nothing sold, no money held, and the order left to be cancelled', async () => {
+		const { service, calls, saved, savedNote } = setup({ order: two(), note: failed() });
+		const done = await service.close('ord_1', 'sn_1', { revision: 3 }, OWNER, new Date('2026-12-22T01:00:00Z'));
+		expect(done.nothingToSend).toBe(true);
+		expect(savedNote()).toMatchObject({ status: 'closed', invoiceId: null });
+		expect(calls).toEqual([
+			'release a×1',
+			'hold v_a 1',
+			'release b×1',
+			'hold v_b 1',
+			'let go of credit: pieces_left_out',
+		]);
+		expect(saved()).toMatchObject({ status: 'processing' });
+		expect(saved()?.moneyLeft).toBeUndefined();
+		expect(saved()?.history.at(-1)).toMatchObject({
+			kind: 'pieceCheck',
+			detail: { note: 'SN/26-27/000001', closed: true, nothingToSend: true, leftINR: 0 },
+		});
+	});
+
+	it('holds the money of its pieces when another place has sent its own, afresh once earlier held money is settled', async () => {
+		const others = [note({ id: 'sn_2', locationId: 'loc_mad', status: 'invoiced' })];
+		const earlier = [{ id: 'ti_6', status: 'issued', totalINR: 2100, lines: [{ lineId: 'm', quantity: 1 }] }];
+		const balance = {
+			goodsINR: 6300,
+			couponINR: 0,
+			shippingINR: 0,
+			totalINR: 6300,
+			paidINR: 6300,
+			dueINR: 0,
+			paidAheadINR: 0,
+		};
+		const lines = [saree('a'), saree('b'), saree('m', 1, { fromLocationId: 'loc_mad' })];
+		const left = { amountINR: 500, since: '2026-12-01T00:00:00.000Z', choice: 'wallet', settledAt: null };
+		const closedWith = async (moneyLeft?: object) => {
+			const made = setup({ order: two({ lines, balance, moneyLeft }), note: failed(), others, earlier });
+			await made.service.close('ord_1', 'sn_1', { revision: 3 }, OWNER, new Date('2026-12-22T01:00:00Z'));
+			return made.saved();
+		};
+		const held = { amountINR: 4200, since: '2026-12-22T01:00:00.000Z', choice: 'hold', settledAt: null };
+		await expect(closedWith()).resolves.toMatchObject({ status: 'packed', moneyLeft: held });
+		await expect(closedWith({ ...left, settledAt: '2026-12-05T00:00:00.000Z' })).resolves.toMatchObject({
+			moneyLeft: held,
+		});
+		// Money already held and not settled keeps its day and the buyer's choice; its amount follows the summary.
+		await expect(closedWith(left)).resolves.toMatchObject({ moneyLeft: left });
+	});
+
+	it('cannot be closed while it has a good piece', async () => {
+		const { service, update } = setup();
+		await expect(service.close('ord_1', 'sn_1', { revision: 3 }, OWNER)).rejects.toMatchObject({
+			message: 'stock_out_note_has_good_pieces',
+		});
+		expect(update).not.toHaveBeenCalled();
+	});
+});
+
+describe('an order that moved on while its note was open', () => {
+	it('is not invoiced once it was sent, or when a line of the note is gone from it', async () => {
+		const refused = (order: Order) => setup({ order }).service.invoice('ord_1', 'sn_1', write(), OWNER);
+		await expect(refused(makeOrder({ status: 'shipped' }))).rejects.toMatchObject({
+			message: 'stock_out_order_not_open',
+		});
+		await expect(refused(makeOrder({ lines: [saree('a'), saree('b')] }))).rejects.toMatchObject({
+			message: 'stock_out_note_changed',
+		});
+	});
+});
+
+describe('the promotional gift card share of left-out pieces (OS-18)', () => {
+	const draw = {
+		lotId: 'lot_1',
+		lotKind: 'promotional',
+		cardId: 'gc_1',
+		last4: '4821',
+		amountINR: 210,
+		refundedINR: 0,
+		expiresOn: '2027-03-31',
+	};
+	const back = {
+		drawLotId: 'lot_1',
+		cardId: 'gc_1',
+		last4: '4821',
+		lotId: 'lot_2',
+		amountINR: 105,
+		until: '2027-03-31',
+		ended: false,
+		reason: 'pieces_left_out',
+		document: { type: 'order', id: 'ord_1', number: 'ST-2612-257560' },
+		round: 0,
+		valueINR: 1995,
+		on: '2026-12-22',
+		at: '2026-12-22T01:00:00.000Z',
+		by: 'adm_1',
+		undoneAt: null,
+	};
+	const cards = () => ({
+		givePromoBack: vi.fn(async (..._args: unknown[]) => ({
+			draws: [{ ...draw, refundedINR: 105 }],
+			backs: [back],
+		})),
+	});
+	const leaveOut = (lineId: string) =>
+		note({
+			rows: [
+				row('a~1', 'a'),
+				row(`${lineId}~1`, lineId, { check: 'cant_go', reason: 'damaged', outcome: 'leave_out' }),
+			],
+		});
+	// ₹210 of promotional money over two sarees of ₹2,100: ₹105 off each.
+	const order = (over: Record<string, unknown> = {}) =>
+		makeOrder({
+			lines: [saree('a', 1, { couponINR: 105 }), saree('b', 1, { couponINR: 105 })],
+			giftCardDiscounts: [draw],
+			...over,
+		});
+
+	it('goes back to its card in the same step, once for the note', async () => {
+		const giftCards = cards();
+		const { service, saved } = setup({ order: order(), note: leaveOut('b'), giftCards });
+		await service.invoice('ord_1', 'sn_1', write(), OWNER);
+		expect(giftCards.givePromoBack).toHaveBeenCalledTimes(1);
+		expect(giftCards.givePromoBack.mock.calls[0]?.slice(1, 3)).toEqual([
+			10_500,
+			{ key: 'order:ord_1:promo:left:sn_1', reason: 'pieces_left_out', by: 'adm_1', valuePaise: 199_500 },
+		]);
+		expect(saved()).toMatchObject({ giftCardDiscounts: [{ refundedINR: 105 }], promoBacks: [back] });
+	});
+
+	it('is added after what an earlier note gave back', async () => {
+		const before = { ...back, lotId: 'lot_0', amountINR: 10, valueINR: 190 };
+		const { service, saved } = setup({
+			order: order({ promoBacks: [before] }),
+			note: leaveOut('b'),
+			giftCards: cards(),
+		});
+		await service.invoice('ord_1', 'sn_1', write(), OWNER);
+		expect(saved()?.promoBacks?.map((one) => one.lotId)).toEqual(['lot_0', 'lot_2']);
+	});
+
+	it('is nothing when no piece is left out, no promotional money is out, or the pieces cost nothing', async () => {
+		const press = async (options: Setup) => {
+			const giftCards = cards();
+			const { service, saved } = setup({ ...options, giftCards });
+			await service.invoice('ord_1', 'sn_1', write(), OWNER);
+			expect(giftCards.givePromoBack).not.toHaveBeenCalled();
+			expect(saved()?.promoBacks).toBeUndefined();
+		};
+		await press({ order: order(), note: note({ rows: [row('a~1', 'a'), row('b~1', 'b')] }) });
+		await press({
+			order: order({ giftCardDiscounts: [{ ...draw, refundedINR: 210 }] }),
+			note: leaveOut('b'),
+		});
+		const free = saree('f', 1, { unitPriceINR: 0, unitPricePaid: 0, lineTotalINR: 0, lineTotalPaid: 0 });
+		await press({
+			order: order({ lines: [saree('a', 1, { couponINR: 210 }), free] }),
+			note: leaveOut('f'),
+		});
 	});
 });

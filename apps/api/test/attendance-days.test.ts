@@ -55,6 +55,8 @@ function build(
 		run?: { status: string };
 		monthSaveFails?: Error;
 		audited?: boolean;
+		/** Days a location is closed, as the calendar keeps them. */
+		closed?: { id: string; day: string }[];
 	} = {},
 ) {
 	const store = new Map<string, AttendanceDay>();
@@ -144,6 +146,15 @@ function build(
 		monthStore as never,
 		{ get: async () => options.run ?? null } as never,
 		...(options.audited ? [audit as never] : []),
+		...(options.closed
+			? [
+					null,
+					null,
+					{
+						month: async (month: string) => options.closed?.filter((c) => c.day.startsWith(month)) ?? [],
+					} as never,
+				]
+			: []),
 	);
 	return { service, days, store, months, monthStore, audit };
 }
@@ -735,6 +746,32 @@ describe('My attendance and asking for leave (AT1)', () => {
 		await expect(ask('2027-01-01', '2027-08-31')).rejects.toSatisfy((e) => code(e) === 'leave_not_enough');
 		expect(await ask('2027-01-01', '2027-06-30')).toHaveLength(155);
 		await expect(ask('2027-07-01', '2027-08-31')).rejects.toSatisfy((e) => code(e) === 'leave_not_enough');
+	});
+});
+
+describe('half a day kept as a whole day of leave, and days a location is closed', () => {
+	it('counts no lateness on a day that stays leave after marking out', async () => {
+		const { service, store } = build();
+		await service.markIn(staff('priya'), at('10:40'));
+		const marked = store.get('priya_2026-11-25') as AttendanceDay;
+		// A whole day of leave on which the person looked in for twenty minutes: it stays leave, and nobody is late for it.
+		store.set(marked.id, { ...marked, leaveKey: 'CL', halfOf: null, lateMinutes: 40 });
+		expect(await service.markOut(staff('priya'), at('11:00'))).toMatchObject({
+			status: 'leave',
+			leaveKey: 'CL',
+			lateMinutes: 0,
+		});
+	});
+
+	it('leaves the days the location is closed out of the leave asked for', async () => {
+		const closed = { locationId: 'loc_gariahat', kind: 'closed', reason: 'Stock-taking', paid: true, rules: [] };
+		const { service } = build({ closed: [{ ...closed, id: 'loc_gariahat_2026-12-02', day: '2026-12-02' }] });
+		const asked = await service.askLeave(
+			staff('priya'),
+			{ leaveKey: 'CL', from: '2026-12-01', to: '2026-12-03', half: false, reason: '' },
+			at('09:00'),
+		);
+		expect(asked.map((d) => d.day)).toEqual(['2026-12-01', '2026-12-03']);
 	});
 });
 

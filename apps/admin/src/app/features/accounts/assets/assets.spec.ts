@@ -730,6 +730,8 @@ describe('adding an asset (R2)', () => {
 		const sent = () => calls.create.mock.lastCall as unknown as [Record<string, unknown>];
 		expect(sent()[0]).not.toHaveProperty('depreciationBeforeBooksINR');
 		expect(sent()[0]).toMatchObject({ acquisition: { kind: 'books' } });
+		page.pickCostLedger({ value: null } as never);
+		expect(page.costLedgerId()).toBe('');
 		page.pickCostLedger({ value: 'led_pc' } as never);
 		enter(el(fixture, '#asset_earlier'), '42000.5');
 		await page.save();

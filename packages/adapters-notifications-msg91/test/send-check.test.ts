@@ -112,3 +112,35 @@ describe('whether a kind of message may go now (stoppedNow)', () => {
 		await expect(build({ template: null }).adapter.stoppedNow(BACK_IN_STOCK)).resolves.toBeNull();
 	});
 });
+
+describe('whether a message of a kind would reach MSG91 now', () => {
+	const template = {
+		key: 'back_in_stock',
+		channel: 'email',
+		status: 'approved',
+		emailTemplateId: 'back-in-stock-email',
+	} as const;
+
+	it('is yes with its switches on and a template that has an MSG91 id on the channel', async () => {
+		const run = build({ template });
+		await expect(run.adapter.canGo(BACK_IN_STOCK)).resolves.toBe(true);
+		expect(run.templates.findByKey).toHaveBeenLastCalledWith('back_in_stock', 'email');
+		expect(run.writes()).toEqual([]);
+	});
+
+	it('is no while the message is stopped, whatever its template says', async () => {
+		await expect(build({ template, allows: false }).adapter.canGo(BACK_IN_STOCK)).resolves.toBe(false);
+		await expect(
+			build({ template: { ...template, status: 'disabled' } }).adapter.canGo(BACK_IN_STOCK),
+		).resolves.toBe(false);
+	});
+
+	it('is no without a template, with another channel’s template, or without an id at MSG91', async () => {
+		for (const other of [
+			null,
+			{ ...template, channel: 'sms' as const, msg91SmsTemplateId: 'sms-1' },
+			{ ...template, emailTemplateId: null },
+		])
+			await expect(build({ template: other }).adapter.canGo(BACK_IN_STOCK)).resolves.toBe(false);
+	});
+});

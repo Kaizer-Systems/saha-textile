@@ -5,6 +5,12 @@ import type { FastifyReply } from 'fastify';
 export type RefusedRateLimit = Extract<RateLimitDecision, { allowed: false }>;
 
 /**
+ * The refusal of somebody signed in who has used up their own tries (their password, their proof that it is them): in
+ * words, with no `Retry-After`, as it is not about their network.
+ */
+export const triesSpent = (): HttpException => new HttpException('Too many requests', HttpStatus.TOO_MANY_REQUESTS);
+
+/**
  * The response for an ADDRESS-scoped refusal.
  *
  * `429` with `Retry-After` is safe here and useful: the limit is a property of the caller's
@@ -17,5 +23,5 @@ export type RefusedRateLimit = Extract<RateLimitDecision, { allowed: false }>;
  */
 export function tooManyRequests(decision: RefusedRateLimit, reply?: FastifyReply): HttpException {
 	if (reply) void reply.header('retry-after', String(decision.retryAfterSeconds));
-	return new HttpException('Too many requests', HttpStatus.TOO_MANY_REQUESTS);
+	return triesSpent();
 }

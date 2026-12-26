@@ -144,6 +144,14 @@ import { actList, mustWorkAt, seenRows } from '../locations/location-reach.guard
 import { AtPlace, EveryPlaceOnly, PlaceNamed, WithinReach } from '../locations/place.decorator';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
+
+/** What a bill from abroad makes its self-invoice of: the list's rule and its lines, and the store that takes it. */
+interface ImportedSupply {
+	invoices: Pick<SelfInvoiceRepository, 'insert'>;
+	rule: RcmChoice;
+	rateLines: SelfInvoiceRateLine[];
+}
+
 /**
  * The ledgers a bill's line can be booked to: active expense ledgers open to postings (not control ledgers), leaving out
  * a firm's appropriation ledgers (interest, remuneration and share of profit to partners), which share the profit
@@ -773,12 +781,13 @@ export class ExpenseBillsService {
 	 * self-invoice keeps it, with one line for each service code and rate on the bill. Refused in words when the list the
 	 * company has installed has no such entry that day.
 	 */
-	private async importRule(bill: ExpenseBill): Promise<{ rule: RcmChoice; rateLines: SelfInvoiceRateLine[] }> {
+	private async importRule(bill: ExpenseBill): Promise<ImportedSupply> {
 		if (!this.selfInvoices || !this.templates) throw refuse('self_invoices_unavailable');
 		const hit = await this.templates.ruleOn('RS-RCM', IMPORT_OF_SERVICES, bill.billDate);
 		if (!hit) throw refuse('expense_bill_import_rule_missing');
 		const rateLines = importRateLines(bill.lines);
 		return {
+			invoices: this.selfInvoices,
 			rule: importChoiceOf(hit.entry, { code: hit.ref.setCode, version: hit.ref.version }, rateLines),
 			rateLines,
 		};
@@ -791,13 +800,12 @@ export class ExpenseBillsService {
 	 */
 	private async importSelfInvoice(
 		bill: ExpenseBill & { number: string },
-		imported: { rule: RcmChoice; rateLines: SelfInvoiceRateLine[] },
+		imported: ImportedSupply,
 		voucherId: string,
 		by: string | null,
 		now: Date,
 		context: NonNullable<Parameters<ExpenseBillRepository['save']>[2]>,
 	): Promise<SelfInvoice> {
-		if (!this.selfInvoices) throw refuse('self_invoices_unavailable');
 		const [supplier, location] = await Promise.all([
 			this.suppliers.findById(bill.supplierId),
 			this.locations.list().then((rows) => rows.find((l) => l.id === bill.locationId)),
@@ -855,7 +863,7 @@ export class ExpenseBillsService {
 			cancelledAt: null,
 			cancelledBy: null,
 		});
-		await this.selfInvoices.insert(invoice, context);
+		await imported.invoices.insert(invoice, context);
 		return invoice;
 	}
 
@@ -1275,7 +1283,8 @@ export class ExpenseBillsService {
 	): Promise<ExpenseBill> {
 		const bill = await this.get(id);
 		if (write.version !== bill.version) throw new ConflictException(accountsRefusal('expense_bill_changed'));
-		const note = (bill.creditNotes ?? []).find((n) => n.id === noteId);
+		const notes = bill.creditNotes ?? [];
+		const note = notes.find((n) => n.id === noteId);
 		if (!note) {
 			// Undone already (a second press): the bill as it stands.
 			if (bill.creditNotesUndone?.some((n) => n.id === noteId)) return bill;
@@ -1299,7 +1308,7 @@ export class ExpenseBillsService {
 			return this.saved(
 				{
 					...bill,
-					creditNotes: (bill.creditNotes ?? []).filter((n) => n.id !== noteId),
+					creditNotes: notes.filter((n) => n.id !== noteId),
 					creditNotesUndone: [
 						...(bill.creditNotesUndone ?? []),
 						{

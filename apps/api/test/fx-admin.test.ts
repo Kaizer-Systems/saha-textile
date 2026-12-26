@@ -58,6 +58,8 @@ const harness = (initial: Currency[] = [], options: { superAdmin?: boolean; rate
 		{ findActive: async () => (options.superAdmin ? { id: 'a' } : null) } as never,
 		{ findById: async (id: string) => (id === 'admin-1' ? { displayName: 'Moulik Patra' } : null) } as never,
 		audit as never,
+		// The one answer to "is this person an Administrator"; left out, nobody is.
+		options.superAdmin === undefined ? null : { isAdministrator: async () => options.superAdmin === true },
 	);
 	return { service, repo, fx, audit };
 };

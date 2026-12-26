@@ -156,8 +156,13 @@ describe('placeWords (§8)', () => {
 			'ord_card_online(31) · ord_card_ships_from(Barasat)',
 		);
 		expect(placeWords(card({ stock: 31, shipsFrom: null }), false, t)).toBe('ord_card_online(31)');
-		expect(placeWords(card({ stock: 0 }), false, t)).toBe('ord_card_in_stock(0)');
-		expect(placeWords(card({ stock: null }), false, t)).toBe('');
+		expect(placeWords(card({ stock: 0, elsewhere: 0 }), false, t)).toBe('ord_card_in_stock(0)');
+		expect(placeWords(card({ stock: null, elsewhere: 0 }), false, t)).toBe('');
+	});
+
+	it('says none is in a place that ships when only a shop that doesn’t ship holds some (picture 11)', () => {
+		expect(placeWords(card({ stock: 0, elsewhere: 36 }), false, t)).toBe('ord_card_none_ship');
+		expect(placeWords(card({ stock: null, elsewhere: 1 }), false, t)).toBe('ord_card_none_ship');
 	});
 });
 
@@ -459,6 +464,70 @@ describe('the order card (§8)', () => {
 		expect(transfers.stock).toHaveBeenCalledWith({ search: 'Maroon silk', pageSize: 25 });
 	});
 
+	it('asks one shop that doesn’t ship for the shipping place the server names (picture 11)', async () => {
+		const online = mountCard({ stock: 0 }, null, '');
+		// Not read yet, then read: Barasat is where it goes, by name.
+		expect(online.page.requestPlace()).toBeNull();
+		online.page.cardStock.set(stockView({ at: null, requestFor: 'bar' }));
+		expect(online.page.requestPlace()).toBe('Barasat');
+		// The reader works at no place that ships online orders, or the place isn't in the list.
+		online.page.cardStock.set(stockView({ at: null, requestFor: null }));
+		expect(online.page.requestPlace()).toBeNull();
+		online.page.cardStock.set(stockView({ at: null, requestFor: 'gone' }));
+		expect(online.page.requestPlace()).toBeNull();
+		// Never at a counter, nor without Transfers › Request stock.
+		const counter = mountCard();
+		counter.page.cardStock.set(stockView());
+		expect(counter.page.requestPlace()).toBeNull();
+		granted = [];
+		const reader = mountCard({ stock: 0 }, null, '');
+		reader.page.cardStock.set(stockView({ at: null, requestFor: 'bar' }));
+		expect(reader.page.requestPlace()).toBeNull();
+	});
+
+	it('opens Request stock from the shop whose link was pressed, and keeps the popup’s own choice otherwise', async () => {
+		granted = ['transfer.create'];
+		const to = Object.assign(
+			vi.fn(() => 'bar'),
+			{ set: vi.fn() },
+		);
+		const from = { set: vi.fn() };
+		popupInstance = { start: vi.fn(), to, from };
+		popupAnswer = null;
+		orders.cardStock.mockImplementation(() => of(stockView({ at: null, requestFor: 'bar' })));
+		transfers.stock.mockImplementation(() =>
+			of({ items: [{ variantId: 'v1' }], reach: ['bar'], locations: [{ id: 'bar' }, { id: 'hin' }] }),
+		);
+		const { page } = mountCard({ stock: 0 }, null, '');
+		page.requestFrom('hin');
+		await vi.waitFor(() => expect(from.set).toHaveBeenCalledWith('hin'));
+		expect(to.set).toHaveBeenCalledWith('bar');
+
+		// The place asked for itself, or a shop the popup doesn't list: the popup picks the one with the most free.
+		from.set.mockClear();
+		await page.requestHere('bar');
+		await page.requestHere('gone');
+		expect(modals.open).toHaveBeenCalledTimes(3);
+		expect(from.set).not.toHaveBeenCalled();
+	});
+
+	it('keeps a long press through a finger’s tremble, and gives it up once the finger scrolls', () => {
+		vi.useFakeTimers();
+		const { page } = mountCard();
+		const touch = (clientX: number, clientY: number) =>
+			({ pointerType: 'touch', clientX, clientY }) as PointerEvent;
+		page.moved(touch(200, 200));
+		page.press(touch(20, 30));
+		page.moved(touch(26, 34));
+		vi.advanceTimersByTime(550);
+		expect(page.menuAt()).toEqual({ x: 20, y: 30 });
+		page.menuAt.set(null);
+		page.press(touch(20, 30));
+		page.moved(touch(20, 41));
+		vi.advanceTimersByTime(600);
+		expect(page.menuAt()).toBeNull();
+	});
+
 	it('opens nothing when the item can’t be found or the stock list fails', async () => {
 		const { page } = mountCard();
 		await page.requestHere();
@@ -518,7 +587,8 @@ describe('Stock in every location (§8)', () => {
 		expect(page.canAsk()).toBe(true);
 		expect(page.requestLabel()).toBe('tr_request_stock');
 
-		// Online: the header's location is "you"; no counter words; the variant's missing rows read 0.
+		// Online: the place a request asks stock for is "you", named as one that ships online (picture 11); no counter
+		// words; the variant's missing rows read 0.
 		const online = mountPopupWithActive();
 		await online.page.start({
 			productId: 'p1',
@@ -529,7 +599,7 @@ describe('Stock in every location (§8)', () => {
 		expect(online.page.rows()[0]).toMatchObject({
 			id: 'bar',
 			here: true,
-			kind: 'location_warehouse',
+			kind: 'location_warehouse · ord_stock_ships_online',
 			free: 4,
 		});
 		expect(online.page.rows()[1]).toMatchObject({ held: 0, inOrders: 0, free: 0 });
@@ -704,6 +774,26 @@ describe('a counter’s variant popup and the card stock route (§8)', () => {
 		expect(orders.variantChoices).toHaveBeenLastCalledWith('p1', { currency: 'INR', at: 'mad' });
 		await popup.start(card(), 'INR', 'biz_1');
 		expect(orders.variantChoices).toHaveBeenLastCalledWith('p1', { currency: 'INR', businessId: 'biz_1' });
+	});
+
+	it('says each variant’s stock and price in the reader’s language, and why the list could not be read', async () => {
+		configure();
+		TestBed.overrideComponent(OrderVariantPopup, { set: { imports: [], template: '' } });
+		const popup = TestBed.createComponent(OrderVariantPopup).componentInstance;
+		await popup.start(card(), 'INR', null);
+		const row = (over: object) => ({ stock: 1, price: 1_25_000, ...over }) as never;
+		expect(popup.stock(row({}), { soldBy: 'piece' } as never)).toBe('ord_card_one_left');
+		expect(popup.stock(row({ stock: 25 }), { soldBy: 'metre' } as never)).toBe('ord_card_metres(2.5)');
+		expect(popup.price(row({}))).toContain('1,25,000');
+		expect(popup.price(row({ price: null }))).toMatch(/0/);
+		lang = 'bn';
+		// Bengali screens keep English digits (owner, 8 Nov 2026).
+		expect(popup.price(row({}))).toContain('1,25,000');
+		orders.variantChoices.mockImplementationOnce(() =>
+			throwError(() => ({ error: { message: 'This product is no longer sold.' } })),
+		);
+		await popup.start(card(), 'INR', null);
+		expect(popup.error()).toBe('This product is no longer sold.');
 	});
 
 	it('asks for a card’s stock in every location, with the counter’s store when there is one', () => {

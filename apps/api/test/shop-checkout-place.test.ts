@@ -1,9 +1,10 @@
 import { ConflictException, UnauthorizedException } from '@nestjs/common';
-import { OrderSettings, type CartViewLine, type CheckoutPlace, type Order } from '@saha-textile/contracts';
-import { DuplicateOrderKeyError } from '@saha-textile/core-domain';
+import { Coupon, OrderSettings, type CartViewLine, type CheckoutPlace, type Order } from '@saha-textile/contracts';
+import { CouponUsedUpError, DuplicateOrderKeyError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ShopCheckoutService } from '../src/shop-checkout/shop-checkout.service';
+import { EarlierOrderMoved } from '../src/shop-checkout/shop-payments.service';
 import { payAsShown } from './pay-as-shown';
 
 const NOW = new Date('2026-11-20T10:00:00.000Z');
@@ -606,5 +607,210 @@ describe('shop checkout: the customer’s wallet (owner, 29 Nov)', () => {
 		await payAsShown(ended.svc, withWallet(), principal, 'en', NOW);
 		expect(ended.calls).toContain('earlier:ord_earlier');
 		expect(ended.calls).toContain('spend:5000');
+	});
+});
+
+describe('shop checkout Pay: another order in the way, and what a line or an address brings', () => {
+	/** The shopper's earlier unpaid order, which holds the last piece. */
+	const earlier = {
+		id: 'ord_0',
+		orderNumber: 'ST-0',
+		channel: 'shop',
+		status: 'awaiting_payment',
+		lines: [{ held: true, sku: 'SAR-1' }],
+		coupons: [],
+	} as unknown as Order;
+	const free = (attempts: number) => ({ kind: 'free', order: earlier, attempts });
+	const soldOut = () =>
+		new ConflictException({
+			message: 'Validation failed',
+			issues: [{ path: 'lines', code: 'out_of_stock', params: { sku: 'SAR-1' } }],
+		});
+	/** The order in the way holds the only piece: keeping it works once that order gave it back. */
+	const inTheWay = (replace: (attempts: number) => void) => {
+		const h = harness();
+		const seen = { replaced: [] as number[], judged: 0, created: [] as Order[] };
+		const at = { givenBack: false };
+		Object.assign(h.svc, {
+			stock: {
+				route: async (order: object) => order,
+				reserve: async () => {
+					if (!at.givenBack) throw soldOut();
+				},
+			},
+			orders: {
+				findByIdempotencyKey: async () => null,
+				findByCheckoutKey: async () => null,
+				countPlacedByCustomer: async () => 0,
+				listKeepingPieces: async () => [earlier],
+				create: async (order: Order) => (seen.created.push(order), order),
+			},
+			payments: {
+				waitingShares: async () => ({ orders: [], walletINR: 0, draws: [] }),
+				leftForAnotherCurrency: async () => [],
+				earlier: async () => free(++seen.judged),
+				replaceWithin: async (one: { attempts: number }) => {
+					seen.replaced.push(one.attempts);
+					replace(one.attempts);
+					at.givenBack = true;
+				},
+				placeWhenNothingDue: async (order: Order) => order,
+				start: async () => ({ handoff: { kind: 'redirect', url: 'https://gateway.test' } }),
+			},
+		});
+		return { ...h, seen };
+	};
+
+	it('judges an earlier order again when it moved, and takes its place as it stands then', async () => {
+		const h = inTheWay((attempts) => {
+			if (attempts === 1) throw new EarlierOrderMoved(earlier);
+		});
+		const paid = await payAsShown(h.svc, place(), principal, 'en', NOW);
+		expect(paid.handoff).toMatchObject({ kind: 'redirect' });
+		expect(h.seen).toMatchObject({ judged: 2, replaced: [1, 2] });
+		expect(h.seen.created).toHaveLength(1);
+		expect(h.seen.created[0]?.history[0]?.detail).toMatchObject({ replaces: 'ST-0' });
+	});
+
+	it('names an earlier order that never stops moving, after five tries, and makes none', async () => {
+		const h = inTheWay(() => {
+			throw new EarlierOrderMoved(earlier);
+		});
+		await expect(payAsShown(h.svc, place(), principal, 'en', NOW)).rejects.toMatchObject({
+			status: 409,
+			response: { issues: [{ code: 'piece_order_being_paid', params: { orderNumber: 'ST-0' } }] },
+		});
+		// The first try found the piece gone; the four after it met the order moving.
+		expect(h.seen.replaced).toEqual([1, 2, 3, 4]);
+		expect(h.seen.created).toEqual([]);
+	});
+
+	it('refuses Pay from an account that is no shopper’s, before anything is read', async () => {
+		const h = harness();
+		const staff = { ...(principal as object), audience: 'admin' } as never;
+		for (const who of [undefined, staff])
+			await expect(h.svc.place({ ...place(), seen: 'x' }, who, 'en', NOW)).rejects.toBeInstanceOf(
+				UnauthorizedException,
+			);
+		expect(h.calls).toEqual([]);
+	});
+
+	it('starts no payment for an order the shopper’s other tab took the place of meanwhile', async () => {
+		const h = harness();
+		const start = vi.fn();
+		Object.assign((h.svc as unknown as { payments: object }).payments, {
+			placeWhenNothingDue: async (order: Order) => ({
+				...order,
+				status: 'cancelled',
+				history: [
+					...order.history,
+					{
+						id: 'h2',
+						at: NOW.toISOString(),
+						kind: 'status',
+						to: 'cancelled',
+						detail: { replacedBy: 'ST-2' },
+					},
+				],
+			}),
+			start,
+		});
+		await expect(payAsShown(h.svc, place(), principal, 'en', NOW)).rejects.toMatchObject({
+			response: { issues: [{ code: 'piece_order_being_paid', params: { orderNumber: 'ST-2' } }] },
+		});
+		expect(start).not.toHaveBeenCalled();
+	});
+
+	it('speaks the page’s language for an older order that kept none', async () => {
+		const old = {
+			id: 'ord_1',
+			orderNumber: 'ST-1',
+			status: 'awaiting_payment',
+			holdUntil: '2026-11-20T10:10:00.000Z',
+			lines: [{ held: true }],
+			totalINR: 20_200,
+			...chosen,
+			history: [],
+			revision: 1,
+		};
+		const h = harness({ existing: old as never });
+		await h.svc.place({ ...place(), seen: 'x' }, principal, 'bn', NOW);
+		expect(h.calls).toEqual(['start:bn']);
+	});
+
+	it('passes over a coupon use whose order is gone, and tries the use again', async () => {
+		const h = harness({ current: null });
+		const taken = [new CouponUsedUpError('cpn_ten', 'buyer')];
+		const coupon = Coupon.parse({
+			id: 'cpn_ten',
+			code: 'TEN',
+			title: 'TEN',
+			kind: 'percentOff',
+			value: 10,
+			combines: true,
+			includeSaleItems: true,
+		});
+		const recordUse = vi.fn(async () => {
+			const refusal = taken.shift();
+			if (refusal) throw refusal;
+			return true;
+		});
+		Object.assign(h.svc, {
+			coupons: {
+				findByCode: async () => coupon,
+				usesBy: async () => 0,
+				heldUses: async () => ['ord_gone'],
+				recordUse,
+			},
+		});
+		const paid = await payAsShown(h.svc, { ...place(), couponCodes: ['TEN'] }, principal, 'en', NOW);
+		expect(paid.orderNumber).toBe('ST-2611-000001');
+		expect(recordUse).toHaveBeenCalledTimes(2);
+		expect(h.calls.filter((call) => call.startsWith('earlier:'))).toEqual([]);
+	});
+
+	it('keeps on the order that a piece is made to order, and rounds the total to a whole rupee', async () => {
+		const made: Order[] = [];
+		const h = harness({ create: async (order) => (made.push(order), order) });
+		const line = { ...cartLine, madeToOrder: true, unitPriceINR: 10_000.2, lineTotalINR: 20_000.4 };
+		const fallPico = {
+			role: 'extra',
+			key: 'x',
+			parentKey: null,
+			level: null,
+			productId: 'p_fall',
+			title: 'Fall and pico',
+			sku: 'FALL',
+			image: null,
+			variantId: 'v_fall',
+			variantLabel: null,
+			quantity: 1,
+			priceINR: 0,
+			mrpINR: null,
+		};
+		const bag = (children: unknown[]) => ({
+			cart: { current: async () => ({ lines: [{ ...line, children }] }) },
+		});
+		Object.assign(h.svc, bag([fallPico]));
+		const shown = await h.svc.quote(place(), principal, NOW);
+		expect(shown.totals).toMatchObject({ goods: 20_000.4, totalINR: 20_200, roundOffINR: -0.4 });
+		await payAsShown(h.svc, place(), principal, 'en', NOW);
+		expect(made[0]).toMatchObject({ totalINR: 20_200, lines: [{ madeToOrder: true, held: false }, {}] });
+		// Pay carries what comes with the piece too: a bag without it is not what the shopper saw.
+		Object.assign(h.svc, bag([]));
+		expect((await h.svc.quote(place(), principal, NOW)).seen).not.toBe(shown.seen);
+	});
+
+	it('prices a parcel to a country without postal codes with none', async () => {
+		const tried: { delivery: unknown }[] = [];
+		const h = harness();
+		const { shipping } = h.svc as unknown as { shipping: { tryCart: (request: never) => Promise<unknown> } };
+		const { tryCart } = shipping;
+		shipping.tryCart = async (request: never) => (tried.push(request), tryCart(request));
+		const delivery = { kind: 'new', address: address('HK', { postalCode: '' }), saveAs: null } as never;
+		await h.svc.quote({ ...place(), delivery }, principal, NOW);
+		expect(tried[0]?.delivery).toEqual({ country: 'HK', state: '', pincode: null });
+		await h.svc.quote(place(), principal, NOW);
+		expect(tried[1]?.delivery).toEqual({ country: 'IN', state: '', pincode: '700029' });
 	});
 });

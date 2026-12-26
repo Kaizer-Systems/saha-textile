@@ -246,3 +246,13 @@ describe('balances with a voucher taken back out (V-18)', () => {
 		expect(balances.capital).toBe(-94_300);
 	});
 });
+
+describe('the reversal of an entry older than the books', () => {
+	it('is taken on the books’ eve alone, and only for an entry that is older', () => {
+		const reversal = (date: string, undoes: string) =>
+			beforeBooksStart({ kind: 'journal', date, undoes }, '2025-04-01');
+		expect(reversal('2025-03-31', '2025-02-10')).toBe(false);
+		expect(reversal('2025-03-30', '2025-02-10')).toBe(true);
+		expect(reversal('2025-03-31', '2025-04-10')).toBe(true);
+	});
+});

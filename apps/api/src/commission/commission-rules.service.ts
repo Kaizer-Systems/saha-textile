@@ -302,29 +302,27 @@ export class CommissionRulesService {
 		return {
 			status: outcome.status,
 			totalINR: outcome.totalINR,
-			lines: outcome.lines.flatMap((line) => {
-				const from = sold.get(line.lineId);
-				if (!from) return [];
+			lines: outcome.lines.map((line) => {
+				// The outcome has the sale's own lines, one for one.
+				const from = sold.get(line.lineId) as CommissionSale['lines'][number];
 				const payDate =
 					line.parts
 						.flatMap((part) => (part.payDate && part.amountINR > 0 ? [part.payDate] : []))
 						.sort()
 						.at(-1) ?? null;
-				return [
-					{
-						lineId: line.lineId,
-						productId: from.productId,
-						title: from.title,
-						quantity: from.quantity,
-						sellingPriceINR: from.sellingPriceINR,
-						taxableINR: line.taxableINR,
-						amountINR: line.amountINR,
-						leftOut: line.leftOut,
-						trace: line.parts.map((part) => part.trace),
-						payDate,
-						payrollMonth: payDate ? payrollMonthOf(payDate, none) : null,
-					},
-				];
+				return {
+					lineId: line.lineId,
+					productId: from.productId,
+					title: from.title,
+					quantity: from.quantity,
+					sellingPriceINR: from.sellingPriceINR,
+					taxableINR: line.taxableINR,
+					amountINR: line.amountINR,
+					leftOut: line.leftOut,
+					trace: line.parts.map((part) => part.trace),
+					payDate,
+					payrollMonth: payDate ? payrollMonthOf(payDate, none) : null,
+				};
 			}),
 			adjustments: outcome.adjustments,
 			noResult: outcome.noResult,
@@ -613,7 +611,7 @@ export class CommissionRulesService {
 			// too), and its price is the total over the quantity, which for fabric is counted in tenths of a metre.
 			lines.push({
 				lineId: line.lineId as string,
-				title: line.title['en'] ?? line.sku,
+				title: line.title.en,
 				quantity: line.quantity,
 				unit: byMetre.has(line.productId) ? 'MTR' : 'PCS',
 				unitPriceINR: roundMoney(line.lineTotalINR / line.quantity),

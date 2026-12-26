@@ -1,18 +1,19 @@
-import type {
-	CashBox,
-	CashMoveRequest,
-	CashSettingsWrite,
-	CashSheet,
-	JournalVoucher,
-	PayrollAdvance,
-	TaxRuleEntry,
+import {
+	CASH_NOT_DEDUCTIBLE,
+	type CashBox,
+	type CashMoveRequest,
+	type CashSettingsWrite,
+	type CashSheet,
+	type JournalVoucher,
+	type PayrollAdvance,
+	type TaxRuleEntry,
 } from '@saha-textile/contracts';
 import { CASH_EXCEPTIONS, GST_LAW, LAW_YEARS, entriesInForce, starterTemplates } from '@saha-textile/core-domain';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { cashGroup, groupPlays, isBank, personName, stateOf } from '../src/cash/cash-books';
 import { CashMovesService } from '../src/cash/cash-moves.service';
-import { CashPayments } from '../src/cash/cash-payments';
+import { CashPayments, overLimitFacts } from '../src/cash/cash-payments';
 import { CashReceiptLimit } from '../src/cash/cash-receipt-limit';
 import { CASH_SWEEP_MS, CashService } from '../src/cash/cash.service';
 import type { JobDefinition } from '../src/infra/cluster/scheduled-jobs';
@@ -61,7 +62,7 @@ const PEOPLE: Record<string, { id: string; displayName?: string; email?: string 
 };
 const PLACES = [
 	{ id: 'loc_gar', name: 'Gariahat store', active: true, gstRegistrationId: 'reg_wb' },
-	{ id: 'loc_bar', name: 'Barasat warehouse', active: true, gstRegistrationId: null },
+	{ id: 'loc_bar', name: 'Barasat warehouse', active: true, gstRegistrationId: null, stateCode: '19' },
 	{ id: 'loc_old', name: 'Old shop', active: false, gstRegistrationId: null },
 ];
 
@@ -239,7 +240,7 @@ function setup(
 		staffOwed,
 		payments,
 	);
-	return { repo, ledger, logged, cash, petty, claims, moves, moveStore, staff, advances };
+	return { repo, ledger, logged, cash, petty, claims, moves, moveStore, staff, advances, payments };
 }
 
 const rules = { billPhotoOverPaise: 50_000, suspenseDays: 30, autoAcceptUpToPaise: 0 };
@@ -877,6 +878,220 @@ describe('moving cash on the sheet', () => {
 		await expect(pay('2026-11-26', 90_000, { source: { type: 'import', id: 'imp1' } })).resolves.toBeTruthy();
 	});
 
+	/** A voucher as the books hold it: money into the till (or, below nothing, out of it) on a day. */
+	const entry = (till: Pick<CashBox, 'ledgerId'>, date: string, paise: number, over: object = {}) =>
+		({
+			id: `jv_${date}_${paise}`,
+			number: `PV/${date}`,
+			kind: 'payment',
+			date,
+			narration: 'Paid from the till',
+			lines: [
+				{ ledgerId: till.ledgerId, debitPaise: Math.max(paise, 0), creditPaise: Math.max(-paise, 0) },
+				{ ledgerId: 'led_debtors', debitPaise: Math.max(-paise, 0), creditPaise: Math.max(paise, 0) },
+			],
+			source: { type: 'supplierPayment', id: 'sp_1', number: null },
+			createdBy: 'adm_priya',
+			createdAt: AT,
+			...over,
+		}) as unknown as JournalVoucher;
+
+	it('judges an edited voucher by what the edit itself changes, with the reversal of its earlier version (A-67)', async () => {
+		const s = setup();
+		const { till } = await withBoxes(s);
+		await sale(s, till, 50_000);
+		const now = {} as never;
+		const undoing = { replaced: true, reversalOfId: 'jv_old' };
+		/** The earlier version undone and the new one posted, as the books' edit does it. */
+		const edited = async (reversal: JournalVoucher, version: JournalVoucher) => {
+			s.ledger.vouchers.push(reversal);
+			await s.cash.voucherPosted(reversal, now);
+			s.ledger.vouchers.push(version);
+			return s.cash.voucherPosted(version, now, reversal).finally(() => {
+				s.ledger.vouchers.pop();
+				s.ledger.vouchers.pop();
+			});
+		};
+		const refused = (day: string, shortINR: number) => ({
+			response: { message: 'cash_box_below_zero', issues: [{ params: { box: 'Counter till', day, shortINR } }] },
+		});
+		// ₹400 of the ₹500 was paid on the 23rd.
+		s.ledger.vouchers.push(entry(till, '2026-11-23', -40_000));
+		const back = entry(till, '2026-11-23', 40_000, undoing);
+		await edited(back, entry(till, '2026-11-24', -45_000));
+		// ₹550 is ₹50 more than there is; dated the 22nd, before the money came in, all of it is.
+		await expect(edited(back, entry(till, '2026-11-24', -55_000))).rejects.toMatchObject(refused('2026-11-24', 50));
+		await expect(edited(back, entry(till, '2026-11-22', -45_000))).rejects.toMatchObject(
+			refused('2026-11-22', 450),
+		);
+		// The sale corrected to ₹450: its reversal alone would leave ₹400 short, and only the new version counts.
+		await edited(
+			entry(till, '2026-11-23', -50_000, { ...undoing, source: { type: 'counterSale', id: 's', number: null } }),
+			entry(till, '2026-11-23', 45_000),
+		);
+	});
+
+	it('judges a late entry by the day the books take it and by its own day, whichever falls short (A-67)', async () => {
+		const s = setup();
+		const { till } = await withBoxes(s);
+		await sale(s, till, 50_000);
+		const now = {} as never;
+		const judged = async (reversal: JournalVoucher, version: JournalVoucher) => {
+			s.ledger.vouchers.push(reversal, version);
+			return s.cash.voucherPosted(version, now, reversal).finally(() => {
+				s.ledger.vouchers.pop();
+				s.ledger.vouchers.pop();
+			});
+		};
+		s.ledger.vouchers.push(entry(till, '2026-11-25', -40_000));
+		const undoing = { replaced: true, reversalOfId: 'jv_old' };
+		// Moved to its own earlier day, while the books take both on the 25th: enough was there on either.
+		await judged(
+			entry(till, '2026-11-25', 40_000, undoing),
+			entry(till, '2026-11-25', -40_000, { ownDate: '2026-11-24' }),
+		);
+		// Moved to a day before the money came in: short on its own day, although the books show nothing wrong.
+		await expect(
+			judged(
+				entry(till, '2026-11-25', 40_000, undoing),
+				entry(till, '2026-11-25', -40_000, { ownDate: '2026-11-22' }),
+			),
+		).rejects.toMatchObject({
+			response: { issues: [{ params: { box: 'Counter till', day: '2026-11-22', shortINR: 400 } }] },
+		});
+		// The same day on paper, booked before its reversal is: the books alone leave the days between short.
+		await expect(
+			judged(
+				entry(till, '2026-11-26', 40_000, { ...undoing, ownDate: '2026-11-25' }),
+				entry(till, '2026-11-25', -40_000),
+			),
+		).rejects.toMatchObject({
+			response: { issues: [{ params: { box: 'Counter till', day: '2026-11-25', shortINR: 300 } }] },
+		});
+	});
+
+	it('leaves the amount out while the till is still to be counted, blind (A-67)', async () => {
+		const s = setup();
+		const { till } = await withBoxes(s);
+		await s.cash.open({ boxId: till.id, count: notes(0), carryDifference: false }, cashier, DAY);
+		const out = entry(till, '2026-11-23', -10_000);
+		s.ledger.vouchers.push(out);
+		const refused = await s.cash.voucherPosted(out, {} as never).catch((error) => error.getResponse());
+		expect(refused).toMatchObject({
+			message: 'cash_box_below_zero',
+			issues: [{ params: { box: 'Counter till', day: '2026-11-23' } }],
+		});
+		expect(refused.issues[0].params).not.toHaveProperty('shortINR');
+	});
+
+	it('names cash in hand that is no box by its ledger, with the amount short', async () => {
+		const s = setup();
+		await withBoxes(s);
+		s.ledger.chartNow.ledgers.push({
+			...(s.ledger.chartNow.ledgers[0] as object),
+			id: 'led_safe',
+			name: 'Office safe',
+			groupId: 'g_cash',
+		} as never);
+		await expect(
+			s.ledger.post(
+				{
+					kind: 'payment',
+					date: '2026-11-23',
+					narration: 'Paid from the safe',
+					lines: [
+						{ ledger: { id: 'led_debtors' }, locationId: 'loc_gar', debitPaise: 7_500 },
+						{ ledger: { id: 'led_safe' }, locationId: 'loc_gar', creditPaise: 7_500 },
+					],
+					source: { type: 'manual', id: 'm1' },
+					idempotencyKey: 'safe:1',
+				},
+				{} as never,
+			),
+		).rejects.toMatchObject({
+			response: {
+				message: 'cash_box_below_zero',
+				issues: [{ params: { box: 'Office safe', day: '2026-11-23', shortINR: 75 } }],
+			},
+		});
+	});
+
+	it('lists each bank account the books show below what it may hold, and no other (V-10)', async () => {
+		const s = setup();
+		const account = (id: string, over: object = {}) => ({
+			id,
+			ledgerId: `led_${id}`,
+			shortName: id,
+			active: true,
+			kind: 'current',
+			limitINR: null,
+			...over,
+		});
+		const paidOut = (ledgerId: string, date: string, creditPaise: number) =>
+			s.ledger.post(
+				{
+					kind: 'payment',
+					date,
+					narration: 'Paid by bank',
+					lines: [
+						{ ledger: { id: 'led_debtors' }, locationId: 'loc_gar', debitPaise: creditPaise },
+						{ ledger: { id: ledgerId }, locationId: 'loc_gar', creditPaise },
+					],
+					source: { type: 'manual', id: `m_${ledgerId}` },
+					idempotencyKey: `bank:${ledgerId}:${date}`,
+				},
+				{} as never,
+			);
+		for (const id of ['current', 'closed', 'od', 'cc', 'card']) {
+			await paidOut(`led_${id}`, '2026-11-20', 100_000);
+			await paidOut(`led_${id}`, '2026-11-22', 50_050);
+		}
+		Object.assign(s.cash, {
+			banks: {
+				list: async () => [
+					account('current'),
+					account('unused'),
+					account('closed', { active: false }),
+					account('od', { kind: 'overdraft', limitINR: 1_200 }),
+					account('cc', { kind: 'cash_credit', limitINR: 5_000 }),
+					// A company card with no limit kept is not judged.
+					account('card', { kind: 'credit_card' }),
+				],
+			},
+		});
+		const rows = await s.moves.bankRows();
+		expect(rows.map((row) => [row.id, row.since, row.params])).toEqual([
+			['bank_below_zero:current', '2026-11-20', { bank: 'current', day: '2026-11-20', short: 1_500.5, limit: 0 }],
+			['bank_below_zero:od', '2026-11-22', { bank: 'od', day: '2026-11-22', short: 300.5, limit: 1_200 }],
+		]);
+		expect(rows[0]).toMatchObject({ needs: 'check', open: { path: ['/accounts/banks', 'current'] } });
+		// With no bank accounts at hand there is nothing to list.
+		expect(await setup({ banks: false }).cash.bankRows()).toEqual([]);
+	});
+
+	it('says so when a request was answered meanwhile, passes other failures on, and lists one whose box is gone', async () => {
+		const s = setup();
+		const { till } = await withBoxes(s);
+		const opened = await s.cash.open({ boxId: till.id, count: notes(0), carryDifference: false }, cashier, DAY);
+		await sale(s, till, 50_000);
+		const asked = await s.cash.move(
+			opened.sheet.id,
+			{ kind: 'bank_deposit', amountPaise: 30_000, toId: 'led_hdfc', slip: '7', note: '' },
+			cashier,
+			DAY,
+		);
+		const id = asked.waiting[0]?.id as string;
+		const no = () => s.moves.decide(id, false, 'Keep the change', manager, DAY);
+		vi.spyOn(s.moveStore, 'save').mockRejectedValueOnce(new Error('cash_move_changed'));
+		await expect(no()).rejects.toMatchObject({ status: 409, response: { message: 'cash_move_changed' } });
+		vi.spyOn(s.moveStore, 'save').mockRejectedValueOnce(new Error('disk full'));
+		await expect(no()).rejects.toThrow('disk full');
+		const holds = async () => (await s.moves.rows(manager, DAY)).map((row) => row.params['holds']);
+		expect(await holds()).toEqual([500]);
+		s.repo.boxMap.delete(till.id);
+		expect(await holds()).toEqual([0]);
+	});
+
 	it('moves cash to another location: approved, then counted where it arrives, a shortfall to cash short and over (brief 26 B5)', async () => {
 		const s = setup();
 		const { till, barasat } = await withBoxes(s);
@@ -1238,6 +1453,39 @@ describe('settling a difference (O8)', () => {
 		expect(s.ledger.balance('led_staff')).toBe(50_000);
 	});
 
+	it('settles nothing when the employee is gone or the shortage can’t be kept with their advances', async () => {
+		const s = setup();
+		const { sheet } = await short(s);
+		const recovered = () =>
+			s.cash.settle(
+				sheet.id,
+				write({ how: 'recover_from_staff', staffUserId: 'adm_rahul', repayBy: 'cash' }),
+				manager,
+				NEXT,
+			);
+		vi.spyOn(s.staff.employees, 'get').mockResolvedValueOnce(null);
+		await expect(recovered()).rejects.toMatchObject({ status: 409, response: { message: 'employee_changed' } });
+		vi.spyOn(s.staff.employees, 'get').mockRejectedValueOnce(new Error('disk full'));
+		await expect(recovered()).rejects.toThrow('disk full');
+		expect((await s.repo.sheet(sheet.id))?.status).toBe('difference');
+		expect(s.advances).toEqual([]);
+	});
+
+	it('lets out of a box only what was counted in it while a shortage is not settled (A-67)', async () => {
+		for (const moves of [true, false]) {
+			const s = setup({ moves });
+			// The books say ₹3,000; ₹2,500 was counted.
+			const { till } = await short(s);
+			const out = async (paise: number, who: never) =>
+				s.cash.takeFromBox(till, paise, await s.cash.access(who), {} as never);
+			await out(250_000, cashier);
+			await expect(out(250_100, cashier)).rejects.toMatchObject({ response: { message: 'cash_box_short' } });
+			await expect(out(250_100, manager)).rejects.toMatchObject({
+				response: { message: 'cash_box_short_by', issues: [{ params: { holdsINR: 2_500, askedINR: 0 } }] },
+			});
+		}
+	});
+
 	it.each([
 		// The ₹500 short: who, how they repay it, then what they owe, the part repaid in cash and the monthly amount.
 		['adm_rahul', 'payroll', { advanceDueINR: 1_500, repayInCashINR: 0, advancePerMonthINR: 300 }],
@@ -1473,6 +1721,128 @@ describe('petty expenses and refills (O4, O13)', () => {
 		}
 		// The transporter charged the GST: theirs to pay.
 		expect((await paid(5)).gst).toMatchObject({ taxablePaise: 10_000, cgstPaise: 250, sgstPaise: 250 });
+	});
+
+	it('splits the tax on a GST bill by the State of the place where we have no registration', async () => {
+		const s = setup();
+		const { barasat } = await withBoxes(s);
+		await s.cash.open({ boxId: barasat.id, count: notes(1), carryDifference: false }, manager, DAY);
+		await sale(s, barasat, 100_000);
+		const gstOf = async (supplierGstin: string) => {
+			const paid = await s.petty.pay(
+				pay(barasat.id, {
+					amountPaise: 11_800,
+					gst: {
+						supplierGstin,
+						supplierName: 'Paper House',
+						billNumber: `PH/${supplierGstin}`,
+						billDate: '2026-11-23',
+						ratePercent: 18,
+						showsOurGstin: false,
+						credit: 'blocked',
+						creditReason: '',
+					},
+					sameAgainReason: 'Two bills',
+				}),
+				manager,
+				DAY,
+			);
+			return [paid.gst?.cgstPaise, paid.gst?.sgstPaise, paid.gst?.igstPaise];
+		};
+		expect(await gstOf('19AAAAA0000A1Z5')).toEqual([900, 900, 0]);
+		expect(await gstOf('27AAAAA0000A1Z5')).toEqual([0, 0, 1_800]);
+	});
+
+	it('takes an exempt bill dated before we were registered: no GST on it fell on us then (NB-09)', async () => {
+		const transport = starterTemplates('2026-12-24T00:00:00.000Z')
+			.filter((t) => t.code === 'RS-RCM')
+			.flatMap((t) => (t.versions.at(-1)?.content as { entries: TaxRuleEntry[] }).entries)
+			.find((entry) => entry.key === 'goods_transport') as TaxRuleEntry;
+		const s = setup({ reverseCharge: [transport] });
+		const head = s.ledger.chartNow.ledgers.find((ledger) => ledger.id === 'led_conv') as { roles?: string[] };
+		head.roles = ['freight_inward'];
+		const { till } = await withBoxes(s);
+		await s.cash.open({ boxId: till.id, count: notes(4), carryDifference: false }, cashier, DAY);
+		await sale(s, till, 100_000);
+		const bill = (billDate: string) => ({
+			supplierGstin: '19AAAAA0000A1Z5',
+			supplierName: 'Kolkata Carriers',
+			billNumber: `KC/${billDate}`,
+			billDate,
+			ratePercent: 0,
+			showsOurGstin: true,
+			credit: 'claim',
+			creditReason: '',
+		});
+		await expect(s.petty.pay(pay(till.id, { gst: bill('2026-04-01') }), cashier, DAY)).rejects.toMatchObject({
+			response: { message: 'petty_reverse_charge_needs_bill' },
+		});
+		const before = await s.petty.pay(pay(till.id, { gst: bill('2026-03-31') }), cashier, DAY);
+		expect(before.gst).toMatchObject({ ratePercent: 0, cgstPaise: 0, sgstPaise: 0, igstPaise: 0 });
+	});
+
+	it('says whether the head’s input tax is usually blocked, and pays nothing without its checks', async () => {
+		const s = setup();
+		const { till } = await withBoxes(s);
+		await s.cash.open({ boxId: till.id, count: notes(4), carryDifference: false }, cashier, DAY);
+		await sale(s, till, 100_000);
+		const check = (of?: { headLedgerId?: string }) => s.petty.check(till.id, 'Rider', 1_000, cashier, DAY, of);
+		expect((await check()).creditBlocked).toBeNull();
+		expect((await check({ headLedgerId: 'led_conv' })).creditBlocked).toBeNull();
+		Object.assign(s.petty, { billRegister: null });
+		await expect(s.petty.pay(pay(till.id), cashier, DAY)).rejects.toMatchObject({
+			response: { message: 'bill_register_unavailable' },
+		});
+		Object.assign(s.petty, { cashPayments: null });
+		await expect(check()).rejects.toMatchObject({ response: { message: 'cash_limit_unavailable' } });
+		expect(s.repo.pettyRows).toEqual([]);
+	});
+
+	it('names the cash a payment leaves, what it may be answered with, and nothing where no limit is in force', async () => {
+		const s = setup();
+		const { till, barasat } = await withBoxes(s);
+		expect(await s.payments.leaves(null, cashier)).toEqual({ role: 'cash' });
+		expect(await s.payments.leaves(till.ledgerId, cashier)).toEqual({ id: till.ledgerId });
+		await expect(s.payments.leaves('led_hdfc', cashier)).rejects.toMatchObject({
+			response: { message: 'payment_needs_a_cash_ledger' },
+		});
+		await expect(s.payments.leaves(till.ledgerId, far)).rejects.toMatchObject({
+			status: 403,
+			response: { message: 'location_out_of_scope' },
+		});
+		expect(await s.payments.leaves(barasat.ledgerId, far)).toEqual({ id: barasat.ledgerId });
+		// Cash in hand that is no box belongs to no location.
+		s.ledger.chartNow.ledgers.push({
+			...(s.ledger.chartNow.ledgers[0] as object),
+			id: 'led_safe',
+			groupId: 'g_cash',
+		} as never);
+		expect(await s.payments.leaves('led_safe', far)).toEqual({ id: 'led_safe' });
+
+		const offered = await s.payments.choices({ day: '2026-11-23', totalINR: 12_000 });
+		expect(offered.limitINR).toBe(10_000);
+		expect(offered.exceptions.length).toBeGreaterThan(0);
+		for (const exception of offered.exceptions)
+			expect(CASH_EXCEPTIONS.entries).toContainEqual(expect.objectContaining(exception));
+
+		const paid = (services: ReturnType<typeof setup>) =>
+			services.payments.answerFor(
+				{
+					day: '2026-11-23',
+					to: { supplierId: null, name: 'Rider' },
+					cashINR: 12_000,
+					pick: CASH_NOT_DEDUCTIBLE,
+					by: 'adm_priya',
+					at: AT,
+				},
+				{} as never,
+			);
+		const answer = await paid(s);
+		expect(answer).toMatchObject({ exception: null, limitINR: 10_000, paidBeforeINR: 0 });
+		// The edit log keeps the answer in words, and nothing for a payment within the limit.
+		expect(overLimitFacts(answer)).toEqual({ cashLimitINR: 10_000, cashOverLimit: CASH_NOT_DEDUCTIBLE });
+		expect(overLimitFacts(null)).toEqual({});
+		expect(await paid(setup({ limit: null }))).toBeNull();
 	});
 
 	it('takes input GST from a GST bill with our GSTIN, within the State or across', async () => {
@@ -1850,6 +2220,72 @@ describe('expense claims (O12)', () => {
 			};
 			expect(await refused('adm_far')).toBe('claim_staff_has_no_employee');
 			expect(await refused('adm_meera')).toBe('claim_staff_has_left');
+		});
+	});
+
+	it('counts the cash of someone who is no employee by their name, and pays nothing without that check (A-70)', async () => {
+		const s = setup({ limit: 400 });
+		const { petty } = await withBoxes(s);
+		await s.cash.open({ boxId: petty.id, count: notes(0), carryDifference: false }, manager, DAY);
+		await sale(s, petty, 90_000, 'pettyRefill');
+		const one = await s.claims.create(claim({ staffUserId: 'adm_far' }), manager, DAY);
+		const pay = (over: object = {}) =>
+			s.claims.decide(one.id, decide({ payBack: 'petty', payBoxId: petty.id, ...over }), owner, DAY);
+		await expect(pay()).rejects.toMatchObject({
+			response: {
+				message: 'cash_payment_over_limit',
+				issues: [{ params: { payee: 'Far Away', limitINR: 400, totalINR: 450 } }],
+			},
+		});
+		const payments = s.payments;
+		Object.assign(s.claims, { payments: null });
+		await expect(pay()).rejects.toMatchObject({ response: { message: 'cash_payments_unavailable' } });
+		Object.assign(s.claims, { payments });
+		const paid = await pay({ cashOverLimit: CASH_NOT_DEDUCTIBLE });
+		expect(paid).toMatchObject({ status: 'paid', cashOverLimit: { exception: null, limitINR: 400 } });
+		// A photo can't be checked against the papers already taken: no claim is made.
+		Object.assign(s.claims, { billRegister: null });
+		await expect(s.claims.create(claim(), cashier, DAY)).rejects.toMatchObject({
+			response: { message: 'bill_register_unavailable' },
+		});
+		expect(s.repo.claimMap.size).toBe(1);
+	});
+
+	it('goes with one payroll run only: another amount, employee or run is refused, and nothing changes', async () => {
+		const s = setup();
+		await withBoxes(s);
+		const made = await s.claims.create(claim(), cashier, DAY);
+		const one = await s.claims.decide(made.id, decide({ payBack: 'salary' }), manager, DAY);
+		const run = (over: { employeeId?: string; paise?: number; id?: string } = {}) =>
+			({
+				id: over.id ?? 'run_nov',
+				month: '2026-11',
+				rows: [
+					{ employeeId: 'emp_none' },
+					{
+						employeeId: over.employeeId ?? 'emp_priya',
+						claims: [{ claimId: one.id, paise: over.paise ?? 45_000 }],
+					},
+				],
+			}) as never;
+		const now = {} as never;
+		await expect(s.claims.takenByRun(run({ paise: 44_900 }), now)).rejects.toThrow('expense_claim_changed');
+		await expect(s.claims.takenByRun(run({ employeeId: 'emp_rahul' }), now)).rejects.toThrow(
+			'expense_claim_changed',
+		);
+		await expect(s.claims.paidByRun(run(), 'jv_9', AT, now)).rejects.toThrow('expense_claim_changed');
+		expect(await s.repo.claim(one.id)).toEqual(one);
+		await s.claims.takenByRun(run(), now);
+		await expect(s.claims.takenByRun(run({ id: 'run_dec' }), now)).rejects.toThrow('expense_claim_changed');
+		await expect(s.claims.paidByRun(run({ id: 'run_dec' }), 'jv_9', AT, now)).rejects.toThrow(
+			'expense_claim_changed',
+		);
+		await s.claims.paidByRun(run(), 'jv_9', AT, now);
+		expect(await s.repo.claim(one.id)).toMatchObject({
+			status: 'paid',
+			payrollRunId: 'run_nov',
+			paymentVoucherId: 'jv_9',
+			paidAt: AT,
 		});
 	});
 

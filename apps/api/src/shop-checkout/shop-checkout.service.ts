@@ -532,7 +532,7 @@ export class ShopCheckoutService {
 				}),
 			);
 		}
-		const deliveryCountry = built.delivery.countryCode ?? built.delivery.country;
+		const deliveryCountry = built.delivery.country;
 		// A bag of gift cards alone has no shipping quote (nothing ships); Pay is off for an empty cart.
 		const shipped = built.shipping as ShippingCartTryResult | null;
 		// The order's money before anything is paid; the wallet's share is added to it once it is spent.
@@ -591,7 +591,8 @@ export class ShopCheckoutService {
 				businessId: null,
 				name: built.customer.displayName ?? built.billing.fullName,
 				email: built.customer.email ?? null,
-				mobile: built.billing.mobile ?? null,
+				// The address check asks every address for its mobile.
+				mobile: built.billing.mobile as NonNullable<CheckedPostalAddress['mobile']>,
 				...built.business,
 			},
 			addresses: {
@@ -828,8 +829,9 @@ export class ShopCheckoutService {
 		const view = await this.cart.current({ principal });
 		const settings = await this.settings.get();
 		const shippingSettings = (await this.shippingRules.getSettings()) ?? DEFAULT_SHIPPING_SETTINGS;
-		const billingCountry = billing.countryCode ?? billing.country;
-		const deliveryCountry = delivery.countryCode ?? delivery.country;
+		// Both come from the address check, which gives the country's code as `country` and always a State ('' for none).
+		const billingCountry = billing.country;
+		const deliveryCountry = delivery.country;
 		const business = businessBuyer(
 			input.buyer,
 			// The State's GST code as the address check gave it from the country data (saved addresses are checked
@@ -902,7 +904,7 @@ export class ShopCheckoutService {
 					lines: parcel.map(({ productId, variationId, quantity }) => ({ productId, variationId, quantity })),
 					delivery: {
 						country: deliveryCountry,
-						state: delivery.state ?? null,
+						state: delivery.state as string,
 						pincode: delivery.postalCode || null,
 					},
 					shopper: {

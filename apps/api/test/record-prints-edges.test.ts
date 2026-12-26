@@ -28,6 +28,23 @@ describe('receipt vouchers for orders, edges', () => {
 		expect(data.parties['payer']?.lines).toEqual(['Asha Roy']);
 	});
 
+	it('is dated the day it was issued, with the day the money came beside it; a money receipt says no tax on an advance', () => {
+		const print = (issued: object, receivedOn: string) =>
+			orderReceiptData(
+				{ orderNumber: 'ST-1', buyer: { name: 'Asha Roy' } } as never,
+				{ ...payment, receiptNumber: 'RC/1', receivedOn } as never,
+				seller,
+				'IN',
+				issued as never,
+			);
+		const advance = print({ paper: 'receipt', issuedOn: '2026-11-24' }, '2026-11-22');
+		expect(advance.values['date']).toBe('24 Nov 2026 (received on 22 Nov 2026)');
+		const settled = print({ paper: 'moneyReceipt', issuedOn: '2026-11-22' }, '2026-11-22');
+		expect([settled.title, settled.values['date']]).toEqual(['Money receipt', '22 Nov 2026']);
+		expect(settled.values['taxOnAdvance']).toBe('');
+		expect(advance.values['taxOnAdvance']).not.toBe('');
+	});
+
 	it('takes the gateway’s reference, the delivery address when there is no billing one, and no buyer at all', () => {
 		const delivery = { fullName: 'Asha Roy', line1: '1 Lake Road', city: 'Kolkata', country: 'IN' };
 		const data = orderReceiptData(

@@ -12,5 +12,5 @@ export function billSeenKey(message: string): { key: string; params: Record<stri
 	const seen = SEEN.exec(message);
 	if (!seen) return null;
 	const [, by, kind, draft, number] = seen;
-	return { key: `bill_seen_${by}_${kind}${draft ? '_draft' : ''}`, params: { number: number ?? '' } };
+	return { key: `bill_seen_${by}_${kind}${draft ? '_draft' : ''}`, params: { number: String(number) } };
 }

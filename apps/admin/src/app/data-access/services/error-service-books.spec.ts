@@ -110,6 +110,23 @@ describe('the error notice for a books refusal', () => {
 		);
 	});
 
+	it('puts a books code in words too when the answer comes without the request around it', () => {
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({
+			imports: [
+				TranslocoTestingModule.forRoot({
+					langs: { en: { books_need_a_location: 'Choose the location first.' } },
+					translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+					preloadLangs: true,
+				}),
+			],
+		});
+		const service = TestBed.inject(ErrorService);
+		expect(service.getClientErrorMessage({ code: 'validation_failed', message: 'books_need_a_location' })).toBe(
+			'Choose the location first.',
+		);
+	});
+
 	it('shows the code as it came where no translations are loaded', () => {
 		TestBed.resetTestingModule();
 		const service = TestBed.inject(ErrorService);

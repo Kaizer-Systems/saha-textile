@@ -21,6 +21,7 @@ const REASONS: Readonly<Record<DateWhy, string>> = {
 	after_end: 'is not before the end',
 	before_now: 'has already passed',
 	beyond_horizon: 'is further ahead than plans go',
+	beyond_next_year: 'is after the end of next year',
 	under_age: 'is before the youngest working age',
 	past_role_limit: 'is further back than you may date an entry',
 	past_claim_limit: 'is older than a claim may be',

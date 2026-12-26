@@ -218,6 +218,16 @@ describe('the nine meanings', () => {
 		expect(lastOf(dated, turn('2027-03-30').lastMinute)).toBe('2025-26');
 	});
 
+	it('what is entered a year at a time reaches the end of the next one, from its first day in India on', () => {
+		const lastOn = (now: string) => dateBounds(DATE_FIELDS['payrollRules.holiday'], facts({ now }));
+		const { lastMinute, midnight } = turn('2026-12-31');
+		expect(lastOn(lastMinute)).toMatchObject({
+			first: null,
+			last: { on: '2027-12-31', why: 'beyond_next_year' },
+		});
+		expect(lastOn(midnight).last?.on).toBe('2028-12-31');
+	});
+
 	it('a period: from the books’ first month or year to the last one that is over', () => {
 		const month = field({ meaning: 'period', grain: 'month' });
 		const year = field({ meaning: 'period', grain: 'year' });
@@ -975,8 +985,9 @@ describe('fields, names and settings', () => {
 	it('every field has a last day today: only an e-way bill’s own end, a loan’s and a law’s own hours are dated without one', () => {
 		for (const id of Object.keys(DATE_FIELDS) as DateFieldId[]) {
 			const { meaning, ceiling } = dateFieldOf(id);
-			// A plan ends with the horizon, and so do a joining, a leaving and a pay change, which may lie ahead.
-			const ahead = ceiling === 'horizon' || (meaning === 'plan' && ceiling !== null);
+			// A plan ends with the horizon, and so do a joining, a leaving and a pay change, which may lie ahead; a year's
+			// holidays end with the next year.
+			const ahead = ceiling === 'horizon' || ceiling === 'next_year' || (meaning === 'plan' && ceiling !== null);
 			const open = ceiling === null || meaning === 'validity' || meaning === 'ruledata';
 			expect([id, dateBounds(DATE_FIELDS[id], facts()).last?.on.slice(0, 4)]).toEqual([
 				id,

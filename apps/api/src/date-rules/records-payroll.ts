@@ -70,6 +70,9 @@ export const rulesFromFacts = (runs: readonly Pick<PayrollRun, 'month' | 'status
 	return { follows: [{ event: 'afterApprovedMonth', on: last ? dayAfter(monthEnd(last)) : null }] };
 };
 
+/** A version's holidays are of the time it is in force, from its first day on. */
+export const holidayFacts = (from: string): DateRecordFacts => ({ follows: [{ event: 'rulesStart', on: from }] });
+
 const YEAR = /^\d{4}-\d{2}$/;
 
 /**
@@ -115,6 +118,8 @@ export class PayrollDateRecords {
 			),
 			'payrollRules.from': { ...rules, read: async () => rulesFromFacts(await runs.list()) },
 			'payrollRules.wagesFrom': { ...rules, read: async () => ({}) },
+			// The version's own first day stands in the same form.
+			'payrollRules.holiday': { ...rules, read: async () => ({}) },
 			'payrollRules.triedJoiningOn': { ...rules, read: async () => ({}) },
 		};
 	}

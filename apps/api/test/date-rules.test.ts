@@ -502,6 +502,8 @@ describe('the read a calendar makes when it opens', () => {
 		]);
 		const notice = await ask({ field: 'payrollRules.wagesFrom' }, everywhere, locker);
 		expect([notice.first, notice.last, notice.opensOn]).toEqual([null, null, '2026-05-08']);
+		const holiday = await ask({ field: 'payrollRules.holiday' }, everywhere, locker);
+		expect([holiday.first, holiday.last]).toEqual([null, { on: '2027-12-31', why: 'beyond_next_year' }]);
 		const example = await ask({ field: 'payrollRules.triedJoiningOn' }, everywhere, locker);
 		expect([example.first, example.last, example.opensOn]).toEqual([null, null, '2025-05-08']);
 		await expect(ask({ field: 'payrollRules.from' }, everywhere, person('payroll.post'))).rejects.toBeInstanceOf(

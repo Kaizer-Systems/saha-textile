@@ -19,7 +19,7 @@ import en from '../../../../public/assets/i18n/en.json';
 
 import type { DateBoundsView } from '@saha-textile/contracts';
 
-/** The days of the payroll rules (date rules, Part 9): a version's first day, a wage notice's, and the leave example's. */
+/** The days of the payroll rules (date rules, Part 9): a version's first day, a wage notice's, a holiday's, and the leave example's. */
 
 const VERSION = {
 	id: 'v5',
@@ -66,6 +66,7 @@ const VERSION = {
 			lwfMonths: [6, 12],
 			lwfDueDay: 15,
 			minimumWages: [{ from: '2026-10-01', levels: { skilled: 1_270_500 } }],
+			holidays: [{ day: '2026-10-20', name: 'Durga Puja', locationId: null }],
 		},
 	],
 };
@@ -189,4 +190,40 @@ it('dates a wage notice with any day, today until one is picked, and waits for a
 	await page.save();
 	const sent = addRules.mock.lastCall?.[0] as { states: { minimumWages: { from: string }[] }[] };
 	expect(sent.states[0]?.minimumWages.map(({ from }) => from)).toEqual(['2025-10-01', '2026-12-26']);
+});
+
+it('keeps the holidays the version in force has, and dates a new one in the time the new version is for', async () => {
+	const last = { on: '2027-12-31', why: 'beyond_next_year' } as const;
+	const { page, addRules, shown, at, pick, save } = await open({ last });
+	page.stateSection.set('holidays');
+	await pick('pr_from', '2027-01-01');
+	// Puja lies before the new version's first day, and stays as it was copied.
+	expect(saidBy(at('pr_holiday_day_0'))).toEqual({ day: 'Tue, 20 Oct 2026', why: undefined });
+	expect(save().disabled).toBe(false);
+	page.addHoliday();
+	expect(page.daysReady()).toBe(false);
+	await shown();
+	page.setHoliday(1, { name: 'Independence Day' });
+	// Today lies before these rules start, so the new row waits for its day.
+	expect([page.picked()?.holidays[1]?.day, save().disabled]).toEqual(['', true]);
+	await pick('pr_holiday_day_1', '2062-08-15');
+	expect(saidBy(at('pr_holiday_day_1')).why).toBe(
+		'Holiday 15 Aug 2062 is after the end of next year (31 Dec 2027). Choose a day from 1 Jan 2027 to 31 Dec 2027.',
+	);
+	expect(save().disabled).toBe(true);
+	await page.save();
+	expect(addRules).not.toHaveBeenCalled();
+	await pick('pr_holiday_day_1', '2026-12-28');
+	expect(saidBy(at('pr_holiday_day_1')).why).toContain('is before the day these rules start (1 Jan 2027)');
+	writeInto(at('pr_holiday_day_1'), '15 Aug 2027');
+	await shown();
+	expect(page.picked()?.holidays[1]?.day).toBe('2026-12-28');
+	await pick('pr_holiday_day_1', '2027-08-15');
+	expect(save().disabled).toBe(false);
+	await page.save();
+	const sent = addRules.mock.lastCall?.[0] as { states: { holidays: { day: string }[] }[] };
+	expect(sent.states[0]?.holidays.map(({ day }) => day)).toEqual(['2026-10-20', '2027-08-15']);
+	// With no form open there is no version for a holiday to follow.
+	page.form.set(null);
+	expect(page.holidayFollows()).toEqual([{ event: 'rulesStart', on: undefined }]);
 });

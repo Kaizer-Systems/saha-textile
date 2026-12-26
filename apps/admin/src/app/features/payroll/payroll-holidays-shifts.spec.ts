@@ -1,4 +1,4 @@
-import { ApplicationRef, TemplateRef, getDebugNode, signal, type EmbeddedViewRef } from '@angular/core';
+import { ApplicationRef, TemplateRef, signal, type EmbeddedViewRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
@@ -9,22 +9,12 @@ import { NEVER, of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
-import { dayLimits } from '@core/date-rules/day-limits.testing';
+import { dayLimits, pickDay, saidBy } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
-import { shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
-import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 
-import {
-	PayrollRulesPage,
-	holidayDay,
-	startingForm,
-	stateToForm,
-	stateToWrite,
-	toForm,
-	toWrite,
-} from './payroll-rules-page';
+import { PayrollRulesPage, startingForm, stateToForm, stateToWrite, toForm, toWrite } from './payroll-rules-page';
 
 import type { PayrollRulesVersion, StatePayrollRules, StoreShift } from '@saha-textile/contracts';
 
@@ -183,17 +173,10 @@ const click = async (redraw: () => Promise<void>, target: Element | null | undef
 };
 const text = (node: Element | null | undefined) => node?.textContent?.replace(/\s+/g, ' ').trim();
 const optionsOf = (id: string) => [...(modal<HTMLSelectElement>(id)?.options ?? [])].map((o) => [o.value, text(o)]);
-/** Payfix (REQUEST-24): a holiday's day is picked on the admin's date picker. */
-const dayPicker = (at: number) => getDebugNode(modal(`#pr_holiday_day_${at}`))?.componentInstance as PeriodPicker;
+/** A holiday's day as its box says it. */
+const daySaid = (at: number) => saidBy(modal(`#pr_holiday_day_${at}`)).day;
 
 describe('holidays and shifts as a form and back', () => {
-	it('writes a holiday in the admin’s dates with its weekday', () => {
-		expect([holidayDay('2026-10-02'), holidayDay('2026-12-25')]).toEqual([
-			`Fri, ${shortDate('2026-10-02')}`,
-			`Fri, ${shortDate('2026-12-25')}`,
-		]);
-	});
-
 	it('copies a State’s holidays, starts a State without any, and writes them only when there are some', () => {
 		const saved = state('19', { holidays: [PUJA] });
 		const form = stateToForm(saved);
@@ -243,6 +226,7 @@ describe('holidays and shifts in the add-a-version pop-up (LV1, AT1, AT2)', () =
 		await redraw();
 		expect(page.today).toBe('2026-11-26');
 		await click(redraw, modal('#pr_holiday_add'));
+		await redraw();
 		expect(page.picked()?.holidays).toEqual([{ day: '2026-11-26', name: '', locationId: null }]);
 		expect(modal('td[colspan="4"]')).toBeNull();
 		// Only the State's own stores, after "every store".
@@ -252,31 +236,22 @@ describe('holidays and shifts in the add-a-version pop-up (LV1, AT1, AT2)', () =
 			['loc_s', 'Sodepur'],
 		]);
 		expect(modal<HTMLSelectElement>('#pr_holiday_store_0')?.value).toBe('');
-		// One day, days ahead allowed, shown in words on a form box.
-		expect([
-			dayPicker(0).single(),
-			dayPicker(0).future(),
-			dayPicker(0).anchorClass(),
-			text(modal('#pr_holiday_day_0 a')),
-		]).toEqual([
-			true,
-			true,
-			'form-control d-flex align-items-center justify-content-between gap-2 text-nowrap',
-			holidayDay('2026-11-26'),
-		]);
-		dayPicker(0).picked.emit({ period: 'custom', from: '2026-12-25', to: '2026-12-25' });
+		// The day in words with its weekday.
+		expect(daySaid(0)).toBe('Thu, 26 Nov 2026');
+		pickDay(modal('#pr_holiday_day_0'), '2026-12-25');
 		await redraw();
-		expect(text(modal('#pr_holiday_day_0 a'))).toBe(holidayDay('2026-12-25'));
+		expect(daySaid(0)).toBe('Fri, 25 Dec 2026');
 		await enter(redraw, modal('#pr_holiday_name_0'), 'Christmas');
 		await enter(redraw, modal('#pr_holiday_store_0'), 'loc_s');
 		expect(page.picked()?.holidays[0]).toEqual({ day: '2026-12-25', name: 'Christmas', locationId: 'loc_s' });
 		await click(redraw, modal('#pr_holiday_add'));
+		await redraw();
 		await enter(redraw, modal('#pr_holiday_store_0'), '');
 		expect(page.picked()?.holidays.map((h) => h.locationId)).toEqual([null, null]);
 		await click(redraw, modal('#pr_holiday_remove_0'));
 		expect(page.picked()?.holidays).toEqual([{ day: '2026-11-26', name: '', locationId: null }]);
 		// The row left shows its own day, not the removed one's.
-		expect(text(modal('#pr_holiday_day_0 a'))).toBe(holidayDay('2026-11-26'));
+		expect(daySaid(0)).toBe('Thu, 26 Nov 2026');
 		expect(modal('#pr_holiday_remove_0')?.title).toBe('remove');
 	});
 

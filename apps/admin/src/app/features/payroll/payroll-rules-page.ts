@@ -28,14 +28,12 @@ import { firstValueFrom } from 'rxjs';
 import { refusalCode } from '@core/accounts/books-refusal';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { dateRefusal } from '@core/date-rules/date-refusal';
-import { dateWords } from '@core/i18n/date-language';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
-import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { payrollRefusal } from './payroll-format';
@@ -51,6 +49,7 @@ import type {
 	StatePayrollRules,
 	StoreShift,
 } from '@saha-textile/contracts';
+import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
 const inr = (paise: number) => paise / 100;
 const paise = (rupees: number) => Math.round(rupees * 100);
@@ -104,17 +103,6 @@ export interface StateForm {
 	lwfEmployer: number;
 	lwfMonths: string;
 	lwfDueDay: number;
-}
-
-/** Payfix (REQUEST-24): a holiday in the admin's dates with its weekday ("Fri, 2 Oct 2026"). */
-export function holidayDay(day: string): string {
-	const weekday = dateWords(
-		new Date(`${day}T12:00:00+05:30`).toLocaleDateString('en-IN', {
-			timeZone: 'Asia/Kolkata',
-			weekday: 'short',
-		}),
-	);
-	return `${weekday}, ${shortDate(day)}`;
 }
 
 /** "6, 12" → [6, 12]; anything not a month left out. */
@@ -736,7 +724,7 @@ export function ruleRows(
  */
 @Component({
 	selector: 'app-payroll-rules-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, DateBox, PeriodPicker],
+	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, DateBox],
 	templateUrl: './payroll-rules-page.html',
 })
 export class PayrollRulesPage {
@@ -768,12 +756,15 @@ export class PayrollRulesPage {
 	readonly busy = signal(false);
 	private modal: NgbModalRef | null = null;
 	private readonly dateBoxes = viewChildren(DateBox);
-	/** The version and each wage notice have their first day, and none is refused: its box says why. */
+	/** The version and each wage notice have their first day, each holiday its own, and none is refused: its box says why. */
 	readonly daysReady = computed(() => {
 		const f = this.form();
 		return (
 			!!f?.from &&
-			f.states.every(({ minimumWages }) => minimumWages.every(({ from }) => from)) &&
+			f.states.every(
+				({ minimumWages, holidays }) =>
+					minimumWages.every(({ from }) => from) && holidays.every(({ day }) => day),
+			) &&
 			!this.dateBoxes().some((box) => box.invalid())
 		);
 	});
@@ -782,14 +773,22 @@ export class PayrollRulesPage {
 		return shortDate(date);
 	}
 
-	/** Payfix (REQUEST-24): how a holiday's picker writes its day. */
-	readonly holidayDay = holidayDay;
+	/** A holiday is of the time the version is in force. */
+	readonly holidayFollows = computed((): DateThing[] => [{ event: 'rulesStart', on: this.form()?.from }]);
+	/** The States' holidays in the version this one is copied from. */
+	private copied = new Set<string>();
+	held(stateCode: string, day: string): boolean {
+		return this.copied.has(`${stateCode} ${day}`);
+	}
 
 	open(template: TemplateRef<unknown>): void {
 		const v = this.current();
 		if (!v) return;
 		// The box puts in today, or the first day that works when a month already approved is not over yet.
 		this.form.set(toForm(v, ''));
+		this.copied = new Set(
+			statesOf(v).flatMap(({ stateCode, holidays }) => (holidays ?? []).map(({ day }) => `${stateCode} ${day}`)),
+		);
 		this.stateAt.set(0);
 		this.modal = this.modals.open(template, { centered: true, size: 'xl', scrollable: true });
 	}
@@ -1159,11 +1158,11 @@ export class PayrollRulesPage {
 		if (this.leaveOpen() === key) this.leaveOpen.set('');
 	}
 
-	/** LV1, AT2: a holiday of the State, today's date and every store until changed. */
+	/** LV1, AT2: a holiday of the State, for every store until changed; its box puts in today when that works. */
 	addHoliday(): void {
 		const st = this.picked();
 		if (!st) return;
-		this.patchState({ holidays: [...st.holidays, { day: this.today, name: '', locationId: null }] });
+		this.patchState({ holidays: [...st.holidays, { day: '', name: '', locationId: null }] });
 		// The row goes to the end of a long list (ib-off).
 		revealOpened(document, `pr_holiday_day_${st.holidays.length}`);
 	}

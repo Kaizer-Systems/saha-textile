@@ -44,7 +44,7 @@ import { AccountsTemplatesService } from '../accounts-templates/accounts-templat
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
-import { rulesFromFacts } from '../date-rules/records-payroll';
+import { holidayFacts, rulesFromFacts } from '../date-rules/records-payroll';
 import {
 	AUDIT_LOG_REPOSITORY,
 	CALENDAR_DAY_REPOSITORY,
@@ -293,11 +293,43 @@ export class PayrollRulesService {
 		return rulesOf(inForce);
 	}
 
+	/**
+	 * The days inside a new version: a holiday lies in the time the version is for, up to the end of next year, and a wage
+	 * notice may be of any day. A version starts as a copy of the one before, so a holiday some version already has for
+	 * the State passes; each other day is asked about once.
+	 */
+	private async daysInside(write: PayrollRulesWrite, principal: AuthenticatedPrincipal | undefined, now: Date) {
+		const holidays = (states: readonly StatePayrollRules[]) =>
+			states.flatMap(({ stateCode, holidays }, i) =>
+				(holidays ?? []).map(({ day }, j) => ({
+					key: `${stateCode} ${day}`,
+					day,
+					path: `states.${i}.holidays.${j}.day`,
+				})),
+			);
+		const held = new Set((await this.list()).flatMap(({ states }) => holidays(states).map(({ key }) => key)));
+		const record = holidayFacts(write.from);
+		for (const { key, day, path } of holidays(write.states)) {
+			if (held.has(key)) continue;
+			held.add(key);
+			await checkDay(this.dates, 'payrollRules.holiday', day, principal, { record, now, path });
+		}
+		const notices = new Map<string, string>();
+		write.states.forEach(({ minimumWages }, i) =>
+			minimumWages?.forEach(({ from }, j) => {
+				if (!notices.has(from)) notices.set(from, `states.${i}.minimumWages.${j}.from`);
+			}),
+		);
+		for (const [day, path] of notices)
+			await checkDay(this.dates, 'payrollRules.wagesFrom', day, principal, { now, path });
+	}
+
 	async add(write: PayrollRulesWrite, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
 		await checkDay(this.dates, 'payrollRules.from', write.from, principal, {
 			record: rulesFromFacts(await this.runs.list()),
 			now,
 		});
+		await this.daysInside(write, principal, now);
 		// Brief 26 PT1: no State's professional tax may pass the Constitution's yearly most (Article 276(2)), as RS-LIMITS
 		// holds it for the version's first day; with no such rule installed nothing is guessed.
 		const capINR = await this.templates?.limitOn('professional_tax_year_cap', write.from);

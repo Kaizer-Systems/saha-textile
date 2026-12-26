@@ -1010,21 +1010,18 @@
 						@for (h of st.holidays; track $index; let i = $index) {
 						<tr>
 							<td>
-								<!-- Payfix (REQUEST-24): the day on the admin's date picker, in words; a new picker when the day
-								     changes, so a row never shows the day of a holiday removed above it. -->
-								@for (d of [h.day]; track d) {
-								<app-period-picker
-									[id]="'pr_holiday_day_' + i"
-									[choices]="[]"
-									[start]="'custom'"
-									[single]="true"
-									[future]="true"
-									[range]="{ from: d, to: d }"
-									[display]="holidayDay"
-									[anchorClass]="'form-control d-flex align-items-center justify-content-between gap-2 text-nowrap'"
-									(picked)="setHoliday(i, { day: $event.from })"
+								<!-- A holiday the version in force already has keeps its day; a new one is given today, if these rules are in force then. -->
+								<app-date-box
+									field="payrollRules.holiday"
+									[boxId]="'pr_holiday_day_' + i"
+									[label]="'date' | transloco"
+									[filled]="!h.day"
+									[required]="true"
+									[follows]="holidayFollows()"
+									[saved]="held(st.stateCode, h.day) ? h.day : null"
+									[value]="h.day"
+									(valueChange)="setHoliday(i, { day: $event })"
 								/>
-								}
 							</td>
 							<td>
 								<input

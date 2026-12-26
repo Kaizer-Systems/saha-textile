@@ -7,12 +7,13 @@ import type { BookPart, DateFieldId, DateGrain, DateLateKind, DateMeaning, DateW
  */
 export type DateFloor = 'books' | 'books_eve' | 'now' | 'records';
 /**
- * `now`: nothing after today in India. `horizon`: the company's furthest plan. `over`: a month or year that is over, from
+ * `now`: nothing after today in India. `horizon`: the company's furthest plan. `next_year`: the end of the next calendar
+ * year, for a list entered a year at a time. `over`: a month or year that is over, from
  * the day after its last one: a lock, a year's close, a return. Its last day is still running, and shutting the month at
  * noon would leave that afternoon's sales with no open month. `last_day`: from its own last day, for an entry or a run
  * that is dated that day (a month's depreciation, its payroll).
  */
-export type DateCeiling = 'now' | 'horizon' | 'over' | 'last_day';
+export type DateCeiling = 'now' | 'horizon' | 'next_year' | 'over' | 'last_day';
 
 export interface DateMeaningRule {
 	floor: DateFloor | null;
@@ -318,6 +319,8 @@ const PAYROLL_RULES_FIELDS = {
 		codes: { before_event: 'payroll_rules_before_approved' },
 	},
 	'payrollRules.wagesFrom': { meaning: 'ruledata', grain: 'day' },
+	// In December the whole list of the next year is entered.
+	'payrollRules.holiday': { meaning: 'ruledata', grain: 'day', ceiling: 'next_year' },
 	// The example is somebody with a year behind them: who joined today has earned no leave yet.
 	'payrollRules.triedJoiningOn': { meaning: 'view', grain: 'day', floor: null, ceiling: null, opensYearsBack: 1 },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;

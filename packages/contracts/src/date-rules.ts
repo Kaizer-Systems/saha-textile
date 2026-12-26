@@ -58,6 +58,8 @@ export const DateWhy = z.enum([
 	/** A plan can't start in the past. */
 	'before_now',
 	'beyond_horizon',
+	/** What is entered a year at a time, once that year is known: further than the end of next year is a slip in typing. */
+	'beyond_next_year',
 	'under_age',
 	/** Further back than the person's rights let them date an entry. */
 	'past_role_limit',
@@ -136,6 +138,8 @@ export const DateEvent = z.enum([
 	'afterDeed',
 	/** The first day new payroll rules can start: the day after the last month whose payroll is approved. */
 	'afterApprovedMonth',
+	/** The first day of the version of the payroll rules a holiday stands in. */
+	'rulesStart',
 ]);
 export type DateEvent = z.infer<typeof DateEvent>;
 
@@ -230,10 +234,11 @@ export const EMPLOYEE_DATE_FIELDS = [
 ] as const;
 /** The day a pay change starts (one person's, or a cycle's for many), and the day that says who a cycle is for. */
 export const PAY_CHANGE_DATE_FIELDS = ['payChange.from', 'payChange.joinedBefore'] as const;
-/** Settings › Payroll rules: a version's first day, a State's wage notice, and the joining day the leave rules are tried on. */
+/** Settings › Payroll rules: a version's first day, a State's wage notice and holiday, and the joining day the leave rules are tried on. */
 export const PAYROLL_RULES_DATE_FIELDS = [
 	'payrollRules.from',
 	'payrollRules.wagesFrom',
+	'payrollRules.holiday',
 	'payrollRules.triedJoiningOn',
 ] as const;
 /**

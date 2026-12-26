@@ -1,6 +1,11 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import type { PayrollRulesVersion, SalaryTemplate, SalaryTemplateWrite } from '@saha-textile/contracts';
+import type {
+	PayrollRulesVersion,
+	SalaryTemplate,
+	SalaryTemplateWrite,
+	StatePayrollRules,
+} from '@saha-textile/contracts';
 import { PAYROLL_RULES_2026, PAYROLL_SCHEMES_2026 } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -184,6 +189,94 @@ describe('payroll rule versions (S1)', () => {
 		await expect(rulesBuild({ insertFails: diskFull }).service.add(write, ca)).rejects.toBe(diskFull);
 		const odd = { code: 'not an error' };
 		await expect(rulesBuild({ insertFails: odd }).service.add(write, ca)).rejects.toBe(odd);
+	});
+
+	describe('the days inside a version (date rules)', () => {
+		const [bengal] = BUILT_IN_PAYROLL_RULES.states as StatePayrollRules[];
+		/** A version from 1 Nov 2026 with a State's holidays and wage notices; the other State's come second. */
+		const from = '2026-11-01';
+		const state = (days: string[], notices: string[] = [], stateCode = '19') =>
+			({
+				...bengal,
+				stateCode,
+				holidays: days.map((day) => ({ day, name: 'Holiday', locationId: null })),
+				minimumWages: notices.map((day) => ({ from: day, levels: { skilled: 1_270_500 } })),
+			}) as StatePayrollRules;
+		const adding = (states: StatePayrollRules[], stored: PayrollRulesVersion[] = []) => {
+			const { id: _id, builtIn: _b, createdBy: _c, createdAt: _a, ...write } = version(from, { states });
+			const { service, store } = rulesBuild({ stored });
+			return refusedDay(service.add(write, ca, now)).then((refused) => {
+				expect(store.insert).toHaveBeenCalledTimes(refused === 'taken' ? 1 : 0);
+				return refused;
+			});
+		};
+
+		it('a holiday lies from the version’s first day to the end of next year: in December the whole list is entered', async () => {
+			expect(await adding([state(['2026-12-25', '2027-01-26', '2027-12-25', '2027-12-31'])])).toBe('taken');
+			// Independence Day typed as 2062.
+			expect(await adding([state(['2026-12-25']), state(['2026-11-14', '2062-08-15'], [], '27')])).toEqual({
+				code: 'date_beyond_next_year',
+				path: 'states.1.holidays.1.day',
+				field: 'payrollRules.holiday',
+				sent: '2062-08-15',
+				first: '2026-11-01',
+				last: '2027-12-31',
+			});
+			expect(await adding([state(['2026-10-31'])])).toMatchObject({
+				code: 'date_before_event',
+				path: 'states.0.holidays.0.day',
+				first: '2026-11-01',
+			});
+		});
+
+		it('a holiday another version already has for the State stays in the copy, whatever its day', async () => {
+			const before = version('2026-04-01', { states: [state(['2026-08-15', '2062-08-15'])] });
+			expect(await adding([state(['2026-08-15', '2062-08-15', '2026-12-25'])], [before])).toBe('taken');
+			// For another State it is a new day.
+			expect(await adding([state([]), state(['2026-08-15'], [], '27')], [before])).toMatchObject({
+				path: 'states.1.holidays.0.day',
+				sent: '2026-08-15',
+			});
+			// One from before States kept holidays has none.
+			const { holidays: _none, ...older } = state([]);
+			expect(await adding([older as StatePayrollRules], [version('2026-04-01', { states: [older] })])).toBe(
+				'taken',
+			);
+		});
+
+		it('a wage notice may be of any day, and the rule is asked once for each day', async () => {
+			const check = vi.fn(async (..._asked: unknown[]) => null);
+			const {
+				id: _id,
+				builtIn: _b,
+				createdBy: _c,
+				createdAt: _a,
+				...write
+			} = version(from, {
+				states: [
+					state(['2026-12-25', '2026-12-25'], ['2019-10-01', '2028-10-01']),
+					state([], ['2019-10-01'], '27'),
+				],
+			});
+			await new PayrollRulesService(
+				{ list: async () => [], insert: async () => undefined } as never,
+				{ list: async () => [] } as never,
+				{ append: async () => undefined } as never,
+				null,
+				null,
+				null,
+				null,
+				{ limitOn: async () => 2_500 } as never,
+				{ check } as never,
+			).add(write, ca, now);
+			expect(check.mock.calls.map(([field, day, how]) => [field, day, (how as { path?: string }).path])).toEqual([
+				['payrollRules.from', from, undefined],
+				['payrollRules.holiday', '2026-12-25', 'states.0.holidays.0.day'],
+				['payrollRules.wagesFrom', '2019-10-01', 'states.0.minimumWages.0.from'],
+				['payrollRules.wagesFrom', '2028-10-01', 'states.0.minimumWages.1.from'],
+			]);
+			expect(await adding([state([], ['2019-10-01', '2028-10-01'])])).toBe('taken');
+		});
 	});
 });
 

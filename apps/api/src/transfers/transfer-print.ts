@@ -1,5 +1,5 @@
 import type { Location, StockTransfer, TaxRuleEntry } from '@saha-textile/contracts';
-import { formatQuantity, formatRupees, istDay } from '@saha-textile/core-domain';
+import { formatQuantity, formatRupees, transferLeftOn } from '@saha-textile/core-domain';
 
 import type { DocumentData } from '../documents/document-data';
 
@@ -39,15 +39,17 @@ export function transferDocument(
 		);
 		return taxInvoiceData(taxInvoice, seller, 'original', null);
 	}
+	// Rule 55: the paper that travelled is dated the day the goods left, and so is every reprint.
+	const leftOn = transferLeftOn(transfer);
 	return {
 		doc: 'deliveryChallan',
 		title: 'Delivery challan',
 		number: transfer.challanNumber as string,
-		date: istDay(transfer.updatedAt),
+		date: leftOn,
 		seller,
 		values: {
 			challanNo: transfer.challanNumber as string,
-			date: istDay(transfer.updatedAt),
+			date: leftOn,
 			purpose: `Stock transfer ${transfer.number} from ${from.name} to our own ${to.name}; not a sale`,
 			// Nothing leaves without its seal number (N5).
 			transport: [transfer.vehicle, `seal ${transfer.sealNumber}`].filter(Boolean).join(', '),

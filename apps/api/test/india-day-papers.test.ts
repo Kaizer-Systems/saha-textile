@@ -170,7 +170,12 @@ describe.each(DATES)('papers made at %s say %s', (at, printed) => {
 			{
 				number: 'TR/1',
 				challanNumber: 'DC/2',
-				updatedAt: at,
+				timeline: [
+					{ status: 'in_transit', at, by: 'adm_meera' },
+					{ status: 'received_short', at: '2027-04-03T06:00:00.000Z', by: 'adm_ravi' },
+				],
+				// The carrier's claim, recorded last: a reprint keeps the day the goods left.
+				updatedAt: '2027-04-20T06:00:00.000Z',
 				branchInvoice: null,
 				vehicle: '',
 				sealNumber: 'S1',

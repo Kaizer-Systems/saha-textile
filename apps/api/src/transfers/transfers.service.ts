@@ -52,6 +52,7 @@ import {
 	splitArrived,
 	transferDispatchPosting,
 	transferEWayBillProblem,
+	transferLeftOn,
 	transferReceivePosting,
 	transferRegistrationProblem,
 	transitLossInputTax,
@@ -536,12 +537,6 @@ export class TransfersService implements OnModuleInit {
 		});
 	}
 
-	/** The India day a transfer left: its In transit step. */
-	private leftOn(transfer: StockTransfer): string {
-		const step = transfer.timeline.find((s) => s.status === 'in_transit');
-		return istDay(new Date(step?.at ?? transfer.updatedAt));
-	}
-
 	/**
 	 * B7-ED5: what the cancel pop-up checks on a transfer in transit, for the day the books would date the undo: nothing
 	 * received there, one GSTIN (a branch invoice's undo needs a credit note against it, which no document makes yet),
@@ -571,7 +566,7 @@ export class TransfersService implements OnModuleInit {
 		]);
 		return {
 			on,
-			leftOn: this.leftOn(transfer),
+			leftOn: transferLeftOn(transfer),
 			received,
 			crossGstin: transfer.crossGstin,
 			eway,

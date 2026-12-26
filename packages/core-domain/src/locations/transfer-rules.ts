@@ -1,6 +1,7 @@
-import type { ChartTemplateLedger, TaxRuleEntry } from '@saha-textile/contracts';
+import type { ChartTemplateLedger, StockTransfer, TaxRuleEntry } from '@saha-textile/contracts';
 
 import { rateCameInAt } from '../invoicing/stock-adjustment-rules';
+import { istDay } from '../purchasing/fiscal-year';
 import { toPaise } from '../purchasing/money';
 import { hsnRateOn } from '../templates/law-values';
 
@@ -36,6 +37,16 @@ export const TRANSFER_LEDGERS: ChartTemplateLedger[] = [
 		source: '',
 	},
 ];
+
+/**
+ * The India day a transfer left: its In transit step. The delivery challan carries it, and an undo is never dated before
+ * it. The last change (`updatedAt`) moves on when the goods are received or a claim is recorded; it stands in only for a
+ * transfer that has no such step.
+ */
+export function transferLeftOn(transfer: Pick<StockTransfer, 'timeline' | 'updatedAt'>): string {
+	const step = transfer.timeline.find((s) => s.status === 'in_transit');
+	return istDay(step?.at ?? transfer.updatedAt);
+}
 
 /** A posting row for one end of the transfer: the sending location or the receiving one. */
 export interface TransferPostingRow {

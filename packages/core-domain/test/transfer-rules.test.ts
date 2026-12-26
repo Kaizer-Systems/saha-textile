@@ -14,6 +14,7 @@ import {
 	splitArrived,
 	transferDispatchPosting,
 	transferEWayBillProblem,
+	transferLeftOn,
 	transferReceivePosting,
 	transferRegistrationProblem,
 	transitLossInputTax,
@@ -480,5 +481,29 @@ describe('the claim on the carrier for pieces lost on the way', () => {
 			{ role: 'transit_loss', at: 'receiver', debitPaise: 120_055 },
 			{ role: 'carrier_claims_receivable', at: 'receiver', creditPaise: 120_055 },
 		]);
+	});
+});
+
+describe('the day a transfer left', () => {
+	const step = (status: string, at: string) => ({ status, at, by: 'adm_meera' });
+	// Packed at 22:00 on 31 March, dispatched at 02:00 on 1 April in India (20:30 UTC on 31 March).
+	const packed = step('packing', '2027-03-31T16:30:00.000Z');
+	const left = step('in_transit', '2027-03-31T20:30:00.000Z');
+
+	it('is the India day of its In transit step, whatever was done to it later', () => {
+		const received = step('received_short', '2027-04-03T06:00:00.000Z');
+		for (const [timeline, updatedAt] of [
+			[[packed, left], left.at],
+			[[packed, left, received], received.at],
+			// A claim on the carrier is recorded: no step, but the transfer changes.
+			[[packed, left, received], '2027-04-20T06:00:00.000Z'],
+		] as const)
+			expect(transferLeftOn({ timeline, updatedAt } as never)).toBe('2027-04-01');
+	});
+
+	it('is the day of its last change when it has no such step', () => {
+		expect(transferLeftOn({ timeline: [packed], updatedAt: '2027-03-31T20:30:00.000Z' } as never)).toBe(
+			'2027-04-01',
+		);
 	});
 });

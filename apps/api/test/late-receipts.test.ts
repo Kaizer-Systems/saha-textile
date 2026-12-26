@@ -139,6 +139,39 @@ describe('what the posting window says of a count', () => {
 		expect(await met({}, {}, false)).toEqual([expect.objectContaining({ takes: 5, gainINR: null })]);
 	});
 
+	it('sets each item of a bill against its own line of the count', async () => {
+		const posting = {
+			...count().posting,
+			layers: [
+				{ variantId: 'v1', layerId: 'made', quantity: 5 },
+				{ variantId: 'v2', layerId: 'made_2', quantity: 2 },
+			],
+		} as StockCount['posting'];
+		// 5 sarees found over at 1,000 and 2 blouses at 900; the bill has the 5 sarees and 3 blouses.
+		const lines = [line(), line({ variantId: 'v2', sku: 'BLO-2', counted: 7, difference: 2, valueINR: 1_800 })];
+		const made = layer({
+			id: 'made_2',
+			variantId: 'v2',
+			quantityReceived: 2,
+			quantityRemaining: 2,
+			unitCostINR: 900,
+		});
+		const items = [
+			...goods().items,
+			{
+				...ITEM,
+				variantId: 'v2',
+				sku: 'BLO-2',
+				units: 3,
+				layers: [{ layerId: 'bill_2', units: 3, unitCostINR: 950 }],
+			},
+		];
+		expect(await met({ counts: [count({ lines, posting })], layers: [layer(), made] }, { items })).toEqual([
+			expect.objectContaining({ variantId: 'v1', units: 5, takes: 5, unseen: 0, gainINR: 5_000 }),
+			expect.objectContaining({ variantId: 'v2', units: 3, takes: 2, unseen: 1, gainINR: 1_800 }),
+		]);
+	});
+
 	it('says nothing of a count that neither had the goods nor missed them', async () => {
 		// The first count had them all: the second, of a later day, has nothing to say.
 		const later = line({ countedAt: '2026-05-05T06:00:00.000Z', difference: 0, valueINR: 0 });

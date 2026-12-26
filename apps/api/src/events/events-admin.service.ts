@@ -30,6 +30,7 @@ import {
 	type AuditLogRepository,
 	type ProductTagRepository,
 	type ShopEventRepository,
+	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
@@ -124,25 +125,25 @@ export class EventsAdminService {
 	}
 
 	/**
-	 * Writes an event that names tags, holding each tag in the same transaction: a tag deleted at this moment either is
-	 * found gone here, and the save is refused, or finds this event using it, and the delete is refused.
+	 * Writes an event and its line in the edit log in one transaction, holding each tag it names: a tag deleted at this
+	 * moment either is found gone here, and the save is refused, or finds this event using it, and the delete is refused.
 	 */
 	private async holdingTags<T>(
 		setup: Pick<ShopEventWrite, 'launch' | 'sale'>,
 		type: ShopEvent['type'],
-		write: () => Promise<T>,
+		write: (context?: TransactionContext) => Promise<T>,
 	): Promise<T> {
 		const tagIds = type === 'sale' ? setup.sale.tags.map((line) => line.tagId) : setup.launch.tagIds;
 		const { tags, transactions } = this;
-		if (!tagIds.length || !tags || !transactions) return write();
-		return transactions.withTransaction(async () => {
-			const held = new Set(await tags.hold(tagIds));
+		if (!transactions) return write();
+		return transactions.withTransaction(async (context) => {
+			const held = new Set((await tags?.hold(tagIds)) ?? tagIds);
 			const gone = tagIds.filter((id) => !held.has(id));
 			if (gone.length)
 				throw refusal(
 					gone.map((target) => ({ code: 'unknown_item', target, locale: null, gaps: [], detail: '' })),
 				);
-			return write();
+			return write(context);
 		});
 	}
 
@@ -180,9 +181,11 @@ export class EventsAdminService {
 			...this.fields(body),
 			...(body.type === 'launch' ? { endsAt: null } : { launch: undefined }),
 		});
-		const saved = await this.holdingTags(body, body.type, () => this.events.create(event));
-		await this.record(actor, `event.${saved.type}.create`, saved.id, { name: saved.name });
-		return saved;
+		return this.holdingTags(body, body.type, async (context) => {
+			const saved = await this.events.create(event);
+			await this.record(actor, `event.${saved.type}.create`, saved.id, { name: saved.name }, context);
+			return saved;
+		});
 	}
 
 	/**
@@ -228,11 +231,12 @@ export class EventsAdminService {
 		} else {
 			throw new BadRequestException('This event can no longer be changed');
 		}
-		const saved = await this.holdingTags(body, current.type, () =>
-			this.events.transition(id, current.status, patch, body.revision),
-		);
-		if (!saved) throw stale();
-		await this.record(actor, `event.${saved.type}.save`, saved.id, { status: saved.status });
+		const saved = await this.holdingTags(body, current.type, async (context) => {
+			const written = await this.events.transition(id, current.status, patch, body.revision);
+			if (!written) throw stale();
+			await this.record(actor, `event.${written.type}.save`, written.id, { status: written.status }, context);
+			return written;
+		});
 		if (saved.status !== 'draft') await this.clock.poke();
 		return saved;
 	}
@@ -402,7 +406,13 @@ export class EventsAdminService {
 		return { sent: true };
 	}
 
-	private async record(actor: string | null, action: string, entityId: string, metadata: Record<string, unknown>) {
+	private async record(
+		actor: string | null,
+		action: string,
+		entityId: string,
+		metadata: Record<string, unknown>,
+		context?: TransactionContext,
+	) {
 		if (!this.audit) return;
 		const entry: AuditLog = {
 			id: `audit_${randomUUID()}`,
@@ -421,6 +431,6 @@ export class EventsAdminService {
 			userAgentHash: null,
 			createdAt: new Date().toISOString(),
 		};
-		await this.audit.append(entry);
+		await this.audit.append(entry, context);
 	}
 }

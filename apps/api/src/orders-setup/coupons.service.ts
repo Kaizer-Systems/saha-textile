@@ -22,6 +22,7 @@ import {
 	type AuditLogRepository,
 	type CouponRepository,
 	type ProductTagRepository,
+	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
@@ -73,9 +74,7 @@ export class CouponsService {
 			updatedAt: now,
 			updatedBy: actor,
 		});
-		const saved = await this.saveCode(() => this.saveMoving(coupon, null, actor), coupon.code);
-		await auditOrdersChange(this.audit, actor, 'coupon.create', 'coupon', saved.id, { code: saved.code });
-		return saved;
+		return this.saveCode(() => this.saveMoving(coupon, null, actor, 'coupon.create'), coupon.code);
 	}
 
 	async update(id: string, input: CouponWrite, actor: string | null): Promise<Coupon> {
@@ -92,12 +91,10 @@ export class CouponsService {
 			updatedAt: new Date().toISOString(),
 			updatedBy: actor,
 		});
-		const saved = await refuseStale(
-			() => this.saveCode(() => this.saveMoving(next, revision, actor), next.code),
+		return refuseStale(
+			() => this.saveCode(() => this.saveMoving(next, revision, actor, 'coupon.update'), next.code),
 			'Someone else saved this coupon first',
 		);
-		await auditOrdersChange(this.audit, actor, 'coupon.update', 'coupon', id, { code: saved.code });
-		return saved;
 	}
 
 	async setEnabled(id: string, enabled: boolean, actor: string | null): Promise<Coupon> {
@@ -155,20 +152,30 @@ export class CouponsService {
 	 * (the old coupon stays on as an ordinary coupon, so codes already shown keep working until their own end date). Two
 	 * staff saving at once: the unique index lets one win, and the other is told to reload.
 	 *
-	 * A coupon that chooses by tag holds its tags in that transaction too, so a tag is never deleted from under it.
+	 * A coupon that chooses by tag holds its tags in that transaction too, so a tag is never deleted from under it. The
+	 * step's line in the edit log is written in it as well.
 	 */
-	private saveMoving(coupon: Coupon, revision: number | null, actor: string | null): Promise<Coupon> {
+	private saveMoving(
+		coupon: Coupon,
+		revision: number | null,
+		actor: string | null,
+		action: 'coupon.create' | 'coupon.update',
+	): Promise<Coupon> {
 		const tagIds = coupon.scope.kind === 'tags' ? coupon.scope.tagIds : [];
-		if ((!coupon.newsletterWelcome && !tagIds.length) || !this.transactions)
-			return this.coupons.save(coupon, revision);
-		return this.transactions.withTransaction(async () => {
+		const write = async (context?: TransactionContext) => {
+			const saved = await this.coupons.save(coupon, revision);
+			await auditOrdersChange(this.audit, actor, action, 'coupon', saved.id, { code: saved.code }, context);
+			return saved;
+		};
+		if (!this.transactions) return write();
+		return this.transactions.withTransaction(async (context) => {
 			const held = (await this.tags?.hold(tagIds)) ?? tagIds;
 			if (held.length < new Set(tagIds).size)
 				throw new BadRequestException(
 					codedRefusal('product_tag_missing', 'A tag this coupon names was deleted', 'scope'),
 				);
 			if (coupon.newsletterWelcome) await this.coupons.clearWelcome(coupon.id, actor ?? 'system');
-			return this.coupons.save(coupon, revision);
+			return write(context);
 		});
 	}
 

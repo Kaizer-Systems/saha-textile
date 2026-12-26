@@ -3,7 +3,7 @@ title: Styles, dark mode and fonts
 description: How the storefront's global stylesheet is built and ordered, how the theme's dark mode loads only when it is switched on, and how every text font is served from the apps' own addresses.
 status: implemented
 audience: [beginner, frontend, operations]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/storefront/src/styles.css
     - apps/storefront/src/scss/app.scss

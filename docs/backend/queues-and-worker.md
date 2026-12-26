@@ -3,7 +3,7 @@ title: Queues and the worker
 description: The BullMQ queues, the one Redis connection builder, the worker's leased recurring jobs, the Redis safety net, start-up tasks, health answers and the drain on stop.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - packages/adapters-queue-bullmq/src/redis-connection.ts
     - packages/adapters-queue-bullmq/src/bullmq-media-queue.ts

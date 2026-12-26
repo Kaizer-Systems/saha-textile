@@ -4,7 +4,7 @@ wide: true
 description: Settings › Offer SMS hours, the dated rows that decide when promotional SMS may reach each country, how a change is made, public holidays, the daily limit a number, and the box that says when offer SMS go to a country on a day.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: offer sms promotional hours country time zone daylight saving public holidays ramadan kosovo daily limit trai dlt sending window
 source_of_truth:
     - apps/admin/src/app/features/setting/offer-sms-hours

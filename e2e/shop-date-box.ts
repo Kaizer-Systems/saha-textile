@@ -31,14 +31,29 @@ const readOut = (day: string): string =>
 		timeZone: 'UTC',
 	});
 
+/** The days drawn. The first and last rows hold empty places too, named after days of other months. */
+const drawn = (calendar: Locator, named = ''): Locator =>
+	calendar.locator(`.ngb-dp-day${named}`, { has: calendar.page().locator('.day-box-day') });
+
+const arrow = (calendar: Locator, way: 'first' | 'last'): Locator => calendar.locator('.ngb-dp-arrow button')[way]();
+
+/**
+ * The month before or after. A press is done once that month is drawn, a moment after the click: whoever reads the page
+ * in between still finds the month before, and presses once too often.
+ */
+export async function turnMonth(calendar: Locator, way: 'first' | 'last' = 'last'): Promise<void> {
+	const before = (await drawn(calendar).first().getAttribute('aria-label')) ?? '';
+	await arrow(calendar, way).click();
+	await expect(drawn(calendar).first()).not.toHaveAttribute('aria-label', before);
+}
+
 /** A day's cell, its month brought in front as far as the calendar goes. */
 export async function turnToDay(calendar: Locator, day: string): Promise<Locator> {
-	const cell = calendar.locator(`.ngb-dp-day[aria-label$=", ${readOut(day)}"]`);
-	const shown = await calendar.locator('.ngb-dp-day[aria-label]').first().getAttribute('aria-label');
+	const cell = drawn(calendar, `[aria-label$=", ${readOut(day)}"]`);
+	const shown = await drawn(calendar).first().getAttribute('aria-label');
 	const back = Date.parse(`${day}T00:00:00Z`) < Date.parse(`${/\d+ \w+ \d{4}/.exec(shown ?? '')?.[0]} UTC`);
-	const turn = calendar.locator('.ngb-dp-arrow button')[back ? 'first' : 'last']();
-	for (let turned = 0; turned < 14 && !(await cell.count()) && (await turn.isEnabled()); turned += 1)
-		await turn.click();
+	const way = back ? 'first' : 'last';
+	while (!(await cell.count()) && (await arrow(calendar, way).isEnabled())) await turnMonth(calendar, way);
 	return cell;
 }
 

@@ -7,7 +7,7 @@ import { addDays, todayInIndia } from '../packages/core-domain/src/days/days';
 import { AdminApi, type Json } from './business-setup';
 import { withDatabase } from './database';
 import { tamper } from './date-box';
-import { nextQuarter, pickShopDay, pickShopTime, shopCalendar, shopDay, turnToDay } from './shop-date-box';
+import { nextQuarter, pickShopDay, pickShopTime, shopCalendar, shopDay, turnMonth, turnToDay } from './shop-date-box';
 import { ADMIN, API_URL, SHOP, expect, openDropdown, test } from './support';
 import {
 	addressIfNeeded,
@@ -326,7 +326,7 @@ test.describe('Gift cards: buy → issue → add → spend → refund (brief "Gi
 		expect(box && box.x >= 0 && box.x + box.width <= 390, JSON.stringify(box)).toBe(true);
 		// The whole page stands still beneath it: nothing makes it wider than the phone.
 		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-		await calendar.locator('.ngb-dp-arrow button').last().click();
+		await turnMonth(calendar);
 		await calendar.locator('.ngb-dp-day:not(.disabled):not(.hidden)').first().click();
 		await expect(calendar).toHaveCount(0);
 		await expect(day).toHaveValue(/^\S+, 1 \S+, \d{4}$/);

@@ -18869,6 +18869,7 @@
 	"accounts_refused_books_eve_shut": "{{eve}} can't take it any more: the first year of the books, or its first month, is closed. Reverse it on {{date}} instead, as a prior-period entry.",
 	"accounts_refused_books_eve_shut_all": "{{eve}} can't take it any more, and no open day was found after it. Open a month in Periods and locks first.",
 	"accounts_refused_voucher_is_staff_advance": "{{name}} owes this {{owed}} as a staff advance, so the entry can't be reversed or edited by itself. If it is to be repaid in cash, receive it back or write it off in Payroll › Advances and loans. If payroll takes it, lower “Advance still owed” in Payroll › Employees by the amount, and post a journal that takes the same amount off Staff advance.",
+	"accounts_refused_receipt_method_unknown": "The receipt doesn't say how it was paid.",
 	"vh_document_posted_creditNoteRefund": "Credit note {{number}}’s refund was paid and posted this entry.",
 	"cn_refund_reverse": "Reverse this refund",
 	"cn_undo_title": "Reverse the refund on {{number}}",

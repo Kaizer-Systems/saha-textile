@@ -1,7 +1,9 @@
 import { BOOK_PARTS } from '@saha-textile/contracts';
+import { istDay, monthEnd } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ConvertController, ConvertService, lockFrom } from '../src/ledger/convert';
+import { dayChecks, dayRefusal } from './day-checks';
 
 /** Convert to another kind of business (Postings and Convert brief AC1, AC2; AC-D1, AC-D2). */
 
@@ -115,6 +117,7 @@ interface Options {
 	chart?: unknown;
 	balances?: (day: string, places: Places) => Record<string, number>;
 	locks?: Row[];
+	booksStartOn?: string;
 }
 
 function setup(o: Options = {}) {
@@ -168,6 +171,7 @@ function setup(o: Options = {}) {
 		} as never,
 		{ append: async (entry: Row) => void saves.audit.push(entry) } as never,
 		{ withTransaction: <T>(work: (context: object) => Promise<T>) => work({ session: 's' }) } as never,
+		dayChecks({ booksStartOn: o.booksStartOn ?? null }),
 	);
 	return { service, saves, posted, templates };
 }
@@ -238,6 +242,20 @@ describe('converting', () => {
 			});
 		await expect(setup().service.convert({ ...query, mapping: [] } as never, owner)).rejects.toMatchObject({
 			response: { issues: [expect.objectContaining({ message: 'convert_row_not_mapped:led_capital' })] },
+		});
+	});
+
+	it('ends the old books with a month they had begun by, and one that is over', async () => {
+		const before = setup({ booksStartOn: '2026-11-01' });
+		await expect(before.service.convert({ ...query, mapping } as never, owner)).rejects.toMatchObject(
+			dayRefusal('date_before_books'),
+		);
+		expect([before.posted, before.saves.locks]).toEqual([[], []]);
+		const now = istDay(new Date());
+		await expect(
+			setup().service.convert({ ...query, lastDay: monthEnd(now), mapping } as never, owner),
+		).rejects.toMatchObject({
+			response: { issues: [expect.objectContaining({ message: 'convert_last_day_not_past' })] },
 		});
 	});
 

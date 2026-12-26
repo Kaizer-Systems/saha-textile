@@ -390,6 +390,40 @@ describe('changing a correction', () => {
 		});
 	});
 
+	it('is about a year or a quarter that is over, and keeps the one it has', async () => {
+		const { service } = setup();
+		const about = (period: Record<string, unknown>, over: Record<string, unknown> = {}) =>
+			write({ tax: 'gst', form: 'drc03', status: 'open', order: null, appeal: null, period, ...over }) as never;
+		const quarter = (number: number, year = '2026-27') => about({ kind: 'quarter', year, quarter: number });
+		// NOW is 19 December 2026: that financial year runs, and so does its third quarter.
+		const running = [about({ kind: 'year', year: '2026-27' }), quarter(3), quarter(4)];
+		for (const wrong of running)
+			await expect(service.record(wrong, owner, NOW)).rejects.toMatchObject(dayRefusal('gc_period_running'));
+		await expect(service.record(quarter(1, '2027-28'), owner, NOW)).rejects.toMatchObject(
+			dayRefusal('date_after_today'),
+		);
+		const row = await service.record(quarter(2), owner, NOW);
+		expect(row.period).toEqual({ kind: 'quarter', year: '2026-27', quarter: 2 });
+
+		// Saved while its quarter ran: it can still be corrected, but it takes no other period that runs.
+		const inMay = new Date('2026-05-08T06:30:00.000Z');
+		const kept = { kind: 'quarter', year: '2026-27', quarter: 2 };
+		const changed = await service.edit(
+			row.id,
+			about(kept, { version: 0, whatWasWrong: 'Tax missed' }),
+			owner,
+			inMay,
+		);
+		expect(changed).toMatchObject({ whatWasWrong: 'Tax missed', version: 1 });
+		for (const period of [
+			{ ...kept, quarter: 1 },
+			{ kind: 'year', year: '2026-27' },
+		])
+			await expect(service.edit(row.id, about(period, { version: 1 }), owner, inMay)).rejects.toMatchObject(
+				dayRefusal('gc_period_running'),
+			);
+	});
+
 	it('is about a month that is over, and keeps the one it has; its order and its appeal follow in their days', async () => {
 		const { service } = setup();
 		const month = (value: string, over: Record<string, unknown> = {}) =>

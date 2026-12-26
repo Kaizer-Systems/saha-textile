@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
@@ -7,12 +9,17 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CompanyGateway } from '@core/company/company.gateway';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { GstRegistrationsSettings } from './gst-registrations';
 
 import type { GstRegistration, GstRegistrationTerms } from '@saha-textile/contracts';
+
+/** Today in India, as the API answers it. */
+const TODAY = '2026-12-26';
 
 /** Settings › GST registrations drawn (accounts brief J2, G1, G2): the list, Add and Edit, and saving. */
 
@@ -80,6 +87,7 @@ function mount(options: { list?: GstRegistration[]; permissions?: string[]; gate
 			}),
 		],
 		providers: [
+			dayRules(TODAY).provider,
 			provideTanStackQuery(queries),
 			{ provide: CompanyGateway, useValue: calls },
 			{
@@ -170,7 +178,7 @@ describe('adding and editing a registration (G1, G2)', () => {
 		(rows(fixture)[0]?.querySelector('a[title="edit"]') as HTMLElement).click();
 		await settle(fixture);
 		expect(page.draft()).toMatchObject({ id: 'reg_1', gstin: BENGAL, kind: 'regular', scheme: 'monthly' });
-		expect(page.draft()?.from).toBe(new Date().toISOString().slice(0, 10));
+		expect(page.draft()?.from).toBe(TODAY);
 		expect(el(fixture, '#gst_add')).toBeNull();
 		expect(el(fixture, '#gst_form small.help-text')?.textContent).toContain('West Bengal');
 		expect([...(el(fixture, '#gst_checks')?.querySelectorAll('li') ?? [])]).toHaveLength(6);
@@ -184,6 +192,20 @@ describe('adding and editing a registration (G1, G2)', () => {
 		expect(invalidate).toHaveBeenCalledWith({ queryKey: expect.arrayContaining(['company']) });
 		expect(notifier.showSuccess).toHaveBeenCalledWith('gst_registration_saved');
 		expect(page.draft()).toBeNull();
+	});
+
+	it('keeps a first day when another registration is opened in place of the one on screen', async () => {
+		const { fixture, page } = await opened();
+		for (const [at, id] of [
+			[0, 'reg_1'],
+			[1, 'reg_2'],
+			[1, 'reg_2'],
+		] as const) {
+			(rows(fixture)[at]?.querySelector('a[title="edit"]') as HTMLElement).click();
+			await settle(fixture);
+			expect(page.draft()).toMatchObject({ id, from: TODAY });
+			expect(page.dayWaits()).toBe(false);
+		}
 	});
 
 	it('edits a registration whose terms all start later from its first terms, and opens nothing without terms', async () => {
@@ -228,7 +250,7 @@ describe('adding and editing a registration (G1, G2)', () => {
 		expect(el<HTMLSelectElement>(fixture, '#gst_scheme')?.disabled).toBe(true);
 		await enter(fixture, el(fixture, '#gst_turnover'), 'lots');
 		expect(page.draft()?.lastYearTurnoverINR).toBe(0);
-		await enter(fixture, el(fixture, '#gst_from_date'), '2026-12-01');
+		pickDay(el(fixture, '#gst_from_date'), '2026-12-01');
 		await enter(fixture, el(fixture, '#gst_legal'), 'K.R. Marketing');
 		el<HTMLButtonElement>(fixture, '#gst_save')?.click();
 		await settle(fixture);
@@ -255,6 +277,26 @@ describe('adding and editing a registration (G1, G2)', () => {
 		await page.save();
 		expect(notifier.showError).toHaveBeenCalledWith('co_problem_gst_registration_changed');
 		expect(page.draft()?.id).toBe('reg_1');
+	});
+
+	it('says which day was refused when the API refuses one', async () => {
+		const refusal = {
+			code: 'date_gst_filed',
+			path: ['terms', 'from'],
+			params: { field: 'gstRegistration.from', sent: '2026-04-10', boundary: '2026-04-30' },
+		};
+		const { fixture, page, notifier } = await opened({
+			gateway: {
+				saveRegistration: vi.fn(() => throwError(() => ({ error: { error: { issues: [refusal] } } }))),
+			},
+		});
+		page.edit(IN_FORCE);
+		await settle(fixture);
+		pickDay(el(fixture, '#gst_from_date'), '2026-04-10');
+		await settle(fixture);
+		await page.save();
+		expect(notifier.showError).toHaveBeenCalledWith(expect.stringContaining('date_refused'));
+		expect(page.draft()).toMatchObject({ id: 'reg_1', from: '2026-04-10' });
 	});
 
 	it('keeps the form open and says so when the save fails, and Cancel closes it', async () => {

@@ -1943,6 +1943,7 @@ export class LedgerService {
 						month,
 						today,
 						booksStartMonth: profile?.booksStartOn?.slice(0, 7) ?? null,
+						terms: registration.terms,
 						termsOn: (m) => termsOn(registration, `${m}-01`),
 						filings: own,
 					});
@@ -2032,6 +2033,21 @@ export class LedgerService {
 	}
 
 	/** T2: close or lock chosen months and parts with a reason; reopening is logged the same way. */
+	/**
+	 * Months closed or locked on Accounts › Periods and locks: each one over, and none before the books. A month that is
+	 * shut is opened again whatever month it is.
+	 */
+	async lockByHand(
+		write: PeriodLockWrite,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<PeriodLock[]> {
+		if (write.state !== 'open')
+			for (const month of write.months)
+				await checkDay(this.dates, 'bookPeriod.month', month, principal, { now, path: 'months' });
+		return this.lockPeriods(write, principal);
+	}
+
 	/**
 	 * A-14 and the owner's rules of 23 Dec 2026 (core `lockChangeRefusal`): taking a month out of `locked`, to open or
 	 * to closed for staff, is the Administrator's alone, as opening a closed one already was; a month whose GST return
@@ -2148,6 +2164,7 @@ export class LedgerService {
 			month: write.month,
 			today: istDay(now),
 			booksStartMonth: profile?.booksStartOn?.slice(0, 7) ?? null,
+			terms: registration.terms,
 			termsOn: (month) => termsOn(registration, `${month}-01`),
 			filings: filings.filter((f) => f.gstRegistrationId === registration.id),
 		});

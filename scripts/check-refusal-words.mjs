@@ -419,6 +419,8 @@ export const ELSEWHERE = {
 	'reports/report-builder.service.ts#checkSpec': { from: [`${CORE}/reports/report-engine.ts#specProblems`] },
 	'gst/gst-returns.service.ts#filedOutside': { from: [`${CORE}/ledger/gst-filing-order.ts#markFiledProblem`] },
 	'gst/gst-returns.service.ts#step': { from: [`${CORE}/ledger/gst-filing-order.ts#markFiledProblem`] },
+	'gst/gst-returns.service.ts#prepare': { from: [`${CORE}/ledger/gst-filing-order.ts#gstPeriodProblem`] },
+	'gst/gst-annual.service.ts#note': { from: [`${CORE}/ledger/gst-filing-order.ts#gstPeriodProblem`] },
 	'ledger/ledger.service.ts#byRole': { prefix: 'voucher_problem:', from: [`${CORE}/ledger/roles.ts#resolveRole`] },
 	'ledger/ledger.service.ts#markFiled': { from: [`${CORE}/ledger/gst-filing-order.ts#markFiledProblem`] },
 	'gst/gst-schemes.service.ts#gstr6': { from: [`${CORE}/gst/gst-schemes.ts#parseGstr6a`] },

@@ -25,6 +25,7 @@ import {
 	type TdsQuarterRow,
 	type TdsQuote,
 	type TdsReceivable,
+	type TdsReceivableMark,
 	type TdsStatementImport,
 	type TdsStatementImportResult,
 } from '@saha-textile/contracts';
@@ -91,7 +92,8 @@ import { isBank } from '../cash/cash-books';
 import { yearStartMonthOf } from '../common/company-year';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
-import { taxPaidFacts } from '../date-rules/records-books';
+import { stamped } from '../date-rules/date-stamp';
+import { deductedFacts, taxPaidFacts } from '../date-rules/records-books';
 import {
 	COMPANY_REPOSITORY,
 	EXPENSE_BILL_REPOSITORY,
@@ -677,6 +679,7 @@ export class TdsService {
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 	): Promise<TdsChallan> {
+		await checkDay(this.dates, 'tdsChallan.month', write.month, principal, { now });
 		await checkDay(this.dates, 'tdsChallan.paidOn', write.paidOn, principal, {
 			record: taxPaidFacts(write.month),
 			now,
@@ -969,11 +972,33 @@ export class TdsService {
 		};
 	}
 
-	async markIn26as(id: string, in26as: boolean, on: string | null, by: string | null) {
-		const marked = await this.store.markIn26as(id, in26as, on).catch((error: Error) => {
-			throw new NotFoundException(accountsRefusal(error.message));
-		});
-		await this.log.append(by, 'tds.receivable.in26as', 'tdsReceivable', id, [], { in26as });
+	/** Ticks (or unticks) a deduction as seen in our 26AS, on a day from the deduction's own up to today. */
+	async markIn26as(
+		id: string,
+		{ in26as, on }: TdsReceivableMark,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	) {
+		const row = await this.store.receivable(id);
+		if (!row) throw new NotFoundException(accountsRefusal('tds_receivable_unknown'));
+		const stamp =
+			in26as && on
+				? await checkDay(this.dates, 'tdsReceivable.in26asOn', on, principal, {
+						record: deductedFacts(row),
+						saved: row.in26asOn,
+						path: 'on',
+						now,
+					})
+				: null;
+		const marked = await this.store.markIn26as(id, in26as, on);
+		await this.log.append(
+			principal?.userId ?? null,
+			'tds.receivable.in26as',
+			'tdsReceivable',
+			id,
+			[],
+			stamped({ in26as }, stamp),
+		);
 		return marked;
 	}
 }

@@ -1,4 +1,10 @@
-import { FeeInvoice, Settlement, type SettlementKind, type SettlementListQuery } from '@saha-textile/contracts';
+import {
+	FeeInvoice,
+	type PaymentGatewayId,
+	Settlement,
+	type SettlementKind,
+	type SettlementListQuery,
+} from '@saha-textile/contracts';
 import {
 	type PaidByPayout,
 	PayoutHeldError,
@@ -40,6 +46,17 @@ export class MongoSettlementRepository implements SettlementRepository {
 	async get(id: string): Promise<Settlement | null> {
 		const doc = await SettlementModel.findById(id).lean<AggregateDoc>().exec();
 		return doc ? withId(doc) : null;
+	}
+
+	async lastPaidInto(gateway: PaymentGatewayId, bankAccountId: string): Promise<string | null> {
+		const last = await SettlementModel.findOne(
+			{ ...STANDING, kind: 'gateway', gateway, bankAccountId },
+			{ date: 1 },
+		)
+			.sort({ date: -1 })
+			.lean<{ date: string }>()
+			.exec();
+		return last && last.date;
 	}
 
 	async list(query: SettlementListQuery, machineIds: readonly string[] = []) {

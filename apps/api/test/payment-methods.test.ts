@@ -1,12 +1,14 @@
 import 'reflect-metadata';
 
 import type { PaymentMethodNode, PaymentMethodWrite } from '@saha-textile/contracts';
+import type { DateFacts } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PAYMENT_METHOD_REPOSITORY } from '../src/infra/tokens';
 import { LedgerModule } from '../src/ledger/ledger.module';
 import { LedgerService } from '../src/ledger/ledger.service';
 import { EVERYONE_SETS_UP, PaymentMethodsService, SEEDS } from '../src/payment-methods/payment-methods.service';
+import { dayChecks, dayRefusal } from './day-checks';
 
 /** Brief 26 revision 9: Settings › Payment methods, set up by staff (owner, 30 Nov 2026). */
 
@@ -28,6 +30,9 @@ function setup(
 		audit?: boolean;
 		saveError?: string;
 		groupMissing?: boolean;
+		/** The date rules, over these facts, and the last day a row took money. */
+		dates?: Partial<DateFacts>;
+		taken?: string;
 	} = {},
 ) {
 	let rows: PaymentMethodNode[] = options.rows ? [...options.rows] : [];
@@ -50,6 +55,7 @@ function setup(
 			rows = rows.filter((r) => r.id !== id);
 		}),
 		markUsed: vi.fn(async () => undefined),
+		lastTaken: vi.fn(async () => options.taken ?? null),
 	};
 	const banks = {
 		list: vi.fn(async () => [
@@ -74,6 +80,10 @@ function setup(
 		landing as never,
 		ledger as never,
 		(options.audit === false ? null : audit) as never,
+		null,
+		null,
+		null,
+		options.dates ? dayChecks(options.dates) : null,
 	);
 	return { service, repo, ledger, audit, current: () => rows };
 }
@@ -452,6 +462,29 @@ describe('adding and changing rows', () => {
 				NOW,
 			),
 		).rejects.toThrow('disk full');
+	});
+
+	it('takes a bank’s day only where the money already taken leaves it open, whatever a script sends', async () => {
+		const { service, current } = await seeded({ dates: { booksStartOn: '2026-04-01' }, taken: '2026-11-28' });
+		const bank = (from: string, version: number) =>
+			service.setBank('pm_card', { bankAccountId: 'bank_hdfc', from, version }, 'adm_1', NOW, EVERYONE_SETS_UP);
+		// Its first bank: any day from the books' start.
+		await expect(bank('2026-03-31', 0)).rejects.toMatchObject(dayRefusal('date_before_books'));
+		await bank('2026-11-01', 0);
+		await expect(bank('2026-11-27', 1)).rejects.toMatchObject(dayRefusal('date_before_event'));
+		await expect(bank('2027-12-01', 1)).rejects.toMatchObject(dayRefusal('date_beyond_horizon'));
+		await bank('2026-11-28', 1);
+		expect(
+			current()
+				.find((r) => r.id === 'pm_card')
+				?.paysInto.map(({ from }) => from),
+		).toEqual(['2026-11-01', '2026-11-28']);
+		const added = (from: string) =>
+			service.add(add({ firstBank: { bankAccountId: 'bank_hdfc', from } }), null, NOW);
+		await expect(added('2026-03-31')).rejects.toMatchObject({
+			response: { issues: [expect.objectContaining({ code: 'date_before_books', path: 'firstBank.from' })] },
+		});
+		await added('2026-12-05');
 	});
 
 	it('gives a row its own bank from a later day, and refuses what F2 rules out', async () => {

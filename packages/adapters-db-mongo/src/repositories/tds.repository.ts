@@ -145,6 +145,11 @@ export class MongoTdsRepository implements TdsRepository {
 		return docs.map(receivableOf);
 	}
 
+	async receivable(id: string): Promise<TdsReceivable | null> {
+		const doc = await TdsReceivableModel.findOne({ _id: id }).lean<AggregateDoc>().exec();
+		return doc ? receivableOf(doc) : null;
+	}
+
 	async markIn26as(id: string, in26as: boolean, on: string | null): Promise<TdsReceivable> {
 		const doc = await TdsReceivableModel.findOneAndUpdate(
 			{ _id: id },

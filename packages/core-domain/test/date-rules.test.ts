@@ -85,7 +85,8 @@ describe('days, moments, months and years', () => {
 		expect(isDateValue('2026-13', 'month')).toBe(false);
 		expect(isDateValue('2026-27', 'year')).toBe(true);
 		expect(isDateValue('2026', 'year')).toBe(true);
-		expect(isDateValue('26-27', 'year')).toBe(false);
+		expect(isDateValue('2099-00', 'year')).toBe(true);
+		for (const text of ['26-27', '2026-05', '2026-26', '2026-28']) expect(isDateValue(text, 'year')).toBe(false);
 		expect(isDateValue('2026-05-08T11:00:00+05:30', 'moment')).toBe(true);
 		expect(isDateValue('2026-02-30T11:00:00Z', 'moment')).toBe(false);
 		expect(isDateValue('2026-05-08T25:00:00Z', 'moment')).toBe(false);
@@ -645,6 +646,30 @@ describe('a day against its limits', () => {
 		expect(dateProblem('2026-05-02', shut, '2026-05-01')).toBeNull();
 	});
 
+	it('a saved day that was never a year’s last day can be put right', () => {
+		const year = { on: '2027-03-31', why: 'not_year_end' as const };
+		const next = { on: '2028-03-31', why: 'not_year_end' as const };
+		const lut = dateBounds(field({ meaning: 'validity' }), facts(), {
+			first: [year],
+			last: [next],
+			shut: [{ from: '2027-04-01', to: '2028-03-30', why: 'not_year_end' }],
+		});
+		expect(openDays(lut)).toEqual([
+			{ first: '2027-03-31', last: '2027-03-31' },
+			{ first: '2028-03-31', last: '2028-03-31' },
+		]);
+		for (const saved of ['2027-12-31', '2026-03-31']) {
+			expect(dateProblem(saved, lut, saved)).toBeNull();
+			expect(dateProblem('2027-03-31', lut, saved)).toBeNull();
+		}
+		expect(dateProblem('2027-06-30', lut, '2027-12-31')).toEqual({
+			why: 'not_year_end',
+			sent: '2027-06-30',
+			boundary: '2028-03-30',
+			works: { first: '2028-03-31', last: '2028-03-31' },
+		});
+	});
+
 	it('a day in a shut stretch is sent to the open days after it', () => {
 		const shut = dateBounds(
 			field({ meaning: 'ourdoc', part: 'bank' }),
@@ -987,12 +1012,14 @@ describe('fields, names and settings', () => {
 	it('what happened ends today and what is planned a year ahead; only what is listed here has no last day', () => {
 		const noLast: DateFieldId[] = [];
 		for (const id of Object.keys(DATE_FIELDS) as DateFieldId[]) {
-			const { meaning, ceiling = DATE_MEANING_RULES[meaning].ceiling } = dateFieldOf(id);
+			const { meaning, grain, ceiling = DATE_MEANING_RULES[meaning].ceiling } = dateFieldOf(id);
 			const last = dateBounds(DATE_FIELDS[id], facts()).last?.on.slice(0, 4);
 			// A plan ends with the horizon, and so do a joining, a leaving and a pay change, which may lie ahead; a year's
 			// holidays end with the next year.
 			const ahead = ceiling === 'horizon' || ceiling === 'next_year';
-			if (last) expect([id, last]).toEqual([id, ahead ? '2027' : '2026']);
+			// A financial year that must be over is the one before today's.
+			const yearOver = grain === 'year' && ceiling === 'over';
+			if (last) expect([id, last]).toEqual([id, ahead ? '2027' : yearOver ? '2025' : '2026']);
 			else noLast.push(id);
 		}
 		// Until when something holds, a day agreed with the other side, the books' own first day, a portal paper's own
@@ -1010,6 +1037,7 @@ describe('fields, names and settings', () => {
 			'edocs.eInvoiceEnabledFrom',
 			'employee.taxYear',
 			'giftCard.expiresOn',
+			'gstRegistration.lutValidTill',
 			'partyOpening.dueOn',
 			'payrollRules.from',
 			'payrollRules.triedJoiningOn',
@@ -1110,7 +1138,13 @@ describe('fields, names and settings', () => {
 		] as const)
 			expect(refusal(id, '2025-03-31'), id).toBeNull();
 		// The 2B of March 2025 lists a bill whose goods came in April.
-		for (const id of ['gstOpening.lastPeriod', 'gstr2b.month', 'govCorrection.month', 'stockReport.month'] as const)
+		for (const id of [
+			'gstOpening.lastPeriod',
+			'gstr2b.month',
+			'govCorrection.month',
+			'govCorrection.quarter',
+			'stockReport.month',
+		] as const)
 			expect(refusal(id, '2025-03'), id).toBeNull();
 		expect(refusal('assetDisposal.on', '2025-03-31')).toEqual(['before_books', 'asset_disposal_before_books']);
 	});
@@ -1129,6 +1163,28 @@ describe('fields, names and settings', () => {
 		const supplied: DateRecordFacts = { precedes: [{ event: 'supplied', on: '2026-04-20' }] };
 		expect(refusal('selfInvoice.forMonth', '2026-04', supplied)).toBeNull();
 		expect(refusal('selfInvoice.forMonth', '2026-05', supplied)?.[0]).toBe('after_event');
+	});
+
+	it('the books: a turnover is confirmed for a year that is over, one before the books too', () => {
+		const id = 'yearTurnover.financialYear';
+		for (const year of ['2025-26', '2024-25', '2017-18']) expect(refusal(id, year), year).toBeNull();
+		for (const year of ['2026-27', '2031-32']) expect(refusal(id, year)).toEqual(['not_ended', 'date_not_ended']);
+		expect(refusal(id, '2026-05')?.[0]).toBe('not_a_day');
+		// India's 1 April: on UTC's clock it is still 31 March.
+		expect(refusal(id, '2026-27', {}, { now: '2027-03-31T18:29:00.000Z' })?.[0]).toBe('not_ended');
+		expect(refusal(id, '2026-27', {}, { now: '2027-03-31T18:30:00.000Z' })).toBeNull();
+	});
+
+	it('the books: a demand is about a year or a quarter that is over; a quarter’s own year may still run', () => {
+		expect(refusal('govCorrection.year', '2025-26')).toBeNull();
+		expect(refusal('govCorrection.year', '2017-18')).toBeNull();
+		expect(refusal('govCorrection.year', '2026-27')).toEqual(['not_ended', 'gc_period_running']);
+		expect(refusal('govCorrection.year', '2026-99')?.[0]).toBe('not_a_day');
+		expect(refusal('govCorrection.quarterYear', '2026-27')).toBeNull();
+		expect(refusal('govCorrection.quarterYear', '2027-28')).toEqual(['after_today', 'date_after_today']);
+		// By its last month: January to March are over in May, April to June are not.
+		expect(refusal('govCorrection.quarter', '2026-03')).toBeNull();
+		expect(refusal('govCorrection.quarter', '2026-06')).toEqual(['not_ended', 'gc_period_running']);
 	});
 
 	it('the books: a policy starts from today on, an order comes from today on, and a balance is looked at from the eve', () => {

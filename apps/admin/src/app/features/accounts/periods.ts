@@ -4,12 +4,13 @@ import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
-import { dayAfter, monthEnd, todayInIndia } from '@saha-textile/core-domain/days';
+import { dayAfter, monthEnd } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
+import { dateRefusal } from '@core/date-rules/date-refusal';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { apiIssueParams, apiProblem } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
@@ -231,8 +232,8 @@ export class PeriodsPage {
 	}
 
 	open(template: TemplateRef<unknown>, month?: string): void {
-		const currentMonth = todayInIndia().slice(0, 7);
-		this.lockMonth.set(month ?? this.months().find((m) => m === currentMonth) ?? this.months()[0] ?? '');
+		// With no month named, its box fills in the last one that is over.
+		this.lockMonth.set(month ?? '');
 		this.everything.set(true);
 		this.chosen.set(new Set());
 		this.lockState.set('locked');
@@ -268,12 +269,14 @@ export class PeriodsPage {
 			const code = apiProblem(error, '');
 			const params = apiIssueParams(error);
 			const key = LOCK_REFUSALS[code] ?? 'accounts_period_failed';
+			const day = dateRefusal(error, (word, values) => this.transloco.translate(word, values));
 			this.notifier.showError(
-				this.transloco.translate(key, {
-					...params,
-					month: typeof params['month'] === 'string' ? this.monthWords(params['month']) : '',
-					part: this.transloco.translate(`accounts_part_${params['part'] ?? ''}`),
-				}),
+				day ??
+					this.transloco.translate(key, {
+						...params,
+						month: typeof params['month'] === 'string' ? this.monthWords(params['month']) : '',
+						part: this.transloco.translate(`accounts_part_${params['part'] ?? ''}`),
+					}),
 			);
 			// Someone else changed a lock: the grid reads again, so the next change is made on what stands.
 			if (code === 'period_lock_changed')

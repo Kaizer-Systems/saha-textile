@@ -73,6 +73,8 @@ export const DateWhy = z.enum([
 	'not_ended',
 	/** A range longer than may be read at once. */
 	'too_long',
+	/** What covers a whole GST year ends on that year's last day alone. */
+	'not_year_end',
 ]);
 export type DateWhy = z.infer<typeof DateWhy>;
 
@@ -93,6 +95,8 @@ export const DateEvent = z.enum([
 	'cash_sheet',
 	/** The first day of the month whose tax a challan pays. */
 	'tax_month',
+	/** A customer deducted TDS from what they paid us. */
+	'deducted',
 	/** A customer's money was taken: the payment, or the card sales, that a payout pays. */
 	'taken',
 	/** The supplier's bill, by the day on it. */
@@ -169,6 +173,16 @@ export const DateEvent = z.enum([
 	'afterApprovedMonth',
 	/** The first day of the version of the payroll rules a holiday stands in. */
 	'rulesStart',
+	/** Money last went into the bank that another one now takes over from. */
+	'bank_money',
+	/** The bank was last changed. */
+	'bank_changed',
+	/** The day after the bank was last changed. */
+	'after_bank_changed',
+	/** The day after the last payment a machine or a QR code took at the place it leaves. */
+	'after_payment',
+	/** It last moved to another place. */
+	'moved',
 ]);
 export type DateEvent = z.infer<typeof DateEvent>;
 
@@ -232,13 +246,22 @@ export const BOOKS_DATE_FIELDS = [
 	'cashSheet.depositDate',
 	'petty.billDate',
 	'expenseClaim.spentOn',
+	'tdsChallan.month',
 	'tdsChallan.paidOn',
+	'tdsReceivable.in26asOn',
 	'gstSetOff.paidOn',
 	'gstFiling.filedOn',
 	'gstOpening.lastPeriod',
 	'gstr2b.month',
+	'bookPeriod.month',
 	'yearClose.finalisedOn',
+	'companyConversion.month',
+	'gstRegistration.from',
+	'gstRegistration.lutValidTill',
 	'govCorrection.month',
+	'govCorrection.year',
+	'govCorrection.quarterYear',
+	'govCorrection.quarter',
 	'govCorrection.orderDate',
 	'govCorrection.appealOn',
 	'govCorrection.paidOn',
@@ -251,9 +274,14 @@ export const BOOKS_DATE_FIELDS = [
 	'depreciation.month',
 	'recurring.startOn',
 	'recurring.endOn',
+	'yearTurnover.financialYear',
 	'booksImport.startOn',
 	'booksView.asAt',
 	'feeInvoiceList.month',
+	'inventory.booksClosedUpTo',
+	'gatewayBank.from',
+	'paymentMethod.bankFrom',
+	'paymentMethod.movesOn',
 	'stockReport.asOn',
 	'stockReport.month',
 	'ruleData.validFrom',

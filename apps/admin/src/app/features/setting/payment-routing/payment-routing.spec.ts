@@ -1,11 +1,16 @@
+import '@angular/localize/init';
 import { TestBed } from '@angular/core/testing';
 
-import { TranslocoService } from '@jsverse/transloco';
+import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { NEVER, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BanksGateway } from '@core/accounts/banks.gateway';
+import { refused } from '@core/accounts/cash-short.testing';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRefused } from '@core/date-rules/day-refused.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { FxGateway } from '@core/fx/fx.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -55,7 +60,14 @@ const BARASAT = { id: 'loc_b', name: 'Barasat', shortCode: 'BST' };
 const HOWRAH = { id: 'loc_h', name: 'Howrah', shortCode: 'HWH' };
 
 async function setup(
-	options: { routing?: 'never'; permissions?: string[]; opening?: string; chip?: Partial<LocationChip> } = {},
+	options: {
+		routing?: 'never';
+		permissions?: string[];
+		opening?: string;
+		chip?: Partial<LocationChip>;
+		/** The page as it is drawn, with its date boxes. */
+		drawn?: true;
+	} = {},
 ) {
 	const gateway = {
 		routing: vi.fn(() => (options.routing === 'never' ? NEVER : of(ROUTING))),
@@ -64,14 +76,32 @@ async function setup(
 		),
 	};
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
+	const rules = dayRules('2026-12-10');
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
+		imports: options.drawn
+			? [
+					TranslocoTestingModule.forRoot({
+						langs: { en: {} },
+						translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+					}),
+				]
+			: [],
 		providers: [
+			rules.provider,
 			provideTanStackQuery(new QueryClient()),
 			{ provide: FxGateway, useValue: gateway },
 			{
 				provide: BanksGateway,
-				useValue: { choices: () => of({ items: [{ id: 'bank_1', shortName: 'HDFC ··4521' }] }) },
+				useValue: {
+					choices: () =>
+						of({
+							items: [
+								{ id: 'bank_1', shortName: 'HDFC ··4521' },
+								{ id: 'bank_2', shortName: 'SBI ··7788' },
+							],
+						}),
+				},
 			},
 			{
 				provide: LocationsGateway,
@@ -81,11 +111,13 @@ async function setup(
 				},
 			},
 			{ provide: NotificationService, useValue: notifier },
-			{ provide: TranslocoService, useValue: { translate, getActiveLang: () => 'en' } },
+			...(options.drawn
+				? []
+				: [{ provide: TranslocoService, useValue: { translate, getActiveLang: () => 'en' } }]),
 			{ provide: AuthStore, useValue: { permissions: () => options.permissions ?? ['setting.edit'] } },
 		],
 	});
-	TestBed.overrideComponent(PaymentRouting, { set: { imports: [], template: '' } });
+	if (!options.drawn) TestBed.overrideComponent(PaymentRouting, { set: { imports: [], template: '' } });
 	const fixture = TestBed.createComponent(PaymentRouting);
 	if (options.opening) fixture.componentRef.setInput('opening', options.opening);
 	fixture.detectChanges();
@@ -93,7 +125,7 @@ async function setup(
 		await new Promise((done) => setTimeout(done, 5));
 		fixture.detectChanges();
 	}
-	return { page: fixture.componentInstance, gateway, notifier };
+	return { page: fixture.componentInstance, gateway, notifier, fixture, asked: rules.asked };
 }
 
 describe('Settings › Payment method: the last cases', () => {
@@ -161,7 +193,7 @@ describe('Settings › Payment method: the last cases', () => {
 		expect(notifier.showError).toHaveBeenLastCalledWith(expect.stringContaining('Asha'));
 		gateway.saveRouting.mockReturnValueOnce(throwError(() => new Error('down')));
 		await page.save();
-		expect(notifier.showError).toHaveBeenLastCalledWith('pay_save_failed');
+		expect(notifier.showError).toHaveBeenLastCalledWith(expect.stringContaining('pay_save_failed'));
 		expect(page.saving()).toBe(false);
 	});
 });
@@ -198,8 +230,56 @@ describe('Settings › Payment method: each gateway’s bank and charges (brief 
 		]);
 		page.query.data()!.keysOnServer.ccavenue = true;
 		expect(page.canSwitchOn('ccavenue')).toBe(true);
-		expect(page.accounts.data()?.items).toHaveLength(1);
+		expect(page.accounts.data()?.items).toHaveLength(2);
 		expect(page.ways).toEqual(['card', 'upi', 'netBanking', 'wallet']);
+	});
+
+	it('fills in the server’s today for a change of bank, and saves no day its box refuses', async () => {
+		const { page, gateway, notifier, fixture, asked } = await setup({ drawn: true });
+		const el = fixture.nativeElement as HTMLElement;
+		const shown = async () => {
+			fixture.detectChanges();
+			await fixture.whenStable();
+			fixture.detectChanges();
+		};
+		const box = () => el.querySelector('#pay_bank_from_ccavenue');
+		const save = async (from: string) => {
+			pickDay(box(), from);
+			await shown();
+			await page.save();
+		};
+		await shown();
+		expect(box()).toBeNull();
+		page.setBank('ccavenue', 'bank_2');
+		expect(page.dayWaits()).toBe(true);
+		await shown();
+		expect(asked).toEqual([expect.objectContaining({ field: 'gatewayBank.from', record: 'ccavenue' })]);
+		expect(page.dayWaits()).toBe(false);
+		expect(page.draft()?.paysInto.ccavenue.at(-1)).toEqual({ bankAccountId: 'bank_2', from: '2026-12-10' });
+		// Past the furthest plan: the page says which box waits, and sends nothing.
+		await save('2027-12-11');
+		expect(notifier.showError).toHaveBeenLastCalledWith('pay_bank_day_waits');
+		expect(gateway.saveRouting).not.toHaveBeenCalled();
+		// What the API refuses all the same is said in words.
+		gateway.saveRouting.mockReturnValueOnce(throwError(() => dayRefused('gatewayBank.from')));
+		await save('2026-12-12');
+		expect(notifier.showError).toHaveBeenLastCalledWith(expect.stringContaining('date_refused_other'));
+		gateway.saveRouting.mockReturnValueOnce(throwError(() => refused('pay_bank_paid_into')));
+		await page.save();
+		expect(notifier.showError).toHaveBeenLastCalledWith('pay_bank_paid_into');
+		await page.save();
+		expect(gateway.saveRouting).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				paysInto: expect.objectContaining({
+					ccavenue: [
+						{ bankAccountId: 'bank_1', from: '2026-11-01' },
+						{ bankAccountId: 'bank_2', from: '2026-12-12' },
+					],
+				}),
+			}),
+		);
+		// The next change starts from a day of its own.
+		expect(page.bankFrom()).toEqual({});
 	});
 
 	it('reads and changes the agreed charges for each way of paying', async () => {

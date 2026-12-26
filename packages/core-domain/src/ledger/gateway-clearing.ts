@@ -25,6 +25,18 @@ export function gatewayBankOn(banks: readonly GatewayBank[], day: string): strin
 	return found;
 }
 
+/** What a save changes in a gateway's banks, after the ones both lists begin with: those it takes away, those it adds. */
+export function bankChanges(
+	saved: readonly GatewayBank[],
+	wanted: readonly GatewayBank[],
+): { gone: GatewayBank[]; added: GatewayBank[] } {
+	const differs = saved.findIndex(
+		({ bankAccountId, from }, at) => wanted[at]?.bankAccountId !== bankAccountId || wanted[at]?.from !== from,
+	);
+	const same = differs < 0 ? saved.length : differs;
+	return { gone: saved.slice(same), added: wanted.slice(same) };
+}
+
 /** Revision 8 (E1, E2): a gateway can take payments only with its keys set and a bank to pay into. */
 export function gatewayReady(keysSet: boolean, banks: readonly GatewayBank[]): boolean {
 	return keysSet && banks.length > 0;

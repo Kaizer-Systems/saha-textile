@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 
 import {
 	BadRequestException,
@@ -37,6 +38,8 @@ import {
 	type CompanyRepository,
 	FEATURE_NEEDS,
 	type GeneralLedgerRepository,
+	GST_YEAR_SET,
+	type GstReturnRepository,
 	type RoleRepository,
 	type ShopDetailsRepository,
 	StaleVersionError,
@@ -68,11 +71,13 @@ import {
 	AUDIT_LOG_REPOSITORY,
 	COMPANY_REPOSITORY,
 	GENERAL_LEDGER_REPOSITORY,
+	GST_RETURN_REPOSITORY,
 	ROLE_REPOSITORY,
 	SHOP_DETAILS_REPOSITORY,
 } from '../infra/tokens';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
+import { lutFacts, termsFacts } from '../date-rules/records-books';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { booksStartOf } from './books-start';
 
@@ -123,6 +128,9 @@ export class CompanyService implements OnModuleInit {
 		private readonly access: Pick<AccessService, 'isAdministrator'> | null = null,
 		/** The date rules: the day a choice of the company starts to count. */
 		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
+		/** The returns marked filed: no terms start inside their months. */
+		@Inject(GST_RETURN_REPOSITORY)
+		private readonly gstReturns: Pick<GstReturnRepository, 'list'> | null = null,
 	) {}
 
 	/** DT-03 runs at every start in every copy: the save is version-checked, so a second copy changes nothing. */
@@ -310,12 +318,24 @@ export class CompanyService implements OnModuleInit {
 		return choices;
 	}
 
-	/** MC-01: the owner or the CA confirms a year's turnover (a later confirmation of the same year replaces it). */
-	async confirmTurnover(write: YearTurnoverWrite, actorId: string | null, canEdit: boolean): Promise<YearTurnover[]> {
+	/**
+	 * MC-01: the owner or the CA confirms the turnover of a year that is over, one before the books included (a later
+	 * confirmation of the same year replaces it).
+	 */
+	async confirmTurnover(
+		write: YearTurnoverWrite,
+		actorId: string | null,
+		canEdit: boolean,
+		now = new Date(),
+	): Promise<YearTurnover[]> {
 		if (!canEdit) throw new ForbiddenException('company_edit_needed');
 		const before = await this.repository.getProfile();
 		if (!before) throw new ConflictException(accountsRefusal('company_profile_needed'));
-		const at = new Date().toISOString();
+		await checkDay(this.dates, 'yearTurnover.financialYear', write.financialYear, undefined, {
+			now,
+			path: 'financialYear',
+		});
+		const at = now.toISOString();
 		const record: YearTurnover = {
 			financialYear: write.financialYear,
 			businessINR: write.businessINR,
@@ -420,12 +440,28 @@ export class CompanyService implements OnModuleInit {
 		const limits = registrationLimitsFrom(await this.templates.ruleSetEntries('RS-LIMITS'));
 		const problems = termsProblems(write.terms, stateCode, limits);
 		if (problems.length) throw refuse(problems);
-		const now = new Date().toISOString();
+		const at = new Date();
+		const now = at.toISOString();
 		const existing = id
 			? await this.repository.getRegistration(id)
 			: await this.repository.findRegistrationByGstin(write.gstin);
 		if (id && !existing) throw new NotFoundException('gst_registration_not_found');
 		if (!id && existing) throw refuse(['gstin_already_registered']);
+		// The same terms sent again, with a new trade name or LUT, start nothing.
+		const same = existing?.terms.find((terms) => terms.from === write.terms.from);
+		if (!isDeepStrictEqual(same, write.terms))
+			await checkDay(this.dates, 'gstRegistration.from', write.terms.from, undefined, {
+				now: at,
+				path: 'terms.from',
+				record: termsFacts((await this.gstReturns?.list()) ?? [], existing?.id),
+			});
+		if (write.lut)
+			await checkDay(this.dates, 'gstRegistration.lutValidTill', write.lut.validTill, undefined, {
+				now: at,
+				path: 'lut.validTill',
+				saved: existing?.lut?.validTill,
+				record: lutFacts(await this.templates.ruleSetEntries(GST_YEAR_SET), istDay(at)),
+			});
 		const terms = existing
 			? [write.terms, ...existing.terms.filter((terms) => terms.from !== write.terms.from)]
 			: [write.terms];

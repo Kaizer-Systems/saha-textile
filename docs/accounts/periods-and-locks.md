@@ -204,7 +204,7 @@ The grid shows each state as it stands today: a month reopened on an earlier day
 You need `accounts.lock` (**Close and lock months**) and every location.
 
 1. Open Accounts › **Periods and locks** and press **Lock a month**, or click the month.
-2. Choose the **Month**.
+2. Choose the **Month**, from the books' first to the last that is over.
 3. Under **Parts**, keep **Everything** or pick **Choose parts** and tick the parts.
 4. Under **Lock for**, choose **Staff only (people who hold “Close and lock months” may still adjust)** or **Everyone**.
 5. Type the **Reason** (5 to 300 characters).
@@ -296,6 +296,7 @@ The grid holds no figure and opens with its permission alone. The other three co
 | `gst_earlier_period_unfiled:<month>`      | 400    | An earlier period of the same return is not marked filed           |
 | `gst_already_filed`                       | 409    | The return is already marked filed for the period                  |
 | `gst_return_not_approved`                 | 400    | The GSTR-1, GSTR-3B or CMP-08 has no approved return here          |
+| `gst_period_before_registration:<month>`  | 400    | The GSTIN is registered from that month, after the period          |
 | `gst_period_not_over:<month>`             | 400    | The month, or the quarter that ends with it, still runs            |
 | `gst_filing_quarter_month:<month>`        | 400    | A quarterly return is filed under its quarter's last month         |
 | `gst_filed_before_period_end`             | 400    | The filing day is not after the period's last day                  |

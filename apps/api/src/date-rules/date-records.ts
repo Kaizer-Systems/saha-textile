@@ -28,8 +28,11 @@ export interface DateReader {
 	enter: PermissionCode;
 	/** The record's kind, for the place rule: a record elsewhere answers as if it didn't exist. Null: the whole company's. */
 	place: PlaceKind | null;
-	/** The record's own days; null when there is no such record. A new record (`record` left out) has few or none. */
-	read(asked: DateAsked): Promise<DateRecordFacts | null>;
+	/**
+	 * The record's own days; null when there is no such record. A new record (`record` left out) has few or none. `now` is
+	 * for a day that a law's year or today limits; left out, the present moment.
+	 */
+	read(asked: DateAsked, now?: Date): Promise<DateRecordFacts | null>;
 }
 
 /**

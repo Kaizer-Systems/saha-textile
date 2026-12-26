@@ -34,6 +34,7 @@ import {
 	financialYearOfDay,
 	istDay,
 	latestVersion,
+	monthOf,
 	monthsThrough,
 	ownersGroupIds,
 	type AuditLogRepository,
@@ -52,6 +53,8 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { Principal } from '../auth/ownership';
 import { yearStartMonthOf } from '../common/company-year';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import {
 	AUDIT_LOG_REPOSITORY,
 	COMPANY_REPOSITORY,
@@ -105,6 +108,7 @@ export class ConvertService {
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
 		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	private async allowed(principal: AuthenticatedPrincipal | undefined) {
@@ -252,6 +256,8 @@ export class ConvertService {
 			mapping: Object.fromEntries([...given.keys()].map((from) => [from, from])),
 		});
 		if (problems.length) throw new BadRequestException(accountsRefusal(String(problems[0])));
+		// A month's end that is past, by now: the date rules add that these books had begun by then.
+		await checkDay(this.dates, 'companyConversion.month', monthOf(write.lastDay), principal, { path: 'lastDay' });
 		const by = principal?.userId ?? null;
 		const now = new Date().toISOString();
 

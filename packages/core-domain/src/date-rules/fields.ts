@@ -269,6 +269,7 @@ const ATTENDANCE_FIELDS = {
 	'attendance.leaveDayFor': { meaning: 'plan', grain: 'day', floor: null, roleLimit: 'attendanceManagerBackDays' },
 	'attendance.calendarDay': { meaning: 'plan', grain: 'day', floor: null },
 	'attendance.month': { meaning: 'event', grain: 'month', floor: null, shut: null, roleLimit: false },
+	'attendance.extraDay': { meaning: 'event', grain: 'day', floor: null, shut: null, roleLimit: false },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
 /** What runs from a moment until another, from now on; a set is sold on whole days, today among them. */

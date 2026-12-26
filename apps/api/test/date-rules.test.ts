@@ -372,6 +372,23 @@ describe('the read a calendar makes when it opens', () => {
 		await expect(ask({ field: 'payroll.paidOn', record: '2026-04' })).rejects.toBeInstanceOf(ForbiddenException);
 	});
 
+	it('keeps an extra day worked inside the month whose sheet it stands in, and a month of attendance to this one', async () => {
+		const clerk = person('payroll.edit', 'attendance.index');
+		const sheet = await ask({ field: 'attendance.extraDay', record: '2026-04' }, everywhere, clerk);
+		expect([sheet.first, sheet.last]).toEqual([
+			{ on: '2026-04-01', why: 'before_event', event: 'payMonth' },
+			{ on: '2026-04-30', why: 'after_event', event: 'payMonthEnd' },
+		]);
+		const running = await ask({ field: 'attendance.extraDay', record: '2026-05' }, everywhere, clerk);
+		expect(running.last).toEqual({ on: '2026-05-08', why: 'after_today' });
+		const month = await ask({ field: 'attendance.month' }, everywhere, clerk);
+		expect([month.first, month.last]).toEqual([null, { on: '2026-05', why: 'after_today' }]);
+		for (const record of [undefined, '2026-13'])
+			await expect(
+				ask({ field: 'attendance.extraDay', ...(record ? { record } : {}) }, everywhere, clerk),
+			).rejects.toBeInstanceOf(NotFoundException);
+	});
+
 	it('answers nobody without a right to the field’s own screen', async () => {
 		await expect(
 			ask({ field: 'order.shippedOn', record: ORDER.id }, everywhere, person('event.edit')),

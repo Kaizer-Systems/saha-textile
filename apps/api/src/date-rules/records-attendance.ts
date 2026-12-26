@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import type { ATTENDANCE_DATE_FIELDS, DateFieldId, Employee } from '@saha-textile/contracts';
-import type { DateRecordFacts } from '@saha-textile/core-domain';
+import { type ATTENDANCE_DATE_FIELDS, type DateFieldId, type Employee, YearMonth } from '@saha-textile/contracts';
+import { type DateRecordFacts, monthEnd } from '@saha-textile/core-domain';
 
 import type { DateReader } from './date-records';
 
@@ -10,6 +10,12 @@ export type AttendanceField = Extract<DateFieldId, (typeof ATTENDANCE_DATE_FIELD
 export const onTheRoll = (person: Pick<Employee, 'joinedOn' | 'leftOn'>): DateRecordFacts => ({
 	follows: [{ event: 'joining', on: person.joinedOn }],
 	precedes: [{ event: 'leaving', on: person.leftOn }],
+});
+
+/** An extra day worked stands in the sheet of its own month, whose salary pays it. */
+export const inTheSheetOf = (month: string): DateRecordFacts => ({
+	follows: [{ event: 'payMonth', on: `${month}-01` }],
+	precedes: [{ event: 'payMonthEnd', on: monthEnd(month) }],
 });
 
 /**
@@ -35,6 +41,13 @@ export class AttendanceDateRecords {
 			'attendance.leaveDayFor': others,
 			'attendance.calendarDay': { ...mine, ask: ['attendance.edit'] },
 			'attendance.month': others,
+			'attendance.extraDay': {
+				ask: ['payroll.edit'],
+				enter: 'payroll.edit',
+				place: null,
+				read: async ({ record }) =>
+					YearMonth.safeParse(record).success ? inTheSheetOf(record as string) : null,
+			},
 		};
 	}
 }

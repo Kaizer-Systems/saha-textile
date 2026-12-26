@@ -125,6 +125,7 @@ import { CommissionPayrollService } from '../commission/commission-payroll.servi
 import { datePersonOf } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { PersonDaysCheck } from '../date-rules/person-days';
+import { inTheSheetOf } from '../date-rules/records-attendance';
 import { bonusPaidFacts, salaryPaidFacts } from '../date-rules/records-payroll';
 import {
 	ATTENDANCE_REPOSITORY,
@@ -713,7 +714,41 @@ export class PayrollService {
 		});
 	}
 
-	async saveAttendance(month: string, write: AttendanceWrite, principal: AuthenticatedPrincipal | undefined) {
+	/**
+	 * The days of a month's sheet, by the date rules: the month has begun, and an extra day lies in it, up to today, since
+	 * that month's salary pays it. What the saved sheet already holds is not judged again.
+	 */
+	private async sheetDays(
+		month: string,
+		rows: Attendance['rows'],
+		before: Attendance | null,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+	): Promise<void> {
+		const by = { person: datePersonOf(principal), now };
+		await this.dates?.check('attendance.month', month, { ...by, saved: before?.month, path: 'month' });
+		const keyOf = (employeeId: string, day: string) => `${employeeId} ${day}`;
+		const held = new Set(
+			(before?.rows ?? []).flatMap((r) => (r.extraDays ?? []).map((x) => keyOf(r.employeeId, x.day))),
+		);
+		// Each day is asked about once, at the first row that adds it.
+		const added = new Map<string, string>();
+		rows.forEach((r, at) =>
+			(r.extraDays ?? []).forEach((x, n) => {
+				if (!held.has(keyOf(r.employeeId, x.day)) && !added.has(x.day))
+					added.set(x.day, `rows.${at}.extraDays.${n}.day`);
+			}),
+		);
+		for (const [day, path] of added)
+			await this.dates?.check('attendance.extraDay', day, { ...by, record: inTheSheetOf(month), path });
+	}
+
+	async saveAttendance(
+		month: string,
+		write: AttendanceWrite,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	) {
 		const before = await this.attendance.get(month);
 		if (before?.lockedAt) {
 			// AT-D2, as for the days themselves: a locked month changes only by someone with "attendance.edit" and only
@@ -745,6 +780,7 @@ export class PayrollService {
 					message: 'attendance_days_outside_employment',
 				});
 		});
+		await this.sheetDays(month, write.rows, before, principal, now);
 		let saved: Attendance;
 		try {
 			saved = await this.attendance.save(

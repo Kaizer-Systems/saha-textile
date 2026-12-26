@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { PayrollService } from '../src/payroll/payroll.service';
 import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.service';
+import { dateRulesOver, refusedDay } from './date-rules-memory';
 
 /** Payroll (accounts brief S): employees, attendance, and the monthly run approved, posted and paid. */
 
@@ -80,6 +81,8 @@ interface Options {
 	/** F-20: the leave record's rows (the daily attendance service); none: the days employed alone. */
 	leaveRecord?: Attendance['rows'];
 	locations?: { id: string; stateCode: string }[];
+	/** The API's own check of days; none: the service as built by hand, which judges no day. */
+	dateRules?: boolean;
 }
 
 function build(options: Options = {}) {
@@ -166,6 +169,13 @@ function build(options: Options = {}) {
 		{ issue: async () => 'PS/26-27/000001' } as never,
 		null,
 		options.leaveRecord ? ({ fromLeaveRecord: vi.fn(async () => options.leaveRecord) } as never) : null,
+		null,
+		null,
+		null,
+		null,
+		null,
+		null,
+		options.dateRules ? dateRulesOver() : null,
 	);
 	return { service, employees, attendance, runs, ledger, audit, people, runStore, chart };
 }
@@ -368,6 +378,93 @@ describe('attendance (S8)', () => {
 		).toMatchObject({
 			month: '2026-11',
 			lockedAt: null,
+		});
+	});
+
+	describe('takes the days of its own month only, up to today (date rules)', () => {
+		/** Thu 10 Dec 2026, 11:00 in India. */
+		const DEC_10 = new Date('2026-12-10T05:30:00.000Z');
+		const DOUBLE = { reason: 'Puja sale', pay: { kind: 'multiple' as const, times: 2 }, share: 1 };
+		const row = (employeeId: string, days: string[] = [], paidDays = 20) => ({
+			employeeId,
+			paidDays,
+			leaveTaken: 0,
+			note: '',
+			extraDays: days.map((day) => ({ day, ...DOUBLE })),
+		});
+		const sheet = (month: string, rows: Attendance['rows']): Attendance => ({
+			month,
+			daysInMonth: 30,
+			rows,
+			lockedAt: null,
+			lockedBy: null,
+			version: 0,
+		});
+		const saving = (kept: Attendance[] = []) => {
+			const { service, attendance } = build({ dateRules: true, attendance: kept });
+			const save = (month: string, rows: Attendance['rows'], now = DEC_10) =>
+				refusedDay(service.saveAttendance(month, { rows, lock: false, version: 0 }, clerk, now));
+			return { save, attendance };
+		};
+
+		it('an extra day of another month, or one still to come, is refused and nothing is saved', async () => {
+			const { save, attendance } = saving();
+			expect(await save('2026-11', [row('emp_priya'), row('emp_meera', ['2026-11-08', '2026-09-20'])])).toEqual({
+				code: 'date_before_event',
+				path: 'rows.1.extraDays.1.day',
+				field: 'attendance.extraDay',
+				sent: '2026-09-20',
+				first: '2026-11-01',
+				last: '2026-11-30',
+			});
+			expect(await save('2026-11', [row('emp_meera', ['2026-12-06'])])).toMatchObject({
+				code: 'date_after_event',
+				last: '2026-11-30',
+			});
+			expect(await save('2026-12', [row('emp_meera', ['2026-12-13'], 10)])).toMatchObject({
+				code: 'date_after_today',
+				first: '2026-12-01',
+				last: '2026-12-10',
+			});
+			expect(attendance.save).not.toHaveBeenCalled();
+			// A day with two rules of pay stands twice, and two people worked the same day.
+			const worked = [row('emp_meera', ['2026-12-06', '2026-12-06'], 10), row('emp_priya', ['2026-12-06'], 10)];
+			expect(await save('2026-12', worked)).toBe('taken');
+			expect(attendance.save.mock.calls[0]?.[0].rows).toEqual(worked);
+		});
+
+		it('a month still to come has no sheet, by India’s day', async () => {
+			const { save } = saving();
+			expect(await save('2027-01', [row('emp_meera', [], 0)])).toEqual({
+				code: 'date_after_today',
+				path: 'month',
+				field: 'attendance.month',
+				sent: '2027-01',
+				first: undefined,
+				last: '2026-12',
+			});
+			// 00:10 on 1 January in India, still December in UTC.
+			expect(await save('2027-01', [row('emp_meera', [], 0)], new Date('2026-12-31T18:40:00.000Z'))).toBe(
+				'taken',
+			);
+		});
+
+		it('what a saved sheet already holds stays: it is put right without being judged again', async () => {
+			const kept = [
+				sheet('2026-11', [row('emp_meera', ['2026-09-20'])]),
+				sheet('2027-05', [{ ...row('emp_meera', [], 0), extraDays: undefined }]),
+			];
+			expect(await saving(kept).save('2026-11', [row('emp_meera', ['2026-09-20'], 19)])).toBe('taken');
+			expect(await saving(kept).save('2027-05', [row('emp_meera', [], 0)])).toBe('taken');
+			// Another day of that kind, or the same one for somebody else, is new.
+			expect(await saving(kept).save('2026-11', [row('emp_meera', ['2026-09-20', '2026-09-27'])])).toMatchObject({
+				path: 'rows.0.extraDays.1.day',
+				sent: '2026-09-27',
+			});
+			expect(await saving(kept).save('2026-11', [row('emp_priya', ['2026-09-20'])])).toMatchObject({
+				path: 'rows.0.extraDays.0.day',
+				sent: '2026-09-20',
+			});
 		});
 	});
 

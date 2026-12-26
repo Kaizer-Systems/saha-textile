@@ -122,6 +122,10 @@ async function openContra(page: Page): Promise<{ save: Locator }> {
 	return { save: page.locator('#voucher_post') };
 }
 
+/** The whole label of the choice that names this account. */
+const optionOf = async (page: Page, select: string, name: string): Promise<string> =>
+	(await page.locator(`${select} option`, { hasText: name }).textContent())?.trim() ?? '';
+
 const FORMS: DatedForm[] = [
 	{
 		what: 'A voucher typed by hand',
@@ -413,6 +417,70 @@ test.describe('The days of the books', () => {
 		});
 		expect(refused.status).toBe(400);
 		expect(JSON.stringify(refused.body)).toContain('date_not_ended');
+	});
+
+	test('A bank transfer of a locked month: a no keeps the form as typed, a yes books it on the first open day', async ({
+		page,
+	}) => {
+		const opens = `${today.slice(0, 8)}01`;
+		const moved = indianDay(-Number(today.slice(8)));
+		const { booksStartOn } = await api.ok<{ booksStartOn: string | null }>('GET', '/admin/company');
+		test.skip(
+			!!booksStartOn && moved < booksStartOn,
+			'The books begin this month: there is none before it to lock',
+		);
+		const bank = (name: string, at: number) =>
+			api.ok('POST', '/admin/accounts/banks', {
+				kind: 'current',
+				ifsc: 'HDFC0001234',
+				bankName: 'HDFC Bank',
+				holder: 'K.R. Marketing',
+				number: `${Date.now() + at}`.padStart(14, '5'),
+				shortName: name,
+			});
+		const [from, to] = [`Moves from ${run}`, `Moves to ${run}`];
+		await bank(from, 0);
+		await bank(to, 1);
+		const lastMonth = (state: 'locked' | 'open') =>
+			api.ok('POST', '/admin/accounts/periods', {
+				months: [moved.slice(0, 7)],
+				parts: ['bank'],
+				state,
+				reason: 'The month is done',
+			});
+		const entries = () =>
+			withDatabase((db) =>
+				db
+					.collection('journalVouchers')
+					.find({ 'source.type': 'bankTransfer', narration: new RegExp(run) })
+					.toArray(),
+			);
+
+		await page.goto(`${ADMIN}/accounts/banks`);
+		await page.locator('tbody tr', { hasText: from }).getByTitle('Transfer', { exact: true }).click();
+		const box = page.locator('#bank_transfer_date');
+		await page.locator('#bank_transfer_to').selectOption({ label: await optionOf(page, '#bank_transfer_to', to) });
+		await page.locator('#bank_transfer_amount').fill('1500');
+		await page.locator('#bank_transfer_note').fill(run);
+		await pickDay(page, box, moved);
+		const save = page.locator('#bank_transfer_do');
+		const ask = page.locator('.modal-content', { hasText: 'Its own month is locked' });
+		await lastMonth('locked');
+		try {
+			await save.click();
+			await ask.getByRole('button', { name: 'Cancel' }).click();
+			await expect(page.locator('.modal-body .alert-danger')).toContainText('Not posted: its month is locked.');
+			await expect(box).toHaveValue(dayInWords(moved));
+			await expect(page.locator('#bank_transfer_amount')).toHaveValue('1500');
+			expect(await entries()).toHaveLength(0);
+
+			await save.click();
+			await ask.getByRole('button', { name: `Book it on ${dayInWords(opens).slice(5)}` }).click();
+			await expect(page.locator('.modal-content')).toHaveCount(0);
+			expect((await entries()).map((entry) => [entry['date'], entry['ownDate']])).toEqual([[opens, moved]]);
+		} finally {
+			await lastMonth('open');
+		}
 	});
 
 	test('A report’s day: no day to come is shown, on its page or to a script', async ({ page }) => {

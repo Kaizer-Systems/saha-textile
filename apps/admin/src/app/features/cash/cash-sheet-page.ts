@@ -14,6 +14,7 @@ import { CASH_KEYS, CashGateway } from '@core/cash/cash.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { BookOnDeclined, sendOrBookOn } from '@features/accounts/book-on';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
@@ -29,7 +30,8 @@ type How = CashSettleWrite['how'];
 /**
  * A cash sheet (accounts brief O8, O10): a manager's view with what came in and went out and the expected after each
  * line; a sheet waiting with a difference shows the expected against both counts and the ten ways to settle it, each
- * with the entry it adds, what it does to the books, and the result.
+ * with the entry it adds, what it does to the books, and the result. What is settled in a shut month is offered the
+ * first open day for its entry.
  */
 @Component({
 	selector: 'app-cash-sheet-page',
@@ -159,11 +161,16 @@ export class CashSheetPage {
 		};
 		this.busy.set(true);
 		try {
-			await firstValueFrom(this.gateway.settle(view.sheet.id, write));
+			await sendOrBookOn(this.modals, (bookOn) =>
+				firstValueFrom(this.gateway.settle(view.sheet.id, { ...write, ...(bookOn ? { bookOn } : {}) })),
+			);
 			this.notifier.showSuccess(this.transloco.translate('cash_settled'));
 			await this.queryClient.invalidateQueries({ queryKey: CASH_KEYS.all });
 		} catch (error) {
-			const problem = cashProblem(error, this.transloco);
+			const problem =
+				error instanceof BookOnDeclined
+					? { key: error.message, params: {} }
+					: cashProblem(error, this.transloco);
 			this.notifier.showError(this.transloco.translate(problem.key, problem.params));
 		} finally {
 			this.busy.set(false);

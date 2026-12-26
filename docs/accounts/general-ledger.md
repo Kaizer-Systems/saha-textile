@@ -350,7 +350,7 @@ A document posted again after its undo carries a run number in its keys (`postin
 
 ### Who is waiting on a posting
 
-Every caller of `LedgerService.post` says what it is. A person's document passes the signed-in person's right to post into a month closed for staff (`mayPostWhenClosed`, read from the session). A posting nobody is waiting on passes `late: 'automatic'`: a gateway's refund answer, a PayPal refund, a payment dispute, commission, a settlement import, a month's payroll and a bonus run, a depreciation run. When its month is shut it moves to the first open day by itself, with its true day in the narration. Sales documents are dated the day they are issued and are never late. A service that is handed a person's id only, not the session (a credit note's courier claim and refund undo, transfers, government corrections), posts as before: refused in a shut month with the day to offer.
+Every caller of `LedgerService.post` says what it is. A person's document passes the signed-in person's right to post into a month closed for staff (`mayPostWhenClosed`, read from the session). A posting nobody is waiting on passes `late: 'automatic'`: a gateway's refund answer, a PayPal refund, a payment dispute, commission, a settlement import, a month's payroll and a bonus run, a depreciation run, the approval of a staff claim ([Cash](./cash.md#expense-claims)). When its month is shut it moves to the first open day by itself, with its true day in the narration. Sales documents are dated the day they are issued and are never late. A service that is handed a person's id only, not the session (a credit note's courier claim and refund undo, transfers, government corrections), posts as before: refused in a shut month with the day to offer.
 
 ### A late document
 

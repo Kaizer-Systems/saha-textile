@@ -453,6 +453,12 @@ export const CashSettleWrite = z.object({
 	policeReport: z.string().trim().max(60).nullable().default(null),
 	insured: z.boolean().default(false),
 	noteDetails: z.string().trim().max(300).nullable().default(null),
+	/**
+	 * The first open day the person accepted ("Book it on <day>?") when what is settled happened in a month shut for the
+	 * books. The sheet and the deposit keep their days; only the entry takes this one. Left out, a shut month refuses it
+	 * with the day to offer.
+	 */
+	bookOn: IsoDate.nullable().optional(),
 	version: z.number().int().nonnegative(),
 });
 export type CashSettleWrite = z.infer<typeof CashSettleWrite>;

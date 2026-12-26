@@ -61,6 +61,8 @@ A cashier closes only a sheet they opened; a manager may close anyone's. Locking
 
 A box reviewed by the Administrator role is settled only by the Administrator role.
 
+When the day in the last column is in a month shut for the books, the first open day is [offered for the entry](./periods-and-locks.md#who-accepts-the-first-open-day). The sheet and the deposit keep their own days.
+
 **Recover from a staff member** keeps the shortage with that person's advances, in the settlement's own transaction and on its one entry (`StaffOwed`, `apps/api/src/cash/staff-owed.ts`). The login chosen must be linked to an employee (`staff_has_no_employee`).
 
 - **Through payroll**, with their written consent: the next payrolls recover it at the monthly amount already agreed for their advances, or all of it when there is none. Someone who has left is refused (`staff_has_left`).
@@ -176,6 +178,8 @@ An expense claim is a staff member's own-pocket spend with its bill, numbered `E
 | With the next salary                   | Taken by the next payroll to be approved, beside the wages   |
 
 A rejected claim keeps its reason. A claim paid back from a box is cash to the staff member: above the day's limit it is paid only with an answer ([Cash paid to one person](#cash-paid-to-one-person)), which the claim's page shows.
+
+A claim is a cost of the day the money was spent. Its approval is dated **Spent on**, whenever it is approved, and each payment the day it is made: ₹600 of auto fare on 28 March, approved on 5 April and paid back on 6 April, is a cost of March and a payment of April. When the month of the spend is shut, the approval's entry goes to the first open day by itself, with the day of the spend in its narration; the manager is not asked. Two kinds of claim saved before the [date rules](../admin/date-rules.md) are booked inside the days the books take: one spent before the books start on their first day, one dated after today on the day of the approval.
 
 **With the next salary** needs the login to be an employee's (`claim_staff_has_no_employee`) who has not left (`claim_staff_has_left`). The claim stays **Approved, with salary** until a payroll run takes it: the next one to be approved, so a claim approved once the month's run is approved goes with the month after ([Payroll runs and payslips](../payroll/payroll-runs-and-payslips.md)). The run's posting clears Staff reimbursements payable at the claim's location, and the claim is **Paid back** when the run is paid. Until a run takes it, the claim's page can still pay it back from petty cash or by bank (**Pay back now**), for someone who leaves before the next payroll.
 

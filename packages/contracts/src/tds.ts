@@ -171,10 +171,16 @@ export const TdsChallanWrite = z.object({
 	 * rule set's `interest` entry in force); it goes to its own expense ledger, not TDS payable.
 	 */
 	interestINR: EnteredINR.optional(),
+	/**
+	 * The first open day the person accepted ("Book it on <day>?") when the tax was paid in a month shut for the books.
+	 * The challan keeps the day it was paid; only its entry takes this one. Left out, a shut month refuses it with the
+	 * day to offer.
+	 */
+	bookOn: IsoDate.nullable().optional(),
 });
 export type TdsChallanWrite = z.infer<typeof TdsChallanWrite>;
 
-export const TdsChallan = TdsChallanWrite.extend({
+export const TdsChallan = TdsChallanWrite.omit({ bookOn: true }).extend({
 	id: Id,
 	/**
 	 * The CIN as it is compared (core `challanCinKey`: letters and digits only, capitals), written with the challan and

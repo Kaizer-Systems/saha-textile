@@ -772,6 +772,22 @@ describe('TDS payable and its challans (B3)', () => {
 		]);
 	});
 
+	it('books a challan paid in a shut month on the first open day accepted; the challan keeps the day it was paid', async () => {
+		const { service, store, ledger } = build();
+		const write = {
+			month: '2026-11',
+			code: '194-I',
+			amountINR: 2_000,
+			paidOn: '2026-12-05',
+			cin: '0510308-05122026-00007',
+			paidFromLedgerId: 'led_hdfc',
+		};
+		const challan = await service.challan({ ...write, bookOn: '2027-01-01' }, owner);
+		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({ date: '2026-12-05', late: { bookOn: '2027-01-01' } });
+		expect(challan).toMatchObject(write);
+		expect(store.insertChallan.mock.calls[0]?.[0]).not.toHaveProperty('bookOn');
+	});
+
 	it('refuses a challan paid from a ledger that isn’t a bank, or with no location to book it, and posts as no one unsigned', async () => {
 		const write = {
 			month: '2026-11',

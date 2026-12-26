@@ -13,6 +13,7 @@ import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { TDS_KEYS, TdsGateway } from '@core/accounts/tds.gateway';
 import { downloadCsv, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
+import { BookOnDeclined, sendOrBookOn } from '@features/accounts/book-on';
 import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -99,9 +100,10 @@ export class TdsPayablePage {
 
 	/**
 	 * A refusal in words, with its own figure (what the row still owes); the books' refusals (the challan's
-	 * month is locked, no ledger plays a role) keep theirs.
+	 * month is locked, no ledger plays a role) keep theirs, as does the first open day offered and declined.
 	 */
 	private words(error: unknown): RefusalWords {
+		if (error instanceof BookOnDeclined) return { key: error.message, params: {} };
 		return refusalWords(error, 'tds_problem_', (key, params) => this.transloco.translate(key, params));
 	}
 
@@ -237,18 +239,21 @@ export class TdsPayablePage {
 		if (!c || !this.ready()) return;
 		this.busy.set(true);
 		try {
-			await firstValueFrom(
-				this.gateway.challan({
-					month: c.row.month,
-					code: c.row.code,
-					line: c.row.line?.code ?? null,
-					payee: c.row.payee,
-					amountINR: Number(c.amount),
-					paidOn: c.paidOn,
-					cin: c.cin.trim(),
-					paidFromLedgerId: c.bank,
-					...(Number(c.interest) > 0 ? { interestINR: Number(c.interest) } : {}),
-				}),
+			await sendOrBookOn(this.modals, (bookOn) =>
+				firstValueFrom(
+					this.gateway.challan({
+						month: c.row.month,
+						code: c.row.code,
+						line: c.row.line?.code ?? null,
+						payee: c.row.payee,
+						amountINR: Number(c.amount),
+						paidOn: c.paidOn,
+						cin: c.cin.trim(),
+						paidFromLedgerId: c.bank,
+						...(Number(c.interest) > 0 ? { interestINR: Number(c.interest) } : {}),
+						...(bookOn ? { bookOn } : {}),
+					}),
+				),
 			);
 			this.modal?.close();
 			this.notifier.showSuccess(this.transloco.translate('tds_challan_recorded'));

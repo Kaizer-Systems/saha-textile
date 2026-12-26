@@ -738,6 +738,7 @@ export class TdsService {
 						source: { type: 'tdsChallan', id, number: write.cin },
 						idempotencyKey: `tdsChallan:${id}`,
 						mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+						...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
 					},
 					context,
 					by,

@@ -759,6 +759,8 @@ export class CashService implements OnModuleInit {
 			context: TransactionContext;
 			/** A-22: the signed-in person may post into a month closed for staff (a sheet settled after its day). */
 			mayPostWhenClosed?: boolean;
+			/** The first open day the person accepted, when the posting's own month is shut. */
+			bookOn?: string | null;
 		},
 	): Promise<JournalVoucher> {
 		return this.ledger.post(
@@ -770,6 +772,7 @@ export class CashService implements OnModuleInit {
 				source: meta.source,
 				idempotencyKey: meta.key,
 				mayPostWhenClosed: !!meta.mayPostWhenClosed,
+				...(meta.bookOn ? { late: { bookOn: meta.bookOn } } : {}),
 			},
 			meta.context,
 			meta.by,
@@ -1154,6 +1157,7 @@ export class CashService implements OnModuleInit {
 						by: access.userId,
 						context,
 						mayPostWhenClosed: mayPostWhenClosed(principal),
+						bookOn: write.bookOn,
 					})
 				: null;
 			if (owedBy && voucher)

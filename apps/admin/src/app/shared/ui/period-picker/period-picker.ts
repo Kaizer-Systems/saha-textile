@@ -17,6 +17,7 @@ import {
 import { dateProblem } from '@saha-textile/core-domain/date-rules';
 import { addMonths, istDay } from '@saha-textile/core-domain/days';
 
+import { dateText } from '@core/date-rules/date-text';
 import { type LimitsLine, limitReason, limitsLine, reasonText, type Say } from '@core/date-rules/date-words';
 import { DateBoxI18n, dayValue } from '@shared/ui/date-box/date-box-i18n';
 
@@ -27,7 +28,7 @@ type DashboardPreset = DashboardPeriodQuery['period'];
 /** Every period the picker can offer: the dashboard's six, and the accounts lists' five more (accounts brief A). */
 export type PeriodPreset = DashboardPreset | 'today' | 'last_7_days' | 'this_month' | 'this_fy' | 'last_fy';
 
-/** A complete choice: a preset, or a custom range of India days. */
+/** A complete choice: a preset, or a custom range of India days; without `to` where the page allows no end. */
 export interface PeriodChoice {
 	period: PeriodPreset;
 	from?: string;
@@ -103,6 +104,12 @@ export class PeriodPicker implements OnInit {
 	 * The menu says them in one line and the days outside are grey with their reason. Without them, up to today.
 	 */
 	readonly limits = input<DateBoundsView | null>(null);
+	/**
+	 * Date rules (Part 9): the range may stay open, for a rule, an offer or a banner that runs until somebody ends it. A
+	 * row under the box picks it once the first day is there; the choice then has no `to`, and `range` says it with an
+	 * empty one. The closed field reads "From 1 Jan 2027, no end".
+	 */
+	readonly noEnd = input(false);
 	/** Payfix: the range (or the day, from = to) the field shows and opens on, `YYYY-MM-DD`; it follows the page's. */
 	readonly range = input<{ from: string; to: string } | null>(null);
 	/** Payfix: how a range reads on the anchor, in the admin's dates; the two days as kept by default. */
@@ -137,6 +144,8 @@ export class PeriodPicker implements OnInit {
 	readonly fromDate = signal<NgbDate | null>(null);
 	readonly toDate = signal<NgbDate | null>(null);
 	readonly hoveredDate = signal<NgbDate | null>(null);
+	/** The range that is held has a first day and no end: a choice of its own, not one still being picked. */
+	readonly endless = signal(false);
 
 	/** Today in India, asked again each time the menu opens: a page left open overnight has a new one. */
 	private readonly todayRead = signal(istDay(new Date()));
@@ -149,10 +158,21 @@ export class PeriodPicker implements OnInit {
 		return this.transloco.translate(key, params ?? {});
 	};
 
+	/** A list or a report covers so many months at a time; what a rule or an offer runs for has no such length. */
+	private readonly toLookAt = computed(() => !this.noEnd() && (this.limits()?.meaning ?? 'view') === 'view');
 	/** The last day the range may reach from its start, while its end is still to be picked: the API's own limit. */
 	private readonly farthest = computed(() => {
 		const from = this.fromDate();
-		return from && !this.toDate() ? addMonths(dayValue(from), CUSTOM_RANGE_MAX_MONTHS) : null;
+		return from && !this.toDate() && this.toLookAt() ? addMonths(dayValue(from), CUSTOM_RANGE_MAX_MONTHS) : null;
+	});
+	/**
+	 * The page's own first day, when it can't be picked again (a rule in force since last year): it stays, and the next
+	 * click is the end. A list's first day never stays so, since a list can always be asked for other days.
+	 */
+	private readonly startStays = computed(() => {
+		const [limits, from] = [this.limits(), this.fromDate()];
+		if (!limits || !from || this.toLookAt() || this.range()?.from !== dayValue(from)) return false;
+		return dateProblem(dayValue(from), limits) !== null;
 	});
 
 	/** Whether a day can't be picked: outside the limits, else after today; or too far from the start. */
@@ -182,7 +202,7 @@ export class PeriodPicker implements OnInit {
 	protected readonly line = computed((): LimitsLine | null => {
 		const limits = this.limits();
 		const line = limits && limitsLine(limits, limits, this.say);
-		if (!line || this.single()) return line;
+		if (!line || this.single() || !this.toLookAt()) return line;
 		const most = this.say('date_line_at_a_time', { months: String(CUSTOM_RANGE_MAX_MONTHS) });
 		return { ...line, rest: `${line.rest} ${most}` };
 	});
@@ -199,6 +219,7 @@ export class PeriodPicker implements OnInit {
 			const [from = '', to = ''] = this.held().split(' ');
 			this.fromDate.set(this.dateOf(from));
 			this.toDate.set(this.dateOf(to));
+			this.endless.set(this.noEnd() && !!from && !to);
 		});
 	}
 
@@ -230,17 +251,22 @@ export class PeriodPicker implements OnInit {
 		// A field shows the range its page holds; otherwise the one picked here.
 		const range = this.range();
 		const [a, b] = range ? [range.from, range.to] : [this.formatter.format(from), this.formatter.format(to)];
+		if (a && !b && this.noEnd() && (range || this.endless()))
+			return this.say('date_range_no_end', { day: dateText(a) });
 		if (!a || !b) return '';
 		const display = this.display();
 		return display ? display(a, b) : `${a} – ${b}`;
 	}
 
-	/** What the custom box reads: the day, the range, or its start with the end to come. */
+	/** "Start Date → End Date", for a range nobody has picked yet. */
+	protected readonly hintOfDays = computed(() => `${this.say('start_date')} → ${this.say('end_date')}`);
+
+	/** What the custom box reads: the day, the range, or its start with no end or the end to come. */
 	picking(): string {
 		const from = this.formatter.format(this.fromDate());
 		const to = this.formatter.format(this.toDate());
 		if (!from || this.single()) return from;
-		return `${from} → ${to || '…'}`;
+		return `${from} → ${to || (this.endless() ? this.say('date_no_end') : '…')}`;
 	}
 
 	/** A menu that opens shades nothing the pointer left behind on its last visit, and asks what day it is. */
@@ -259,6 +285,22 @@ export class PeriodPicker implements OnInit {
 		dropdown.close();
 	}
 
+	/** What the "No end" row says beside its name: the day it runs from, or that this day comes first. */
+	protected readonly endlessNote = computed(() => {
+		const from = this.fromDate();
+		return from ? this.say('date_from_day', { day: dateText(dayValue(from)) }) : this.say('date_first_day_first');
+	});
+
+	/** From the day that is picked, with no end. */
+	chooseNoEnd(dropdown: NgbDropdown): void {
+		const from = this.fromDate();
+		if (!from) return;
+		this.toDate.set(null);
+		this.endless.set(true);
+		this.picked.emit({ period: 'custom', from: dayValue(from) });
+		dropdown.close();
+	}
+
 	onDateSelection(date: NgbDate, dropdown: NgbDropdown): void {
 		if (this.isDateDisabled(date)) return;
 		if (this.single()) {
@@ -270,8 +312,10 @@ export class PeriodPicker implements OnInit {
 			return;
 		}
 		const from = this.fromDate();
-		if (from && !this.toDate() && !date.before(from)) {
+		const ending = this.startStays() || (!this.toDate() && !this.endless());
+		if (from && ending && !date.before(from)) {
 			this.toDate.set(date);
+			this.endless.set(false);
 			this.emit({
 				period: 'custom',
 				from: this.formatter.format(from),
@@ -282,19 +326,22 @@ export class PeriodPicker implements OnInit {
 		}
 		this.fromDate.set(date);
 		this.toDate.set(null);
+		this.endless.set(false);
 	}
 
 	/** After the start, the days up to and including the one under the pointer (RC A's picture shades it too). */
 	isHovered(date: NgbDate): boolean {
 		const from = this.fromDate();
 		const hovered = this.hoveredDate();
-		return Boolean(from && !this.toDate() && hovered && date.after(from) && !date.after(hovered));
+		return Boolean(
+			from && !this.toDate() && !this.endless() && hovered && date.after(from) && !date.after(hovered),
+		);
 	}
 
 	isInside(date: NgbDate): boolean {
 		const from = this.fromDate();
 		const to = this.toDate();
-		return Boolean(from && to && date.after(from) && date.before(to));
+		return Boolean(from && date.after(from) && (to ? date.before(to) : this.endless()));
 	}
 
 	isRange(date: NgbDate): boolean {

@@ -24,7 +24,7 @@
 		>
 			{{ short(monthValue()) }}
 		</span>
-		} @else { {{ label() || (labelPrefix() + selected() | transloco) }} }
+		} @else { {{ label() || (noEnd() ? hintOfDays() : (labelPrefix() + selected() | transloco)) }} }
 	</a>
 	<div
 		ngbDropdownMenu
@@ -68,13 +68,26 @@
 			<div class="input-group custom-dt-picker mb-2">
 				<input
 					class="form-control"
-					[placeholder]="single() ? 'yyyy-mm-dd' : ('start_date' | transloco) + ' → ' + ('end_date' | transloco)"
-					[attr.aria-label]="single() ? ('start_date' | transloco) : ('start_date' | transloco) + ' → ' + ('end_date' | transloco)"
+					[placeholder]="single() ? 'yyyy-mm-dd' : hintOfDays()"
+					[attr.aria-label]="single() ? ('start_date' | transloco) : hintOfDays()"
 					[value]="picking()"
 					readonly
 				/>
 			</div>
-			@if (dropdown.isOpen()) {
+			@if (noEnd()) {
+			<button
+				type="button"
+				ngbDropdownItem
+				class="d-flex justify-content-between mb-2 gap-3"
+				[class.active]="endless()"
+				[disabled]="!fromDate()"
+				[attr.aria-disabled]="fromDate() ? null : true"
+				(click)="chooseNoEnd(dropdown)"
+			>
+				{{ 'date_no_end' | transloco }}
+				<small class="text-muted">{{ endlessNote() }}</small>
+			</button>
+			} @if (dropdown.isOpen()) {
 			<div class="custom-dp-dropdown">
 				<ngb-datepicker
 					class="dropdown-menu show position-static w-100 shadow-none"

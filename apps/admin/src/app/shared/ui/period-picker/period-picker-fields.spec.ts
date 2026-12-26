@@ -283,6 +283,93 @@ describe('the custom range: one box and one calendar in the menu (RC A, owner 5 
 		expect([picker.fromDate(), picker.toDate()]).toEqual([null, null]);
 	});
 
+	describe('with no end', () => {
+		/** What a rule's or an offer's days may be on 8 May 2026: from today, a year ahead. */
+		const ahead: DateBoundsView = {
+			field: 'saleEvent.startsAt',
+			meaning: 'validity',
+			grain: 'day',
+			first: { on: '2026-05-08', why: 'before_now' },
+			last: { on: '2029-05-08', why: 'beyond_horizon' },
+			shut: [],
+			posts: [],
+			opensOn: '2026-05-08',
+			asOf: '2026-05-08T04:55:00.000Z',
+			today: '2026-05-08',
+			horizonMonths: 36,
+			staffBackDays: 7,
+		};
+		const field = { start: 'custom', choices: [], noEnd: true, limits: ahead };
+		const row = (root: HTMLElement) => root.querySelector('[ngbdropdownitem]') as HTMLButtonElement;
+		const read = (root: HTMLElement) =>
+			(root.querySelector('.custom-dt-picker input') as HTMLInputElement | null)?.value;
+
+		it('takes a first day and "No end", and says so in the closed field', () => {
+			const { fixture, picker, picked, root } = setup(field);
+			expect(root.querySelector('a')?.textContent?.trim()).toBe('Start date → End date');
+			(root.querySelector('a') as HTMLElement).click();
+			fixture.detectChanges();
+			expect(row(root).textContent?.replace(/\s+/g, ' ').trim()).toBe('No end pick the first day first');
+			expect(row(root).getAttribute('aria-disabled')).toBe('true');
+			// Whatever became of the row in the page, there is nothing to run from yet.
+			picker.chooseNoEnd({ close: vi.fn() } as unknown as NgbDropdown);
+			expect(picked).toEqual([]);
+
+			dayIn(root, 11).click();
+			fixture.detectChanges();
+			expect(row(root).textContent?.replace(/\s+/g, ' ').trim()).toBe('No end from 11 May 2026');
+			expect([picker.label(), row(root).getAttribute('aria-disabled')]).toEqual(['', null]);
+			row(root).click();
+			fixture.detectChanges();
+			expect(picked).toEqual([{ period: 'custom', from: '2026-05-11' }]);
+			expect(root.querySelector('a')?.textContent?.trim()).toBe('From 11 May 2026, no end');
+			expect(root.querySelector('.show')).toBeNull();
+		});
+
+		it('shows a saved range with no end, its days shaded on, and starts anew with the next click', () => {
+			const { fixture, picker, picked, menu, dropdown, root } = setup({
+				...field,
+				range: { from: '2027-01-01', to: '' },
+			});
+			expect(root.querySelector('a')?.textContent?.trim()).toBe('From 1 Jan 2027, no end');
+			(root.querySelector('a') as HTMLElement).click();
+			fixture.detectChanges();
+			expect(read(root)).toBe('2027-01-01 → No end');
+			expect(row(root).classList.contains('active')).toBe(true);
+			picker.hoveredDate.set(new NgbDate(2027, 1, 9));
+			expect([picker.isInside(new NgbDate(2027, 1, 20)), picker.isHovered(new NgbDate(2027, 1, 5))]).toEqual([
+				true,
+				false,
+			]);
+			picker.onDateSelection(new NgbDate(2027, 1, 4), dropdown);
+			fixture.detectChanges();
+			expect([read(root), row(root).classList.contains('active')]).toEqual(['2027-01-04 → …', false]);
+			// The page's own range stays in the field until a choice is complete.
+			expect(picker.label()).toBe('From 1 Jan 2027, no end');
+			// An offer may run longer than a report shows.
+			picker.onDateSelection(new NgbDate(2029, 5, 8), dropdown);
+			expect(picked).toEqual([{ period: 'custom', from: '2027-01-04', to: '2029-05-08' }]);
+			expect(menu.close).toHaveBeenCalledOnce();
+			expect(root.querySelector('.help-text')?.textContent).not.toContain('at a time');
+		});
+
+		it('keeps a first day that is past, so one click gives a running rule its end', () => {
+			const { fixture, picker, picked, dropdown } = setup({ ...field, range: { from: '2025-04-01', to: '' } });
+			picker.onDateSelection(new NgbDate(2026, 5, 31), dropdown);
+			expect(picked).toEqual([{ period: 'custom', from: '2025-04-01', to: '2026-05-31' }]);
+			// Its end moved again: the first day still stays.
+			fixture.componentRef.setInput('range', { from: '2025-04-01', to: '2026-05-31' });
+			fixture.detectChanges();
+			picker.onDateSelection(new NgbDate(2026, 6, 30), dropdown);
+			expect(picked[1]).toEqual({ period: 'custom', from: '2025-04-01', to: '2026-06-30' });
+		});
+
+		it('offers no such row, and never reads a range as open, where the page didn’t ask for it', () => {
+			const { picker, root } = setup({ ...field, noEnd: false, range: { from: '2027-01-01', to: '' } });
+			expect([row(root), picker.label(), picker.endless()]).toEqual([null, '', false]);
+		});
+	});
+
 	it('keeps "Custom range…" on the anchor for a page that shows the dates itself (RC2 A)', () => {
 		const { picker } = setup({
 			choices: ['custom'],

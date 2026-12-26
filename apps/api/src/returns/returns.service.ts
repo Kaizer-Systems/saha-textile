@@ -3013,7 +3013,9 @@ export class ReturnsService {
 		const ways = new Map(write.payments.map((p) => [p.paymentId, p.way]));
 		const chart = await this.ledger.chart();
 		const at = now.toISOString();
-		// Every share's way is checked first: nothing is asked of a gateway until all of them fit.
+		const earlier = await this.notes.listForOrder(note.orderId);
+		// Every share is checked first, its gateway and what is left on its payment too: nothing is claimed, marked as being
+		// sent or asked of a gateway until all of them can go.
 		const parts = this.restShares(share.otherPays, restPaise)
 			.filter(([, paise]) => paise > 0)
 			.map(([payment, paise]) => {
@@ -3025,11 +3027,13 @@ export class ReturnsService {
 						? refundLedgerRefusal(way.how, this.ledgerKind(chart, way.ledgerId))
 						: null);
 				if (refusal) throw new BadRequestException(accountsRefusal(refusal));
-				if (way.how !== 'wallet') return { payment, paise, way, asked: null };
+				if (way.how === 'gateway')
+					return { payment, paise, way, asked: null, ask: this.gatewayShare(payment, paise, earlier) };
+				if (way.how !== 'wallet') return { payment, paise, way, asked: null, ask: null };
 				// Owner, 7 Dec 2026: a rupee share to the wallet only because the buyer asked, with their words.
 				if (!rupeeShareToWallet(way.buyerAsked))
 					throw new BadRequestException(accountsRefusal(WALLET_NEEDS_BUYER_REQUEST));
-				return { payment, paise, way, asked: way.buyerAsked };
+				return { payment, paise, way, asked: way.buyerAsked, ask: null };
 			});
 		const order = await this.order(note.orderId);
 		const asked = parts.find((part) => part.asked)?.asked;
@@ -3079,29 +3083,14 @@ export class ReturnsService {
 		const allPaise = walletPaise + restPaise + giftPaise + keptPaise;
 		const live = await this.startRefund(note, write, claims, allPaise, actorId, now);
 		// Each share where it goes: the gateway asked now (its own reference), the others as typed.
-		const earlier = await this.notes.listForOrder(note.orderId);
 		const done: (Omit<CreditNoteRefundPart, 'voucherId'> & { ledger: { role: string } | { id: string } })[] = [];
-		for (const [index, { payment, paise, way }] of parts.entries()) {
+		for (const [index, { payment, paise, way, ask }] of parts.entries()) {
 			const own = { paymentId: payment.id, how: way.how, amountINR: paise / 100, currency: null, amount: null };
-			if (way.how === 'gateway') {
-				const gateway = payment.gateway as NonNullable<OrderPayment['gateway']>;
-				const port = this.gateways ? gatewayNamed(this.gateways, gateway.id) : null;
-				if (!port)
-					throw new ServiceUnavailableException(accountsRefusal('credit_note_refund_gateway_unavailable'));
-				// What earlier refunds already took from this payment, in its own currency (FX8): each note's parts, or its one
-				// refund.
-				const before = earlier
-					.flatMap(
-						(other): { paymentId: string | null; amount: number | null }[] =>
-							other.refund?.parts ?? (other.refund ? [other.refund] : []),
-					)
-					.filter((taken) => taken.paymentId === payment.id)
-					.reduce((sum, taken) => sum + Math.round((taken.amount ?? 0) * 100), 0);
-				const money = refundInPaymentCurrency(payment, paise / 100, before);
-				if (!money.fits) throw new ConflictException(accountsRefusal('credit_note_refund_more_than_payment'));
+			if (ask) {
+				const { port, money } = ask;
 				const reference = gatewayReference(index);
 				const result = await port.refundPayment({
-					gatewayReference: gateway.reference as string,
+					gatewayReference: ask.gatewayReference,
 					refundReference: reference,
 					amountMinor: money.amountMinor,
 					currency: money.currency,
@@ -3293,6 +3282,27 @@ export class ReturnsService {
 				);
 			return next;
 		});
+	}
+
+	/**
+	 * One payment's share through its gateway, checked before anything is claimed: the gateway we can ask, and the share in
+	 * the payment's own currency (FX8), never more than its earlier refunds (each note's parts, or its one refund) left.
+	 */
+	private gatewayShare(payment: OrderPayment, paise: number, earlier: readonly CreditNote[]) {
+		// `refundWayRefusal` let only a gateway payment with its reference through.
+		const { id, reference } = payment.gateway as { id: string; reference: string };
+		const port = this.gateways ? gatewayNamed(this.gateways, id) : null;
+		if (!port) throw new ServiceUnavailableException(accountsRefusal('credit_note_refund_gateway_unavailable'));
+		const before = earlier
+			.flatMap(
+				(other): { paymentId: string | null; amount: number | null }[] =>
+					other.refund?.parts ?? (other.refund ? [other.refund] : []),
+			)
+			.filter((taken) => taken.paymentId === payment.id)
+			.reduce((sum, taken) => sum + Math.round((taken.amount ?? 0) * 100), 0);
+		const money = refundInPaymentCurrency(payment, paise / 100, before);
+		if (!money.fits) throw new ConflictException(accountsRefusal('credit_note_refund_more_than_payment'));
+		return { port, money, gatewayReference: reference };
 	}
 
 	/** Cash, bank or neither: the kind of ledger money paid back by hand leaves from (unknown: neither). */

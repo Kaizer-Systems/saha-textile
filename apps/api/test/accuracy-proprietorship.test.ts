@@ -24,7 +24,7 @@ import {
 	SupplierPaymentWrite,
 	SupplierWrite,
 } from '@saha-textile/contracts';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { BanksService } from '../src/banks/banks.service';
 import { ReconcileService } from '../src/banks/reconcile.service';
@@ -113,6 +113,9 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 		vi.useFakeTimers({ toFake: ['Date'] });
 		vi.setSystemTime(new Date(iso));
 	};
+	// The year's entries are typed when it is over: nothing in the books may be dated after today.
+	const YEAR_END = '2027-03-31T10:00:00Z';
+	beforeEach(() => clock(YEAR_END));
 	afterEach(() => vi.useRealTimers());
 
 	/** A month's return once it is over: prepared, checked, approved, and marked filed in the month after. */
@@ -1242,7 +1245,7 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 				{ to: 'paid', bankLedgerId: hdfc, paidOn: `${next(month)}-01`, version: step.version },
 				owner,
 			);
-			vi.useRealTimers();
+			clock(YEAR_END);
 			await payment(`${next(month)}-15`, 'PF payable', 7_115, 'EPF challan');
 			await payment(`${next(month)}-15`, 'ESI payable', 720, 'ESIC challan');
 			await payment(`${next(month)}-15`, 'Professional tax payable', 330, 'WB PT challan');
@@ -1259,7 +1262,7 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 				}),
 				owner,
 			);
-			vi.useRealTimers();
+			clock(YEAR_END);
 			if (lwf) {
 				// The welfare fund's ledgers are made when December posts.
 				await books.load();
@@ -1271,7 +1274,7 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 				);
 			}
 		}
-		vi.useRealTimers();
+		clock(YEAR_END);
 		// Hand-worked, 31 March 2027: seven months of salaries (Sep-Mar) 9,66,000, employer PF 7 x 3,875 = 27,125, ESI
 		// 7 x 585 = 4,095, welfare fund 2 x 15 = 30; HDFC 46,235.76 + 8,00,000 - net pay Oct-Feb (5 x 1,26,950 - 6)
 		// - dues Sep-Feb paid Oct-Mar (5 x 15,510) - 36 welfare fund = 1,33,905.76; March's net pay and dues owed.
@@ -1398,7 +1401,7 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 		// March is filed once its bank statement is in: the bank's charge of 31 March carries GST.
 		await file('2027-03');
 		// The year-end count at the store agrees with the stock: 100 + 20 - 4 + 1 tant, 10 + 5 - 1 Banarasi, 30 + 5 - 1 kurtas.
-		clock('2027-03-31T10:00:00Z');
+		clock(YEAR_END);
 		const counts = service(app, StockCountsService);
 		let count = await counts.start(
 			{
@@ -1424,7 +1427,7 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 		await counts.finish(count.id, OWNER_ID);
 		count = await counts.post(count.id, owner);
 		expect(count.status).toBe('posted');
-		vi.useRealTimers();
+		clock(YEAR_END);
 		const years = service(app, YearCloseService);
 		const after = new Date('2027-04-20T06:00:00Z');
 		// C-19: April to August's salaries were paid before the business came to the app (entered on each person), so

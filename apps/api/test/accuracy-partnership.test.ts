@@ -16,7 +16,7 @@ import {
 	SupplierPaymentWrite,
 	SupplierWrite,
 } from '@saha-textile/contracts';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ReconcileService } from '../src/banks/reconcile.service';
 import { BanksService } from '../src/banks/banks.service';
@@ -87,6 +87,9 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 		vi.useFakeTimers({ toFake: ['Date'] });
 		vi.setSystemTime(new Date(iso));
 	};
+	// The year's entries are typed when it is over: nothing in the books may be dated after today.
+	const YEAR_END = '2027-03-31T10:00:00Z';
+	beforeEach(() => clock(YEAR_END));
 	afterEach(() => vi.useRealTimers());
 
 	/** A payment out of HDFC to a ledger (or a receipt into it), as the accountant types it. */
@@ -226,7 +229,7 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 			},
 			owner,
 		);
-		vi.useRealTimers();
+		clock(YEAR_END);
 	};
 
 	it('sets up the firm with its deed, its GST registration, the store and its books', async () => {
@@ -407,7 +410,7 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 				new Date(`${day}T07:00:00Z`),
 			);
 			expect(sale.totalINR).toBe(472_500);
-			vi.useRealTimers();
+			clock(YEAR_END);
 		};
 		await sell('2026-05-15', 'UPI 700001');
 		// 500 tant at 1,000 from Shantipur in August, 5% inside West Bengal: 5,00,000 + 12,500 + 12,500 = 5,25,000.
@@ -529,7 +532,7 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 				},
 				owner,
 			);
-			vi.useRealTimers();
+			clock(YEAR_END);
 			// The month's dues, paid on the 15th: PF 1,200 + 1,200 + 500 + 50 = 2,950; ESI 640; PT 130.
 			await bankVoucher(`${next(month)}-15`, 'payment', 'PF payable', 2_950, 'EPF challan');
 			await bankVoucher(`${next(month)}-15`, 'payment', 'ESI payable', 640, 'ESIC challan');
@@ -537,7 +540,7 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 			if (lwf)
 				await bankVoucher(`${next(month)}-15`, 'payment', 'Labour welfare fund payable', 18, 'WB LWF challan');
 		}
-		vi.useRealTimers();
+		clock(YEAR_END);
 	}, 300_000);
 
 	it('files GSTR-1 and GSTR-3B every month, setting each sale month’s output off', async () => {
@@ -556,7 +559,7 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 		);
 		// March is filed once its bank statement is in: the bank's charge of 31 March carries GST.
 		for (const month of MONTHS.slice(0, -1)) await fileMonth(month);
-		vi.useRealTimers();
+		clock(YEAR_END);
 	}, 300_000);
 
 	it('matches the year’s HDFC statement, counts the stock and closes the year by the deed', async () => {
@@ -632,7 +635,7 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 		});
 		await fileMonth('2027-03');
 		// 600 + 500 - 1,000 tant left at the year's end.
-		clock('2027-03-31T10:00:00Z');
+		clock(YEAR_END);
 		const counts = service(app, StockCountsService);
 		let count = await counts.start(
 			{
@@ -653,7 +656,7 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 		await counts.confirmZeroLines(count.id, owner);
 		await counts.finish(count.id, OWNER_ID);
 		expect((await counts.post(count.id, owner)).status).toBe('posted');
-		vi.useRealTimers();
+		clock(YEAR_END);
 		const years = service(app, YearCloseService);
 		const after = new Date('2027-04-20T06:00:00Z');
 		await years.confirm('2026-27', { profitChoice: null, accruals: true, suspenseNote: null }, owner, after);

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 
-import { ALLOWLIST, dateBoxes, found, run } from './check-date-boxes.mjs';
+import { ALLOWLIST, borrowed, dateBoxes, found, run } from './check-date-boxes.mjs';
 
 /** The guard that keeps the browser's own date boxes out: what it takes for one, and how its list only gets shorter. */
 const root = mkdtempSync(join(tmpdir(), 'date-boxes-'));
@@ -46,7 +46,7 @@ describe('what a date box is', () => {
 });
 
 describe('the list of files still to do', () => {
-	const apps = ['app/src'];
+	const apps = { app: 'the app’s own calendar' };
 	const told = [];
 	const go = (...argv) => {
 		told.length = 0;
@@ -65,7 +65,7 @@ describe('the list of files still to do', () => {
 		assert.match(told[0], /1 files still to do/);
 		put('app/src/deep/new.html', '<input type="time">');
 		assert.equal(go(), 1);
-		assert.match(told[0], /^app\/src\/deep\/new\.html:1: <input type="time">/);
+		assert.match(told[0], /^app\/src\/deep\/new\.html:1: <input type="time">\n.*use the app’s own calendar\.$/);
 		assert.equal(go('--list'), 0);
 		assert.equal(told.length, 2);
 		// The list never takes a new one in.
@@ -81,6 +81,30 @@ describe('the list of files still to do', () => {
 		assert.equal(go('--write'), 0);
 		assert.deepEqual(list(), []);
 		assert.equal(told[0], 'check-date-boxes: OK (no date, month or time is typed)');
+	});
+});
+
+describe('each app has its own elements', () => {
+	const apps = { 'apps/one': 'one’s calendar', 'apps/two': 'two’s calendar' };
+
+	test('an app that imports from another is refused, by path or by package, a test or a package of ours is not', () => {
+		put('apps/two/src/day.ts', 'export const day = 1;');
+		put('apps/one/src/a/x.html', '<p>from "../../../two/src/day"</p>');
+		put('apps/one/src/a/x.spec.ts', "import { day } from '../../../two/src/day';");
+		put('apps/one/src/a/own.ts', "import { a } from './b';\nimport { c } from '@saha-textile/core-domain/days';");
+		assert.deepEqual(borrowed(root, apps), []);
+		put(
+			'apps/one/src/a/x.ts',
+			"import { a } from './b';\nimport { day } from '../../../two/src/day';\nconst b = () => import('@saha-textile/two/day');\nimport 'apps/two/src/day';",
+		);
+		assert.deepEqual(
+			borrowed(root, apps).map(({ file, line }) => `${file}:${line}`),
+			['apps/one/src/a/x.ts:2', 'apps/one/src/a/x.ts:3', 'apps/one/src/a/x.ts:4'],
+		);
+		put(ALLOWLIST, JSON.stringify({ about: 'x', files: [] }));
+		const told = [];
+		assert.equal(run([], { root, apps, log: () => undefined, error: (text) => told.push(text) }), 1);
+		assert.match(told[0], /two\/src\/day\n.*An app never imports from another/);
 	});
 });
 

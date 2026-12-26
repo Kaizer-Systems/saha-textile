@@ -3,10 +3,13 @@
  * No date, month or time is ever typed (the developer, 26 Dec 2026: "only selections from the picker can be done", "no
  * html input type based normal datepickers any where"). The browser's own box (`<input type="date">` and its kin) takes
  * typing, reads its limits from the page's HTML and goes by the computer's clock, so none ships in the admin, the shop or
- * the Release Console: a day is `app-date-box`, a range is `app-period-picker` (date rules, Part 9).
+ * the Release Console (date rules, Part 9). Each app picks with elements of its own, in its own style, in its `shared`
+ * folder; the apps share the rules (limits, India's day, refusals), never a screen. So an import of one app's code from
+ * another is refused here too.
  *
- *   pnpm check:date-boxes                       in `pnpm lint`: fails on such a box in a file the list doesn't name, and
- *                                               on a file the list names that has none left
+ *   pnpm check:date-boxes                       in `pnpm lint`: fails on such a box in a file the list doesn't name, on a
+ *                                               file the list names that has none left, and on an app
+ *                                               that imports from another
  *   node scripts/check-date-boxes.mjs --list    every box: file, line, the box
  *   node scripts/check-date-boxes.mjs --write   takes the files that are done off the list; it never adds one
  *
@@ -18,11 +21,16 @@
  * `placeholder="yyyy-mm-dd"`) that can be typed into: it isn't `readonly`, or it listens to `(input)`.
  */
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-export const APPS = ['apps/admin/src', 'apps/storefront/src', 'apps/release-console/src'];
+/** The three apps, each with what picks a date in it. */
+export const APPS = {
+	'apps/admin': 'app-date-box (a day, a day and time, a month, a year) or app-period-picker (a range)',
+	'apps/storefront': 'the shop’s own date and time elements (apps/storefront/src/app/shared)',
+	'apps/release-console': 'the console’s own date and time elements (apps/release-console/src/app/shared)',
+};
 export const ALLOWLIST = 'scripts/date-boxes-allowlist.json';
 
 const KINDS = 'date|datetime-local|month|time|week';
@@ -63,15 +71,43 @@ const filesIn = (dir) =>
 		return isRead(entry.name) ? [path] : [];
 	});
 
+const sourcesOf = (root, app) => filesIn(join(root, app, 'src'));
+
 /** Every file with such a box, and its boxes. */
 export function found(root = ROOT, apps = APPS) {
 	return new Map(
-		apps
-			.flatMap((app) => filesIn(join(root, app)))
+		Object.keys(apps)
+			.flatMap((app) => sourcesOf(root, app))
 			.map((path) => [relative(root, path), dateBoxes(readFileSync(path, 'utf8'), path)])
 			.filter(([, boxes]) => boxes.length)
 			.sort(([a], [b]) => (a < b ? -1 : 1)),
 	);
+}
+
+const IMPORT = /\b(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g;
+
+/** Every import in one app of another's code, by its path or by the app's package name. */
+export function borrowed(root = ROOT, apps = APPS) {
+	const names = Object.keys(apps);
+	return names.flatMap((app) => {
+		const others = names.filter((name) => name !== app);
+		const theirs = (path, from) => {
+			const at = from.startsWith('.') ? relative(root, resolve(dirname(path), from)) : from;
+			return others.some((other) =>
+				[other, `@saha-textile/${basename(other)}`].some((name) => at === name || at.startsWith(`${name}/`)),
+			);
+		};
+		return sourcesOf(root, app).flatMap((path) => {
+			const text = path.endsWith('.ts') ? readFileSync(path, 'utf8') : '';
+			return [...text.matchAll(IMPORT)]
+				.filter(([, from]) => theirs(path, from))
+				.map(({ 1: from, index }) => ({
+					file: relative(root, path),
+					line: text.slice(0, index).split('\n').length,
+					from,
+				}));
+		});
+	});
 }
 
 export function run(argv, { root = ROOT, apps = APPS, log = console.log, error = console.error } = {}) {
@@ -89,15 +125,20 @@ export function run(argv, { root = ROOT, apps = APPS, log = console.log, error =
 	const left = new Set(list.files);
 	const fresh = [...now].filter(([file]) => !left.has(file));
 	const done = list.files.filter((file) => !now.has(file));
-	for (const [file, boxes] of fresh)
+	for (const [file, boxes] of fresh) {
+		const own = apps[Object.keys(apps).find((app) => file.startsWith(`${app}/`))];
 		for (const { line, box } of boxes)
-			error(
-				`${file}:${line}: ${box}\n    A day is picked, never typed: use app-date-box (a day, a day and time, a month, ` +
-					'a year) or app-period-picker (a range).',
-			);
+			error(`${file}:${line}: ${box}\n    A day is picked, never typed: use ${own}.`);
+	}
+	const taken = borrowed(root, apps);
+	for (const { file, line, from } of taken)
+		error(
+			`${file}:${line}: ${from}\n    An app never imports from another: its date and time elements are its own, in its ` +
+				'own style. Rules both need live in packages/core-domain and packages/contracts.',
+		);
 	for (const file of done)
 		error(`${ALLOWLIST}: ${file} is done. Take it off: node scripts/check-date-boxes.mjs --write.`);
-	if (fresh.length || done.length) return 1;
+	if (fresh.length || done.length || taken.length) return 1;
 	const rest = left.size ? `; ${left.size} files still to do, none new` : '';
 	log(`check-date-boxes: OK (no date, month or time is typed${rest})`);
 	return 0;

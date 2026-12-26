@@ -2,6 +2,7 @@ import { type Model, Schema, model, models } from 'mongoose';
 
 import { COLLECTION_NAMES } from '../collection-names';
 import type { AggregateDoc } from './purchasing.model';
+import { IS_TEXT } from './is-text';
 
 const loose = { strict: false, strictQuery: false, versionKey: false, timestamps: false } as const;
 
@@ -16,7 +17,7 @@ export const OLD_NUMBER_INDEX = 'number_1';
 export const REGISTRATION_NUMBER_KEY = { gstRegistrationId: 1, number: 1 } as const;
 
 /** Only issued self-invoices have a number. */
-export const HAS_NUMBER = { number: { $type: 'string' } } as const;
+export const HAS_NUMBER = { number: IS_TEXT } as const;
 
 /** Self-invoices (accounts brief D2, D3): an SI number is unique within its GST registration once issued; drafts have none. */
 const SelfInvoiceSchema = new Schema<AggregateDoc>(
@@ -52,7 +53,7 @@ const PaymentVoucherSchema = new Schema<AggregateDoc>(
 PaymentVoucherSchema.index(REGISTRATION_NUMBER_KEY, { unique: true });
 PaymentVoucherSchema.index(
 	{ supplierPaymentId: 1 },
-	{ unique: true, partialFilterExpression: { supplierPaymentId: { $type: 'string' } } },
+	{ unique: true, partialFilterExpression: { supplierPaymentId: IS_TEXT } },
 );
 PaymentVoucherSchema.index({ 'against.kind': 1, 'against.id': 1 });
 PaymentVoucherSchema.index({ supplierId: 1, date: 1 });

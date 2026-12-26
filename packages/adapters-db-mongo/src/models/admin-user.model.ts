@@ -2,6 +2,7 @@ import { AdminRole, AdminUserStatus, PreferredLoginMethod } from '@saha-textile/
 import { type Model, Schema, model, models } from 'mongoose';
 
 import { COLLECTION_NAMES } from '../collection-names';
+import { IS_TEXT } from './is-text';
 
 /**
  * Back-office operator (`adminUsers`).
@@ -61,12 +62,12 @@ const AdminUserSchema = new Schema<AdminUserDoc>(
 	{ collection: COLLECTION_NAMES.AdminUser, timestamps: true },
 );
 
-AdminUserSchema.index({ email: 1 }, { unique: true, partialFilterExpression: { email: { $type: 'string' } } });
-AdminUserSchema.index({ username: 1 }, { unique: true, partialFilterExpression: { username: { $type: 'string' } } });
+AdminUserSchema.index({ email: 1 }, { unique: true, partialFilterExpression: { email: IS_TEXT } });
+AdminUserSchema.index({ username: 1 }, { unique: true, partialFilterExpression: { username: IS_TEXT } });
 /** One account per staff ID (`once-per.ts`); the reservation below is what keeps it unique across invitations too. */
 export const ACCOUNT_STAFF_ID_KEY = {
 	key: { staffId: 1 },
-	partialFilterExpression: { staffId: { $type: 'string' } },
+	partialFilterExpression: { staffId: IS_TEXT },
 } as const;
 AdminUserSchema.index(ACCOUNT_STAFF_ID_KEY.key, {
 	unique: true,

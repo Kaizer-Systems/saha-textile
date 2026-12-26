@@ -101,5 +101,6 @@ export * from './postal-place.model';
 export * from './bill-parcels.model';
 export * from './gift-card.model';
 export * from './guarded-indexes';
+export * from './is-text';
 export * from './stock-out-note.model';
 export * from './issued-number.model';

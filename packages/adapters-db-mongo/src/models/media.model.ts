@@ -11,6 +11,8 @@ import {
 } from '@saha-textile/contracts';
 import { type Model, Schema, model, models } from 'mongoose';
 
+import { IS_TEXT } from './is-text';
+
 /**
  * Reusable media asset (`mediaAssets`).
  *
@@ -119,17 +121,14 @@ const MediaAssetSchema = new Schema<MediaAssetDoc>(
 MediaAssetSchema.index({ folderId: 1, trashedAt: 1, displayName: 1 });
 MediaAssetSchema.index({ trashedAt: 1, category: 1, createdAt: -1 });
 /** The duplicate check (S6): the same bytes already in Media. */
-MediaAssetSchema.index({ sha256: 1 }, { partialFilterExpression: { sha256: { $type: 'string' } } });
+MediaAssetSchema.index({ sha256: 1 }, { partialFilterExpression: { sha256: IS_TEXT } });
 
 /** Admin media library browsing. */
 MediaAssetSchema.index({ kind: 1, purpose: 1, status: 1, createdAt: -1 });
 /** The orphan-collection sweep: soft-deleted before a cutoff. */
 MediaAssetSchema.index({ deletedAt: 1 });
 // A photo's swatch cuts (brief P11): the Media Library lists them, and a Replace of the photo cuts them again.
-MediaAssetSchema.index(
-	{ 'cutFrom.assetId': 1 },
-	{ partialFilterExpression: { 'cutFrom.assetId': { $type: 'string' } } },
-);
+MediaAssetSchema.index({ 'cutFrom.assetId': 1 }, { partialFilterExpression: { 'cutFrom.assetId': IS_TEXT } });
 /** GC pass 1 pages live assets by id under a creation cutoff. */
 MediaAssetSchema.index({ deletedAt: 1, createdAt: 1, _id: 1 });
 /** Reprocess after a ladder edit: assets holding a stale derivative of a role. */
@@ -153,7 +152,7 @@ MediaAssetSchema.index(
 /** Storage keys must not be claimed twice; partial because a purged master is null. */
 MediaAssetSchema.index(
 	{ originalStorageKey: 1 },
-	{ unique: true, partialFilterExpression: { originalStorageKey: { $type: 'string' } } },
+	{ unique: true, partialFilterExpression: { originalStorageKey: IS_TEXT } },
 );
 
 export const MediaAssetModel: Model<MediaAssetDoc> =

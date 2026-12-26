@@ -2,6 +2,7 @@ import { type Model, Schema, model, models } from 'mongoose';
 
 import { COLLECTION_NAMES } from '../collection-names';
 import type { AggregateDoc } from './purchasing.model';
+import { IS_TEXT } from './is-text';
 
 // strictQuery off: filters name fields these loose schemas don't declare (reverseOn, holderId…), which Mongoose
 // would otherwise drop from the query and match every row.
@@ -12,10 +13,7 @@ const AccountGroupSchema = new Schema<AggregateDoc>(
 	{ _id: { type: String, required: true }, systemKey: { type: String, default: null } },
 	{ ...loose, collection: COLLECTION_NAMES.AccountGroup },
 );
-AccountGroupSchema.index(
-	{ systemKey: 1 },
-	{ unique: true, partialFilterExpression: { systemKey: { $type: 'string' } } },
-);
+AccountGroupSchema.index({ systemKey: 1 }, { unique: true, partialFilterExpression: { systemKey: IS_TEXT } });
 export const AccountGroupModel: Model<AggregateDoc> =
 	(models.AccountGroup as Model<AggregateDoc>) ?? model<AggregateDoc>('AccountGroup', AccountGroupSchema);
 
@@ -29,7 +27,7 @@ const LedgerSchema = new Schema<AggregateDoc>(
 	},
 	{ ...loose, collection: COLLECTION_NAMES.Ledger },
 );
-LedgerSchema.index({ systemKey: 1 }, { unique: true, partialFilterExpression: { systemKey: { $type: 'string' } } });
+LedgerSchema.index({ systemKey: 1 }, { unique: true, partialFilterExpression: { systemKey: IS_TEXT } });
 export const LedgerModel: Model<AggregateDoc> =
 	(models.Ledger as Model<AggregateDoc>) ?? model<AggregateDoc>('Ledger', LedgerSchema);
 
@@ -46,13 +44,13 @@ const JournalVoucherSchema = new Schema<AggregateDoc>(
 );
 JournalVoucherSchema.index(
 	{ idempotencyKey: 1 },
-	{ unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } },
+	{ unique: true, partialFilterExpression: { idempotencyKey: IS_TEXT } },
 );
 JournalVoucherSchema.index({ date: -1, number: -1 });
 JournalVoucherSchema.index({ reverseOn: 1, reversedById: 1 });
 JournalVoucherSchema.index({ 'source.type': 1, 'source.id': 1 });
 // E1: a voucher's later versions, found by its first version.
-JournalVoucherSchema.index({ firstVersionId: 1 }, { partialFilterExpression: { firstVersionId: { $type: 'string' } } });
+JournalVoucherSchema.index({ firstVersionId: 1 }, { partialFilterExpression: { firstVersionId: IS_TEXT } });
 export const JournalVoucherModel: Model<AggregateDoc> =
 	(models.JournalVoucher as Model<AggregateDoc>) ?? model<AggregateDoc>('JournalVoucher', JournalVoucherSchema);
 
@@ -99,7 +97,7 @@ const VoucherDraftSchema = new Schema<AggregateDoc>(
 );
 VoucherDraftSchema.index({ updatedAt: -1 });
 /** Once per key: one recurring entry's draft per day (`recurring:<entryId>:<day>`); drafts by hand carry none. */
-VoucherDraftSchema.index({ key: 1 }, { unique: true, partialFilterExpression: { key: { $type: 'string' } } });
+VoucherDraftSchema.index({ key: 1 }, { unique: true, partialFilterExpression: { key: IS_TEXT } });
 export const VoucherDraftModel: Model<AggregateDoc> =
 	(models.VoucherDraft as Model<AggregateDoc>) ?? model<AggregateDoc>('VoucherDraft', VoucherDraftSchema);
 
@@ -127,10 +125,7 @@ const TaxInvoiceSchema = new Schema<AggregateDoc>(
 	{ ...loose, collection: COLLECTION_NAMES.TaxInvoice },
 );
 TaxInvoiceSchema.index({ gstin: 1, number: 1 }, { unique: true });
-TaxInvoiceSchema.index(
-	{ shipmentId: 1 },
-	{ unique: true, partialFilterExpression: { shipmentId: { $type: 'string' } } },
-);
+TaxInvoiceSchema.index({ shipmentId: 1 }, { unique: true, partialFilterExpression: { shipmentId: IS_TEXT } });
 TaxInvoiceSchema.index({ orderId: 1 });
 TaxInvoiceSchema.index({ date: -1, number: -1 });
 /** Invoices on credit by the day their money is due: the payment reminder round reads them (not a "once per" rule). */

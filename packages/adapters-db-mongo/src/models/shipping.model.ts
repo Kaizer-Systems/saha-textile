@@ -1,6 +1,7 @@
 import { type Model, Schema, model, models } from 'mongoose';
 
 import { COLLECTION_NAMES } from '../collection-names';
+import { IS_TEXT } from './is-text';
 
 /**
  * Shipping rule sets (brief approved 2026-11-19). Rule set bodies are block trees stored as they
@@ -75,10 +76,7 @@ const ShippingRuleSetSchema = new Schema<ShippingRuleSetDoc>(
 	},
 	{ collection: COLLECTION_NAMES.ShippingRuleSet, timestamps: false, minimize: false },
 );
-ShippingRuleSetSchema.index(
-	{ premadeKey: 1 },
-	{ unique: true, partialFilterExpression: { premadeKey: { $type: 'string' } } },
-);
+ShippingRuleSetSchema.index({ premadeKey: 1 }, { unique: true, partialFilterExpression: { premadeKey: IS_TEXT } });
 
 const ShippingRuleSetVersionSchema = new Schema<ShippingRuleSetVersionDoc>(
 	{

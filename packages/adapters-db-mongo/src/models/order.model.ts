@@ -1,6 +1,8 @@
 import { PaymentGateway } from '@saha-textile/contracts';
 import { type Model, Schema, model, models } from 'mongoose';
 
+import { IS_TEXT } from './is-text';
+
 export interface OrderDoc {
 	_id: string;
 	orderNumber: string;
@@ -134,14 +136,8 @@ OrderSchema.index({ shipsFromLocationId: 1, status: 1 });
 OrderSchema.index({ status: 1, createdAt: -1 });
 /** The admin home page's newest orders, in any status. */
 OrderSchema.index({ createdAt: -1 });
-OrderSchema.index(
-	{ orderNumberKey: 1 },
-	{ unique: true, partialFilterExpression: { orderNumberKey: { $type: 'string' } } },
-);
-OrderSchema.index(
-	{ idempotencyKey: 1 },
-	{ unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } },
-);
+OrderSchema.index({ orderNumberKey: 1 }, { unique: true, partialFilterExpression: { orderNumberKey: IS_TEXT } });
+OrderSchema.index({ idempotencyKey: 1 }, { unique: true, partialFilterExpression: { idempotencyKey: IS_TEXT } });
 OrderSchema.index({ searchKeys: 1, createdAt: -1 });
 OrderSchema.index({ channel: 1, createdAt: -1 });
 OrderSchema.index({ paymentStatus: 1, createdAt: -1 });

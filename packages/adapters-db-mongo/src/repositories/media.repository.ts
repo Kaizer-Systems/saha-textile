@@ -11,7 +11,7 @@ import {
 	searchWords,
 } from '@saha-textile/core-domain';
 
-import { MediaAssetModel, type MediaAssetDoc } from '../models/index';
+import { IS_TEXT, MediaAssetModel, type MediaAssetDoc } from '../models/index';
 import { MEDIA_OWNER_REGISTRY } from './media-owner-registry';
 
 const iso = (value?: Date): string | undefined => (value ? new Date(value).toISOString() : undefined);
@@ -174,7 +174,7 @@ export class MongoMediaAssetRepository
 	/** Swatch cuts made before this moment and not deleted (the daily sweep checks each one's uses). */
 	async findCutsMadeBefore(before: Date): Promise<MediaAsset[]> {
 		const docs = await MediaAssetModel.find({
-			'cutFrom.assetId': { $type: 'string' },
+			'cutFrom.assetId': IS_TEXT,
 			deletedAt: null,
 			createdAt: { $lt: before },
 		})
@@ -653,7 +653,7 @@ export class MongoMediaAssetRepository
 
 	async sameFileGroups(limit: number): Promise<{ sha256: string; ids: string[] }[]> {
 		const groups = await MediaAssetModel.aggregate<{ _id: string; ids: string[] }>([
-			{ $match: { sha256: { $type: 'string' }, deletedAt: null, trashedAt: null } },
+			{ $match: { sha256: IS_TEXT, deletedAt: null, trashedAt: null } },
 			{ $sort: { createdAt: 1, _id: 1 } },
 			{ $group: { _id: '$sha256', ids: { $push: '$_id' } } },
 			{ $match: { 'ids.1': { $exists: true } } },

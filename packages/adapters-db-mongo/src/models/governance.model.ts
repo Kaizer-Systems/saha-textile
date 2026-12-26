@@ -10,6 +10,8 @@ import {
 } from '@saha-textile/contracts';
 import { type Model, Schema, model, models } from 'mongoose';
 
+import { IS_TEXT } from './is-text';
+
 /**
  * Audit trail (`auditLogs`) — append-only at the application level.
  *
@@ -212,7 +214,7 @@ const MessageOutboxSchema = new Schema<MessageOutboxDoc>(
 /** Retry safety: one row per idempotency key. Partial, because most sends have none. */
 MessageOutboxSchema.index(
 	{ idempotencyKey: 1 },
-	{ unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } },
+	{ unique: true, partialFilterExpression: { idempotencyKey: IS_TEXT } },
 );
 MessageOutboxSchema.index({ channel: 1, category: 1, createdAt: -1 });
 MessageOutboxSchema.index({ userId: 1, createdAt: -1 });
@@ -220,7 +222,7 @@ MessageOutboxSchema.index({ status: 1, createdAt: -1 });
 /** A delivery report finds its message by the provider's id on its channel (`recordDelivery`). Most rows have none. */
 MessageOutboxSchema.index(
 	{ providerMessageId: 1, channel: 1 },
-	{ partialFilterExpression: { providerMessageId: { $type: 'string' } } },
+	{ partialFilterExpression: { providerMessageId: IS_TEXT } },
 );
 
 export const MessageOutboxModel: Model<MessageOutboxDoc> =

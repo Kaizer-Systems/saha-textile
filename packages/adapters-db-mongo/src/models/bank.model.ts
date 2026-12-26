@@ -2,6 +2,7 @@ import { type Model, Schema, model, models } from 'mongoose';
 
 import { COLLECTION_NAMES } from '../collection-names';
 import type { AggregateDoc } from './purchasing.model';
+import { IS_TEXT } from './is-text';
 
 /** Bank accounts (accounts brief BA): one per bank ledger; an IFSC and number only once. */
 const BankAccountSchema = new Schema<AggregateDoc>(
@@ -86,7 +87,7 @@ const SettlementSchema = new Schema<AggregateDoc>(
 /** One standing payout per reference held. */
 export const PAYOUT_HOLD_KEY = {
 	key: { holds: 1 },
-	partialFilterExpression: { holds: { $type: 'string' } },
+	partialFilterExpression: { holds: IS_TEXT },
 } as const;
 SettlementSchema.index(PAYOUT_HOLD_KEY.key, {
 	unique: true,
@@ -245,7 +246,7 @@ export const YearCloseModel = payrollModel('YearClose', COLLECTION_NAMES.YearClo
  */
 export const BOOKS_IMPORT_KEY = {
 	key: { balancesKey: 1 },
-	partialFilterExpression: { balancesKey: { $type: 'string' }, undoneAt: null },
+	partialFilterExpression: { balancesKey: IS_TEXT, undoneAt: null },
 } as const;
 const BooksImportSchema = new Schema<AggregateDoc>(
 	{ _id: { type: String, required: true } },

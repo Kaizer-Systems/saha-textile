@@ -15,6 +15,7 @@ import {
 	CustomerModel,
 	loadPasswordHash,
 	loadPublicIdentities,
+	UNIQUENESS_HOLDING_STATUSES,
 	upsertPasswordCredential,
 } from '../models/index';
 
@@ -25,6 +26,9 @@ function escapeRegex(value: string): string {
 
 /** Live (non-deleted) rows only — soft-deleted emails/phones may be reclaimed. */
 const NOT_DELETED = { status: { $ne: 'deleted' } } as const;
+
+/** The same rows, said as the unique email and mobile indexes say them, so a lookup by either reads one row. */
+const HOLDS_ADDRESS = { status: { $in: UNIQUENESS_HOLDING_STATUSES } };
 
 /**
  * What a row deleted before `statusBeforeDelete` existed comes back as: an operator reviews it
@@ -83,21 +87,21 @@ export class MongoCustomerRepository implements CustomerRepository {
 	async findByPhone(phone: string): Promise<Customer | null> {
 		// Excludes tombstones so a reclaimed number resolves to whoever holds it NOW, matching
 		// the partial unique index that released it.
-		const doc = await CustomerModel.findOne({ phone, status: { $ne: 'deleted' } })
+		const doc = await CustomerModel.findOne({ phone, ...HOLDS_ADDRESS })
 			.lean<CustomerDoc>()
 			.exec();
 		return doc ? mapCustomer(doc) : null;
 	}
 
 	async findByEmail(email: string): Promise<Customer | null> {
-		const doc = await CustomerModel.findOne({ email, ...NOT_DELETED })
+		const doc = await CustomerModel.findOne({ email, ...HOLDS_ADDRESS })
 			.lean<CustomerDoc>()
 			.exec();
 		return doc ? mapCustomer(doc) : null;
 	}
 
 	async findCredentialByEmail(email: string): Promise<CustomerCredential | null> {
-		const doc = await CustomerModel.findOne({ email, ...NOT_DELETED })
+		const doc = await CustomerModel.findOne({ email, ...HOLDS_ADDRESS })
 			.lean<CustomerDoc>()
 			.exec();
 		if (!doc) return null;

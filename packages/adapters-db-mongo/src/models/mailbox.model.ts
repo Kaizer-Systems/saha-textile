@@ -1,5 +1,7 @@
 import { type Model, Schema, model, models } from 'mongoose';
 
+import { IS_TEXT } from './is-text';
+
 /**
  * Gmail mailboxes connected by the super admin (owner log § stores, Contact Us and Gmail
  * mailboxes). No email content is stored: only the mailbox's identity, its send-as addresses
@@ -222,7 +224,7 @@ ContactMessageSchema.index({ status: 1, createdAt: 1 });
 /** Once per Gmail message: one stored Contact Us message per imported mail. */
 ContactMessageSchema.index(
 	{ gmailMessageId: 1 },
-	{ unique: true, partialFilterExpression: { gmailMessageId: { $type: 'string' } } },
+	{ unique: true, partialFilterExpression: { gmailMessageId: IS_TEXT } },
 );
 
 export const ContactMessageModel: Model<ContactMessageDoc> =

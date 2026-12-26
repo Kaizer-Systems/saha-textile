@@ -47,6 +47,7 @@ import {
 	PasswordResetTokenModel,
 	PinCredentialModel,
 	pinCredentialId,
+	UNIQUENESS_HOLDING_STATUSES,
 	upsertPasswordCredential,
 } from '../models/index';
 
@@ -994,7 +995,10 @@ export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 	}
 
 	async findAuthStateByEmail(emailNormalized: string): Promise<CustomerAuthState | null> {
-		const doc = await CustomerModel.findOne({ email: emailNormalized, status: { $ne: 'deleted' } })
+		const doc = await CustomerModel.findOne({
+			email: emailNormalized,
+			status: { $in: UNIQUENESS_HOLDING_STATUSES },
+		})
 			.lean<CustomerAuthLean>()
 			.exec();
 		if (!doc) return null;

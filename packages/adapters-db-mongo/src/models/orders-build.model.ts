@@ -1,6 +1,7 @@
 import { type Model, Schema, model, models } from 'mongoose';
 
 import { COLLECTION_NAMES } from '../collection-names';
+import { IS_TEXT } from './is-text';
 
 /**
  * Orders and checkout build (brief v2.1, approved 2026-11-20): payments, payment requests,
@@ -48,10 +49,10 @@ const PaymentSchema = new Schema<OrdersBuildDoc>(
 );
 PaymentSchema.index({ orderId: 1, recordedAt: 1 });
 PaymentSchema.index({ receivedOn: 1 });
-PaymentSchema.index({ gatewayKey: 1 }, { unique: true, partialFilterExpression: { gatewayKey: { $type: 'string' } } });
+PaymentSchema.index({ gatewayKey: 1 }, { unique: true, partialFilterExpression: { gatewayKey: IS_TEXT } });
 PaymentSchema.index({ referenceKey: 1 });
 // A-31: a business receipt's shares are found by its number when the receipt is taken back.
-PaymentSchema.index({ receiptNumber: 1 }, { partialFilterExpression: { receiptNumber: { $type: 'string' } } });
+PaymentSchema.index({ receiptNumber: 1 }, { partialFilterExpression: { receiptNumber: IS_TEXT } });
 
 export const PaymentModel: Model<OrdersBuildDoc> =
 	(models.Payment as Model<OrdersBuildDoc>) ?? model<OrdersBuildDoc>('Payment', PaymentSchema);
@@ -87,10 +88,7 @@ const PaymentRequestSchema = new Schema<OrdersBuildDoc>(
 );
 PaymentRequestSchema.index({ orderId: 1, createdAt: 1 });
 PaymentRequestSchema.index({ tokenHash: 1 }, { unique: true });
-PaymentRequestSchema.index(
-	{ gatewayKey: 1 },
-	{ unique: true, partialFilterExpression: { gatewayKey: { $type: 'string' } } },
-);
+PaymentRequestSchema.index({ gatewayKey: 1 }, { unique: true, partialFilterExpression: { gatewayKey: IS_TEXT } });
 PaymentRequestSchema.index({ status: 1, expiresAt: 1 });
 PaymentRequestSchema.index({ askAgainAt: 1 }, { partialFilterExpression: { askAgainAt: { $type: 'string' } } });
 

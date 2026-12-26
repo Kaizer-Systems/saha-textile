@@ -1,6 +1,7 @@
 import { type Model, Schema, model, models } from 'mongoose';
 
 import { COLLECTION_NAMES } from '../collection-names';
+import { IS_TEXT } from './is-text';
 
 /**
  * Purchases and stock (purchases and stock brief, revision 2).
@@ -55,10 +56,7 @@ const SupplierSchema = new Schema<AggregateDoc>(
 	{ ...loose, collection: COLLECTION_NAMES.Supplier },
 );
 /** One supplier per GSTIN (a branch in another State has its own GSTIN, so is its own supplier). */
-SupplierSchema.index(
-	{ gstin: 1 },
-	{ unique: true, partialFilterExpression: { gstin: { $type: 'string' }, deletedAt: null } },
-);
+SupplierSchema.index({ gstin: 1 }, { unique: true, partialFilterExpression: { gstin: IS_TEXT, deletedAt: null } });
 /** Mongo's duplicate-key answer on that index: a second party saved with a GSTIN another one holds. */
 export const isGstinClash = (error: unknown): boolean => {
 	const clash = error as { code?: number; keyPattern?: Record<string, unknown> };
@@ -163,7 +161,7 @@ const PurchaseInvoiceSchema = new Schema<AggregateDoc>(
 	// Filters name fields this loose schema doesn't declare (totals, decisions, search): keep them.
 	{ ...loose, strictQuery: false, collection: COLLECTION_NAMES.PurchaseInvoice },
 );
-PurchaseInvoiceSchema.index({ number: 1 }, { unique: true, partialFilterExpression: { number: { $type: 'string' } } });
+PurchaseInvoiceSchema.index({ number: 1 }, { unique: true, partialFilterExpression: { number: IS_TEXT } });
 /** Every status but void: the entries the duplicate-bill guard counts. */
 export const LIVE_PURCHASE_ENTRY_STATUSES = ['draft', 'checked', 'posted'] as const;
 /**
@@ -176,7 +174,7 @@ PurchaseInvoiceSchema.index(
 );
 PurchaseInvoiceSchema.index(
 	{ postRequestKey: 1 },
-	{ unique: true, partialFilterExpression: { postRequestKey: { $type: 'string' } } },
+	{ unique: true, partialFilterExpression: { postRequestKey: IS_TEXT } },
 );
 PurchaseInvoiceSchema.index({ status: 1, createdAt: -1 });
 PurchaseInvoiceSchema.index({ status: 1, paymentStatus: 1, dueOn: 1 });
@@ -185,7 +183,7 @@ PurchaseInvoiceSchema.index({ supplierId: 1, billDate: -1 });
 /** A-51: the entries still waiting on an order, asked before it is cancelled or closed short. */
 PurchaseInvoiceSchema.index(
 	{ purchaseOrderId: 1, status: 1 },
-	{ partialFilterExpression: { purchaseOrderId: { $type: 'string' } } },
+	{ partialFilterExpression: { purchaseOrderId: IS_TEXT } },
 );
 
 export const PurchaseInvoiceModel: Model<AggregateDoc> =
@@ -226,10 +224,10 @@ const PurchaseReturnSchema = new Schema<AggregateDoc>(
 	// Filters name fields this loose schema doesn't declare (search, the sent-from location): keep them.
 	{ ...loose, strictQuery: false, collection: COLLECTION_NAMES.PurchaseReturn },
 );
-PurchaseReturnSchema.index({ number: 1 }, { unique: true, partialFilterExpression: { number: { $type: 'string' } } });
+PurchaseReturnSchema.index({ number: 1 }, { unique: true, partialFilterExpression: { number: IS_TEXT } });
 PurchaseReturnSchema.index(
 	{ sendRequestKey: 1 },
-	{ unique: true, partialFilterExpression: { sendRequestKey: { $type: 'string' } } },
+	{ unique: true, partialFilterExpression: { sendRequestKey: IS_TEXT } },
 );
 PurchaseReturnSchema.index({ purchaseEntryId: 1 });
 PurchaseReturnSchema.index({ supplierId: 1, createdAt: -1 });
@@ -351,10 +349,7 @@ const StockAdjustmentSchema = new Schema<AggregateDoc>(
 	{ ...loose, strictQuery: false, collection: COLLECTION_NAMES.StockAdjustment },
 );
 StockAdjustmentSchema.index({ status: 1, requestedAt: -1 });
-StockAdjustmentSchema.index(
-	{ requestKey: 1 },
-	{ unique: true, partialFilterExpression: { requestKey: { $type: 'string' } } },
-);
+StockAdjustmentSchema.index({ requestKey: 1 }, { unique: true, partialFilterExpression: { requestKey: IS_TEXT } });
 StockAdjustmentSchema.index({ variantId: 1, requestedAt: -1 });
 
 export const StockAdjustmentModel: Model<AggregateDoc> =

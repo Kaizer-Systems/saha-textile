@@ -317,7 +317,11 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 	 * is cancelled the same checkout may make a new one. `checkoutKey` and `status` are declared on the schema.
 	 */
 	async findByCheckoutKey(key: string): Promise<Order | null> {
-		const doc = await OrderModel.findOne({ checkoutKey: key, status: { $in: [...STANDING_ORDER_STATUSES] } })
+		const doc = await OrderModel.findOne({
+			// The type and the statuses as `CHECKOUT_ORDER_KEY` has them, so Pay reads the one order and not all of them.
+			checkoutKey: { $eq: key, $type: 'string' },
+			status: { $in: [...STANDING_ORDER_STATUSES] },
+		})
 			.session(joined())
 			.lean<OrderDoc>()
 			.exec();

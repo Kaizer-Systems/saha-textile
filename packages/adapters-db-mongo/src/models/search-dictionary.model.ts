@@ -1,6 +1,8 @@
 import { SearchTermStatus } from '@saha-textile/contracts';
 import { type Model, Schema, model, models } from 'mongoose';
 
+import { IS_TEXT } from './is-text';
+
 /**
  * The admin's search words (`searchDictionary`, catalog plan §7.16; owner log § search words,
  * 2026-11-08): a name per language, spellings per language, and one shared set of tagged
@@ -26,7 +28,7 @@ export interface SearchTermDoc {
 /** Once per: one word for each English name (`once-per.ts`). A word with no English name yet has no key. */
 export const SEARCH_TERM_NAME_KEY = {
 	key: { nameKey: 1 },
-	partialFilterExpression: { nameKey: { $type: 'string' } },
+	partialFilterExpression: { nameKey: IS_TEXT },
 } as const;
 
 const SearchTermSchema = new Schema<SearchTermDoc>(

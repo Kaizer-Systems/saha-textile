@@ -2,6 +2,7 @@ import { COLLECTION_NAMES } from './collection-names';
 import { ACCOUNT_STAFF_ID_KEY } from './models/admin-user.model';
 import { BOOKS_IMPORT_KEY, PAYOUT_HOLD_KEY } from './models/bank.model';
 import { COMMISSION_ENTRY_KEY } from './models/commission.model';
+import { IS_TEXT } from './models/is-text';
 import { MESSAGE_CHANNEL_KEY } from './models/governance.model';
 import { HELD_OFFER_SMS_KEY } from './models/held-offer-sms.model';
 import { ISSUED_NUMBER_KEY } from './models/issued-number.model';
@@ -46,7 +47,7 @@ export interface OncePerRule {
 	guarded?: boolean;
 }
 
-const hasString = (field: string) => ({ [field]: { $type: 'string' } });
+const hasString = (field: string) => ({ [field]: IS_TEXT });
 
 export const ONCE_PER: readonly OncePerRule[] = [
 	{
@@ -324,7 +325,7 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		rule: 'one stock change per request key: a repeated press of Adjust, a stock count sent for approval, and the one reversal of a posted count (`count-reversal:<count>`)',
 		collection: COLLECTION_NAMES.StockAdjustment,
 		key: { requestKey: 1 },
-		partialFilterExpression: { requestKey: { $type: 'string' } },
+		partialFilterExpression: hasString('requestKey'),
 	},
 	{
 		rule: 'one bank statement line per account and line key',

@@ -2,6 +2,7 @@ import { type Model, Schema, model, models } from 'mongoose';
 
 import { COLLECTION_NAMES } from '../collection-names';
 import type { AggregateDoc } from './purchasing.model';
+import { IS_TEXT } from './is-text';
 
 const loose = { strict: false, strictQuery: false, versionKey: false, timestamps: false } as const;
 
@@ -20,10 +21,7 @@ const CreditNoteSchema = new Schema<AggregateDoc>(
 	{ _id: { type: String, required: true }, gstin: { type: String, required: true } },
 	{ ...loose, collection: COLLECTION_NAMES.CreditNote },
 );
-CreditNoteSchema.index(
-	{ gstin: 1, number: 1 },
-	{ unique: true, partialFilterExpression: { number: { $type: 'string' } } },
-);
+CreditNoteSchema.index({ gstin: 1, number: 1 }, { unique: true, partialFilterExpression: { number: IS_TEXT } });
 CreditNoteSchema.index({ orderId: 1 });
 CreditNoteSchema.index({ invoiceId: 1 });
 CreditNoteSchema.index({ date: -1 });

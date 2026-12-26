@@ -640,9 +640,10 @@ export class OrderCheckout {
 		if (LISTED_KINDS.includes(method)) {
 			const value = parseRupees(this.amount());
 			if (value === null || value <= 0) return false;
-			if (method !== 'bankTransfer' && !this.reference().trim()) return false;
-			if (method !== 'bankTransfer' && (!this.receivedOn() || this.dayBox()?.invalid())) return false;
-			if (method === 'bankTransfer' && this.received() && !this.reference().trim()) return false;
+			// A transfer still to come has neither a reference nor a day.
+			if (method !== 'bankTransfer' || this.received()) {
+				if (!this.reference().trim() || !this.receivedOn() || this.dayBox()?.invalid()) return false;
+			}
 			if (!this.methodReady()) return false;
 		}
 		return true;
@@ -827,9 +828,9 @@ export class OrderCheckout {
 			},
 		};
 		try {
-			// A bank transfer's card asks no day: it is in the account on the day the order is placed, by the API's clock.
+			// A transfer still to come is asked no day: Mark received asks it. Until then the order's own day stands, by the API's clock.
 			const { payment } = send;
-			if (payment.method === 'manual' && payment.payment.method === 'bankTransfer') {
+			if (payment.method === 'manual' && !payment.payment.received) {
 				const { today } = await firstValueFrom(this.dates.bounds({ field: 'payment.receivedOn' }));
 				send.payment = { ...payment, payment: { ...payment.payment, receivedOn: today } };
 			}

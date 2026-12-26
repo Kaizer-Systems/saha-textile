@@ -3,12 +3,12 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { AdminApi, ensureShopTakesUpi, type Json, UPI_METHOD } from './business-setup';
 import { withDatabase } from './database';
 import { calendar, dayCell, dayInWords, indianDay, openCalendar, pickDay, tamper } from './date-box';
-import { checkoutByUpi, placeOrder } from './order-steps';
+import { checkoutByUpi, paidByUpi, placeOrder } from './order-steps';
 import { ADMIN, ADMIN_STATE, API_URL } from './support';
 
 /**
- * The day money came in (date rules, Q7), on the three forms that take it: Record payment, Create order and a receipt
- * on a business's account. No way in takes a day after today in India: it is picked in the calendar and never typed; the
+ * The day money came in (date rules, Q7), on the forms that take it: Record payment, Mark received, Create order and a
+ * receipt on a business's account. No way in takes a day after today in India: it is picked in the calendar and never typed; the
  * page's HTML changed by hand changes nothing; a computer whose clock is a day ahead still starts on India's day; and a
  * script that sends another day straight to the API is refused. Every other form with the box has the same cases in the
  * admin's own `money-days.spec.ts`.
@@ -33,27 +33,42 @@ interface MoneyForm {
 	tooEarly: [day: string, code: string];
 }
 
+/** One piece for the shopper, placed two days ago and paid as given; its id. */
+async function orderOfTwoDaysAgo(api: AdminApi, payment: Parameters<typeof placeOrder>[2]): Promise<string> {
+	const orderId = await placeOrder(
+		api,
+		{
+			buyer: { kind: 'person', customerId: BUYER.customerId },
+			savedAddressId: BUYER.savedAddressId,
+			productId: 'prd_1003',
+		},
+		payment,
+	);
+	// So its money may have come in yesterday (test data in this database only).
+	await withDatabase(async (db) => {
+		const { modifiedCount } = await db
+			.collection('orders')
+			.updateOne({ _id: orderId as never }, { $set: { createdAt: new Date(Date.now() - 2 * DAY_MS) } });
+		expect(modifiedCount).toBe(1);
+	});
+	return orderId;
+}
+
+/** A bank transfer the buyer has sent and the bank has not got yet. */
+const stillToCome = (amountINR: number): Json => {
+	const { payment } = paidByUpi(amountINR) as { payment: Json };
+	return {
+		method: 'manual',
+		payment: { ...payment, method: 'bankTransfer', reference: '—', received: false, note: 'NEFT' },
+	};
+};
+
 const FORMS: MoneyForm[] = [
 	{
 		what: 'Record payment',
 		path: /^\/admin\/orders\/[^/]+\/payments$/,
 		open: async (page, api) => {
-			const orderId = await placeOrder(
-				api,
-				{
-					buyer: { kind: 'person', customerId: BUYER.customerId },
-					savedAddressId: BUYER.savedAddressId,
-					productId: 'prd_1003',
-				},
-				{ method: 'keepOpen' },
-			);
-			// Made two days ago, so its money may have come in yesterday (test data in this database only).
-			await withDatabase(async (db) => {
-				const { modifiedCount } = await db
-					.collection('orders')
-					.updateOne({ _id: orderId as never }, { $set: { createdAt: new Date(Date.now() - 2 * DAY_MS) } });
-				expect(modifiedCount).toBe(1);
-			});
+			const orderId = await orderOfTwoDaysAgo(api, { method: 'keepOpen' });
 			await page.goto(`${ADMIN}/order/details/${orderId}`);
 			await page.getByRole('button', { name: 'Record payment' }).first().click();
 			const popup = page.locator('.modal-content');
@@ -62,6 +77,21 @@ const FORMS: MoneyForm[] = [
 			return { save: popup.locator('.modal-footer .btn-theme') };
 		},
 		day: '#pay_on',
+		holder: (body) => body as unknown as { receivedOn: string },
+		tooEarly: [indianDay(-3), 'date_before_event'],
+	},
+	{
+		what: 'Mark received',
+		path: /^\/admin\/orders\/[^/]+\/payments\/[^/]+\/received$/,
+		open: async (page, api) => {
+			const orderId = await orderOfTwoDaysAgo(api, stillToCome);
+			await page.goto(`${ADMIN}/order/details/${orderId}`);
+			await page.getByRole('button', { name: 'Mark received' }).click();
+			const popup = page.locator('.modal-content');
+			await popup.locator('#reason_popup_text').fill('SBIN52026121800981');
+			return { save: popup.locator('#reason_popup_confirm') };
+		},
+		day: '#reason_popup_day',
 		holder: (body) => body as unknown as { receivedOn: string },
 		tooEarly: [indianDay(-3), 'date_before_event'],
 	},
@@ -124,7 +154,7 @@ async function saved(page: Page, form: MoneyForm, save: Locator): Promise<string
 }
 
 test.describe('The day money came in', () => {
-	// Three forms take UPI, which needs its bank first.
+	// Three of the forms take UPI, which needs its bank first.
 	test.beforeAll(async ({ browser }) => {
 		const context = await browser.newContext({ storageState: ADMIN_STATE });
 		try {

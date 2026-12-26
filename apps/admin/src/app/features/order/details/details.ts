@@ -1645,20 +1645,22 @@ export class Details {
 	async markReceived(payment: OrderPayment): Promise<void> {
 		const order = this.order();
 		if (!order) return;
+		const receivedOn = signal('');
 		const done = await askReason(this.modals, {
 			title: 'ord_mark_received',
 			body: 'ord_mark_received_body',
 			params: { amount: rupees(payment.amountINR) },
 			label: 'ord_utr',
+			day: { label: 'ord_received_on', field: 'payment.receivedOn', record: order.id, value: receivedOn },
 			confirm: 'ord_mark_received',
-			// A-21, A-22: today's month shut for receipts: "Book it on <day>?" is asked, as on Record payment.
+			// A-21, A-22: that day's month shut for receipts: "Book it on <day>?" is asked, as on Record payment.
 			act: (reference) =>
 				inOrderWords(this.transloco, () =>
 					sendOrBookOnInWords(this.modals, this.transloco, async (bookOn) =>
 						firstValueFrom(
 							this.gateway.markReceived(order.id, payment.id, {
 								reference,
-								receivedOn: await this.todayFor('payment.receivedOn', order.id),
+								receivedOn: receivedOn(),
 								bookOn,
 								revision: order.revision,
 							}),

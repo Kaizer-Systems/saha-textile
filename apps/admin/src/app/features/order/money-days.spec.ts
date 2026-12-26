@@ -360,7 +360,7 @@ const FORMS: MoneyForm[] = [
 		day: ({ receivedOn, abroad }: { receivedOn: string; abroad: { firaDate: string } }) =>
 			receivedOn === abroad.firaDate ? receivedOn : 'two days',
 	},
-	...(['upi', 'card'] as const).map((method): MoneyForm => ({
+	...(['upi', 'card', 'bankTransfer'] as const).map((method): MoneyForm => ({
 		what: `Create order, paid by ${method}`,
 		box: 'pay_on_ck',
 		field: 'payment.receivedOn',

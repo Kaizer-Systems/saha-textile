@@ -919,6 +919,25 @@
 														{{ 'ord_transfer_later_help' | transloco }}
 													</p>
 												</div>
+												@if (received()) {
+												<div class="col-md-12 col-xxl-5">
+													<label
+														class="form-label"
+														for="pay_on_ck"
+													>
+														{{ 'ord_received_on' | transloco }}
+													</label>
+													<app-date-box
+														#paidOn
+														boxId="pay_on_ck"
+														field="payment.receivedOn"
+														[follows]="[{ event: 'order', on: orderedOn() }]"
+														[required]="true"
+														[filled]="true"
+														[(value)]="receivedOn"
+													/>
+												</div>
+												}
 											</div>
 											} @case ('cashOnDelivery') {
 											<div class="row g-3 theme-form">

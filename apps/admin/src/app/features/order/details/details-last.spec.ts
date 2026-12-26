@@ -23,6 +23,9 @@ const h = vi.hoisted(() => ({
 	comment: null as unknown,
 	invalidate: vi.fn(async () => undefined),
 	refetch: vi.fn(async () => ({ data: undefined as unknown })),
+	/** The day the person picks in a reason window that asks one, and what the window was given for it. */
+	day: '',
+	dayAsked: null as unknown,
 }));
 const data = signal<AdminOrderDetail | undefined>(undefined);
 const moneyRows = signal<
@@ -50,8 +53,14 @@ vi.mock('@core/accounts/invoices.gateway', async (original) => ({
 	injectOrderInvoicesQuery: (id: () => string | null) => (id(), { data: () => undefined }),
 }));
 vi.mock('@features/purchasing/shared/popups', () => ({
-	askReason: async (_modals: unknown, options: { act: (reason: string) => Promise<unknown> }) =>
-		typeof h.reason === 'string' ? options.act(h.reason) : h.reason,
+	askReason: async (
+		_modals: unknown,
+		{ act, day }: { act: (reason: string) => Promise<unknown>; day?: { value: { set(day: string): void } } },
+	) => {
+		h.dayAsked = day;
+		day?.value.set(h.day);
+		return typeof h.reason === 'string' ? act(h.reason) : h.reason;
+	},
 	askConfirmComment: async () => h.comment,
 }));
 
@@ -1391,19 +1400,22 @@ describe('the order page: actions', () => {
 		expect(instance.start).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'ord_1' }), null, 1);
 	});
 
-	it('marks a payment received after asking for the reference, and not on a no', async () => {
+	it('marks a payment received after asking for the reference and the day it came, and not on a no', async () => {
 		data.set(detail());
 		const { page, gateway, notifier } = render();
 		h.reason = null;
 		await page.markReceived({ id: 'pay_1', amountINR: 900 } as never);
 		expect(gateway.markReceived).not.toHaveBeenCalled();
 		h.reason = 'UTR123';
+		h.day = '2026-12-16';
 		await page.markReceived({ id: 'pay_1', amountINR: 900 } as never);
 		expect(gateway.markReceived).toHaveBeenCalledWith(
 			'ord_1',
 			'pay_1',
-			expect.objectContaining({ reference: 'UTR123', receivedOn: '2026-12-18' }),
+			expect.objectContaining({ reference: 'UTR123', receivedOn: '2026-12-16' }),
 		);
+		// The limits are this order's: never before it, never after today.
+		expect(h.dayAsked).toMatchObject({ field: 'payment.receivedOn', record: 'ord_1' });
 		expect(notifier.showSuccess).toHaveBeenCalledWith('ord_payment_saved');
 	});
 

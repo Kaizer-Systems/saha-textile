@@ -143,6 +143,29 @@ describe('filling a structure from a template (S4)', () => {
 		expect(page.form().ctcYearINR).toBeNull();
 	});
 
+	it('built from the yearly CTC splits the CTC typed with the person’s own PF and ESI, and keeps both on file', async () => {
+		const ctc = { ...TEMPLATE, id: 't2', name: 'Managers', basis: 'ctc' };
+		const { fixture, page, calls } = mount({ structures: vi.fn(() => of([TEMPLATE, ctc])) });
+		await settle(fixture);
+		(fixture.nativeElement.querySelector('#emp_add') as HTMLButtonElement).click();
+		page.patch({ pfOn: true, esiOn: false });
+		enter(modal('#emp_template'), 't2');
+		enter(modal('#emp_template_pay'), '360000');
+		await page.applyTemplate();
+		expect(calls.previewStructure).toHaveBeenCalledWith({
+			components: TEMPLATE.components,
+			payINR: 360_000,
+			ctc: true,
+			pfOn: true,
+			esiOn: false,
+		});
+		expect(page.form()).toMatchObject({
+			templateId: 't2',
+			ctcYearINR: 360_000,
+			structure: { basic: 12_500, special: 12_500 },
+		});
+	});
+
 	it('does nothing when no template is picked, and names a refusal', async () => {
 		const previewStructure = vi.fn(() => throwError(() => refusal('structure_over_100')));
 		const { fixture, page, notifier } = mount({ previewStructure });

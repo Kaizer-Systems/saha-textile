@@ -155,6 +155,9 @@ import { CommissionEntriesService } from '../commission/commission-entries.servi
 
 /** A credit note refund's claim on one payment (contracts `CreditNoteRefundClaim`). */
 type Claim = { paymentId: string; paise: number; gatewayReference: string | null };
+
+/** An earlier refund of the note that a new request replaces: its claims, and those a gateway has already refunded. */
+type Replaced = { claims: readonly Claim[]; made: readonly Claim[] };
 import { refuseStale } from '../orders-setup/orders-audit';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
@@ -2566,7 +2569,8 @@ export class ReturnsService {
 	 * ONE transaction takes each part's claim on its payment by the guarded update (claimed + this refund never above the
 	 * amount paid) and saves on the note that this refund is being sent, with the request that started it, over the
 	 * note's version. A second press, or a second copy, loses on the version and asks nothing. A refund already being
-	 * sent keeps the claims it has. Copied value: the claims on the note follow the payments' caps in this transaction.
+	 * sent keeps the claims it has, unless this one replaces it. Copied value: the claims on the note follow the
+	 * payments' caps in this transaction.
 	 */
 	private async startRefund(
 		note: CreditNote,
@@ -2576,9 +2580,11 @@ export class ReturnsService {
 		totalPaise: number,
 		actorId: string | null,
 		now: Date,
+		replaced: Replaced | null,
 	): Promise<CreditNote> {
-		if (note.refund?.sending) return note;
+		if (note.refund?.sending && !replaced) return note;
 		return this.tx.withTransaction(async (context) => {
+			await this.letGo(replaced, claims, context);
 			await this.refuseMoreThanLeft(note, totalPaise);
 			// Nothing of the order changes until the refund is made, so its revision is moved here: a refund of another
 			// note of the order at the same moment, on any API copy, is asked again with these claims in what is left.
@@ -2602,6 +2608,24 @@ export class ReturnsService {
 				context,
 			);
 		});
+	}
+
+	/**
+	 * In the transaction of a new refund, before its own claims are taken: the refund it replaces gives its claims back. A
+	 * part a gateway has already refunded must be in the new one as it was sent (the same payment, amount and reference), or
+	 * that money would go back twice: then nothing changes.
+	 */
+	private async letGo(
+		replaced: Replaced | null,
+		claims: readonly Claim[],
+		context: TransactionContext,
+	): Promise<void> {
+		if (!replaced) return;
+		const key = (claim: Claim) => JSON.stringify([claim.paymentId, claim.paise, claim.gatewayReference]);
+		const kept = new Set(claims.map(key));
+		if (!replaced.made.every((claim) => kept.has(key(claim))))
+			throw new ConflictException(accountsRefusal('credit_note_refund_gateway_refunded'));
+		for (const claim of replaced.claims) await this.payments.releaseRefund(claim.paymentId, claim.paise, context);
 	}
 
 	/**
@@ -2634,13 +2658,14 @@ export class ReturnsService {
 	/**
 	 * Refund now pressed while an earlier refund of this note was started and did not finish. The same request simply
 	 * goes on (same claims, same references: a gateway asked twice refunds once). A different request is taken only by
-	 * what the gateways say of the parts already sent: while any answer is unknown it is refused; a part a gateway has
-	 * refunded must stay on that gateway in the new request (the bank transfer rule: never on a refund the gateway made
-	 * or has not answered); otherwise the earlier claims are given back and the new request starts afresh.
+	 * what the gateways say of the parts already sent: while any answer is unknown it is refused. Nothing is given back
+	 * here: the earlier refund stands, its claims and "being sent" with it, until the new one has passed every check and
+	 * takes its place in one transaction (`letGo`). Null when there is no refund to replace.
 	 */
-	private async resume(note: CreditNote, write: CreditNoteRefundWrite): Promise<CreditNote> {
+	private async resume(note: CreditNote, write: CreditNoteRefundWrite): Promise<Replaced | null> {
 		const pending = note.refund?.sending;
-		if (!pending || JSON.stringify(pending.write) === JSON.stringify(write)) return note;
+		if (!pending || JSON.stringify(pending.write) === JSON.stringify(write)) return null;
+		const made: Claim[] = [];
 		const pays = await this.payments.listByOrder(note.orderId);
 		for (const claim of pending.claims) {
 			if (!claim.gatewayReference) continue;
@@ -2650,14 +2675,9 @@ export class ReturnsService {
 			);
 			if (said === 'unknown' || said === 'undecided')
 				throw new ConflictException(accountsRefusal('credit_note_refund_gateway_unanswered'));
-			const stays =
-				write.how === 'gateway' ||
-				(write.how === 'each' &&
-					write.payments.some((row) => row.paymentId === claim.paymentId && row.way.how === 'gateway'));
-			if (said === 'made' && !stays)
-				throw new ConflictException(accountsRefusal('credit_note_refund_gateway_refunded'));
+			if (said === 'made') made.push(claim);
 		}
-		return this.dropSending(note);
+		return { claims: pending.claims, made };
 	}
 
 	/** Takes the claims of a refund that needed no gateway, inside its own posting transaction. */
@@ -2666,8 +2686,10 @@ export class ReturnsService {
 		claims: readonly Claim[],
 		totalPaise: number,
 		context: TransactionContext,
+		replaced: Replaced | null,
 	): Promise<void> {
-		if (live.refund?.sending) return;
+		if (live.refund?.sending && !replaced) return;
+		await this.letGo(replaced, claims, context);
 		await this.refuseMoreThanLeft(live, totalPaise);
 		for (const claim of claims)
 			if (!(await this.payments.claimRefund(claim.paymentId, claim.paise, context)))
@@ -2701,13 +2723,13 @@ export class ReturnsService {
 		actorId: string | null,
 		now = new Date(),
 	): Promise<CreditNote> {
-		const read = await this.creditNote(id);
-		if (read.status !== 'issued' || read.debitNoteId || !(await this.refundOpen(read)))
+		const note = await this.creditNote(id);
+		if (note.status !== 'issued' || note.debitNoteId || !(await this.refundOpen(note)))
 			throw new ConflictException(accountsRefusal('credit_note_refund_not_due'));
 		// A set-off never takes the place of a refund being sent; the same refund is finished first.
-		if (write.how === 'set_off') refuseWhileRefundIsSent(read);
-		// A refund of this note started earlier is gone on with, or let go of, before anything else.
-		const note = await this.resume(read, write);
+		if (write.how === 'set_off') refuseWhileRefundIsSent(note);
+		// A refund of this note started earlier is gone on with, or gives way as this one takes its claims.
+		let replaced = await this.resume(note, write);
 		if (write.how === 'set_off') return this.refundBySetOff(note, write, actorId, now);
 		const { walletPays, otherPays, giftPays, walletPaise, giftPaise, restPaise, keptPaise } =
 			await this.walletShare(note);
@@ -2717,16 +2739,18 @@ export class ReturnsService {
 		// The gift card share goes back by itself (below); the rest of this is the wallet's and the other ways'.
 		const totalPaise = walletPaise + restPaise;
 		if (totalPaise === 0 && giftPaise > 0)
-			return this.refundToGiftCardsOnly(note, giftPays, giftPaise, keptPaise, actorId, now);
+			return this.refundToGiftCardsOnly(note, giftPays, giftPaise, keptPaise, actorId, now, replaced);
 		// W24: what an earlier set-off paid stays on the business account; the note's credit there already covers it.
 		const setOffINR = ((note.refund?.setOffINR ?? 0) * 100 + keptPaise) / 100;
 		if (keptPaise > 0 && totalPaise === 0)
 			return this.tx.withTransaction(async (context) => {
+				await this.letGo(replaced, [], context);
 				await this.refuseMoreThanLeft(note, keptPaise);
 				const kept = await this.saveRefund(
 					note,
 					{
 						...note.refund,
+						...(replaced ? { sending: null } : {}),
 						status: 'kept',
 						method: 'set_off',
 						paidAt: now.toISOString(),
@@ -2742,7 +2766,7 @@ export class ReturnsService {
 		// One instruction per payment (19 Dec 2026): the rest goes back payment by payment, each its own way; with no rest,
 		// the wallet's share is all there is.
 		if (write.how === 'each' && restPaise > 0)
-			return this.refundEach(note, write, actorId, now, {
+			return this.refundEach(note, write, actorId, now, replaced, {
 				walletPays,
 				otherPays,
 				giftPays,
@@ -2835,7 +2859,10 @@ export class ReturnsService {
 			reference = gatewayRefundReference(roundPrefix('CN', note), note.id);
 			// The intent first: the claims and "being sent" are saved before the gateway hears of this refund.
 			gatewayClaim = [{ paymentId: paid.id, paise: restPaise, gatewayReference: reference }];
-			live = await this.startRefund(note, write, [...ownClaims, ...gatewayClaim], allPaise, actorId, now);
+			const claims = [...ownClaims, ...gatewayClaim];
+			live = await this.startRefund(note, write, claims, allPaise, actorId, now, replaced);
+			// Whatever it replaced gave way as it started.
+			replaced = null;
 			const result = await port.refundPayment({
 				gatewayReference: paid.gateway.reference,
 				refundReference: reference,
@@ -2869,7 +2896,7 @@ export class ReturnsService {
 		const mainPaise = mixed ? restPaise : totalPaise;
 		const at = now.toISOString();
 		return this.tx.withTransaction(async (context) => {
-			await this.claimNow(live, ownClaims, allPaise, context);
+			await this.claimNow(live, ownClaims, allPaise, context, replaced);
 			const voucher = await this.ledger.post(
 				{
 					date: istDay(now),
@@ -2998,6 +3025,7 @@ export class ReturnsService {
 		write: Extract<CreditNoteRefundWrite, { how: 'each' }>,
 		actorId: string | null,
 		now: Date,
+		replaced: Replaced | null,
 		share: {
 			walletPays: OrderPayment[];
 			otherPays: OrderPayment[];
@@ -3081,7 +3109,7 @@ export class ReturnsService {
 			...this.claimsOf(this.giftCardShares(giftPays, giftPaise)),
 		];
 		const allPaise = walletPaise + restPaise + giftPaise + keptPaise;
-		const live = await this.startRefund(note, write, claims, allPaise, actorId, now);
+		const live = await this.startRefund(note, write, claims, allPaise, actorId, now, replaced);
 		// Each share where it goes: the gateway asked now (its own reference), the others as typed.
 		const done: (Omit<CreditNoteRefundPart, 'voucherId'> & { ledger: { role: string } | { id: string } })[] = [];
 		for (const [index, { payment, paise, way, ask }] of parts.entries()) {
@@ -3329,11 +3357,12 @@ export class ReturnsService {
 		keptPaise: number,
 		actorId: string | null,
 		now: Date,
+		replaced: Replaced | null,
 	): Promise<CreditNote> {
 		const at = now.toISOString();
 		const claims = this.claimsOf(this.giftCardShares(pays, giftPaise));
 		return this.tx.withTransaction(async (context) => {
-			await this.claimNow(note, claims, giftPaise + keptPaise, context);
+			await this.claimNow(note, claims, giftPaise + keptPaise, context, replaced);
 			const giftCard = await this.giftCardShare(note, pays, giftPaise, actorId, now, context);
 			await this.account(await this.order(note.orderId), note, 'refund', giftPaise / 100, actorId, at, context);
 			await this.promoBack(note, actorId, now, context);

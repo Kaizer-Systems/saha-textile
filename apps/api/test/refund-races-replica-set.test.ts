@@ -37,7 +37,9 @@ import { ReturnsService } from '../src/returns/returns.service';
  * - Pay by bank transfer against a waiting voucher is refused; two bank transfers on a refused voucher post once;
  * - a credit note's Refund now pressed twice: one gateway refund, one entry; and it never takes more of a payment than
  *   the payment's cap has left;
- * - a credit note paid back payment by payment claims nothing and is not marked as being sent when one part can't go.
+ * - a credit note paid back payment by payment claims nothing and is not marked as being sent when one part can't go;
+ * - a refund started earlier gives way only to a new one that can start, and never when a gateway has made a part of it
+ *   that the new one would send again.
  *
  *   node scripts/secrets/test-login.mjs run saha_textile_test -- pnpm --filter @saha-textile/api exec vitest run test/refund-races-replica-set.test.ts
  */
@@ -148,7 +150,7 @@ describe.skipIf(!hasMongoEnv())('refunds, raced by two API copies on the replica
 	}>;
 
 	/** What the stand-ins saw, shared by every copy of one test: the gateway's refunds and the books' entries. */
-	let gateway: { refunds: Map<string, number>; asked: number; outcome: 'accepted' | 'refused' | 'silent' };
+	let gateway: { refunds: Map<string, number>; asked: number; outcome: 'accepted' | 'refused' | 'silent' | 'lost' };
 	let books: Map<string, unknown>;
 	let numbers: number;
 
@@ -193,6 +195,8 @@ describe.skipIf(!hasMongoEnv())('refunds, raced by two API copies on the replica
 				if (gateway.refunds.has(input.refundReference))
 					return { outcome: 'duplicate', refundReference: input.refundReference, refusalReason: null };
 				gateway.refunds.set(input.refundReference, input.amountMinor);
+				// The refund was made, and its answer never reached us.
+				if (gateway.outcome === 'lost') throw new Error('no answer');
 				return { outcome: 'accepted', refundReference: input.refundReference, refusalReason: null };
 			},
 			fetchRefunds: async () =>
@@ -704,6 +708,87 @@ describe.skipIf(!hasMongoEnv())('refunds, raced by two API copies on the replica
 				expect(paid.refund?.sending ?? null).toBeNull();
 				expect(await claimed()).toEqual([1_233.33, 616.67]);
 				expect([gateway.asked, paidBack(), books.size]).toEqual([2, 616.67, 2]);
+			});
+
+			const byHand = {
+				how: 'by_hand',
+				method: 'bank_transfer',
+				ledgerId: 'led_hdfc',
+				reference: 'NEFT0003',
+			} as const;
+			const upiAgain = (ledgerId: string) =>
+				({
+					how: 'each',
+					payments: [{ paymentId: 'pay_upi', way: { how: 'upi', ledgerId, reference: 'UTR-0200' } }, online],
+				}) as never;
+			/** Refund now pressed once with no good answer from the gateway: the note is being sent, both parts claimed. */
+			const started = async (outcome: 'lost' | 'silent') => {
+				await paidTwoWays();
+				gateway.outcome = outcome;
+				await expect(copy().creditNotes.refund('cn_1', each, actor.id, NOW)).rejects.toThrow('no answer');
+				gateway.outcome = 'accepted';
+				expect(await claimed()).toEqual([1_233.33, 616.67]);
+				return (await notes.get('cn_1')) as CreditNote;
+			};
+
+			it('a new request that is refused leaves the refund started earlier as it was: the gateway had made its part', async () => {
+				const before = await started('lost');
+				await expect(
+					copy().creditNotes.refund('cn_1', upiAgain('led_none'), actor.id, NOW),
+				).rejects.toMatchObject({ response: { issues: [{ code: 'refund_needs_cash_or_bank' }] } });
+				expect(await notes.get('cn_1')).toEqual(before);
+				expect(before.refund?.sending?.claims).toHaveLength(2);
+				expect(await claimed()).toEqual([1_233.33, 616.67]);
+				// The bank named right, the gateway's part as it was: it is paid, and the gateway refunded once.
+				const paid = await copy().creditNotes.refund('cn_1', upiAgain('led_hdfc'), actor.id, NOW);
+				expect(paid.refund).toMatchObject({
+					status: 'paid',
+					parts: [{ reference: 'UTR-0200' }, { how: 'gateway', reference: expect.stringMatching(/^CN2/) }],
+				});
+				expect(paid.refund?.sending ?? null).toBeNull();
+				expect(await claimed()).toEqual([1_233.33, 616.67]);
+				expect(paidBack()).toBe(616.67);
+			});
+
+			it('a part the gateway has refunded is never sent again another way or for another amount', async () => {
+				const before = await started('lost');
+				for (const write of [{ how: 'gateway' } as const, byHand])
+					await expect(copy().creditNotes.refund('cn_1', write, actor.id, NOW)).rejects.toMatchObject({
+						response: { issues: [{ code: 'credit_note_refund_gateway_refunded' }] },
+					});
+				expect(await notes.get('cn_1')).toEqual(before);
+				expect(await claimed()).toEqual([1_233.33, 616.67]);
+				expect([gateway.asked, paidBack(), books.size]).toEqual([1, 616.67, 0]);
+			});
+
+			it('gives way when the gateway made none of it: the claims move to the new refund', async () => {
+				await started('silent');
+				const paid = await copy().creditNotes.refund('cn_1', { how: 'gateway' }, actor.id, NOW);
+				expect(paid.refund).toMatchObject({ status: 'paid', method: 'gateway', amount: 1_850 });
+				expect(paid.refund?.sending ?? null).toBeNull();
+				expect(await claimed()).toEqual([0, 1_850]);
+				expect(paidBack()).toBe(1_850);
+			});
+
+			it('gives way to money paid by hand, which claims no payment', async () => {
+				await started('silent');
+				const paid = await copy().creditNotes.refund('cn_1', byHand, actor.id, NOW);
+				expect(paid.refund).toMatchObject({ status: 'paid', method: 'bank_transfer', claims: [] });
+				expect(paid.refund?.sending ?? null).toBeNull();
+				expect(await claimed()).toEqual([0, 0]);
+				expect(paidBack()).toBe(0);
+			});
+
+			it('gives way when all that is left stays on the business account', async () => {
+				await started('silent');
+				// Since then the order's payments were corrected: all of it was a set-off.
+				for (const id of ['pay_upi', 'pay_gw'])
+					await payments.save({ ...(await payments.findById(id))!, state: 'void' });
+				await payments.save(payment('pay_so', 'setOff', 5_550));
+				const kept = await copy().creditNotes.refund('cn_1', upiAgain('led_hdfc'), actor.id, NOW);
+				expect(kept.refund).toMatchObject({ status: 'kept', method: 'set_off', setOffINR: 1_850 });
+				expect(kept.refund?.sending ?? null).toBeNull();
+				expect(await claimed()).toEqual([0, 0]);
 			});
 		});
 	});

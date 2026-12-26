@@ -292,6 +292,8 @@ describe('search suggestion box', () => {
 		const { type, el } = render({ search: () => throwError(() => refused) });
 		const words = JSON.parse(readFileSync(resolve(`public/assets/i18n/${lang}.json`), 'utf8')) as Translation;
 		const transloco = TestBed.inject(TranslocoService);
+		// Named as the shop names its languages (`provideLocaleRouting`); one it wasn't told of is taken for a part's name.
+		transloco.setAvailableLangs(['en', 'bn']);
 		transloco.setTranslation(words, lang);
 		transloco.setActiveLang(lang);
 		type('silk');

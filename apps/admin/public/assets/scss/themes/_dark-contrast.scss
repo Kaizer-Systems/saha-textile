@@ -163,3 +163,24 @@ body.dark-only {
 		}
 	}
 }
+
+// The grey note box was drawn pale grey in dark mode with white words on it (1.6 : 1). It becomes the grey surface the
+// tables' headers have, with their light words (9.4 : 1) and links in the theme's ink (4.6 : 1). The words are not
+// forced, so the theme's own `.outline` and `.inverse` kinds keep theirs.
+body.dark-only {
+	.alert-light {
+		background-color: #232a31 !important;
+		border-color: #1d3436 !important;
+		color: #c9d1d9;
+
+		a:not(.btn) {
+			color: var(--theme-ink);
+		}
+	}
+
+	// A box marked green (an extra working day in the calendar) keeps its green line. The theme's dark rule for every
+	// `.border` of a page would paint the line grey, so this one names the page as that one does.
+	.page-wrapper .page-body-wrapper .page-body .alert-light.border-success {
+		border-color: rgba(var(--bs-success-rgb), var(--bs-border-opacity)) !important;
+	}
+}

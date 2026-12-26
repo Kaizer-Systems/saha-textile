@@ -5,6 +5,7 @@ import { compile } from 'sass';
 import { describe, expect, it } from 'vitest';
 
 import { colourOf, darkRulesOnly, isDarkSelector, stripDarkRules, withoutDarkRules } from './dark-theme.mjs';
+import { AA_TEXT, contrast } from '../src/app/core/brand/theme-shades';
 
 const THEME = `
 @charset "UTF-8";
@@ -172,6 +173,66 @@ describe('the real admin theme', () => {
 		for (const coloured of ['btn-theme', 'btn-outline', 'btn-primary', 'btn-danger', 'btn-link', 'btn-close']) {
 			expect(plain[0]).toContain(coloured);
 		}
+	});
+
+	/**
+	 * What the browser paints on an element: of the dark rules that match it, forced ones first, then the one that names
+	 * it most closely, then the last one written. An element is judged where it stands, because the theme writes some
+	 * rules for everything on a page.
+	 */
+	const painted = (element: Element, prop: string) => {
+		const weight = (selector: string) =>
+			[/#[\w-]+/g, /\.[\w-]+|\[[^\]]+\]|:(?!not\(|:)[\w-]+/g, /(?<![\w.#:[-])[a-z][\w-]*/g].reduce(
+				(sum, kind) => sum * 100 + (selector.match(kind)?.length ?? 0),
+				0,
+			);
+		let best: { value: string; rank: number } | undefined;
+		darkRoot.walkDecls(prop, (decl) => {
+			const rule = decl.parent as postcss.Rule;
+			// Only the plain states: no hover, no before or after.
+			for (const selector of rule.selectors.filter((s) => !/:(?!not\()/.test(s) && element.matches(s))) {
+				const rank = weight(selector) + (decl.important ? 1_000_000 : 0);
+				if (rank >= (best?.rank ?? 0)) best = { value: decl.value, rank };
+			}
+		});
+		return best?.value ?? '';
+	};
+
+	it('draws the grey note box as a dark surface whose words, help lines and links can be read', () => {
+		const page = document.createElement('div');
+		page.className = 'page-wrapper';
+		page.innerHTML = `<div class="page-body-wrapper"><div class="page-body"><div class="card"><div class="card-body">
+			<div class="alert alert-light border">Words <a href="/">a link</a></div>
+			<div class="alert alert-light border-success border">An extra day</div>
+			<div class="alert alert-light inverse">Words</div>
+		</div></div></div></div>`;
+		document.body.classList.add('dark-only');
+		document.body.append(page);
+		const [box, green, inverse] = [...page.querySelectorAll('.alert-light')] as [Element, Element, Element];
+
+		const ground = painted(box, 'background-color');
+		const words = painted(box, 'color');
+		// The contrast sum reads whole `#rrggbb` colours only: any other way of writing one must not pass by accident.
+		expect([ground, words]).toEqual([1, 2].map(() => expect.stringMatching(/^#[0-9a-f]{6}$/)));
+		expect(contrast(words, ground), 'words').toBeGreaterThanOrEqual(AA_TEXT);
+		expect(contrast(declared('body.dark-only', '--admin-muted') ?? '', ground), 'help').toBeGreaterThanOrEqual(
+			AA_TEXT,
+		);
+		// The ink of a link is the theme colour itself in dark mode.
+		expect(painted(box.querySelector('a') as Element, 'color')).toBe('var(--theme-ink)');
+		expect(declared('body.dark-only', '--theme-ink')).toBe('var(--theme-color)');
+		const themeColour = /--theme-color:\s*(#[0-9a-f]{6})/.exec(theme)?.[1] ?? '';
+		expect(contrast(themeColour, ground), 'links').toBeGreaterThanOrEqual(AA_TEXT);
+		// A box marked green (an extra working day in the calendar) keeps a green line on the same ground.
+		expect(painted(green, 'background-color')).toBe(ground);
+		expect(painted(green, 'border-color')).toBe('rgba(var(--bs-success-rgb), var(--bs-border-opacity))');
+		expect(painted(box, 'border-color')).toBe('#1d3436');
+		// The theme's inverse kind keeps its own words and no ground.
+		expect(painted(inverse, 'background-color')).toBe('transparent');
+		expect(painted(inverse, 'color')).toBe('rgba(255, 255, 255, 0.6)');
+
+		page.remove();
+		document.body.classList.remove('dark-only');
 	});
 
 	it('leaves no dark rule in the main stylesheet', () => {

@@ -3991,3 +3991,55 @@ logos as applicable and to be used in the specific scenario only; no other versi
 - **The checkout no longer says that PayPal prices include 6%** ("do not explicitly say"). The 6% itself stays, and PayPal is
   not asked about it ("no need").
 - How it works: `docs/storefront/sharing-and-brand.md` (Payment logos).
+
+## Developer decision (2026-12-26) — which days a date may hold, and how it is picked
+
+The date rules brief (Part 9) was answered in three rounds. The first round's questions and the 17 of the second were each
+answered with the recommended option, as drawn; the third round's two are at the end. The same rules decide what a calendar
+shows and what the API refuses: `packages/core-domain/src/date-rules`.
+
+**Picking.** "only selections from the picker can be done and even if tried to modify it as value in html, the UI validation
+on form control should not allow it to submit and even if somehow managed to send it via some script […] it would be rejected
+by API." And: "all calenders are either the theme's calender or the theme's/your-custom date range selector. no html input
+type based normal datepickers any where."
+
+- No date, month or time is typed in the admin, the shop or the Release Console. Each app has its own calendar elements in
+  its own style, used again on every page of that app.
+- Months are picked from the theme's month list; times from a list in steps of 15 minutes, or by hour and minute where a real
+  minute is recorded.
+- One line inside the calendar says the limits. A refusal names the day sent, the limit it crossed and the days that work.
+
+**What limits a day.**
+
+- Something that happened is refused only when it is impossible: before the event it follows, before the books began, or
+  after today in India. Being keyed late is no reason to refuse it. Accounts › Keyed late lists such entries for the
+  accountant, above a level per kind.
+- Roles below Accountant may date back a set number of days (7 at first). The refusal names who can enter an older one.
+- An order's own day is limited by the start of the books, today and a closed year alone.
+- An entry for a period that is shut posts in the first open one: the books by the month locks, the GST part in the first
+  return not filed. A filing freezes its own return only, for its own GST number.
+- Goods that left in a month already filed keep their real day; the tax invoice carries the day it is made.
+- A supplier's bill keeps its printed day, however old within the years records are kept. Past the credit deadline its
+  credit shows as lapsed. Credit counts from the later of the bill's day and the day the goods came.
+- A credit note after the GST deadline is still allowed, as a commercial one: it lowers what the customer owes, not the GST.
+- Stock moved before a posted count keeps its day, and the count's difference is worked again. A late supplier's bill is set
+  against what the count found over, and only that much; the rest comes into stock and the item is counted again.
+- Cash for a day whose sheet is closed keeps its day and explains part of that sheet's difference. Two late cash entries that
+  block each other are refused for staff; someone who may manage cash goes on with a reason.
+- A sale, coupon, banner or bundle starts now or later when it is made; an unchanged past start may stay.
+- A pay cut starts on the 1st of a month only. A rise may start on any day, also a past one: the difference is paid as
+  arrears in the next run.
+- Opening stock is dated on the eve of the books' start.
+- Sales made on paper while the system is down come from an invoice book of their own, with the number and day on the paper.
+  When that day's month is shut, the paper keeps both, and the books and the return take it in the first open month.
+- Getting into a shut period means reopening it, with a reason; there is no way around a lock.
+- The numbers that are the shop's own to change stand on Settings › Date rules. Those the law sets are dated rule data.
+- Rows from before the rules are listed first and corrected in the admin; nothing already saved is changed by a script.
+
+**The third round.**
+
+- **A PDF export too long for one file is cut, not refused.** It ends at the last complete day, a pop-up says up to which day
+  it goes, and the rest follows as further parts. A single day too long for one PDF has parts of its own. The long lists of
+  the Excel export are to be split at a complete day in the same way.
+- **The opening stock screen names the stock transfer and the purchase entry** as the ways to bring stock to a place later,
+  in place of the words "or a new branch".

@@ -101,7 +101,9 @@ it('keeps the days a rule was saved with, and a day written into the page change
 it('starts from now on and ends after its start, or the zone can’t be saved', async () => {
 	const { editor, gateway, boxes, pick, sent } = await open();
 	await pick(0, '2027-01-01T00:00');
-	expect(saidBy(boxes()[1]).why).toContain('Rule ends 31 Dec 2026, 11:59 pm is not after the start');
+	// The end is as it was saved: the start that moved past it is the one that says so.
+	expect(saidBy(boxes()[0]).why).toContain('Rule starts 1 Jan 2027, 12:00 am is not before the end');
+	expect(saidBy(boxes()[1]).why).toBeUndefined();
 	expect(editor.canSave()).toBe(false);
 	expect(await editor.save()).toBeNull();
 	expect(gateway.save).not.toHaveBeenCalled();

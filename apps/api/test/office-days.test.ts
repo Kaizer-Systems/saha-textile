@@ -144,9 +144,7 @@ describe('the day a share link stops with', () => {
 		});
 		expect(await sent(until('2099-01-01T18:29:59.999Z'))).toMatchObject({ code: 'date_beyond_horizon' });
 		// A script's own moment of today that has gone by: the day is right, the link would never open.
-		await expect(service.create('adm', 'med_pdf', until('2026-12-26T04:00:00.000Z'))).rejects.toMatchObject({
-			response: { code: 'date_in_past' },
-		});
+		expect(await sent(until('2026-12-26T04:00:00.000Z'))).toMatchObject({ code: 'date_in_past' });
 		expect(links.size).toBe(3);
 	});
 

@@ -674,7 +674,7 @@ describe('the organisation calendar (K A)', { timeout: 20_000 }, () => {
 	});
 
 	it('a day too old for its reader opens and drags nothing, and says from which day on they may change days', async () => {
-		const { c, find, go, acts } = await calendar({ month: '2026-12', changeFrom: '2026-12-02' });
+		const { c, find, all, go, acts } = await calendar({ month: '2026-12', changeFrom: '2026-12-02' });
 		await go(() => c.setView('week'));
 		const old = find('#cal_week_moumita_2026-12-01');
 		old?.click();
@@ -698,7 +698,8 @@ describe('the organisation calendar (K A)', { timeout: 20_000 }, () => {
 		expect(find('#cal_day_mark_moumita')).not.toBeNull();
 		await go(() => c.move(-1));
 		expect([c.anchor(), find('#cal_day button')]).toEqual(['2026-12-01', null]);
-		expect(find('small.text-muted.d-block')?.textContent).toContain('cal_change_from');
+		// The line under the table; the ones above it are each row's shift.
+		expect(all('small.text-muted.d-block').at(-1)?.textContent).toContain('cal_change_from');
 
 		// The panel: closing the location is not limited, marking its people is.
 		await go(() => c.openDay('2026-12-01'));

@@ -114,8 +114,8 @@ it('is sold from today on and not after its last day, or it can’t be saved', a
 	await pick('to', '2027-01-10');
 	expect(saveOff()).toBe(false);
 	expect(await page.save()).toBe(true);
-	// One whole day in India.
-	expect(sent()).toEqual({ from: '2027-01-09T18:30:00.000Z', to: '2027-01-10T18:29:59.000Z' });
+	// One whole day in India: an end of 11:59 pm counts to midnight.
+	expect(sent()).toEqual({ from: '2027-01-09T18:30:00.000Z', to: '2027-01-10T18:29:00.000Z' });
 	// What was just saved stands, whatever the limits say later.
 	expect(page.savedDay('from')).toBe('2027-01-10');
 });

@@ -42,6 +42,7 @@ const NO_ROW = new Set<DateEvent>([
 	'payChange',
 	'afterPayChange',
 	'afterJoining',
+	'payMonthEnd',
 	'taxYearEnd',
 ]);
 

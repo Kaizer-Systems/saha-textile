@@ -260,7 +260,7 @@ describe('when a banner shows', () => {
 		new ContentBlocksService(
 			{ findByKey: async () => existing, save: async () => undefined } as never,
 			{
-				findManyByIds: async () => [{ id: 'm1', purpose: 'banner_keep_shape', processing: { state: 'ready' } }],
+				findManyByIds: async () => [{ id: 'm1', purpose: 'banner', processing: { state: 'ready' } }],
 			} as never,
 			{} as never,
 			{} as never,

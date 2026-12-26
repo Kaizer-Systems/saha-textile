@@ -37,12 +37,15 @@ export function dayLimits(today: string, limits: Partial<DateBoundsView> = {}, a
 	return { asked, provider: { provide: DateRulesGateway, useValue: { bounds, employeeDayRules } } };
 }
 
-/** A day picked in the calendar of the box that shows as `input`; nothing written into that input counts as one. */
+/**
+ * A day picked in the calendar of the box that shows as `input`, handed to its form as a pick is; nothing written into
+ * that input counts as one.
+ */
 export function pickDay(input: Element | null | undefined, day: string) {
 	const box = getDebugNode(input?.closest('app-date-box') as Element)?.componentInstance as {
-		value: { set: (day: string) => void };
+		put: (day: string) => void;
 	};
-	box.value.set(day);
+	box.put(day);
 }
 
 /** The day in words, as the box that shows as `input` says it; and why it can't be used, below it. */

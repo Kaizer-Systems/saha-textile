@@ -281,7 +281,6 @@ describe('adding and changing an employee', () => {
 				code: 'E-003',
 				locationId: 'l1',
 				joinedOn: '2026-11-01',
-				leftOn: null,
 				taxRegime: 'old',
 				pfOn: false,
 				esiOn: false,

@@ -19585,6 +19585,7 @@
 	"date_quick_joining": "Joining day",
 	"date_quick_advance": "Day the advance was given",
 	"date_happened_payMonth": "the pay month begins",
+	"date_happened_payMonthEnd": "the pay month ends",
 	"date_happened_bonusYear": "the bonus year begins",
 	"date_happened_returnStart": "the return's month begins",
 	"date_happened_returnEnd": "the return's period ends",

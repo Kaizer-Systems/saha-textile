@@ -367,9 +367,12 @@ describe('Revise pay (SR2)', () => {
 		const { fixture, popup, active, find } = mount({ revisionPreview: vi.fn(() => NEVER) });
 		popup.start(ASHA);
 		popup.reason.set('Annual increment');
-		await new Promise((resolve) => setTimeout(resolve, 0));
-		fixture.detectChanges();
-		expect([popup.preview.isFetching(), find<HTMLButtonElement>('#rev_accept')?.disabled]).toEqual([true, true]);
+		// The first day comes with the API's own today; only then is the breakup asked for, and it never answers.
+		await vi.waitFor(() => {
+			fixture.detectChanges();
+			expect(popup.preview.isFetching()).toBe(true);
+		});
+		expect(find<HTMLButtonElement>('#rev_accept')?.disabled).toBe(true);
 		expect(text(find('tbody'))).toBe('');
 		find<HTMLButtonElement>('.btn-close')?.click();
 		find<HTMLButtonElement>('.modal-footer .btn-outline')?.click();
@@ -377,7 +380,7 @@ describe('Revise pay (SR2)', () => {
 	});
 
 	it('holds Accept and dims the breakup while what is typed can’t be worked out, or only the last one shows', async () => {
-		const { fixture, popup, gateway, find, enter, pick } = mount();
+		const { fixture, popup, gateway, find, enter, pick, start } = mount();
 		popup.start({ ...ASHA, ctcYearINR: undefined } as unknown as EmployeeView);
 		popup.reason.set('Annual increment');
 		await settle(fixture);

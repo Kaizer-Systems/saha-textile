@@ -218,10 +218,14 @@ export class EDocsOrderBridge implements OnModuleInit {
 	}
 
 	/**
-	 * Seller from the invoice's location and the business's names; buyer at the address the invoice is made out to (core
-	 * `eDocBuyerOf`). Null when that address isn't known.
+	 * Seller from the invoice's location and the business's names; the buyer at the address the invoice is made out to, and
+	 * the parcel's own address as "Ship to" when it is another one in India (core `eDocBuyerOf`). Null when the buyer's
+	 * address isn't known.
 	 */
-	private async parties(invoice: TaxInvoice, order: Order): Promise<{ seller: EDocParty; buyer: EDocParty } | null> {
+	private async parties(
+		invoice: TaxInvoice,
+		order: Order,
+	): Promise<{ seller: EDocParty; buyer: EDocParty; shipTo: EDocParty | null } | null> {
 		const named = eDocBuyerOf(invoice, order, await shippingSettingsOf(this.shippingRules));
 		if (!named) return null;
 		const [allLocations, shop] = await Promise.all([this.locations.list(), this.shop.get()]);

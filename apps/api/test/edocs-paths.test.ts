@@ -513,18 +513,57 @@ describe('Generate on the order page through an automatic path (D1, AE7)', () =>
 		await connect('irpDirect');
 		// The invoice's own copy is sent, whatever stands on the order now.
 		await bridge.raise(order({ addresses: { billing: surat, delivery: surat } }), 'eInvoice');
+		expect(sent[0]).not.toHaveProperty('ShipDtls');
 		expect(sent[0]).toMatchObject({
 			BuyerDtls: { Addr1: 'Linking Road', Loc: 'Mumbai', Pin: 400050, Stcd: '27', Pos: '27' },
 		});
 	});
 
+	it('sends the parcel’s own address as "Ship to" when the invoice keeps one, and refuses one without its PIN', async () => {
+		const shippedTo = {
+			name: 'Rang Mahal',
+			line1: '14 Ring Road',
+			line2: null,
+			city: 'Surat',
+			postalCode: '395 002',
+			stateCode: '24',
+		};
+		const away = setup({ invoices: [{ ...INVOICE, billedTo, shippedTo }] });
+		await away.connect('irpDirect');
+		await away.bridge.raise(order(), 'eInvoice');
+		expect(away.sent[0]).toMatchObject({
+			BuyerDtls: { Addr1: 'Linking Road', Loc: 'Mumbai', Pin: 400050, Stcd: '27', Pos: '27' },
+			ShipDtls: {
+				Gstin: 'URP',
+				LglNm: 'Rang Mahal',
+				Addr1: '14 Ring Road',
+				Loc: 'Surat',
+				Pin: 395002,
+				Stcd: '24',
+			},
+			ValDtls: { AssVal: 20_000, IgstVal: 1_000, CgstVal: 0, SgstVal: 0, TotInvVal: 21_000 },
+		});
+		const lacking = setup({
+			invoices: [{ ...INVOICE, billedTo, shippedTo: { ...shippedTo, postalCode: '', stateCode: null } }],
+		});
+		await lacking.connect('irpDirect');
+		expect(await lacking.bridge.raise(order(), 'eInvoice')).toEqual({
+			kind: 'refused',
+			message: 'delivery_address_pin, delivery_address_state',
+		});
+		expect(lacking.sent).toEqual([]);
+	});
+
 	it('takes the address of an older invoice from its order only when it is in the invoice’s State, and never guesses', async () => {
 		const old = setup({ invoices: [INVOICE] });
 		await old.connect('irpDirect');
-		// Billed in Mumbai, sent to Surat: the billing address, whole.
+		// Billed in Mumbai, sent to Surat: the billing address, whole, and the parcel's beside it.
 		await old.bridge.raise(order({ addresses: { billing: mumbai, delivery: surat } }), 'eInvoice');
 		expect(old.sent[0]).toMatchObject({
 			BuyerDtls: { Addr1: 'Linking Road', Loc: 'Mumbai', Pin: 400050, Stcd: '27' },
+		});
+		expect(old.sent[0]).toMatchObject({
+			ShipDtls: { Addr1: '14 Ring Road', Loc: 'Surat', Pin: 395002, Stcd: '24' },
 		});
 		// The invoice is for Maharashtra and the order's billing address is in Gujarat, or there is none.
 		for (const addresses of [{ billing: surat, delivery: mumbai }, undefined]) {

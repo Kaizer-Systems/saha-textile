@@ -2,7 +2,7 @@ import type { InvoiceAddress, Order, ShippingSettings, TaxInvoice } from '@saha-
 
 import { OUTSIDE_INDIA_STATE } from '../company/gst-identity';
 import type { EDocLine, EDocParty, EDocSale, GovSupplyType } from '../edocs/edoc-rules';
-import { billedAddressOf } from './invoice-addresses';
+import { billedAddressOf, shippedAddressOf } from './invoice-addresses';
 import { documentQuantity } from './tax-invoice-rules';
 
 const paise = (inr: number): number => Math.round(inr * 100);
@@ -38,16 +38,20 @@ function billedToOf(
 
 /**
  * The buyer of an order's invoice as its e-invoice and e-way bill name them: the invoice's buyer at the address it is
- * made out to, whole. Street, place, PIN and State always come from that one address, also when the parcel goes to
- * another State or abroad. Null when that address isn't known (`billedToOf`).
+ * made out to, whole, and the parcel's address as "Ship to" when it goes to another one in India. Street, place, PIN and
+ * State of a block always come from one address. A parcel abroad has no "Ship to": what it says waits for the CA (B3.2).
+ * Whoever receives the parcel is sent as unregistered ("URP"), because an order asks for no GST number of theirs. Null
+ * when the billed address isn't known (`billedToOf`).
  */
 export function eDocBuyerOf(
-	invoice: Pick<TaxInvoice, 'buyer' | 'billedTo' | 'placeOfSupply'>,
+	invoice: Pick<TaxInvoice, 'buyer' | 'billedTo' | 'shippedTo' | 'placeOfSupply'>,
 	order: Pick<Order, 'addresses' | 'buyer'>,
 	settings: Pick<ShippingSettings, 'abroadPolicy' | 'homeCountry'>,
-): { buyer: EDocParty } | null {
+): { buyer: EDocParty; shipTo: EDocParty | null } | null {
 	const billed = billedToOf(invoice, order, settings);
 	if (!billed) return null;
+	// An invoice that keeps its addresses names the parcel's own one beside the billed one, or none on purpose.
+	const shipped = invoice.billedTo ? invoice.shippedTo : shippedAddressOf(order, billed, settings.homeCountry);
 	return {
 		buyer: partyAt(billed, {
 			gstin: invoice.buyer.gstin,
@@ -55,6 +59,7 @@ export function eDocBuyerOf(
 			phone: order.buyer?.mobile?.number ?? null,
 			email: order.buyer?.email ?? null,
 		}),
+		shipTo: shipped ? partyAt(shipped, { gstin: null, legalName: shipped.name }) : null,
 	};
 }
 

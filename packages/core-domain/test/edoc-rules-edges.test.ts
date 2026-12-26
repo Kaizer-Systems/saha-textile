@@ -244,7 +244,7 @@ describe('what the IRP and the e-way bill system would refuse', () => {
 		);
 	});
 
-	it('names the invoice address when it lacks a PIN or a State, for either document, but not for an export', () => {
+	it('names the address that lacks a PIN or a State, for either document, but not for an export', () => {
 		const eway = { thresholdINR: 1, todayIst: '2026-11-23', eInvoiceEnabled: false, viaIrn: false, law: [] };
 		const problems = (over: Partial<EDocSale>) => {
 			const found = eInvoiceProblems(sale(over), today);
@@ -256,6 +256,16 @@ describe('what the IRP and the e-way bill system would refuse', () => {
 		// A State that isn't known is said once, not also as a GSTIN of another State.
 		expect(problems({ buyer: { ...buyer, stateCode: '' } })).toEqual(['billed_address_state']);
 		expect(problems({ buyer: { ...buyer, pin: '100000' } })).toEqual([]);
+		// The delivery address, when it is another one, is named by its own name.
+		expect(problems({ shipTo: { ...buyer, pin: '4000', stateCode: '' } })).toEqual([
+			'delivery_address_pin',
+			'delivery_address_state',
+		]);
+		expect(problems({ buyer: { ...buyer, pin: '' }, shipTo: { ...buyer, stateCode: '' } })).toEqual([
+			'billed_address_pin',
+			'delivery_address_state',
+		]);
+		expect(problems({ shipTo: { ...buyer, gstin: null } })).toEqual([]);
 		const abroad = { ...buyer, gstin: null, pin: '', stateCode: '' };
 		expect(problems({ supplyType: 'EXPWOP', buyer: abroad })).toEqual([]);
 	});

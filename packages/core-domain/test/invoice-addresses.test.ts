@@ -1,8 +1,9 @@
-import type { Order } from '@saha-textile/contracts';
+import type { Order, TaxInvoice } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { billedAddressOf, invoiceAddressText, shippedAddressOf } from '../src/invoicing/invoice-addresses';
-import { eDocBuyerOf } from '../src/invoicing/invoice-edoc';
+import { buildEInvoiceJson, buildEWayBillJson, type EDocParty } from '../src/edocs/edoc-rules';
+import { eDocBuyerOf, saleFromTaxInvoice } from '../src/invoicing/invoice-edoc';
 
 type Held = NonNullable<Order['addresses']>['delivery'];
 const exportOff = { abroadPolicy: 'exportOffIndianInvoice', homeCountry: 'IN' } as const;
@@ -193,25 +194,22 @@ describe('the buyer of an e-invoice and an e-way bill', () => {
 				buyer: { name: 'Rang Mahal Textiles LLP', gstin, address: '', stateCode: '24' },
 				placeOfSupply: address.stateCode ?? '19',
 			};
-			const block = (kept: object) => {
-				const named = eDocBuyerOf({ ...invoice, ...kept }, order, settings);
-				return (
-					named &&
-					[
-						named.buyer.line1,
-						named.buyer.line2,
-						named.buyer.city,
-						named.buyer.pin,
-						named.buyer.stateCode,
-					].join(' | ')
-				);
+			const blocks = (keeps: object) => {
+				const named = eDocBuyerOf({ ...invoice, ...keeps }, order, settings);
+				const text = (party: EDocParty | null) =>
+					party && [party.line1, party.line2, party.city, party.pin, party.stateCode].join(' | ');
+				return named && { buyer: text(named.buyer), shipTo: text(named.shipTo) };
 			};
-			const now = block({ billedTo: address });
-			expect(known).toContain(now);
-			expect(now?.endsWith(` ${address.stateCode ?? ''}`)).toBe(true);
-			// An invoice from before both were kept: the same block, or none at all.
-			expect(block({})).toBe(address.stateCode ? now : null);
-			seen.add(now ?? '');
+			const shipped = shippedAddressOf(order, address, 'IN');
+			const now = blocks({ billedTo: address, ...(shipped ? { shippedTo: shipped } : {}) });
+			expect(known).toContain(now?.buyer);
+			expect(now?.buyer?.endsWith(` ${address.stateCode ?? ''}`)).toBe(true);
+			// The parcel's own address, whole, when it is another one in India; none for a parcel abroad.
+			const goesTo = delivery === london ? null : known[held.indexOf(delivery)];
+			expect(now?.shipTo).toBe(goesTo === now?.buyer ? null : goesTo);
+			// An invoice from before both were kept: the same two blocks, or nothing at all.
+			expect(blocks({})).toEqual(address.stateCode ? now : null);
+			seen.add(now?.buyer ?? '');
 		}
 		expect([...seen].sort()).toEqual([...known].sort());
 	});
@@ -237,6 +235,17 @@ describe('the buyer of an e-invoice and an e-way bill', () => {
 			city: 'Jaipur',
 			pin: '302003',
 		});
+		// It keeps no second address, so there is none, whatever the order says now; an older invoice reads the order.
+		expect(at({ placeOfSupply: '24', billedTo: suratKept })?.shipTo).toBeNull();
+		expect(at({ placeOfSupply: '24' })?.shipTo).toEqual({
+			gstin: null,
+			legalName: 'Rang Mahal, Jaipur store',
+			line1: '7 Johari Bazaar',
+			line2: null,
+			city: 'Jaipur',
+			pin: '302003',
+			stateCode: '08',
+		});
 		// No State was known when it was made: the block says so, and the check before sending refuses it.
 		expect(at({ placeOfSupply: '19', billedTo: { ...jaipurKept, stateCode: null } })?.buyer.stateCode).toBe('');
 		const bare = { addresses: undefined, buyer: undefined };
@@ -244,6 +253,114 @@ describe('the buyer of an e-invoice and an e-way bill', () => {
 		expect(eDocBuyerOf({ buyer, placeOfSupply: '24', billedTo: suratKept }, bare, exportOff)?.buyer).toMatchObject({
 			phone: null,
 			email: null,
+		});
+	});
+
+	it('sends both documents billed to one State and shipped to another, with the invoice’s own tax', () => {
+		const order = orderOf(surat, jaipur);
+		const ours = {
+			gstin: '19DBYPS6736R1ZZ',
+			legalName: 'K.R. Marketing',
+			line1: 'KB Basu Road',
+			city: 'Barasat',
+			pin: '700124',
+			stateCode: '19',
+		};
+		const documents = (over: object) => {
+			// ₹21,000 with 5% inside: ₹20,000 and ₹1,000 of IGST, West Bengal to Gujarat.
+			const invoice = {
+				id: 'ti_1',
+				number: 'TI/26-27/000001',
+				date: '2026-11-23',
+				gstRegistrationId: 'reg_wb',
+				gstin: ours.gstin,
+				locationId: 'loc_bar',
+				orderId: 'ord_1',
+				orderNumber: 'ST-2611-482207',
+				seller: { name: 'K.R. Marketing', gstin: ours.gstin, address: 'Barasat', stateCode: '19' },
+				buyer: { name: 'Rang Mahal Textiles LLP', gstin: '24AAKFR1234M1Z2', address: 'Surat', stateCode: '24' },
+				placeOfSupply: '24',
+				interState: true,
+				lines: [
+					{
+						lineId: 'a',
+						sku: 'S1',
+						title: 'Saree',
+						hsn: '5007',
+						quantity: 1,
+						unitPriceINR: 21_000,
+						ratePercent: 5,
+						taxableINR: 20_000,
+						cgstINR: 0,
+						sgstINR: 0,
+						igstINR: 1_000,
+						totalINR: 21_000,
+					},
+				],
+				taxableINR: 20_000,
+				cgstINR: 0,
+				sgstINR: 0,
+				igstINR: 1_000,
+				roundOffINR: 0,
+				totalINR: 21_000,
+				shippingINR: 0,
+				...over,
+			} as unknown as TaxInvoice;
+			const named = eDocBuyerOf(invoice, order, exportOff);
+			const sale = saleFromTaxInvoice(invoice, {
+				seller: ours,
+				buyer: named?.buyer ?? ours,
+				shipTo: named?.shipTo,
+			});
+			const partB = { mode: 'road', vehicleNo: 'WB02AK4410', vehicleType: 'regular', distanceKm: 1500 };
+			return [buildEInvoiceJson(sale), buildEWayBillJson(sale, partB as never)] as const;
+		};
+		const [eInvoice, eWayBill] = documents({ billedTo: suratKept, shippedTo: jaipurKept });
+		expect(eInvoice).toMatchObject({
+			BuyerDtls: {
+				Gstin: '24AAKFR1234M1Z2',
+				Addr1: '14 Ring Road',
+				Loc: 'Surat',
+				Pin: 395002,
+				Stcd: '24',
+				Pos: '24',
+			},
+			ShipDtls: {
+				Gstin: 'URP',
+				LglNm: 'Rang Mahal, Jaipur store',
+				Addr1: '7 Johari Bazaar',
+				Loc: 'Jaipur',
+				Pin: 302003,
+				Stcd: '08',
+			},
+			ValDtls: { AssVal: 20_000, IgstVal: 1_000, CgstVal: 0, SgstVal: 0, TotInvVal: 21_000 },
+		});
+		// Billed to Gujarat (24), moving to Rajasthan (8): the government's transaction type 2, bill to and ship to.
+		expect(eWayBill).toMatchObject({
+			toGstin: '24AAKFR1234M1Z2',
+			toTrdName: 'Rang Mahal Textiles LLP',
+			toAddr1: '7 Johari Bazaar',
+			toPlace: 'Jaipur',
+			toPincode: 302003,
+			toStateCode: 24,
+			actToStateCode: 8,
+			transactionType: 2,
+			totalValue: 20_000,
+			igstValue: 1_000,
+			cgstValue: 0,
+			totInvValue: 21_000,
+		});
+		// Shipped where it is billed: no "Ship to", an ordinary movement, and the very same tax.
+		const [plainInvoice, plainBill] = documents({ billedTo: suratKept });
+		expect(plainInvoice).not.toHaveProperty('ShipDtls');
+		expect(plainInvoice['BuyerDtls']).toEqual(eInvoice['BuyerDtls']);
+		expect(plainInvoice['ValDtls']).toEqual(eInvoice['ValDtls']);
+		expect(plainBill).toMatchObject({
+			toPincode: 395002,
+			toStateCode: 24,
+			actToStateCode: 24,
+			transactionType: 1,
+			igstValue: 1_000,
 		});
 	});
 });

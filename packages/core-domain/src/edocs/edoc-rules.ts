@@ -359,6 +359,8 @@ export type EDocProblem =
 	| 'billed_address_pin'
 	| 'billed_address_state'
 	| 'billed_address_unknown'
+	| 'delivery_address_pin'
+	| 'delivery_address_state'
 	| 'hsn_digits'
 	| 'unit_needed_for_goods'
 	| 'too_many_items'
@@ -472,12 +474,14 @@ const PIN = /^[1-9]\d{5}$/;
  * What an address of the document lacks, named by the address, so staff know which one to look at. An export is sent with
  * the codes for a place outside India instead of the buyer's own.
  */
-function addressProblems(sale: Pick<EDocSale, 'buyer' | 'supplyType'>): EDocProblem[] {
+function addressProblems(sale: Pick<EDocSale, 'buyer' | 'shipTo' | 'supplyType'>): EDocProblem[] {
 	const problems: EDocProblem[] = [];
 	if (!sale.supplyType.startsWith('EXP')) {
 		if (!PIN.test(sale.buyer.pin)) problems.push('billed_address_pin');
 		if (!sale.buyer.stateCode) problems.push('billed_address_state');
 	}
+	if (sale.shipTo && !PIN.test(sale.shipTo.pin)) problems.push('delivery_address_pin');
+	if (sale.shipTo && !sale.shipTo.stateCode) problems.push('delivery_address_state');
 	return problems;
 }
 

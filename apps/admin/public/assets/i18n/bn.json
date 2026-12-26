@@ -7277,6 +7277,8 @@
 	"edoc_check_billed_address_pin": "ইনভয়েস ঠিকানায় 6 অঙ্কের পিন কোড নেই।",
 	"edoc_check_billed_address_state": "ইনভয়েস ঠিকানায় রাজ্যের নাম নেই।",
 	"edoc_check_billed_address_unknown": "ইনভয়েসে ঠিকানা রাখা শুরু হওয়ার আগে এটা তৈরি, আর অর্ডারের ঠিকানা ইনভয়েসের রাজ্যে নয়।",
+	"edoc_check_delivery_address_pin": "ডেলিভারি ঠিকানায় 6 অঙ্কের পিন কোড নেই।",
+	"edoc_check_delivery_address_state": "ডেলিভারি ঠিকানায় রাজ্যের নাম নেই।",
 	"edoc_check_hsn_digits": "একটা লাইনের HSN-এ 4, 6 বা 8টি সংখ্যা নেই।",
 	"edoc_check_unit_needed_for_goods": "একটা লাইনে ইউনিট বা পরিমাণ নেই।",
 	"edoc_check_too_many_items": "একটা ই-ইনভয়েসে যত লাইন ধরে, এই ইনভয়েসে তার চেয়ে বেশি আছে।",

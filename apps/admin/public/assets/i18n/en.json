@@ -7277,6 +7277,8 @@
 	"edoc_check_billed_address_pin": "The invoice address has no 6-digit PIN code.",
 	"edoc_check_billed_address_state": "The invoice address has no State.",
 	"edoc_check_billed_address_unknown": "This invoice was made before invoices kept their address, and the order’s address is not in the invoice’s State.",
+	"edoc_check_delivery_address_pin": "The delivery address has no 6-digit PIN code.",
+	"edoc_check_delivery_address_state": "The delivery address has no State.",
 	"edoc_check_hsn_digits": "A line’s HSN doesn’t have 4, 6 or 8 digits.",
 	"edoc_check_unit_needed_for_goods": "A line has no unit or no quantity.",
 	"edoc_check_too_many_items": "The invoice has more lines than one e-invoice takes.",

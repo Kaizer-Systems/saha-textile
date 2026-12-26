@@ -6,7 +6,7 @@ import { roundMoney } from '../pricing/money';
 import { entriesInForce, entryInForce } from '../templates/rule-lookup';
 import { gstYearOf } from '../templates/law-values';
 
-import { istDay } from '../purchasing/fiscal-year';
+import { addDays, daysBetween, firstMomentAfter, istDay } from '../days/days';
 
 /**
  * E-invoice and e-way bill rules (accounts brief addendum 2; owner 23 Nov 2026). Pure: the API builds the
@@ -118,9 +118,9 @@ export function fromGovDateTime(value: string | null | undefined): string | null
 export function eWayBillValidUntil(generatedAtIso: string, distanceKm: number, overDimension = false): string {
 	const per = overDimension ? 20 : 200;
 	const days = Math.max(1, Math.ceil(Math.max(distanceKm, 1) / per));
-	const [y, m, d] = istDay(generatedAtIso).split('-').map(Number) as [number, number, number];
-	const end = Date.UTC(y, m - 1, d + days, 23, 59, 59) - IST_MINUTES * 60_000;
-	return new Date(end).toISOString();
+	const last = addDays(istDay(generatedAtIso), days);
+	// To the second, as the portal prints it.
+	return new Date(Date.parse(firstMomentAfter(last)) - 1000).toISOString();
 }
 
 const HOUR = 3_600_000;
@@ -374,12 +374,6 @@ export function withinGovTolerance(passed: number, calculated: number): boolean 
 }
 
 const DOC_NUMBER = /^[a-zA-Z1-9][a-zA-Z0-9/-]{0,15}$/;
-const daysBetween = (fromIsoDay: string, toIsoDay: string): number =>
-	Math.round(
-		(Date.UTC(...(toIsoDay.split('-').map(Number) as [number, number, number])) -
-			Date.UTC(...(fromIsoDay.split('-').map(Number) as [number, number, number]))) /
-			86_400_000,
-	);
 
 /**
  * Rule 138 (owner lock, 12 Dec 2026): the goods value from which a movement needs an e-way bill on its day, from RS-GST:

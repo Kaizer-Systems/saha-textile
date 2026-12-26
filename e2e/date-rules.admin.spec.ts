@@ -89,6 +89,37 @@ test.describe('Date rules', () => {
 		await expect(calendar(page)).toHaveCount(0);
 		await expect(popup).toBeVisible();
 
+		// The keyboard alone: Down goes into the calendar, the arrows move there, Enter picks and comes back to the box.
+		const focused = calendar(page).locator('.ngb-dp-day:focus');
+		for (const [from, arrow, to] of [
+			[0, 'ArrowLeft', -1],
+			[-1, 'ArrowRight', 0],
+		] as const) {
+			await shipped.press('ArrowDown');
+			await expect(focused).toHaveAttribute('aria-label', new RegExp(`^${dayInWords(indianDay(from))}`));
+			await page.keyboard.press(arrow);
+			await page.keyboard.press('Enter');
+			await expect(calendar(page)).toHaveCount(0);
+			await expect(shipped).toHaveValue(dayInWords(indianDay(to)));
+			await expect(popup.locator('app-date-box button:focus')).toHaveCount(1);
+		}
+		// Esc inside the calendar shuts only the calendar. Tab goes through it and back to the pop-up, never behind it.
+		await shipped.press('ArrowDown');
+		await expect(focused).toHaveCount(1);
+		await page.keyboard.press('Escape');
+		await expect(calendar(page)).toHaveCount(0);
+		await expect(popup).toBeVisible();
+		await shipped.press('ArrowDown');
+		await expect(focused).toHaveCount(1);
+		for (let pressed = 0; pressed < 12; pressed += 1) {
+			await page.keyboard.press('Tab');
+			const inside = await page.evaluate(
+				() => !!document.activeElement?.closest('.modal-content, [ngbDropdownMenu]'),
+			);
+			expect(inside, `Tab ${pressed + 1} stays in the pop-up or its calendar`).toBe(true);
+		}
+		await expect(calendar(page)).toHaveCount(0);
+
 		// Neither the keyboard nor a changed page puts another day in what is sent.
 		await shipped.pressSequentially('01012030');
 		await expect(shipped).toHaveValue(dayInWords(indianDay()));

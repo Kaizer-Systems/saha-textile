@@ -189,6 +189,52 @@ async function dayTill(api: AdminApi, locationId: string, name: string): Promise
 	return boxes.find((box) => box['name'] === name)?.id as string;
 }
 
+/**
+ * A shop that sold from a paper book while the system was down: its till has no sheet today, it has no piece on its list,
+ * one salesman works there, and its book `letter`XYZ/ holds leaves 0001 to 0100. No document's own number begins with
+ * the letter, so the book's prefix is never too close to one.
+ */
+async function paperShop(api: AdminApi, letter: string) {
+	const registration = listOf(
+		await api.ok<Json[] | { items: Json[] }>('GET', '/admin/company/registrations'),
+	)[0] as Json & { id: string };
+	const code = `${letter}${run.slice(-3).toUpperCase()}`;
+	const name = `Paper shop ${letter} ${run}`;
+	const shop = await api.ok<Json & { id: string }>('POST', '/admin/locations', {
+		name,
+		shortCode: code,
+		warehouse: true,
+		store: true,
+		shipsOnline: false,
+		address: '4 Shobhabazar Street',
+		city: 'Kolkata',
+		pin: '700005',
+		stateCode: String(registration['gstin']).slice(0, 2),
+		gstRegistrationId: registration.id,
+	});
+	await dayTill(api, shop.id, `Paper till ${letter} ${run}`);
+	const salesman = `Mitali ${letter} ${run}`;
+	const person = await employed(api, salesman, `${lastMonth}-01`, null, shop.id);
+	const prefix = `${code}/`;
+	const book = await api.ok<Json & { id: string }>('POST', '/admin/paper-books', {
+		locationId: shop.id,
+		prefix,
+		first: '0001',
+		last: '0100',
+	});
+	/** Another spec counts the shop's locations, so this one closes: nobody may work there any more. */
+	const closes = async () => {
+		const {
+			masked: _shown,
+			payByRevision: _said,
+			...record
+		} = listOf(await api.ok<Json[]>('GET', '/admin/payroll/employees')).find((row) => row['id'] === person) as Json;
+		await api.ok('PUT', `/admin/payroll/employees/${person}`, { ...record, leftOn: indianDay(-1) });
+		await api.ok('POST', `/admin/locations/${shop.id}/active`, { active: false });
+	};
+	return { shop, name, book, prefix, salesman, closes };
+}
+
 /** What a drawer holds, in ₹500 notes. */
 const counted = (count: number) => ({ rows: [{ valuePaise: 50_000, kind: 'note', count }] });
 
@@ -1117,32 +1163,7 @@ test.describe('Money screens', () => {
 		const sku = await withDatabase(async (db) =>
 			String((await db.collection('productVariants').findOne({ productId }))?.['sku']),
 		);
-		const registration = listOf(
-			await api.ok<Json[] | { items: Json[] }>('GET', '/admin/company/registrations'),
-		)[0] as Json & { id: string };
-		const letters = run.slice(-3).toUpperCase();
-		const shop = await api.ok<Json & { id: string }>('POST', '/admin/locations', {
-			name: `Paper shop ${run}`,
-			shortCode: `P${letters}`,
-			warehouse: true,
-			store: true,
-			shipsOnline: false,
-			address: '4 Shobhabazar Street',
-			city: 'Kolkata',
-			pin: '700005',
-			stateCode: String(registration['gstin']).slice(0, 2),
-			gstRegistrationId: registration.id,
-		});
-		// Its till has no sheet today, and the shop has no piece on its list: the sale was made while the system was down.
-		await dayTill(api, shop.id, `Paper till ${run}`);
-		await employed(api, `Mitali ${run}`, `${lastMonth}-01`, null, shop.id);
-		const prefix = `P${letters}/`;
-		const book = await api.ok<Json & { id: string }>('POST', '/admin/paper-books', {
-			locationId: shop.id,
-			prefix,
-			first: '0001',
-			last: '0100',
-		});
+		const { shop, book, prefix, salesman, closes } = await paperShop(api, 'H');
 		expect(
 			(await api.try('POST', `/admin/paper-books/${book.id}/leaves/2/cancel`, { reason: 'Torn out' })).status,
 		).toBe(204);
@@ -1155,7 +1176,7 @@ test.describe('Money screens', () => {
 		await expect(page.locator('#cp_leaf')).toHaveValue('1');
 		await expect(page.locator('#cp_card')).toContainText(`Invoice ${prefix}0001`);
 		await pickDay(page, page.locator('#cp_day'), day);
-		await choose(page, page.locator('#counter_sold_by'), `Mitali ${run}`);
+		await choose(page, page.locator('#counter_sold_by'), salesman);
 		await page.locator('#order_search').fill(sku);
 		await page.locator('#order_search').press('Enter');
 		const take = page.locator('#counter_take_payment');
@@ -1188,8 +1209,70 @@ test.describe('Money screens', () => {
 		});
 		expect(again.status).toBe(409);
 		expect(JSON.stringify(again.body)).toContain('leaf_used');
-		// Another spec counts the shop's locations: this one closes.
-		await api.ok('POST', `/admin/locations/${shop.id}/active`, { active: false });
+		await closes();
+		expect(behind).toEqual({ errors: [], refused: [] });
+	});
+
+	test('an item discontinued since its leaf was written is entered by its SKU, and a count takes it', async ({
+		page,
+		behind,
+	}) => {
+		const item = await copyProduct('gone', 0);
+		await giveHsnAndCost([item.id], `gone-${run}`);
+		await api.ok('POST', `/admin/catalog/products/${item.id}/discontinue`, {});
+		const { name, book, prefix, salesman, closes } = await paperShop(api, 'W');
+
+		await page.goto(`${ADMIN}/order/create?paperBook=${book.id}&leaf=1`);
+		await expect(page.locator('#cp_leaf')).toHaveValue('1');
+		await choose(page, page.locator('#counter_sold_by'), salesman);
+		// The cards show what is on sale only: the SKU is typed or scanned. Nothing is said of it before the leaf's day.
+		await page.locator('#order_search').fill(item.sku);
+		await page.locator('#order_search').press('Enter');
+		const price = page.locator('[id^="cp_price_"]');
+		await price.fill('5250');
+		await page.waitForLoadState('networkidle');
+		await expect(page.locator('body')).not.toContainText('No longer on sale');
+		const take = page.locator('#counter_take_payment');
+		await expect(take).toBeDisabled();
+		await pickDay(page, page.locator('#cp_day'), indianDay(-1));
+		await expect(take).toHaveText(/Enter how it was paid · ₹5,250/);
+		await expect(take).toBeEnabled();
+		await expect(page.locator('body')).not.toContainText('No longer on sale');
+		await readsRight(page);
+		await take.click();
+		const popup = page.locator('.modal-content');
+		await popup.getByRole('button', { name: `Enter leaf ${prefix}0001` }).click();
+		await expect(popup).toHaveCount(0);
+		await expect(page.locator('#cp_leaf')).toHaveValue('');
+
+		// Its pieces may still be on the shelf, so a count takes it, named as what it is.
+		await page.goto(`${ADMIN}/stock-counts`);
+		await page.getByRole('button', { name: 'Start a stock count' }).click();
+		// The pop-up's own bindings come just after it opens: a choice made any earlier is undone by them.
+		const items = popup.locator('app-line-search input');
+		await expect(async () => {
+			await popup.locator('#count_kind').selectOption('skus');
+			await expect(items).toBeVisible({ timeout: 500 });
+		}).toPass();
+		await items.fill(item.sku);
+		const found = popup.locator('app-line-search [role="option"]');
+		await expect(found).toHaveCount(1);
+		await expect(found).toContainText(/Discontinued\s*$/);
+		await found.click();
+		await expect(popup.locator('li.border-bottom')).toHaveText([new RegExp(`${item.sku} · `)]);
+		await popup.locator('#count_where').selectOption({ label: name });
+		await readsRight(page);
+		await popup.locator('#count_start').click();
+		await page.waitForURL(/\/stock-counts\/[^/]+$/);
+		await expect(page.locator('body')).toContainText(item.sku);
+		await readsRight(page);
+		const count = page.url().split('/').pop() as string;
+		await api.ok('POST', `/admin/stock-counts/${count}/entries`, {
+			lines: [{ variantId: item.variantId, counted: 0 }],
+		});
+		await api.ok('POST', `/admin/stock-counts/${count}/finish`, {});
+		await api.ok('POST', `/admin/stock-counts/${count}/post`, {});
+		await closes();
 		expect(behind).toEqual({ errors: [], refused: [] });
 	});
 

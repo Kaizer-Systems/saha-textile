@@ -392,6 +392,9 @@ export const INLINE_ICONS = [
 	'tabler/device-mobile',
 	'tabler/chart-donut',
 	'tabler/brand-google',
+	// The calendar: the month before and the month after.
+	'tabler/chevron-left',
+	'tabler/chevron-right',
 ];
 
 /** Every one-colour icon the console can show. */

@@ -59,12 +59,29 @@ export function fillCells(question) {
 	return cells;
 }
 
-/** The options of a question as `{ key, part }`, key being the part and the letter (`b`, `ia`). */
-function optionKeys(question) {
+/**
+ * Whether an option means nothing without words of one's own: Custom, and any option that asks for them ("Please write
+ * the rate"). What it says after For and Against is only its reasons. "Please confirm" asks for the tick alone.
+ */
+export function needsWords(text) {
+	const says = text.replace(/\*\*/g, '').replace(/^\(\w+\)\s*/, '');
+	const [asks] = says.split(/\s(?:For|Against):\s/);
+	return (
+		/^Custom\b/.test(says) ||
+		/\bplease (?:also )?(?:write|name|list|give|say|state|describe|explain|show|mark|tell|fill)\b/i.test(asks)
+	);
+}
+
+/** The options of a question as `{ key, part, words }`, key being the part and the letter (`b`, `ia`). */
+export function optionKeys(question) {
 	return question.blocks
 		.filter((block) => block.kind === 'list')
 		.flatMap((block) => block.items.filter((item) => item.option))
-		.map((item) => ({ key: `${item.part ?? ''}${item.option}`, part: item.part ?? null }));
+		.map((item) => ({
+			key: `${item.part ?? ''}${item.option}`,
+			part: item.part ?? null,
+			words: needsWords(item.text),
+		}));
 }
 
 /** A section's anchor: its letter when it has one (`A. Points…` → `caq-r2-a`), else its place. */

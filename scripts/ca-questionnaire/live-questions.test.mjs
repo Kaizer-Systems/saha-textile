@@ -10,6 +10,7 @@ import {
 	fillCells,
 	liveQuestions,
 	main,
+	needsWords,
 	questionHash,
 	questionKey,
 	readLinks,
@@ -101,9 +102,9 @@ describe('live questions', () => {
 		assert.equal(questionKey('r2', 'A1.1'), 'r2:A1.1');
 		assert.deepEqual(Object.keys(questions), ['r2:A1.1', 'r2:A1.2', 'r2:B4.3']);
 		assert.deepEqual(questions['r2:A1.1'].options, [
-			{ key: 'a', part: null },
-			{ key: 'b', part: null },
-			{ key: 'c', part: null },
+			{ key: 'a', part: null, words: false },
+			{ key: 'b', part: null, words: false },
+			{ key: 'c', part: null, words: true },
 		]);
 		assert.deepEqual(
 			questions['r2:B4.3'].options.map((o) => o.key),
@@ -131,6 +132,25 @@ describe('live questions', () => {
 			assert.equal(at, -1, `${round.file}: …${page.slice(Math.max(0, at - 8), at + 8).join(' ')}…`);
 			assert.equal(portal.length, page.length);
 		}
+	});
+
+	it('an option that asks for words says so; one that asks only to confirm does not', () => {
+		for (const text of [
+			'**(c) Custom.**',
+			'**(c) Custom.** Please describe it.',
+			'**(b) Another rule.** Please write in the box which date decides the rate.',
+			'**(a) The owner (Recommended).** Please write the phone number. For: fastest.',
+			'**(a) A rounding rule.** Please also say which half takes the odd paisa.',
+			'**(b) Not confirmed.** What it means for us: please explain. Against: none.',
+		])
+			assert.equal(needsWords(text), true, text);
+		for (const text of [
+			'**(a) Customised garments.**',
+			'**(a) None.** Against: please confirm in writing.',
+			'**(b) ₹900.** Please confirm, if so.',
+			'**(a) A share of the advance.** For: simple. Against: please say when it is wrong.',
+		])
+			assert.equal(needsWords(text), false, text);
 	});
 
 	it('the hash follows the words', () => {

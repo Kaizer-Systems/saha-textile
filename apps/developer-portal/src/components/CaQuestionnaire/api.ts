@@ -4,7 +4,7 @@
  * on another site cannot send without the program's own permission.
  */
 import { openSignIn } from '../PortalSession/lockDeveloperPortal';
-import type { Answer, Draft, Role, Status } from './logic';
+import type { Answer, Box, Draft, Role, Status } from './logic';
 
 export interface State {
 	seq: number;
@@ -13,6 +13,8 @@ export interface State {
 	comments: Record<string, { total: number; open: number }>;
 	here: Role[];
 	rewritten: string[];
+	/** The follow-up boxes, in page order. */
+	boxes: Box[];
 }
 export interface Me {
 	role: Role;

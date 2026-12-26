@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { runBoxes } from './boxes.js';
 import { macDataDir } from './logins-command.js';
 import { type Program, program, serve } from './main.js';
 import { runSeed } from './seed.js';
@@ -15,6 +16,7 @@ import { runCommand, sendCommand } from './send.js';
  *   pnpm portal:answers                      writes the questions file into the data folder and starts the program
  *                                            on 127.0.0.1:8090, with this computer as the developer (ALLOW_LOCAL=1)
  *   pnpm portal:answers seed <answers.json>  loads the owner's answers from the filled PDF, once
+ *   pnpm portal:answers boxes <boxes.json>   puts the follow-up boxes of that file on the page (see boxes.ts)
  *   pnpm portal:answers send <portal origin> moves the Mac's answers to the server (for example
  *                                            https://docs.sahatextile.com), once, while its answers file is empty:
  *                                            reads this Mac's answers.db (the program need not run) and POSTs the
@@ -43,12 +45,14 @@ export interface MacDeps {
 	generate: (out: string) => Promise<number>;
 	serve: (env: Record<string, string | undefined>) => void;
 	seed: (env: Record<string, string | undefined>, file: string) => number;
+	boxes: (env: Record<string, string | undefined>, file: string) => Promise<number>;
 	send: (env: Record<string, string | undefined>, origin: string) => Promise<number>;
 }
 
 /** What each command needs after its name. */
 const USAGE = new Map([
 	['seed', 'Usage: pnpm portal:answers seed <answers.json>'],
+	['boxes', 'Usage: pnpm portal:answers boxes <boxes.json>'],
 	['send', 'Usage: pnpm portal:answers send <portal origin, such as https://docs.sahatextile.com>'],
 ]);
 
@@ -81,15 +85,19 @@ export function macDeps(
 		generate: (out) => generateQuestions(out, liveQuestions),
 		serve: (settings) => serve(settings, run),
 		seed: (settings, file) => runSeed(settings, file, run.log),
+		boxes: (settings, file) => runBoxes(settings, file, run.log),
 		send: (settings, origin) => sendCommand(settings, origin, { log: run.log, run: runCommand }),
 	};
 }
 
-/** `pnpm portal:answers [seed <answers.json> | send <portal origin>]`; answers the exit code (0 while the server runs). */
+/** `pnpm portal:answers [seed <answers.json> | boxes <boxes.json> | send <portal origin>]`; answers the exit code (0 while the server runs). */
 export async function macMain(args: string[], deps: MacDeps = macDeps()): Promise<number> {
 	const [command, argument] = args;
 	if (command !== undefined && (!USAGE.has(command) || argument === undefined)) {
-		deps.log(USAGE.get(command) ?? 'Usage: pnpm portal:answers [seed <answers.json> | send <portal origin>]');
+		deps.log(
+			USAGE.get(command) ??
+				'Usage: pnpm portal:answers [seed <answers.json> | boxes <boxes.json> | send <portal origin>]',
+		);
 		return 1;
 	}
 	const dataDir = macDataDir(deps.env, deps.home);
@@ -98,6 +106,7 @@ export async function macMain(args: string[], deps: MacDeps = macDeps()): Promis
 	if ((await deps.generate(questions)) !== 0) return 1;
 	const env = { ...deps.env, PORTAL_ANSWERS_DATA_DIR: dataDir, PORTAL_ANSWERS_QUESTIONS: questions };
 	if (command === 'seed') return deps.seed(env, resolve(deps.cwd, `${argument}`));
+	if (command === 'boxes') return deps.boxes(env, resolve(deps.cwd, `${argument}`));
 	if (command === 'send') return deps.send(env, `${argument}`);
 	deps.serve({ ...env, PORTAL_ANSWERS_ALLOW_LOCAL: '1' });
 	return 0;

@@ -3,8 +3,16 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { sampleQuestions, tempFolder } from '../test/kit.js';
-import { type QuestionsFile, cellProblem, parseQuestions, readQuestionsFile, tickProblem } from './questions.js';
+import { sampleBoxes, sampleQuestions, tempFolder } from '../test/kit.js';
+import {
+	type QuestionsFile,
+	boxSchema,
+	cellProblem,
+	parseQuestions,
+	readQuestionsFile,
+	tickProblem,
+	withBoxes,
+} from './questions.js';
 
 let questions: QuestionsFile;
 let folder: ReturnType<typeof tempFolder>;
@@ -51,5 +59,28 @@ describe('the questions file', () => {
 		expect(cellProblem(question('r2:B1.1'), { t0r0c1: '5007' })).toBeNull();
 		expect(cellProblem(question('r2:B1.1'), { t9r9c9: 'x' })).toMatch(/not one of this question/);
 		expect(cellProblem(question('r2:A1.1'), {})).toBeNull();
+	});
+});
+
+describe('follow-up boxes', () => {
+	it('stand after the last of their own questions, and are questions like any other', async () => {
+		const boxes = await sampleBoxes();
+		const all = withBoxes(questions, boxes);
+		const keys = all.rounds[0]?.sections.map((section) =>
+			section.items.flatMap((item) => (item.kind === 'question' ? [item.key] : [])),
+		);
+		expect(keys).toEqual([
+			['r2:A1.1', 'r2:A1.2', 'r2:+A1.1+A1.2'],
+			['r2:B1.1', 'r2:+B1.1', 'r2:B6.4'],
+		]);
+		expect(all.questions['r2:+B1.1']?.id).toBe('Follow-up to B1.1');
+		expect(tickProblem(boxes[1] as (typeof boxes)[number], ['b'])).toBeNull();
+		expect(cellProblem(boxes[1] as (typeof boxes)[number], { t0r0c1: '5007' })).toBeNull();
+		expect(withBoxes(questions, [])).toEqual(questions);
+	});
+
+	it('never take a question’s own key', async () => {
+		const [box] = await sampleBoxes();
+		expect(boxSchema.safeParse({ ...box, key: 'r2:A1.1' }).success).toBe(false);
 	});
 });

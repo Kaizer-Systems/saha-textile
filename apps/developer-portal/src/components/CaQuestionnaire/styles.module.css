@@ -170,6 +170,61 @@
 	background: var(--portal-surface);
 }
 
+/* A follow-up box (approved brief, 26 Dec 2026): the same card in the portal's own warning yellow, or in its danger red
+   where two answers don't agree, until the box has an answer and turns green like any other card. */
+.box {
+	--tone: var(--ifm-color-warning);
+}
+
+.conflict {
+	--tone: var(--ifm-color-danger);
+}
+
+.box.answered {
+	--tone: var(--portal-success);
+}
+
+.box:not(.answered) {
+	border-color: color-mix(in srgb, var(--tone) 60%, var(--portal-border));
+	background: color-mix(in srgb, var(--tone) 9%, var(--portal-canvas));
+}
+
+.conflict:not(.answered) {
+	background: color-mix(in srgb, var(--tone) 11%, var(--portal-canvas));
+}
+
+.box.draft {
+	border-color: var(--portal-warning);
+}
+
+.tone {
+	border-color: color-mix(in srgb, var(--tone) 65%, var(--portal-border)) !important;
+	color: color-mix(in srgb, var(--tone) 78%, var(--portal-ink)) !important;
+}
+
+/* Why the box is there, and what it still needs. */
+.why {
+	padding: 10px 12px;
+	border-radius: var(--portal-radius-lg);
+	background: color-mix(in srgb, var(--tone) 14%, var(--portal-canvas));
+	font-size: 13.5px;
+	line-height: 1.55;
+}
+
+.why p {
+	margin: 0 0 8px;
+}
+
+.why p:last-child {
+	margin: 0;
+}
+
+.inside {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
 .head {
 	display: flex;
 	flex-wrap: wrap;
@@ -483,6 +538,10 @@
 @media (max-width: 600px) {
 	.card {
 		padding: 14px 12px;
+	}
+
+	.box {
+		padding: 12px 8px;
 	}
 
 	.option {

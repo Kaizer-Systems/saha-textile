@@ -16,6 +16,13 @@ export class TransferDateRecords {
 	readonly readers: Readonly<Record<(typeof TRANSFER_DATE_FIELDS)[number], DateReader>>;
 
 	constructor(@Inject(TRANSFER_REPOSITORY) transfers: Pick<TransferRepository, 'get'>) {
+		/** The portal's two times of a transfer's e-way bill: the order of the two is the form's, sent together. */
+		const eWayBill: DateReader = {
+			ask: ['transfer.manage'],
+			enter: 'transfer.manage',
+			place: 'transfer',
+			read: async ({ record }) => (record && (await transfers.get(record)) ? {} : null),
+		};
 		this.readers = {
 			// A request being made: nothing but today and the planning horizon limits it.
 			'transfer.neededBy': {
@@ -24,6 +31,8 @@ export class TransferDateRecords {
 				place: null,
 				read: async () => ({}),
 			},
+			'transfer.ewayBillMadeAt': eWayBill,
+			'transfer.ewayBillValidUntil': eWayBill,
 			'transfer.claimReceivedOn': {
 				ask: ['accounts.post'],
 				enter: 'accounts.post',

@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, inject, input, output, signal, type TemplateRef, viewChild } from '@angular/core';
+import { Component, computed, inject, input, output, signal, type TemplateRef, viewChildren } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -122,9 +122,9 @@ export class EWayBillActionsView {
 	/** By hand: the portal's new PDF, picked from the file manager. */
 	readonly pdf = signal<{ assetId: string; name: string } | null>(null);
 	private ref: NgbModalRef | null = null;
-	/** The day on the carrier's paper, where the open pop-up asks it: one that can't be used keeps it from being sent. */
-	private readonly paperDay = viewChild(DateBox);
-	readonly dayRefused = computed(() => !!this.paperDay()?.invalid());
+	/** The open pop-up's dates, the carrier's paper's and the new validity: one that can't be used keeps it from being sent. */
+	private readonly dates = viewChildren(DateBox);
+	readonly dayRefused = computed(() => this.dates().some((box) => box.invalid()));
 
 	private blank(fromState = '') {
 		return {

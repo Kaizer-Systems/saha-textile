@@ -12,7 +12,9 @@ export const dateRulesCopy = (settings: { now: Partial<DateRulesSettings> } = { 
 		new DateFactsReader(
 			{ get: async () => DateRulesSettings.parse(settings.now) },
 			{ getProfile: async () => ({ financialYearStartMonth: 4, booksStartOn: '2025-04-01' }) as never },
-			...(Array(5).fill({}) as [never, never, never, never, never]),
+			...(Array(4).fill({}) as [never, never, never, never]),
+			// No rule data: papers are kept from no day on.
+			{ ruleSetEntries: async () => [] },
 		),
 		...(Array(4).fill({}) as [never, never, never, never]),
 	);

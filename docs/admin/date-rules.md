@@ -92,6 +92,6 @@ An unchanged day on an edit passes, whatever the limits say now. A new field is 
 
 ## The calendars
 
-- `app-date-box` picks a day, a day with its time, a month or a financial year. Its text can't be typed into. Times come every 15 minutes, with the saved time and the end of the day in the list too.
+- `app-date-box` picks a day, a day with its time, a month or a financial year. Its text can't be typed into. Times come every 15 minutes, with the saved time and the end of the day in the list too. A field marked `exact`, one that copies a real minute from another party's paper such as an e-way bill's end, has an hour and a minute in two lists instead.
 - `app-period-picker` picks a from and a to. With `[noEnd]` it offers **No end** for a rule that runs on, and an open range is `{ from, to: null }`.
 - Both write days in words in the reader's language ("8 May 2026"), and shut days are grey with their reason on hover. When the first days are shut, the line of limits starts at the first day that can be picked and says why: "1 Apr – 8 May 2026: from the first open day (2025-26 is closed) to today."

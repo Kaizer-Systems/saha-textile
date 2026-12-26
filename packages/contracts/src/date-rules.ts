@@ -113,6 +113,10 @@ export const DateEvent = z.enum([
 	'set_off',
 	/** Pieces of a transfer were found missing on arrival: what the carrier owes for. */
 	'missing',
+	/** The e-way bill was made: it can't have ended before. */
+	'ewb_made',
+	/** The validity an e-way bill has now runs out: an extension goes past it. */
+	'ewb_over',
 ]);
 export type DateEvent = z.infer<typeof DateEvent>;
 
@@ -181,13 +185,20 @@ export const ORDER_PAPER_DATE_FIELDS = [
 	'eInvoice.ackDate',
 	'eWayBill.generatedOn',
 	'eWayBill.validUntil',
+	'eWayBill.partBValidUntil',
+	'eWayBill.extendedUntil',
 	'eWayBill.transportDocDate',
 	'shippingBill.date',
 	'refundUndo.cameBackOn',
 	'counterSummary.date',
 ] as const;
-/** Stock moved between locations: when it is needed, and what the carrier paid for pieces lost on the way. */
-export const TRANSFER_DATE_FIELDS = ['transfer.neededBy', 'transfer.claimReceivedOn'] as const;
+/** Stock moved between locations: when it is needed, its e-way bill's two times, and the carrier's money for lost pieces. */
+export const TRANSFER_DATE_FIELDS = [
+	'transfer.neededBy',
+	'transfer.ewayBillMadeAt',
+	'transfer.ewayBillValidUntil',
+	'transfer.claimReceivedOn',
+] as const;
 /** A gift card set to go at a moment of its buyer's choosing, picked in the shop. */
 export const GIFT_CARD_DATE_FIELDS = ['giftCard.sendAt'] as const;
 export const DATE_FIELD_IDS = [

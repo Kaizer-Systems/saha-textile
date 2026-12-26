@@ -423,6 +423,8 @@ export const TransferView = TransferRow.extend({
 		.optional(),
 	/** N5: Rule 138's limit for this transfer's movement today (RS-GST, by its two States); null: no limit in force. */
 	ewayBillFromINR: z.number().nullable(),
+	/** The moment it was read, by the API's clock: whether its e-way bill has ended is judged by this, not by a computer's. */
+	asOf: IsoDateTime,
 	/** What the pieces would cost if dispatched now, from the sender's cost layers. */
 	estimatedValueINR: z.number(),
 	/**

@@ -79,7 +79,9 @@ export function refusedText(refused: DateRefused, say: Say): string {
 	// The drawn sentence for "Delivered on" is about the parcel's own shipped day.
 	const named = DATE_NAMED[refused.code];
 	const key = named === DELIVERED && event !== 'shipped' ? 'date_refused_before_event' : named;
-	const words = key ?? `date_refused_${why}`;
+	// A moment later than now may still be today.
+	const reason = why === 'after_today' && grainOf(sent) === 'moment' ? 'after_now' : why;
+	const words = key ?? `date_refused_${reason}`;
 	const said = wordsOr(say, words, params, () => say('date_refused_other', params));
 	// These two say what works in the same breath.
 	return words === DELIVERED || why === 'past_role_limit' ? said : `${said} ${instead(refused, say)}`.trim();

@@ -145,7 +145,7 @@ export class TransfersService implements OnModuleInit {
 		private readonly ledger: LedgerService,
 		/** Owner lock 12 Dec 2026: a branch invoice's and a transit loss's GST rates are RS-HSN-RATES'. */
 		@Inject(AccountsTemplatesService) private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
-		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'>,
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check' | 'checkRange'>,
 		/** One DC series (owner, 23 Dec 2026): the home registration, whose GSTIN is on Shop details. */
 		@Inject(SHOP_DETAILS_REPOSITORY) shop: Pick<ShopDetailsRepository, 'get'>,
 		@Optional()
@@ -819,6 +819,8 @@ export class TransfersService implements OnModuleInit {
 			if (!this.inReach(scope, transfer.fromLocationId))
 				throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
 			if (transfer.status !== 'packing') throw conflict('transfer_not_packing');
+			// Leaving judges the e-way bill's times afresh; a save half way leaves unchanged ones be.
+			await this.refuseEWayBillTimes(write, principal, now, write.dispatch ? undefined : transfer);
 			const packed = new Map(write.lines.map((l) => [l.lineId, l.packed]));
 			const next: StockTransfer = {
 				...transfer,
@@ -831,7 +833,7 @@ export class TransfersService implements OnModuleInit {
 				photoAssetIds: write.photoAssetIds,
 				vehicle: write.vehicle,
 				ewayBillNumber: write.ewayBillNumber || null,
-				// EW6B: kept as typed, so packing can stop half way; Dispatch checks them.
+				// EW6B: either may still be missing, so packing can stop half way; Dispatch asks for both.
 				ewayBillMadeAt: write.ewayBillMadeAt ?? null,
 				ewayBillValidUntil: write.ewayBillValidUntil ?? null,
 				ewayBillPdfId: write.ewayBillPdfId ?? null,
@@ -871,6 +873,7 @@ export class TransfersService implements OnModuleInit {
 			if (transfer.status !== 'in_transit') throw conflict('transfer_not_in_transit');
 			// One with a bill changes it through Update vehicle, Extend or Cancel.
 			if (transfer.ewayBillNumber) throw conflict('transfer_eway_bill_active');
+			await this.refuseEWayBillTimes(write, principal, now);
 			const problem = transferEWayBillProblem({
 				ewayBillNumber: write.ewayBillNumber,
 				madeAt: write.ewayBillMadeAt,
@@ -893,6 +896,24 @@ export class TransfersService implements OnModuleInit {
 		});
 		await this.recordEWayBill(saved, scope.userId, now);
 		return saved;
+	}
+
+	/** The portal's two times of an e-way bill: made no later than now, and valid until a time after that. */
+	private async refuseEWayBillTimes(
+		write: Pick<TransferPackWrite, 'ewayBillMadeAt' | 'ewayBillValidUntil'>,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+		saved?: Pick<StockTransfer, 'ewayBillMadeAt' | 'ewayBillValidUntil'>,
+	): Promise<void> {
+		await this.dates.checkRange(
+			{ from: 'transfer.ewayBillMadeAt', to: 'transfer.ewayBillValidUntil' },
+			{ from: write.ewayBillMadeAt ?? null, to: write.ewayBillValidUntil ?? null },
+			{
+				person: datePersonOf(principal),
+				now,
+				saved: { from: saved?.ewayBillMadeAt, to: saved?.ewayBillValidUntil },
+			},
+		);
 	}
 
 	/** EW6: the e-way bill typed at packing becomes a record once the goods leave, named to the receiving end. */
@@ -1343,6 +1364,7 @@ export class TransfersService implements OnModuleInit {
 				claim: !!row.carrierClaim?.amountINR && receiver && !!principal?.permissions.includes('accounts.post'),
 			},
 			ewayBillFromINR: await this.eWayBillLimitFor(transfer, istDay(new Date())),
+			asOf: new Date().toISOString(),
 			estimatedValueINR: open ? await this.estimate(transfer) : transfer.valueINR,
 		};
 	}

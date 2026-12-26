@@ -33,6 +33,7 @@ import {
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { datePersonOf } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
+import { extendedValidityFacts, partBValidityFacts } from '../date-rules/records-order-papers';
 import {
 	ADMIN_ORDER_REPOSITORY,
 	EDOC_REPOSITORY,
@@ -258,6 +259,29 @@ export class EWayBillActionsService {
 			});
 	}
 
+	/** The validity the portal shows after a change: never before the bill was made; an extension's, past the one it had. */
+	private async refuseValidity(
+		doc: EDocument,
+		action: 'partB' | 'extend',
+		validUntil: string | undefined,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+	): Promise<void> {
+		if (!validUntil) return;
+		const how = { person: datePersonOf(principal), now, path: 'validUntil' };
+		if (action === 'extend')
+			await this.dates.check('eWayBill.extendedUntil', validUntil, {
+				...how,
+				record: extendedValidityFacts(doc),
+			});
+		else
+			await this.dates.check('eWayBill.partBValidUntil', validUntil, {
+				...how,
+				record: partBValidityFacts(doc),
+				saved: doc.validUntil,
+			});
+	}
+
 	/** EW2: a new vehicle or transport document, from a place; the validity changes only if the system or portal says. */
 	async partB(
 		id: string,
@@ -278,6 +302,7 @@ export class EWayBillActionsService {
 			distanceKm: doc.partB?.distanceKm ?? 0,
 		};
 		await this.refusePaperDay(partB, principal, now);
+		await this.refuseValidity(doc, 'partB', write.validUntil, principal, now);
 		const link = await this.connection(write.byHand);
 		const answer = link
 			? await this.send(doc, 'partB', by, link, () =>
@@ -320,6 +345,7 @@ export class EWayBillActionsService {
 			distanceKm: write.remainingKm,
 		};
 		await this.refusePaperDay(partB, principal, now);
+		await this.refuseValidity(doc, 'extend', write.validUntil, principal, now);
 		const link = await this.connection(write.byHand);
 		const answer = link
 			? await this.send(doc, 'extend', by, link, () =>

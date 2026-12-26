@@ -196,7 +196,7 @@ export function transferProblemKey(
 	if (message === 'location_out_of_scope') return { key: 'cash_problem_location_out_of_scope', params: {} };
 	const [code, what = ''] = message.split(':');
 	if (code === 'transfer_cannot_dispatch') return { key: 'tr_problem_cannot_dispatch', params: { what } };
-	// EW6C: a new bill's dates, in the packing check's own words (eway_bill_dates_wrong, eway_bill_ended).
+	// EW6C: a new bill's dates, in the packing check's own words (eway_bill_ended).
 	if (code === 'transfer_eway_bill') return { key: `tr_check_eway_${what.replace('eway_bill_', '')}`, params: {} };
 	// How many are free at the sender now, where the API counted them.
 	if (code === 'transfer_not_enough_stock' && values['free'] !== undefined)

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { CreditNote, ORDER_PAPER_DATE_FIELDS, Order, TaxInvoice } from '@saha-textile/contracts';
+import type { CreditNote, EDocument, ORDER_PAPER_DATE_FIELDS, Order, TaxInvoice } from '@saha-textile/contracts';
 import type {
 	AdminOrderRepository,
 	CreditNoteRepository,
@@ -17,6 +17,8 @@ import {
 import { currentInvoice } from '../invoicing/current-invoice';
 import type { DateReader } from './date-records';
 
+const MINUTE_MS = 60_000;
+
 /** A government portal gives its number for a tax invoice, so not before the invoice's day; with none yet, the order's. */
 export const portalPaperFacts = (
 	order: Pick<Order, 'createdAt'>,
@@ -28,6 +30,24 @@ export const portalPaperFacts = (
 /** A shipping bill is filed for an order's goods; its invoice may be made only as the parcel leaves, days later. */
 export const shippingBillFacts = (order: Pick<Order, 'createdAt'>): DateRecordFacts => ({
 	follows: [{ event: 'order', on: order.createdAt }],
+});
+
+/** The validity the portal shows after Update vehicle: an e-way bill can't have ended before it was made. */
+export const partBValidityFacts = ({ generatedAt }: Pick<EDocument, 'generatedAt'>): DateRecordFacts => ({
+	follows: [{ event: 'ewb_made', on: generatedAt }],
+});
+
+/** An extension ends later than the validity it extends, whose last minute counts in full: from the minute after it. */
+export const extendedValidityFacts = ({ validUntil }: Pick<EDocument, 'validUntil'>): DateRecordFacts => ({
+	first: validUntil
+		? [
+				{
+					on: new Date((Math.floor(Date.parse(validUntil) / MINUTE_MS) + 1) * MINUTE_MS).toISOString(),
+					why: 'before_event',
+					event: 'ewb_over',
+				},
+			]
+		: [],
 });
 
 /** Money a buyer sent back came after it was paid out. */
@@ -60,6 +80,15 @@ export class OrderPaperDateRecords {
 				return saved && portalPaperFacts(saved, currentInvoice(await invoices.listForOrder(saved.id)));
 			},
 		};
+		/** A change to an e-way bill already made, judged by the bill itself. */
+		const ofBill = (facts: (bill: EDocument) => DateRecordFacts): DateReader => ({
+			...portal,
+			place: 'eDocument',
+			read: async ({ record }) => {
+				const bill = record ? await edocs.findById(record) : null;
+				return bill && facts(bill);
+			},
+		});
 		this.readers = {
 			// One day for the shop's GSTIN, on a page of the whole company's.
 			'edocs.eInvoiceEnabledFrom': {
@@ -79,12 +108,10 @@ export class OrderPaperDateRecords {
 			},
 			'eWayBill.generatedOn': eWayBill,
 			'eWayBill.validUntil': eWayBill,
+			'eWayBill.partBValidUntil': ofBill(partBValidityFacts),
+			'eWayBill.extendedUntil': ofBill(extendedValidityFacts),
 			// The carrier's own paper (a rail, air or sea receipt), which may be older than the e-way bill that names it.
-			'eWayBill.transportDocDate': {
-				...portal,
-				place: 'eDocument',
-				read: async ({ record }) => (record && (await edocs.findById(record)) ? {} : null),
-			},
+			'eWayBill.transportDocDate': ofBill(() => ({})),
 			'shippingBill.date': {
 				ask: ['order.update', 'order.ship'],
 				enter: 'order.ship',

@@ -91,6 +91,11 @@ const TRANSFERS: Record<string, object> = {
 	},
 	tr_2: { timeline: [{ status: 'in_transit', at: '2026-05-05T05:00:00.000Z' }] },
 };
+/** One made on 6 May at 4:31 pm in India, good to the end of the 8th; one whose Part B, and so its end, is still to come. */
+const EWAY_BILLS: Record<string, object> = {
+	edoc_1: { id: 'edoc_1', generatedAt: '2026-05-06T11:01:00.000Z', validUntil: '2026-05-08T18:29:00.000Z' },
+	edoc_new: { id: 'edoc_new', generatedAt: null, validUntil: null },
+};
 const person = (...permissions: string[]): AuthenticatedPrincipal =>
 	({ userId: 'usr_1', sessionId: 's', audience: 'admin', role: 'staff', permissions }) as AuthenticatedPrincipal;
 const everywhere: PlaceReach = { see: EVERY_PLACE, act: EVERY_PLACE };
@@ -202,7 +207,7 @@ function setup(
 			{ listForOrder: async () => (over.invoices ?? []) as never },
 			{
 				findActive: async (_kind, id) => (id === 'ti_1' ? ({ id: 'edoc_1' } as never) : null),
-				findById: async (id) => (id === 'edoc_1' ? ({ id } as never) : null),
+				findById: async (id) => (EWAY_BILLS[id] ?? null) as never,
 			},
 			{ get: async (id) => (NOTES.find((note) => note.id === id) ?? null) as never },
 		),
@@ -659,6 +664,29 @@ describe('a set-off undone and stock moved between locations', () => {
 		expect((await bounds('transfer.neededBy', {}, person('transfer.manage'))).first?.on).toBe('2026-05-08');
 	});
 
+	it('a transfer’s e-way bill was made no later than now, to the minute, and ends when it likes', async () => {
+		const packer = person('transfer.manage');
+		const times = (field: DateFieldId, query: object, who = packer) =>
+			setup({ law: RECORDS_LAW }).service.bounds({ field, ...query }, who, everywhere, NOW);
+		expect(await times('transfer.ewayBillMadeAt', { record: 'tr_1' })).toMatchObject({
+			grain: 'moment',
+			first: { why: 'before_records' },
+			last: { on: NOW.toISOString(), why: 'after_today' },
+			shut: [],
+		});
+		expect(await times('transfer.ewayBillValidUntil', { record: 'tr_1' })).toMatchObject({
+			grain: 'moment',
+			first: null,
+			last: null,
+		});
+		for (const query of [{ record: 'tr_9' }, {}])
+			await expect(times('transfer.ewayBillMadeAt', query)).rejects.toBeInstanceOf(NotFoundException);
+		// Asking for stock is no packing of it.
+		await expect(
+			times('transfer.ewayBillMadeAt', { record: 'tr_1' }, person('transfer.create')),
+		).rejects.toBeInstanceOf(ForbiddenException);
+	});
+
 	it('a carrier pays on or after the day the pieces were found missing', async () => {
 		expect(await first('transfer.claimReceivedOn', { record: 'tr_1' })).toEqual({
 			on: '2026-05-07',
@@ -727,6 +755,25 @@ describe('the papers of an order, a refund that came back and the counter’s da
 		});
 		await expect(paper({ record: 'edoc_9' })).rejects.toBeInstanceOf(NotFoundException);
 		await expect(paper({})).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('an e-way bill’s new end follows its making after Update vehicle, and its present end after Extend', async () => {
+		const end = (field: DateFieldId, record: string) =>
+			setup().service.bounds({ field, record }, staff, everywhere, NOW);
+		expect(await end('eWayBill.partBValidUntil', 'edoc_1')).toMatchObject({
+			grain: 'moment',
+			first: { on: '2026-05-06T11:01:00.000Z', why: 'before_event', event: 'ewb_made' },
+			last: null,
+		});
+		// Good to 11:59 pm of the 8th, which counts in full: a longer one ends from midnight on.
+		expect(await end('eWayBill.extendedUntil', 'edoc_1')).toMatchObject({
+			first: { on: '2026-05-08T18:30:00.000Z', why: 'before_event', event: 'ewb_over' },
+			last: null,
+		});
+		for (const field of ['eWayBill.partBValidUntil', 'eWayBill.extendedUntil'] as const) {
+			expect((await end(field, 'edoc_new')).first).toBeNull();
+			await expect(end(field, 'edoc_9')).rejects.toBeInstanceOf(NotFoundException);
+		}
 	});
 
 	it('a shipping bill follows the order: its invoice may be made only as the parcel leaves', async () => {

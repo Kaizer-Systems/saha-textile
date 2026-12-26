@@ -153,7 +153,34 @@
 						}
 					</ng-template>
 				</div>
-				@if (times().length) {
+				@if (exact() && value()) {
+				<div class="d-flex align-items-center mt-2 gap-2">
+					<span
+						class="form-label-title me-1 mb-0"
+						[attr.id]="boxId() + '_time_label'"
+					>
+						{{ 'date_time' | transloco }}
+					</span>
+					<select2
+						class="custom-select keep-case flex-grow-1"
+						listPosition="above"
+						[ariaLabelledby]="boxId() + '_time_label'"
+						[noResultMessage]="'no_data_found' | transloco"
+						[data]="hours()"
+						[value]="value().slice(11, 13)"
+						(update)="pickHour($event.value)"
+					/>
+					<select2
+						class="custom-select keep-case flex-grow-1"
+						listPosition="above"
+						[ariaLabelledby]="boxId() + '_time_label'"
+						[noResultMessage]="'no_data_found' | transloco"
+						[data]="minutes()"
+						[value]="value().slice(14, 16)"
+						(update)="pickMinute($event.value)"
+					/>
+				</div>
+				} @else if (times().length) {
 				<div class="d-flex align-items-center mt-2 gap-3">
 					<span
 						class="form-label-title mb-0"

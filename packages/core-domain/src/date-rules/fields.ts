@@ -54,8 +54,16 @@ export interface DateField extends Partial<DateMeaningRule> {
 	late?: DateLateKind;
 	/** An empty box opens this many years back: a birth, so nobody pages through forty years. */
 	opensYearsBack?: number;
-	/** A plan's end: it must still lie ahead at the check, where a start of "now" may be a few minutes old by then. */
+	/**
+	 * An end: a day picked for it means the whole of that day. A plan's must still lie ahead at the check, where a start of
+	 * "now" may be a few minutes old by then.
+	 */
 	ends?: true;
+	/**
+	 * A moment that is copied to the minute from somewhere (an e-way bill's end on the portal), so its box offers every
+	 * hour and minute. A plan is set to a quarter hour.
+	 */
+	exact?: true;
 	/** The part of the books whose month locks count, for a field that always posts to the same one. */
 	part?: BookPart;
 	/** Refusals that keep the name they had before the date rules, so a screen or a script that knows it still does. */
@@ -232,12 +240,16 @@ const PAYROLL_MONEY_FIELDS = {
  * A refund that came back is the company's own receipt: a month shut for it is refused, as its window says.
  */
 const PORTAL_PAPER = { meaning: 'theirdoc', grain: 'day', shut: null } as const satisfies DateField;
+/** The end of an e-way bill's validity to the minute, as the portal shows it. */
+const PORTAL_END = { meaning: 'validity', grain: 'moment', ends: true, exact: true } as const satisfies DateField;
 const ORDER_PAPER_FIELDS = {
 	// The day the portal enabled the GSTIN, or will: it posts nothing, and it may lie ahead.
 	'edocs.eInvoiceEnabledFrom': { meaning: 'validity', grain: 'day' },
 	'eInvoice.ackDate': PORTAL_PAPER,
 	'eWayBill.generatedOn': PORTAL_PAPER,
 	'eWayBill.validUntil': { meaning: 'validity', grain: 'day' },
+	'eWayBill.partBValidUntil': PORTAL_END,
+	'eWayBill.extendedUntil': PORTAL_END,
 	'eWayBill.transportDocDate': PORTAL_PAPER,
 	'shippingBill.date': PORTAL_PAPER,
 	'refundUndo.cameBackOn': { ...MONEY, shut: 'refuses' },
@@ -245,11 +257,13 @@ const ORDER_PAPER_FIELDS = {
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
 /**
- * Stock moved between locations. Needed by is a plan; the carrier's money for pieces lost on the way posts to the stock's
- * part of the books, as every entry of a transfer does.
+ * Stock moved between locations. Needed by is a plan. Its e-way bill's two times are the portal's, to the minute. The
+ * carrier's money for pieces lost on the way posts to the stock's part of the books, as every entry of a transfer does.
  */
 const TRANSFER_FIELDS = {
 	'transfer.neededBy': { meaning: 'plan', grain: 'day' },
+	'transfer.ewayBillMadeAt': { ...PORTAL_PAPER, grain: 'moment', exact: true },
+	'transfer.ewayBillValidUntil': PORTAL_END,
 	'transfer.claimReceivedOn': { ...BOOKS_MONEY, part: 'stock' },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 

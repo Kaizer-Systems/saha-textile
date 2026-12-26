@@ -108,12 +108,17 @@ const QUARTERS = Array.from(
 	{ length: (24 * 60) / DATE_STEP_MINUTES },
 	(_, step) => `${two(Math.floor((step * DATE_STEP_MINUTES) / 60))}:${two((step * DATE_STEP_MINUTES) % 60)}`,
 );
+const HOURS = Array.from({ length: 24 }, (_, hour) => two(hour));
+const MINUTES = Array.from({ length: 60 }, (_, minute) => two(minute));
+const minutesOf = (hour: string): string[] => MINUTES.map((minute) => `${hour}:${minute}`);
+const EVERY_MINUTE = HOURS.flatMap(minutesOf);
 
 /**
  * One date in a form, on the theme's calendar (date rules, Part 9; Q1 c, Q2 a, Q4 a, Q5 a and ruling 30): a day, a day
  * and time (India's), a month or a financial year. The form gets what the browser's own box gave it (`2026-05-08`,
  * `2026-05-08T11:00`, `2026-05`, empty text for none), so the form around it does not change, with `[(value)]`,
- * `ngModel` and reactive forms.
+ * `ngModel` and reactive forms. A plan's time is one list of quarter hours; a field kept to the real minute (`exact`: an
+ * e-way bill's end) has an hour and a minute, a list each.
  *
  * **Nothing is typed.** The field and the line above the calendar only show the day; a pick alone sets it. The value
  * lives here and in the form's control and is never read back from the page, so changing the page's HTML (`value`,
@@ -419,6 +424,25 @@ export class DateBox implements ControlValueAccessor, Validator {
 			return { value: time, label: problem ? this.shutTime(label, problem) : label, disabled: !!problem };
 		});
 	});
+	/** A field kept to the real minute: its time is picked as an hour and a minute. */
+	protected readonly exact = computed(() => !!this.rule().exact);
+	private readonly works = (time: string, day = this.value().slice(0, 10)): boolean =>
+		!this.problemOf(`${day}T${time}`, this.offered());
+	/** The day's hours ("10 am"), each open while one of its minutes is, and the minutes of the hour it holds. */
+	protected readonly hours = computed((): Select2Option[] =>
+		HOURS.map((hour) => ({
+			value: hour,
+			label: timeText(this.sent(`${this.value().slice(0, 10)}T${hour}:00`) as string).replace(':00', ''),
+			disabled: !minutesOf(hour).some((time) => this.works(time)),
+		})),
+	);
+	protected readonly minutes = computed((): Select2Option[] =>
+		MINUTES.map((minute) => ({
+			value: minute,
+			label: minute,
+			disabled: !this.works(`${this.value().slice(11, 13)}:${minute}`),
+		})),
+	);
 	/** "10:15 am · before now". */
 	private shutTime(time: string, { why }: DateProblem): string {
 		const said = ['before_now', 'before_start', 'after_end'].includes(why);
@@ -559,13 +583,26 @@ export class DateBox implements ControlValueAccessor, Validator {
 		if (row && !row.disabled) this.put(`${this.value().slice(0, 10)}T${row.value}`);
 	}
 
+	/** An hour of our own list that isn't shut, with the minute the box had, else the hour's first that works. */
+	protected pickHour(picked: Select2UpdateValue): void {
+		const row = this.hours().find(({ value }) => value === picked);
+		if (!row || row.disabled) return;
+		const hour = row.value as string;
+		const times = [`${hour}:${this.value().slice(14, 16)}`, ...minutesOf(hour)];
+		this.put(`${this.value().slice(0, 11)}${times.find((time) => this.works(time)) as string}`);
+	}
+	protected pickMinute(picked: Select2UpdateValue): void {
+		const row = this.minutes().find(({ value }) => value === picked);
+		if (row && !row.disabled) this.put(`${this.value().slice(0, 14)}${row.value}`);
+	}
+
 	/** A day with its time: the one the box had, else an end's last minute, else the first that is still to come. */
 	private withTime(day: string): string {
-		const works = (time: string) => !this.problemOf(`${day}T${time}`, this.offered());
+		const works = (time: string) => this.works(time, day);
 		const wanted = [this.value().slice(11), this.rule().ends ? LAST_MINUTE : ''].filter(
 			(time) => time && works(time),
 		);
-		return `${day}T${wanted[0] ?? QUARTERS.find(works) ?? LAST_MINUTE}`;
+		return `${day}T${wanted[0] ?? (this.exact() ? EVERY_MINUTE : QUARTERS).find(works) ?? LAST_MINUTE}`;
 	}
 
 	protected clear(): void {

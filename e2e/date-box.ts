@@ -43,14 +43,26 @@ export async function dayCell(page: Page, day: string): Promise<Locator> {
 	return cell;
 }
 
+/** The rows that hold a time: one list of times, or an hour and a minute where the real minute is kept. */
+const timeRows = (time: string, lists: number): string[] => {
+	const [, hour, minute, half] = /^(\d+):(\d\d) (am|pm)$/.exec(time) ?? [];
+	return lists === 2 ? [`${hour} ${half}`, `${minute}`] : [time];
+};
+
 /** Picks a day in the box's calendar, and a time where it has one ("4:15 pm"). */
 export async function pickDay(page: Page, box: Locator, day: string, time?: string): Promise<void> {
 	const picked = time ? `${dayInWords(day)} · ${time}` : dayInWords(day);
 	await openCalendar(page, box);
 	await (await dayCell(page, day)).locator('.custom-day').click();
 	if (time) {
-		await calendar(page).locator('select2 .select2-selection').click();
-		await page.locator('.select2-results__option', { hasText: new RegExp(`^\\s*${time}`) }).click();
+		const lists = calendar(page).locator('select2');
+		await expect(lists.first()).toBeVisible();
+		for (const [at, row] of timeRows(time, await lists.count()).entries()) {
+			const list = lists.nth(at);
+			await list.locator('.select2-selection').click();
+			await page.locator('.select2-results__option', { hasText: new RegExp(`^\\s*${row}(?!\\d)`) }).click();
+			await expect(list.locator('.select2-selection__rendered')).toContainText(row);
+		}
 		// The list hands its choice over just after the click: Esc in that same instant would shut it with the choice unsaid.
 		await expect(box).toHaveValue(picked);
 		await page.keyboard.press('Escape');

@@ -202,6 +202,36 @@ describe('Update vehicle (EW2)', () => {
 		expect(typed.store.doc?.validUntil).toBe('2026-12-06T18:29:59.000Z');
 	});
 
+	it('takes an end the portal can show: after its making, and an extension’s past the one it has', async () => {
+		const refusedFor = async (action: Promise<unknown>) => {
+			const error = await action.catch((thrown: unknown) => thrown);
+			return ((error as BadRequestException).getResponse() as { issues: unknown[] }).issues[0];
+		};
+		const { service, store, repo, changes, gateway } = setup();
+		const vehicle = (validUntil: string) =>
+			service.partB('edoc_1', partB({ validUntil, byHand: true }), owner, DEC_1);
+		// A year too early: before the bill was made.
+		expect(await refusedFor(vehicle('2025-12-06T18:29:00.000Z'))).toMatchObject({
+			path: 'validUntil',
+			code: 'date_before_event',
+			params: { boundary: '2026-11-30T11:01:00.000Z', event: 'ewb_made' },
+		});
+		const longer = (validUntil: string, byHand = true) =>
+			service.extend('edoc_1', extend({ validUntil, byHand }), owner, DEC_3_6PM);
+		// The end it has already, 3 Dec at 11:59 pm, is no extension; from midnight on it is.
+		for (const validUntil of ['2026-12-03T18:29:00.000Z', '2026-12-03T18:29:59.000Z', '2025-12-05T18:29:00.000Z'])
+			expect(await refusedFor(longer(validUntil))).toMatchObject({
+				path: 'validUntil',
+				code: 'date_before_event',
+				params: { boundary: '2026-12-03T18:30:00.000Z', event: 'ewb_over' },
+			});
+		expect([repo.replace.mock.calls.length, changes, gateway.extend.mock.calls.length]).toEqual([0, [], 0]);
+		// The end it has, sent with a new vehicle, changes nothing and is taken.
+		await vehicle('2026-12-03T18:29:59.000Z');
+		await longer('2026-12-03T18:30:00.000Z');
+		expect(store.doc?.validUntil).toBe('2026-12-03T18:30:00.000Z');
+	});
+
 	it('takes the carrier’s paper of today or older, by either action, and none dated ahead', async () => {
 		const { service, store, repo, changes } = setup();
 		const ways = {

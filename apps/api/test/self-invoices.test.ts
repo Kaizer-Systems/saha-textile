@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import type { PaymentVoucher, RcmChoice, SelfInvoice, TaxRuleEntry } from '@saha-textile/contracts';
 import { GST_LAW } from '@saha-textile/core-domain';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -13,6 +13,12 @@ import { SelfInvoicesModule } from '../src/self-invoices/self-invoices.module';
 import { SelfInvoicesService } from '../src/self-invoices/self-invoices.service';
 import { payingCash } from './cash-memory';
 import { NO_OPENINGS, paidAheadOf } from './no-openings';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('si_problem_', 'pur_problem_', 'eb_problem_', 'location_problem_');
+
+/** What isn't there (any more), as the admin words it. */
+const gone = (code: string) => ({ status: 404, response: { issues: [{ code }] } });
 
 /** Reverse charge: self-invoices and payment vouchers (accounts brief D2–D4, decision D5). */
 
@@ -338,8 +344,8 @@ describe('a reverse-charge supply (D2)', () => {
 			NOW,
 		);
 		expect([far.interState, far.igstINR, far.createdBy]).toEqual([true, 3_000, null]);
-		await expect(s.service.create(write({ supplierId: 'sup_none' }) as never, owner, NOW)).rejects.toBeInstanceOf(
-			NotFoundException,
+		await expect(s.service.create(write({ supplierId: 'sup_none' }) as never, owner, NOW)).rejects.toMatchObject(
+			gone('supplier_not_found'),
 		);
 		await expect(s.service.create(write({ supplierId: 'sup_gst' }) as never, owner, NOW)).rejects.toThrow(
 			'supplier_has_gstin',
@@ -378,7 +384,7 @@ describe('a reverse-charge supply (D2)', () => {
 		s.raced.clear();
 		const issued = await s.service.issue(draft.id, 2, owner, NOW);
 		await expect(s.service.save(issued.id, write() as never, owner, NOW)).rejects.toThrow('self_invoice_not_draft');
-		await expect(s.service.get('si_none')).rejects.toBeInstanceOf(NotFoundException);
+		await expect(s.service.get('si_none')).rejects.toMatchObject(gone('self_invoice_not_found'));
 	});
 
 	it('deletes a draft only', async () => {
@@ -479,7 +485,7 @@ describe('paying it: a payment voucher (D3)', () => {
 		);
 		expect(await s.service.paymentVoucher(voucher.id)).toBe(voucher);
 		expect(await s.service.paymentVouchersFor('selfInvoice', issued.id)).toEqual([voucher]);
-		await expect(s.service.paymentVoucher('pv_none')).rejects.toBeInstanceOf(NotFoundException);
+		await expect(s.service.paymentVoucher('pv_none')).rejects.toMatchObject(gone('payment_voucher_not_found'));
 	});
 
 	it('pays cash from the cash ledger, and a chosen bank only if it is a bank', async () => {
@@ -530,12 +536,14 @@ describe('paying it: a payment voucher (D3)', () => {
 		const issued = await s.service.issue(draft.id, 0, owner, NOW);
 		for (const [patch, refusal] of [
 			[{ version: 0 }, 'self_invoice_changed'],
-			[{ amountINR: 60_001 }, 'overpayment'],
 			[{ paidOn: '2026-11-22' }, 'paid_in_future'],
 			[{ paidOn: '2026-10-31' }, 'paid_before_received'],
 		] as const) {
 			await expect(s.service.pay(issued.id, pay(patch) as never, owner, NOW)).rejects.toThrow(refusal);
 		}
+		await expect(s.service.pay(issued.id, pay({ amountINR: 60_001 }) as never, owner, NOW)).rejects.toMatchObject({
+			response: { issues: [{ code: 'overpayment', params: { leftINR: 60_000 } }] },
+		});
 		await expect(
 			s.service.pay(issued.id, pay({ amountINR: 0.004 + 60_000 }) as never, owner, NOW),
 		).resolves.toBeDefined();
@@ -922,6 +930,20 @@ describe('cancelling a payment voucher', () => {
 		await expect(s.service.cancelPaymentVoucher(voucher.id, { reason: 'Again' }, owner, NOW)).rejects.toThrow(
 			'payment_voucher_cancelled',
 		);
+	});
+
+	it('is refused in words to the second of two people cancelling it at once', async () => {
+		const s = setup();
+		const issued = await issueOne(s);
+		const { voucher } = await s.service.pay(issued.id, pay() as never, owner, NOW);
+		s.reverseByKey.mockImplementationOnce(async () => {
+			// The other person's cancel lands between the reading and the writing.
+			s.vouchers.set(voucher.id, { ...voucher, status: 'cancelled' });
+			return { id: 'jv_theirs' } as never;
+		});
+		await expect(
+			s.service.cancelPaymentVoucher(voucher.id, { reason: 'Paid twice' }, owner, NOW),
+		).rejects.toMatchObject({ status: 409, response: { issues: [{ code: 'payment_voucher_changed' }] } });
 	});
 
 	it('cancels a purchase entry payment with the purchases reversal, and refuses others and locked months', async () => {

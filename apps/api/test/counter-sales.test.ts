@@ -358,7 +358,11 @@ describe('a counter sale (P2)', () => {
 				shipsFromLocationId: 'loc_gar',
 				totalINR: 1950,
 				salesman: { employeeId: 'emp_sohini' },
-				buyer: { name: 'Shreya Ghosh', mobile: '+91 98311 22334', gstin: null },
+				buyer: {
+					name: 'Shreya Ghosh',
+					mobile: { countryCallingCode: '91', number: '9831122334' },
+					gstin: null,
+				},
 				lines,
 			},
 			payments: [

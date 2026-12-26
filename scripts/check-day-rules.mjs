@@ -31,6 +31,7 @@ import { readRoutes } from './portal/route-inventory.mjs';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const REGISTER = 'scripts/day-rules.json';
 const CONTRACTS = 'packages/contracts/dist/index.js';
+const CORE_ROOT = 'packages/core-domain/src';
 const FREE = 'free: ';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -137,21 +138,29 @@ export function routesWithDays(root, contracts) {
 // ---------------------------------------------------------------------------------------------------------------
 // The rules the API asks for
 
-/** The rules some service asks for by name, outside the date rules themselves. A name in a type (`'a' | 'b'`) is no asking. */
+/**
+ * The rules some service asks for by name (`checkDay(rules, 'payment.receivedOn', …)`), outside the date rules
+ * themselves. A form with many days hands them over in a list, each with its rule (`field: 'employee.joinedOn'`): core
+ * and the date rules' own records make such lists. A name in a type (`'a' | 'b'`) is no asking.
+ */
 export function rulesAsked(root, rules) {
 	const asked = new Set();
-	const read = (folder) => {
+	const records = join(root, CONTROLLER_ROOT, 'date-rules');
+	const read = (folder, asks) => {
 		for (const name of readdirSync(folder)) {
 			const path = join(folder, name);
 			if (statSync(path).isDirectory()) {
-				if (path !== join(root, CONTROLLER_ROOT, 'date-rules')) read(path);
+				if (path !== records) read(path, asks);
 			} else if (/\.ts$/.test(name) && !/\.(?:test|spec)\.ts$/.test(name)) {
 				const text = blankComments(readFileSync(path, 'utf8')).replace(/\|\s*'[^']*'|'[^']*'\s*\|/g, '');
-				for (const rule of rules) if (text.includes(`'${rule}'`)) asked.add(rule);
+				for (const rule of rules) if (text.includes(asks(rule))) asked.add(rule);
 			}
 		}
 	};
-	read(join(root, CONTROLLER_ROOT));
+	const named = (rule) => `'${rule}'`;
+	const handedOver = (rule) => `field: '${rule}'`;
+	read(join(root, CONTROLLER_ROOT), named);
+	for (const folder of [records, join(root, CORE_ROOT)]) read(folder, handedOver);
 	return asked;
 }
 

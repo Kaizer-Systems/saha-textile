@@ -161,7 +161,7 @@ describe('the register', () => {
 
 describe('the command', () => {
 	/** A throwaway checkout with one route that takes `Pay`, and the register given. */
-	function checkout(register, service = "check('pay.on')") {
+	function checkout(register, service = "check('pay.on')", more = {}) {
 		const root = mkdtempSync(join(tmpdir(), 'day-rules-'));
 		folders.push(root);
 		const files = {
@@ -186,6 +186,8 @@ export class PayController {
 			'apps/api/src/pay/pay.service.ts': `${service};\n`,
 			'apps/api/src/pay/pay.service.test.ts': "check('pay.on');\n",
 			'apps/api/src/date-rules/records.ts': "const r = { 'pay.on': 1 };\n",
+			'packages/core-domain/src/pay/pay.ts': "export const word = 'pay.on';\n",
+			...more,
 			[REGISTER]: JSON.stringify(register),
 		};
 		for (const [path, content] of Object.entries(files)) {
@@ -215,6 +217,12 @@ export class PayController {
 			code: 1,
 			said: 'check-day-rules: 1 problem(s)\n  POST /pay paidOn: no service asks for the date rule "pay.on"',
 		});
+	});
+
+	test('a rule handed over with its day, in core or in the date rules’ records, is asked for', () => {
+		const days = "export const days = (sent) => [{ field: 'pay.on', value: sent.paidOn }];\n";
+		for (const path of ['packages/core-domain/src/pay/pay-days.ts', 'apps/api/src/date-rules/records-pay.ts'])
+			assert.deepEqual([...rulesAsked(checkout(named, 'judge(days)', { [path]: days }), ['pay.on'])], ['pay.on']);
 	});
 
 	test('lists each route’s days with their answers', async () => {

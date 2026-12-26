@@ -22,7 +22,6 @@ import {
 	type OrderBuyer,
 	type OrderListQuery,
 	type OrderSettingsRead,
-	type SiteSettingKey,
 } from '@saha-textile/contracts';
 import {
 	CouponUsedUpError,
@@ -73,6 +72,7 @@ import {
 	type OrdersBuildDoc,
 } from '../models/index';
 import { MongoTransactionManager, sessionFrom } from '../transaction-manager';
+import { writeSetting } from './write-setting';
 import { orderChanged, withOrderListed } from './insight-order-changes';
 
 type FilterQuery<T> = QueryFilter<T>;
@@ -1463,37 +1463,6 @@ export class MongoLedgerRepository implements LedgerRepository {
 /* ---------------------------------------------------------------------------------------------- */
 /* Settings kept as typed site settings, with a revision check                                     */
 /* ---------------------------------------------------------------------------------------------- */
-
-async function writeSetting<T extends { revision: number }>(
-	key: SiteSettingKey,
-	value: T,
-	expectedRevision: number,
-): Promise<T> {
-	const next = { ...value, revision: expectedRevision + 1 };
-	if (expectedRevision === 0) {
-		// The first save, when the record may not exist yet, is one guarded write: it matches a record still at revision 0,
-		// or one whose revision is missing or cannot be read, and inserts when there is none. A record someone saved a
-		// moment ago no longer matches, and the insert this then tries is refused by its `_id`, so two first saves at
-		// once save one.
-		try {
-			await SiteSettingModel.updateOne(
-				{ _id: key, 'value.revision': { $not: { $gt: 0 } } },
-				{ $set: { value: next } },
-				{ upsert: true },
-			).exec();
-		} catch (error) {
-			if ((error as { code?: number }).code !== 11000) throw error;
-			throw new StaleRevisionError('setting', key);
-		}
-		return next;
-	}
-	const result = await SiteSettingModel.updateOne(
-		{ _id: key, 'value.revision': expectedRevision },
-		{ $set: { value: next } },
-	).exec();
-	if (result.matchedCount === 0) throw new StaleRevisionError('setting', key);
-	return next;
-}
 
 export class MongoDocumentNumberingRepository implements DocumentNumberingRepository {
 	async get(): Promise<DocumentNumberingSettings> {

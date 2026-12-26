@@ -128,7 +128,10 @@ export class InventorySettingsService {
 			updatedAt: new Date().toISOString(),
 			updatedBy: actor,
 		});
-		await this.settings.save(next);
+		// The year-end count's distance is changed on Settings › Date rules: unless this save names it, it stays as stored,
+		// so the two pages saved at one moment never undo each other.
+		const { yearEndCount: _kept, ...own } = next;
+		await this.settings.save(body.yearEndCount ? next : own);
 
 		const name = await this.support.nameOf(actor);
 		const changes: string[] = [];

@@ -63,6 +63,7 @@ export * from './media-zip.repository';
 export * from './media-waiting-work.repository';
 export * from './purchasing.repository';
 export * from './orders-build.repository';
+export * from './date-rules.repository';
 export * from './document-format.repository';
 export * from './document-issuer.repository';
 export * from './document-signature.repository';

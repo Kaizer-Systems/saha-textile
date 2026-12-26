@@ -1407,6 +1407,15 @@ export class MongoInventorySettingsRepository implements InventorySettingsReposi
 	async save(settings: InventorySettings): Promise<void> {
 		await InventorySettingsModel.updateOne({ _id: 'inventory' }, { $set: settings }, { upsert: true }).exec();
 	}
+
+	async setCountRollDays(days: number | null, context?: TransactionContext): Promise<void> {
+		const field = 'yearEndCount.rollDays';
+		await InventorySettingsModel.updateOne(
+			{ _id: 'inventory' },
+			days === null ? { $unset: { [field]: 1 } } : { $set: { [field]: days } },
+			{ upsert: true, session: sessionFrom(context) },
+		).exec();
+	}
 }
 
 export class MongoShopDetailsRepository implements ShopDetailsRepository {

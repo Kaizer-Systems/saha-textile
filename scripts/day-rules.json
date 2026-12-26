@@ -441,7 +441,8 @@
 			":day": "refused: attendance_nothing_waiting"
 		},
 		"POST /admin/payroll/statutory/:kind/:period/filed": {
-			":period": "refused: statutory_return_not_found"
+			":period": "refused: statutory_return_not_found",
+			"filedOn": "payroll.statutoryFiledOn"
 		},
 		"POST /admin/payroll/overpayments/:month/:employeeId": {
 			":month": "refused: payroll_overpayment_not_found"
@@ -458,7 +459,8 @@
 			"openingPay[].months[].month": "refused: opening_pay_before_books_only"
 		},
 		"POST /admin/payroll/bonus/:year/pay": {
-			":year": "refused: bonus_nothing"
+			":year": "refused: bonus_nothing",
+			"paidOn": "payroll.bonusPaidOn"
 		},
 		"POST /admin/payroll/bonus/:year/undo": {
 			":year": "refused: bonus_payment_not_found",
@@ -468,7 +470,8 @@
 			":month": "refused: payroll_attendance_not_locked"
 		},
 		"POST /admin/payroll/runs/:month/step": {
-			":month": "refused: payroll_run_not_found"
+			":month": "refused: payroll_run_not_found",
+			"paidOn": "payroll.paidOn"
 		},
 		"POST /admin/payroll/runs/:month/posting/undo": {
 			":month": "refused: payroll_run_not_found",
@@ -481,7 +484,8 @@
 			":month": "refused: payroll_run_not_found"
 		},
 		"POST /admin/payroll/statutory/:kind/:period/paid": {
-			":period": "refused: statutory_return_not_found"
+			":period": "refused: statutory_return_not_found",
+			"paidOn": "payroll.statutoryPaidOn"
 		},
 		"POST /admin/payroll/statutory/:kind/:period/paid/undo": {
 			":period": "refused: statutory_payment_not_found",
@@ -490,6 +494,12 @@
 		"POST /admin/businesses/:id/set-off-setting": {
 			"signedOn": "businessAgreement.signedOn",
 			"validUntil": "businessAgreement.validUntil"
+		},
+		"POST /admin/payroll/overpayments/settle/:employeeId": {
+			"on": "payroll.advanceSettledOn"
+		},
+		"POST /admin/payroll/advances/:employeeId": {
+			"givenOn": "payroll.advanceGivenOn"
 		}
 	},
 	"toDo": {
@@ -664,9 +674,6 @@
 				"POST /admin/attendance/me/leave/requests": ["days[].day"],
 				"POST /admin/attendance/leave/:employeeId/requests": ["days[].day"],
 				"POST /admin/payroll/rules": ["from", "states[].minimumWages[].from", "states[].holidays[].day"],
-				"POST /admin/payroll/statutory/:kind/:period/filed": ["filedOn"],
-				"POST /admin/payroll/overpayments/settle/:employeeId": ["on"],
-				"POST /admin/payroll/advances/:employeeId": ["givenOn"],
 				"POST /admin/payroll/employees": [
 					"joinedOn",
 					"leftOn",
@@ -683,11 +690,8 @@
 					"taxDeclarations[].chosenOn",
 					"openingLeave[].asOf"
 				],
-				"POST /admin/payroll/bonus/:year/pay": ["paidOn"],
 				"PUT /admin/payroll/attendance/:month": [":month", "rows[].extraDays[].day"],
-				"POST /admin/payroll/runs/:month/step": ["paidOn"],
-				"POST /admin/payroll/employees/:id/revision": ["from"],
-				"POST /admin/payroll/statutory/:kind/:period/paid": ["paidOn"]
+				"POST /admin/payroll/employees/:id/revision": ["from"]
 			}
 		}
 	}

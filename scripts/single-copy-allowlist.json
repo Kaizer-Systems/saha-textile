@@ -1434,7 +1434,7 @@
 			"text": "timer = setTimeout(() => refuse(new DocumentRenderError('document_too_slow')), this.config.timeoutMs);",
 			"fix": "F-LEASE",
 			"reason": "time limit of one print, cleared when it ends",
-			"acceptedBy": "proposed 26 Dec 2026, waiting for the lead’s yes"
+			"acceptedBy": "lead, 26 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",

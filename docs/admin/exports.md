@@ -47,7 +47,7 @@ A list too long for a PDF is refused with the number of rows a PDF takes and the
 The rows travel in the request, so its size is limited too, and the limits are stated together in `packages/contracts/src/exports.ts`:
 
 - The route takes a request of 12 MB (`EXPORT_BODY_MAX_BYTES`): 20,000 rows of the widest lists come to about 8 MB. It names that limit with `@RouteConfig({ bodyLimit })`, and the edge has a location of its own for `/admin/exports` with the same one ([Request lifecycle](../backend/request-lifecycle.md)). Every other address keeps the ordinary limits.
-- A PDF takes 4,000 cells (`EXPORT_PDF_CELLS_MAX`: 333 rows of twelve columns, 1,000 of four) and 512 KB of rows (`EXPORT_PDF_ROWS_MAX_BYTES`). The browser in the worker lays out every row at once, and its memory grows with the cells and the length of their text: a list at these limits takes about 400 MB of the worker's 1 GB, beside the worker's own 260 MB and the photos it makes. CSV and Excel hold any list one file takes.
+- A PDF takes 4,000 cells (`EXPORT_PDF_CELLS_MAX`: 333 rows of twelve columns, 1,000 of four) and 512 KB of rows (`EXPORT_PDF_ROWS_MAX_BYTES`). The browser in the worker lays out every row at once, and its memory grows with the cells and the length of their text: a worker of 1 GB prints a list at these limits, and less has not been shown to be enough. CSV and Excel hold any list one file takes.
 - A PDF the server still can't draw ends as a named failure, never as a wait without an end: [PDFs in the worker](../backend/queues-and-worker.md#pdfs-in-the-worker).
 - Excel is written row by row, never as a whole workbook in memory.
 

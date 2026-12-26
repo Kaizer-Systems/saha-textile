@@ -47,7 +47,7 @@ A document that can't be drawn ends by name (`DocumentRenderError`), and the API
 
 After either, the browser is closed and the next document gets a new one. A failed job stays in Redis for a day.
 
-The figures are for a worker of 1 GB, as an 8 GB server gives it. A worker of 576 MB (a 4 GB server) draws an invoice, and refuses the longest exports by name. Smaller ones have no room for the browser.
+The limits are for a worker of 1 GB, as an 8 GB server gives it. Less has not been shown to be enough: on a smaller server a print may end with one of these two codes.
 
 The server has no fonts of a desktop, so a character that a page's own fonts lack prints as a blank there and looks right everywhere else. Every print loads the three files of `apps/api/src/documents/document-fonts.ts` (Public Sans with ₹, Noto Sans Bengali). The image adds DejaVu for three signs those files lack (→ ✓ └). `prints-have-their-fonts.test.ts` reads each print against the fonts it carries, and fails when a new place that prints is not among them.
 

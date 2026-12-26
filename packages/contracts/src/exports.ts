@@ -28,9 +28,9 @@ const Cell = z.union([z.string().max(2000), z.number(), z.null()]);
  *   `docker/production/nginx/edge.conf.template` and `docker/stack/nginx/edge.conf`;
  *   `scripts/deploy/edge-config.test.mjs` keeps the three in step);
  * - a PDF is drawn by a browser in the worker that lays out every row at once, and that takes memory by the cell and by
- *   the length of its text: some 400 MB at the limits below. The worker has 1 GB for that, its own 260 MB and the photos
- *   it makes meanwhile, so a PDF takes 4,000 cells (`EXPORT_PDF_CELLS_MAX`: 333 rows of twelve columns, 1,000 of four) and
- *   512 KB of rows (`EXPORT_PDF_ROWS_MAX_BYTES`). CSV and Excel take them all, and the refusal says so.
+ *   the length of its text. It takes 4,000 cells (`EXPORT_PDF_CELLS_MAX`: 333 rows of twelve columns, 1,000 of four) and
+ *   512 KB of rows (`EXPORT_PDF_ROWS_MAX_BYTES`), which a worker of 1 GB prints; less memory has not been shown to be
+ *   enough. CSV and Excel take them all, and the refusal says so.
  */
 export const EXPORT_BODY_MAX_BYTES = 12 * 1024 * 1024;
 export const EXPORT_PDF_CELLS_MAX = 4_000;

@@ -734,6 +734,11 @@ describe('the order page: words', () => {
 		expect(page.buyerPhone()).toBe('+91 98000 00000');
 		data.set(detail({ buyer: { name: 'A', mobile: { countryCallingCode: '44', number: '7700 900' } } }));
 		expect(page.buyerPhone()).toBe('+44 7700900');
+		// A counter bill's phone that can't be read as a number, as it was typed.
+		data.set(detail({ buyer: { name: 'A', mobile: null, mobileAsTyped: '98311 2233' } }));
+		expect(page.buyerPhone()).toBe('98311 2233');
+		data.set(detail({ buyer: { name: 'A', mobile: null } }));
+		expect(page.buyerPhone()).toBe('');
 		data.set(detail({ buyer: null }));
 		expect(page.buyerPhone()).toBe('');
 		expect(page.buyerFirstName()).toBe('');

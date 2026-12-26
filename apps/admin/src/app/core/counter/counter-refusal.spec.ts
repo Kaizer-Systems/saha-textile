@@ -31,6 +31,13 @@ describe('the words of a counter refusal', () => {
 		expect(counterProblemKey('counter_address_needed').key).toBe('counter_problem_counter_address_needed_gstin');
 	});
 
+	it('names a phone that can’t be read, as it was typed', () => {
+		expect(counterProblemKey('counter_phone_unreadable', { phone: '98311 2233' })).toEqual({
+			key: 'counter_problem_counter_phone_unreadable',
+			params: { phone: '98311 2233' },
+		});
+	});
+
 	it('names the bill an earlier press made', () => {
 		expect(
 			counterProblemKey('counter_sale_already_made', { number: 'ST-9', invoice: 'TI/26-27/000154' }).params,

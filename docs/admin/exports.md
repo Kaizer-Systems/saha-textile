@@ -48,7 +48,7 @@ file. Any signed-in admin may call it, because the rows come from a screen that 
 
 A refused export says why once, in the reader's language:
 
-- **Too many rows** (`export_too_large`): a list of more rows than one file takes, a request over the server's size and an audit report over a period with more changes than it reads show "Too many entries for one file; choose a shorter period."
+- **Too many rows** (`export_too_large`): a list of more rows than one file takes, a request over the server's size and an audit report over a period with more changes than it reads show "Too many entries for one file; choose a shorter period." A list that has filters and no period (All stock, Stock ageing, the Reorder list, Gift cards, the Worklist) says how many rows it has and to narrow the filters: its source carries `narrowedBy: 'filters'`.
 - **Too long for a PDF** (`export_pdf_too_large`): the number of rows a PDF takes, and that CSV and Excel take them all.
 - **Anything else** (a file name it can't use, a page that could not be read, no answer): "The export didn't go through. Try again."
 

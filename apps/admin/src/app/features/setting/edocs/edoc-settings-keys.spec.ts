@@ -77,7 +77,16 @@ const ANY_DAY: DateBoundsView = {
 	staffBackDays: 7,
 	opensOn: '2026-12-18',
 };
-const refusal = (message: string) => ({ error: { error: { message } } });
+/** As the API's error filter sends a refusal: the code in its issue, and a message of its own that says nothing. */
+const refusal = (code: string) => ({
+	error: {
+		error: {
+			code: 'validation_failed',
+			message: 'The request could not be processed.',
+			issues: [{ path: ['request'], message: code, code }],
+		},
+	},
+});
 const row = (id: string) => EDOC_PATH_ROWS.find((r) => r.id === id) as (typeof EDOC_PATH_ROWS)[number];
 
 function mount(
@@ -237,7 +246,8 @@ describe('a path’s keys (EI2, AE2, AE3)', () => {
 	it('names a refusal by its code, says it simply failed otherwise, and keeps what was typed', async () => {
 		const saveKeys = vi
 			.fn()
-			.mockReturnValueOnce(throwError(() => refusal('edoc_keys_rejected: the portal said no')))
+			.mockReturnValueOnce(throwError(() => refusal('edoc_path_needs_tested_keys:irpDirect')))
+			.mockReturnValueOnce(throwError(() => refusal('edoc_settings_changed')))
 			.mockReturnValueOnce(throwError(() => refusal('quota')))
 			.mockReturnValueOnce(throwError(() => new Error('down')));
 		const { page, notifier } = await opened(view(), { saveKeys });
@@ -245,7 +255,9 @@ describe('a path’s keys (EI2, AE2, AE3)', () => {
 		page.userName.set('api');
 		page.password.set('pw');
 		await page.saveKeys();
-		expect(notifier.showError).toHaveBeenLastCalledWith('edoc_keys_rejected');
+		expect(notifier.showError).toHaveBeenLastCalledWith('edoc_path_needs_tested_keys');
+		await page.saveKeys();
+		expect(notifier.showError).toHaveBeenLastCalledWith('edoc_settings_changed');
 		await page.saveKeys();
 		expect(notifier.showError).toHaveBeenLastCalledWith('edoc_save_failed');
 		await page.saveKeys();

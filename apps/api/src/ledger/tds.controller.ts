@@ -149,6 +149,6 @@ export class TdsController {
 		@Body(new ZodValidationPipe(TdsReceivableMark)) body: TdsReceivableMark,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.tds.markIn26as(id, body.in26as, body.on, principal?.userId ?? null);
+		return this.tds.markIn26as(id, body, principal);
 	}
 }

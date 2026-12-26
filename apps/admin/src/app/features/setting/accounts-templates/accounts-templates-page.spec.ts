@@ -9,8 +9,10 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
+import { refused, speak } from '@core/accounts/cash-short.testing';
 import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { CompanyGateway } from '@core/company/company.gateway';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -201,6 +203,31 @@ describe('New template and Import (AT2)', () => {
 		const failing = setup({ fail: new Error('offline') });
 		await failing.page.importFile(file('{}'));
 		expect(failing.notifier.showError).toHaveBeenCalledWith('at_action_failed');
+	});
+
+	it('says in either language which day of an imported version is wrong, and which days work', async () => {
+		// Version 1 of the file starts on 1 April 2026 and ends the day before.
+		const fail = refused('date_before_start', {
+			field: 'ruleData.to',
+			why: 'before_start',
+			sent: '2026-03-31',
+			boundary: '2026-04-01',
+			event: 'start',
+			first: '2026-04-01',
+			today: '2026-12-26', // law-values:allow an example day for specs
+		});
+		const { page, notifier } = setup({ fail });
+		for (const [lang, days] of [
+			['en', ['31 Mar 2026', '1 Apr 2026']],
+			['bn', ['31 মার্চ 2026', '1 এপ্রিল 2026']],
+		] as const) {
+			const words = speak(lang);
+			await page.importFile({ files: [{ text: async () => '{}' }], value: '' });
+			const said = String(notifier.showError.mock.lastCall?.[0]);
+			expect(said).toContain(words['date_field_ruleData_to']);
+			for (const day of days) expect(said).toContain(day);
+		}
+		setDateLanguage('en');
 	});
 
 	it('shows a template with only a draft, and hides the buttons from those who can’t make templates', async () => {

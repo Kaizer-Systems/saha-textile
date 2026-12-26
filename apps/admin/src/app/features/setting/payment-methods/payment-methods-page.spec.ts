@@ -1,3 +1,4 @@
+import '@angular/localize/init';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
@@ -9,6 +10,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { BanksGateway } from '@core/accounts/banks.gateway';
 import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRefused } from '@core/date-rules/day-refused.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
@@ -138,6 +142,7 @@ function setup(
 		clearBank: vi.fn(answer),
 		remove: vi.fn(answer),
 	};
+	const rules = dayRules('2026-12-10');
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		imports: [
@@ -150,6 +155,7 @@ function setup(
 		providers: [
 			provideRouter([]),
 			provideTanStackQuery(new QueryClient()),
+			rules.provider,
 			{ provide: PaymentMethodsGateway, useValue: gateway },
 			{
 				provide: BanksGateway,
@@ -209,7 +215,8 @@ function setup(
 		],
 	});
 	const fixture = TestBed.createComponent(PaymentMethodsPage);
-	return { fixture, page: fixture.componentInstance, gateway, notifier };
+	const el = fixture.nativeElement as HTMLElement;
+	return { fixture, el, asked: rules.asked, page: fixture.componentInstance, gateway, notifier };
 }
 
 async function loaded(options: Parameters<typeof setup>[0] = {}) {
@@ -340,6 +347,10 @@ describe('the side card (F2)', () => {
 		expect(page.chargeOf('creditCard')).toEqual({ percent: 0, flatINR: 0, gstPercent: null });
 		page.setCharge('creditCard', 'percent', 1.8);
 		page.patch({ ownCharges: true, bankId: 'bank_hdfc', provider: ' Sodexo ', merchantId: '', terminalId: '' });
+		// Its bank waits for the day its box fills in.
+		await page.save();
+		expect(gateway.add).not.toHaveBeenCalled();
+		page.patch({ bankFrom: '2026-12-10' });
 		await page.save();
 		expect(gateway.add).toHaveBeenCalledWith(
 			expect.objectContaining({
@@ -351,7 +362,7 @@ describe('the side card (F2)', () => {
 				provider: 'Sodexo',
 				merchantId: null,
 				charges: { creditCard: { percent: 1.8, flatINR: 0, gstPercent: null } },
-				firstBank: expect.objectContaining({ bankAccountId: 'bank_hdfc' }),
+				firstBank: { bankAccountId: 'bank_hdfc', from: '2026-12-10' },
 			}),
 		);
 		expect(page.form()).toBeNull();
@@ -411,9 +422,11 @@ describe('the side card (F2)', () => {
 		await page.saveBank();
 		page.edit(ROWS[3] as PaymentMethodRowView);
 		await page.saveBank();
-		// Choosing its own bank starts from today, so the day is never sent empty.
+		// The day is filled in by its box, and never sent empty.
 		page.chooseOwnBank();
-		expect(page.newBank()).toEqual({ bankId: '', from: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
+		expect(page.newBank()).toEqual({ bankId: '', from: '' });
+		page.newBank.set({ bankId: 'bank_hdfc', from: '' });
+		await page.saveBank();
 		page.newBank.set({ bankId: '', from: '2026-12-01' });
 		await page.saveBank();
 		expect(gateway.setBank).not.toHaveBeenCalled();
@@ -436,6 +449,59 @@ describe('the side card (F2)', () => {
 		expect(gateway.clearBank).toHaveBeenCalledTimes(2);
 	});
 
+	it('fills in the server’s today for a new bank or a move, and saves no day its box refuses', async () => {
+		const plutus = {
+			...ROWS[3],
+			used: true,
+			usedAt: { online: false, locationIds: ['loc_b'] },
+		} as PaymentMethodRowView;
+		const rows = ROWS.map((r) => (r.id === 'plutus' ? plutus : r));
+		const { page, gateway, notifier, fixture, el, asked } = await loaded({ view: { rows } });
+		const button = (id: string) => el.querySelector<HTMLButtonElement>(`#${id}`);
+		const pick = async (id: string, day: string) => {
+			pickDay(el.querySelector(`#${id}`), day);
+			await fixture.whenStable();
+			fixture.detectChanges();
+		};
+		const shown = async () => {
+			fixture.detectChanges();
+			await fixture.whenStable();
+			fixture.detectChanges();
+		};
+		page.edit(plutus);
+		page.pickStore('loc_x');
+		await shown();
+		expect(page.form()?.movesOn).toBe('2026-12-10');
+		expect(asked).toEqual([expect.objectContaining({ field: 'paymentMethod.movesOn', record: 'plutus' })]);
+		expect(button('pm_form_save')?.disabled).toBe(false);
+		await pick('pm_form_moves_on', '2027-12-11');
+		expect(button('pm_form_save')?.disabled).toBe(true);
+		await page.save();
+		expect(gateway.edit).not.toHaveBeenCalled();
+		// Its own bank, asked for by the row it is of.
+		page.chooseOwnBank();
+		await shown();
+		expect(page.newBank()).toEqual({ bankId: '', from: '2026-12-10' });
+		expect(asked.at(-1)).toMatchObject({ field: 'paymentMethod.bankFrom', record: 'plutus' });
+		expect(button('pm_form_bank_save')?.disabled).toBe(true);
+		page.newBank.set({ bankId: 'bank_hdfc', from: '2026-12-10' });
+		await shown();
+		expect(button('pm_form_bank_save')?.disabled).toBe(false);
+		await pick('pm_form_bank_from', '2027-12-11');
+		expect(button('pm_form_bank_save')?.disabled).toBe(true);
+		await pick('pm_form_bank_from', '2026-12-12');
+		gateway.setBank.mockReturnValueOnce(throwError(() => dayRefused('paymentMethod.bankFrom')));
+		await page.saveBank();
+		expect(notifier.showError).toHaveBeenCalledWith(expect.stringContaining('date_refused_other'));
+		// A new row's first bank.
+		page.addInside(ROWS[2] as PaymentMethodRowView);
+		page.patch({ bankId: 'bank_hdfc' });
+		await shown();
+		expect(page.form()?.bankFrom).toBe('2026-12-10');
+		await pick('pm_form_bank_from', '2026-12-31');
+		expect(page.write(page.form() as never).firstBank).toEqual({ bankAccountId: 'bank_hdfc', from: '2026-12-31' });
+	});
+
 	it('removes a row, closing its card when it is the one open', async () => {
 		const { page, gateway } = await loaded();
 		page.edit(ROWS[4] as PaymentMethodRowView);
@@ -451,6 +517,7 @@ describe('the side card (F2)', () => {
 		quiet.page.patch({ nameEn: 'x' });
 		quiet.page.setTaken('counter', false);
 		quiet.page.setCharge('upi', 'percent', 1);
+		expect(quiet.page.dayWaits()).toBe(false);
 		await quiet.page.save();
 		quiet.page.addMethod();
 		await quiet.page.save();
@@ -552,10 +619,10 @@ describe('payment methods by location (brief 26 revision 11)', () => {
 		page.pickStore('');
 		expect(page.write(page.form() as never)).toMatchObject({ isDefault: false });
 		await page.save();
-		expect(gateway.edit).toHaveBeenLastCalledWith(
-			'plutus',
-			expect.objectContaining({ movesOn: expect.any(String) }),
-		);
+		expect(gateway.edit).toHaveBeenCalledTimes(1);
+		page.patch({ movesOn: '2026-12-11' });
+		await page.save();
+		expect(gateway.edit).toHaveBeenLastCalledWith('plutus', expect.objectContaining({ movesOn: '2026-12-11' }));
 		// A row never used moves without asking the day.
 		page.edit(fresh);
 		page.pickStore('loc_x');

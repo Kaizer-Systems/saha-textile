@@ -93,6 +93,21 @@ export async function placeOrder(
 }
 
 /**
+ * Picks the shop's own UPI on a payment screen. In a shop with one location the screen knows where the money is taken; with
+ * more of them, which another spec may add at any moment, someone on "All locations" says it first. "Not at a store"
+ * stands in that list whatever the shop's locations are (a warehouse is not among them), and it is what this payment is:
+ * sent to the UPI ID on the shop's invoices.
+ */
+export async function takeByUpi(on: Page | Locator, form: 'pay_ck' | 'pay' | 'receipt' = 'pay_ck'): Promise<void> {
+	const where = on.locator(`#${form}_place`);
+	// Create order draws its own cards; the pop-ups share theirs.
+	const upi = on.locator(form === 'pay_ck' ? `#pay_${UPI_METHOD}` : `#${form}_method_${UPI_METHOD}`);
+	await expect(where.or(upi).first()).toBeVisible();
+	if (await where.isVisible()) await where.selectOption('online');
+	await upi.check();
+}
+
+/**
  * Create order on its screens, up to its last button: one piece for a seeded shopper, paid in full by UPI. Hands back
  * the button that places it.
  */
@@ -106,7 +121,7 @@ export async function checkoutByUpi(page: Page, customerId: string, reference: s
 	await page.locator('app-order-product-card button.add-button:not([disabled])').first().click();
 	await expect(page.locator('.cart-listing li')).toHaveCount(1);
 	await page.locator('a.payment-btn', { hasText: /checkout/i }).click();
-	await page.locator(`#pay_${UPI_METHOD}`).check();
+	await takeByUpi(page);
 	await expect(page.locator('#pay_amount_ck')).not.toHaveValue('');
 	await page.locator('#pay_ref_ck').fill(reference);
 	return page.locator('button.payment-btn');

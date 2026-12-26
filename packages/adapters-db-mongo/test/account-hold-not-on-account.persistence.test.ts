@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
 import { chargeOnAccountOrdersFromInvoices } from '../src/migrations/account-hold-catch-up';
@@ -169,6 +169,15 @@ describe.skipIf(!hasMongoEnv())(
 			expect(said.every((line) => line.includes(`TI/${scope}/inv_gone`))).toBe(true);
 			const third = await takeBackChargesOfOrdersNotOnAccount(now);
 			expect(third).toContain('no business is charged an invoice of an order that is not on account');
+			// A runner that looked a moment before the other wrote: the row is there when it writes, so it adds none.
+			const exists = LedgerEntryModel.exists.bind(LedgerEntryModel);
+			const looks = vi
+				.spyOn(LedgerEntryModel, 'exists')
+				.mockImplementation(((row: { reversalOf: string }) =>
+					row.reversalOf === `led_inv_${id('inv_paid')}` ? { exec: async () => null } : exists(row)) as never);
+			const late = await takeBackChargesOfOrdersNotOnAccount(now);
+			looks.mockRestore();
+			expect(late).toContain('no business is charged an invoice of an order that is not on account');
 
 			const undo = await LedgerEntryModel.findById(`led_undo_inv_${id('inv_paid')}`)
 				.lean<Record<string, unknown>>()

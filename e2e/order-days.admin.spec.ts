@@ -1,6 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { AdminApi, ensureShopMakesTaxInvoices, ensureShopTakesUpi, giveHsnAndCost, type Json } from './business-setup';
+import {
+	AdminApi,
+	ensureBooksFrom,
+	ensureShopMakesTaxInvoices,
+	ensureShopTakesUpi,
+	giveHsnAndCost,
+	type Json,
+} from './business-setup';
 import { withDatabase } from './database';
 import { calendar, dayCell, dayInWords, indianDay, openCalendar, pickDay, tamper } from './date-box';
 import { checkoutByUpi, moveOrder, packFromNotes, paidByUpi, placeOrder } from './order-steps';
@@ -109,16 +116,12 @@ test.describe('The day an order was taken, keyed later', () => {
 		const api = new AdminApi(page.request);
 		const opens = `${indianDay().slice(0, 8)}01`;
 		const taken = new Date(Date.parse(opens) - 86_400_000).toISOString().slice(0, 10);
-		const { booksStartOn } = await api.ok<{ booksStartOn: string | null }>('GET', '/admin/company');
-		test.skip(
-			!!booksStartOn && taken < booksStartOn,
-			'The books begin this month: there is none before it to lock',
-		);
+		await ensureBooksFrom(api, `${taken.slice(0, 7)}-01`);
 		const lastMonth = (state: 'locked' | 'open') =>
 			api.ok('POST', '/admin/accounts/periods', {
 				months: [taken.slice(0, 7)],
 				// The order's own day posts nothing, so a month whose sales are locked takes it: only its money is asked about.
-				parts: ['sales', 'receipts'],
+				parts: ['sales', 'money'],
 				state,
 				reason: 'The month is done',
 			});
@@ -136,12 +139,15 @@ test.describe('The day an order was taken, keyed later', () => {
 			await expect(popup).toContainText('Its own month is locked');
 			await expect(book).toBeVisible();
 			await popup.getByRole('button', { name: 'Cancel' }).click();
-			await expect(page.getByRole('alert')).toContainText('Not posted: its month is locked.');
+			await expect(popup).toHaveCount(0);
+			await expect(page.getByRole('alert').filter({ hasText: 'Not posted: its month is locked.' })).toBeVisible();
 			await expect(page.locator('#pay_on_ck')).toHaveValue(dayInWords(taken));
 			await expect(page.locator('#pay_ref_ck')).toHaveValue(REFERENCE);
 			expect(await kept()).toBe(before);
 
+			// Asked again: the first answer is in before the second, which places it, is waited for.
 			await place.click();
+			await expect(book).toBeVisible();
 			const { id } = await placed(page, () => book.click());
 			await expect(page).toHaveURL(new RegExp(`/order/details/${id}$`));
 			expect(await kept()).toBe(before + 1);

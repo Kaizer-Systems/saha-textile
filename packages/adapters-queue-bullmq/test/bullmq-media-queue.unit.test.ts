@@ -14,6 +14,7 @@ const { queueCalls, queueApi, workerCalls, workerOn } = vi.hoisted(() => ({
 		add: vi.fn(async () => undefined),
 		getJob: vi.fn(async (_id: string): Promise<unknown> => undefined),
 		upsertJobScheduler: vi.fn(async () => undefined),
+		getJobScheduler: vi.fn(async (_id: string): Promise<unknown> => undefined),
 		count: vi.fn(async () => 0),
 		getWorkersCount: vi.fn(async () => 2),
 		close: vi.fn(async () => undefined),
@@ -27,6 +28,7 @@ vi.mock('bullmq', () => ({
 		add = queueApi.add;
 		getJob = queueApi.getJob;
 		upsertJobScheduler = queueApi.upsertJobScheduler;
+		getJobScheduler = queueApi.getJobScheduler;
 		count = queueApi.count;
 		getWorkersCount = queueApi.getWorkersCount;
 		close = queueApi.close;
@@ -168,6 +170,37 @@ describe('BullMqMediaJobQueue', () => {
 		expect(queueApi.upsertJobScheduler).toHaveBeenCalledWith('search-outbox', { every: 8 }, expect.anything());
 		await expect(new BullMqMediaJobQueue(connection).registerSchedules({ speed: 0 })).rejects.toThrow();
 		await expect(new BullMqMediaJobQueue(connection).registerSchedules({ speed: 1.5 })).rejects.toThrow();
+	});
+
+	it('leaves a run whose clock time has passed to run, and puts every other schedule in again', async () => {
+		const due = Date.now() - 60 * 60_000;
+		const weekly = { pattern: '0 4 * * 1', tz: 'Asia/Kolkata', next: due };
+		const registered = async (held: unknown, state: string | null) => {
+			vi.clearAllMocks();
+			queueApi.getJobScheduler.mockImplementation(async (id) => (id === 'weekly-insight' ? held : undefined));
+			queueApi.getJob.mockImplementation(async (id) =>
+				state && id === `repeat:weekly-insight:${due}`
+					? { getState: async () => state, timestamp: due }
+					: undefined,
+			);
+			await new BullMqMediaJobQueue(connection).registerSchedules();
+			const names = queueApi.upsertJobScheduler.mock.calls.map((call: unknown[]) => call[0]);
+			expect(names.length).toBe(MEDIA_SCHEDULES.length - (names.includes('weekly-insight') ? 0 : 1));
+			return names.includes('weekly-insight');
+		};
+		// The worker was off, or busy, at 04:00 on Monday: the run still waits.
+		expect(await registered(weekly, 'delayed')).toBe(false);
+		expect(await registered(weekly, 'waiting')).toBe(false);
+		// Lost with Redis, or over: only a new entry brings the next one.
+		expect(await registered(weekly, null)).toBe(true);
+		expect(await registered(weekly, 'completed')).toBe(true);
+		// Another time or zone is set for it now, or its time is still to come.
+		expect(await registered({ ...weekly, pattern: '0 5 * * 1' }, 'delayed')).toBe(true);
+		expect(await registered({ ...weekly, tz: 'UTC' }, 'delayed')).toBe(true);
+		expect(await registered({ ...weekly, next: Date.now() + 60_000 }, 'delayed')).toBe(true);
+		expect(await registered({ ...weekly, next: null }, 'delayed')).toBe(true);
+		queueApi.getJobScheduler.mockResolvedValue(undefined);
+		queueApi.getJob.mockResolvedValue(undefined);
 	});
 
 	it('reports Redis as down when a queue read fails', async () => {

@@ -176,7 +176,6 @@ describe('Settings › Purchases and stock screen (x02)', () => {
 		c.setBooks('2026-04-30');
 		c.setDeliverTo('loc_2');
 		expect(c.form()).toBeNull();
-		expect(c.booksInFuture()).toBe(false);
 		h.data.delete('admin-roles');
 		h.data.set('inventory-settings', settings({ stepRoleLabels: {} }));
 		h.bump();
@@ -200,8 +199,6 @@ describe('Settings › Purchases and stock screen (x02)', () => {
 		expect(c.form()?.booksClosedUpTo).toBeNull();
 		c.type('marginFloorPct', '120');
 		expect(c.invalid()).toEqual(['marginFloorPct']);
-		c.setBooks('2999-01-01');
-		expect(c.booksInFuture()).toBe(true);
 	});
 
 	it('saves the figures as numbers, asking first when the books open again', async () => {
@@ -234,9 +231,6 @@ describe('Settings › Purchases and stock screen (x02)', () => {
 		c.type('heldReminderDays', '0');
 		await c.save();
 		c.type('heldReminderDays', '14');
-		c.setBooks('2999-01-01');
-		await c.save();
-		c.setBooks('2026-04-30');
 		c.busy.set(true);
 		await c.save();
 		expect(gateway.saveSettings).toHaveBeenCalledTimes(2);

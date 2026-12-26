@@ -1,6 +1,8 @@
 import { PaymentMethodNode } from '@saha-textile/contracts';
-import type { PaymentMethodRepository, TransactionContext } from '@saha-textile/core-domain';
+import { istDay, type PaymentMethodRepository, type TransactionContext } from '@saha-textile/core-domain';
 
+import { LedgerEntryModel, PaymentModel } from '../models/orders-build.model';
+import { PaymentDisputeModel } from '../models/payment-dispute.model';
 import { PaymentMethodModel } from '../models/payment-method.model';
 import type { AggregateDoc } from '../models/purchasing.model';
 import { sessionFrom } from '../transaction-manager';
@@ -14,6 +16,13 @@ const docOf = (row: PaymentMethodNode) => {
 	return { _id: id, ...rest };
 };
 
+/** Money recorded with one of these rows: as the machine or the code picked inside a method, else as the method itself. */
+const takenBy = (ids: readonly string[], at = '') => ({
+	$or: [
+		{ [`${at}instrumentId`]: { $in: [...ids] } },
+		{ [`${at}instrumentId`]: null, [`${at}methodId`]: { $in: [...ids] } },
+	],
+});
 /** Settings › Payment methods in MongoDB (`paymentMethods`), brief 26 revision 9. */
 export class MongoPaymentMethodRepository implements PaymentMethodRepository {
 	async list(context?: TransactionContext): Promise<PaymentMethodNode[]> {
@@ -62,5 +71,43 @@ export class MongoPaymentMethodRepository implements PaymentMethodRepository {
 			{ $set: { used: true } },
 			{ session: sessionFrom(context) },
 		).exec();
+	}
+
+	async lastTaken(ids: readonly string[]): Promise<string | null> {
+		// The rows' ids aren't in these schemas; without strictQuery off, Mongoose would drop them from the filter.
+		const [payment, receipts, disputes] = await Promise.all([
+			PaymentModel.findOne(
+				{ ...takenBy(ids), state: { $in: ['received', 'refunded', 'partRefunded'] } },
+				{ receivedOn: 1 },
+			)
+				.setOptions({ strictQuery: false })
+				.sort({ receivedOn: -1 })
+				.lean<{ receivedOn: string }>()
+				.exec(),
+			LedgerEntryModel.find({ ...takenBy(ids, 'landsBy.'), kind: 'receipt' }, { documentId: 1, at: 1 })
+				.setOptions({ strictQuery: false })
+				.lean<{ documentId: string; at: string }[]>()
+				.exec(),
+			PaymentDisputeModel.find({ recoveries: { $elemMatch: takenBy(ids) } }, { recoveries: 1 })
+				.setOptions({ strictQuery: false })
+				.lean<{ recoveries: { on: string; methodId?: string; instrumentId?: string | null }[] }[]>()
+				.exec(),
+		]);
+		// A cheque that came back, or a receipt entered wrongly: that money never went through the row.
+		const undone = new Set(
+			await LedgerEntryModel.distinct('documentId', {
+				kind: 'receiptReversed',
+				documentId: { $in: receipts.map(({ documentId }) => documentId) },
+			}).exec(),
+		);
+		const days = [
+			...(payment ? [payment.receivedOn] : []),
+			...receipts.filter(({ documentId }) => !undone.has(documentId)).map(({ at }) => istDay(at)),
+			...disputes
+				.flatMap(({ recoveries }) => recoveries)
+				.filter(({ methodId, instrumentId }) => ids.includes(String(instrumentId ?? methodId)))
+				.map(({ on }) => on),
+		];
+		return days.sort().at(-1) ?? null;
 	}
 }

@@ -24,23 +24,53 @@ export function dayInWords(day: string): string {
 export const calendar = (page: Page): Locator =>
 	page.locator('[ngbDropdownMenu].show', { has: page.locator('p[aria-live="polite"]') });
 
-/** Opens the calendar of the box and waits for its limits. */
+/** Opens the calendar of the box and waits for its limits. A date that has none says none: its row for today comes with them. */
 export async function openCalendar(page: Page, box: Locator): Promise<Locator> {
 	await box.click();
-	await expect(calendar(page).locator('b')).not.toBeEmpty();
+	const line = 'p[aria-live="polite"]';
+	await expect(calendar(page).locator(`${line} b, button:has(~ ${line})`).first()).toBeVisible();
 	return calendar(page);
 }
 
-/** One day of the open calendar, its month brought in front first. */
+/** The place of a day in the open calendar. The first and last rows hold empty ones too, named after days of other months. */
+const placeOf = (page: Page, day: string): Locator =>
+	calendar(page).locator(`.ngb-dp-day[aria-label^="${dayInWords(day)}"]`);
+/** What stands in a place that is no empty one: the day's number. */
+const number = (page: Page): Locator => page.locator('.custom-day');
+const firstDrawn = (page: Page): Locator =>
+	calendar(page)
+		.locator('.ngb-dp-day', { has: number(page) })
+		.first();
+
+/** The first day of the month so many months on: `2027-01-01`. */
+const monthOn = (day: string, ahead: number): string =>
+	new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1 + ahead, 1)).toISOString().slice(0, 10);
+
+/** The first day of the month that stands drawn, read off its own name: "Tue, 1 Dec 2026, After today". */
+async function monthDrawn(page: Page): Promise<string> {
+	const name = (await firstDrawn(page).getAttribute('aria-label')) ?? '';
+	const [, month = '', year = ''] = /^\w+, 1 (\w+) (\d{4})/.exec(name) ?? [];
+	expect(MONTHS, `the first day drawn is "${name}"`).toContain(month);
+	return `${year}-${String(MONTHS.indexOf(month) + 1).padStart(2, '0')}-01`;
+}
+
+/**
+ * One day of the open calendar, its month brought in front first. A press is done once the next month is drawn, a moment
+ * after the click: whoever reads the page in between still finds the month before, and presses once too often. A day
+ * beyond the last month the calendar turns to has at most an empty place there, and that is shut.
+ */
 export async function dayCell(page: Page, day: string): Promise<Locator> {
-	const cell = calendar(page).locator(`.ngb-dp-day[aria-label^="${dayInWords(day)}"]`);
-	const shown = await calendar(page).locator('.ngb-dp-day[aria-label]').first().getAttribute('aria-label');
-	const first = /\d+ \w+ \d{4}/.exec(shown ?? '')?.[0];
-	const back = Date.parse(`${day}T00:00:00.000Z`) < Date.parse(`${first} UTC`);
-	for (let turned = 0; turned < 14 && !(await cell.count()); turned += 1) {
-		await calendar(page).locator('.ngb-dp-arrow button')[back ? 'first' : 'last']().click();
+	const wanted = monthOn(day, 0);
+	let shown = await monthDrawn(page);
+	while (shown !== wanted) {
+		const back = wanted < shown;
+		const arrow = calendar(page).locator('.ngb-dp-arrow button')[back ? 'first' : 'last']();
+		if (await arrow.isDisabled()) return placeOf(page, day);
+		shown = monthOn(shown, back ? -1 : 1);
+		await arrow.click();
+		await expect(placeOf(page, shown).filter({ has: number(page) })).toBeVisible();
 	}
-	return cell;
+	return placeOf(page, day).filter({ has: number(page) });
 }
 
 /** The rows that hold a time: one list of times, or an hour and a minute where the real minute is kept. */
@@ -51,10 +81,14 @@ const timeRows = (time: string, lists: number): string[] => {
 
 /** Brings a far-off month in front by the calendar's own two lists: a birthday is a few clicks away, not hundreds. */
 export async function turnTo(page: Page, day: string): Promise<void> {
-	await calendar(page).getByRole('combobox', { name: 'Select year' }).selectOption(day.slice(0, 4));
+	const year = day.slice(0, 4);
+	await calendar(page).getByRole('combobox', { name: 'Select year' }).selectOption(year);
+	// The month's list goes by the year that is drawn.
+	await expect(firstDrawn(page)).toHaveAttribute('aria-label', new RegExp(`^\\w+, 1 \\w+ ${year}`));
 	await calendar(page)
 		.getByRole('combobox', { name: 'Select month' })
 		.selectOption(String(Number(day.slice(5, 7))));
+	await expect(placeOf(page, monthOn(day, 0)).filter({ has: number(page) })).toBeVisible();
 }
 
 /** A month as its box and its list name it: "November 2026". */

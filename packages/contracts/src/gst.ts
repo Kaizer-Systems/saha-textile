@@ -110,6 +110,7 @@ export const Gstin = z
 			ctx.addIssue({
 				code: 'custom',
 				message: issue.expected ? `gstin_check_digit:${issue.expected}` : `gstin_${issue.problem}`,
+				...(issue.expected ? { params: { expected: issue.expected } } : {}),
 			});
 		}
 	});

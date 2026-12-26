@@ -27,8 +27,8 @@ function build(options: { ledgers?: unknown[]; groups?: unknown[] } = {}) {
 	const registrations: Record<string, unknown> = {
 		reg_q: { id: 'reg_q', gstin: '19AAACQ1234A1Z5', terms: [terms('2026-04-01', 'qrmp')] },
 		reg_m: { id: 'reg_m', gstin: '19AAACM1234A1Z5', terms: [terms('2026-04-01', 'monthly')] },
-		// Registered only from 2027: no scheme in 2026.
-		reg_new: { id: 'reg_new', gstin: '19AAACN1234A1Z5', terms: [terms('2027-04-01', 'qrmp')] },
+		// Registered in the middle of December: no scheme on its first day.
+		reg_new: { id: 'reg_new', gstin: '19AAACN1234A1Z5', terms: [terms('2026-12-10', 'qrmp')] },
 	};
 	const unused = {} as never;
 	const service = new LedgerService(
@@ -212,10 +212,14 @@ describe('the months a filing locks', () => {
 		expect(gstReturns.insert).toHaveBeenCalledTimes(3);
 	});
 
-	it('reads no scheme for a month before the GSTIN’s terms, so only CMP-08 covers a quarter', async () => {
+	it('reads no scheme in the month a GSTIN was registered in, so only CMP-08 covers a quarter', async () => {
 		const { service } = build();
 		expect(await filed(service, 'reg_new', 'GSTR-1', '2026-12')).toEqual([]);
 		expect(await filed(service, 'reg_new', 'CMP-08', '2026-12')).toEqual(['2026-10', '2026-11', '2026-12']);
+		// A month before it had no return to file.
+		await expect(filed(service, 'reg_new', 'GSTR-1', '2026-11')).rejects.toMatchObject({
+			response: { message: 'gst_period_before_registration:2026-12' },
+		});
 	});
 });
 

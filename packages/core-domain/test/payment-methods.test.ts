@@ -27,6 +27,7 @@ import {
 	providerOf,
 	rowOff,
 	rowsNeedingBank,
+	rowsTaking,
 	usedAtOf,
 	usedHere,
 	type BankChoice,
@@ -171,6 +172,21 @@ describe('settings taken from the nearest level above', () => {
 		expect(bankOn(rows, 'plutus2', '2026-12-02')).toBe('bank_axis');
 		expect(bankOn(rows, 'plutus2', '2026-11-01')).toBeNull();
 		expect(bankOn(rows, 'mswipe', '2026-11-30')).toBeNull();
+	});
+
+	it('finds the rows below a level that take its bank, down to one with its own', () => {
+		const bank = [{ bankAccountId: 'bank_a', from: '2026-04-01' }];
+		const rows = [
+			row({ id: 'pine', kind: 'card', paysInto: bank }),
+			row({ id: 'p1', kind: 'card', parentId: 'pine' }),
+			row({ id: 'p1a', kind: 'card', parentId: 'p1' }),
+			row({ id: 'p2', kind: 'card', parentId: 'pine', paysInto: bank }),
+			row({ id: 'p2a', kind: 'card', parentId: 'p2' }),
+		];
+		const own = ({ paysInto }: PaymentMethodNode) => paysInto.length > 0;
+		expect(rowsTaking(rows, 'pine', own)).toEqual(['pine', 'p1', 'p1a']);
+		expect(rowsTaking(rows, 'p2', own)).toEqual(['p2', 'p2a']);
+		expect(rowsTaking(rows, 'p1a', own)).toEqual(['p1a']);
 	});
 
 	it('inherits the provider, the charges and where it is used', () => {

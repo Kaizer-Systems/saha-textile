@@ -182,6 +182,8 @@ describe('paying a monthly return (F-19)', () => {
 				source: { type: 'statutoryPayment', id: 'pf:2026-11:TRRN-1112', number: 'TRRN-1112' },
 				idempotencyKey: 'statutoryPayment:pf:2026-11:TRRN-1112',
 				mayPostWhenClosed: false,
+				// Paid on the 10th, keyed on the 20th: the edit log's line says so.
+				stamp: { date: '2027-01-10', keyedLate: 10, kind: 'money' },
 			},
 			{ session: 'tx' },
 			'adm_ca',

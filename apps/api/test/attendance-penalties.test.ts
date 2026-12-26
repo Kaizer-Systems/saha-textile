@@ -445,6 +445,29 @@ describe('penalties at the month’s lock (PN3)', () => {
 		expect(leftOf(await build({ penalties: false }).service.summary(priya, now))).toBe(leftOf(plain));
 		expect((await build({ penalties: false }).service.summary(priya, now)).penalties).toEqual([]);
 	});
+
+	it('counts a month’s penalty leave in one leave year, though the next begins within that month', async () => {
+		const CL = WEST_BENGAL_LEAVE.find((t) => t.key === 'CL')!;
+		const type = {
+			...CL,
+			rules: [
+				{
+					...CL.rules[0]!,
+					year: { fromJoining: true as const },
+					credit: { kind: 'year_start' as const, days: 10 },
+					carryMax: null,
+				},
+			],
+		};
+		// Ten days on 12 August 2025 and ten on 12 August 2026, less the two August 2026's penalties took.
+		const { service } = build({
+			records: [],
+			kept: [penaltyMonth('asha', '2026-08', { taken: { leaveByType: { CL: 2 }, withoutPay: 0 } })],
+		});
+		const asha = person('asha', { joinedOn: '2025-08-12' });
+		const on = async (today: string) => (await service.leaveOf(asha, today, [type])).map((l) => [l.left, l.taken]);
+		expect([await on('2026-08-11'), await on('2026-08-12')]).toEqual([[[10, 0]], [[18, 2]]]);
+	});
 });
 
 describe('the Penalties tab (PN3)', () => {

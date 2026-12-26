@@ -208,7 +208,11 @@ export class BullMqMediaJobQueue implements MediaJobQueuePort, MediaJobPresenceP
 
 	/** What the queue holds under this job's key (the safety net asks before it queues anything again). */
 	async jobState(job: MediaJob): Promise<QueuedJobState> {
-		const found = await this.queue.getJob(keyOf(job));
+		return this.stateUnder(keyOf(job));
+	}
+
+	private async stateUnder(jobId: string): Promise<QueuedJobState> {
+		const found = await this.queue.getJob(jobId);
 		if (!found) return { state: 'missing' };
 		const state = await found.getState();
 		if (state === 'unknown') return { state: 'missing' };
@@ -229,10 +233,14 @@ export class BullMqMediaJobQueue implements MediaJobQueuePort, MediaJobPresenceP
 	 * the safety net every few minutes, re-asserts the same schedule (a scheduler lost with Redis comes back), and an
 	 * edited cron simply replaces the old one. `speed` (JOB_SPEED, 1 in every deployment) divides every interval, as the
 	 * API's timed jobs do, so the two-copy test stack makes runs collide; clock times stay as they are.
+	 *
+	 * A run at a clock time that is due and still waits (every worker was off at its hour, or busy) is left to run: put
+	 * in again, the schedule would drop it and name the next night, or for a weekly job the next week.
 	 */
 	async registerSchedules(options: { speed?: number } = {}): Promise<void> {
 		const speed = JOB_SPEED.parse(options.speed);
 		for (const schedule of MEDIA_SCHEDULES) {
+			if (await this.dueAndWaiting(schedule)) continue;
 			await this.queue.upsertJobScheduler(
 				schedule.scheduler,
 				'pattern' in schedule.when
@@ -241,6 +249,16 @@ export class BullMqMediaJobQueue implements MediaJobQueuePort, MediaJobPresenceP
 				{ name: schedule.type, data: { type: schedule.type } },
 			);
 		}
+	}
+
+	/** Whether this schedule, unchanged, has a run whose clock time has come and that no worker has taken yet. */
+	private async dueAndWaiting({ scheduler, when }: MediaSchedule): Promise<boolean> {
+		if (!('pattern' in when)) return false;
+		const held = await this.queue.getJobScheduler(scheduler);
+		if (!held?.next || held.next > Date.now()) return false;
+		if (held.pattern !== when.pattern || held.tz !== SCHEDULE_TIME_ZONE) return false;
+		// The queue's own name for a schedule's run.
+		return (await this.stateUnder(`repeat:${scheduler}:${held.next}`)).state === 'live';
 	}
 
 	/** Liveness for `/health`: true when Redis answers a queue read. */

@@ -13,6 +13,7 @@ import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL } from '@saha-textile/co
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AdminOrdersService, refuseOutside } from '../src/admin-orders/admin-orders.service';
+import { dateRulesOver } from './date-rules-memory';
 
 /**
  * The order page's service where it reads or changes something beside the order itself: money held for pieces left out,
@@ -453,13 +454,10 @@ describe('a parcel leaving', () => {
 	const packed = (over: object = {}) => makeOrder({ status: 'packed', ...over });
 
 	it('can’t have left after today or before the order was made; an order with no day of its own takes any', async () => {
-		expect(await refusal(ship(harness({ order: packed() }), { shippedOn: '2026-12-21' }))).toBe(
-			'shipped_on_after_today',
-		);
-		expect(await refusal(ship(harness({ order: packed() }), { shippedOn: '2026-12-17' }))).toBe(
-			'shipped_on_before_order',
-		);
-		const old = harness({ order: { ...packed(), createdAt: undefined } });
+		const judged = (order: Order) => harness({ order, with: { dates: dateRulesOver() } });
+		expect(await refusal(ship(judged(packed()), { shippedOn: '2026-12-21' }))).toBe('shipped_on_after_today');
+		expect(await refusal(ship(judged(packed()), { shippedOn: '2026-12-17' }))).toBe('shipped_on_before_order');
+		const old = judged({ ...packed(), createdAt: undefined });
 		expect((await ship(old, { shippedOn: '2026-12-17' })).order.status).toBe('shipped');
 	});
 

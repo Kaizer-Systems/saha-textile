@@ -119,12 +119,11 @@ describe('recording a challan', () => {
 		expect(page.payReady()).toBe(false);
 		page.patchPayment({ paidFromLedgerId: 'l_bank', amountINR: 0 });
 		expect(page.payReady()).toBe(false);
-		// Interest or damages alone are a payment too, on a day.
+		// Interest or damages alone are a payment too, once its day is there: the box puts it.
 		page.patchPayment({ damagesINR: 25 });
-		expect(page.payReady()).toBe(true);
-		page.patchPayment({ paidOn: '' });
-		expect(page.payReady()).toBe(false);
+		expect([page.payment().paidOn, page.payReady()]).toEqual(['', false]);
 		page.patchPayment({ paidOn: '2026-12-10' });
+		expect(page.payReady()).toBe(true);
 		gateway.payStatutory.mockReturnValueOnce(throwError(() => new Error('down')) as never);
 		await page.recordPayment();
 		expect([notifier.showError.mock.calls[0]?.[0], popup.close.mock.calls.length, page.busy()]).toEqual([

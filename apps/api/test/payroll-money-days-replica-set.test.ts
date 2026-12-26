@@ -287,16 +287,16 @@ describe.skipIf(!canRun())('the days payroll’s money leaves on', { timeout: 90
 		const lines = await getMongoose()
 			.connection.collection('auditLogs')
 			.find({ 'metadata.lateKind': 'money' })
-			.sort({ createdAt: 1 })
 			.toArray();
-		expect(lines.map(({ action, metadata }) => [action, metadata['date'], metadata['keyedLate']])).toEqual(
+		// The clock stands still here, so the lines are set in the order of their days, not of their writing.
+		expect(lines.map(({ action, metadata }) => [action, metadata['date'], metadata['keyedLate']]).sort()).toEqual(
 			[
-				// The salary, the bonus, the tax, the advance, and its two parts paid back; keyed on 1 December.
+				// The advance and its first part paid back; the salary; the bonus, the tax and the rest paid back; keyed on 1 December.
+				['2026-11-12', 19],
+				['2026-11-12', 19],
 				['2026-11-30', 1],
 				[TODAY, 0],
 				[TODAY, 0],
-				['2026-11-12', 19],
-				['2026-11-12', 19],
 				[TODAY, 0],
 			].map((said) => ['accounts.voucher.post', ...said]),
 		);

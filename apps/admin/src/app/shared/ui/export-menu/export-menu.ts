@@ -6,7 +6,7 @@ import { NgbDropdownModule } from '@ng-bootstrap/ng-bootstrap';
 import { EXPORT_ROWS_MAX } from '@saha-textile/contracts/values';
 import { firstValueFrom } from 'rxjs';
 
-import { refusalWords } from '@core/accounts/books-refusal';
+import { refusalCode, refusalWords } from '@core/accounts/books-refusal';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { ExportRefusal } from '@core/lists/every-row';
 import { apiIssues, saveBlob } from '@core/purchasing/purchasing-format';
@@ -30,6 +30,8 @@ export interface ExportSource {
 	/** A column's kind by its place; numbers and `YYYY-MM-DD` dates are found by themselves. */
 	kinds?: Readonly<Record<number, ExportColumn['kind']>>;
 	area?: 'accounts' | 'other';
+	/** The list has filters and no period: when one file can't take it, the reader is told to narrow the filters. */
+	narrowedBy?: 'filters';
 }
 
 /** The shape of a screen's CSV writer (`downloadCsv`), so its own code can feed the Export menu too. */
@@ -40,10 +42,11 @@ export function captured(
 	title: string,
 	area: 'accounts' | 'other',
 	write: (save: CsvWriter) => void,
+	more: Pick<ExportSource, 'narrowedBy'> = {},
 ): ExportSource | null {
 	let out: ExportSource | null = null;
 	write((fileName, header, rows) => {
-		out = { fileName, title, header, rows, area };
+		out = { fileName, title, header, rows, area, ...more };
 	});
 	return out;
 }
@@ -59,11 +62,19 @@ const tooMany = (error: unknown): boolean =>
 
 /**
  * Why an export didn't go through, in the reader's words: too many rows for one file, or for a PDF (which says how many it
- * takes), a PDF the server couldn't draw, or that it failed.
+ * takes), a PDF the server couldn't draw, or that it failed. A list too long for one file is made shorter by its period, or
+ * by its filters when it has no period (`narrowedBy`).
  */
-export function exportRefusal(error: unknown, transloco: Pick<TranslocoService, 'translate'>): string {
+export function exportRefusal(
+	error: unknown,
+	transloco: Pick<TranslocoService, 'translate'>,
+	list: Pick<ExportSource, 'narrowedBy' | 'rows'> | null = null,
+): string {
+	const refused = tooMany(error) ? new ExportRefusal('export_too_large') : error;
+	if (list?.narrowedBy && refusalCode(refused) === 'export_too_large')
+		return transloco.translate('export_problem_narrow_filters', { rows: list.rows.length.toLocaleString('en-IN') });
 	const { key, params } = refusalWords(
-		tooMany(error) ? new ExportRefusal('export_too_large') : error,
+		refused,
 		'export_problem_',
 		(word, values) => transloco.translate(word, values),
 		{ named: EXPORT_NAMED },
@@ -178,8 +189,9 @@ export class ExportMenu {
 
 	async run(format: ExportFormat): Promise<void> {
 		this.busy.set(true);
+		let source: ExportSource | null = null;
 		try {
-			const source = await this.source()();
+			source = await this.source()();
 			if (!source) return;
 			if (source.rows.length > EXPORT_ROWS_MAX) throw new ExportRefusal('export_too_large');
 			const request = exportRequest(source, format, (key, params) => this.transloco.translate(key, params));
@@ -191,7 +203,7 @@ export class ExportMenu {
 			);
 			saveBlob(`${request.fileName}.${format}`, blob);
 		} catch (error) {
-			this.notifier.showError(exportRefusal(error, this.transloco));
+			this.notifier.showError(exportRefusal(error, this.transloco, source));
 		} finally {
 			this.busy.set(false);
 		}

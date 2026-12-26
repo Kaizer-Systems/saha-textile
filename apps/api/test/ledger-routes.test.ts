@@ -71,7 +71,7 @@ describe('Accounts routes', () => {
 			'periodGrid',
 			'markFiled',
 			'periodChecks',
-			'lockPeriods',
+			'lockByHand',
 		]);
 		expect([calls[1]?.[1], calls[2]?.[1], calls[6]?.[1], calls[11]?.[1], calls[22]?.[1]]).toEqual([
 			'adm_owner',

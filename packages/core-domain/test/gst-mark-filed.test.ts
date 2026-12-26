@@ -13,6 +13,7 @@ describe('marking a period filed', () => {
 		month: '2026-07',
 		today: '2026-08-20',
 		booksStartMonth: '2026-07',
+		terms: [{ from: '2017-07-01' }],
 		termsOn: regular('monthly'),
 		filings: [],
 	};

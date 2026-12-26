@@ -108,14 +108,12 @@
 			>
 				{{ 'govc_financial_year' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="govc_form_year"
-				maxlength="7"
-				autocomplete="off"
-				placeholder="2023-24"
-				[ngModel]="year()"
-				(ngModelChange)="year.set($event)"
+			<app-date-box
+				boxId="govc_form_year"
+				[field]="yearField()"
+				[required]="true"
+				[saved]="savedYear()"
+				[(value)]="year"
 			/>
 		</div>
 		} @if (periodKind() === 'quarter') {
@@ -133,7 +131,12 @@
 				(ngModelChange)="quarter.set(+$event)"
 			>
 				@for (q of [1, 2, 3, 4]; track q) {
-				<option [value]="q">Q{{ q }}</option>
+				<option
+					[value]="q"
+					[disabled]="quarterShut()(q)"
+				>
+					Q{{ q }}
+				</option>
 				}
 			</select>
 		</div>

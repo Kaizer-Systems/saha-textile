@@ -146,7 +146,10 @@ export class Reorder {
 
 	/** EX1: for the Export menu, written by the same code as the CSV. */
 	exportListSource(): () => ExportSource | null {
-		return () => captured(this.transloco.translate('reorder_list'), 'other', (save) => this.exportList(save));
+		return () =>
+			captured(this.transloco.translate('reorder_list'), 'other', (save) => this.exportList(save), {
+				narrowedBy: 'filters',
+			});
 	}
 
 	exportList(save: CsvWriter = downloadCsv): void {

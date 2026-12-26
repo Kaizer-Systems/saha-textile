@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { FxAdminService } from '../src/fx/fx-admin.service';
 import { fetchRatesIfDue, fetchRatesNow } from '../src/fx/fx-fetch';
 import { PaymentRoutingService, gatewayRoutingOf } from '../src/fx/payment-routing.service';
+import { dayChecks, dayRefusal } from './day-checks';
 
 const currency = (code: string, inrPerUnit: number, over: Partial<Currency> = {}): Currency => ({
 	code,
@@ -269,7 +270,12 @@ describe('Settings › Payment method (brief pay01)', () => {
 
 describe('Settings › Payment method: each gateway’s bank and clearing (brief 26 revision 8, E1, E2)', () => {
 	const bank1 = [{ bankAccountId: 'bank_1', from: '2026-11-01' }];
-	const build = (banks: Record<string, { active: boolean } | null>, ledgers: unknown[] = []) => {
+	const build = (
+		banks: Record<string, { active: boolean } | null>,
+		ledgers: unknown[] = [],
+		/** The last day each gateway paid into each bank, with the date rules on. */
+		paid?: Record<string, string>,
+	) => {
 		const repo = memory();
 		const config = { payments: { ccavenue: { merchantId: 'M-1' }, paypal: {} }, deployEnv: 'local' };
 		const service = new PaymentRoutingService(
@@ -279,6 +285,9 @@ describe('Settings › Payment method: each gateway’s bank and clearing (brief
 			null,
 			{ get: async (id: string) => banks[id] ?? null } as never,
 			{ chart: async () => ({ groups: [], ledgers }) } as never,
+			null,
+			paid ? { lastPaidInto: async (gateway, bank) => paid[`${gateway} ${bank}`] ?? null } : null,
+			paid ? dayChecks({ booksStartOn: '2026-04-01' }) : null,
 		);
 		return { service };
 	};
@@ -304,6 +313,44 @@ describe('Settings › Payment method: each gateway’s bank and clearing (brief
 			'adm_1',
 		);
 		expect(saved.settings).toMatchObject({ paypalTakesNewPayments: true, paysInto: { paypal: bank1 } });
+	});
+
+	it('changes a bank only from a day its payouts leave open, and never drops one money went into', async () => {
+		const active = { active: true };
+		const { service } = build({ bank_1: active, bank_2: active, bank_3: active }, [], {
+			'ccavenue bank_1': '2026-12-05',
+		});
+		const write = await writeOf(service);
+		let revision = 0;
+		const save = async (...banks: [string, string][]) => {
+			const ccavenue = banks.map(([bankAccountId, from]) => ({ bankAccountId, from }));
+			await service.save(
+				{ ...write, revision, paysInto: { ...write.paysInto, ccavenue } },
+				'adm_1',
+				new Date('2026-12-10T06:00:00.000Z'),
+			);
+			revision += 1;
+		};
+		const old: [string, string] = ['bank_1', '2026-11-01'];
+		await expect(save(['bank_1', '2026-03-31'])).rejects.toMatchObject(dayRefusal('date_before_books'));
+		await save(old);
+		// Nothing about its banks changed: nothing is asked.
+		await save(old);
+		await expect(save(old, ['bank_2', '2026-12-04'])).rejects.toMatchObject(dayRefusal('date_before_event'));
+		await expect(save(old, ['bank_2', '2027-12-11'])).rejects.toMatchObject(dayRefusal('date_beyond_horizon'));
+		// In its place, by a script: on its own day, on a day that would do, and with nothing at all.
+		await expect(save(['bank_2', '2026-11-01'])).rejects.toMatchObject(dayRefusal('date_before_event'));
+		for (const banks of [[['bank_2', '2026-12-06']], []] as [string, string][][])
+			await expect(save(...banks)).rejects.toMatchObject({
+				response: { issues: [{ code: 'pay_bank_paid_into', path: 'paysInto.ccavenue' }] },
+			});
+		await save(old, ['bank_2', '2026-12-10']);
+		// Chosen by a slip the same day, with nothing paid into it: another takes its place.
+		await save(old, ['bank_3', '2026-12-10']);
+		expect((await service.current()).paysInto.ccavenue).toEqual([
+			{ bankAccountId: 'bank_1', from: '2026-11-01' },
+			{ bankAccountId: 'bank_3', from: '2026-12-10' },
+		]);
 	});
 
 	it('names the clearing a gateway’s money waits in once made, and only a ledger still in use', async () => {

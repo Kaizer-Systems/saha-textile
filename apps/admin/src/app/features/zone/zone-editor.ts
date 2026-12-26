@@ -9,6 +9,7 @@ import { Select2, Select2Data, Select2SearchEvent, Select2UpdateEvent } from 'ng
 import { Subject, debounceTime, firstValueFrom, switchMap } from 'rxjs';
 
 import { SETUP_PAGES, pageProblem } from '@core/accounts/page-refusals';
+import { istInputToUtc, utcToIstInput } from '@core/i18n/ist-time';
 import { apiIssues } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import {
@@ -54,15 +55,12 @@ export function zoneProblemsOf(error: unknown): Map<string, string[]> {
 
 /** "2026-11-20T10:30" from an ISO time, as a datetime-local box shows it (India time). */
 export function isoToLocalInput(iso: string | null): string {
-	if (!iso) return '';
-	return new Date(new Date(iso).getTime() + 330 * 60_000).toISOString().slice(0, 16);
+	return iso ? utcToIstInput(iso) : '';
 }
 
 /** The ISO time for a datetime-local value typed in India time. */
 export function localInputToIso(value: string): string | null {
-	if (!value) return null;
-	const at = new Date(`${value}:00.000+05:30`);
-	return Number.isNaN(at.getTime()) ? null : at.toISOString();
+	return istInputToUtc(value);
 }
 
 /**

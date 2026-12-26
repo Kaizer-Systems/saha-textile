@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
-import { AdminApi, type Json } from './business-setup';
-import { dayInWords, indianDay, tamper } from './date-box';
+import { AdminApi, ensureShopDetails, gstinFor, type Json } from './business-setup';
+import { indianDay, pickDay, tamper } from './date-box';
 import { ADMIN, ADMIN_STATE } from './support';
 
 /**
@@ -43,18 +43,15 @@ test.describe('The day e-invoices start', () => {
 		const api = new AdminApi(page.request);
 		// A day ahead turns nothing on for the other specs.
 		const [picked, never] = [indianDay(2), indianDay(400)];
+		// The page has no such day before the shop has its GSTIN.
+		await ensureShopDetails(api, gstinFor('19', 'AAPFS'));
 		await page.goto(`${ADMIN}/setting/edocs`);
 		const box = page.locator('#edoc_enabled_from');
 		await box.focus();
 		await page.keyboard.type('09112027');
 		await expect(box).toHaveValue('');
 		await page.keyboard.press('Escape');
-		await box.click();
-		const menu = page.locator('.dropdown-menu.show');
-		const cell = menu.locator(`.ngb-dp-day[aria-label^="${dayInWords(picked)}"]`);
-		if (!(await cell.count())) await menu.locator('.ngb-dp-arrow button').last().click();
-		await cell.locator('.custom-day').click();
-		await expect(box).toHaveValue(dayInWords(picked));
+		await pickDay(page, box, picked);
 		const save = async () => {
 			const answered = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith(PATH));
 			await page.locator('#edoc_save').click();

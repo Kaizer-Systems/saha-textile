@@ -33,7 +33,10 @@ describe('GSTIN', () => {
 	it('tells the form which last character the GSTIN should end in', () => {
 		const result = Gstin.safeParse('27AAPFU0939F1ZA');
 		expect(result.success).toBe(false);
-		expect(result.error?.issues[0]?.message).toBe('gstin_check_digit:V');
+		expect(result.error?.issues[0]).toMatchObject({
+			message: 'gstin_check_digit:V',
+			params: { expected: 'V' },
+		});
 	});
 });
 

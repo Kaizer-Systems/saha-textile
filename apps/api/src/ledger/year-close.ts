@@ -41,9 +41,11 @@ import {
 import {
 	PROFIT_CHOICES,
 	PROFIT_LEDGERS,
+	addDays,
 	bankYearState,
 	closingLines,
 	coveredMonths,
+	dayBefore,
 	entryTestedOn,
 	kindEffects,
 	financialYearSpan,
@@ -127,8 +129,6 @@ import { EveryPlaceOnly } from '../locations/place.decorator';
 
 const refuse = (code: string, params?: Record<string, string | number>) =>
 	new BadRequestException(accountsRefusal(code, params));
-const dayAfter = (day: string, days: number) =>
-	new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 /** The financial year's first month when the company has saved none: the contract's own default (data, not code). */
 const YEAR_START_DEFAULT = CompanyProfile.shape.financialYearStartMonth.parse(undefined);
 /** Clearing ledgers that should be empty at the year's end, besides everything under Suspense. */
@@ -267,7 +267,7 @@ export class YearCloseService {
 		for (const location of locations) {
 			const [closing, opening] = await Promise.all([
 				this.books.balancesAt(fy.to, { every: false, ids: [location.id] }),
-				this.books.balancesAt(dayAfter(fy.from, -1), { every: false, ids: [location.id] }),
+				this.books.balancesAt(dayBefore(fy.from), { every: false, ids: [location.id] }),
 			]);
 			byLocation[location.id] = { closing, opening };
 		}
@@ -743,7 +743,7 @@ export class YearCloseService {
 			askedBy: principal.userId,
 			askedByName: byName,
 			askedAt: now.toISOString(),
-			lapsesOn: days ? dayAfter(today, days) : null,
+			lapsesOn: days ? addDays(today, days) : null,
 		};
 		await this.saveRecord({
 			...record,

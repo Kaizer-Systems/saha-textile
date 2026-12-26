@@ -240,8 +240,10 @@ describe('an issued self-invoice (D3)', () => {
 		await page.openPay('pay' as never);
 		expect([opened, chart.mock.calls.length, page.amount()]).toEqual([['pay', 'pay'], 1, '60000']);
 		expect([page.choosesFrom(), page.canConfirm(), page.settles()]).toEqual([true, false, true]);
-		page.paidFrom.set('led_1');
 		page.paidOn.set('2026-11-28');
+		// Several banks and none of them picked: it waits for one.
+		expect(page.canConfirm()).toBe(false);
+		page.paidFrom.set('led_1');
 		page.reference.set(' NEFT 7712 ');
 		expect(page.canConfirm()).toBe(true);
 		await page.pay(page.invoice.data() as never);

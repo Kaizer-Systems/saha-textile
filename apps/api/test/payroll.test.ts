@@ -1075,6 +1075,8 @@ describe('approving, posting and paying the run (S5)', () => {
 				source: { type: 'payrollPay', id: run.id, number: null },
 				idempotencyKey: 'payrollPay:2026-11',
 				mayPostWhenClosed: true,
+				// No date rules in this test's service, so no day for the edit log's line.
+				stamp: null,
 				lines: [
 					{ ledger: { id: 'led_salary_payable' }, locationId: 'loc_bar', debitPaise: atBar },
 					{ ledger: { id: 'led_hdfc' }, locationId: 'loc_bar', creditPaise: atBar },

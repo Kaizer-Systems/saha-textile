@@ -5,12 +5,12 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import {
 	expenseBillTotals,
 	reverseChargeRulesFor,
 	reverseChargeUnanswered,
 } from '@saha-textile/core-domain/expense-bills';
-import { istDay } from '@saha-textile/core-domain/purchasing';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2SearchEvent, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
@@ -201,7 +201,10 @@ export class ExpenseBillFormPage {
 	private readonly gst = inject(GstReturnsGateway);
 
 	readonly id = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('id') ?? '')), { initialValue: '' });
-	readonly today = istDay(new Date());
+	/** Read when it is used: the page may stay open past midnight. */
+	get today(): string {
+		return todayInIndia();
+	}
 	/** The rates in force on the bill's date (RS-GST via the API), with any a line already holds. */
 	private readonly ratesQuery = injectQuery(() => ({
 		queryKey: ['gst-rates', this.billDate()],

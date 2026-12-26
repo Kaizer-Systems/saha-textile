@@ -225,6 +225,11 @@ describe('list queries', () => {
 		expect(answer).toHaveBeenCalledOnce();
 	});
 
+	it('products by their ids: none of them asks for nothing', () => {
+		const enabled = (ids?: string[]) => options(() => injectCatalogProductsQuery(() => ({ ids }))).enabled;
+		expect([enabled(), enabled(['p1']), enabled([])]).toEqual([true, true, false]);
+	});
+
 	it('blogs ask only when enabled', () => {
 		expect(options(() => injectBlogsQuery(params)).enabled).toBe(true);
 		expect(options(() => injectBlogsQuery(params, () => false)).enabled).toBe(false);

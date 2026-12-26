@@ -59,19 +59,21 @@ export class FormFaq {
 	private readonly categoriesQuery = injectCategoriesQuery(() => ({ type: 'product', status: 1 }));
 	readonly categoryOptions = computed(() => this.categoriesQuery.data()?.data ?? []);
 	readonly selectedCategories = signal<string[]>([]);
+	private readonly chosenProducts = signal<string[]>([]);
+	private readonly chosenQuery = injectCatalogProductsQuery(() => ({ ids: this.chosenProducts(), pageSize: 100 }));
 	private readonly productSearch = signal('');
 	private readonly productsQuery = injectCatalogProductsQuery(() => ({
 		search: this.productSearch() || undefined,
 		pageSize: 50,
 	}));
-	private readonly chosenProducts = signal<string[]>([]);
-	/** Search results, plus any chosen product the results do not include, so it keeps a row. */
+	/** Search results, plus any chosen product the results do not include, so it keeps a row and its name. */
 	readonly productOptions = computed<Select2Data>(() => {
 		const rows = (this.productsQuery.data()?.items ?? []).map((row) => ({ value: row.id, label: row.title }));
 		const shown = new Set(rows.map((row) => row.value));
+		const names = new Map(this.chosenQuery.data()?.items.map((row) => [row.id, row.title]));
 		const kept = this.chosenProducts()
 			.filter((id) => !shown.has(id))
-			.map((id) => ({ value: id, label: id }));
+			.map((id) => ({ value: id, label: names.get(id) ?? id }));
 		return [...kept, ...rows];
 	});
 

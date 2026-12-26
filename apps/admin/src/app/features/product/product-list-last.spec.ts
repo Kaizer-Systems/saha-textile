@@ -36,7 +36,12 @@ const bulkRow = (id: string, outcome: string, reason: string | null = null, gaps
 	copySku: null,
 });
 
-const make = (popupAnswer: unknown = undefined, platform = 'browser') => {
+interface Asked {
+	page: number;
+	pageSize: number;
+}
+const noDrafts = (_: Asked) => ({ items: [] as unknown[], total: 0 });
+const make = (popupAnswer: unknown = undefined, platform = 'browser', draftList = noDrafts) => {
 	const service = {
 		bulk: vi.fn(() => of({ dryRun: true, rows: [bulkRow('p1', 'done')] })),
 		goLive: vi.fn(() => of({ live: true, gaps: [] })),
@@ -51,7 +56,7 @@ const make = (popupAnswer: unknown = undefined, platform = 'browser') => {
 			result: popupAnswer instanceof Error ? Promise.reject(popupAnswer) : Promise.resolve(popupAnswer),
 		})),
 	};
-	const drafts = { list: vi.fn(() => of({ items: [], mine: 0 })) };
+	const drafts = { list: vi.fn((asked: Asked) => of(draftList(asked))) };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
@@ -131,6 +136,28 @@ describe('Product list: the last cases', () => {
 			image: null,
 			detail: 'S-2 · ₹900',
 		});
+		h.page = undefined;
+	});
+
+	it('marks every product with a draft of changes, past the first hundred drafts', async () => {
+		h.page = { items: [listRow({ id: 'p130' }), listRow({ id: 'p131' }), listRow({ id: 'p7' })], total: 3 };
+		const all = Array.from({ length: 131 }, (_, at) => ({
+			id: `d${at}`,
+			kind: at === 7 ? 'new' : 'edit',
+			productId: at === 7 ? null : `p${at}`,
+		}));
+		const { page, drafts } = make(undefined, 'browser', ({ page: at, pageSize }) => ({
+			items: all.slice((at - 1) * pageSize, at * pageSize),
+			total: all.length,
+		}));
+		await flush();
+		TestBed.tick();
+		expect(drafts.list).toHaveBeenCalledTimes(2);
+		expect(page.tableConfig().data.map((row) => String(row.name).includes('product_draft_of_changes'))).toEqual([
+			true,
+			false,
+			false,
+		]);
 		h.page = undefined;
 	});
 

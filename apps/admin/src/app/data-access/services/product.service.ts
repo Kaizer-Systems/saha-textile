@@ -47,11 +47,14 @@ export class ProductService {
 		missing?: string | null;
 		/** Only products with this tag. */
 		tag?: string;
+		/** Only these products. */
+		ids?: readonly string[];
 	}): Observable<CatalogProductList> {
 		const params: Record<string, string> = {};
 		if (query.search) params['search'] = query.search;
 		if (query.missing) params['missing'] = query.missing;
 		if (query.tag) params['tag'] = query.tag;
+		if (query.ids) params['ids'] = query.ids.join(',');
 		if (query.page) params['page'] = String(query.page);
 		if (query.pageSize) params['pageSize'] = String(query.pageSize);
 		return this.http.get<CatalogProductList>(`${environment.apiUrl}/admin/catalog/products`, { params });

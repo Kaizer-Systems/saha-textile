@@ -2,12 +2,14 @@ import { Injectable } from '@angular/core';
 
 import { NgbDatepickerI18nDefault, type NgbDateStruct } from '@ng-bootstrap/ng-bootstrap';
 
-import { monthText, weekdayText } from '@core/date-rules/date-text';
+import { dateText, monthText, weekdayText } from '@core/date-rules/date-text';
 import { dateLanguage, dateWords } from '@core/i18n/date-language';
 
 const pad = (value: number) => String(value).padStart(2, '0');
 /** `2026-05-08` of a calendar's own date. */
 export const dayValue = ({ year, month, day }: NgbDateStruct): string => `${year}-${pad(month)}-${pad(day)}`;
+/** "11 May 2026", what a closed box of a range calendar shows; nothing while no day is picked. */
+export const dayShown = (date: NgbDateStruct | null): string => (date ? dateText(dayValue(date)) : '');
 
 /**
  * The calendar's own words in the admin's language (BN-3: Bengali month and weekday names, English digits), and each

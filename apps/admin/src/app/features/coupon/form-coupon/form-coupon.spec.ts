@@ -4,6 +4,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 
+import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbDate } from '@ng-bootstrap/ng-bootstrap';
 import { BehaviorSubject, firstValueFrom, of } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -36,10 +37,16 @@ const saved = {
 	usage_per_customer: 1,
 };
 
+const words = TranslocoTestingModule.forRoot({
+	langs: { en: {} },
+	translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+	preloadLangs: true,
+});
 const render = (params: Record<string, unknown> = {}, rows: unknown[] = [], template = '') => {
 	const router = { navigateByUrl: vi.fn() };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
+		imports: [words],
 		providers: [
 			{ provide: Router, useValue: router },
 			{ provide: ActivatedRoute, useValue: { params: new BehaviorSubject(params) } },
@@ -47,7 +54,7 @@ const render = (params: Record<string, unknown> = {}, rows: unknown[] = [], temp
 			{ provide: SettingStore, useValue: { setting: signal(null) } },
 		],
 	});
-	TestBed.overrideComponent(FormCoupon, { set: { imports: [], template } });
+	TestBed.overrideComponent(FormCoupon, { set: { imports: template ? [TranslocoTestingModule] : [], template } });
 	const fixture = TestBed.createComponent(FormCoupon);
 	fixture.detectChanges();
 	TestBed.tick();
@@ -194,7 +201,7 @@ describe('FormCoupon dates', () => {
 		expect(page.fromDate).toBeNull();
 	});
 
-	it('shows the picked days and takes nothing from the page’s HTML', () => {
+	it('shows the picked days in words and takes nothing from the page’s HTML', () => {
 		// The boxes as the page has them, without the rest of the page.
 		const html = readFileSync('src/app/features/coupon/form-coupon/form-coupon.html', 'utf8');
 		const boxes = html.match(/<input\b[^>]*name="dp(?:From|To)Date"[^>]*>/g) as string[];
@@ -202,8 +209,15 @@ describe('FormCoupon dates', () => {
 		const { fixture, page } = render(undefined, undefined, boxes.join(''));
 		page.fromDate = day(5);
 		page.toDate = day(9);
-		const root = fixture.nativeElement as HTMLElement;
-		for (const box of root.querySelectorAll('input')) {
+		const shown = [...(fixture.nativeElement as HTMLElement).querySelectorAll('input')];
+		expect(shown.map((box) => [box.value, box.placeholder])).toEqual([
+			['', 'start_date'],
+			['', 'end_date'],
+		]);
+		fixture.changeDetectorRef.markForCheck();
+		fixture.detectChanges();
+		expect(shown.map((box) => box.value)).toEqual(['5 Nov 2026', '9 Nov 2026']);
+		for (const box of shown) {
 			expect(box.readOnly).toBe(true);
 			box.removeAttribute('readonly');
 			box.value = '2027-01-01';

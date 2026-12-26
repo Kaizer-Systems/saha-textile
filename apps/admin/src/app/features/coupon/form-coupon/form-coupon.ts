@@ -29,6 +29,7 @@ import { IValues } from '@data-access/interfaces/setting.interface';
 import { injectProductsQuery } from '@data-access/queries/product.queries';
 import { CouponService } from '@data-access/services/coupon.service';
 import { Button } from '@shared/ui/button/button';
+import { dayShown } from '@shared/ui/date-box/date-box-i18n';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 
 function convertToNgbDate(date: NgbDateStruct): NgbDate {
@@ -62,6 +63,7 @@ export class FormCoupon {
 	private router = inject(Router);
 	private formBuilder = inject(FormBuilder);
 	formatter = inject(NgbDateParserFormatter);
+	protected readonly dayShown = dayShown;
 	private renderer = inject(Renderer2);
 	private document = inject<Document>(DOCUMENT);
 

@@ -7,6 +7,7 @@ import { By } from '@angular/platform-browser';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbDatepicker } from '@ng-bootstrap/ng-bootstrap';
+import { Select2 } from 'ng-select2-component';
 import { Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -489,38 +490,60 @@ describe('a day in a form', () => {
 describe('a day and time in a form', () => {
 	const start = (inputs: Record<string, unknown> = {}) =>
 		setup({ field: 'saleEvent.startsAt', boxId: 'starts_at', ...inputs });
-	const times = (menu: HTMLElement) => [...menu.querySelectorAll<HTMLOptionElement>('#starts_at_time option')];
+	/** The theme's dropdown of times, opened by a click; each time with its words and whether it is shut. */
+	const times = ({ menu, draw, click }: ReturnType<typeof start>) => {
+		if (!menu().querySelector('li[role=option]')) click(menu().querySelector('select2 .selection'));
+		draw();
+		const rows = [...menu().querySelectorAll<HTMLElement>('li[role=option]')].map((row) => ({
+			row,
+			text: row.textContent?.trim() as string,
+			shut: row.getAttribute('aria-disabled') === 'true',
+		}));
+		return {
+			rows,
+			of: (time: string) => rows.find(({ text }) => text.startsWith(time)) as (typeof rows)[number],
+		};
+	};
+	/** The dropdown hands its pick over a moment after the click. */
+	const pickTime = ({ click, draw }: ReturnType<typeof start>, row: HTMLElement) => {
+		click(row);
+		vi.advanceTimersByTime(1);
+		draw();
+	};
+	const chosen = ({ menu }: ReturnType<typeof start>) =>
+		menu().querySelector('.select2-selection__rendered')?.textContent?.trim();
 
 	it('shows India’s time, and a day chosen gets the first time that works', () => {
-		const { opener, click, answer, day, value, menu, box, line, quick, draw } = start();
+		const page = start();
+		const { opener, click, answer, day, value, menu, box, line, quick } = page;
 		click(opener());
 		answer(planned());
 		expect(line()).toBe('From now to 8 May 2027 (your planning horizon: 12 months).');
 		expect(quick()).toEqual(['Now Fri, 8 May, 10:25 am']);
-		expect(menu().querySelector('select[id$=_time]')).toBeNull();
+		expect(menu().querySelector('select2')).toBeNull();
 		click(day('Fri, 8 May 2026').querySelector('.custom-day'));
 		expect(value()).toBe('2026-05-08T10:30');
 		expect(box.value).toBe('Fri, 8 May 2026 · 10:30 am');
-		// It stays open for the time: quarter hours, the past ones shut, and the day's last minute.
-		const list = times(menu());
-		expect(list).toHaveLength(97);
-		const shown = (at: string) => list.find((option) => option.value === at) as HTMLOptionElement;
-		expect(shown('10:15').disabled).toBe(true);
-		expect(shown('10:15').textContent?.trim()).toBe('10:15 am · before now');
-		expect(shown('10:45').disabled).toBe(false);
-		expect(shown('23:59').textContent?.trim()).toBe('End of the day (11:59 pm)');
-		const select = menu().querySelector('#starts_at_time') as HTMLSelectElement;
-		select.value = '11:00';
-		select.dispatchEvent(new Event('change'));
-		draw();
+		expect(chosen(page)).toBe('10:30 am');
+		// It stays open for the time: the theme's dropdown, no browser list, with every quarter hour and the last minute.
+		expect([...menu().querySelectorAll('select')].every((list) => list.closest('ngb-datepicker'))).toBe(true);
+		const { rows, of } = times(page);
+		expect(rows).toHaveLength(97);
+		expect(of('10:15 am')).toMatchObject({ shut: true, text: '10:15 am · before now' });
+		expect(of('10:45 am').shut).toBe(false);
+		expect(rows.at(-1)?.text).toBe('End of the day (11:59 pm)');
+		// Picking a time leaves the calendar open.
+		pickTime(page, of('11:00 am').row);
 		expect(value()).toBe('2026-05-08T11:00');
+		expect(chosen(page)).toBe('11:00 am');
 		// Another day keeps the time.
 		click(day('Sat, 9 May 2026').querySelector('.custom-day'));
 		expect(value()).toBe('2026-05-09T11:00');
 	});
 
 	it('takes now to the minute, and holds a saved time off the quarter hour', () => {
-		const { opener, click, answer, menu, value, fixture, draw } = start();
+		const page = start();
+		const { opener, click, answer, menu, value, fixture } = page;
 		click(opener());
 		answer(planned());
 		click(menu().querySelector('[ngbdropdownitem]'));
@@ -528,51 +551,48 @@ describe('a day and time in a form', () => {
 		expect(menu().querySelector('ngb-datepicker')).toBeNull();
 		fixture.componentRef.setInput('saved', '2026-05-08T09:07');
 		click(opener());
-		draw();
-		const values = times(menu()).map((option) => option.value);
-		expect(values).toContain('10:25');
-		expect(values).toContain('09:07');
+		const { of } = times(page);
+		expect(of('10:25 am').shut).toBe(false);
+		expect(of('9:07 am').shut).toBe(false);
 	});
 
 	it('an end is a day’s last minute, and its times begin after the start', () => {
-		const { opener, click, answer, day, value, menu, quick } = start({
-			field: 'saleEvent.endsAt',
-			start: '2026-05-10T11:00',
-		});
+		const page = start({ field: 'saleEvent.endsAt', start: '2026-05-10T11:00' });
+		const { opener, click, answer, day, value, quick } = page;
 		click(opener());
 		answer(planned({ field: 'saleEvent.endsAt' }));
 		expect(quick()).toEqual([]);
 		click(day('Sun, 10 May 2026').querySelector('.custom-day'));
 		expect(value()).toBe('2026-05-10T23:59');
-		const list = times(menu());
-		const shown = (at: string) => list.find((option) => option.value === at) as HTMLOptionElement;
-		expect(shown('11:00').textContent?.trim()).toBe('11:00 am · not after the start');
-		expect(shown('11:15').disabled).toBe(false);
+		const { of } = times(page);
+		expect(of('11:00 am')).toMatchObject({ shut: true, text: '11:00 am · not after the start' });
+		expect(of('11:15 am').shut).toBe(false);
 	});
 
 	it('takes a time from its own list, whatever the page’s list was changed to', () => {
-		const { opener, click, answer, day, value, menu, draw } = start();
+		const page = start();
+		const { opener, click, answer, day, value } = page;
 		click(opener());
 		answer(planned());
 		click(day('Fri, 8 May 2026').querySelector('.custom-day'));
-		const select = menu().querySelector('#starts_at_time') as HTMLSelectElement;
-		const past = select.options[0] as HTMLOptionElement;
-		past.disabled = false;
-		past.selected = true;
-		select.dispatchEvent(new Event('change'));
-		draw();
+		const { row } = times(page).of('10:15 am');
+		row.removeAttribute('aria-disabled');
+		row.className = 'select2-results__option';
+		pickTime(page, row);
 		expect(value()).toBe('2026-05-08T10:30');
-		expect(select.value).toBe('10:30');
+		// Even a dropdown that hands over a shut time, or one of no list, sets nothing.
+		const list = page.fixture.debugElement.query(By.directive(Select2));
+		for (const time of ['10:15', '99:99']) list.triggerEventHandler('update', { value: time });
+		expect(value()).toBe('2026-05-08T10:30');
 	});
 
 	it('greys a time past the last moment of the plan, with no word of its own', () => {
-		const { opener, click, answer, day, menu } = start({ value: '2026-05-08T16:00', saved: '2026-05-08T16:00' });
+		const page = start({ value: '2026-05-08T16:00', saved: '2026-05-08T16:00' });
+		const { opener, click, answer, day } = page;
 		click(opener());
 		answer(planned({ last: { on: '2026-05-09T06:30:00.000Z', why: 'beyond_horizon' } }));
 		click(day('Sat, 9 May 2026').querySelector('.custom-day'));
-		const at = times(menu()).find((option) => option.value === '12:15') as HTMLOptionElement;
-		expect(at.disabled).toBe(true);
-		expect(at.textContent?.trim()).toBe('12:15 pm');
+		expect(times(page).of('12:15 pm')).toMatchObject({ shut: true, text: '12:15 pm' });
 	});
 
 	it('a start of now is good for its hour, and refused after it', () => {

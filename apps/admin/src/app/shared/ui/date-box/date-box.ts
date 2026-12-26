@@ -47,6 +47,7 @@ import {
 	withForm,
 } from '@saha-textile/core-domain/date-rules';
 import { addMonths, firstMomentAfter, istDay } from '@saha-textile/core-domain/days';
+import { Select2, type Select2Option, type Select2UpdateValue } from 'ng-select2-component';
 
 import { problemText } from '@core/date-rules/date-refusal';
 import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
@@ -73,7 +74,7 @@ export interface DateRowNote {
 	good?: boolean;
 }
 
-/** One line of a list: a day of its own, a month, a year or a time. */
+/** One line of a list: a day of its own, a month or a year. */
 interface Row {
 	value: string;
 	text: string;
@@ -129,7 +130,15 @@ const QUARTERS = Array.from(
 @Component({
 	selector: 'app-date-box',
 	templateUrl: './date-box.html',
-	imports: [TranslocoModule, NgbDropdown, NgbDropdownAnchor, NgbDropdownItem, NgbDropdownMenu, NgbDatepicker],
+	imports: [
+		TranslocoModule,
+		Select2,
+		NgbDropdown,
+		NgbDropdownAnchor,
+		NgbDropdownItem,
+		NgbDropdownMenu,
+		NgbDatepicker,
+	],
 	providers: [
 		DateBoxI18n,
 		{ provide: NgbDatepickerI18n, useExisting: DateBoxI18n },
@@ -390,7 +399,7 @@ export class DateBox implements ControlValueAccessor, Validator {
 	});
 
 	/** The chosen day's times: every quarter hour, its last minute, and the times it holds that fall on neither. */
-	protected readonly times = computed((): Row[] => {
+	protected readonly times = computed((): Select2Option[] => {
 		const day = this.value().slice(0, 10);
 		if (this.kind() !== 'moment' || !day) return [];
 		const held = this.value().slice(11);
@@ -399,16 +408,14 @@ export class DateBox implements ControlValueAccessor, Validator {
 			const text = timeText(this.sent(`${day}T${time}`) as string);
 			// The time it holds is judged as the form judges it: a start of now is good for its hour.
 			const problem = this.problemOf(`${day}T${time}`, time === held ? this.bounds() : this.offered());
-			return {
-				value: time,
-				text: time === LAST_MINUTE ? this.say('date_end_of_day', { time: text }) : text,
-				note: problem ? this.shortWhy(problem) : '',
-				shut: !!problem,
-			};
+			const label = time === LAST_MINUTE ? this.say('date_end_of_day', { time: text }) : text;
+			return { value: time, label: problem ? this.shutTime(label, problem) : label, disabled: !!problem };
 		});
 	});
-	private shortWhy({ why }: DateProblem): string {
-		return ['before_now', 'before_start', 'after_end'].includes(why) ? this.say(`date_time_${why}`) : '';
+	/** "10:15 am · before now". */
+	private shutTime(time: string, { why }: DateProblem): string {
+		const said = ['before_now', 'before_start', 'after_end'].includes(why);
+		return said ? `${time} · ${this.say(`date_time_${why}`)}` : time;
 	}
 
 	constructor() {
@@ -537,11 +544,10 @@ export class DateBox implements ControlValueAccessor, Validator {
 		this.opener().nativeElement.focus();
 	}
 
-	/** The time by its place in our own list: what the page's list says is not asked. */
-	protected pickTime(list: HTMLSelectElement): void {
-		const row = this.times()[list.selectedIndex];
-		if (row && !row.shut) this.put(`${this.value().slice(0, 10)}T${row.value}`);
-		else list.value = this.value().slice(11);
+	/** A time of our own list that isn't shut: what the page's list says is not asked. */
+	protected pickTime(time: Select2UpdateValue): void {
+		const row = this.times().find(({ value }) => value === time);
+		if (row && !row.disabled) this.put(`${this.value().slice(0, 10)}T${row.value}`);
 	}
 
 	/** A day with its time: the one the box had, else an end's last minute, else the first that is still to come. */

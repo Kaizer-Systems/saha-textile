@@ -155,28 +155,22 @@
 				</div>
 				@if (times().length) {
 				<div class="d-flex align-items-center mt-2 gap-3">
-					<label
+					<span
 						class="form-label-title mb-0"
-						[attr.for]="boxId() + '_time'"
+						[attr.id]="boxId() + '_time_label'"
 					>
 						{{ 'date_time' | transloco }}
-					</label>
-					<select
-						class="form-select"
-						[attr.id]="boxId() + '_time'"
-						(change)="pickTime(time)"
-						#time
-					>
-						@for (row of times(); track row.value) {
-						<option
-							[value]="row.value"
-							[disabled]="row.shut"
-							[selected]="row.value === value().slice(11)"
-						>
-							{{ row.text }}{{ row.note ? ' · ' + row.note : '' }}
-						</option>
-						}
-					</select>
+					</span>
+					<!-- It opens over the calendar: below, it would go past the end of the page or of a pop-up. -->
+					<select2
+						class="custom-select keep-case flex-grow-1"
+						listPosition="above"
+						[ariaLabelledby]="boxId() + '_time_label'"
+						[noResultMessage]="'no_data_found' | transloco"
+						[data]="times()"
+						[value]="value().slice(11)"
+						(update)="pickTime($event.value)"
+					/>
 				</div>
 				}
 			</div>

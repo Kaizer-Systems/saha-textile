@@ -282,7 +282,7 @@ describe('wages paid in cash above the day’s limit', () => {
 			answer: () => 'not_deductible',
 		});
 		page.bankLedgerId.set('cash');
-		page.pickPaidOn('run', { period: 'custom', from: '2026-12-01', to: '2026-12-01' });
+		page.paidOn.set('2026-12-01');
 		await page.step(run() as never, 'paid');
 		expect(asked[0]).toMatchObject({ payee: 'Asha Das', limitINR: 10_000, totalINR: 29_880 });
 		const paid = { to: 'paid', version: 7, bankLedgerId: 'cash', paidOn: '2026-12-01' };

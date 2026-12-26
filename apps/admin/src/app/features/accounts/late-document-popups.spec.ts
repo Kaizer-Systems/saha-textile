@@ -323,20 +323,15 @@ describe('what the carrier paid on a claim', () => {
 		};
 	};
 
-	it('starts at what is still open, from the day the pieces were missed, into a bank or cash account', async () => {
+	it('starts at what is still open, into a bank or cash account', async () => {
 		const { c } = popup();
-		expect([c.open(), c.from(), c.amountProblem(), c.ready()]).toEqual([0, '', null, false]);
+		expect([c.open(), c.amountProblem(), c.ready()]).toEqual([0, null, false]);
 		await c.confirm();
 		await c.start(transfer() as never);
-		expect([c.amount(), c.from(), c.into().map((ledger) => ledger.id), c.noLedgers()]).toEqual([
-			'500',
-			'2026-11-11',
-			['led_1'],
-			null,
-		]);
+		expect([c.amount(), c.into().map((ledger) => ledger.id), c.noLedgers()]).toEqual(['500', ['led_1'], null]);
 		expect(c.rupees(500)).toContain('500');
 		await c.start(transfer({ carrierClaim: null, timeline: [] }) as never);
-		expect([c.open(), c.from()]).toEqual([0, '']);
+		expect(c.open()).toBe(0);
 	});
 
 	it('says why there is no account to choose', async () => {

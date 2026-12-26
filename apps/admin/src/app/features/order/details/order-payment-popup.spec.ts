@@ -260,6 +260,7 @@ describe('Record payment on an order', () => {
 		const declined = setup({ save: locked, bookOn: false });
 		await declined.popup.start(order);
 		declined.popup.reference.set('UTR 1');
+		declined.popup.receivedOn.set('2026-11-24');
 		await declined.popup.save();
 		expect(declined.gateway.recordPayment).toHaveBeenCalledTimes(1);
 		expect(declined.popup.error()).toBe('Its month is locked, so nothing was saved.');

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { TransferClaimsService } from '../src/transfers/transfer-claims.service';
 import { cashChart } from './cash-memory';
+import { dateRulesOver, refusedDay } from './date-rules-memory';
 
 /**
  * The claim on the carrier: who may act on it, what is refused before anything is posted, and what each step keeps.
@@ -81,6 +82,7 @@ function setup(options: { transfer?: StockTransfer; reach?: string[]; noVoucher?
 		} as never,
 		{ scope: async () => ({ all: !options.reach, ids: options.reach ?? [] }) } as never,
 		{ refuseOver: async (received: { cashINR: number }) => void inCash.push(received) } as never,
+		dateRulesOver(),
 	);
 	const paid = (over: Record<string, unknown> = {}, id = first.id) =>
 		service.paid(
@@ -124,8 +126,12 @@ describe('a claim on the carrier: what is refused before anything is posted', ()
 		for (const ledgerId of ['led_debtors', 'led_gone'])
 			await expect(s.paid({ ledgerId })).rejects.toMatchObject(refused('transfer_claim_needs_cash_or_bank'));
 		await expect(s.paid({ amountINR: 2_000.01 })).rejects.toMatchObject(refused('transfer_claim_too_much'));
-		for (const receivedOn of ['2026-11-19', '2026-11-25'])
-			await expect(s.paid({ receivedOn })).rejects.toMatchObject(refused('transfer_claim_date_range'));
+		// From the day the pieces were found missing up to today.
+		for (const [receivedOn, code] of [
+			['2026-11-19', 'date_before_event'],
+			['2026-11-25', 'date_after_today'],
+		] as const)
+			expect(await refusedDay(s.paid({ receivedOn }))).toMatchObject({ code, sent: receivedOn });
 		expect(s.posted).toEqual([]);
 	});
 

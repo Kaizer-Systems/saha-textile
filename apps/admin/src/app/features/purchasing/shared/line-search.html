@@ -35,9 +35,9 @@
 				class="dropdown-item"
 				role="option"
 				[class.active]="i === active()"
-				[class.text-muted]="option.blocked || option.disabled"
-				[class.pe-none]="!!option.blocked"
-				[attr.aria-disabled]="!!option.blocked"
+				[class.text-muted]="!takes(option) || option.disabled"
+				[class.pe-none]="!takes(option)"
+				[attr.aria-disabled]="!takes(option)"
 				[attr.aria-selected]="i === active()"
 				(mousedown)="$event.preventDefault(); choose(option)"
 			>
@@ -68,9 +68,10 @@
 							code: option.supplierItemCode } }} } @if (option.lastCostINR !== null) { · {{
 							'last_bought_at' | transloco: { price: (option.lastCostINR | rupees) } }} } · {{
 							'on_hand_count' | transloco: { count: (option.onHand | stockQty: option.soldBy) } }} } @if
-							(option.blocked === 'discontinued') { · {{ 'line_blocked_discontinued' | transloco }} } @if
-							(option.blocked === 'bundle') { · {{ 'line_blocked_bundle' | transloco }} } @if
-							(option.disabled && !option.blocked) { · {{ 'line_disabled_product' | transloco }} }
+							(option.blocked === 'discontinued') { · {{ (forCount() ? 'product_status_discontinued' :
+							'line_blocked_discontinued') | transloco }} } @if (option.blocked === 'bundle') { · {{
+							'line_blocked_bundle' | transloco }} } @if (option.disabled && !option.blocked) { · {{
+							'line_disabled_product' | transloco }} }
 						</small>
 					</div>
 				</div>

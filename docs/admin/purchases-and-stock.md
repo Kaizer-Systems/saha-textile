@@ -518,6 +518,10 @@ for someone who works at every one. The API refuses a location outside the start
 (`?locationId=`). How a year's stock is settled at its close is described in
 [Year close](../accounts/year-close.md#the-year-end-stock).
 
+**A list of SKUs** takes any item that holds stock, found by its SKU, its name or a scan. A discontinued item is taken
+too, because its pieces may still be on the shelf; purchase entries and purchase orders refuse one. A product with colours
+or sizes is picked by the SKU of the piece, a line for each. A bundle has no stock of its own and can't be counted.
+
 Sales during the count are added back to the expected figure, but for a line already counted only what moved before
 it was counted (its `countedAt`): a piece sold after the counter saw the shelf left with the sale, so it is no surplus.
 A line still waiting for its count adds back everything since the count began.

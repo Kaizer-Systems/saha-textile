@@ -55,8 +55,12 @@
 	right: 0;
 	z-index: 120;
 	display: grid;
+	/* NEXT-GEN-UI: the header and the footer keep their height, and the list takes what is left. Without
+	   minmax(0, 1fr) the list's row grows to every document, and overflow: hidden cuts it off with the footer. */
+	grid-template-rows: auto minmax(0, 1fr) auto;
 	width: min(420px, calc(100vw - 24px));
-	max-height: min(640px, calc(100vh - 88px));
+	/* Never taller than the window. Ten documents and no more: MOST_SHOWN in LiveContextNavbarItem.tsx. */
+	max-height: calc(100dvh - 64px);
 	overflow: hidden;
 	border: 1px solid var(--portal-border);
 	border-radius: var(--portal-radius-lg);
@@ -103,10 +107,24 @@
 	color: var(--portal-success);
 }
 
+/* NEXT-GEN-UI: the list scrolls by itself. The wheel over it moves the list first; the page moves only when
+   someone goes on scrolling at the list's end (overscroll-behavior: auto, written out because `contain` would
+   stop the page for good). align-content keeps the links at their own height. */
 .documentList {
 	display: grid;
+	align-content: start;
+	min-height: 0;
 	overflow-y: auto;
+	overscroll-behavior-y: auto;
+	scrollbar-width: thin;
 	padding: 6px;
+}
+
+.none {
+	margin: 0;
+	padding: 9px 10px;
+	color: var(--portal-subtle);
+	font-size: 12px;
 }
 
 .documentLink {

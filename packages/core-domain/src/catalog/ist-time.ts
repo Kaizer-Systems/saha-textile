@@ -1,3 +1,5 @@
+import { endMoment } from '../days/days';
+
 /**
  * India time for shoppers (owner, 2026-11-09): the moment shows as fixed IST text, the same for
  * everyone in the world, and the countdown is a remaining time, which needs no time zone.
@@ -47,6 +49,9 @@ export function formatIst(iso: string, locale: string): string {
 	return `${day} ${MONTHS_EN[shifted.getUTCMonth()]} ${year}, ${twelve}:${minute} ${hour < 12 ? 'AM' : 'PM'} IST`;
 }
 
+/** The last moment something with this end still runs: an end at midnight belongs to the day before it. */
+const stillRunning = (end: string): string => new Date(endMoment(end).getTime() - 1).toISOString();
+
 interface IstDay {
 	day: number;
 	month: number;
@@ -70,15 +75,17 @@ function dayRange(from: IstDay, to: IstDay, months: readonly string[]): string {
 /**
  * The days a sale or launch runs, in India time, as its email's `when_line` shows them (template sample
  * `25–30 Nov 2026`): one day `25 Nov 2026`; across months `28 Nov – 3 Dec 2026`; across years
- * `28 Dec 2026 – 3 Jan 2027`. Only an end: `Until 30 Nov 2026`; only a start: `From 25 Nov 2026`; neither: nothing.
- * Bengali writes its month names with English digits, and `পর্যন্ত` (until) or `থেকে` (from) after the day.
+ * `28 Dec 2026 – 3 Jan 2027`. An end at midnight names the day it closes, not the next one. Only an end:
+ * `Until 30 Nov 2026`; only a start: `From 25 Nov 2026`; neither: nothing. Bengali writes its month names with English
+ * digits, and `পর্যন্ত` (until) or `থেকে` (from) after the day.
  */
 export function istDayRange(startsAt: string | null, endsAt: string | null, locale: string): string {
 	const bn = locale === 'bn';
 	const months = bn ? MONTHS_BN : MONTHS_EN;
 	const day = (iso: string) => dayRange(istDay(iso), istDay(iso), months);
-	if (startsAt && endsAt) return dayRange(istDay(startsAt), istDay(endsAt), months);
-	if (endsAt) return bn ? `${day(endsAt)} পর্যন্ত` : `Until ${day(endsAt)}`;
+	const last = endsAt && stillRunning(endsAt);
+	if (startsAt && last) return dayRange(istDay(startsAt), istDay(last), months);
+	if (last) return bn ? `${day(last)} পর্যন্ত` : `Until ${day(last)}`;
 	if (startsAt) return bn ? `${day(startsAt)} থেকে` : `From ${day(startsAt)}`;
 	return '';
 }

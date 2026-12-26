@@ -23,9 +23,6 @@ const takenBy = (ids: readonly string[], at = '') => ({
 		{ [`${at}instrumentId`]: null, [`${at}methodId`]: { $in: [...ids] } },
 	],
 });
-/** The rows' ids aren't in these schemas; without this, Mongoose would drop them from the filter. */
-const ASKED_AS_WRITTEN = { strictQuery: false } as const;
-
 /** Settings › Payment methods in MongoDB (`paymentMethods`), brief 26 revision 9. */
 export class MongoPaymentMethodRepository implements PaymentMethodRepository {
 	async list(context?: TransactionContext): Promise<PaymentMethodNode[]> {
@@ -77,23 +74,22 @@ export class MongoPaymentMethodRepository implements PaymentMethodRepository {
 	}
 
 	async lastTaken(ids: readonly string[]): Promise<string | null> {
+		// The rows' ids aren't in these schemas; without strictQuery off, Mongoose would drop them from the filter.
 		const [payment, receipts, disputes] = await Promise.all([
 			PaymentModel.findOne(
 				{ ...takenBy(ids), state: { $in: ['received', 'refunded', 'partRefunded'] } },
 				{ receivedOn: 1 },
-				ASKED_AS_WRITTEN,
 			)
+				.setOptions({ strictQuery: false })
 				.sort({ receivedOn: -1 })
 				.lean<{ receivedOn: string }>()
 				.exec(),
-			LedgerEntryModel.find(
-				{ ...takenBy(ids, 'landsBy.'), kind: 'receipt' },
-				{ documentId: 1, at: 1 },
-				ASKED_AS_WRITTEN,
-			)
+			LedgerEntryModel.find({ ...takenBy(ids, 'landsBy.'), kind: 'receipt' }, { documentId: 1, at: 1 })
+				.setOptions({ strictQuery: false })
 				.lean<{ documentId: string; at: string }[]>()
 				.exec(),
-			PaymentDisputeModel.find({ recoveries: { $elemMatch: takenBy(ids) } }, { recoveries: 1 }, ASKED_AS_WRITTEN)
+			PaymentDisputeModel.find({ recoveries: { $elemMatch: takenBy(ids) } }, { recoveries: 1 })
+				.setOptions({ strictQuery: false })
 				.lean<{ recoveries: { on: string; methodId?: string; instrumentId?: string | null }[] }[]>()
 				.exec(),
 		]);

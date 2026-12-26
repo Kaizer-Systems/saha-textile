@@ -102,6 +102,14 @@ test('a table too wide for a phone shows its rows as cards, and is a table again
 	expect(await start.evaluate((cell) => getComputedStyle(cell, '::before').content)).toBe('none');
 });
 
+/** Nothing of these stands past the edge of the screen, where a frame that doesn't scroll would leave it. */
+async function expectReached(pieces: Locator): Promise<void> {
+	for (const piece of await pieces.all()) {
+		await piece.scrollIntoViewIfNeeded();
+		await expect(piece).toBeInViewport({ ratio: 1 });
+	}
+}
+
 test('a phone shows all of a file’s link, and its end can be changed and the link stopped there', async ({ page }) => {
 	await openPage(page, '/media/files');
 	await page.locator('tr[data-file]').first().click({ button: 'right' });
@@ -112,20 +120,31 @@ test('a phone shows all of a file’s link, and its end can be changed and the l
 	await expect(link).toBeVisible();
 	await page.setViewportSize({ width: 390, height: 900 });
 	await expect(page.locator('#fm_share_links')).toHaveClass(/\brow-cards\b/);
-	/** Nothing of these stands past the edge of the screen, where a frame that doesn't scroll would leave it. */
-	const reached = async (pieces: Locator) => {
-		for (const piece of await pieces.all()) {
-			await piece.scrollIntoViewIfNeeded();
-			await expect(piece).toBeInViewport({ ratio: 1 });
-		}
-	};
-	await reached(link.locator('td, [data-action]'));
+	await expectReached(link.locator('td, [data-action]'));
 	await link.locator('[data-action="change-date"]').click();
-	await reached(link.locator('select2, button'));
+	await expectReached(link.locator('select2, button'));
 	const before = await active.count();
 	await link.locator('[data-action="stop"]').click();
 	await page.locator('#fm_stop_yes').click();
 	await expect(active).toHaveCount(before - 1);
+});
+
+test('a tablet and a phone show each file of an upload as a card, inside the pop-up', async ({ page }) => {
+	await openPage(page, '/media/files');
+	await page.locator('#fm_pick_files').setInputFiles({
+		name: 'size chart of the handloom sarees.pdf',
+		mimeType: 'application/pdf',
+		buffer: Buffer.from('%PDF-1.4\n%%EOF\n'),
+	});
+	const card = page.locator('#fm_review_cards [data-row]');
+	for (const width of [820, 390]) {
+		await page.setViewportSize({ width, height: 900 });
+		await expect(card).toBeVisible();
+		await expectReached(card.locator('input, button'));
+	}
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await expect(page.locator('#fm_review_table')).toBeVisible();
+	await expect(card).toHaveCount(0);
 });
 
 test.describe('Every table’s columns fit what they hold', () => {

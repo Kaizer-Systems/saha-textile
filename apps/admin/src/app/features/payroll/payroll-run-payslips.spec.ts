@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
+import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { saveBlob } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
@@ -93,6 +94,7 @@ async function opened(gateway: Record<string, unknown> = {}) {
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
 			{ provide: PayrollGateway, useValue: calls },
+			dayLimits('2026-12-20').provider,
 			{ provide: LedgerGateway, useValue: { chart: vi.fn(() => of({ groups: [], ledgers: [] })) } },
 			{ provide: LocationsGateway, useValue: { list: vi.fn(() => of([])) } },
 			{ provide: NotificationService, useValue: notifier },

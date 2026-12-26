@@ -209,12 +209,15 @@
 					>
 						{{ 'payroll_paid_on' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="stat_pay_on"
-						type="date"
-						[ngModel]="p.paidOn"
-						(ngModelChange)="patchPayment({ paidOn: $event })"
+					<app-date-box
+						boxId="stat_pay_on"
+						field="payroll.statutoryPaidOn"
+						[record]="paying()?.period"
+						[required]="true"
+						[filled]="true"
+						[value]="p.paidOn"
+						(valueChange)="patchPayment({ paidOn: $event })"
+						#paidOn
 					/>
 				</div>
 				<div class="col-sm-6">
@@ -313,7 +316,7 @@
 				type="button"
 				class="btn btn-theme"
 				id="stat_pay_save"
-				[disabled]="busy() || !payReady()"
+				[disabled]="busy() || !payReady() || paidOn.invalid()"
 				(click)="recordPayment()"
 			>
 				{{ 'payroll_record_payment' | transloco }}
@@ -354,12 +357,14 @@
 			>
 				{{ 'payroll_filed_on' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="stat_on"
-				type="date"
-				[ngModel]="filedOn()"
-				(ngModelChange)="filedOn.set($event)"
+			<app-date-box
+				boxId="stat_on"
+				field="payroll.statutoryFiledOn"
+				[record]="filing()?.periodTo"
+				[required]="true"
+				[filled]="true"
+				[(value)]="filedOn"
+				#filedBox
 			/>
 		</div>
 		<div class="modal-footer">
@@ -373,7 +378,7 @@
 			<button
 				type="button"
 				class="btn btn-theme"
-				[disabled]="busy() || !reference().trim()"
+				[disabled]="busy() || !reference().trim() || !filedOn() || filedBox.invalid()"
 				(click)="markFiled()"
 			>
 				{{ 'payroll_mark_filed' | transloco }}

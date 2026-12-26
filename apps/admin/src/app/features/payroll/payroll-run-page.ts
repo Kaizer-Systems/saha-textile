@@ -4,7 +4,6 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { todayInIndia } from '@saha-textile/core-domain/days';
 import { claimsOn } from '@saha-textile/core-domain/payroll-rules';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
@@ -20,7 +19,8 @@ import { rupees } from '@features/accounts/ledger-helpers';
 import { askConfirm, askYesNo } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
-import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
+import { DateBox } from '@shared/ui/date-box/date-box';
+import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 
 import { currentMonth } from './attendance-page';
 import { monthChoices, rangeWords } from './attendance-words';
@@ -95,7 +95,7 @@ export function monthAsked(asked: string | null): string {
  */
 @Component({
 	selector: 'app-payroll-run-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, HasPermissionDirective, PeriodPicker],
+	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, RouterLink, HasPermissionDirective, PeriodPicker],
 	templateUrl: './payroll-run-page.html',
 })
 export class PayrollRunPage {
@@ -121,13 +121,14 @@ export class PayrollRunPage {
 	/** Payfix (REQUEST-24): the months offered in the admin's period picker, a year back and this month. */
 	readonly monthChoices = computed(() => monthChoices(currentMonth(), 12, 0));
 	readonly monthName = (month: string) => monthLabel(month, this.transloco.getActiveLang());
-	/** A day in the admin's words, for the paid-on pickers. */
+	/** A day in the admin's words, for a payment already made. */
 	readonly dayText = (from: string) => rangeWords(from, from);
 	/** The title's month in words, "December 2026" (browser check, 2 Dec). */
 	readonly monthWords = computed(() => monthLabel(this.month(), this.transloco.getActiveLang()));
 	readonly busy = signal(false);
 	readonly bankLedgerId = signal('');
-	readonly paidOn = signal(todayInIndia());
+	/** The day the pay left the bank: today by the API's clock, put here by its box; so is the bonus's below. */
+	readonly paidOn = signal('');
 	readonly run = injectQuery(() => ({
 		queryKey: PAYROLL_KEYS.run(this.month()),
 		queryFn: () => firstValueFrom(this.gateway.run(this.month())),
@@ -176,11 +177,6 @@ export class PayrollRunPage {
 		return { earnedPaise, deductionPaise, any: earnedPaise > 0, deducted: deductionPaise > 0 };
 	});
 
-	/** Payfix: the day the pay (or the bonus) left the bank, picked in the admin's calendar. */
-	pickPaidOn(target: 'run' | 'bonus', choice: PeriodChoice): void {
-		(target === 'run' ? this.paidOn : this.bonusPaidOn).set(choice.from ?? '');
-	}
-
 	readonly stateName = stateName;
 	/** BN1: the month's financial year, its bonus, and the bank and day it is paid from. */
 	readonly bonusYearLabel = computed(() => yearOf(this.month()));
@@ -190,7 +186,7 @@ export class PayrollRunPage {
 		enabled: /^\d{4}-\d{2}$/.test(this.month()),
 	}));
 	readonly bonusBank = signal('');
-	readonly bonusPaidOn = signal(todayInIndia());
+	readonly bonusPaidOn = signal('');
 	/** People whose rest is more than what the runs set aside for them: the difference is this payment's expense. */
 	readonly bonusShort = computed(() =>
 		(this.bonus.data()?.rows ?? []).filter((r) => r.restPaise > 0 && r.providedPaise < r.duePaise),

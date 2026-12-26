@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
+import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -135,6 +136,7 @@ function mount(
 			provideTanStackQuery(queries),
 			provideRouter([]),
 			{ provide: PayrollGateway, useValue: calls },
+			dayLimits('2026-12-20').provider,
 			{ provide: LedgerGateway, useValue: { chart: vi.fn(() => of(CHART)) } },
 			{
 				provide: LocationsGateway,
@@ -277,9 +279,18 @@ describe('the payroll run page (S5)', () => {
 		const pay = el(fixture, '#run_pay') as HTMLButtonElement;
 		expect(pay.disabled).toBe(true);
 		enter(el(fixture, '#run_bank'), 'hdfc');
-		page.pickPaidOn('run', { period: 'custom', from: '2026-12-01', to: '2026-12-01' });
 		await settle(fixture);
-		expect(pay.disabled).toBe(false);
+		// The day starts on today by the API's clock, and a day after it keeps the button shut.
+		expect([page.paidOn(), pay.disabled]).toEqual(['2026-12-20', false]);
+		page.paidOn.set('2026-12-21');
+		await settle(fixture);
+		expect(pay.disabled).toBe(true);
+		page.paidOn.set('2026-12-01');
+		await settle(fixture);
+		expect([(el(fixture, '#run_paid_on') as HTMLInputElement).value, pay.disabled]).toEqual([
+			'Tue, 1 Dec 2026',
+			false,
+		]);
 		pay.click();
 		await settle(fixture);
 		expect(calls.step).toHaveBeenCalledWith(currentMonth(), {
@@ -353,8 +364,6 @@ describe('the run’s month and days in the admin’s words (payfix)', () => {
 		expect(page.monthChoices()[0]).toBe(currentMonth());
 		expect(page.monthName('2026-11')).toBe('November 2026');
 		expect(page.dayText('2026-12-01')).toBe('1 Dec 2026');
-		page.pickPaidOn('run', { period: 'custom', from: '2026-12-03', to: '2026-12-03' });
-		expect(page.paidOn()).toBe('2026-12-03');
 		const steps = [...(el(fixture, '#run_steps')?.querySelectorAll(':scope > div') ?? [])] as HTMLElement[];
 		expect(steps.map((s) => s.classList.contains('border-success'))).toEqual([true, true, false, false]);
 		expect(el(fixture, '#run_steps')?.querySelectorAll('.ri-arrow-right-s-line')).toHaveLength(3);

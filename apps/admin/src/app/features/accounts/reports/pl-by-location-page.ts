@@ -2,6 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { wholeYear } from '@saha-textile/core-domain/days';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -11,7 +12,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ACCOUNTS_PRESETS, PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
 
 import { accountsRange } from '../accounts-period';
-import { indent, longDate, periodText, statementAmount, wholeYear } from './statement-page';
+import { indent, longDate, periodText, statementAmount } from './statement-page';
 
 import type { PlByLocation, StatementFileFormat } from '@saha-textile/contracts';
 

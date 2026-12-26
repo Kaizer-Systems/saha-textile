@@ -14,7 +14,7 @@ import type {
 	StatementPerson,
 	StatementWords,
 } from '@saha-textile/contracts';
-import { ourBlocks, starterSheet } from '@saha-textile/core-domain';
+import { ourBlocks, starterSheet, wholeYear } from '@saha-textile/core-domain';
 import ExcelJS from 'exceljs';
 
 import { escapeHtml as e } from '../purchasing/purchase-order-document';
@@ -130,8 +130,6 @@ export const longDay = (day: string): string => {
 	const [y, m, d] = parts(day);
 	return `${d} ${LONG_MONTHS[m - 1]} ${y}`;
 };
-const dayBefore = (day: string): string =>
-	new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 /**
  * "FY 2025-26" when a period is exactly the company's financial year (owner lock, 12 Dec 2026: the year as Settings ›
  * Company sets it, never 1 April written here; "FY 2026" for a calendar year), else null.
@@ -139,15 +137,6 @@ const dayBefore = (day: string): string =>
 export function financialYear(from: string, to: string, year: FinancialYearSpan): string | null {
 	return from === year.from && to === year.to ? `FY ${year.label}` : null;
 }
-/** Whether a period runs a whole year to its last day (1 Apr 2025 to 31 Mar 2026, or 1 Dec to 30 Nov). */
-export function wholeYear(from: string, to: string): boolean {
-	const [y, m, d] = parts(to);
-	const back = new Date(Date.UTC(y - 1, m - 1, d));
-	// 29 Feb a year back is 28 Feb.
-	if (back.getUTCMonth() !== m - 1) back.setUTCDate(0);
-	return dayBefore(from) === back.toISOString().slice(0, 10);
-}
-
 /** Indian grouping, two decimals, a loss in brackets; null as a dash; nothing as 0.00, or as a dash when asked. */
 export function inr(paise: number | null, dash = false): string {
 	if (paise === null || (dash && paise === 0)) return '—';

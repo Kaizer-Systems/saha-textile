@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { dayBefore, todayInIndia, wholeYear } from '@saha-textile/core-domain/days';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -80,17 +81,6 @@ export function longDate(day: string): string {
 	return dateWords(`${d} ${LONG_MONTHS[m - 1]} ${y}`);
 }
 
-const dayBefore = (day: string): string =>
-	new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-
-/** Whether a period is one whole year to its last day (the API's own rule, `wholeYear`). */
-export function wholeYear(from: string, to: string): boolean {
-	const [y, m, d] = to.split('-').map(Number) as [number, number, number];
-	const back = new Date(Date.UTC(y - 1, m - 1, d));
-	if (back.getUTCMonth() !== m - 1) back.setUTCDate(0);
-	return dayBefore(from) === back.toISOString().slice(0, 10);
-}
-
 /**
  * "FY 2025-26 · 1 Apr 2025 – 31 Mar 2026" when the period is the company's financial year as the API sends it (owner
  * lock, 12 Dec 2026: the year Settings › Company sets, never 1 April kept here), "FY 2026 · …" for a calendar year;
@@ -161,8 +151,6 @@ export function capitalRows(ca: CapitalAccount, asAt: string): CapitalRow[] {
 	return rows;
 }
 
-const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
-
 /**
  * Balance sheet and profit and loss (accounts brief U2, statements brief v2 approved 7 Dec 2026): the page says what
  * the statement is, for whom and for when; a tool row with the theme's period picker (a period for profit and loss,
@@ -195,7 +183,7 @@ export class StatementPage {
 	readonly sheet = computed(() => this.kind() === 'balanceSheet');
 	/** Profit and loss: this financial year to today at first; the balance sheet: as at today. */
 	readonly range = signal(accountsRange({ period: 'this_fy' }));
-	readonly asAt = signal(istToday());
+	readonly asAt = signal(todayInIndia());
 	readonly compare = signal<StatementCompare>('yearBefore');
 	readonly locationId = signal('');
 	readonly showNotes = signal(true);

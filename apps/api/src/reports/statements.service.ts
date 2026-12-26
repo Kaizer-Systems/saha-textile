@@ -21,14 +21,19 @@ import {
 	type StatementQuery,
 } from '@saha-textile/contracts';
 import {
+	addMonths,
 	capitalAccountColumns,
 	capitalAccountPlan,
 	cashFlowStatement,
+	dayAfter,
+	dayBefore,
 	financialYearOfDay,
 	istDay,
 	ratios,
 	reportRows,
 	statementView,
+	wholeYear,
+	yearBefore,
 	type CapitalEntry,
 	type CompanyRepository,
 	type ReportColumn,
@@ -59,19 +64,6 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { YearEndStockService } from '../ledger/year-end-stock';
 import { LocationsService } from '../locations/locations.service';
-import { wholeYear } from './statement-documents';
-
-const dayBefore = (day: string): string =>
-	new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-const dayAfter = (day: string): string =>
-	new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-/** The same day a year before (29 February reads 28 February). */
-export const yearBefore = (day: string): string => {
-	const [y, m, d] = day.split('-').map(Number) as [number, number, number];
-	const back = new Date(Date.UTC(y - 1, m - 1, d));
-	if (back.getUTCMonth() !== m - 1) back.setUTCDate(0);
-	return back.toISOString().slice(0, 10);
-};
 
 /** Who signs for the business: the proprietor, the partners (an LLP's designated ones), or the directors. */
 function signers(profile: CompanyProfile | null, legalName: string): StatementPerson[] {
@@ -363,7 +355,7 @@ export class StatementsService {
 		const own = sheet ? { from: start, to } : { from, to };
 		const before = sheet
 			? { from: yearOf(lastEnd).from, to: lastEnd }
-			: { from: yearBefore(from), to: yearBefore(to) };
+			: { from: addMonths(from, -12), to: yearBefore(to) };
 		const compared = (query.compare ?? 'yearBefore') === 'yearBefore' && layout.content.columns === 'thisAndLast';
 		// Nothing to compare with before the books: a balance sheet's opening balances sit on the day before they start.
 		const blank = Boolean(booksStartOn && before.to < (sheet ? dayBefore(booksStartOn) : booksStartOn));

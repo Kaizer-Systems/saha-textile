@@ -24,12 +24,11 @@ import {
 	statementFooter,
 	statementHtml,
 	statementWorkbook,
-	wholeYear,
 } from '../src/reports/statement-documents';
 import { StatementFilesService } from '../src/reports/statement-files.service';
 import { StatementsController } from '../src/reports/statements.controller';
 import { yearStartMonthOf } from '../src/common/company-year';
-import { StatementsService, yearBefore } from '../src/reports/statements.service';
+import { StatementsService } from '../src/reports/statements.service';
 
 /**
  * Statements brief v2 (owner, 7 Dec 2026): one company profit and loss for a period, a balance sheet with its checks,
@@ -594,8 +593,23 @@ describe('profit and loss for a period, a balance sheet as at a day (U2)', () =>
 		);
 	});
 
-	it('works a year back from 29 February', () => {
-		expect([yearBefore('2028-02-29'), yearBefore('2026-03-31')]).toEqual(['2027-02-28', '2025-03-31']);
+	it('sets a year that ends on 28 February beside the whole leap year before it', async () => {
+		// A company whose year starts in March: 1 March 2028 to 28 February 2029 is one whole year.
+		const march = build({ profile: { ...PROFILE, financialYearStartMonth: 3 } });
+		const year = await march.service.statement('profitLoss', { from: '2028-03-01', to: '2029-02-28' }, owner);
+		expect(year.compare).toEqual({ from: '2027-03-01', to: '2028-02-29', blank: false });
+		// What was booked on 29 February 2028 is in last year's column, and in no gap between the two.
+		expect(march.ledger.balancesAtLocations).toHaveBeenCalledWith('2028-02-29', owner, []);
+		expect(march.ledger.balancesAtLocations).not.toHaveBeenCalledWith('2028-02-28', owner, []);
+		expect(statementDocument(year, true)).toMatchObject({
+			title: 'PROFIT AND LOSS ACCOUNT FOR THE YEAR ENDED 28 FEBRUARY 2029',
+			footer: 'K.R. Marketing · Profit and loss account, FY 2028-29',
+		});
+		// The leap year itself is set beside the 28 days before it, and a February beside a February.
+		const leap = await march.service.statement('profitLoss', { from: '2027-03-01', to: '2028-02-29' }, owner);
+		expect(leap.compare).toMatchObject({ from: '2026-03-01', to: '2027-02-28' });
+		const february = await march.service.statement('profitLoss', { from: '2029-02-01', to: '2029-02-28' }, owner);
+		expect(february.compare).toMatchObject({ from: '2028-02-01', to: '2028-02-29' });
 	});
 });
 
@@ -728,12 +742,6 @@ describe('the words a statement document writes', () => {
 		expect(
 			financialYear('2025-04-01', '2026-03-31', { from: '2026-01-01', to: '2026-12-31', label: '2026' }),
 		).toBeNull();
-		expect([
-			wholeYear('2025-04-01', '2026-03-31'),
-			wholeYear('2025-12-01', '2026-11-30'),
-			wholeYear('2026-04-01', '2026-05-02'),
-		]).toEqual([true, true, false]);
-		expect(wholeYear('2027-03-01', '2028-02-29')).toBe(true);
 	});
 
 	it('names who owns the business by its kind, with the PAN, address and GSTINs', () => {

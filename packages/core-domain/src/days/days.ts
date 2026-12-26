@@ -110,10 +110,16 @@ export function addMonths(day: string, months: number): string {
 
 /**
  * The day a year earlier, for a figure beside the year before: the last day of a month stays its last day, so
- * 28 February 2029 is set beside 29 February 2028 and a February is always compared with a whole one.
+ * 28 February 2029 is set beside 29 February 2028 and a February is always compared with a whole one. For a period's last
+ * day only: its first day needs no such care and is taken with `addMonths(day, -12)`.
  */
 export function yearBefore(day: string): string {
 	return day === monthEnd(day) ? monthEnd(monthPlus(day, -12)) : addMonths(day, -12);
+}
+
+/** Whether a period is one whole year to its last day: 1 April to 31 March, 1 March 2028 to 28 February 2029. */
+export function wholeYear(from: string, to: string): boolean {
+	return to === dayBefore(addMonths(from, 12));
 }
 
 /** Whether text is a day the calendar has. `Date.parse` is no test of it: it reads 31 February as 3 March. */

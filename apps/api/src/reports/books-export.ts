@@ -14,6 +14,7 @@ import {
 import {
 	TALLY_GROUPS,
 	csvText,
+	dayBefore,
 	financialYearOfDay,
 	tallyXml,
 	yearFigures,
@@ -41,7 +42,6 @@ import { EveryPlaceOnly } from '../locations/place.decorator';
 
 const MAX_VOUCHERS = 20_000;
 const rupees = (paise: number) => (paise / 100).toFixed(2);
-const dayBefore = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 const PLACED = new Set(Object.values(TALLY_GROUPS));
 
 /**

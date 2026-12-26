@@ -17,6 +17,7 @@ import {
 	monthEnd,
 	monthPlus,
 	todayInIndia,
+	wholeYear,
 	yearBefore,
 } from '../src/days/days';
 
@@ -166,5 +167,18 @@ describe('days', () => {
 		['2027-03-31', '2026-03-31'],
 	])('a year before %s is %s', (day, before) => {
 		expect(yearBefore(day)).toBe(before);
+	});
+
+	it.each([
+		['2025-04-01', '2026-03-31', true],
+		['2025-12-01', '2026-11-30', true],
+		['2026-01-16', '2027-01-15', true],
+		['2027-03-01', '2028-02-29', true],
+		['2028-03-01', '2029-02-28', true],
+		['2027-03-01', '2028-02-28', false],
+		['2026-04-01', '2026-05-02', false],
+		['2025-04-01', '2027-03-31', false],
+	])('%s to %s is one whole year: %s', (from, to, whole) => {
+		expect(wholeYear(from, to)).toBe(whole);
 	});
 });
